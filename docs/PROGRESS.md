@@ -4400,6 +4400,29 @@ ROL-04: a teaching assistant per offering (`docs/milestones/M14-roles.md`, decis
   - `tests/integration/access.test.ts`: `assist`; `requireTeach` refuses a TA and an overseeing HoD; `requireInstructor` allows a TA; a TA manages the class's assessments; an offering without `assistantIds` is read without failing.
   - `tests/integration/offerings.test.ts`: a teacher sets faculty TAs, audited; a student, a teacher, eleven people and an empty list are each handled; the department's head may set them; a TA or a stranger may not; a TA adds a module but is refused adding a student and publishing results; the class lists as taught in the TA's courses.
 
+### 2026-11-12 · Hosted database emptied, M12–M14 deployed · Claude Code
+
+Aniket asked to "remove all data from db, only keep the login of Aniket and Saneev", then deploy everything by pushing to main.
+
+**What was done**
+1. **Looked first, read-only, from the test server.**
+   - The app's database is `test` on the hosted Atlas cluster `prapp` (the same as the local `.env`).
+   - It held 38 collections and 754 documents, 23 of them users.
+   - Exactly one account matched each name: Aniket Subudhi (`aniketsubudhi00@gmail.com`, admin) and Saneev Kumar Das (`saneev.das@cutm.ac.in`, admin, HoD and faculty).
+2. **Backed up everything** to `/root/backups/lms-20261111T203103Z/` on the server: one Extended JSON file per collection (types kept), 520 KB. `mongodump` is not installed there, so the export used the app's own driver.
+3. **Emptied every collection** with `deleteMany`, so indexes stay, except those two users, matched by id.
+   - 752 documents were removed. Only the two accounts remain, both active, with their passwords and sessions unchanged.
+   - Saneev's `departmentId` now names a department that no longer exists. His HoD role therefore oversees nothing until an admin gives him a department again.
+4. **Pushed `main` to GitHub** (`3c5ae84..e81c95f`, fast-forward). The server's deploy timer built and deployed `e81c95f` in about 2.5 minutes, synced the indexes (the `schools` collection and the new offering and department indexes), and restarted the worker and the web.
+
+**Not done**
+- Files in storage (lesson videos, covers, uploads) were not deleted. They are now unreferenced; delete them on request.
+- systemd warns that the web and worker unit files changed on disk without a `daemon-reload`. That was there before this deploy and has not been touched.
+
+**Verification**
+- After the wipe, a count of every collection found only `users: 2`.
+- On the server: `cutm-lms-web` and `cutm-lms-worker` active, `/api/health` 200, current release `e81c95f`.
+- From outside, `https://lms.devsomeware.com/login` answers 200 with the title "Sign in · Devsomeware LMS".
 
 ### 2026-11-26 · M16a · Claude Code (approved by Swagat)
 
