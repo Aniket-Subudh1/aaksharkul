@@ -4583,3 +4583,38 @@ Aniket asked to "rename the product to Aksharkul everywhere". The name was picke
 - `npm run test`: 43 files, 687 tests passed.
 - `npm run test:integration` (local Mongo, with a temporary Redis): 30 files, 384 tests passed.
 - `git grep -i devsomeware` outside this file finds only these: the publisher's legal name; the PRODID's company part; Devsomeware's mark; the DSW look's comments and docs; 08 §4's history; and `BRAND`'s comment giving the old name.
+
+### 2026-12-15 · Next.js 16.4.3 → 16.4.6, a security upgrade · Claude Code, at Aniket's request
+
+Request: the terminal output of `npm run dev`, which exited twice after "Upgrade: Next.js 16.4.3 → 16.5.1 … No supported coding agent found", as on 23 Oct 2026. Aniket chose "Upgrade now" both times.
+
+**Found**
+- As on 23 Oct: Next's default policy (`experimental.agentUpgrade: 'security'`) found 16.4.3 affected and offered its menu. "Upgrade now", the preselected choice, stopped the server to hand the upgrade to a coding agent, found none, and exited.
+- npm's advisory database lists seven moderate advisories for 16.4.3, all fixed after 16.4.4:
+  - `use cache` across root params: GHSA-mfr8-8qww-v76h and GHSA-vc7v-qv4w-wrv8
+  - SVG rejection bypass in image optimisation: GHSA-7qx7-33qx-rqx2
+  - HttpOnly cookie exposure on Edge routes: GHSA-f3mh-rxg3-f5g2
+  - cross-client response injection when self-hosted: GHSA-pc58-hwjq-p385
+  - `use cache` with binary arguments: GHSA-rhh4-g77r-r9qj
+  - fallback-shell cache poisoning in Cache Components: GHSA-vvgp-ww4w-46vf
+
+  The app is self-hosted and uses `cacheComponents` and `'use cache'`.
+- Next offered 16.5.1, a new minor. 16.4.6 is a patch on the installed line and has no advisories (npm's database for `next` and `eslint-config-next`), so it was chosen as the smaller change.
+
+**Changed**
+- `package.json`, `package-lock.json`: `next` and `eslint-config-next` 16.4.6, exact. The lockfile changed only the `next`, `@next/*` and `eslint-config-next` entries, plus `fastq` 1.20.3 → 1.20.5 (transitive).
+- 03 §2 and the `@next/playwright` row: 16.4.6.
+
+**Not done**
+- `npm audit` still reports 30 packages, all from before this change (31 with 16.4.3). They come in through `mongoose`/`mongodb` and `mongodb-memory-server` (critical), `happy-dom` via `@tiptap/html` and the courseware importer (high), `nodemailer` (moderate), `ws`, `follow-redirects`, `cross-spawn`, `dompurify` and minimatch through `typescript-eslint`, plus the Excalidraw chain already noted in 03. Each needs its own upgrade and tests.
+- `tests/integration/meetings.test.ts`, "starts from 15 minutes before for a host…", schedules an hour-long meeting starting 10 minutes from now. Run between about 22:50 and 23:50 IST, the end time falls after midnight, `saveMeeting` rejects it ("End after the start"), and the test fails. It is a fault in the test, not in the upgrade, and it is not fixed here.
+- Not pushed: a push deploys the test server.
+
+**Verification**
+- `node -p "require('next/package.json').version"` → `16.4.6`. Next's own `getUpgradeAssessment` with the `security` policy: 16.4.3 → `affected: true`, target 16.5.1; 16.4.6 → `affected: false`, "No security update is needed for Next.js 16.4.6."
+- `npm run typecheck`: exit 0. `npm run lint`: exit 0 (two existing unused-variable warnings, in `.mockups/home/real.mjs` and `meetings.test.ts`).
+- `npm run test`: 43 files, 687 tests passed.
+- `npm run test:integration` (local Mongo, temporary Redis), run at 23:24 IST: 383 passed, 1 failed (the midnight case above). The same suite passed 384 of 384 earlier the same evening on 16.4.3 with the same code.
+- `npm run build`: exit 0, 83 pages, no warnings.
+- `npx next dev -p 3107` → "Ready"; `GET /login` 200 with the title "Sign in · Aksharkul"; `AGENTS.md` unchanged.
+- Not run: e2e tests.
