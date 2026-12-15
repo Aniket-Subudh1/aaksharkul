@@ -35,7 +35,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M10 Engagement & dashboards | Done — awaiting human validation. Committed on main on 28 Oct 2026, with the Home redesign; not pushed | | What engagement must mean: Q-26; students seeing their own score: Q-29 |
 | M11 Hardening & launch | Not started | | Hosting: Q-12 |
 | M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme, shell, Home, the lesson player, the sweep of DSW leftovers and the flat Solar page icons committed. Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
-| M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026 (entry of that date); its own mark: Q-64 |
+| M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026, spelled Aaksharkul from 16 Dec 2026 (entries of those dates); its own mark: Q-64 |
 | M14 Roles | Done — awaiting human validation. M14a and M14b committed on main, not pushed | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
 
@@ -110,7 +110,8 @@ Owner `@client` = Saneev Sir / CUTM; `@dev` = delivery team. "Blocks" names what
 | Q-64 | The student app's web build runs on another origin than the LMS. Should `/api/mobile/v1` answer CORS for it, and for which origins? | @dev (Swagat) | No CORS: the iOS and Android apps do not need it | the app's web build | Open |
 | Q-65 | The DAL reads (`lib/data/*`) call `requireViewer()`, which reads the cookie. For M16b on, should `getViewer()` also accept a mobile bearer token, or should each read take the viewer as an argument? | @dev (Swagat) | — | — | Decided 26 Nov 2026 (M16b, Swagat asked for all the routes with nothing on the web affected): `getViewer()` falls back to the token, so no DAL function changes (M16 milestone file) |
 | Q-36 | After the first publish, a teacher's saved edits to the plan and calendar show on the Overview at once; publishing again only notifies and emails students (05 §3.8 keeps one plan per offering, no draft copy). Should students see only the last published version instead? That needs a draft copy of the plan and calendar | @client | As built: saved edits are visible; the Course plan page says so before publishing again (A-49) | — | Open |
-| Q-64 | Should Aksharkul have its own mark? Until then Devsomeware's mark stays beside the AKSHARKUL wordmark, alone on the 404 page, in emails and PDFs, and as the favicon and app icon | @dev | Devsomeware's mark | — | Open |
+| Q-64 | Should Aaksharkul have its own mark? Until then Devsomeware's mark stays beside the AAKSHARKUL wordmark, alone on the 404 page, in emails and PDFs, and as the favicon and app icon | @dev | Devsomeware's mark | — | Open |
+| Q-65 | Are the domains (aaksharkul.com, .in, .ai) and the trademark free for the spelling "Aaksharkul"? The 15 Dec knockout covered "aksharkul" only | @client | The name ships as spelled; registration waits on the check | — | Open |
 
 ## 4. Assumptions register
 
@@ -361,9 +362,9 @@ Owner `@client` = Saneev Sir / CUTM; `@dev` = delivery team. "Blocks" names what
 | A-243 | A project's review marks are `null` in the app's project view, as the web's project page shows a student none; their rubric marks show under Marks | M16e | — |
 | A-244 | A project member's GitHub `additions` are the web's lines changed and `deletions` 0: the web keeps one figure per member | M16e | — |
 | A-245 | List routes answer the web's page size (10) whatever `pageSize` the app asks for, and say so in `pageSize`; a syllabus PDF's `size` is 0, as the catalogue does not keep it | M16b | — |
-| A-237 | The product's name is “Aksharkul” alone, with no “LMS” after it. The wordmark is AKSHARKUL, and “Learning Management System” stays as the eyebrow under it | brand | — |
-| A-238 | Devsomeware Private Limited stays the publisher: the © line on the sign-in screens, the footer and sign-off of every email, and the company part of the calendar file's PRODID (`-//Devsomeware//Aksharkul//EN`) | brand | — |
-| A-239 | Copy that called the product “the LMS” now says Aksharkul (“People from Aksharkul”, “Have an Aksharkul account?”). Code comments, test names and the docs' general use of “the LMS” stay | brand | — |
+| A-237 | The product's name is “Aaksharkul” alone, with no “LMS” after it. The wordmark is AAKSHARKUL, and “Learning Management System” stays as the eyebrow under it | brand | — |
+| A-238 | Devsomeware Private Limited stays the publisher: the © line on the sign-in screens, the footer and sign-off of every email, and the company part of the calendar file's PRODID (`-//Devsomeware//Aaksharkul//EN`) | brand | — |
+| A-239 | Copy that called the product “the LMS” now says Aaksharkul (“People from Aaksharkul”, “Have an Aaksharkul account?”). Code comments, test names and the docs' general use of “the LMS” stay | brand | — |
 | A-240 | Scorecards, certificates and emails made before the rename keep “Devsomeware LMS”: files already made are not regenerated | brand | — |
 
 ## 5. Log
@@ -4833,4 +4834,29 @@ Aniket asked for flat 2D page icons in place of the generated 3D ones, and picke
 - Every Solar name was checked against the set's data (`@iconify-json/solar` 1.2.18, downloaded to a scratch folder, not added to the repo), with no icon used twice; the PNGs are 1024 × 1024 RGBA.
 - `npm run check`: lint exit 0 (the two existing warnings), typecheck exit 0, 43 files and 687 tests passed. `npm run build`: exit 0.
 - On `npm run start:e2e`, Playwright pictures of the sign-in page (credit line), Home as `admin` and `faculty1` at 1440 px and as `student01` at 390 px, and CUTM1602's Assessments tab as `faculty1` (sidebar, workspace tabs, count tiles, type badges).
+
+### 2026-12-16 · M13 · The name spelled Aaksharkul · Claude Code, at Aniket's request
+
+Aniket asked to spell the product "Aaksharkul" everywhere. `BRAND.product` carries the name into every screen, email, certificate and PDF, so the change is that value plus the few literals outside it. Dated entries above keep the spelling of their day.
+
+**Changed**
+- `lib/schemas/common.ts`: `BRAND.product` is "Aaksharkul".
+- Literals the layer rules keep outside `BRAND`: the GitHub adapter's "Install Aaksharkul's GitHub App…" (`lib/integrations/github.ts`), the courseware importer's user agent (`lib/integrations/courseware.ts`), the calendar PRODID `-//Devsomeware//Aaksharkul//EN` (`lib/domain/ics.ts`), and comments in `lib/domain/email-templates.ts` and `app/globals.css`.
+- `MAIL_FROM` in `.env.example` and `tests/setup.ts`.
+- Tests that read the name: `lib/domain/email-templates.test.ts`, `lib/domain/ics.test.ts`, `tests/integration/projects.test.ts`, `tests/e2e/auth.spec.ts`, `bank.spec.ts`, `results.spec.ts`.
+- Docs: 04 (an example), 08 (certificate line, lockup, product name), 10 (the `MAIL_FROM` examples); here A-237 to A-239, Q-64 and the M13 row.
+
+**Not done**
+- The test server's `MAIL_FROM` lives in its environment file outside the repo (`/etc/cutm-lms/`), so its emails keep the old sender name until that line is edited there.
+- Infra names stay as they were on 15 Dec (`cutm-lms`, `lms.devsomeware.com`).
+
+**Assumptions**
+- The Devanagari form stays अक्षरकुल, the real word; only the Latin spelling changes.
+
+**Open questions**
+- Q-65: the domain and trademark knockout of 15 Dec covered "aksharkul"; "aaksharkul" has not been checked.
+
+**Verification**
+- `grep -rni aksharkul` over the repo, outside `node_modules`, `.next` and dated PROGRESS entries: no old spelling left.
+- `npm run check`: lint exit 0 (the two existing warnings), typecheck exit 0, 43 files and 687 tests passed. The e2e specs whose text changed (auth, bank, results) were not run here: auth needs a mail catcher.
 

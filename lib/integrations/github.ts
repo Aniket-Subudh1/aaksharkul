@@ -101,7 +101,7 @@ export async function resolveRepo(
     };
   } catch (error) {
     if (status(error) === 404) {
-      throw new AppError('NOT_FOUND', "Install Aksharkul's GitHub App on this repository first.");
+      throw new AppError('NOT_FOUND', "Install Aaksharkul's GitHub App on this repository first.");
     }
     throw new AppError('INTEGRATION', 'GitHub did not answer. Try again in a minute.');
   }

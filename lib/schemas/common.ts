@@ -91,6 +91,6 @@ export type Role = (typeof ROLES)[number];
 // The product's name everywhere, in the UI, emails, files and metadata, and its wordmark (Aniket, 15 Dec 2026; it was
 // "Devsomeware LMS" from M13). Devsomeware Private Limited publishes it.
 export const BRAND = {
-  product: 'Aksharkul',
+  product: 'Aaksharkul',
   legal: 'Devsomeware Private Limited',
 } as const;

@@ -5,7 +5,7 @@ type Recipient = { to: string; name: string; link: string };
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// Aksharkul's own look, saffron and white (08 §4): Plus Jakarta Sans, the tokens of app/globals.css as hex, a white
+// Aaksharkul's own look, saffron and white (08 §4): Plus Jakarta Sans, the tokens of app/globals.css as hex, a white
 // hairline card with round corners on the grey page, an ink pill button, small muted labels over hairlines. Inline styles
 // and tables only: mail clients drop <style> blocks, and Outlook ignores flexbox, grid and max-width on divs.
 const PRIMARY = '#1e1e1e';

@@ -75,7 +75,7 @@ beforeAll(async () => {
     SMTP_HOST: 'localhost',
     SMTP_PORT: '1025',
     SMTP_SECURE: 'false',
-    MAIL_FROM: 'Aksharkul <lms@test.local>',
+    MAIL_FROM: 'Aaksharkul <lms@test.local>',
     LOG_LEVEL: 'error',
   });
   // Redis database 1 belongs to the tests: start every file without rate-limit counters or queued jobs.
@@ -184,7 +184,7 @@ For each new DAL read: one test that a user with access gets the data and one th
   SMTP_HOST=localhost
   SMTP_PORT=1025
   SMTP_SECURE=false
-  MAIL_FROM="Aksharkul <lms@localhost>"
+  MAIL_FROM="Aaksharkul <lms@localhost>"
   LOG_LEVEL=info
   E2E_PASSWORD=<openssl rand -hex 12>
   S3_ENDPOINT=http://localhost:9000        # M02: the compose stack's RustFS
