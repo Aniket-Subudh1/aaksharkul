@@ -2,19 +2,20 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
 // Tones picked from the course code, so a course without a picture keeps one look on every page (17 Oct 2026). Since
-// 12 Nov 2026 (DSW) each is a near-black tile lit from a corner by one colour of the brand gradient, in both themes.
+// 16 Dec 2026 they are Swaraloka's lesson tiles: ink lit by saffron from a corner, saffron with ink, and peach with ink.
 const TONES = [
   {
-    cover: 'bg-neutral-950 text-white [--cover-glow:radial-gradient(90%_130%_at_0%_100%,rgb(180_120_255/0.5),transparent_65%)]',
+    cover:
+      'bg-foreground text-white [--cover-glow:radial-gradient(90%_130%_at_0%_100%,rgb(255_129_46/0.45),transparent_65%)]',
     chip: 'bg-foreground/[0.06] text-foreground',
   },
   {
-    cover: 'bg-neutral-950 text-white [--cover-glow:radial-gradient(90%_130%_at_0%_100%,rgb(100_180_255/0.45),transparent_65%)]',
-    chip: 'bg-foreground/[0.06] text-foreground',
+    cover: 'bg-brand text-foreground',
+    chip: 'bg-brand-soft text-brand-ink',
   },
   {
-    cover: 'bg-neutral-950 text-white [--cover-glow:radial-gradient(90%_130%_at_0%_100%,rgb(255_180_100/0.4),transparent_65%)]',
-    chip: 'bg-foreground/[0.06] text-foreground',
+    cover: 'bg-brand-soft text-foreground',
+    chip: 'bg-brand-soft text-brand-ink',
   },
 ];
 

@@ -105,12 +105,12 @@ function LiveNow({ session, list, href }: { session: SessionList['live'][number]
   // follows the class from its page. Staff also keep the class page, where attendance is taken.
   const joins = list.view === 'student' || list.canManage;
   return (
-    <section className="brand-aurora flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5 text-white ring-1 ring-white/10 sm:p-6">
+    <section className="ink-hero flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5 text-white sm:p-6">
       <div className="grid gap-1">
-        <span className="inline-flex w-fit items-center gap-2 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 font-mono text-[0.625rem] tracking-[0.2em] uppercase">
+        <span className="text-foreground inline-flex w-fit items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-medium">
           <span className="relative flex size-1.5">
-            <span className="absolute inset-0 rounded-full bg-red-400 motion-safe:animate-ping" />
-            <span className="relative size-1.5 rounded-full bg-red-500" />
+            <span className="bg-brand absolute inset-0 rounded-full motion-safe:animate-ping" />
+            <span className="bg-brand relative size-1.5 rounded-full" />
           </span>
           Live now
         </span>

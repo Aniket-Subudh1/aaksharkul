@@ -834,7 +834,6 @@ export function AssessmentRunner({
 
   return (
     <div
-      data-theme={prefs.contrast ? 'light' : undefined}
       className={cn(
         'bg-background text-foreground min-h-dvh',
         p && 'print:hidden',

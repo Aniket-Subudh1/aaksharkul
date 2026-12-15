@@ -34,7 +34,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M09 Attainment & AI tagging | Done — awaiting human validation. Committed on main on 28 Oct 2026; pushed and deployed with M03c T19 | | Decisions in `docs/milestones/M09-attainment-ai.md`. Formula sign-off: Q-07 |
 | M10 Engagement & dashboards | Done — awaiting human validation. Committed on main on 28 Oct 2026, with the Home redesign; not pushed | | What engagement must mean: Q-26; students seeing their own score: Q-29 |
 | M11 Hardening & launch | Not started | | Hosting: Q-12 |
-| M12 DSW look | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: the Devsomeware (DSW) site's look, dark and light; plan in the 12 Nov 2026 entry |
+| M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme committed, shell, Home and lesson player to follow. Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
 | M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026 (entry of that date); its own mark: Q-64 |
 | M14 Roles | Done — awaiting human validation. M14a and M14b committed on main, not pushed | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
@@ -4618,3 +4618,51 @@ Request: the terminal output of `npm run dev`, which exited twice after "Upgrade
 - `npm run build`: exit 0, 83 pages, no warnings.
 - `npx next dev -p 3107` → "Ready"; `GET /login` 200 with the title "Sign in · Aksharkul"; `AGENTS.md` unchanged.
 - Not run: e2e tests.
+
+### 2026-12-16 · M12 · Saffron and white, light only · Claude Code, at Aniket's request
+
+On 15 Dec 2026 Aniket asked to "completely change the theme" to saffron and white, modelled on the best LMS designs. He rejected three blended mock-ups as "AI generated" and asked for an exact copy of one real design. The rebuilt mock-ups were copied as measured from three Dribbble shots, with their accent as saffron:
+- **Swaraloka – LMS Dashboard** (Nija Works): the dashboards.
+- **FleetYo** (Nija Works): the sidebar he asked for, because the menu can grow.
+- **Creative Mind** (Shakuro): the lesson player.
+
+They are on the Design canvas "Aksharkul saffron and white theme". On 16 Dec 2026 he answered the open questions: keep saffron `#FF812E`, a new PNG icon set, light only, "build it". The work is planned in four commits on main: this theme, the shell, Home, the lesson player. This entry is the first.
+
+**Scope.** A look-and-feel change with no requirement ID of its own. It replaces the DSW look of 12 Nov 2026 (M12) by the owner's decision of 16 Dec 2026.
+
+**Changed**
+- `app/globals.css`: one light palette in `:root`. Tokens: page `#f3f5f7`, white cards on `#e8eaec`, ink `#1e1e1e`, muted `#606060`, and new `brand`/`brand-soft`/`brand-ink` (saffron, peach, deep saffron). `rounded-2xl` is 20 px. Titles are Plus Jakarta Sans at medium weight with tight tracking (`.font-display`); the wordmark is `font-wordmark`. `eyebrow` is a plain muted label. New `ink-hero`. The `dark` variant is kept but never matches. Removed: the grain, `bg-grid`, `brand-border`, `.brand-aurora`, `.auth-wash`, and the grid, wash, noise and gradient tokens.
+- `app/layout.tsx`: Plus Jakarta Sans, Geist Mono, and Museo Moderno 600. Removed `data-theme` and the theme script.
+- `components/ui/{button,badge,input,textarea,native-select,table,progress}.tsx`: the main button is an ink pill and the outline one white, at medium weight. Badges are Swaraloka chips. Fields are white. Table headings are plain. Progress is saffron on peach (08 §5.1).
+- `components/course-cover.tsx`: ink, saffron and peach tones.
+- `components/brand-mark.tsx`: the black mark only.
+- `app/(auth)/layout.tsx`: grey page, white card, no theme switch.
+- `app/(app)/layout.tsx`: no theme switch; the wordmark in `font-wordmark`.
+- `app/(app)/courses/[offeringId]/live/page.tsx` and `app/(app)/profile/page.tsx`: `ink-hero` banners.
+- `components/assessment-runner.tsx`: high contrast no longer sets `data-theme`.
+- `lib/domain/email-templates.ts`: the email palette and font follow the tokens (08 §4 says to change both together).
+- `docs/08-UI-SYSTEM.md`: §1.7, §4, §5.1, §5.2.
+
+**Deleted**
+- `components/theme-toggle.tsx`: `ThemeToggle` (08 §5.2 row removed).
+- `public/textures/noise.png`: the grain.
+- `public/brand/mark-white.png`: the white mark, used only on dark.
+
+**Not done**
+- The sidebar, top bar, Home and lesson player layouts; the next entries.
+- The PNG icon set. A prompt pack is handed to Aniket to generate, as for DSW. The DSW marks stay until the files arrive, replaced file for file.
+- Pages not yet walked in the browser beyond those named under Verification.
+
+**Assumptions**
+- The main button is ink, not saffron. The mock-ups use ink pills, and white text on saffron fails contrast.
+- The live room, video player and code editor keep their fixed dark surfaces.
+
+**Open questions** — none new.
+
+**Verification**
+- `npm run typecheck`: exit 0.
+- `npx eslint` on the changed files: exit 0. `npx prettier --write` on the changed files.
+- `npm run test`: 43 files, 687 tests passed.
+- `npm run build`: exit 0, 83 pages, no warnings.
+- `npm run start:e2e` against the local `lms_e2e` database with a throwaway Redis. Pictures taken with Playwright, at 1440 px, of `/login` (signed out) and of `/home` and `/courses` signed in as `student01`: grey page, white cards, ink buttons, saffron covers and chips. The pictures are not in the repository.
+

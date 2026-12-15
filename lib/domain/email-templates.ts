@@ -5,18 +5,18 @@ type Recipient = { to: string; name: string; link: string };
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// The LMS's own look in its light theme, DSW (08 §4): Geist, the light tokens of app/globals.css as hex, a white
-// hairline card with round corners on the paper page, a near-black pill button, small uppercase labels over hairlines. Inline styles
+// Aksharkul's own look, saffron and white (08 §4): Plus Jakarta Sans, the tokens of app/globals.css as hex, a white
+// hairline card with round corners on the grey page, an ink pill button, small muted labels over hairlines. Inline styles
 // and tables only: mail clients drop <style> blocks, and Outlook ignores flexbox, grid and max-width on divs.
-const PRIMARY = '#0c0c0d';
-const INK = '#0c0c0d';
-const MUTED = 'color:#626266';
-const PAGE = '#f4f4f1';
-const HAIRLINE = '#e2e2de';
-const DESTRUCTIVE = '#c0262d';
-const FONT = "font-family:Geist,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const PRIMARY = '#1e1e1e';
+const INK = '#1e1e1e';
+const MUTED = 'color:#606060';
+const PAGE = '#f3f5f7';
+const HAIRLINE = '#e8eaec';
+const DESTRUCTIVE = '#c8102e';
+const FONT = "font-family:'Plus Jakarta Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const MONO = "font-family:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
-const LABEL = `${MONO};font-size:10.5px;font-weight:500;letter-spacing:0.2em;text-transform:uppercase`;
+const LABEL = 'font-size:13px;font-weight:400';
 const TABLE = 'role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"';
 const SIGN_OFF = `\n\n—\n${BRAND.product} · ${BRAND.legal}\n`;
 
@@ -26,7 +26,7 @@ function layout(mail: { origin: string; preview: string; label: string; heading:
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light">' +
-    '<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet"></head>' +
+    '<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet"></head>' +
     `<body style="margin:0;padding:0;background:${PAGE};${FONT};color:${INK};-webkit-font-smoothing:antialiased">` +
     // The line an inbox shows after the subject.
     `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(mail.preview)}</div>` +
@@ -36,9 +36,9 @@ function layout(mail: { origin: string; preview: string; label: string; heading:
     `<td style="padding-right:10px;vertical-align:middle"><img src="${escapeHtml(mail.origin)}/brand/logo-email.png" width="28" height="28" alt="" style="display:block;border:0"></td>` +
     '<td style="vertical-align:middle;line-height:1.3">' +
     `<div style="font-size:15px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${INK}">${BRAND.product}</div>` +
-    `<div style="${LABEL};font-size:9px;${MUTED}">Learning Management System</div>` +
+    `<div style="${LABEL};font-size:11px;${MUTED}">Learning Management System</div>` +
     '</td></tr></table></td></tr>' +
-    `<tr><td style="background:#ffffff;border:1px solid ${HAIRLINE};border-radius:16px;padding:28px 28px 26px;font-size:14px;line-height:1.6">` +
+    `<tr><td style="background:#ffffff;border:1px solid ${HAIRLINE};border-radius:20px;padding:28px 28px 26px;font-size:14px;line-height:1.6">` +
     `<p style="margin:0 0 6px;${LABEL};${MUTED}">${escapeHtml(mail.label)}</p>` +
     `<h1 style="margin:0 0 18px;font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-0.01em;color:${INK}">${escapeHtml(mail.heading)}</h1>` +
     mail.body +
@@ -74,7 +74,7 @@ const fallbackLink = (href: string) =>
 function codeBox(label: string, code: string, hint: string): string {
   return (
     `<table ${TABLE} style="margin:20px 0 0"><tr>` +
-    `<td align="center" style="background:#ebebe7;border:1px solid #e2e2de;border-radius:12px;padding:18px 12px 16px">` +
+    `<td align="center" style="background:#f9f9f9;border:1px solid #f0f0f0;border-radius:12px;padding:18px 12px 16px">` +
     `<p style="margin:0;${LABEL};color:${PRIMARY}">${escapeHtml(label)}</p>` +
     `<p style="margin:8px 0 6px;padding-left:0.3em;${MONO};font-size:30px;line-height:1.2;font-weight:600;letter-spacing:0.3em;color:${INK};-webkit-user-select:all;user-select:all">${escapeHtml(code)}</p>` +
     `<p style="margin:0;font-size:13px;${MUTED}">${escapeHtml(hint)}</p>` +
@@ -264,7 +264,7 @@ function calendarLinks(event: { title: string; start: Date; end: Date; details: 
 
 // The LMS's outline button.
 const calendarButton = (label: string, href: string) =>
-  `<a href="${escapeHtml(href)}" style="display:inline-block;margin:0 4px 8px;padding:7px 14px;border:1px solid #e2e2de;border-radius:999px;background:#ffffff;font-size:13px;font-weight:500;line-height:18px;color:${INK};text-decoration:none">${escapeHtml(label)}</a>`;
+  `<a href="${escapeHtml(href)}" style="display:inline-block;margin:0 4px 8px;padding:7px 14px;border:1px solid #e6e6e6;border-radius:999px;background:#ffffff;font-size:13px;font-weight:500;line-height:18px;color:${INK};text-decoration:none">${escapeHtml(label)}</a>`;
 
 // M03c T4: a meeting's invitation, its update or its cancellation, with the calendar file (06 §8.7). T14 (decision 9):
 // everyone's link is their own and opens the meeting with the passcode, no account needed; signed in to the LMS, a

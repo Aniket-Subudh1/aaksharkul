@@ -47,8 +47,8 @@ function TableHead({ className, ...props }: React.ComponentProps<'th'>) {
     <th
       data-slot="table-head"
       className={cn(
-        // Local change from shadcn 4.21.4 (DSW, 12 Nov 2026): a monospaced uppercase header in the muted colour.
-        'text-muted-foreground h-10 px-2 text-left align-middle font-mono text-[0.65625rem] font-medium tracking-[0.14em] uppercase whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
+        // Local change from shadcn 4.21.4 (16 Dec 2026): a small header in the muted colour, sentence case.
+        'text-muted-foreground h-10 px-2 text-left align-middle text-[0.8125rem] font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-[2px]',
         className,
       )}
       {...props}
