@@ -16,7 +16,19 @@ export default function AuthLayout({ children }: LayoutProps<'/'>) {
       <main className="motion-safe:animate-in motion-safe:fade-in-0 mx-auto flex w-full max-w-[27rem] flex-1 flex-col justify-center px-5 py-10 motion-safe:duration-700">
         <div className="surface p-6 sm:p-8">{children}</div>
       </main>
-      <p className="text-muted-foreground px-5 pb-6 text-center text-xs">© {BRAND.legal}</p>
+      <p className="text-muted-foreground px-5 pb-6 text-center text-xs">
+        © {BRAND.legal} · Page icons adapted from{' '}
+        <a
+          href="https://www.figma.com/community/file/1166831539721848736"
+          className="underline-offset-2 hover:underline"
+        >
+          Solar by 480 Design
+        </a>
+        ,{' '}
+        <a href="https://creativecommons.org/licenses/by/4.0/" className="underline-offset-2 hover:underline">
+          CC BY 4.0
+        </a>
+      </p>
     </div>
   );
 }

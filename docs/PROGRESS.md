@@ -34,7 +34,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M09 Attainment & AI tagging | Done — awaiting human validation. Committed on main on 28 Oct 2026; pushed and deployed with M03c T19 | | Decisions in `docs/milestones/M09-attainment-ai.md`. Formula sign-off: Q-07 |
 | M10 Engagement & dashboards | Done — awaiting human validation. Committed on main on 28 Oct 2026, with the Home redesign; not pushed | | What engagement must mean: Q-26; students seeing their own score: Q-29 |
 | M11 Hardening & launch | Not started | | Hosting: Q-12 |
-| M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme, shell, Home, the lesson player and the sweep of DSW leftovers committed; the new PNG icons to follow (prompt pack handed over). Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
+| M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme, shell, Home, the lesson player, the sweep of DSW leftovers and the flat Solar page icons committed. Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
 | M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026 (entry of that date); its own mark: Q-64 |
 | M14 Roles | Done — awaiting human validation. M14a and M14b committed on main, not pushed | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
@@ -4809,4 +4809,28 @@ The last DSW habits are swept out of the pages the earlier M12 entries did not r
 - Prettier, ESLint and `tsc --noEmit` on the 17 changed files: clean.
 - `npm run build`: exit 0.
 - On `npm run start:e2e`, Playwright pictures at 1440 px: `/admin/users` as admin (sentence-case heading band), CUTM1602's Overview and Lessons tab as `student01` (saffron bars, the done module's disc), and its Marks tab as `faculty1`.
+
+### 2026-12-16 · M12 · Flat page icons from Solar · Claude Code, at Aniket's request
+
+Aniket asked for flat 2D page icons in place of the generated 3D ones, and picked Solar's bold-duotone set from four free flat sets mocked in the app's sidebar, header and cards (the others were Phosphor duotone, Hugeicons line, and Tabler line on a peach tile). The 98 files in `public/icons/` are replaced file for file, so no code changes; the prompt pack written earlier for generating new icons is no longer needed.
+
+**Changed**
+- `public/icons/*.png`, all 98: one Solar bold-duotone icon each, in saffron `#FF812E` with its second layer at 50%, 1024 × 1024 on a transparent ground, as before. The folder shrinks from 45 MB to 2.7 MB. Each file keeps its subject (a calendar with a tick for attendance, a bell for notifications); the file-to-icon list is in 08 §5.2.
+- `app/(auth)/layout.tsx`: the line under the sign-in card adds the credit the licence asks for: "Page icons adapted from Solar by 480 Design, CC BY 4.0", both linked.
+- `docs/08-UI-SYSTEM.md`: §1 rule 5 and the `PageIcon` row describe the new marks, how to add one, and the source of each file.
+- `docs/PROGRESS.md`: the M12 row.
+
+**Not done**
+- Nothing in the product other than the sign-in screens shows the credit; an About or legal page would be the other natural place for it, and none exists.
+
+**Assumptions**
+- The sign-in footer is a reasonable place for the CC BY 4.0 attribution: every user passes it, and it already carries the copyright line.
+- Six icons not yet shown anywhere (`approval`, `assistants`, `explore`, `learners`, `opencourse`, `register`) were replaced too, so the folder is one set.
+
+**Open questions** — none new.
+
+**Verification**
+- Every Solar name was checked against the set's data (`@iconify-json/solar` 1.2.18, downloaded to a scratch folder, not added to the repo), with no icon used twice; the PNGs are 1024 × 1024 RGBA.
+- `npm run check`: lint exit 0 (the two existing warnings), typecheck exit 0, 43 files and 687 tests passed. `npm run build`: exit 0.
+- On `npm run start:e2e`, Playwright pictures of the sign-in page (credit line), Home as `admin` and `faculty1` at 1440 px and as `student01` at 390 px, and CUTM1602's Assessments tab as `faculty1` (sidebar, workspace tabs, count tiles, type badges).
 
