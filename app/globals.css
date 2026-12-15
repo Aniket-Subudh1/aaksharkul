@@ -142,8 +142,12 @@
 }
 
 @layer base {
+  /* Scrollbars are thin, a quiet translucent thumb on no track: the browser's default bar was a grey slab inside the
+     sidebar and every panel that scrolls. */
   * {
     @apply border-border outline-ring/50;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--muted-foreground) 35%, transparent) transparent;
   }
   body {
     @apply bg-background text-foreground antialiased;

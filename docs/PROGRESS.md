@@ -4891,3 +4891,22 @@ Aniket asked for an original, meaningful logo. Four ideas were drawn from scratc
 - The invitation email rendered from `invitationEmail` to HTML and pictured: the mark at 28 px beside “Aaksharkul”.
 - A pdfkit page drawn as `worker/jobs/test-files.ts` draws its heading and certificate: the transparent `logo-print.png` renders cleanly at 34 and 62 pt.
 
+### 2026-12-16 · M12 · Thin scrollbars · Claude Code, at Aniket's request
+
+Aniket pointed at the sidebar's scrollbar, the browser's default grey slab inside the white panel, and said it looks bad. The same bar showed in every one of the 39 panels that scroll (tables, dialogs, the course tab row), so the fix is one rule for all of them.
+
+**Changed**
+- `app/globals.css`: the base layer's `*` rule adds `scrollbar-width: thin` and `scrollbar-color`, a translucent `--muted-foreground` thumb on a transparent track.
+- `docs/08-UI-SYSTEM.md` §4: a Scrollbars line.
+
+**Not done**
+- Safari draws its own overlay scrollbars and ignores `scrollbar-color`; it already hides them until scrolling on macOS.
+
+**Assumptions** — none.
+
+**Open questions** — none new.
+
+**Verification**
+- `npm run build`: exit 0.
+- On `npm run start:e2e`, Chromium with scrollbars shown (`--hide-scrollbars` off), as `admin` at 1280 × 720: the sidebar content scrolls (915 px in 544) with the thin thumb; the computed style reads `thin` and the 35 % grey; the course workspace's tab row and the page show the same bar.
+
