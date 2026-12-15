@@ -14,8 +14,8 @@
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
   /* Titles: the text face, medium and tightly tracked (the `.font-display` rule below), as Swaraloka's headings. */
   --font-display: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-  /* The AAKSHARKUL wordmark alone. */
-  --font-wordmark: var(--font-museo-moderno), var(--font-jakarta), sans-serif;
+  /* The Aaksharkul wordmark alone, and अक्षरकुल under it on the sign-in screens. */
+  --font-wordmark: var(--font-eczar), Georgia, serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

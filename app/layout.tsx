@@ -1,18 +1,13 @@
 import type { Metadata } from 'next';
-import { Geist_Mono, MuseoModerno, Plus_Jakarta_Sans } from 'next/font/google';
+import { Eczar, Geist_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import { BRAND } from '@/lib/schemas/common';
 import './globals.css';
 
-// Saffron and white (08 §4): Plus Jakarta Sans for text and titles, Geist Mono for codes and clocks, Museo Moderno for
-// the wordmark alone.
+// Saffron and white (08 §4): Plus Jakarta Sans for text and titles, Geist Mono for codes and clocks, Eczar for the
+// wordmark alone. Only Latin is preloaded; Eczar's Devanagari loads where अक्षरकुल is shown (the sign-in screens).
 const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], display: 'swap', variable: '--font-jakarta' });
 const geistMono = Geist_Mono({ subsets: ['latin'], display: 'swap', variable: '--font-geist-mono' });
-const museoModerno = MuseoModerno({
-  subsets: ['latin'],
-  display: 'swap',
-  weight: '600',
-  variable: '--font-museo-moderno',
-});
+const eczar = Eczar({ subsets: ['latin'], display: 'swap', weight: ['500', '600'], variable: '--font-eczar' });
 
 export const metadata: Metadata = {
   title: { default: BRAND.product, template: `%s · ${BRAND.product}` },
@@ -21,7 +16,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className={`${jakarta.variable} ${geistMono.variable} ${museoModerno.variable}`}>
+    <html lang="en" className={`${jakarta.variable} ${geistMono.variable} ${eczar.variable}`}>
       <body>{children}</body>
     </html>
   );

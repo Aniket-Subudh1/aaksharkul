@@ -35,7 +35,7 @@ function layout(mail: { origin: string; preview: string; label: string; heading:
     '<tr><td style="padding:0 2px 16px"><table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>' +
     `<td style="padding-right:10px;vertical-align:middle"><img src="${escapeHtml(mail.origin)}/brand/logo-email.png" width="28" height="28" alt="" style="display:block;border:0"></td>` +
     '<td style="vertical-align:middle;line-height:1.3">' +
-    `<div style="font-size:15px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${INK}">${BRAND.product}</div>` +
+    `<div style="font-family:Eczar,Georgia,'Times New Roman',serif;font-size:20px;font-weight:600;line-height:1.1;color:${INK}">${BRAND.product}</div>` +
     `<div style="${LABEL};font-size:11px;${MUTED}">Learning Management System</div>` +
     '</td></tr></table></td></tr>' +
     `<tr><td style="background:#ffffff;border:1px solid ${HAIRLINE};border-radius:20px;padding:28px 28px 26px;font-size:14px;line-height:1.6">` +

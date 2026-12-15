@@ -35,7 +35,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M10 Engagement & dashboards | Done — awaiting human validation. Committed on main on 28 Oct 2026, with the Home redesign; not pushed | | What engagement must mean: Q-26; students seeing their own score: Q-29 |
 | M11 Hardening & launch | Not started | | Hosting: Q-12 |
 | M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme, shell, Home, the lesson player, the sweep of DSW leftovers and the flat Solar page icons committed. Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
-| M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026, spelled Aaksharkul from 16 Dec 2026 (entries of those dates); its own mark: Q-64 |
+| M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026, spelled Aaksharkul from 16 Dec 2026 (entries of those dates); its own mark, the lotus of pages, since 16 Dec 2026 (Q-64) |
 | M14 Roles | Done — awaiting human validation. M14a and M14b committed on main, not pushed | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
 
@@ -110,7 +110,7 @@ Owner `@client` = Saneev Sir / CUTM; `@dev` = delivery team. "Blocks" names what
 | Q-64 | The student app's web build runs on another origin than the LMS. Should `/api/mobile/v1` answer CORS for it, and for which origins? | @dev (Swagat) | No CORS: the iOS and Android apps do not need it | the app's web build | Open |
 | Q-65 | The DAL reads (`lib/data/*`) call `requireViewer()`, which reads the cookie. For M16b on, should `getViewer()` also accept a mobile bearer token, or should each read take the viewer as an argument? | @dev (Swagat) | — | — | Decided 26 Nov 2026 (M16b, Swagat asked for all the routes with nothing on the web affected): `getViewer()` falls back to the token, so no DAL function changes (M16 milestone file) |
 | Q-36 | After the first publish, a teacher's saved edits to the plan and calendar show on the Overview at once; publishing again only notifies and emails students (05 §3.8 keeps one plan per offering, no draft copy). Should students see only the last published version instead? That needs a draft copy of the plan and calendar | @client | As built: saved edits are visible; the Course plan page says so before publishing again (A-49) | — | Open |
-| Q-64 | Should Aaksharkul have its own mark? Until then Devsomeware's mark stays beside the AAKSHARKUL wordmark, alone on the 404 page, in emails and PDFs, and as the favicon and app icon | @dev | Devsomeware's mark | — | Open |
+| Q-64 | Should Aaksharkul have its own mark? | @dev | Yes. Aniket picked the lotus of pages from four mock-ups, with an Eczar wordmark from six, on 16 Dec 2026; it replaces Devsomeware's mark in the sidebar, sign-in, 404, emails, PDFs, favicon and app icon (08 §4, Product name and mark) | 16 Dec 2026 | Decided |
 | Q-65 | Are the domains (aaksharkul.com, .in, .ai) and the trademark free for the spelling "Aaksharkul"? The 15 Dec knockout covered "aksharkul" only | @client | The name ships as spelled; registration waits on the check | — | Open |
 
 ## 4. Assumptions register
@@ -4859,4 +4859,35 @@ Aniket asked to spell the product "Aaksharkul" everywhere. `BRAND.product` carri
 **Verification**
 - `grep -rni aksharkul` over the repo, outside `node_modules`, `.next` and dated PROGRESS entries: no old spelling left.
 - `npm run check`: lint exit 0 (the two existing warnings), typecheck exit 0, 43 files and 687 tests passed. The e2e specs whose text changed (auth, bank, results) were not run here: auth needs a mail catcher.
+
+### 2026-12-16 · M13 · Aaksharkul's own mark · Claude Code, at Aniket's request
+
+Aniket asked for an original, meaningful logo. Four ideas were drawn from scratch and mocked where the mark lives (a diya made of a book, an arch built from the letter A, अ under a roof, a lotus of pages); Aniket picked the lotus, said its wordmark "could be much much better", and picked Eczar from six typefaces mocked with it. It replaces Devsomeware's mark everywhere (Aniket's answer on placement); Devsomeware stays the publisher in the © line and email footers. Closes Q-64.
+
+**Changed**
+- `public/brand/mark.png` (new, 500 px) replaces `mark-black.png` (removed); `public/brand/logo-email.png` (64 px) and `logo-print.png` (256 px) are the same drawing, so the email template and the PDF job load them unchanged.
+- `app/icon.png` (512 px): the mark, white petals, on an ink rounded square. `app/favicon.ico`: a real ICO at 16, 32 and 48 px (it was a 584 px PNG under an .ico name), the same tile with the mark enlarged to stay legible.
+- `components/brand-mark.tsx`: loads `mark.png`.
+- `app/layout.tsx`, `app/globals.css`: Eczar (500, 600; Latin preloaded) replaces Museo Moderno as `font-wordmark`.
+- `app/(app)/layout.tsx`: the sidebar lockup is the 32 px mark beside “Aaksharkul” in Eczar 600, title case, no tracking.
+- `app/(auth)/layout.tsx`: the sign-in lockup is the 40 px mark, “Aaksharkul”, and under it अक्षरकुल (`lang="hi"`) · Learning Management System.
+- `lib/domain/email-templates.ts`: the email's wordmark in title case, Eczar falling back to Georgia.
+- `docs/08-UI-SYSTEM.md`: §3 (the lockup) and §4 (type, Product name and mark, typography). Here Q-64 and the M13 row.
+
+**Not done**
+- The PDFs keep their small Helvetica eyebrow with the name in capitals; pdfkit's built-in fonts carry no Eczar, and adding one would mean shipping a font file.
+- The mark's SVG master is not in the repo: nothing loads it. It is in this session's scratch folder; ask for it if a designer needs it.
+- No trademark search was made; see Q-65.
+
+**Assumptions**
+- अक्षरकुल shows on the sign-in screens only, as proposed with the wordmarks; the sidebar and emails show the Latin name alone.
+- The app icon and favicon use the ink tile so the mark reads on light and dark browser tabs.
+
+**Open questions** — Q-65 (domains and trademark for the new spelling) stays open.
+
+**Verification**
+- `npm run check`: lint exit 0 (the two existing warnings), typecheck exit 0, 43 files and 687 tests passed. `npm run build`: exit 0.
+- On `npm run start:e2e`, Playwright pictures of the sign-in page at 1440 and 390 px (Eczar's Devanagari subset loaded there; `<link rel=icon>` points at `favicon.ico` 48×48 and `icon.png` 512×512), the sidebar open and folded as `faculty1`, and the 404 page.
+- The invitation email rendered from `invitationEmail` to HTML and pictured: the mark at 28 px beside “Aaksharkul”.
+- A pdfkit page drawn as `worker/jobs/test-files.ts` draws its heading and certificate: the transparent `logo-print.png` renders cleanly at 34 and 62 pt.
 

@@ -94,8 +94,8 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
             href="/home"
             className="focus-visible:ring-ring/50 flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:ring-[3px] focus-visible:outline-none"
           >
-            <BrandMark priority className="size-6.5" />
-            <span className="font-wordmark text-[1.1875rem] tracking-[0.16em] uppercase group-data-[collapsible=icon]:sr-only">
+            <BrandMark priority className="size-8" />
+            <span className="font-wordmark pt-1 text-[1.4375rem] leading-none font-semibold tracking-[-0.01em] group-data-[collapsible=icon]:sr-only">
               {BRAND.product}
             </span>
           </Link>

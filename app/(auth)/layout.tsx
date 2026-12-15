@@ -7,10 +7,15 @@ export default function AuthLayout({ children }: LayoutProps<'/'>) {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="flex items-center gap-3 px-5 py-4 sm:px-10">
-        <BrandMark priority className="size-8" />
-        <span className="grid gap-1.5 leading-none">
-          <span className="font-wordmark text-[0.9375rem] tracking-[0.14em] uppercase">{BRAND.product}</span>
-          <span className="text-muted-foreground text-[0.6875rem]">Learning Management System</span>
+        <BrandMark priority className="size-10" />
+        <span className="grid gap-1 leading-none">
+          <span className="font-wordmark pt-1 text-[1.375rem] font-semibold tracking-[-0.01em]">{BRAND.product}</span>
+          <span className="text-muted-foreground text-xs">
+            <span lang="hi" className="font-wordmark font-medium">
+              अक्षरकुल
+            </span>{' '}
+            · Learning Management System
+          </span>
         </span>
       </header>
       <main className="motion-safe:animate-in motion-safe:fade-in-0 mx-auto flex w-full max-w-[27rem] flex-1 flex-col justify-center px-5 py-10 motion-safe:duration-700">
