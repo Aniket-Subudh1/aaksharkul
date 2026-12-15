@@ -4666,3 +4666,36 @@ They are on the Design canvas "Aksharkul saffron and white theme". On 16 Dec 202
 - `npm run build`: exit 0, 83 pages, no warnings.
 - `npm run start:e2e` against the local `lms_e2e` database with a throwaway Redis. Pictures taken with Playwright, at 1440 px, of `/login` (signed out) and of `/home` and `/courses` signed in as `student01`: grey page, white cards, ink buttons, saffron covers and chips. The pictures are not in the repository.
 
+### 2026-12-16 · M12 · The FleetYo shell · Claude Code, at Aniket's request
+
+On the mock-ups Aniket asked for a sidebar instead of Swaraloka's top pills, "because the nav options could be more". The sidebar and top bar are copied from Nija Works' FleetYo dashboard, the same studio as Swaraloka: stacked white panels, labelled groups split by hairlines, a tinted current item, and a breadcrumb bar with outlined controls (08 §3).
+
+**Changed**
+- `app/(app)/layout.tsx`: the sidebar is three `surface` panels: the lockup with the fold button, the menu that scrolls on its own, and the account. It folds to a 68 px rail and is a sheet below 768 px. The top bar is a sticky panel with the breadcrumb, the date and the bell. The user chip and its menu leave the top bar for the account panel.
+- `components/app-nav.tsx`: the menu's groups are now Main menu, Teaching ("Learning" for a student or candidate), Insights, Structure, Records and System. Structure's fold-out becomes a group of its own, with Overview for `/admin`. Notifications leaves the menu for the bell, and Profile and Sign out move to the account menu. Rows are 36 px, with the current item on peach in deep saffron. `AppBreadcrumb` prints the group, then the page. New `AppAccount`: the account panel and its menu, a client part because Profile has to close the phone's sheet.
+- `app/globals.css`: the print rule hides the top bar by its own `print:hidden` class.
+- `tests/e2e/auth.spec.ts`: on a phone, Profile is reached through the account menu.
+- `tests/e2e/admin-structure.spec.ts`: Structure's landing is "Overview", and a student has no "Departments" link.
+- `docs/08-UI-SYSTEM.md`: §3 (shell, groups table), §5.2 (`AppNav`, `AppBreadcrumb`, `AppAccount`).
+
+**Not done**
+- The canvas's role board shows a head of department's Reports and Offerings in a "Department" group. The code puts them under Insights and Structure, the groups an admin has. That keeps one place per link for someone with both roles.
+- The menu still shows the DSW PNG marks until the new set arrives.
+
+**Assumptions**
+- The top bar stays in view as the page scrolls (it did before), on a strip of page colour.
+
+**Open questions** — none new.
+
+**Verification**
+- `npm run check`: lint exit 0 (the two existing warnings), typecheck exit 0, 43 files and 687 tests passed.
+- `npm run build`: exit 0, no warnings.
+- On `npm run start:e2e` (local `lms_e2e`, throwaway Redis), Playwright pictures at 1440 px:
+  - as `admin`: `/admin/departments` (the menu panel scrolls with Records cut off), `/admin/users` folded to the rail, and the account menu open
+  - as `student01`: `/home`
+  - at 390 px as `student01`: the sheet open; `scrollWidth` 390
+
+  The pictures are not in the repository.
+- Signing out through the account menu as `faculty1`: back on `/login`.
+- `npx playwright test tests/e2e/auth.spec.ts tests/e2e/admin-structure.spec.ts`: 8 passed, 1 failed. The failure is "invited admin sets a password…": no mail catcher runs on `localhost:1025` here, so the invitation email never arrived (`ECONNREFUSED` in the worker). It fails before the sign-out step.
+

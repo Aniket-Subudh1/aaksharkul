@@ -24,7 +24,7 @@ async function signIn(page: Page, email: string) {
 
 test('admin adds a department, finds a user and opens a course workspace', async ({ page }) => {
   await signIn(page, 'admin@seed.cutm.test');
-  await page.getByRole('link', { name: 'Structure', exact: true }).click();
+  await page.getByRole('link', { name: 'Overview', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Academic structure' })).toBeVisible();
 
   const code = `T${String(run).slice(-8)}`;
@@ -151,7 +151,7 @@ test('faculty drops and re-adds a student with a CSV of changes', async ({ page 
 
 test('a student sees only their own course and cannot open administration', async ({ page }) => {
   await signIn(page, 'student01@seed.cutm.test');
-  await expect(page.getByRole('link', { name: 'Structure', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Departments', exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'My courses', exact: true }).click();
   await expect(page).toHaveURL(/\/courses$/);
   await findCourse(page, 'CUTM1602 · Programming in C · 2026-ODD · A');

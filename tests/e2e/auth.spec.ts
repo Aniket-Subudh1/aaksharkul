@@ -178,11 +178,12 @@ test('phone width: no horizontal scroll and the sidebar opens as a sheet', async
   await noHorizontalScroll();
   await setPassword(page, createAdmin(email, 'Sita Das'), 'first-password-123');
   await noHorizontalScroll();
-  await expect(page.getByRole('link', { name: 'Profile', exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Sita Das' })).toBeHidden();
   await page.getByRole('button', { name: 'Toggle Sidebar' }).click();
-  await page.getByRole('link', { name: 'Profile', exact: true }).click();
+  await page.getByRole('button', { name: 'Sita Das' }).click();
+  await page.getByRole('menuitem', { name: 'Profile' }).click();
   await expect(page).toHaveURL(/\/profile$/);
-  await expect(page.getByRole('link', { name: 'Profile', exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Sita Das' })).toBeHidden();
   await noHorizontalScroll();
 });
 

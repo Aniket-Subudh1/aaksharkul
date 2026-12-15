@@ -1,19 +1,9 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
 import { connection } from 'next/server';
-import { BellIcon, CalendarBlankIcon, CaretDownIcon, SignOutIcon, UserCircleIcon } from '@phosphor-icons/react/ssr';
-import { logout } from '@/app/(auth)/actions';
-import { AppBreadcrumb, AppNav } from '@/components/app-nav';
+import { BellIcon, CalendarBlankIcon } from '@phosphor-icons/react/ssr';
+import { AppAccount, AppBreadcrumb, AppNav } from '@/components/app-nav';
 import { BrandMark } from '@/components/brand-mark';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Sidebar,
@@ -25,7 +15,6 @@ import {
   SidebarMenuSkeleton,
   SidebarProvider,
   SidebarRail,
-  SidebarSeparator,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
 import { getViewer } from '@/lib/auth/session';
@@ -33,66 +22,40 @@ import { unreadCount } from '@/lib/data/notifications';
 import { formatLongDate, initials, ROLE_LABEL } from '@/lib/format';
 import { BRAND, ROLES } from '@/lib/schemas/common';
 
-// DSW's header pill: a hairline and a faint translucent fill that deepens on hover.
+// FleetYo's outlined controls in the top bar: white on a hairline, a faint grey on hover.
 const PILL =
-  'border-foreground/12 bg-foreground/[0.04] text-foreground/80 hover:bg-foreground/[0.08] hover:text-foreground focus-visible:ring-ring/50 shrink-0 rounded-full border transition-colors outline-none focus-visible:ring-[3px]';
+  'border-input bg-card text-foreground hover:bg-accent focus-visible:ring-ring/50 shrink-0 rounded-full border transition-colors outline-none focus-visible:ring-[3px]';
 
-async function UserMenu() {
+async function Account() {
   const viewer = await getViewer();
   if (!viewer) return null;
-  const unread = await unreadCount();
   const role = ROLES.find((r) => viewer.roles.includes(r));
   return (
-    <>
-      {/* COM-03: the unread count sits on a bell beside the user chip, inside this Suspense boundary (T6). */}
-      <Link
-        href="/notifications"
-        aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
-        className={`${PILL} relative grid size-9 place-items-center`}
-      >
-        <BellIcon className="size-4" />
-        {unread > 0 && (
-          <span className="bg-destructive text-background ring-background absolute -top-1 -right-1 grid h-4.5 min-w-4.5 place-items-center rounded-full px-1 text-[0.625rem] font-semibold tabular-nums ring-2">
-            {unread > 99 ? '99+' : unread}
-          </span>
-        )}
-      </Link>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          className={`${PILL} data-[state=open]:bg-foreground/[0.08] flex h-9 items-center gap-2 p-1 md:pr-3`}
-        >
-          <Avatar className="size-7">
-            <AvatarFallback className="bg-primary text-primary-foreground text-[0.6875rem] font-bold">
-              {initials(viewer.name)}
-            </AvatarFallback>
-          </Avatar>
-          <span className="sr-only max-w-44 truncate text-[0.8125rem] font-medium md:not-sr-only">{viewer.name}</span>
-          <CaretDownIcon className="text-muted-foreground size-4 max-md:hidden" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuLabel className="grid font-normal">
-            <span className="truncate font-medium">{viewer.name}</span>
-            <span className="text-muted-foreground truncate text-xs">{viewer.email}</span>
-            <span className="eyebrow mt-1 truncate">{role && ROLE_LABEL[role]}</span>
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem asChild>
-            <Link href="/profile">
-              <UserCircleIcon />
-              Profile
-            </Link>
-          </DropdownMenuItem>
-          <form action={logout}>
-            <DropdownMenuItem asChild variant="destructive">
-              <button type="submit" className="w-full">
-                <SignOutIcon />
-                Sign out
-              </button>
-            </DropdownMenuItem>
-          </form>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
+    <AppAccount
+      name={viewer.name}
+      email={viewer.email}
+      role={role ? ROLE_LABEL[role] : ''}
+      initials={initials(viewer.name)}
+    />
+  );
+}
+
+// COM-03: the unread count on a small red badge over the bell.
+async function Bell() {
+  const unread = await unreadCount();
+  return (
+    <Link
+      href="/notifications"
+      aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+      className={`${PILL} relative grid size-10 place-items-center`}
+    >
+      <BellIcon className="size-5" />
+      {unread > 0 && (
+        <span className="bg-destructive ring-card absolute -top-1 -right-1 grid h-4.5 min-w-4.5 place-items-center rounded-full px-1 text-[0.6875rem] font-semibold text-white tabular-nums ring-2">
+          {unread > 99 ? '99+' : unread}
+        </span>
+      )}
+    </Link>
   );
 }
 
@@ -101,40 +64,47 @@ async function Nav() {
   return <AppNav roles={viewer?.roles ?? []} />;
 }
 
+async function Crumbs() {
+  const viewer = await getViewer();
+  return <AppBreadcrumb roles={viewer?.roles ?? []} />;
+}
+
 async function Today() {
   await connection();
   return (
-    <p className={`${PILL} flex h-9 items-center gap-2 px-3.5 text-[0.8125rem] font-medium max-lg:hidden`}>
-      <CalendarBlankIcon className="size-4" />
-      {formatLongDate(new Date())}
-    </p>
+    <>
+      <p className={`${PILL} flex h-10 items-center gap-2 px-4 text-sm font-medium max-lg:hidden`}>
+        <CalendarBlankIcon className="size-4.5" />
+        {formatLongDate(new Date())}
+      </p>
+      <span aria-hidden="true" className="bg-input mx-0.5 h-5.5 w-px max-lg:hidden" />
+    </>
   );
 }
 
+// The shell, copied from Nija Works' FleetYo dashboard (Aniket, 16 Dec 2026; 08 §3): on the grey page, the sidebar is
+// three white panels (the lockup, the menu, the account) and the top bar a fourth. The menu panel scrolls on its own,
+// so the lockup and the account stay in view.
 export default function AppLayout({ children }: LayoutProps<'/'>) {
   return (
-    <SidebarProvider className="[--sidebar-width:16rem]!">
-      {/* The DSW shell (Aniket, 12 Nov 2026): the sidebar is the page colour with a hairline on its right. */}
-      <Sidebar collapsible="icon">
-        <SidebarHeader className="px-3 pt-4 pb-0 group-data-[collapsible=icon]:px-2 group-data-[collapsible=icon]:pt-3">
+    <SidebarProvider className="[--sidebar-width-icon:5.375rem]! [--sidebar-width:17.125rem]!">
+      <Sidebar collapsible="icon" className="py-[1.125rem] pl-[1.125rem] group-data-[side=left]:border-r-0">
+        <SidebarHeader className="surface h-15 shrink-0 flex-row items-center gap-2 py-0 pr-3 pl-4.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 in-data-[mobile=true]:mx-3 in-data-[mobile=true]:mt-3">
           <Link
             href="/home"
-            className="focus-visible:ring-ring/50 flex items-center gap-3 rounded-xl p-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 focus-visible:ring-[3px] focus-visible:outline-none"
+            className="focus-visible:ring-ring/50 flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:ring-[3px] focus-visible:outline-none"
           >
-            <BrandMark priority className="size-8" />
-            <span className="grid min-w-0 gap-1.5 leading-none group-data-[collapsible=icon]:sr-only">
-              <span className="font-wordmark text-[0.9375rem] tracking-[0.14em] uppercase">{BRAND.product}</span>
-              <span className="text-muted-foreground font-mono text-[0.5625rem] tracking-[0.12em] whitespace-nowrap uppercase">
-                Learning Management System
-              </span>
+            <BrandMark priority className="size-6.5" />
+            <span className="font-wordmark text-[1.1875rem] tracking-[0.16em] uppercase group-data-[collapsible=icon]:sr-only">
+              {BRAND.product}
             </span>
           </Link>
+          <SidebarTrigger className="text-muted-foreground ml-auto size-9 rounded-[0.625rem] group-data-[collapsible=icon]:hidden in-data-[mobile=true]:hidden" />
         </SidebarHeader>
-        <SidebarSeparator className="mx-4 mt-2 group-data-[collapsible=icon]:mx-2 data-[orientation=horizontal]:w-auto" />
-        <SidebarContent className="pt-3">
+        <SidebarContent className="surface mt-2.5 gap-0 p-2.5 group-data-[collapsible=icon]:overflow-auto group-data-[collapsible=icon]:px-0 in-data-[mobile=true]:mx-3">
           <Suspense
             fallback={
-              <SidebarMenu className="px-3">
+              <SidebarMenu>
                 <SidebarMenuSkeleton showIcon />
                 <SidebarMenuSkeleton showIcon />
                 <SidebarMenuSkeleton showIcon />
@@ -144,40 +114,35 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
             <Nav />
           </Suspense>
         </SidebarContent>
-        {/* Profile and Sign out stay in view however long the menu above them is (an admin's scrolls on a laptop),
-            set off from it by a rule (Aniket, 23 Oct 2026). */}
-        <SidebarSeparator className="mx-4 group-data-[collapsible=icon]:mx-2 data-[orientation=horizontal]:w-auto" />
-        <SidebarFooter className="p-0">
-          <Suspense
-            fallback={
-              <SidebarMenu className="px-3 pt-2 pb-4">
-                <SidebarMenuSkeleton showIcon />
-                <SidebarMenuSkeleton showIcon />
-              </SidebarMenu>
-            }
-          >
-            <AppNav roles={[]} foot />
+        <SidebarFooter className="mt-2.5 p-0 in-data-[mobile=true]:mx-3 in-data-[mobile=true]:mb-3">
+          <Suspense fallback={<Skeleton className="h-15 rounded-2xl" />}>
+            <Account />
           </Suspense>
         </SidebarFooter>
         <SidebarRail />
       </Sidebar>
-      <SidebarInset className="bg-background">
-        {/* DSW's sticky header: the page colour, translucent and blurred over what scrolls under it, on a hairline. */}
-        <header className="bg-background/75 sticky top-0 z-10 flex h-16 shrink-0 items-center gap-3 border-b px-4 backdrop-blur-md sm:px-6 lg:px-8">
-          <SidebarTrigger className={`${PILL} size-9`} />
-          <Suspense fallback={<Skeleton className="h-4 w-24" />}>
-            <AppBreadcrumb />
-          </Suspense>
-          <div className="ml-auto flex items-center gap-2">
-            <Suspense>
-              <Today />
+      <SidebarInset className="bg-background min-w-0 px-3 pb-6 md:px-[1.125rem] lg:pb-8">
+        {/* The top bar stays in view; the strip of page colour round it hides what scrolls under it. */}
+        <div className="bg-background sticky top-0 z-10 py-3 md:py-[1.125rem] print:hidden">
+          <header className="surface flex h-15 items-center gap-3 pr-2.5 pl-3 md:pl-5">
+            {/* Below 768 px the sidebar is a sheet this button opens; folded to the rail, it unfolds it. */}
+            <SidebarTrigger
+              className={`${PILL} size-10 md:hidden md:group-has-data-[state=collapsed]/sidebar-wrapper:inline-flex`}
+            />
+            <Suspense fallback={<Skeleton className="h-4 w-32" />}>
+              <Crumbs />
             </Suspense>
-            <Suspense fallback={<Skeleton className="h-9 w-24 rounded-full" />}>
-              <UserMenu />
-            </Suspense>
-          </div>
-        </header>
-        <div className="motion-safe:animate-in motion-safe:fade-in-0 min-w-0 flex-1 px-4 py-6 motion-safe:duration-500 sm:px-6 lg:px-8 lg:py-8 xl:px-10">
+            <div className="ml-auto flex items-center gap-2">
+              <Suspense>
+                <Today />
+              </Suspense>
+              <Suspense fallback={<Skeleton className="size-10 rounded-full" />}>
+                <Bell />
+              </Suspense>
+            </div>
+          </header>
+        </div>
+        <div className="motion-safe:animate-in motion-safe:fade-in-0 min-w-0 flex-1 motion-safe:duration-500">
           {children}
         </div>
       </SidebarInset>

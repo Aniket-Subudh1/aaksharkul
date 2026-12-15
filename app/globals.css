@@ -290,8 +290,7 @@
 /* M08 (DSH-07): a grade sheet prints alone. The shell's sidebar and header stay off paper; on screen nothing changes. */
 @media print {
   [data-slot='sidebar-gap'],
-  [data-slot='sidebar-container'],
-  [data-slot='sidebar-inset'] > header {
+  [data-slot='sidebar-container'] {
     display: none !important;
   }
 
