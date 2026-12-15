@@ -154,7 +154,7 @@ const classmates = [ananya!, rohit!, sneha!];
 
 // --- Files: one short video and one PDF, uploaded once per lesson key --------------------------------------------------
 const pdfPath = join(tmpdir(), 'dsw-demo-notes.pdf');
-await writeFile(pdfPath, onePagePdf('Devsomeware LMS: lecture notes (demo)'));
+await writeFile(pdfPath, onePagePdf('Aaksharkul: lecture notes (demo)'));
 const videoPath = join(process.cwd(), 'tests/e2e/fixtures/lecture.mp4');
 
 // --- Courses ---------------------------------------------------------------------------------------------------------
