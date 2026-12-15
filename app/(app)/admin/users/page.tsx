@@ -182,7 +182,7 @@ async function NewUser() {
       </fieldset>
       <fieldset className="bg-muted/50 grid gap-5 rounded-md p-4 sm:grid-cols-3">
         <legend className="sr-only">Student</legend>
-        <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase sm:col-span-3">Student</p>
+        <p className="eyebrow sm:col-span-3">Student</p>
         <Field name="rollNo" label="Roll number">
           <Input name="rollNo" maxLength={30} />
         </Field>

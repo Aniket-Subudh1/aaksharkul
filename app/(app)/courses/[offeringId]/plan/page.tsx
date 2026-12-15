@@ -200,7 +200,7 @@ function Sessions({ plan, canTeach }: { plan: CoursePlan; canTeach: boolean }) {
         const number = Math.round((start.getTime() - firstWeek) / WEEK_MS) + 1;
         return (
           <section key={monday} className="grid gap-0.5">
-            <h3 className="text-muted-foreground border-b pt-3 pb-1.5 text-[0.6875rem] font-medium tracking-wide uppercase first:pt-0">
+            <h3 className="eyebrow border-b pt-3 pb-1.5 first:pt-0">
               Week {number} · {shortDay.format(start)} – {shortDay.format(new Date(start.getTime() + 5 * 86_400_000))}
             </h3>
             <ol className="grid">

@@ -56,9 +56,7 @@ export async function GradingPage({
       {view.items.map((item, i) => (
         <Fragment key={item.id}>
           {item.sectionTitle && item.sectionTitle !== view.items[i - 1]?.sectionTitle && (
-            <h2 className="text-muted-foreground mt-2 text-xs font-semibold tracking-wide uppercase">
-              {item.sectionTitle}
-            </h2>
+            <h2 className="eyebrow mt-2">{item.sectionTitle}</h2>
           )}
           <QuestionCard item={item} n={i + 1} view={view} />
         </Fragment>

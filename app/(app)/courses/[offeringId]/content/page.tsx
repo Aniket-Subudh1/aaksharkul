@@ -776,7 +776,7 @@ function Learn({
                 <span
                   className={cn(
                     'grid size-6 shrink-0 place-items-center rounded-sm text-xs font-semibold tabular-nums',
-                    done ? 'bg-success text-background' : active ? 'text-primary font-bold' : 'text-muted-foreground',
+                    done ? 'bg-brand text-foreground' : active ? 'text-foreground font-bold' : 'text-muted-foreground',
                   )}
                 >
                   {done ? <CheckIcon weight="bold" className="size-3.5" /> : i + 1}
@@ -786,9 +786,9 @@ function Learn({
                   <span className="text-muted-foreground text-xs">
                     {mine?.done ?? 0} of {mine?.total ?? m.lessons.length} done
                   </span>
-                  <span className="bg-muted block h-1 overflow-hidden rounded-full">
+                  <span className="bg-brand-soft block h-1 overflow-hidden rounded-full">
                     <span
-                      className="bg-success block h-full rounded-full"
+                      className="bg-brand block h-full rounded-full"
                       style={{ width: `${mine && mine.total > 0 ? (100 * mine.done) / mine.total : 0}%` }}
                     />
                   </span>
@@ -822,7 +822,7 @@ function Learn({
                       className={cn(
                         'grid size-6 shrink-0 place-items-center rounded-full',
                         lesson.completed
-                          ? 'bg-success text-background'
+                          ? 'bg-brand text-foreground'
                           : upNext
                             ? 'bg-primary text-primary-foreground'
                             : 'ring-border ring-1',

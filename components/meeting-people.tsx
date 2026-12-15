@@ -268,9 +268,7 @@ export function MeetingPeople({
       </div>
 
       <div className="grid gap-1">
-        <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-          Invited · {invited.length + guests.length + 1}
-        </h3>
+        <h3 className="eyebrow">Invited · {invited.length + guests.length + 1}</h3>
         <ul className="divide-border/70 grid divide-y">
           <li className={row}>
             {avatar(owner ? initials(owner.name) : 'You')}

@@ -38,7 +38,7 @@ export function MatrixFrame({
       —
     </span>
   );
-  const head = 'text-muted-foreground h-9 px-1 text-center text-[0.6875rem] font-medium tracking-wide uppercase';
+  const head = 'text-muted-foreground h-9 px-1 text-center text-[0.8125rem] font-medium';
   // `relative` keeps the visually hidden column header inside the scrolling box; otherwise it is placed against the
   // page and widens it on a phone.
   return (

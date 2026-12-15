@@ -34,7 +34,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M09 Attainment & AI tagging | Done — awaiting human validation. Committed on main on 28 Oct 2026; pushed and deployed with M03c T19 | | Decisions in `docs/milestones/M09-attainment-ai.md`. Formula sign-off: Q-07 |
 | M10 Engagement & dashboards | Done — awaiting human validation. Committed on main on 28 Oct 2026, with the Home redesign; not pushed | | What engagement must mean: Q-26; students seeing their own score: Q-29 |
 | M11 Hardening & launch | Not started | | Hosting: Q-12 |
-| M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme, shell, Home and the lesson player committed; the sweep of DSW leftovers and the new PNG icons to follow. Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
+| M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme, shell, Home, the lesson player and the sweep of DSW leftovers committed; the new PNG icons to follow (prompt pack handed over). Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
 | M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026 (entry of that date); its own mark: Q-64 |
 | M14 Roles | Done — awaiting human validation. M14a and M14b committed on main, not pushed | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
@@ -138,7 +138,7 @@ Owner `@client` = Saneev Sir / CUTM; `@dev` = delivery team. "Blocks" names what
 | A-20 | Only assessments with published results count toward CE and attainment | M06, M09 | — |
 | A-21 | Production object storage is Cloudflare R2; lecture videos are MP4 with a 480p data-saver copy (ADR-19) | M02, M11 | Q-12 |
 | A-22 | Login rate limits count failed attempts only (a success refunds its slot); forgot-password counts every request | M00 | Q-33 |
-| A-23 | The UI is shadcn/ui on Tailwind v4 (client request, 12 Oct 2026); since 12 Nov 2026 in the DSW look with a dark theme (the default) and a light one (M12) | all UI | — |
+| A-23 | The UI is shadcn/ui on Tailwind v4 (client request, 12 Oct 2026); from 12 Nov 2026 in the DSW look, dark and light; since 16 Dec 2026 saffron and white, light only (M12) | all UI | — |
 | A-24 | Inter is self-hosted through `next/font` (downloaded from Google Fonts at build time); one family for the whole UI, no serif | build | Q-12 |
 | A-25 | `admin:create` only creates or re-invites; it refuses an email whose account is active or disabled | M00 | — |
 | A-26 | Creating an offering enrols every student of the batch (and section) who is `invited` or `active`, never `disabled` | M01 | Q-35 |
@@ -4782,4 +4782,31 @@ The student's lesson page is rebuilt as Shakuro's Creative Mind player, from the
 
   Also as `student01` at 1100 px: the course Overview and Lessons tab, with the ring saffron. The video shows "could not be played" because no file store runs here; the page around it is what was checked.
 - `tests/e2e/content.spec.ts` was not run: it plays an uploaded video, which needs the file store. Its selectors (the lesson's heading, "n% watched") are still on the page.
+
+### 2026-12-16 · M12 · Labels in sentence case, learner progress in saffron · Claude Code, at Aniket's request
+
+The last DSW habits are swept out of the pages the earlier M12 entries did not rebuild: small uppercase, tracked labels become the muted sentence-case `eyebrow` (08 §4, Labels), and a learner's progress bars turn saffron as on Home and in the lesson player.
+
+**Changed**
+- Labels in sentence case (the `eyebrow` utility, or the same size and weight without capitals):
+  - Pages: `app/(app)/admin/users/page.tsx`, `courses/[offeringId]/marks/page.tsx`, `plan/page.tsx`, `projects/[projectId]/page.tsx`, `app/(app)/reports/attainment/page.tsx`, `app/(room)/m/[token]/page.tsx`.
+  - Components: `data-table.tsx` (the heading band), `co-po-matrix.tsx`, `section.tsx`, `meeting-people.tsx`, `assessment-runner.tsx`, `grading-view.tsx`, `test-lobby.tsx`, `question-dialog.tsx`, and `live-room.tsx` (its section headings, white at 60% on the dark room).
+- Learner progress in saffron on a peach track: the module bars of the course Overview's "Your progress" (`courses/[offeringId]/page.tsx`) and of the Lessons tab's outline (`content/page.tsx`), with a saffron disc and ink tick for a module or lesson done. They were green.
+- `docs/PROGRESS.md`: the M12 row; A-23 now names the saffron-and-white look.
+
+**Not done**
+- Uppercase stays where it is the design: the Aksharkul wordmark (sidebar, sign-in), the certificate's gold label, and the weekday on `DateTile`.
+- `Badge` keeps its `capitalize` (a local change since 13 Oct 2026, 08 §5.1), so a two-word badge such as "Up next" shows as "Up Next". Dropping it would also drop the capital from badges fed a lowercase status value, so it needs its own pass over the badge call sites.
+- Green stays on results, checklists and status badges, where it means passed or done-well rather than progress.
+- The 98 page icons are still the DSW glass set; a prompt pack for the new flat set (ink line, one saffron accent) is handed to Aniket, and the PNGs replace the old ones file for file when they arrive.
+
+**Assumptions**
+- Progress through a course is the learner's own, so it takes the brand colour; green is kept for a result.
+
+**Open questions** — none new.
+
+**Verification**
+- Prettier, ESLint and `tsc --noEmit` on the 17 changed files: clean.
+- `npm run build`: exit 0.
+- On `npm run start:e2e`, Playwright pictures at 1440 px: `/admin/users` as admin (sentence-case heading band), CUTM1602's Overview and Lessons tab as `student01` (saffron bars, the done module's disc), and its Marks tab as `faculty1`.
 

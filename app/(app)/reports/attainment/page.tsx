@@ -139,7 +139,7 @@ function Report({ report, termChosen }: { report: ProgramAttainment; termChosen:
       tone: valued.length > met ? 'text-warning' : undefined,
     },
   ];
-  const head = 'text-muted-foreground h-9 px-2 text-center text-[0.6875rem] font-medium tracking-wide uppercase';
+  const head = 'text-muted-foreground h-9 px-2 text-center text-[0.8125rem] font-medium';
   const none = (
     <span className="text-muted-foreground" aria-label="no course maps to it">
       —

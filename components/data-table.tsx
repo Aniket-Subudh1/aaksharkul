@@ -35,17 +35,14 @@ export function DataTable<T>(
   if (rows.length === 0) return bare ? <EmptyMessage text={empty} /> : <EmptyState text={empty} />;
   return (
     <div className={cn('grid gap-3', !bare && 'surface p-3 sm:p-4')}>
-      {/* Small uppercase headings over a hairline, rows divided by hairlines ("B · Crisp editorial", 17 Oct 2026). */}
+      {/* Small muted headings in sentence case over a hairline, rows divided by hairlines (08 §4). */}
       <Table className="border-separate border-spacing-0 text-[0.8125rem] [&_td]:px-3 [&_td]:py-2.5 [&_td]:whitespace-normal [&_th]:px-3">
         <TableHeader className="[&_tr]:border-0">
           <TableRow className="hover:bg-transparent">
             {columns.map((c) => (
               <TableHead
                 key={c.header}
-                className={cn(
-                  'text-muted-foreground h-8 border-b text-[0.6875rem] font-medium tracking-wide uppercase',
-                  c.className,
-                )}
+                className={cn('text-muted-foreground h-8 border-b text-[0.8125rem] font-medium', c.className)}
               >
                 {c.header}
               </TableHead>

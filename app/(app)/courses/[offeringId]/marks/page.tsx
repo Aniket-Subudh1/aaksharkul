@@ -367,7 +367,7 @@ function MyMarksView({ marks }: { marks: MyMarks }) {
       </div>
       <div className="grid gap-4">
         <section className="surface grid gap-2 p-4 sm:p-5">
-          <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Internal so far</p>
+          <p className="eyebrow">Internal so far</p>
           <p className="text-3xl font-semibold tabular-nums">
             {formatMarks(total)}{' '}
             <span className="text-muted-foreground text-base font-normal">of {formatMarks(max)}</span>

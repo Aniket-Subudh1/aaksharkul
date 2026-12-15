@@ -430,7 +430,7 @@ export function QuestionDialog({
       {(type === 'text' || type === 'file') && (
         <fieldset className="grid gap-2">
           <legend className="mb-1 text-sm font-medium">Rubric (optional)</legend>
-          <div className="text-muted-foreground grid grid-cols-[1fr_6rem] gap-3 text-[0.6875rem] font-medium tracking-wide uppercase">
+          <div className="text-muted-foreground grid grid-cols-[1fr_6rem] gap-3 text-[0.8125rem] font-medium">
             <span>Criterion</span>
             <span>Marks</span>
           </div>
@@ -508,7 +508,7 @@ export function QuestionDialog({
           </div>
           <fieldset className="grid gap-2">
             <legend className="mb-1 text-sm font-medium">Tests</legend>
-            <div className="text-muted-foreground hidden gap-2 text-[0.6875rem] font-medium tracking-wide uppercase sm:grid sm:grid-cols-[1fr_1fr_4.5rem_5.5rem]">
+            <div className="text-muted-foreground hidden gap-2 text-[0.8125rem] font-medium sm:grid sm:grid-cols-[1fr_1fr_4.5rem_5.5rem]">
               <span>Input</span>
               <span>Expected output</span>
               <span>Weight</span>

@@ -1092,7 +1092,7 @@ export function AssessmentRunner({
             <article className="surface grid gap-4 p-4 sm:p-6" aria-labelledby={`q-${item.id}-title`}>
               <header className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-muted-foreground text-xs">
-                  <b className="text-foreground font-semibold tracking-wide uppercase">
+                  <b className="text-foreground font-semibold">
                     Question {at + 1} of {visible.length}
                   </b>{' '}
                   · {ITEM_LABEL[item.type]} · {item.maxMarks} mark{item.maxMarks === 1 ? '' : 's'}
@@ -1184,9 +1184,7 @@ export function AssessmentRunner({
           </div>
           <aside className={cn('surface sticky top-22 hidden gap-4 p-4', !item.code && 'lg:grid')}>
             <div className="grid gap-1">
-              <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                {section?.title ?? 'Questions'}
-              </span>
+              <span className="eyebrow">{section?.title ?? 'Questions'}</span>
               <span className="text-[0.8125rem]">
                 {visible.filter(isDone).length} answered · {visible.filter((i) => flags.has(i.id)).length} flagged ·{' '}
                 {visible.length - visible.filter(isDone).length} left

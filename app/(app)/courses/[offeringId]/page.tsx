@@ -258,9 +258,9 @@ function MyProgress({ progress }: { progress: LearnerProgress }) {
               {i + 1}
             </span>
             <span className="truncate">{m.title}</span>
-            <span className="bg-muted h-1.5 overflow-hidden rounded-full">
+            <span className="bg-brand-soft h-1.5 overflow-hidden rounded-full">
               <span
-                className="bg-success block h-full rounded-full"
+                className="bg-brand block h-full rounded-full"
                 style={{ width: `${m.total ? (100 * m.done) / m.total : 0}%` }}
               />
             </span>

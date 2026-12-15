@@ -51,7 +51,7 @@ export function Countdown({ opensAt, serverNow, caption }: { opensAt: string; se
   const days = left === null ? 0 : Math.floor(left / 86_400_000);
   return (
     <div className="bg-muted/60 grid gap-1 rounded-md p-4 text-center" role="timer" aria-live="off">
-      <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Opens in</span>
+      <span className="eyebrow">Opens in</span>
       <b className="text-3xl font-semibold tabular-nums">
         {left === null ? '—' : days > 0 ? `${days} day${days === 1 ? '' : 's'}` : formatClock(left)}
       </b>

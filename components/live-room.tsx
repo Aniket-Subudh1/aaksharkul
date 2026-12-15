@@ -2576,7 +2576,7 @@ function ReadyToJoin({
         </div>
         <div className="grid content-start gap-4">
           <div className="grid gap-1.5">
-            <p className="text-xs font-medium tracking-wide text-white/60 uppercase">Ready to join?</p>
+            <p className="text-[0.8125rem] text-white/60">Ready to join?</p>
             <h1 className="font-display text-2xl text-balance">{title}</h1>
             {course && <p className="text-sm text-white/70">{course}</p>}
           </div>
@@ -2912,7 +2912,7 @@ function People({
   const people = [...participants].sort(
     (a, b) => Number(isHost(b)) - Number(isHost(a)) || nameOf(a).localeCompare(nameOf(b)),
   );
-  const heading = 'text-[0.6875rem] font-medium tracking-wide text-white/60 uppercase';
+  const heading = 'text-[0.8125rem] font-medium text-white/60';
   const small = 'flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs ring-1 ring-white/15 hover:bg-white/10';
   return (
     <>
@@ -3082,7 +3082,7 @@ function People({
 
 const FIELD =
   'h-9 w-full rounded-md bg-white/10 px-3 text-[0.8125rem] outline-none placeholder:text-white/40 ring-1 ring-white/15 focus-visible:ring-2 focus-visible:ring-white/40';
-const SECTION_HEADING = 'text-[0.6875rem] font-medium tracking-wide text-white/60 uppercase';
+const SECTION_HEADING = 'text-[0.8125rem] font-medium text-white/60';
 
 type NewPoll = { question: string; 'option[]': string[]; showResults: boolean };
 type NewRooms = { rooms: number; limitMin: number; 'assign[]': string[] };

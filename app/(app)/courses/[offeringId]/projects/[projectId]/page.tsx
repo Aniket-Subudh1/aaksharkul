@@ -334,7 +334,7 @@ function Board({ view, tasks, here }: { view: ProjectView; tasks: TaskView[]; he
         const mine = tasks.filter((t) => t.status === status);
         return (
           <section key={status} className="bg-muted/50 grid content-start gap-2 rounded-md p-2.5" aria-label={label}>
-            <p className="flex items-center justify-between px-1 text-xs font-semibold tracking-wide uppercase">
+            <p className="flex items-center justify-between px-1 text-[0.8125rem] font-semibold">
               <span>{label}</span>
               <span className="text-muted-foreground tabular-nums">{mine.length}</span>
             </p>
