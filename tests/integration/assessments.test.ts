@@ -859,7 +859,7 @@ describe('Home and the skill roster', () => {
     await signInAs(w.student);
     expect((await listDueSoon()).map((r) => r.id)).toEqual([due.aid]);
     await signInAs(w.faculty);
-    expect(await listToGrade()).toEqual([expect.objectContaining({ id: done.aid, toGrade: 1 })]);
+    expect(await listToGrade()).toEqual([expect.objectContaining({ id: done.aid, toGrade: 1, graded: 0 })]);
   });
 
   it('counts quizzes attempted and the quiz average on a skill course (SKL-02)', async () => {

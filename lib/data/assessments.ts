@@ -1792,9 +1792,17 @@ export async function listDueSoon(): Promise<DueSoonRow[]> {
     }));
 }
 
-export type ToGradeRow = { id: string; offeringId: string; title: string; offeringTitle: string; toGrade: number };
+export type ToGradeRow = {
+  id: string;
+  offeringId: string;
+  title: string;
+  offeringTitle: string;
+  toGrade: number;
+  graded: number;
+};
 
-// Home (M04 decision 1): published assessments of the classes the viewer teaches with hand-ins waiting for marks.
+// Home (M04 decision 1): published assessments of the classes the viewer teaches with hand-ins waiting for marks, the
+// most waiting first, with how many are already marked.
 export async function listToGrade(): Promise<ToGradeRow[]> {
   const viewer = await requireViewer(['faculty']);
   await db();
@@ -1810,9 +1818,16 @@ export async function listToGrade(): Promise<ToGradeRow[]> {
   )
     .limit(ASSESSMENT_LIMITS.perOffering)
     .lean();
-  const waiting = await Submission.aggregate<{ _id: Types.ObjectId; n: number }>([
-    { $match: { assessmentId: { $in: published.map((a) => a._id) }, status: 'submitted' } },
-    { $group: { _id: '$assessmentId', n: { $sum: 1 } } },
+  const waiting = await Submission.aggregate<{ _id: Types.ObjectId; n: number; graded: number }>([
+    { $match: { assessmentId: { $in: published.map((a) => a._id) }, status: { $in: ['submitted', 'graded'] } } },
+    {
+      $group: {
+        _id: '$assessmentId',
+        n: { $sum: { $cond: [{ $eq: ['$status', 'submitted'] }, 1, 0] } },
+        graded: { $sum: { $cond: [{ $eq: ['$status', 'graded'] }, 1, 0] } },
+      },
+    },
+    { $match: { n: { $gt: 0 } } },
     { $sort: { n: -1 } },
     { $limit: 5 },
   ]);
@@ -1828,6 +1843,7 @@ export async function listToGrade(): Promise<ToGradeRow[]> {
             title: a.title,
             offeringTitle: titleOf.get(String(a.offeringId)) ?? '',
             toGrade: w.n,
+            graded: w.graded,
           },
         ]
       : [];

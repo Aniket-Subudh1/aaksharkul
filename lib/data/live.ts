@@ -721,3 +721,62 @@ export async function listTodaysLiveSessions(): Promise<TodayClass[]> {
       : [],
   );
 }
+
+export type RecentClass = {
+  id: string;
+  offeringId: string;
+  offeringTitle: string;
+  title: string;
+  scheduledStart: Date;
+  present: number;
+  recorded: number;
+};
+
+// Home (ATT-02): the last seven classes that ran in the active courses the viewer teaches or assists, oldest first, with
+// how many of the students given a status were present; a class with none given yet is left out, as on the Live tab
+// (index offeringId, scheduledStart).
+export async function listRecentClassAttendance(): Promise<RecentClass[]> {
+  const viewer = await requireViewer(['faculty']);
+  await db();
+  const offerings = await Offering.find(
+    { $or: [{ facultyIds: viewer.id }, { assistantIds: viewer.id }], status: 'active' },
+    { title: 1 },
+  )
+    .limit(100)
+    .lean();
+  const sessions = await LiveSession.find(
+    { offeringId: { $in: offerings.map((o) => o._id) }, status: 'ended' },
+    { offeringId: 1, title: 1, scheduledStart: 1 },
+  )
+    .sort({ scheduledStart: -1 })
+    .limit(7)
+    .lean();
+  const counts = await Attendance.aggregate<{ _id: Types.ObjectId; present: number; recorded: number }>([
+    { $match: { sessionId: { $in: sessions.map((s) => s._id) }, status: { $in: ['present', 'absent'] } } },
+    {
+      $group: {
+        _id: '$sessionId',
+        present: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } },
+        recorded: { $sum: 1 },
+      },
+    },
+  ]);
+  const countOf = new Map(counts.map((row) => [String(row._id), row]));
+  const titleOf = new Map(offerings.map((o) => [String(o._id), o.title]));
+  return sessions.toReversed().flatMap((s) => {
+    const count = countOf.get(String(s._id));
+    return count
+      ? [
+          {
+            id: String(s._id),
+            offeringId: String(s.offeringId),
+            offeringTitle: titleOf.get(String(s.offeringId)) ?? '—',
+            title: s.title,
+            scheduledStart: s.scheduledStart,
+            present: count.present,
+            recorded: count.recorded,
+          },
+        ]
+      : [];
+  });
+}

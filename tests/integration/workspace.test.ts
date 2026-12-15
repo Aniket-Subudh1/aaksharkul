@@ -205,10 +205,10 @@ describe('getHomeSummary', () => {
       enroll(w.draftA._id, other._id),
       enroll(w.offB._id, other._id),
     ]);
-    const none = { student: null, toGrade: null, admin: null };
+    const none = { student: null, toGrade: null, graded: null, admin: null };
 
     await signInAs(w.facultyA);
-    expect(await getHomeSummary()).toEqual({ myOfferings: 2, enrolments: 2, ...none, toGrade: 0 });
+    expect(await getHomeSummary()).toEqual({ myOfferings: 2, enrolments: 2, ...none, toGrade: 0, graded: 0 });
     await signInAs(w.hodA);
     expect(await getHomeSummary()).toEqual({ myOfferings: 2, enrolments: 2, ...none });
     await signInAs(student);
@@ -216,15 +216,17 @@ describe('getHomeSummary', () => {
       myOfferings: 1,
       enrolments: null,
       ...none,
-      student: { courses: 1, attended: 0, held: 0, completed: 0, published: 0 },
+      student: { courses: 1, attended: 0, held: 0, attendance: [], completed: 0, started: 0, published: 0 },
     });
     await signInAs(await makeUser({ roles: ['support'] }));
     expect(await getHomeSummary()).toEqual({ myOfferings: null, enrolments: null, ...none });
   });
 
-  it('gives a student their attendance and lessons in active courses only, and a teacher the hand-ins awaiting marks', async () => {
+  it('gives a student their attendance and lessons in active courses only, and a teacher the hand-ins and marks', async () => {
     const w = await world();
     const student = await makeUser({ roles: ['student'] });
+    const course = await makeCourse();
+    await Offering.updateOne({ _id: w.offA._id }, { $set: { courseId: course._id } });
     const done = await makeOffering({ status: 'completed', title: 'Done' });
     await Promise.all([enroll(w.offA._id, student._id), enroll(done._id, student._id)]);
     const mark = (offeringId: Types.ObjectId, status?: 'present' | 'absent') => ({
@@ -252,14 +254,21 @@ describe('getHomeSummary', () => {
         published,
       })),
     );
-    await LessonProgress.create({
-      offeringId: w.offA._id,
-      lessonId: lessons[0]._id,
-      studentId: student._id,
-      completedAt: new Date(),
-    });
+    await LessonProgress.create([
+      { offeringId: w.offA._id, lessonId: lessons[0]._id, studentId: student._id, completedAt: new Date() },
+      { offeringId: w.offA._id, lessonId: lessons[1]._id, studentId: student._id },
+    ]);
     await signInAs(student);
-    expect((await getHomeSummary()).student).toEqual({ courses: 1, attended: 2, held: 3, completed: 1, published: 2 });
+    // 2 of 3 is under the 75 % minimum of the evaluation policy's default.
+    expect((await getHomeSummary()).student).toEqual({
+      courses: 1,
+      attended: 2,
+      held: 3,
+      attendance: [{ id: String(w.offA._id), code: course.code, attended: 2, held: 3, short: true }],
+      completed: 1,
+      started: 1,
+      published: 2,
+    });
 
     const quiz = await makeAssessment({ offeringId: w.offA._id, createdBy: w.facultyA._id });
     const attempt = (studentId: Types.ObjectId, status: 'submitted' | 'graded') => ({
@@ -274,9 +283,9 @@ describe('getHomeSummary', () => {
     });
     await Submission.create([attempt(student._id, 'submitted'), attempt(newId(), 'graded')]);
     await signInAs(w.facultyA);
-    expect((await getHomeSummary()).toGrade).toBe(1);
+    expect(await getHomeSummary()).toMatchObject({ toGrade: 1, graded: 1 });
     await signInAs(w.facultyB);
-    expect((await getHomeSummary()).toGrade).toBe(0);
+    expect(await getHomeSummary()).toMatchObject({ toGrade: 0, graded: 0 });
   });
 
   it('gives admins the platform counts and the current term by readiness', async () => {

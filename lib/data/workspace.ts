@@ -215,11 +215,22 @@ export type HomeSummary = {
   myOfferings: number | null;
   // Active enrolments across the offerings the viewer teaches or oversees; null without faculty or hod.
   enrolments: number | null;
-  // Home's tiles for a student: their active courses, the live classes they attended of those with attendance taken,
-  // and the lessons they completed of those published in them.
-  student: { courses: number; attended: number; held: number; completed: number; published: number } | null;
-  // Hand-ins waiting for marks across the published assessments of the classes the viewer teaches; null without faculty.
+  // Home for a student: their active courses, the live classes they attended of those with attendance taken (in all
+  // and per course, with whether the course's minimum is missed), and the lessons they completed or started of those
+  // published in them.
+  student: {
+    courses: number;
+    attended: number;
+    held: number;
+    attendance: { id: string; code: string; attended: number; held: number; short: boolean }[];
+    completed: number;
+    started: number;
+    published: number;
+  } | null;
+  // Hand-ins waiting for marks, and those marked, across the published assessments of the classes the viewer teaches;
+  // null without faculty.
   toGrade: number | null;
+  graded: number | null;
   admin: {
     programs: number;
     courses: number;
@@ -239,7 +250,7 @@ export async function getHomeSummary(): Promise<HomeSummary> {
   const isAdmin = viewer.roles.includes('admin');
   const learns = viewer.roles.some((r) => r === 'dean' || r === 'hod' || r === 'faculty' || r === 'student');
   const teaches = viewer.roles.some((r) => r === 'dean' || r === 'hod' || r === 'faculty');
-  const [myOfferings, enrolments, student, toGrade, admin] = await Promise.all([
+  const [myOfferings, enrolments, student, marking, admin] = await Promise.all([
     !isAdmin && learns ? Offering.countDocuments(await offeringScope(viewer)) : null,
     teaches
       ? Offering.find({ $or: await teachingScope(viewer) }, { _id: 1 })
@@ -249,25 +260,32 @@ export async function getHomeSummary(): Promise<HomeSummary> {
           )
       : null,
     viewer.roles.includes('student') ? studentSummary(viewer.id) : null,
-    viewer.roles.includes('faculty') ? waitingForMarks(viewer.id) : null,
+    viewer.roles.includes('faculty') ? handIns(viewer.id) : null,
     isAdmin ? adminSummary() : null,
   ]);
-  return { myOfferings, enrolments, student, toGrade, admin };
+  return {
+    myOfferings,
+    enrolments,
+    student,
+    toGrade: marking?.toGrade ?? null,
+    graded: marking?.graded ?? null,
+    admin,
+  };
 }
 
 async function studentSummary(studentId: string): Promise<NonNullable<HomeSummary['student']>> {
   const enrolled = await Enrollment.find({ studentId, status: 'active' }, { offeringId: 1 }).limit(100).lean();
   const active = await Offering.find(
     { _id: { $in: enrolled.map((e) => e.offeringId) }, status: 'active' },
-    { _id: 1 },
+    { courseId: 1, category: 1, evaluation: 1 },
   ).lean();
   const offeringId = { $in: active.map((o) => o._id) };
-  const [marked, published, completed] = await Promise.all([
-    Attendance.aggregate<{ attended: number; held: number }>([
+  const [marked, published, completed, started, courses] = await Promise.all([
+    Attendance.aggregate<{ _id: Types.ObjectId; attended: number; held: number }>([
       { $match: { offeringId, studentId: new Types.ObjectId(studentId), status: { $in: ['present', 'absent'] } } },
       {
         $group: {
-          _id: null,
+          _id: '$offeringId',
           held: { $sum: 1 },
           attended: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } },
         },
@@ -275,17 +293,45 @@ async function studentSummary(studentId: string): Promise<NonNullable<HomeSummar
     ]),
     Lesson.countDocuments({ offeringId, published: true }),
     LessonProgress.countDocuments({ offeringId, studentId, completedAt: { $ne: null } }),
+    LessonProgress.countDocuments({ offeringId, studentId, completedAt: null }),
+    Course.find({ _id: { $in: active.map((o) => o.courseId) } }, { code: 1 }).lean(),
   ]);
+  const codeOf = new Map(courses.map((c) => [String(c._id), c.code]));
+  const markedOf = new Map(marked.map((row) => [String(row._id), row]));
+  // Each offering's own copy of the evaluation policy decides its minimum (05 §3.8), as on the People tab; a skill
+  // course counts lessons, not live classes (SKL-04), so it has none here.
+  const fallback = active.some((o) => !SETTINGS.evaluation.schema.safeParse(o.evaluation).success)
+    ? (await getSettings('evaluation')).attendanceMinPct
+    : 0;
+  const attendance = active
+    .flatMap((o) => {
+      const row = markedOf.get(String(o._id));
+      if (!row) return [];
+      const policy = SETTINGS.evaluation.schema.safeParse(o.evaluation);
+      const minPct = policy.success ? policy.data.attendanceMinPct : fallback;
+      return [
+        {
+          id: String(o._id),
+          code: codeOf.get(String(o.courseId)) ?? '',
+          attended: row.attended,
+          held: row.held,
+          short: o.category !== 'skill' && shortOfAttendance(row.attended, row.held, minPct),
+        },
+      ];
+    })
+    .sort((a, b) => a.code.localeCompare(b.code));
   return {
     courses: active.length,
-    attended: marked[0]?.attended ?? 0,
-    held: marked[0]?.held ?? 0,
+    attended: marked.reduce((sum, row) => sum + row.attended, 0),
+    held: marked.reduce((sum, row) => sum + row.held, 0),
+    attendance,
     completed,
+    started,
     published,
   };
 }
 
-async function waitingForMarks(facultyId: string): Promise<number> {
+async function handIns(facultyId: string): Promise<{ toGrade: number; graded: number }> {
   const offerings = await Offering.find(
     { $or: [{ facultyIds: facultyId }, { assistantIds: facultyId }], status: { $ne: 'completed' } },
     { _id: 1 },
@@ -298,9 +344,16 @@ async function waitingForMarks(facultyId: string): Promise<number> {
   )
     .limit(100 * ASSESSMENT_LIMITS.perOffering)
     .lean();
-  return published.length === 0
-    ? 0
-    : Submission.countDocuments({ assessmentId: { $in: published.map((a) => a._id) }, status: 'submitted' });
+  // One count per status on the { assessmentId, status, submittedAt } index.
+  const counts =
+    published.length === 0
+      ? []
+      : await Submission.aggregate<{ _id: 'submitted' | 'graded'; n: number }>([
+          { $match: { assessmentId: { $in: published.map((a) => a._id) }, status: { $in: ['submitted', 'graded'] } } },
+          { $group: { _id: '$status', n: { $sum: 1 } } },
+        ]);
+  const of = (status: 'submitted' | 'graded') => counts.find((row) => row._id === status)?.n ?? 0;
+  return { toGrade: of('submitted'), graded: of('graded') };
 }
 
 async function adminSummary(): Promise<NonNullable<HomeSummary['admin']>> {

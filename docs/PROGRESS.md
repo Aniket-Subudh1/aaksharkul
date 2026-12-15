@@ -34,7 +34,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M09 Attainment & AI tagging | Done — awaiting human validation. Committed on main on 28 Oct 2026; pushed and deployed with M03c T19 | | Decisions in `docs/milestones/M09-attainment-ai.md`. Formula sign-off: Q-07 |
 | M10 Engagement & dashboards | Done — awaiting human validation. Committed on main on 28 Oct 2026, with the Home redesign; not pushed | | What engagement must mean: Q-26; students seeing their own score: Q-29 |
 | M11 Hardening & launch | Not started | | Hosting: Q-12 |
-| M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme committed, shell, Home and lesson player to follow. Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
+| M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme, shell and Home committed, lesson player to follow. Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
 | M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026 (entry of that date); its own mark: Q-64 |
 | M14 Roles | Done — awaiting human validation. M14a and M14b committed on main, not pushed | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
@@ -4698,4 +4698,53 @@ On the mock-ups Aniket asked for a sidebar instead of Swaraloka's top pills, "be
   The pictures are not in the repository.
 - Signing out through the account menu as `faculty1`: back on `/login`.
 - `npx playwright test tests/e2e/auth.spec.ts tests/e2e/admin-structure.spec.ts`: 8 passed, 1 failed. The failure is "invited admin sets a password…": no mail catcher runs on `localhost:1025` here, so the invitation email never arrived (`ECONNREFUSED` in the worker). It fails before the sign-out step.
+
+### 2026-12-16 · M12 · Home on Swaraloka's dashboard · Claude Code, at Aniket's request
+
+Home is rebuilt as the mock-ups Aniket approved ("design looks dope", then "build it"). Students and teachers get Swaraloka's dashboard: a dark hero for the class of the day, a list, a progress card with a split bar, a to-do list, and a column chart. The other roles keep their cards in the same look (08 §6). The mock-ups' attendance charts needed attendance per course and per class, which Home did not read. ATT-02 ("feeds engagement analytics and dashboards") covers them, so three reads changed or were added, each with tests.
+
+**Changed**
+- `lib/data/workspace.ts`: `getHomeSummary().student` adds `attendance`, each active course with a live class marked: the course code, attended, held, and `short` (under the course's minimum, from its own evaluation policy as on the People tab; never for a skill course). It also adds `started`, lessons opened and not completed. The totals come from the same aggregate, now grouped by offering. `HomeSummary` adds `graded` beside `toGrade`, both from one `$group` by status; `waitingForMarks` became `handIns`.
+- `lib/data/assessments.ts`: `ToGradeRow` adds `graded`, the hand-ins of that assessment already marked, from the same aggregate.
+- `lib/data/live.ts`: new `listRecentClassAttendance()` (faculty). The last seven ended classes of the active courses the viewer teaches or assists, oldest first, with present and marked counts. A class with no status given yet is left out, as on the Live tab (index `offeringId, scheduledStart`; attendance by `sessionId`).
+- `app/(app)/home/page.tsx`: rewritten.
+  - **Student:** the hero is the live or next class, else "No live classes today". Then Continue learning (three rows), Your progress, Due soon, and Your attendance (a column per course).
+  - **Teacher** (faculty with an active course): the hero is their class now or next. Then To grade (graded of handed in), Your students (engaged, low, not scored), Needs attention, Attendance per class (their last seven classes), and Your courses.
+  - **Everyone else:** the admin tiles, readiness chart, people, needs setting up and newest offerings, and the HoD's department cards and Today, restyled.
+  - The quick actions become pills on the greeting's line. Students lose "Join the class" and "Continue lesson", and teachers lose "Mark attendance", because the hero and Continue learning do those jobs.
+  - The Notifications card stays only for the roles without a board, since the top bar's bell has the count.
+  - The mono uppercase tile labels are gone.
+- `app/(app)/home/loading.tsx`: the skeleton of the board.
+- `app/globals.css`: the `lit` custom variant, which lights a chart column on hover or focus, or the one the chart points to, without script.
+- `tests/integration/workspace.test.ts`, `assessments.test.ts`, `live.test.ts`: the new fields and `listRecentClassAttendance`.
+- `docs/08-UI-SYSTEM.md`: §4 (column charts, `lit`), §6 Home rewritten. `docs/milestones/M01-academic-structure.md`: the `getHomeSummary` note.
+
+**Not done**
+- The mock-ups' teacher card "Internal marks" (complete, missing, not due) needs a per-class marks summary that Home does not read; "Your students" from last night's engagement takes its place.
+- Also not shown, for want of data:
+  - the minutes watched on a lesson row
+  - the questions inside a hand-in (Section A, Section B)
+  - handed-in items in Due soon
+  - the teacher's name in the hero
+- The mock-ups' "This term" and "Week" selectors are not built, because Home shows only the current term and the coming week.
+- Teacher charts mix all their courses in one row of seven classes; there is no course picker.
+
+**Assumptions**
+- A HoD or dean who also has the faculty role but no active course of their own gets the department cards, not an empty teacher board. The e2e `hod` account is such a person.
+- "Started" counts lesson progress records without a completion in the student's active courses, the same scope as "completed".
+- The chart points at the column with the lowest share: the student's weakest course, the teacher's emptiest class.
+
+**Open questions** — none new.
+
+**Verification**
+- `npx vitest run --project integration tests/integration/workspace.test.ts tests/integration/assessments.test.ts tests/integration/live.test.ts`: 3 files, 75 tests passed.
+- `npm run check`: lint exit 0 (the two existing warnings), typecheck exit 0, 43 files and 687 tests passed.
+- `npm run build`: exit 0, no warnings.
+- `npx playwright test tests/e2e/home.spec.ts`: 2 passed. The worker logged mail failures, because no mail catcher runs on `localhost:1025`; neither test needs mail.
+- On `npm run start:e2e` (local `lms_e2e`, throwaway Redis), Playwright pictures of `/home`:
+  - at 1440 px as `student01`, `faculty1`, `faculty2`, `hod` and `admin`
+  - at 1100 px as `faculty1`
+  - at 390 px as `student01`
+
+  Hovering a column of `faculty1`'s chart lights that one and hides the default's tooltip: one tooltip shown of seven, and no vertical scroll in the chart. The pictures are not in the repository.
 

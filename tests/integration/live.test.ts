@@ -23,7 +23,13 @@ import {
 } from '@/app/(room)/actions';
 import { POST as beacon } from '@/app/api/beacon/route';
 import { POST as webhook } from '@/app/api/webhooks/live/route';
-import { getAttendanceSheet, getSession, listSessions, listTodaysLiveSessions } from '@/lib/data/live';
+import {
+  getAttendanceSheet,
+  getSession,
+  listRecentClassAttendance,
+  listSessions,
+  listTodaysLiveSessions,
+} from '@/lib/data/live';
 import { listRoster } from '@/lib/data/workspace';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
@@ -1011,7 +1017,7 @@ describe('who sees what (09 §2–3)', () => {
     expect((await getAttendanceSheet(w.offeringId, String(session._id), 1)).total).toBe(2);
   });
 
-  it("puts finished classes in the roster's attendance and today's classes on Home", async () => {
+  it("puts finished classes in the roster's attendance and on Home, and today's classes on Home", async () => {
     const w = await world();
     const done = await liveClass(w);
     await hook({
@@ -1039,6 +1045,10 @@ describe('who sees what (09 §2–3)', () => {
     const byStudent = new Map(rows.map((r) => [r.name, r.live]));
     expect(byStudent.get(w.student.name)).toEqual({ attended: 1, held: 1, pct: 100 });
     expect(byStudent.get(w.second.name)).toEqual({ attended: 0, held: 1, pct: 0 });
+    // Home's attendance per class: the class that ended, not the one still running.
+    expect(await listRecentClassAttendance()).toEqual([
+      expect.objectContaining({ id: String(done._id), offeringId: w.offeringId, present: 1, recorded: 2 }),
+    ]);
     await signInAs(w.student);
     expect((await listTodaysLiveSessions()).map((c) => [c.id, c.status])).toContainEqual([String(running._id), 'live']);
     await signInAs(w.outsider);

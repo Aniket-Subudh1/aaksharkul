@@ -5,6 +5,10 @@
    in the vendored primitives never follow the OS setting, which is what Tailwind's default `dark` variant does. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
+/* Home's column charts (08 §6), without script: a column (`data-col`) lights up in saffron and shows its numbers while
+   the pointer or focus is on it, and the one the chart points to (`data-lit`) does while no other column has them. */
+@custom-variant lit (&:where([data-col]:is(:hover, :focus-visible) *, [data-chart]:not(:has([data-col]:is(:hover, :focus-visible))) [data-lit] *));
+
 @theme inline {
   --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
