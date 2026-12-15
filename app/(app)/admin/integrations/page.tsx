@@ -12,6 +12,7 @@ import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { getIntegrations, type IntegrationsView } from '@/lib/data/integrations';
 import { formatDateTime } from '@/lib/format';
+import { BRAND } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Integrations' };
 
@@ -32,7 +33,7 @@ async function Integrations() {
       <PageHeader
         icon={<PageIcon name="integrations" />}
         title="Integrations"
-        description="Services the LMS talks to, and background work that failed."
+        description={`Services ${BRAND.product} talks to, and background work that failed.`}
       />
       <div className="grid gap-5">
         <Section

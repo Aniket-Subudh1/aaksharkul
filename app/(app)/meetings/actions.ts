@@ -25,7 +25,7 @@ import type { NotificationKind } from '@/lib/models/notification';
 import { User } from '@/lib/models/user';
 import { mailQueue, queueLiveControl } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
-import { ASSIGNABLE_ROLES } from '@/lib/schemas/common';
+import { ASSIGNABLE_ROLES, BRAND } from '@/lib/schemas/common';
 import type { MailJob } from '@/lib/schemas/jobs';
 import { FindPeople, MatchPeople, MEETING_LIMITS, MeetingRef, ResendInvitation, SaveMeeting } from '@/lib/schemas/live';
 
@@ -103,7 +103,7 @@ export const saveMeeting = action({ input: SaveMeeting, roles: STAFF_ROLES }, as
   if (memberIds.length > MEETING_LIMITS.members || guestEmails.length > MEETING_LIMITS.guests) {
     throw new AppError(
       'VALIDATION',
-      `A meeting has at most ${MEETING_LIMITS.members} people from the LMS and ${MEETING_LIMITS.guests} guests.`,
+      `A meeting has at most ${MEETING_LIMITS.members} people from ${BRAND.product} and ${MEETING_LIMITS.guests} guests.`,
       { typed: ['Too many people with what was typed here.'] },
     );
   }

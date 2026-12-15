@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { listMeetings, type MeetingRow } from '@/lib/data/meetings';
 import { formatDay, formatTime } from '@/lib/format';
-import { page as pageParam, pageSize } from '@/lib/schemas/common';
+import { BRAND, page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Meetings' };
 
@@ -67,7 +67,8 @@ async function Meetings({ searchParams }: { searchParams: PageProps<'/meetings'>
       header: 'People',
       cell: (m: MeetingRow) => (
         <span className="text-xs">
-          {m.people} from the LMS{m.guests > 0 ? ` · ${m.guests} guest${m.guests === 1 ? '' : 's'}` : ''}
+          {m.people} from {BRAND.product}
+          {m.guests > 0 ? ` · ${m.guests} guest${m.guests === 1 ? '' : 's'}` : ''}
         </span>
       ),
     },
@@ -91,7 +92,7 @@ async function Meetings({ searchParams }: { searchParams: PageProps<'/meetings'>
       <PageHeader
         icon={<PageIcon name="meetings" />}
         title="Meetings"
-        description="Meetings outside classes, with people from the LMS and guests by email. Everyone invited gets an email with the link and a calendar file."
+        description={`Meetings outside classes, with people from ${BRAND.product} and guests by email. Everyone invited gets an email with the link and a calendar file.`}
         actions={
           list.canSchedule && (
             <MeetingDialog

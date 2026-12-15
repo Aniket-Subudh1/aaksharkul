@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { requireViewer } from '@/lib/auth/session';
 import { getGithubLink } from '@/lib/data/users';
 import { formatDate, initials, ROLE_LABEL } from '@/lib/format';
+import { BRAND } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Profile' };
 
@@ -24,7 +25,7 @@ const Search = z.object({ github: z.enum(['linked', 'taken', 'failed']).optional
 // What came back from GitHub after "Link GitHub account" (/api/auth/github/callback).
 const GITHUB_RESULT = {
   linked: 'GitHub linked. Your commits in project repositories now count as yours.',
-  taken: 'That GitHub account is already linked to another LMS user. Sign in to GitHub as yourself and try again.',
+  taken: `That GitHub account is already linked to another ${BRAND.product} user. Sign in to GitHub as yourself and try again.`,
   failed: 'GitHub did not confirm the link. Try again.',
 } as const;
 
@@ -105,8 +106,8 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
               <ActionForm action={startGithubLink} submitLabel="Link GitHub account" submitSize="sm" />
             )}
             <p className="text-muted-foreground text-xs">
-              “Link GitHub account” takes you to GitHub to confirm, then back here. The LMS reads only your username and
-              id.
+              “Link GitHub account” takes you to GitHub to confirm, then back here. {BRAND.product} reads only your
+              username and id.
             </p>
           </Section>
         )}

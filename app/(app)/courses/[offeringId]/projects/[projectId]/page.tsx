@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { getProject, listProjects, type GithubView, type ProjectView, type TaskView } from '@/lib/data/projects';
 import { cn } from '@/lib/cn';
 import { formatDate, formatDateTime, formatPct } from '@/lib/format';
+import { BRAND } from '@/lib/schemas/common';
 import type { TaskStatus } from '@/lib/schemas/projects';
 
 export const metadata: Metadata = { title: 'Project' };
@@ -182,7 +183,7 @@ function Github({ view, github }: { view: ProjectView; github: GithubView }) {
       <Section
         icon={<PageIcon name="github" className="size-8" />}
         title="GitHub"
-        description="GitHub is not set up for the LMS yet. Ask an administrator."
+        description={`GitHub is not set up for ${BRAND.product} yet. Ask an administrator.`}
       >
         {null}
       </Section>

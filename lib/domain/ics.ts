@@ -49,7 +49,7 @@ export function meetingIcs(event: IcsEvent): string {
   const attendee = event.attendee.name ? `;CN=${param(event.attendee.name)}` : '';
   const lines = [
     'BEGIN:VCALENDAR',
-    'PRODID:-//Devsomeware//LMS//EN',
+    'PRODID:-//Devsomeware//Aksharkul//EN',
     'VERSION:2.0',
     'CALSCALE:GREGORIAN',
     `METHOD:${event.method}`,

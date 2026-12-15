@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { istDate, istTime, objectId } from '@/lib/schemas/common';
+import { BRAND, istDate, istTime, objectId } from '@/lib/schemas/common';
 
 // M03c T4: a meeting is a live session without a course; its hosts, members and guests are on the session.
 export const SESSION_KINDS = ['class', 'review', 'meeting'] as const;
@@ -154,7 +154,7 @@ export const SaveMeeting = z
       .default([]),
     'member[]': z
       .array(objectId)
-      .max(MEETING_LIMITS.members, `Invite at most ${MEETING_LIMITS.members} people from the LMS.`)
+      .max(MEETING_LIMITS.members, `Invite at most ${MEETING_LIMITS.members} people from ${BRAND.product}.`)
       .default([]),
     guests: guestEmails,
     // T14: what is still in the people box when the form is sent, added as Enter would add it.

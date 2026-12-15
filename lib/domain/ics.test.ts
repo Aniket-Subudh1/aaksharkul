@@ -22,7 +22,7 @@ describe('meetingIcs (06 §8.7)', () => {
     expect(meetingIcs(EVENT)).toBe(
       [
         'BEGIN:VCALENDAR',
-        'PRODID:-//Devsomeware//LMS//EN',
+        'PRODID:-//Devsomeware//Aksharkul//EN',
         'VERSION:2.0',
         'CALSCALE:GREGORIAN',
         'METHOD:REQUEST',

@@ -131,7 +131,7 @@ async function Join({ params }: { params: PageProps<'/m/[token]'>['params'] }) {
                 `You were invited as ${person.email}. This link is yours alone.`
               ) : (
                 <>
-                  Have an LMS account?{' '}
+                  Have an {BRAND.product} account?{' '}
                   <Link
                     href={`/login?next=/m/${token}`}
                     className="text-primary font-medium underline-offset-4 hover:underline"

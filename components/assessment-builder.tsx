@@ -73,7 +73,7 @@ import {
   RELEASE_RULES,
   RESULT_LIMITS,
 } from '@/lib/schemas/assessment';
-import type { RichTextDoc } from '@/lib/schemas/common';
+import { BRAND, type RichTextDoc } from '@/lib/schemas/common';
 import { BANK_LIMITS, DRAFT_TYPES } from '@/lib/schemas/bank';
 import { TEST_LIMITS } from '@/lib/schemas/tests';
 
@@ -815,8 +815,8 @@ function ResultRulesDialog({ b }: { b: Builder }) {
       <fieldset className="grid gap-2 border-t pt-4">
         <legend className="mb-1 text-sm font-medium">Certificates (optional)</legend>
         <p className="text-muted-foreground text-xs">
-          Everyone whose result reaches this percentage can download a certificate, with a code anyone can check on the
-          LMS. Leave it empty for no certificates.
+          Everyone whose result reaches this percentage can download a certificate, with a code anyone can check on
+          {BRAND.product}. Leave it empty for no certificates.
         </p>
         <Input
           name="certificateFrom"
@@ -1423,7 +1423,7 @@ function ShareLinks({
             const qrSrc = `data:image/svg+xml;utf8,${encodeURIComponent(qr[i] ?? '')}`;
             const audience: PageIconName = link.audience === 'guests' ? 'globe' : 'users';
             const rules = [
-              link.audience === 'guests' ? 'Guests' : course ? 'This class' : 'LMS users',
+              link.audience === 'guests' ? 'Guests' : course ? 'This class' : `${BRAND.product} users`,
               link.accessCode && `code ${link.accessCode}`,
               `${link.uses}${link.maxUses ? ` of ${link.maxUses}` : ''} joined`,
               link.expiresAt && `until ${formatDateTime(link.expiresAt)}`,
@@ -1531,7 +1531,7 @@ function NewLinkDialog({ aid, course }: { aid: string; course: boolean }) {
             {
               value: 'class',
               icon: 'users' as const,
-              title: course ? 'This class' : 'LMS users',
+              title: course ? 'This class' : `${BRAND.product} users`,
               hint: course
                 ? 'Its students sign in with their password.'
                 : 'Students and staff sign in with their password.',

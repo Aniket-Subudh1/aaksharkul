@@ -31,7 +31,7 @@ import { getExamBatch, type BatchCourse, type ExamBatch } from '@/lib/data/exams
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
 import { GRADE_SHEET_STATUSES, type GradeSheetStatus } from '@/lib/schemas/exams';
-import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
+import { BRAND, objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Exams' };
 
@@ -302,7 +302,7 @@ function Courses({ view }: { view: ExamBatch }) {
               </span>
               {c.noClasses ? (
                 <span className="text-warning max-w-72 text-xs">
-                  The attendance part is empty: no classes recorded in the LMS.
+                  The attendance part is empty: no classes recorded in {BRAND.product}.
                 </span>
               ) : (
                 !c.locked &&

@@ -13,7 +13,7 @@ export default function AuthLayout({ children }: LayoutProps<'/'>) {
         <span className="flex items-center gap-3">
           <BrandMark priority className="size-8" />
           <span className="grid gap-1.5 leading-none">
-            <span className="font-display text-[0.9375rem] tracking-[0.14em] uppercase">{BRAND.company}</span>
+            <span className="font-display text-[0.9375rem] tracking-[0.14em] uppercase">{BRAND.product}</span>
             <span className="text-muted-foreground font-mono text-[0.5625rem] tracking-[0.2em] uppercase">
               Learning Management System
             </span>

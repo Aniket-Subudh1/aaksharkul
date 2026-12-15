@@ -88,9 +88,9 @@ export const ASSIGNABLE_ROLES = ['admin', 'dean', 'hod', 'faculty', 'student', '
 export const ROLES = [...ASSIGNABLE_ROLES, 'candidate'] as const;
 export type Role = (typeof ROLES)[number];
 
-// M13 (Aniket, 12 Nov 2026): the product carries Devsomeware's brand everywhere, in the UI, emails, files and metadata.
+// The product's name everywhere, in the UI, emails, files and metadata, and its wordmark (Aniket, 15 Dec 2026; it was
+// "Devsomeware LMS" from M13). Devsomeware Private Limited publishes it.
 export const BRAND = {
-  product: 'Devsomeware LMS',
-  company: 'Devsomeware',
+  product: 'Aksharkul',
   legal: 'Devsomeware Private Limited',
 } as const;

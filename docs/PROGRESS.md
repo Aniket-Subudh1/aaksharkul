@@ -35,7 +35,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M10 Engagement & dashboards | Done — awaiting human validation. Committed on main on 28 Oct 2026, with the Home redesign; not pushed | | What engagement must mean: Q-26; students seeing their own score: Q-29 |
 | M11 Hardening & launch | Not started | | Hosting: Q-12 |
 | M12 DSW look | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: the Devsomeware (DSW) site's look, dark and light; plan in the 12 Nov 2026 entry |
-| M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product |
+| M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026 (entry of that date); its own mark: Q-64 |
 | M14 Roles | Done — awaiting human validation. M14a and M14b committed on main, not pushed | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
 
@@ -110,6 +110,7 @@ Owner `@client` = Saneev Sir / CUTM; `@dev` = delivery team. "Blocks" names what
 | Q-64 | The student app's web build runs on another origin than the LMS. Should `/api/mobile/v1` answer CORS for it, and for which origins? | @dev (Swagat) | No CORS: the iOS and Android apps do not need it | the app's web build | Open |
 | Q-65 | The DAL reads (`lib/data/*`) call `requireViewer()`, which reads the cookie. For M16b on, should `getViewer()` also accept a mobile bearer token, or should each read take the viewer as an argument? | @dev (Swagat) | — | — | Decided 26 Nov 2026 (M16b, Swagat asked for all the routes with nothing on the web affected): `getViewer()` falls back to the token, so no DAL function changes (M16 milestone file) |
 | Q-36 | After the first publish, a teacher's saved edits to the plan and calendar show on the Overview at once; publishing again only notifies and emails students (05 §3.8 keeps one plan per offering, no draft copy). Should students see only the last published version instead? That needs a draft copy of the plan and calendar | @client | As built: saved edits are visible; the Course plan page says so before publishing again (A-49) | — | Open |
+| Q-64 | Should Aksharkul have its own mark? Until then Devsomeware's mark stays beside the AKSHARKUL wordmark, alone on the 404 page, in emails and PDFs, and as the favicon and app icon | @dev | Devsomeware's mark | — | Open |
 
 ## 4. Assumptions register
 
@@ -360,6 +361,10 @@ Owner `@client` = Saneev Sir / CUTM; `@dev` = delivery team. "Blocks" names what
 | A-243 | A project's review marks are `null` in the app's project view, as the web's project page shows a student none; their rubric marks show under Marks | M16e | — |
 | A-244 | A project member's GitHub `additions` are the web's lines changed and `deletions` 0: the web keeps one figure per member | M16e | — |
 | A-245 | List routes answer the web's page size (10) whatever `pageSize` the app asks for, and say so in `pageSize`; a syllabus PDF's `size` is 0, as the catalogue does not keep it | M16b | — |
+| A-237 | The product's name is “Aksharkul” alone, with no “LMS” after it. The wordmark is AKSHARKUL, and “Learning Management System” stays as the eyebrow under it | brand | — |
+| A-238 | Devsomeware Private Limited stays the publisher: the © line on the sign-in screens, the footer and sign-off of every email, and the company part of the calendar file's PRODID (`-//Devsomeware//Aksharkul//EN`) | brand | — |
+| A-239 | Copy that called the product “the LMS” now says Aksharkul (“People from Aksharkul”, “Have an Aksharkul account?”). Code comments, test names and the docs' general use of “the LMS” stay | brand | — |
+| A-240 | Scorecards, certificates and emails made before the rename keep “Devsomeware LMS”: files already made are not regenerated | brand | — |
 
 ## 5. Log
 
@@ -4537,3 +4542,44 @@ Every notice `notify()` writes to the inbox is now also sent to the phones of it
 - `npm run typecheck`: clean.
 - `npx vitest run --project unit`: 44 files, 690 passed.
 - `npm run test:integration` (local Redis, in-memory MongoDB): 33 files, **417 passed** (412 before, 5 new).
+
+### 2026-12-15 · M13 · Product renamed Aksharkul · Claude Code
+
+Aniket asked to "rename the product to Aksharkul everywhere". The name was picked the same day from a search for an Indian name whose domains and trademark are free. *Akshar* means "letter" and also "imperishable"; *kul* is the family or home of learning, as in *gurukul*. On 15 Dec 2026, aksharkul.com, aksharkul.in and aksharkul.ai were unregistered (WHOIS). QuickCompany's copy of the Indian register showed no Aksharkul mark and nothing close in Classes 9, 41 or 42. That is a knockout search only: clear it on IP India before filing, and register the domains before the name goes public.
+
+**Changed**
+- `lib/schemas/common.ts`: `BRAND.product` is "Aksharkul". `BRAND.company` is removed: its only uses were the wordmarks, which now show `BRAND.product`.
+- The wordmark in `app/(app)/layout.tsx`, `app/(auth)/layout.tsx` and the email header (`lib/domain/email-templates.ts`)
+- Copy that said "the LMS" now uses `BRAND.product`:
+  - `app/(app)/admin/exams/[batchId]/page.tsx` and `admin/integrations/page.tsx`
+  - the project page and `project-forms.tsx`
+  - `app/(app)/meetings/page.tsx`, `meetings/[meetingId]/page.tsx` and `meetings/actions.ts`
+  - `app/(app)/profile/page.tsx`
+  - `app/(auth)/t/[token]/actions.ts`, `app/(room)/m/[token]/page.tsx` and `app/(room)/meetings/[meetingId]/room/page.tsx`
+  - `components/ai-draft-dialog.tsx`, `assessment-builder.tsx` and `meeting-people.tsx`
+  - `lib/schemas/live.ts`
+- Written in, because integrations import no app schemas: the courseware importer's user agent (`lib/integrations/courseware.ts`) and the GitHub App message (`lib/integrations/github.ts`)
+- `lib/domain/ics.ts`: PRODID `-//Devsomeware//Aksharkul//EN`
+- `MAIL_FROM` examples: `.env.example`, `tests/setup.ts` and docs/10
+- Tests asserting the old wording:
+  - `email-templates.test.ts` and `ics.test.ts`
+  - `tests/integration/projects.test.ts`
+  - `tests/e2e/auth.spec.ts`, `bank.spec.ts` and `results.spec.ts`
+- Docs: 04 (the layout example); 08 §2, §3 and §4 (now "Product name and mark")
+
+**Not done**
+- The mark is unchanged: Devsomeware's mark stays beside the new wordmark (Q-64). The favicon, the app icon and the email and print logos are unchanged with it.
+- The sender's display name comes from `MAIL_FROM` in each server's environment. The test server's `/etc/cutm-lms/app.env` was not changed (no access from here), so its emails keep the old sender name until that file says `Aksharkul <…>` and the web and worker restart. The production sender is still Q-31. The developer's own `.env` files (untracked) still say "LMS CUTM".
+- Infrastructure names stay as M13 left them: `cutm-lms` in `package.json` and compose, the systemd units, the bucket, the `lms_session` cookie and `lms.devsomeware.com`.
+- The e2e specs were updated but not run. The new wordmark was not looked at in a browser.
+
+**Assumptions**: A-237–A-240.
+
+**Open questions**: Q-64.
+
+**Verification**
+- `npm run typecheck`: exit 0.
+- `npx eslint` on the changed files: exit 0.
+- `npm run test`: 43 files, 687 tests passed.
+- `npm run test:integration` (local Mongo, with a temporary Redis): 30 files, 384 tests passed.
+- `git grep -i devsomeware` outside this file finds only these: the publisher's legal name; the PRODID's company part; Devsomeware's mark; the DSW look's comments and docs; 08 §4's history; and `BRAND`'s comment giving the old name.

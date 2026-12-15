@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { getMeetingRoom } from '@/lib/data/meetings';
 import { istDayKey } from '@/lib/domain/time';
 import { formatDay, formatTime } from '@/lib/format';
+import { BRAND } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Meeting' };
 
@@ -96,7 +97,7 @@ async function Room({ params }: { params: PageProps<'/meetings/[meetingId]/room'
     return (
       <RoomNotice
         title={canStart ? 'Ready to start' : `You can start the meeting from ${formatTime(room.canStartAt)}`}
-        text={`It is set for ${when}. Everyone from the LMS is told the moment you start, and anyone waiting on their own link can join with the passcode.`}
+        text={`It is set for ${when}. Everyone from ${BRAND.product} is told the moment you start, and anyone waiting on their own link can join with the passcode.`}
       >
         {canStart ? (
           <div className="text-foreground">

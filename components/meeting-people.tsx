@@ -7,6 +7,7 @@ import { FieldErrors } from '@/components/action-form';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { cn } from '@/lib/cn';
 import type { Person } from '@/lib/data/meetings';
+import { BRAND } from '@/lib/schemas/common';
 import { MEETING_LIMITS } from '@/lib/schemas/live';
 
 type Invited = { person: Person; cohost: boolean };
@@ -100,10 +101,10 @@ export function MeetingPeople({
       pasted && added > 0 ? `Added ${added} from what you pasted.` : '',
       repeats > 0 ? `${repeats} ${repeats === 1 ? 'was' : 'were'} already invited.` : '',
       full > 0
-        ? `A meeting has at most ${MEETING_LIMITS.members} people from the LMS and ${MEETING_LIMITS.guests} guests: ${full} not added.`
+        ? `A meeting has at most ${MEETING_LIMITS.members} people from ${BRAND.product} and ${MEETING_LIMITS.guests} guests: ${full} not added.`
         : '',
       notFound.length > 0
-        ? `${notFound.map((k) => `“${k}”`).join(', ')} ${notFound.length === 1 ? 'is' : 'are'} nobody you can invite from the LMS, and not an email address.`
+        ? `${notFound.map((k) => `“${k}”`).join(', ')} ${notFound.length === 1 ? 'is' : 'are'} nobody you can invite from ${BRAND.product}, and not an email address.`
         : '',
     ].filter(Boolean);
     setMessage(notes.length > 0 ? { text: notes.join(' '), error: full + notFound.length > 0 } : null);
@@ -253,7 +254,7 @@ export function MeetingPeople({
         </div>
         <p id={`${id}-hint`} className="text-muted-foreground text-xs leading-relaxed">
           Type a name, roll number or email, or paste a list from a sheet or an email. Everyone gets their own link and
-          the meeting’s passcode by email; anyone not in the LMS is a guest.
+          the meeting’s passcode by email; anyone not in {BRAND.product} is a guest.
         </p>
         {message && (
           <p

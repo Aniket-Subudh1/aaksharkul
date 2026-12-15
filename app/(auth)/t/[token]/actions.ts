@@ -19,7 +19,7 @@ import { TestLink } from '@/lib/models/test-link';
 import { User } from '@/lib/models/user';
 import { mailQueue } from '@/lib/queue';
 import { clientIp, limit } from '@/lib/rate-limit';
-import { ROLES } from '@/lib/schemas/common';
+import { BRAND, ROLES } from '@/lib/schemas/common';
 import { linkToken, OpenLink, RegisterGuest, ReturnAsGuest, SignInToTest, VerifyGuestCode } from '@/lib/schemas/tests';
 
 const MINUTE = 60_000;
@@ -165,12 +165,17 @@ export const registerGuest = publicAction(RegisterGuest, async ({ token, name, e
   await limit('guest-ip', await clientIp(), 20, 15 * MINUTE);
   await limit('guest-email', email, 5, 15 * MINUTE);
   const link = await findLink(token);
-  if (link.audience !== 'guests') throw new AppError('FORBIDDEN', 'This link is for LMS users. Sign in instead.');
+  if (link.audience !== 'guests')
+    throw new AppError('FORBIDDEN', `This link is for ${BRAND.product} users. Sign in instead.`);
   const existing = await User.findOne({ email }, { roles: 1, status: 1, name: 1 }).lean();
   if (existing && !onlyCandidate(existing)) {
-    throw new AppError('CONFLICT', 'This email has an LMS account. Sign in with your password below instead.', {
-      email: ['This email has an LMS account.'],
-    });
+    throw new AppError(
+      'CONFLICT',
+      `This email has an ${BRAND.product} account. Sign in with your password below instead.`,
+      {
+        email: [`This email has an ${BRAND.product} account.`],
+      },
+    );
   }
   if (existing?.status === 'disabled') throw new AppError('FORBIDDEN', 'This account has been turned off.');
   if (existing && (await alreadyIn(link, String(existing._id)))) {

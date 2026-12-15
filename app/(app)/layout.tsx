@@ -124,7 +124,7 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
           >
             <BrandMark priority className="size-8" />
             <span className="grid min-w-0 gap-1.5 leading-none group-data-[collapsible=icon]:sr-only">
-              <span className="font-display text-[0.9375rem] tracking-[0.14em] uppercase">{BRAND.company}</span>
+              <span className="font-display text-[0.9375rem] tracking-[0.14em] uppercase">{BRAND.product}</span>
               <span className="text-muted-foreground font-mono text-[0.5625rem] tracking-[0.12em] whitespace-nowrap uppercase">
                 Learning Management System
               </span>

@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { ProjectView, TaskView } from '@/lib/data/projects';
 import { istDayKey, istTimeOfDay } from '@/lib/domain/time';
+import { BRAND } from '@/lib/schemas/common';
 
 // M07 T7: a task for one member, due at the end of a day; a new one starts in Backlog and its assignee is told.
 export function TaskDialog({
@@ -130,7 +131,7 @@ export function LinkRepositoryForm({ projectId, installUrl }: { projectId: strin
       <Field
         name="repo"
         label="Repository"
-        hint="As GitHub shows it, owner/name. Install the LMS's GitHub App on it first."
+        hint={`As GitHub shows it, owner/name. Install ${BRAND.product}'s GitHub App on it first.`}
       >
         <Input name="repo" required placeholder="your-team/smart-attendance" className="max-w-sm font-mono" />
       </Field>

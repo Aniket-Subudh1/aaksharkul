@@ -20,7 +20,7 @@ const LABEL = `${MONO};font-size:10.5px;font-weight:500;letter-spacing:0.2em;tex
 const TABLE = 'role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"';
 const SIGN_OFF = `\n\n—\n${BRAND.product} · ${BRAND.legal}\n`;
 
-// `origin` is the LMS's address, taken from the email's own link, for Devsomeware's mark beside the wordmark (as on the
+// `origin` is the LMS's address, taken from the email's own link, for the mark beside the wordmark (as on the
 // sign-in screens); a client that blocks images still shows the wordmark.
 function layout(mail: { origin: string; preview: string; label: string; heading: string; body: string }): string {
   return (
@@ -35,7 +35,7 @@ function layout(mail: { origin: string; preview: string; label: string; heading:
     '<tr><td style="padding:0 2px 16px"><table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>' +
     `<td style="padding-right:10px;vertical-align:middle"><img src="${escapeHtml(mail.origin)}/brand/logo-email.png" width="28" height="28" alt="" style="display:block;border:0"></td>` +
     '<td style="vertical-align:middle;line-height:1.3">' +
-    `<div style="font-size:15px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${INK}">${BRAND.company}</div>` +
+    `<div style="font-size:15px;font-weight:700;letter-spacing:0.14em;text-transform:uppercase;color:${INK}">${BRAND.product}</div>` +
     `<div style="${LABEL};font-size:9px;${MUTED}">Learning Management System</div>` +
     '</td></tr></table></td></tr>' +
     `<tr><td style="background:#ffffff;border:1px solid ${HAIRLINE};border-radius:16px;padding:28px 28px 26px;font-size:14px;line-height:1.6">` +

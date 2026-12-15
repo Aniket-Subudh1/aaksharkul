@@ -9,6 +9,7 @@ import type { ActionResult } from '@/lib/errors';
 import { ITEM_LABEL } from '@/lib/format';
 import { ASSESSMENT_LIMITS, DIFFICULTIES } from '@/lib/schemas/assessment';
 import type { DRAFT_TYPES } from '@/lib/schemas/bank';
+import { BRAND } from '@/lib/schemas/common';
 
 const cap = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
@@ -107,7 +108,7 @@ export function AiDraftDialog({
       )}
       <p className="text-muted-foreground bg-muted/60 flex gap-2 rounded-md px-3 py-2 text-xs">
         <InfoIcon className="size-4 shrink-0" />
-        Only the topic, the outcomes you pick and the level are sent. No student data leaves the LMS.
+        Only the topic, the outcomes you pick and the level are sent. No student data leaves {BRAND.product}.
       </p>
     </FormDialog>
   );

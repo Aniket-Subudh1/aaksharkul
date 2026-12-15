@@ -491,7 +491,7 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
   return (
     <div className="app-shell">
       <header>
-        <Link href="/home">Devsomeware LMS</Link>
+        <Link href="/home">Aksharkul</Link>
         <Suspense fallback={<span className="skeleton w-24" />}>
           <UserMenu />
         </Suspense>
