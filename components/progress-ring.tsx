@@ -34,7 +34,7 @@ export function ProgressRing({
           strokeLinecap="round"
           strokeDasharray={LENGTH}
           strokeDashoffset={LENGTH * (1 - pct / 100)}
-          className="stroke-primary motion-safe:transition-[stroke-dashoffset] motion-safe:duration-700"
+          className="stroke-brand motion-safe:transition-[stroke-dashoffset] motion-safe:duration-700"
         />
       </svg>
       <span className="text-xs font-bold tabular-nums">{Math.round(pct)}%</span>

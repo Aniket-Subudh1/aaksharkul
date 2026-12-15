@@ -5,18 +5,25 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ArrowSquareOutIcon,
+  CaretDownIcon,
   CheckCircleIcon,
   CheckIcon,
+  ClockIcon,
   DeviceMobileIcon,
   EyeIcon,
   EyeSlashIcon,
   FilePdfIcon,
   ImageIcon,
+  LinkSimpleIcon,
+  ListNumbersIcon,
   PencilSimpleIcon,
+  PlayIcon,
   PlusIcon,
   TrashIcon,
   UploadSimpleIcon,
+  VideoCameraIcon,
 } from '@phosphor-icons/react/ssr';
+import type { Icon } from '@phosphor-icons/react';
 import Loading from '../../../../loading';
 import {
   addLessonNotes,
@@ -44,7 +51,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { VideoPlayer } from '@/components/video-player';
 import {
   getContent,
@@ -62,10 +68,10 @@ import { MAX_NOTES, type LessonKind } from '@/lib/schemas/content';
 
 export const metadata: Metadata = { title: 'Lesson' };
 
-const KIND: Record<LessonKind, { label: string; icon: PageIconName }> = {
-  video: { label: 'Video', icon: 'video' },
-  document: { label: 'PDF notes', icon: 'document' },
-  link: { label: 'Link', icon: 'link' },
+const KIND: Record<LessonKind, { label: string; icon: PageIconName; glyph: Icon }> = {
+  video: { label: 'Video', icon: 'video', glyph: VideoCameraIcon },
+  document: { label: 'PDF notes', icon: 'document', glyph: FilePdfIcon },
+  link: { label: 'Link', icon: 'link', glyph: LinkSimpleIcon },
 };
 
 export default function LessonPage({ params }: PageProps<'/courses/[offeringId]/content/[lessonId]'>) {
@@ -552,7 +558,7 @@ function Preview({ lesson }: { lesson: LessonDetail }) {
   );
 }
 
-// --- Student (design "Player A", 17 Oct 2026) ---
+// --- Student (Creative Mind's lesson player, Aniket's pick of 15 Dec 2026; it replaces "Player A" of 17 Oct 2026) ---
 
 function Player({
   lesson,
@@ -569,195 +575,262 @@ function Player({
   const base = `/courses/${offeringId}/content`;
   const { previous, next, unit, moduleIndex, inModule } = position(content, lesson.id);
   const poster = lesson.thumbKey ?? lesson.frameKey;
+  const video = lesson.kind === 'video' && lesson.fileKey;
+  const lessons = content.modules.flatMap((m) => m.lessons);
+  const heading = (dark: boolean) => (
+    <div className="flex items-start justify-between gap-3">
+      <div className="grid min-w-0 gap-1">
+        {unit && (
+          <p className={cn('text-[0.8125rem]', dark ? 'text-white/70' : 'text-muted-foreground')}>
+            Module {moduleIndex + 1} · Lesson {inModule + 1}
+          </p>
+        )}
+        <h1 className="text-[1.1875rem] leading-snug font-medium text-balance">{lesson.title}</h1>
+      </div>
+      <nav aria-label="Lessons" className="flex shrink-0 gap-2">
+        {[
+          { to: previous, label: 'Previous', icon: ArrowLeftIcon },
+          { to: next, label: 'Next', icon: ArrowRightIcon },
+        ].map(({ to, label, icon: Glyph }) =>
+          to ? (
+            <Link
+              key={label}
+              href={`${base}/${to.id}`}
+              aria-label={`${label}: ${to.title}`}
+              className={cn(
+                'grid size-9 place-items-center rounded-full border transition-colors outline-none *:col-start-1 *:row-start-1 focus-visible:ring-[3px]',
+                dark
+                  ? 'border-white/30 hover:bg-white/10 focus-visible:ring-white/50'
+                  : 'border-input bg-card hover:bg-accent focus-visible:ring-ring/50',
+              )}
+            >
+              <Glyph className="size-4" />
+              <LinkSpinner className={dark ? 'bg-foreground' : 'bg-card'} />
+            </Link>
+          ) : null,
+        )}
+      </nav>
+    </div>
+  );
 
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[20rem_minmax(0,1fr)]">
-      <aside className="surface grid gap-2 p-3 max-xl:order-last xl:sticky xl:top-20">
-        <div className="flex items-center justify-between gap-3 border-b px-1.5 pb-3">
-          <div className="grid leading-tight">
-            <span className="text-sm font-semibold">Course content</span>
-            <span className="text-muted-foreground text-xs">
-              {content.modules.flatMap((m) => m.lessons).filter((l) => l.completed).length} of{' '}
-              {content.modules.flatMap((m) => m.lessons).length} done
-            </span>
-          </div>
-          <ProgressRing value={pct} label={`${Math.round(pct)}% of the lessons done`} size={46} />
-        </div>
-        {content.modules.map((m, i) => (
-          <details key={m.id} open={m.id === unit?.id} className="group open:bg-muted/60 rounded-md">
-            <summary className="flex cursor-pointer list-none items-center gap-2 px-2.5 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-              <span className="min-w-0 flex-1 truncate">
-                {i + 1}. {m.title}
-              </span>
-              <span className="text-muted-foreground text-xs font-medium">
-                {m.lessons.filter((l) => l.completed).length}/{m.lessons.length}
-              </span>
-            </summary>
-            <ol className="grid gap-0.5 px-1 pb-1.5">
-              {m.lessons.map((l, j) => (
-                <li key={l.id}>
-                  <Link
-                    href={`${base}/${l.id}`}
-                    aria-current={l.id === lesson.id ? 'page' : undefined}
-                    className={cn(
-                      'flex items-start gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-colors',
-                      l.id === lesson.id ? 'bg-card ring-primary/35 text-primary font-medium ring-1' : 'hover:bg-card',
-                    )}
+    <div className="grid items-start gap-4.5 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] xl:grid-cols-[19rem_minmax(0,1fr)_18rem]">
+      <div className="grid gap-3 max-lg:order-last lg:row-span-2 xl:row-span-1">
+        {content.modules.map((m, i) => {
+          const done = m.lessons.filter((l) => l.completed).length;
+          return (
+            <details key={m.id} open={m.id === unit?.id} className="surface group/module overflow-hidden">
+              <summary className="hover:bg-muted/50 group-open/module:bg-muted/60 flex cursor-pointer list-none items-center gap-3.5 p-4 transition-colors [&::-webkit-details-marker]:hidden">
+                {m.lessons.length > 0 && done === m.lessons.length ? (
+                  <span
+                    role="img"
+                    aria-label="Every lesson done"
+                    className="bg-brand text-foreground grid size-11 shrink-0 place-items-center rounded-full"
                   >
-                    <span
-                      className={cn(
-                        'mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-full',
-                        l.completed ? 'bg-success text-background' : 'ring-border bg-card ring-1',
-                      )}
+                    <CheckIcon weight="bold" className="size-5" />
+                  </span>
+                ) : (
+                  <ProgressRing
+                    value={m.lessons.length === 0 ? 0 : (100 * done) / m.lessons.length}
+                    label={`${done} of ${m.lessons.length} lessons done`}
+                    size={44}
+                  />
+                )}
+                <span className="grid min-w-0 flex-1">
+                  <span className="text-muted-foreground text-[0.8125rem]">Module {i + 1}</span>
+                  <span className="truncate text-[1.0625rem] font-medium">{m.title}</span>
+                </span>
+                <CaretDownIcon className="text-muted-foreground size-4 shrink-0 transition-transform group-open/module:rotate-180" />
+              </summary>
+              <ol className="grid gap-0.5 px-3 pt-2 pb-3">
+                {m.lessons.map((l) => {
+                  const here = l.id === lesson.id;
+                  return (
+                    <li
+                      key={l.id}
+                      className="relative not-last:before:absolute not-last:before:top-8 not-last:before:-bottom-2 not-last:before:left-[1.1875rem] not-last:before:border-l not-last:before:border-dashed"
                     >
-                      {l.completed && <CheckIcon weight="bold" className="size-2.5" />}
-                    </span>
-                    <span className="grid min-w-0 flex-1 leading-tight">
-                      <span className="truncate">
-                        {i + 1}.{j + 1} {l.title}
-                      </span>
-                      <span className="text-muted-foreground text-xs font-normal">
-                        {KIND[l.kind].label}
-                        {l.durationSec ? ` · ${formatDuration(l.durationSec)}` : ''}
-                      </span>
-                    </span>
-                    <LinkSpinner />
-                  </Link>
-                </li>
-              ))}
-            </ol>
-          </details>
-        ))}
-      </aside>
+                      <Link
+                        href={`${base}/${l.id}`}
+                        aria-current={here ? 'page' : undefined}
+                        className={cn(
+                          'hover:bg-muted/60 relative flex items-start gap-3 rounded-lg px-2 py-2 text-[0.9375rem] transition-colors',
+                          here && 'font-medium',
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'mt-px grid size-5 shrink-0 place-items-center rounded-full',
+                            l.completed
+                              ? 'bg-brand text-foreground'
+                              : here
+                                ? 'bg-brand-soft text-brand-ink ring-brand ring-[1.5px]'
+                                : 'bg-card ring-border ring-[1.5px]',
+                          )}
+                        >
+                          {l.completed ? (
+                            <CheckIcon weight="bold" className="size-3" />
+                          ) : (
+                            here && <PlayIcon weight="fill" className="size-2.5" />
+                          )}
+                          <span className="sr-only">{l.completed ? 'Done' : 'Not done'}</span>
+                        </span>
+                        <span className="min-w-0 flex-1">{l.title}</span>
+                        <span className="text-muted-foreground text-[0.8125rem] font-normal whitespace-nowrap tabular-nums">
+                          {l.durationSec ? formatDuration(l.durationSec) : KIND[l.kind].label}
+                        </span>
+                        <LinkSpinner />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ol>
+            </details>
+          );
+        })}
+      </div>
 
-      <div className="grid min-w-0 gap-4">
-        {lesson.kind === 'video' && lesson.fileKey ? (
-          <section className="surface grid gap-3 overflow-hidden p-2">
+      <div className="grid min-w-0 gap-4.5">
+        {video ? (
+          <section aria-label={lesson.title} className="bg-foreground grid gap-4 rounded-2xl p-3 text-white sm:p-5">
+            {heading(true)}
             <VideoPlayer
               lessonId={lesson.id}
-              src={fileSrc(lesson.fileKey)}
+              src={fileSrc(video)}
               lowSrc={lesson.transcode === 'ready' && lesson.lowKey ? fileSrc(lesson.lowKey) : null}
               poster={poster ? fileSrc(poster) : undefined}
               title={lesson.title}
             />
-            <div className="grid gap-1.5 px-2 pb-1.5">
-              <Progress value={lesson.progressPct} className="bg-muted h-1.5" aria-label="Watched" />
-              <p className="text-muted-foreground text-xs">
-                {lesson.completedAt ? (
-                  <span className="text-success inline-flex items-center gap-1.5 font-medium">
-                    <CheckCircleIcon weight="fill" /> Done
-                  </span>
-                ) : (
-                  `${formatPct(Math.floor(lesson.progressPct))} watched. It counts as done at ${formatPct(completePct)}; skipped parts do not count.`
-                )}
-              </p>
-            </div>
           </section>
         ) : (
-          <section className="surface flex flex-wrap items-center gap-4 p-5 sm:p-6">
-            <PageIcon name={KIND[lesson.kind].icon} className="size-14" />
-            <div className="grid min-w-0 flex-1 gap-0.5">
-              <p className="truncate font-medium">
-                {lesson.kind === 'document' ? (lesson.fileName ?? 'Lesson PDF') : lesson.url}
-              </p>
-              <p className="text-muted-foreground text-sm">
-                {lesson.completedAt
-                  ? `You finished this on ${formatDateTime(lesson.completedAt)}.`
-                  : 'Open it, and mark it done when you have finished.'}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button asChild variant={lesson.completedAt ? 'default' : 'outline'}>
-                <a
-                  href={lesson.kind === 'document' && lesson.fileKey ? fileSrc(lesson.fileKey) : (lesson.url ?? '#')}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <ArrowSquareOutIcon /> {lesson.kind === 'document' ? 'Open PDF' : 'Open link'}
-                </a>
-              </Button>
-              {lesson.completedAt ? (
-                <Badge variant="success">Done</Badge>
-              ) : (
-                <ActionForm action={completeLesson} submitLabel="Mark as done" submitIcon={<CheckIcon />}>
-                  <input type="hidden" name="offeringId" value={offeringId} />
-                  <input type="hidden" name="lessonId" value={lesson.id} />
-                </ActionForm>
-              )}
+          <section aria-label={lesson.title} className="surface grid gap-5 p-5">
+            {heading(false)}
+            <div className="flex flex-wrap items-center gap-4">
+              <PageIcon name={KIND[lesson.kind].icon} className="size-14" />
+              <div className="grid min-w-0 flex-1 gap-0.5">
+                <p className="truncate font-medium">
+                  {lesson.kind === 'document' ? (lesson.fileName ?? 'Lesson PDF') : lesson.url}
+                </p>
+                <p className="text-muted-foreground text-sm">
+                  {lesson.completedAt
+                    ? `You finished this on ${formatDateTime(lesson.completedAt)}.`
+                    : 'Open it, and mark it done when you have finished.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button asChild variant={lesson.completedAt ? 'default' : 'outline'}>
+                  <a
+                    href={lesson.kind === 'document' && lesson.fileKey ? fileSrc(lesson.fileKey) : (lesson.url ?? '#')}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <ArrowSquareOutIcon /> {lesson.kind === 'document' ? 'Open PDF' : 'Open link'}
+                  </a>
+                </Button>
+                {lesson.completedAt ? (
+                  <Badge variant="success">Done</Badge>
+                ) : (
+                  <ActionForm action={completeLesson} submitLabel="Mark as done" submitIcon={<CheckIcon />}>
+                    <input type="hidden" name="offeringId" value={offeringId} />
+                    <input type="hidden" name="lessonId" value={lesson.id} />
+                  </ActionForm>
+                )}
+              </div>
             </div>
           </section>
         )}
 
-        <section className="surface grid gap-4 p-4 sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="grid min-w-0 gap-0.5">
-              {unit && (
-                <p className="text-primary text-xs font-semibold">
-                  Module {moduleIndex + 1} · {unit.title} · Lesson {inModule + 1} of {unit.lessons.length}
-                </p>
-              )}
-              <h1 className="font-display text-xl text-balance">{lesson.title}</h1>
-            </div>
-            <div className="flex gap-2">
-              {previous && (
-                <Button asChild variant="outline">
-                  <Link href={`${base}/${previous.id}`} aria-label={`Previous: ${previous.title}`}>
-                    <ArrowLeftIcon /> Previous
-                    <LinkSpinner />
-                  </Link>
-                </Button>
-              )}
-              {next && (
-                <Button asChild>
-                  <Link href={`${base}/${next.id}`} aria-label={`Next: ${next.title}`}>
-                    Next <ArrowRightIcon />
-                    <LinkSpinner />
-                  </Link>
-                </Button>
-              )}
-            </div>
-          </div>
-          <Tabs defaultValue="about">
-            <TabsList variant="line" className="w-full justify-start border-b">
-              <TabsTrigger value="about" className="flex-none px-3">
-                About
-              </TabsTrigger>
-              <TabsTrigger value="notes" className="flex-none px-3">
-                Notes
-                <span className="bg-muted text-muted-foreground rounded-sm px-1.5 text-xs">{lesson.notes.length}</span>
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="about" className="pt-3">
-              {lesson.description ? (
-                <RichTextView doc={lesson.description} />
-              ) : (
-                <p className="text-muted-foreground text-sm">Nothing more to read for this lesson.</p>
-              )}
-            </TabsContent>
-            <TabsContent value="notes" className="grid gap-2 pt-3">
-              {lesson.notes.length === 0 ? (
-                <p className="text-muted-foreground text-sm">No notes for this lesson.</p>
-              ) : (
-                lesson.notes.map((note) => (
+        <section aria-label="About this lesson" className="surface grid gap-4 p-5">
+          <h2 className="font-display text-[1.375rem] leading-tight tracking-[-0.04em]">About this lesson</h2>
+          {lesson.description ? (
+            <RichTextView doc={lesson.description} />
+          ) : (
+            <p className="text-muted-foreground text-sm">Nothing more to read for this lesson.</p>
+          )}
+          {lesson.notes.length > 0 && (
+            <ul aria-label="Notes" className="grid gap-3">
+              {lesson.notes.map((note) => (
+                <li key={note.id}>
                   <a
-                    key={note.id}
                     href={fileSrc(note.key)}
                     target="_blank"
                     rel="noreferrer"
-                    className="ring-border/80 hover:ring-primary/35 flex items-center gap-3 rounded-md px-3 py-2.5 ring-1 transition-colors"
+                    className="border-border/70 bg-muted/50 hover:bg-muted focus-visible:ring-ring/50 flex items-center gap-3 rounded-xl border px-3.5 py-3 transition-colors outline-none focus-visible:ring-[3px]"
                   >
-                    <FilePdfIcon weight="duotone" className="text-destructive size-6 shrink-0" />
-                    <span className="grid min-w-0 flex-1 text-sm">
-                      <span className="truncate font-medium">{note.fileName}</span>
-                      <span className="text-muted-foreground text-xs">PDF · {formatBytes(note.size)}</span>
+                    <span className="bg-brand-soft text-brand-ink grid size-10 shrink-0 place-items-center rounded-lg text-[0.6875rem] font-semibold">
+                      PDF
                     </span>
-                    <span className="text-primary text-sm font-medium">Open</span>
+                    <span className="grid min-w-0 flex-1">
+                      <span className="truncate font-medium">{note.fileName}</span>
+                      <span className="text-muted-foreground text-[0.8125rem]">{formatBytes(note.size)}</span>
+                    </span>
+                    <span className="text-brand-ink font-medium">Open</span>
                   </a>
-                ))
-              )}
-            </TabsContent>
-          </Tabs>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
+      </div>
+
+      <div className="grid content-start gap-4.5 lg:col-start-2 xl:col-start-3">
+        <section aria-label="This lesson" className="surface grid gap-4 p-5">
+          <dl className="grid gap-3.5 text-[0.9375rem]">
+            {[
+              { icon: KIND[lesson.kind].glyph, label: 'Lesson type', value: KIND[lesson.kind].label },
+              ...(lesson.durationSec
+                ? [{ icon: ClockIcon, label: 'Length', value: formatDuration(lesson.durationSec) }]
+                : []),
+              ...(unit
+                ? [
+                    {
+                      icon: ListNumbersIcon,
+                      label: 'In this module',
+                      value: `${inModule + 1} of ${unit.lessons.length}`,
+                    },
+                  ]
+                : []),
+              {
+                icon: CheckCircleIcon,
+                label: 'Status',
+                value: lesson.completedAt
+                  ? 'Done'
+                  : video
+                    ? `${formatPct(Math.floor(lesson.progressPct))} watched`
+                    : 'Not done yet',
+              },
+            ].map(({ icon: Glyph, label, value }) => (
+              <div key={label} className="flex items-center gap-2.5">
+                <Glyph className="size-4.5 shrink-0" />
+                <dt className="flex-1 font-medium">{label}</dt>
+                <dd className={cn('text-muted-foreground', value === 'Done' && 'text-success font-medium')}>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {video && !lesson.completedAt && (
+            <p className="text-muted-foreground text-[0.8125rem]">
+              It counts as done at {formatPct(completePct)} watched; skipped parts do not count.
+            </p>
+          )}
+        </section>
+        {unit && (
+          <section aria-label="This module" className="surface grid gap-3 p-5">
+            <p className="text-muted-foreground text-[0.8125rem]">
+              Module {moduleIndex + 1} of {content.modules.length}
+            </p>
+            <h2 className="font-display text-[1.75rem] leading-tight tracking-[-0.04em] text-balance">{unit.title}</h2>
+            {unit.summary && <p className="text-muted-foreground text-sm leading-relaxed">{unit.summary}</p>}
+            <div className="mt-2 grid gap-2 text-sm">
+              <div className="flex justify-between gap-3">
+                <span className="font-medium">The course</span>
+                <span className="text-muted-foreground tabular-nums">
+                  {lessons.filter((l) => l.completed).length} of {lessons.length} lessons done
+                </span>
+              </div>
+              <Progress value={pct} className="h-2" aria-label={`${Math.round(pct)}% of the lessons done`} />
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );

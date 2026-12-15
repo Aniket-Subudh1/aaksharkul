@@ -34,7 +34,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M09 Attainment & AI tagging | Done — awaiting human validation. Committed on main on 28 Oct 2026; pushed and deployed with M03c T19 | | Decisions in `docs/milestones/M09-attainment-ai.md`. Formula sign-off: Q-07 |
 | M10 Engagement & dashboards | Done — awaiting human validation. Committed on main on 28 Oct 2026, with the Home redesign; not pushed | | What engagement must mean: Q-26; students seeing their own score: Q-29 |
 | M11 Hardening & launch | Not started | | Hosting: Q-12 |
-| M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme, shell and Home committed, lesson player to follow. Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
+| M12 Look | In progress: saffron and white (16 Dec 2026) replaces the DSW look; theme, shell, Home and the lesson player committed; the sweep of DSW leftovers and the new PNG icons to follow. Not pushed | | Owner request, 12 Nov 2026: the DSW look, dark and light. Owner request, 15–16 Dec 2026: saffron and white, light only, copied from Swaraloka, FleetYo and Creative Mind (entries of 16 Dec 2026) |
 | M13 Devsomeware branding | Done — awaiting human validation. Committed on main, not pushed | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026 (entry of that date); its own mark: Q-64 |
 | M14 Roles | Done — awaiting human validation. M14a and M14b committed on main, not pushed | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
@@ -4747,4 +4747,39 @@ Home is rebuilt as the mock-ups Aniket approved ("design looks dope", then "buil
   - at 390 px as `student01`
 
   Hovering a column of `faculty1`'s chart lights that one and hides the default's tooltip: one tooltip shown of seven, and no vertical scroll in the chart. The pictures are not in the repository.
+
+### 2026-12-16 · M12 · The lesson player on Creative Mind · Claude Code, at Aniket's request
+
+The student's lesson page is rebuilt as Shakuro's Creative Mind player, from the Lesson board of the mock-ups, inside the course frame. That frame already shows the course, its teacher and credits, so the mock-up's course card (teachers, topics, the course's modules) is not repeated (08 §2, the lesson row).
+
+**Changed**
+- `app/(app)/courses/[offeringId]/content/[lessonId]/page.tsx`, the student view (`Player`):
+  - Each module is its own card, with a saffron disc when it is done or else a progress ring, and the current module is open with its lessons on a dashed timeline.
+  - A video lesson sits in an ink card under its heading, with round Previous and Next buttons.
+  - "About this lesson" shows the description, with the notes as rows; the Notes tab is gone, so nothing is hidden behind a tab.
+  - A facts card shows type, length, place in the module and status, plus when a video counts as done.
+  - A module card shows its summary and the course's lessons done.
+  - The teacher's editor is unchanged.
+- `components/video-player.tsx`: the played part of the seek bar, its knob, the big play button on hover and the chosen speed are saffron. They were `primary`, which turned ink with the theme and could no longer be seen on the black picture.
+- `components/progress-ring.tsx`: the ring is saffron. It was `primary`, now ink.
+- `docs/08-UI-SYSTEM.md`: §2 (the lesson row), §5.2 (`ProgressRing`, `VideoPlayer`).
+
+**Not done**
+- The mock-up's course card (Overview and Teachers tabs, topic chips) is not built, because the course frame above the page carries the course; topics are not stored.
+- The Lessons tab's outline keeps its green per-module bars; it belongs to the sweep of DSW leftovers.
+
+**Assumptions**
+- The page stays inside the course frame and keeps the viewer's sidebar state; the mock-up's folded rail is not forced.
+
+**Open questions** — none new.
+
+**Verification**
+- `npm run check`: lint exit 0 (the two existing warnings), typecheck exit 0, 43 files and 687 tests passed.
+- `npm run build`: exit 0.
+- On `npm run start:e2e`, Playwright pictures of a video lesson of CUTM1602:
+  - as `student01` at 1440, 1100 and 390 px
+  - as `faculty1` at 1440 px (the editor)
+
+  Also as `student01` at 1100 px: the course Overview and Lessons tab, with the ring saffron. The video shows "could not be played" because no file store runs here; the page around it is what was checked.
+- `tests/e2e/content.spec.ts` was not run: it plays an uploaded video, which needs the file store. Its selectors (the lesson's heading, "n% watched") are still on the page.
 

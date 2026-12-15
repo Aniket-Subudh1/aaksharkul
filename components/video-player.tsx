@@ -164,11 +164,11 @@ function Slider({
         onChange={(event) => onDone(Number(event.target.value))}
         className="peer sr-only"
       />
-      <span className="peer-focus-visible:ring-primary relative h-1 w-full rounded-full bg-white/25 ring-offset-1 ring-offset-black transition-[height] duration-100 group-hover/slider:h-1.5 peer-focus-visible:ring-2">
+      <span className="relative h-1 w-full rounded-full bg-white/25 ring-offset-1 ring-offset-black transition-[height] duration-100 group-hover/slider:h-1.5 peer-focus-visible:ring-2 peer-focus-visible:ring-white">
         <span className="absolute inset-y-0 left-0 rounded-full bg-white/35" style={{ width: `${share(buffered)}%` }} />
-        <span className="bg-primary absolute inset-y-0 left-0 rounded-full" style={{ width: `${share(value)}%` }} />
+        <span className="bg-brand absolute inset-y-0 left-0 rounded-full" style={{ width: `${share(value)}%` }} />
         <span
-          className="bg-primary absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full"
+          className="bg-brand absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full"
           style={{ left: `${share(value)}%` }}
         />
       </span>
@@ -661,7 +661,7 @@ export function VideoPlayer({
           type="button"
           aria-label={ended ? 'Play again' : paused ? 'Play' : 'Pause'}
           onClick={toggle}
-          className="hover:bg-primary absolute top-1/2 left-1/2 grid size-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/70 text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white @max-md:size-14"
+          className="hover:bg-brand hover:text-foreground absolute top-1/2 left-1/2 grid size-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/70 text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white @max-md:size-14"
         >
           {ended ? (
             <ArrowClockwiseIcon weight="bold" className="size-7" />
@@ -805,7 +805,7 @@ export function VideoPlayer({
                 onClick={() => changeSpeed(option)}
                 className={cn(
                   'rounded py-1 text-xs tabular-nums transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white',
-                  speed === option ? 'bg-primary font-medium' : 'hover:bg-white/10',
+                  speed === option ? 'bg-brand text-foreground font-medium' : 'hover:bg-white/10',
                 )}
               >
                 {option}×
