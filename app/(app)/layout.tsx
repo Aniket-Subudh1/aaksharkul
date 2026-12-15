@@ -101,7 +101,7 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
           </Link>
           <SidebarTrigger className="text-muted-foreground ml-auto size-9 rounded-[0.625rem] group-data-[collapsible=icon]:hidden in-data-[mobile=true]:hidden" />
         </SidebarHeader>
-        <SidebarContent className="surface mt-2.5 gap-0 p-2.5 group-data-[collapsible=icon]:overflow-auto group-data-[collapsible=icon]:px-0 in-data-[mobile=true]:mx-3">
+        <SidebarContent className="surface mt-2.5 [scrollbar-width:none] gap-0 p-2.5 group-data-[collapsible=icon]:overflow-auto group-data-[collapsible=icon]:px-0 in-data-[mobile=true]:mx-3 [&::-webkit-scrollbar]:hidden">
           <Suspense
             fallback={
               <SidebarMenu>

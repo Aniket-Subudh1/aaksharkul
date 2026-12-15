@@ -4910,3 +4910,26 @@ Aniket pointed at the sidebar's scrollbar, the browser's default grey slab insid
 - `npm run build`: exit 0.
 - On `npm run start:e2e`, Chromium with scrollbars shown (`--hide-scrollbars` off), as `admin` at 1280 × 720: the sidebar content scrolls (915 px in 544) with the thin thumb; the computed style reads `thin` and the 35 % grey; the course workspace's tab row and the page show the same bar.
 
+
+### 2026-12-16 · M12 · The sidebar's scrollbar hidden · Claude Code, at Aniket's request
+
+After the thin scrollbars, Aniket asked to hide the sidebar's bar while keeping it scrollable.
+
+**Changed**
+- `app/(app)/layout.tsx`: `SidebarContent` adds `[scrollbar-width:none]` and `[&::-webkit-scrollbar]:hidden`. The element still has `overflow: auto`, so it scrolls; only the bar is not drawn.
+- `docs/08-UI-SYSTEM.md` §4: the Scrollbars line says the sidebar hides its bar and why the other panels keep theirs.
+
+**Not done**
+- The thin bar stays on tables, dialogs and tab rows. A wide table with no bar gives no sign that columns are hidden to the side.
+
+**Assumptions** — none.
+
+**Open questions** — none new.
+
+**Verification**
+- `npm run build`: exit 0. `npx eslint "app/(app)/layout.tsx"`: no findings.
+- On `npm run start:e2e`, in Chromium with scrollbars shown (`--hide-scrollbars` off), signed in as `admin` at 1280 × 720:
+  - The sidebar content is 915 px tall in a 544 px box, and the bar is 0 px wide (`offsetWidth − clientWidth`).
+  - Wheel: one wheel turn over it moves `scrollTop` from 0 to 371, the end.
+  - Keyboard: Tab from the first link through all 16 others to “Integrations” moves `scrollTop` from 0 to 371, and the focused link is fully in view.
+  - Pictured at the top and at the bottom: no bar in either.
