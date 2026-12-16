@@ -5,23 +5,41 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getIronSession, type SessionOptions } from 'iron-session';
 import { db } from '@/lib/db';
+import { permissionsOf, type Scope } from '@/lib/domain/permissions';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
 import { Membership } from '@/lib/models/membership';
+import { Role } from '@/lib/models/role';
 import { User } from '@/lib/models/user';
-import type { Role } from '@/lib/schemas/common';
+import { Workspace } from '@/lib/models/workspace';
+import type { ModuleKey, WorkspaceKind } from '@/lib/schemas/modules';
+import type { Permission, PresetKey } from '@/lib/schemas/permissions';
 import { acrossWorkspaces, onRequestScope, withWorkspace, workspaceInScope, type TenantScope } from '@/lib/tenancy';
 
 export type SessionData = { uid: string; sv: number };
+
+// M19 (WSP-05, WSP-06): who is signed in, the workspace they are working in, and what they may do there. What a
+// person may do inside one course comes from the course (lib/auth/access), not from these permissions.
 export type Viewer = {
   id: string;
   name: string;
   email: string;
-  roles: Role[];
-  departmentId: string | null;
-  // M14 (ROL-01): a dean's school.
-  schoolId: string | null;
+  workspace: { id: string; slug: string; name: string; kind: WorkspaceKind; modules: ModuleKey[] } | null;
+  membership: {
+    id: string;
+    // Let in by a test's share link: no roles, only the tests granted to them.
+    candidate: boolean;
+    scope: Scope;
+    roleNames: string[];
+    // The presets among the roles, for what follows the kind of person rather than a permission (the mobile app).
+    presets: PresetKey[];
+  } | null;
+  permissions: ReadonlySet<Permission>;
 };
+
+// What a page or an action asks of the viewer: a permission in the workspace, membership of it (the record checks
+// inside decide the rest), or only an account (the profile).
+export type Gate = Permission | 'member' | 'account';
 
 export const SESSION_COOKIE = 'lms_session';
 
@@ -72,39 +90,60 @@ async function readViewer(): Promise<Viewer | null> {
 export const getViewer = cache(readViewer);
 
 // The check every session passes, a browser's cookie or (M16, MOB-01) the mobile app's token: an active account whose
-// sessionVersion still matches, so signing out everywhere and changing the password end both.
+// sessionVersion still matches, so signing out everywhere and changing the password end both. M19: with it, the
+// workspace the person used last (switching comes in T7), their membership there and the permissions of its roles.
 export async function loadViewer(uid: string, sv: number): Promise<Viewer | null> {
   await db();
-  const user = await User.findById(uid, {
-    name: 1,
-    email: 1,
-    roles: 1,
-    departmentId: 1,
-    schoolId: 1,
-    sessionVersion: 1,
-    status: 1,
-  }).lean();
+  const [user, membership] = await Promise.all([
+    User.findById(uid, { name: 1, email: 1, sessionVersion: 1, status: 1 }).lean(),
+    acrossWorkspaces(() =>
+      Membership.findOne({ userId: uid, status: 'active' }, { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1 })
+        .sort({ lastUsedAt: -1 })
+        .lean(),
+    ),
+  ]);
   if (!user || user.status !== 'active' || user.sessionVersion !== sv) return null;
+  const account = { id: String(user._id), name: user.name, email: user.email };
+  const none = { ...account, workspace: null, membership: null, permissions: new Set<Permission>() };
+  if (!membership) return none;
+  const workspaceId = String(membership.workspaceId);
+  const [workspace, roles] = await Promise.all([
+    Workspace.findById(workspaceId, { slug: 1, name: 1, kind: 1, modules: 1, status: 1 }).lean(),
+    withWorkspace(workspaceId, () =>
+      Role.find({ _id: { $in: membership.roleIds } }, { preset: 1, name: 1, permissions: 1 }).lean(),
+    ),
+  ]);
+  // A suspended workspace lets nobody in.
+  if (!workspace || workspace.status !== 'active') return none;
   return {
-    id: String(user._id),
-    name: user.name,
-    email: user.email,
-    roles: user.roles,
-    departmentId: user.departmentId ? String(user.departmentId) : null,
-    schoolId: user.schoolId ? String(user.schoolId) : null,
+    ...account,
+    workspace: {
+      id: workspaceId,
+      slug: workspace.slug,
+      name: workspace.name,
+      kind: workspace.kind,
+      modules: workspace.modules,
+    },
+    membership: {
+      id: String(membership._id),
+      candidate: membership.candidate,
+      scope: {
+        schoolIds: membership.scope.schoolIds.map(String),
+        departmentIds: membership.scope.departmentIds.map(String),
+        batchIds: membership.scope.batchIds.map(String),
+      },
+      roleNames: roles.map((r) => r.name),
+      presets: roles.flatMap((r) => (r.preset ? [r.preset] : [])),
+    },
+    permissions: permissionsOf(roles, workspace.modules),
   };
 }
 
-// M19 T4 (02 §7.3): a request runs in the signed-in person's most recently used workspace. Read once per request
-// (React cache) and registered with lib/tenancy, so a page's queries stay in it; switching between workspaces comes
-// in T7.
+// M19 T4 (02 §7.3): a request runs in the viewer's workspace. Registered with lib/tenancy, so a page's queries stay
+// in it.
 const requestScope = cache(async (): Promise<TenantScope | null> => {
   const viewer = await getViewer();
-  if (!viewer) return null;
-  const membership = await acrossWorkspaces(() =>
-    Membership.findOne({ userId: viewer.id, status: 'active' }, { workspaceId: 1 }).sort({ lastUsedAt: -1 }).lean(),
-  );
-  return membership ? { workspaceId: String(membership.workspaceId), userId: viewer.id } : null;
+  return viewer?.workspace ? { workspaceId: viewer.workspace.id, userId: viewer.id } : null;
 });
 onRequestScope(requestScope);
 
@@ -114,9 +153,13 @@ export async function inViewerWorkspace<T>(fn: () => Promise<T>): Promise<T> {
   return withWorkspace(await workspaceInScope(), fn);
 }
 
-export async function requireViewer(roles?: readonly Role[]): Promise<Viewer> {
+// Pages and DAL reads start here. Signed out: to sign in. Without a workspace, a page that needs one sends the person
+// to their profile until sign-up (T6) offers to create one. Without the permission: home.
+export async function requireViewer(can: Gate): Promise<Viewer> {
   const viewer = await getViewer();
   if (!viewer) redirect('/login');
-  if (roles && !viewer.roles.some((r) => roles.includes(r))) redirect('/home');
+  if (can === 'account') return viewer;
+  if (!viewer.workspace) redirect('/profile');
+  if (can !== 'member' && !viewer.permissions.has(can)) redirect('/home');
   return viewer;
 }

@@ -260,7 +260,7 @@ async function People({
         icon={<PageIcon name="faculty" className="size-8" />}
         title="Teaching staff"
         description="Who teaches this class, and its teaching assistants. Teachers change from Offerings."
-        action={classroom.canStaff && <AssistantsDialog classroom={classroom} />}
+        action={classroom.canTeach && <AssistantsDialog classroom={classroom} />}
       >
         {classroom.faculty.length === 0 && classroom.assistants.length === 0 ? (
           <p className="text-muted-foreground text-[0.8125rem]">No faculty assigned yet.</p>

@@ -70,9 +70,9 @@ afterAll(async () => {
 
 // A faculty member teaching an active offering with one enrolled student, and a student of another offering.
 async function world(over: { category?: 'ugc' | 'skill' } = {}) {
-  const faculty = await makeUser({ roles: ['faculty'] });
-  const student = await makeUser({ roles: ['student'] });
-  const outsider = await makeUser({ roles: ['student'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
+  const student = await makeUser({ presets: ['student'] });
+  const outsider = await makeUser({ presets: ['student'] });
   const offering = await makeOffering({
     facultyIds: [faculty._id],
     status: 'active',
@@ -202,7 +202,7 @@ describe('/api/files', () => {
     await signInAs(w.student);
     expect((await get(key)).status).toBe(302);
     // A coordinator who teaches none of the course's offerings opens the PDF they uploaded.
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     expect((await get(key)).status).toBe(302);
     await signInAs(w.outsider);
     expect((await get(key)).status).toBe(404);
@@ -394,7 +394,7 @@ describe('course plan', () => {
 
   it('publishes each version once: one fan-out, one notification per enrolled student, one audit entry (AC-M02-04)', async () => {
     const w = await world();
-    const dropped = await makeUser({ roles: ['student'] });
+    const dropped = await makeUser({ presets: ['student'] });
     await enroll(w.offering._id, dropped._id, 'dropped');
     await signInAs(w.faculty);
     const publish = (version: number) => publishPlan(form({ offeringId: w.offeringId, version: String(version) }));
@@ -428,8 +428,8 @@ describe('course plan', () => {
   });
 
   it('asks the faculty for a plan when an offering without one becomes active (CRS-06)', async () => {
-    const admin = await makeUser({ roles: ['admin'] });
-    const faculty = await makeUser({ roles: ['faculty'] });
+    const admin = await makeUser({ presets: ['admin'] });
+    const faculty = await makeUser({ presets: ['teacher'] });
     const offering = await makeOffering({
       facultyIds: [faculty._id],
       status: 'draft',
@@ -466,7 +466,7 @@ describe('openNotification', () => {
 
 describe('saveSettings', () => {
   it('shows which field failed and saves nothing (AC-M02-08); a valid value is saved and audited', async () => {
-    const admin = await makeUser({ roles: ['admin'] });
+    const admin = await makeUser({ presets: ['admin'] });
     await signInAs(admin);
     expect(await saveSettings(form({ key: 'lessons', completePct: '150' }))).toMatchObject({
       ok: false,
@@ -751,15 +751,15 @@ describe('the content builder (M03b)', () => {
     expect((await Offering.findById(w.offering._id).lean())?.modules).toHaveLength(1);
   });
 
-  it('refuses a head of department and a student by role', async () => {
+  // M19: whoever only oversees the class, and a student, are members the class itself refuses, as not found.
+  it('refuses one who only oversees the class and a student', async () => {
     const w = await world();
-    const hod = await makeUser({ roles: ['hod'], departmentId: w.offering.departmentId });
-    for (const who of [hod, w.student]) {
+    const dean = await makeUser({ presets: ['dean'] });
+    for (const who of [dean, w.student]) {
       await signInAs(who);
-      expect(await deleteModule(form({ offeringId: w.offeringId, moduleId: String(w.moduleId) }))).toMatchObject({
-        ok: false,
-        code: 'FORBIDDEN',
-      });
+      await expect(
+        deleteModule(form({ offeringId: w.offeringId, moduleId: String(w.moduleId) })),
+      ).rejects.toMatchObject({ digest: 'NEXT_HTTP_ERROR_FALLBACK;404' });
     }
   });
 });

@@ -252,7 +252,7 @@ A platform-wide collection is read only through DAL functions that filter by the
 
 ### 7.3 The workspace in scope
 
-`lib/tenancy.ts` holds the scope in an `AsyncLocalStorage`: `{ workspaceId, userId?, entryId? }`, where `entryId` marks a superadmin's visit (§9.5).
+`lib/tenancy.ts` holds the scope in an `AsyncLocalStorage`: `{ workspaceId, userId?, entryId? }`, where `entryId` marks a superadmin's visit (§9.5). The store, the request's resolver and the tests' fallback are kept once per process (on `globalThis`): Next bundles the module once per layer (pages, route handlers, cached functions), while the models that read it are registered once.
 
 | Where code runs | Where its workspace comes from |
 |---|---|
@@ -369,15 +369,15 @@ Every Server Action, route handler and DAL function makes both. Hiding a button 
 - Permissions are fixed in code, in `lib/schemas/permissions.ts`, grouped by module, each with the words shown on screen (01 §7.2).
 - A role is a named set of permissions belonging to a workspace. Each workspace starts with the presets of its kind (01 §7.3); presets cannot be changed. A custom role is a copy of a preset with a checklist; at most 20 per workspace.
 - **Grants only add.** A person's permissions are the union of their roles' permissions, limited to the modules the workspace has on (§10). There are no deny rules.
-- Checks: `can(viewer, 'courses.manage')` in code; `action({ input, can: 'courses.manage' }, run)` for actions; `requireViewer({ can: 'members.view' })` for pages. `can` is required and is a permission, `'member'` (any member of the active workspace; the record check decides) or `'account'` (signed in, with or without a workspace). The superadmin console uses `platformAction` and `requirePlatform()`.
+- Checks: `can(viewer, 'courses.manage')` in code; `action({ input, can: 'courses.manage' }, run)` for actions; `requireViewer('members.view')` for pages and DAL reads. The gate is required and is a permission, `'member'` (any member of the active workspace, candidates included; the record check decides) or `'account'` (signed in, with or without a workspace). A missing permission is FORBIDDEN for an action and a redirect to `/home` for a page; a member refused by the record check gets 404. The superadmin console uses `platformAction` and `requirePlatform()` (M19 T9).
 
 ### 9.3 Inside a course: record-based
 
-What someone may do inside one course comes from the course, not from a role (01 §7.2): its teachers (`facultyIds`) teach it, its assistants (`assistantIds`) help in it, its enrolled students learn in it. `offeringAccess(viewer, offeringId)` answers `teach`, `assist`, `learn` or `oversee` or calls `notFound()`; `oversee` is `courses.view` (read) or `courses.manage` (write) within the viewer's scope. Student-owned records (submissions, progress, attempts) are always filtered by the student's id when access is `learn`. Answer keys and hidden test cases never reach the browser.
+What someone may do inside one course comes from the course, not from a role (01 §7.2): its teachers (`facultyIds`) teach it, its assistants (`assistantIds`) help in it, its enrolled students learn in it. `offeringAccess(viewer, offeringId)` answers `teach`, `manage`, `assist`, `oversee` or `learn`, or calls `notFound()`: `manage` is `courses.manage` within the viewer's scope and may do what the course's teacher may (`leads`); `oversee` is `courses.view` within the scope and reads only. Student-owned records (submissions, progress, attempts) are always filtered by the student's id when access is `learn`. Answer keys and hidden test cases never reach the browser.
 
 ### 9.4 Scope
 
-A membership may name schools or departments (University) or batches (Institute). A permission held through a scoped membership applies only to records inside its scope: `can(viewer, 'courses.manage', { departmentId })`; lists use `scopeFilter(viewer, permission)`. A Dean is a membership with the Dean preset scoped to a school; a head of department is the Head of department preset scoped to a department (01 §7.4).
+A membership may name schools or departments (University) or batches (Institute); naming none is the whole workspace. A permission held through a scoped membership applies only to records inside its scope: `can(viewer, 'courses.manage', { departmentId })`, or for a course run `canAtRun(viewer, permission, run)`; lists use `scopeFilter(viewer, permission)` (a filter on the department and batch that offerings and memberships both record) and `scopeDepartments`. A record that belongs to no department, such as a catalogue course, is reached only by an unscoped membership. A Dean is a membership with the Dean preset scoped to a school; a head of department is the Head of department preset scoped to a department (01 §7.4).
 
 ### 9.5 The superadmin
 

@@ -39,6 +39,7 @@ import { AuditLog } from '@/lib/models/audit-log';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession, type LiveSessionDoc } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Setting } from '@/lib/models/setting';
@@ -149,21 +150,22 @@ function istInputs(at: Date) {
 }
 
 async function world(over: { category?: 'ugc' | 'skill' } = {}) {
-  const faculty = await makeUser({ roles: ['faculty'] });
-  const student = await makeUser({ roles: ['student'] });
-  const second = await makeUser({ roles: ['student'] });
-  const outsider = await makeUser({ roles: ['student'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
+  const student = await makeUser({ presets: ['student'] });
+  const second = await makeUser({ presets: ['student'] });
+  const outsider = await makeUser({ presets: ['student'] });
   const offering = await makeOffering({
     facultyIds: [faculty._id],
     status: 'active',
     category: over.category ?? 'ugc',
   });
-  const hod = await makeUser({ roles: ['faculty', 'hod'], departmentId: offering.departmentId });
-  const admin = await makeUser({ roles: ['admin'] });
+  // M19: one who oversees every course follows the class without changing it (a head of department now runs theirs).
+  const reader = await makeUser({ presets: ['dean'] });
+  const admin = await makeUser({ presets: ['admin'] });
   await enroll(offering._id, student._id);
   await enroll(offering._id, second._id);
   await enroll((await makeOffering())._id, outsider._id);
-  return { faculty, student, second, outsider, hod, admin, offering, offeringId: String(offering._id) };
+  return { faculty, student, second, outsider, reader, admin, offering, offeringId: String(offering._id) };
 }
 type World = Awaited<ReturnType<typeof world>>;
 
@@ -238,12 +240,13 @@ describe('scheduling a class', () => {
       code: 'VALIDATION',
       fieldErrors: { startTime: ['Pick a time from now on.'] },
     });
+    // M19: a student is a member, so the class itself refuses them, as not found.
     await signInAs(w.student);
-    expect(await scheduleSession(input)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
-    const stranger = await makeUser({ roles: ['faculty'] });
+    await expect(scheduleSession(input)).rejects.toThrow(NOT_FOUND);
+    const stranger = await makeUser({ presets: ['teacher'] });
     await signInAs(stranger);
     await expect(scheduleSession(input)).rejects.toThrow(NOT_FOUND);
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     await expect(scheduleSession(input)).rejects.toThrow(NOT_FOUND);
   });
 
@@ -332,10 +335,7 @@ describe('changing, cancelling and starting a class', () => {
     });
     const gone = await liveClass(w, { status: 'cancelled', startedAt: undefined });
     await signInAs(w.student);
-    expect(await restoreSession({ offeringId: w.offeringId, sessionId: String(ahead._id) })).toMatchObject({
-      ok: false,
-      code: 'FORBIDDEN',
-    });
+    await expect(restoreSession({ offeringId: w.offeringId, sessionId: String(ahead._id) })).rejects.toThrow(NOT_FOUND);
     await signInAs(w.faculty);
     expect(await restoreSession({ offeringId: w.offeringId, sessionId: String(ahead._id) })).toMatchObject({
       ok: true,
@@ -371,8 +371,8 @@ describe('changing, cancelling and starting a class', () => {
     const del = (session: { _id: Types.ObjectId }) =>
       deleteSession({ offeringId: w.offeringId, sessionId: String(session._id) });
 
-    // The HoD follows the course's classes and changes none of them (requireTeach answers 404).
-    await signInAs(w.hod);
+    // Whoever only oversees the course follows its classes and changes none of them (requireTeach answers 404).
+    await signInAs(w.reader);
     await expect(del(cancelled)).rejects.toThrow(NOT_FOUND);
     await signInAs(w.faculty);
     expect(await del(scheduled)).toMatchObject({
@@ -435,7 +435,7 @@ describe('changing, cancelling and starting a class', () => {
     expect(await LiveSession.findById(soon._id, { status: 1, startedAt: 1 }).lean()).toMatchObject({ status: 'live' });
     expect(await Notification.countDocuments({ kind: 'live.started', userId: w.student._id })).toBe(1);
     await signInAs(w.student);
-    expect(await startSession(ref)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    await expect(startSession(ref)).rejects.toThrow(NOT_FOUND);
   });
 });
 
@@ -788,7 +788,7 @@ describe('raised hands (M03b)', () => {
     expect(setHand).toHaveBeenLastCalledWith(session.roomName, String(w.student._id), null);
     expect(tell).not.toHaveBeenCalled();
     await expect(lower(w.second)).rejects.toThrow(NOT_FOUND);
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     await expect(lower(w.student)).rejects.toThrow(NOT_FOUND);
     for (const host of [w.faculty, w.admin]) {
       await signInAs(host);
@@ -814,9 +814,9 @@ describe('host controls (M03c T2)', () => {
   it('lets a host mute one person, who is told who did it, and nobody else mute anyone', async () => {
     const { w, session, ref } = await running();
     const identity = String(w.second._id);
-    // M03c T4: the room's actions work out access from the session, so a student and a head of department both meet a
-    // page that is not there, as with the course's other host-only actions.
-    for (const other of [w.student, w.hod]) {
+    // M03c T4: the room's actions work out access from the session, so a student and one who only oversees the class
+    // both meet a page that is not there, as with the course's other host-only actions.
+    for (const other of [w.student, w.reader]) {
       await signInAs(other);
       await expect(muteParticipant({ ...ref, identity })).rejects.toThrow(NOT_FOUND);
     }
@@ -955,7 +955,7 @@ describe('who sees what', () => {
       canManage: true,
       join: { token: `host-${w.admin._id}` },
     });
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     expect(await getSession(w.offeringId, String(session._id))).toMatchObject({
       view: 'oversee',
       canManage: false,
@@ -993,8 +993,8 @@ describe('who sees what', () => {
   it('gives the teacher the class list in roll-number order with the stored marks', async () => {
     const w = await world();
     await Promise.all([
-      w.student.updateOne({ rollNo: `B${w.student._id}` }),
-      w.second.updateOne({ rollNo: `A${w.second._id}` }),
+      Membership.updateOne({ userId: w.student._id }, { rollNo: `B${w.student._id}` }),
+      Membership.updateOne({ userId: w.second._id }, { rollNo: `A${w.second._id}` }),
     ]);
     const session = await liveClass(w, { attendanceMode: 'manual' });
     await hook({
@@ -1013,7 +1013,7 @@ describe('who sees what', () => {
       [String(w.second._id), 'absent', false],
       [String(w.student._id), 'present', true],
     ]);
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     expect((await getAttendanceSheet(w.offeringId, String(session._id), 1)).total).toBe(2);
   });
 

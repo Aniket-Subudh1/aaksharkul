@@ -55,7 +55,7 @@ beforeAll(async () => {
 });
 
 async function coordinated() {
-  const coordinator = await makeUser({ roles: ['faculty'] });
+  const coordinator = await makeUser({ presets: ['teacher'] });
   const course = await makeCourse({ coordinatorId: coordinator._id });
   return { coordinator, course, courseId: String(course._id) };
 }
@@ -70,17 +70,19 @@ describe('who edits a course (CRS-07, AC-M01b-04)', () => {
 
     await signInAs(coordinator);
     expect(await edit()).toEqual({ ok: true, data: undefined });
-    for (const roles of [['faculty'], ['hod'], ['student']] as const) {
-      await signInAs(await makeUser({ roles: [...roles] }));
+    for (const presets of [['teacher'], ['hod'], ['student']] as const) {
+      await signInAs(await makeUser({ presets: [...presets], departmentId: newId() }));
       expect(await edit()).toMatchObject(FORBIDDEN);
     }
-    await signInAs(await makeUser({ roles: ['admin'] }));
+    await signInAs(await makeUser({ presets: ['admin'] }));
     expect(await saveObjectives(form({ courseId, objectives: 'Use residues.\nEvaluate integrals.' }))).toMatchObject({
       ok: true,
     });
   });
 
-  it('keeps course details and the coordinator for admins', async () => {
+  // M19: a teacher may create a course and so keeps its details; choosing its coordinator stays with whoever runs every
+  // course.
+  it('lets the coordinator change the details, and keeps the coordinator for those who run every course', async () => {
     const { coordinator, courseId, course } = await coordinated();
     await signInAs(coordinator);
     expect(
@@ -95,17 +97,31 @@ describe('who edits a course (CRS-07, AC-M01b-04)', () => {
           status: 'active',
         }),
       ),
-    ).toMatchObject(FORBIDDEN);
+    ).toEqual({ ok: true, data: undefined });
     expect(await setCoordinator(form({ courseId, coordinatorId: '' }))).toMatchObject(FORBIDDEN);
+    await signInAs(await makeUser({ presets: ['teacher'] }));
+    expect(
+      await saveCourse(
+        form({
+          id: courseId,
+          code: course.code,
+          title: 'Not mine',
+          theory: '3',
+          practice: '0',
+          project: '1',
+          status: 'active',
+        }),
+      ),
+    ).toMatchObject(FORBIDDEN);
   });
 
   it('shows the catalogue to staff only, editable only where they may edit', async () => {
     const { coordinator, courseId } = await coordinated();
     await signInAs(coordinator);
-    expect(await getCatalogCourse(courseId)).toMatchObject({ canEdit: true, isAdmin: false });
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    expect(await getCatalogCourse(courseId)).toMatchObject({ canEdit: true, canAssign: false });
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     expect(await getCatalogCourse(courseId)).toMatchObject({ canEdit: false });
-    await signInAs(await makeUser({ roles: ['student'] }));
+    await signInAs(await makeUser({ presets: ['student'] }));
     await expect(getCatalogCourse(courseId)).rejects.toMatchObject({ digest: expect.stringContaining('/home') });
   });
 });
@@ -164,10 +180,10 @@ describe('course outcomes, one at a time (M03b)', () => {
 
   it('is for the coordinator and admins, on a credit course with room left', async () => {
     const { courseId } = await coordinated();
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     expect(await addCo(form({ courseId, statement: 'Mine.' }))).toMatchObject(FORBIDDEN);
 
-    const coordinator = await makeUser({ roles: ['faculty'] });
+    const coordinator = await makeUser({ presets: ['teacher'] });
     const free = await makeCourse({ coordinatorId: coordinator._id, credits: { theory: 0, practice: 0, project: 0 } });
     const full = await makeCourse({
       coordinatorId: coordinator._id,
@@ -188,7 +204,7 @@ describe('course outcomes, one at a time (M03b)', () => {
 describe('saveCoMap (AC-M01b-05)', () => {
   it('refuses codes outside PO1–PO12 and PSO1–PSO3 and levels outside 1–3, and audits the changed cells', async () => {
     const coId = newId();
-    const coordinator = await makeUser({ roles: ['faculty'] });
+    const coordinator = await makeUser({ presets: ['teacher'] });
     const course = await makeCourse({
       coordinatorId: coordinator._id,
       cos: [{ _id: coId, code: 'CO1', statement: 'Explain.', bloomLevels: ['understand'] }],
@@ -311,7 +327,7 @@ describe('saveCourse (admin)', () => {
     });
 
   it('creates a course under its normalised code, once', async () => {
-    await signInAs(await makeUser({ roles: ['admin'] }));
+    await signInAs(await makeUser({ presets: ['admin'] }));
     expect(await saveCourse(fields())).toMatchObject({
       ok: true,
       data: { next: expect.stringMatching(/^\/catalog\//) },
@@ -323,7 +339,7 @@ describe('saveCourse (admin)', () => {
   });
 
   it('fixes the code once the course has been offered, and renames it in every curriculum before that', async () => {
-    await signInAs(await makeUser({ roles: ['admin'] }));
+    await signInAs(await makeUser({ presets: ['admin'] }));
     const course = await makeCourse({ code: 'DEMO9002' });
     const program = await makeProgram();
     await CurriculumEntry.create({ programId: program._id, courseId: course._id, courseCode: 'DEMO9002' });
@@ -342,10 +358,10 @@ describe('saveCourse (admin)', () => {
   });
 
   it('assigns a faculty member as coordinator, and only a faculty member', async () => {
-    await signInAs(await makeUser({ roles: ['admin'] }));
+    await signInAs(await makeUser({ presets: ['admin'] }));
     const course = await makeCourse();
-    const faculty = await makeUser({ roles: ['faculty'] });
-    const student = await makeUser({ roles: ['student'] });
+    const faculty = await makeUser({ presets: ['teacher'] });
+    const student = await makeUser({ presets: ['student'] });
     const courseId = String(course._id);
     expect(await setCoordinator(form({ courseId, coordinatorId: String(student._id) }))).toMatchObject({
       ok: false,
@@ -373,7 +389,7 @@ describe('syllabus PDF upload', () => {
       ok: true,
       data: { key: expect.stringMatching(new RegExp(`^${TEST_WORKSPACE_ID}/syllabus/`)) },
     });
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     expect(await upload()).toMatchObject(FORBIDDEN);
   });
 });
@@ -396,7 +412,7 @@ describe('getCatalogStats', () => {
   it('counts the courses, the active ones and those without a coordinator', async () => {
     await makeCourse();
     await makeCourse({ status: 'draft', coordinatorId: newId() });
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     expect(await getCatalogStats()).toEqual({
       total: await Course.countDocuments(),
       active: await Course.countDocuments({ status: 'active' }),

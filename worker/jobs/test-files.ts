@@ -25,7 +25,7 @@ import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestFile, type TestFileDoc } from '@/lib/models/test-file';
 import { TestStats } from '@/lib/models/test-stats';
-import { User } from '@/lib/models/user';
+import { Membership } from '@/lib/models/membership';
 import { XLSX_TYPE } from '@/lib/schemas/assessment';
 import type { MakeTestFileJob } from '@/lib/schemas/jobs';
 import { BRAND } from '@/lib/schemas/common';
@@ -78,8 +78,11 @@ async function contextOf(test: Test): Promise<Context> {
 async function peopleOf(ids: Types.ObjectId[]): Promise<Map<string, Person>> {
   const people = new Map<string, Person>();
   for (let at = 0; at < ids.length; at += 1000) {
-    const found = await User.find({ _id: { $in: ids.slice(at, at + 1000) } }, { name: 1, email: 1, rollNo: 1 }).lean();
-    for (const person of found) people.set(String(person._id), person);
+    const found = await Membership.find(
+      { userId: { $in: ids.slice(at, at + 1000) } },
+      { userId: 1, name: 1, email: 1, rollNo: 1 },
+    ).lean();
+    for (const person of found) people.set(String(person.userId), person);
   }
   return people;
 }
@@ -647,7 +650,7 @@ async function build(
 
   const paper = file.submissionId ? await readPaper(file.submissionId) : null;
   if (!paper || paper.status !== 'graded' || typeof paper.total !== 'number') return null;
-  const person = await User.findById(paper.studentId, { name: 1, email: 1, rollNo: 1 }).lean();
+  const person = await Membership.findOne({ userId: paper.studentId }, { name: 1, email: 1, rollNo: 1 }).lean();
   if (!person) return null;
   const stats = test.status === 'results_published' ? await TestStats.findById(test._id, { takers: 1 }).lean() : null;
   const figures = figuresOf(test, paper, paper.total, { takers: stats?.takers ?? null, cos: context.cos });
@@ -662,7 +665,7 @@ async function build(
 
   if (!earnsCertificate(figures.pct, rulesOf(test).certificateFromPct)) return null;
   const code = await certificateCode(paper);
-  const owner = await User.findById(test.createdBy, { name: 1, departmentId: 1 }).lean();
+  const owner = await Membership.findOne({ userId: test.createdBy }, { name: 1, departmentId: 1 }).lean();
   const department = owner?.departmentId ? await Department.findById(owner.departmentId, { name: 1 }).lean() : null;
   await writePdf(
     path,

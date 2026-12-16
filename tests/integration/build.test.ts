@@ -62,10 +62,11 @@ async function world() {
       { _id: co2, code: 'CO2', statement: 'Apply.' },
     ],
   });
-  const faculty = await makeUser({ roles: ['faculty'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
   const offering = await makeOffering({ courseId: course._id, facultyIds: [faculty._id], category: 'skill' });
   const [student, second] = await Promise.all([makeUser({ rollNo: `R${newId().toHexString()}` }), makeUser()]);
-  const hod = await makeUser({ roles: ['faculty', 'hod'], departmentId: offering.departmentId });
+  // M19: one who oversees every course reads the class without changing it (a head of department now runs theirs).
+  const reader = await makeUser({ presets: ['dean'] });
   await Promise.all([enroll(offering._id, student._id), enroll(offering._id, second._id)]);
   const quiz = await makeAssessment({ offeringId: offering._id, status: 'draft', createdBy: faculty._id });
   return {
@@ -77,7 +78,7 @@ async function world() {
     offeringId: String(offering._id),
     student,
     second,
-    hod,
+    reader,
     aid: String(quiz._id),
   };
 }
@@ -235,7 +236,7 @@ describe('sections (TP-06)', () => {
 });
 
 describe('the question bank (TP-05)', () => {
-  it('is the course’s for every offering, edited by its teachers and read by the head of department', async () => {
+  it('is the course’s for every offering, edited by its teachers and read by whoever oversees it', async () => {
     const w = await world();
     const otherOffering = await makeOffering({ courseId: w.course._id, facultyIds: [w.faculty._id] });
     const fields = {
@@ -269,7 +270,7 @@ describe('the question bank (TP-05)', () => {
     expect(await saveBankItem({ ...fields, 'cos[]': [] })).toEqual({ ok: true, data: undefined });
     expect((await getBank(undefined, {}, 1)).total).toBe(1);
 
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     expect((await getBank(w.offeringId, {}, 1)).canEdit).toBe(false);
     expect(await deleteBankItem({ offeringId: w.offeringId, bankItemId: shared.rows[0].id })).toMatchObject({
       code: 'FORBIDDEN',

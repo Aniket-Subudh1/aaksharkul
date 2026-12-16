@@ -13,5 +13,5 @@ const Input = z.object({
 
 export const POST = studentRouteWith(Input, async ({ viewer }, { currentPassword, newPassword }) => {
   const sessionVersion = await changeOwnPassword(viewer, currentPassword, newPassword);
-  return Response.json(await startMobileSession({ id: viewer.id, sessionVersion }));
+  return Response.json(await startMobileSession({ id: viewer.id, sessionVersion }, viewer));
 });

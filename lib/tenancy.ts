@@ -7,9 +7,21 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export type TenantScope = { workspaceId: string; userId?: string; entryId?: string };
 type Store = TenantScope | { across: true };
 
-const store = new AsyncLocalStorage<Store>();
-let resolveRequest: (() => Promise<TenantScope | null>) | null = null;
-let fallback: TenantScope | null = null;
+// One state for the process. Next bundles this module once per layer (pages, route handlers, cached functions), while
+// the models it guards are registered once; every copy must share the store, the request's resolver and the tests'
+// fallback, or a model reads a store its caller never set.
+type State = {
+  store: AsyncLocalStorage<Store>;
+  resolveRequest: (() => Promise<TenantScope | null>) | null;
+  fallback: TenantScope | null;
+};
+const globalForTenancy = globalThis as typeof globalThis & { tenancy?: State };
+const state: State = (globalForTenancy.tenancy ??= {
+  store: new AsyncLocalStorage<Store>(),
+  resolveRequest: null,
+  fallback: null,
+});
+const { store } = state;
 
 export class NoWorkspace extends Error {
   constructor(cause?: unknown) {
@@ -37,22 +49,22 @@ export function acrossWorkspaces<T>(fn: () => Promise<T>): Promise<T> {
 
 // The session registers how a request finds its workspace (the signed-in person's), once, when it loads.
 export function onRequestScope(resolve: () => Promise<TenantScope | null>): void {
-  resolveRequest = resolve;
+  state.resolveRequest = resolve;
 }
 
 // Tests only (`tests/setup.ts`): the workspace a test runs in when it names none.
 export function setFallbackWorkspace(workspaceId: string | null): void {
-  fallback = workspaceId ? { workspaceId } : null;
+  state.fallback = workspaceId ? { workspaceId } : null;
 }
 
 // The scope in force: an explicit one, else the request's, else none (null).
 export async function scopeOrNull(): Promise<TenantScope | 'across' | null> {
   const current = store.getStore();
   if (current) return 'across' in current ? 'across' : current;
-  if (fallback) return fallback;
-  if (!resolveRequest) return null;
+  if (state.fallback) return state.fallback;
+  if (!state.resolveRequest) return null;
   try {
-    return await resolveRequest();
+    return await state.resolveRequest();
   } catch (error) {
     // Outside a request (a worker or a script) the session cannot be read: that is no scope, said plainly.
     throw new NoWorkspace(error);

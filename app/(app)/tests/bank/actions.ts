@@ -28,8 +28,6 @@ import {
   SaveBankItem,
 } from '@/lib/schemas/bank';
 
-const STAFF = ['admin', 'faculty'] as const;
-
 // TP-05: a course bank's questions name only that course's outcomes; a personal bank's name none.
 async function courseCos(bank: BankAccess): Promise<Map<string, string>> {
   if (!bank.courseId) return new Map();
@@ -43,7 +41,7 @@ async function requireRoom(bank: BankAccess, adding: number) {
   }
 }
 
-export const saveBankItem = action({ input: SaveBankItem, roles: STAFF }, async (input, viewer) => {
+export const saveBankItem = action({ input: SaveBankItem, can: 'member' }, async (input, viewer) => {
   const bank = await requireBankEditor(viewer, input.offeringId);
   await db();
   const known = await courseCos(bank);
@@ -69,7 +67,7 @@ export const saveBankItem = action({ input: SaveBankItem, roles: STAFF }, async 
 
 // TP-10: the AI drafts questions into the bank, in the worker; they wait there as AI drafts until reviewed.
 // Only the topic, the chosen outcomes' statements and the level are sent. Limited as AI suggestions.
-export const draftWithAi = action({ input: DraftQuestions, roles: STAFF }, async (input, viewer) => {
+export const draftWithAi = action({ input: DraftQuestions, can: 'member' }, async (input, viewer) => {
   const bank = await requireBankEditor(viewer, input.offeringId);
   if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
   await db();
@@ -95,7 +93,7 @@ export const draftWithAi = action({ input: DraftQuestions, roles: STAFF }, async
 });
 
 // TP-10: "Approve all" accepts every draft in the bank at once, as the AI wrote it, instead of saving each in its dialog.
-export const approveBankDrafts = action({ input: ApproveBankDrafts, roles: STAFF }, async (input, viewer) => {
+export const approveBankDrafts = action({ input: ApproveBankDrafts, can: 'member' }, async (input, viewer) => {
   const bank = await requireBankEditor(viewer, input.offeringId);
   await db();
   const waiting = { ...bank.filter, aiDraft: true };
@@ -109,7 +107,7 @@ export const approveBankDrafts = action({ input: ApproveBankDrafts, roles: STAFF
 // M09 (CPP-07): outcomes and a Bloom level for the question being written, from the dialog's unsaved text; nothing is
 // stored, the teacher reviews and saves. In the builder the test gives the class (whoever manages it), in a course bank
 // the class gives the course. Only the question's words and the course's outcomes are sent.
-export const suggestItemTags = action({ input: SuggestItemTags, roles: STAFF }, async (input, viewer) => {
+export const suggestItemTags = action({ input: SuggestItemTags, can: 'member' }, async (input, viewer) => {
   let offeringId = input.offeringId;
   if (input.assessmentId) {
     await requireManage(viewer, input.assessmentId);
@@ -139,7 +137,7 @@ export const suggestItemTags = action({ input: SuggestItemTags, roles: STAFF }, 
 });
 
 // Papers keep their own copies, so a deleted bank question changes no attempt (TP-05).
-export const deleteBankItem = action({ input: BankItemRef, roles: STAFF }, async (input, viewer) => {
+export const deleteBankItem = action({ input: BankItemRef, can: 'member' }, async (input, viewer) => {
   const bank = await requireBankEditor(viewer, input.offeringId);
   await db();
   await BankItem.deleteOne({ _id: input.bankItemId, ...bank.filter });
@@ -147,7 +145,7 @@ export const deleteBankItem = action({ input: BankItemRef, roles: STAFF }, async
 });
 
 // Every row is checked before any is saved; CO codes must be the course's.
-export const importBankCsv = action({ input: ImportBankCsv, roles: STAFF }, async (input, viewer) => {
+export const importBankCsv = action({ input: ImportBankCsv, can: 'member' }, async (input, viewer) => {
   const bank = await requireBankEditor(viewer, input.offeringId);
   const parsed = parseBankCsv(await input.file.text());
   if (!parsed.ok) throw csvRejected(formatCsvErrors(parsed.errors));
@@ -181,7 +179,7 @@ export const importBankCsv = action({ input: ImportBankCsv, roles: STAFF }, asyn
 });
 
 // TP-05: questions of an assessment into its bank — its course's, or for a standalone test the viewer's own.
-export const copyToBank = action({ input: CopyToBank, roles: STAFF }, async (input, viewer) => {
+export const copyToBank = action({ input: CopyToBank, can: 'member' }, async (input, viewer) => {
   const { offeringId } = await requireManage(viewer, input.assessmentId);
   await db();
   const assessment = await Assessment.findById(input.assessmentId, { items: 1 }).lean();

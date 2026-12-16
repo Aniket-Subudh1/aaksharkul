@@ -20,6 +20,7 @@ import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Membership } from '@/lib/models/membership';
 import { InternalMark } from '@/lib/models/internal-mark';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
@@ -86,12 +87,19 @@ async function setup(opts: { credits?: Credits; listed?: boolean; withDepartment
     await CurriculumEntry.create({ programId: program._id, courseId: course._id, courseCode: course.code });
   }
   const faculty = await makeUser({
-    roles: ['faculty'],
+    presets: ['teacher'],
     email: `faculty${n}@example.test`,
     departmentId: department._id,
   });
   const student = (section: string, over: Record<string, unknown> = {}) =>
-    makeUser({ roles: ['student'], status: 'active', batchId: batch._id, section, rollNo: `R${n}-${next()}`, ...over });
+    makeUser({
+      presets: ['student'],
+      status: 'active',
+      batchId: batch._id,
+      section,
+      rollNo: `R${n}-${next()}`,
+      ...over,
+    });
   const fields = (over: Record<string, string | string[]> = {}) =>
     form({
       batchId: String(batch._id),
@@ -104,7 +112,7 @@ async function setup(opts: { credits?: Credits; listed?: boolean; withDepartment
   return { department, program, batch, term, course, faculty, student, fields };
 }
 
-const asAdmin = async () => signInAs(await makeUser({ roles: ['admin'] }));
+const asAdmin = async () => signInAs(await makeUser({ presets: ['admin'] }));
 
 describe('createOfferings (AC-M01b-06)', () => {
   it('is for admins only', async () => {
@@ -116,12 +124,14 @@ describe('createOfferings (AC-M01b-06)', () => {
   it('creates one offering per section with its students, copying the credits and the evaluation policy', async () => {
     await asAdmin();
     const s = await setup();
-    const [a1, a2, , b1] = await Promise.all([
+    const [a1, a2, suspended, b1] = await Promise.all([
       s.student('A'),
       s.student('A', { status: 'invited' }),
-      s.student('A', { status: 'disabled' }),
+      s.student('A'),
       s.student('B'),
     ]);
+    // M19: someone suspended in this workspace is not enrolled.
+    await Membership.updateOne({ userId: suspended._id }, { status: 'suspended' });
     expect(await createOfferings(s.fields({ 'sections[]': ['A', 'B'] }))).toEqual({ ok: true, data: { created: 2 } });
 
     const offerings = await Offering.find({ courseId: s.course._id }).sort({ section: 1 }).lean();
@@ -231,7 +241,7 @@ describe('createOfferings (AC-M01b-06)', () => {
     });
     expect(await createOfferings(s.fields({ otherFaculty: 'nobody@example.test' }))).toMatchObject({
       ok: false,
-      fieldErrors: { otherFaculty: ['No faculty account for nobody@example.test.'] },
+      fieldErrors: { otherFaculty: ['No teacher in this workspace has the e-mail nobody@example.test.'] },
     });
     expect(await createOfferings(s.fields({ batchId: String(newId()) }))).toMatchObject({
       ok: false,
@@ -246,7 +256,7 @@ describe('createOfferings (AC-M01b-06)', () => {
 describe('updateOfferingFaculty and setOfferingStatus', () => {
   it('replaces the faculty list', async () => {
     await asAdmin();
-    const [one, two] = await Promise.all([makeUser({ roles: ['faculty'] }), makeUser({ roles: ['faculty'] })]);
+    const [one, two] = await Promise.all([makeUser({ presets: ['teacher'] }), makeUser({ presets: ['teacher'] })]);
     const offering = await makeOffering({ facultyIds: [one._id] });
     const id = String(offering._id);
     expect(
@@ -289,10 +299,10 @@ describe('updateOfferingFaculty and setOfferingStatus', () => {
 
 describe('deleteOffering', () => {
   it('removes a draft with its enrolments and internal marks, deletes its cover and audits it', async () => {
-    const admin = await makeUser({ roles: ['admin'] });
+    const admin = await makeUser({ presets: ['admin'] });
     await signInAs(admin);
     const offering = await makeOffering({ status: 'draft', coverKey: 'offering-cover/a/b/c.png' });
-    const [one, two] = await Promise.all([makeUser({ roles: ['student'] }), makeUser({ roles: ['student'] })]);
+    const [one, two] = await Promise.all([makeUser({ presets: ['student'] }), makeUser({ presets: ['student'] })]);
     await Promise.all([enroll(offering._id, one._id), enroll(offering._id, two._id, 'dropped')]);
     await InternalMark.create({
       offeringId: offering._id,
@@ -333,7 +343,7 @@ describe('deleteOffering', () => {
     });
 
     const empty = await makeOffering({ status: 'draft' });
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     expect(await del(empty)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
     expect(await Offering.countDocuments({ _id: { $in: [active._id, draft._id, empty._id] } })).toBe(3);
   });
@@ -347,10 +357,10 @@ describe('changeEnrollments', () => {
   };
 
   async function teaching() {
-    const faculty = await makeUser({ roles: ['faculty'] });
+    const faculty = await makeUser({ presets: ['teacher'] });
     const offering = await makeOffering({ facultyIds: [faculty._id] });
     const students = await Promise.all(
-      [1, 2, 3].map((i) => makeUser({ roles: ['student'], rollNo: `E${next()}-${i}` })),
+      [1, 2, 3].map((i) => makeUser({ presets: ['student'], rollNo: `E${next()}-${i}` })),
     );
     return { faculty, offering, id: String(offering._id), students };
   }
@@ -425,12 +435,11 @@ describe('changeEnrollments', () => {
     const { faculty, offering, id, students } = await teaching();
     const csv = `rollno,action\n${students[0].rollNo},add\n`;
 
-    await signInAs(students[0]);
-    expect(await changeEnrollments(upload(id, csv))).toMatchObject({ ok: false, code: 'FORBIDDEN' });
-    await signInAs(await makeUser({ roles: ['faculty'] }));
-    await expect(changeEnrollments(upload(id, csv))).rejects.toThrow(NOT_FOUND);
-    await signInAs(await makeUser({ roles: ['faculty', 'hod'], departmentId: offering.departmentId }));
-    await expect(changeEnrollments(upload(id, csv))).rejects.toThrow(NOT_FOUND);
+    // M19: a student and one who only oversees the class are members the class itself refuses, as not found.
+    for (const who of [students[0], await makeUser({ presets: ['teacher'] }), await makeUser({ presets: ['dean'] })]) {
+      await signInAs(who);
+      await expect(changeEnrollments(upload(id, csv))).rejects.toThrow(NOT_FOUND);
+    }
     expect(await Enrollment.countDocuments({ offeringId: offering._id })).toBe(0);
 
     await asAdmin();
@@ -467,13 +476,13 @@ describe('changeEnrollments', () => {
 
 describe('the roster (M03b T7)', () => {
   async function roster() {
-    const faculty = await makeUser({ roles: ['faculty'] });
+    const faculty = await makeUser({ presets: ['teacher'] });
     const offering = await makeOffering({ facultyIds: [faculty._id] });
     const n = next();
     const [c, a, b] = await Promise.all(
       ['C', 'A', 'B'].map((x) =>
         makeUser({
-          roles: ['student'],
+          presets: ['student'],
           rollNo: `RS${n}${x}`,
           name: `Student ${x}${n}`,
           email: `s${x.toLowerCase()}${n}@uni.test`,
@@ -510,8 +519,8 @@ describe('the roster (M03b T7)', () => {
     const enrolment = await Enrollment.create({ offeringId: offering._id, studentId: a._id, status: 'active' });
     const set = (status: 'active' | 'dropped') =>
       setEnrollmentStatus({ offeringId: id, enrollmentId: String(enrolment._id), status });
-    await signInAs(await makeUser({ roles: ['student'] }));
-    expect(await set('dropped')).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    await signInAs(await makeUser({ presets: ['student'] }));
+    await expect(set('dropped')).rejects.toThrow(NOT_FOUND);
     await signInAs(faculty);
     expect(await set('dropped')).toMatchObject({ ok: true });
     expect((await Enrollment.findById(enrolment._id).lean())?.status).toBe('dropped');
@@ -617,7 +626,7 @@ describe('the offering search and counts', () => {
       draft: await Offering.countDocuments({ status: 'draft' }),
       completed: await Offering.countDocuments({ status: 'completed' }),
     });
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     await expect(getOfferingStats()).rejects.toMatchObject({ digest: expect.stringMatching(/;\/home;/) });
   });
 });
@@ -625,7 +634,7 @@ describe('the offering search and counts', () => {
 // M14 (ROL-02): a head of department sets up their own department's offerings.
 describe('heads of department on Offerings (M14)', () => {
   const hodOf = (department: { _id: Types.ObjectId }) =>
-    makeUser({ roles: ['faculty', 'hod'], departmentId: department._id });
+    makeUser({ presets: ['teacher', 'hod'], departmentId: department._id });
 
   it('creates offerings for their own department and is refused another department', async () => {
     const own = await setup();
@@ -679,7 +688,7 @@ describe('heads of department on Offerings (M14)', () => {
 
   it('is refused for a dean, who oversees but does not set up offerings', async () => {
     const own = await setup();
-    await signInAs(await makeUser({ roles: ['dean'], schoolId: newId() }));
+    await signInAs(await makeUser({ presets: ['dean'], schoolId: newId() }));
     expect(await createOfferings(own.fields())).toMatchObject({ ok: false, code: 'FORBIDDEN' });
   });
 });
@@ -690,7 +699,7 @@ describe('teaching assistants (M14)', () => {
     const s = await setup();
     const teacher = s.faculty;
     const offering = await makeOffering({ departmentId: s.department._id, facultyIds: [teacher._id] });
-    const ta = await makeUser({ roles: ['faculty'] });
+    const ta = await makeUser({ presets: ['teacher'] });
     await signInAs(teacher);
     const set = (ids: string[]) =>
       setOfferingAssistants(form({ offeringId: String(offering._id), 'assistants[]': ids }));
@@ -704,7 +713,7 @@ describe('teaching assistants (M14)', () => {
       }),
     ).not.toBeNull();
     // A student, a teacher of the class and more than ten are refused.
-    const student = await makeUser({ roles: ['student'] });
+    const student = await makeUser({ presets: ['student'] });
     expect(await set([String(student._id)])).toMatchObject({ ok: false, code: 'VALIDATION' });
     expect(await set([String(teacher._id)])).toMatchObject({ ok: false, code: 'VALIDATION' });
     expect(await set(Array.from({ length: 11 }, () => String(newId())))).toMatchObject({
@@ -718,9 +727,9 @@ describe('teaching assistants (M14)', () => {
 
   it('lets the department’s head choose them, and refuses a teaching assistant or a stranger', async () => {
     const s = await setup();
-    const ta = await makeUser({ roles: ['faculty'] });
+    const ta = await makeUser({ presets: ['teacher'] });
     const offering = await makeOffering({ departmentId: s.department._id, assistantIds: [ta._id] });
-    await signInAs(await makeUser({ roles: ['faculty', 'hod'], departmentId: s.department._id }));
+    await signInAs(await makeUser({ presets: ['teacher', 'hod'], departmentId: s.department._id }));
     expect(await setOfferingAssistants(form({ offeringId: String(offering._id), 'assistants[]': [] }))).toEqual({
       ok: true,
     });
@@ -729,7 +738,7 @@ describe('teaching assistants (M14)', () => {
     await expect(setOfferingAssistants(form({ offeringId: String(offering._id), 'assistants[]': [] }))).rejects.toThrow(
       NOT_FOUND,
     );
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     await expect(setOfferingAssistants(form({ offeringId: String(offering._id), 'assistants[]': [] }))).rejects.toThrow(
       NOT_FOUND,
     );
@@ -737,7 +746,7 @@ describe('teaching assistants (M14)', () => {
 
   it('lets an assistant add a module but not change enrolment or publish results', async () => {
     const s = await setup();
-    const ta = await makeUser({ roles: ['faculty'] });
+    const ta = await makeUser({ presets: ['teacher'] });
     const offering = await makeOffering({ departmentId: s.department._id, assistantIds: [ta._id] });
     await signInAs(ta);
     expect(await saveModule(form({ offeringId: String(offering._id), title: 'Week 1' }))).toMatchObject({ ok: true });
@@ -750,7 +759,7 @@ describe('teaching assistants (M14)', () => {
 
   it('lists the class under the assistant’s courses as one they teach', async () => {
     const s = await setup();
-    const ta = await makeUser({ roles: ['faculty'] });
+    const ta = await makeUser({ presets: ['teacher'] });
     const offering = await makeOffering({ departmentId: s.department._id, assistantIds: [ta._id], status: 'active' });
     await signInAs(ta);
     const { rows } = await listMyOfferings(1, {});

@@ -1,8 +1,9 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types } from 'mongoose';
-import { enrolledOfferingIds, instructs, offeringAccess, overseenDepartments } from '@/lib/auth/access';
+import { can, canAtRun, enrolledOfferingIds, instructs, offeringAccess, scopeFilter } from '@/lib/auth/access';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
+import { asPerson } from '@/lib/data/members';
 import { getSettings } from '@/lib/data/settings';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
@@ -12,6 +13,7 @@ import { closeRoom, joinToken, recordingEnabled, type StudentRights } from '@/li
 import { Attendance } from '@/lib/models/attendance';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession, type LiveSessionDoc } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { PollAnswer } from '@/lib/models/poll-answer';
 import { User } from '@/lib/models/user';
@@ -83,8 +85,8 @@ export function toRow(doc: SessionDoc, now: Date): LiveSessionRow {
 
 type View = 'teacher' | 'student' | 'oversee';
 
-// The offering's faculty teach and join as host; admins manage every class and may join any of them as host
-// (Aniket, 17 Oct 2026); HoDs only look. Attendance counts enrolled students only, so a host's time in the room is not
+// The offering's faculty teach and join as host; whoever runs the class (`courses.manage` in scope) manages it and may
+// join as host (Aniket, 17 Oct 2026); whoever oversees it only looks. Attendance counts enrolled students only, so a host's time in the room is not
 // recorded.
 async function liveAccess(viewer: Viewer, offeringId: string) {
   const access = await offeringAccess(viewer, offeringId);
@@ -94,8 +96,8 @@ async function liveAccess(viewer: Viewer, offeringId: string) {
   return {
     offering,
     view,
-    canManage: instructs(viewer, access),
-    hosts: instructs(viewer, access),
+    canManage: instructs(access),
+    hosts: instructs(access),
   };
 }
 
@@ -133,7 +135,7 @@ export type SessionList = {
 // T3, T9: the Live tab — live now, upcoming, and past classes with their attendance. Both lists page (index
 // offeringId, scheduledStart).
 export async function listSessions(offeringId: string, page: number, upcomingPage = 1): Promise<SessionList> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const { offering, view, canManage } = await liveAccess(viewer, offeringId);
   const now = new Date();
   const notOver = ['scheduled', 'cancelled'] satisfies SessionStatus[];
@@ -439,7 +441,7 @@ export async function endLiveSession(session: {
 
 // T4, T9: one class, for whoever may see it; a student sees only their own attendance.
 export async function getSession(offeringId: string, sessionId: string): Promise<SessionDetail> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const { offering, view, canManage, hosts } = await liveAccess(viewer, offeringId);
   if (!Types.ObjectId.isValid(sessionId)) notFound();
   const doc = await LiveSession.findOne(
@@ -566,7 +568,7 @@ export async function getAttendanceSheet(
   sessionId: string,
   page: number,
 ): Promise<AttendanceSheet> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const { view } = await liveAccess(viewer, offeringId);
   if (view === 'student' || !Types.ObjectId.isValid(sessionId)) notFound();
   const doc = await LiveSession.findOne(
@@ -577,11 +579,12 @@ export async function getAttendanceSheet(
   // One offering's active students (up to 400), ordered by roll number for a roll call.
   const studentIds = await Enrollment.distinct('studentId', { offeringId, status: 'active' });
   const [students, manual, { liveThresholdPct }] = await Promise.all([
-    User.find({ _id: { $in: studentIds } }, { name: 1, rollNo: 1 })
+    Membership.find({ userId: { $in: studentIds } }, { userId: 1, name: 1, rollNo: 1 })
       .sort({ rollNo: 1, _id: 1 })
       .skip((page - 1) * SHEET_PAGE_SIZE)
       .limit(SHEET_PAGE_SIZE)
-      .lean(),
+      .lean()
+      .then((members) => members.map(asPerson)),
     Attendance.countDocuments({ sessionId: doc._id, source: 'manual' }),
     getSettings('attendance'),
   ]);
@@ -637,13 +640,13 @@ export type TodayClass = {
   join: boolean;
 };
 
-// T9, A-70: Home's "Today's live classes" for the courses a student is in, a teacher teaches or (Home redesign) a head
-// of department oversees. An admin, who may join any class, gets the ten running now across the university, the
-// earliest to end first (index status, scheduledEnd).
+// T9, A-70: Home's "Today's live classes" for the courses a student is in, a teacher teaches or (Home redesign) the
+// viewer oversees or runs in their scope. Whoever runs every course, and so may join any class, gets the ten running
+// now across the workspace, the earliest to end first (index status, scheduledEnd).
 export async function listTodaysLiveSessions(): Promise<TodayClass[]> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   await db();
-  if (viewer.roles.includes('admin')) {
+  if (can(viewer, 'courses.manage', {})) {
     const running = await LiveSession.find(
       { status: 'live', kind: { $ne: 'meeting' } },
       { offeringId: 1, title: 1, scheduledStart: 1, scheduledEnd: 1 },
@@ -664,28 +667,33 @@ export async function listTodaysLiveSessions(): Promise<TodayClass[]> {
       join: true,
     }));
   }
-  const [enrolledIn, overseen] = await Promise.all([
-    viewer.roles.includes('student') ? enrolledOfferingIds(viewer.id) : [],
-    overseenDepartments(viewer),
+  const [enrolledIn, ...reach] = await Promise.all([
+    enrolledOfferingIds(viewer.id),
+    scopeFilter(viewer, 'courses.view'),
+    scopeFilter(viewer, 'courses.manage'),
   ]);
+  const overseen = reach.flatMap((filter) => (filter ? (filter.$or ?? [{}]) : []));
   const scope = [
     ...(enrolledIn.length > 0 ? [{ _id: { $in: enrolledIn } }] : []),
-    ...(viewer.roles.includes('faculty')
-      ? [{ facultyIds: new Types.ObjectId(viewer.id) }, { assistantIds: new Types.ObjectId(viewer.id) }]
-      : []),
-    ...(overseen.length > 0 ? [{ departmentId: { $in: overseen } }] : []),
+    { facultyIds: new Types.ObjectId(viewer.id) },
+    { assistantIds: new Types.ObjectId(viewer.id) },
+    ...overseen,
   ];
-  if (scope.length === 0) return [];
   // Students see classes of active courses only; nobody schedules on any other.
-  const offerings = await Offering.find({ $or: scope, status: 'active' }, { title: 1, facultyIds: 1, assistantIds: 1 })
+  const offerings = await Offering.find(
+    { $or: scope, status: 'active' },
+    { title: 1, facultyIds: 1, assistantIds: 1, departmentId: 1, batchId: 1 },
+  )
     .limit(overseen.length > 0 ? 500 : 100)
     .lean();
   if (offerings.length === 0) return [];
   const titleOf = new Map(offerings.map((o) => [String(o._id), o.title]));
+  // Joined as a student, a teacher or assistant, or whoever runs the class; one who only oversees it looks from its page.
+  const runs = await Promise.all(offerings.map((o) => canAtRun(viewer, 'courses.manage', o)));
   const joinable = new Set([
     ...enrolledIn.map(String),
     ...offerings
-      .filter((o) => [...o.facultyIds, ...(o.assistantIds ?? [])].some((f) => f.equals(viewer.id)))
+      .filter((o, i) => runs[i] || [...o.facultyIds, ...(o.assistantIds ?? [])].some((f) => f.equals(viewer.id)))
       .map((o) => String(o._id)),
   ]);
   const now = new Date();
@@ -736,7 +744,7 @@ export type RecentClass = {
 // how many of the students given a status were present; a class with none given yet is left out, as on the Live tab
 // (index offeringId, scheduledStart).
 export async function listRecentClassAttendance(): Promise<RecentClass[]> {
-  const viewer = await requireViewer(['faculty']);
+  const viewer = await requireViewer('member');
   await db();
   const offerings = await Offering.find(
     { $or: [{ facultyIds: viewer.id }, { assistantIds: viewer.id }], status: 'active' },

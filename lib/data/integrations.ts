@@ -8,6 +8,7 @@ import { Project } from '@/lib/models/project';
 import { SyncRun } from '@/lib/models/sync-run';
 import { User } from '@/lib/models/user';
 import { computeQueue, mailQueue, mediaQueue, syncQueue } from '@/lib/queue';
+import { jobWorkspace } from '@/lib/tenancy';
 
 export const QUEUE_NAMES = ['mail', 'media', 'sync', 'compute'] as const;
 export type QueueName = (typeof QUEUE_NAMES)[number];
@@ -42,9 +43,10 @@ const EXAM_KINDS = [
 ] as const;
 const isExamKind = (kind: string): kind is (typeof EXAM_KINDS)[number] => EXAM_KINDS.some((k) => k === kind);
 
-// M07 T9 (P5): what the LMS talks to and the background work that ran out of tries, for admins.
+// M07 T9 (P5): what the LMS talks to and the background work that ran out of tries, for admins. M19: the failed jobs
+// are this workspace's among the platform's latest twenty of each queue, until T9 gives the superadmin the queues.
 export async function getIntegrations(): Promise<IntegrationsView> {
-  await requireViewer(['admin']);
+  const viewer = await requireViewer('workspace.settings');
   await db();
   const ready = githubConfigured();
   const [linked, failing, runs, failed, examRuns] = await Promise.all([
@@ -90,7 +92,7 @@ export async function getIntegrations(): Promise<IntegrationsView> {
     },
     failedJobs: failed.flatMap(({ name, jobs }) =>
       jobs.flatMap((job) =>
-        job?.id
+        job?.id && jobWorkspace(job.data) === viewer.workspace?.id
           ? [
               {
                 queue: name,

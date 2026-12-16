@@ -17,10 +17,10 @@ import { Course } from '@/lib/models/course';
 import { EndSemMark, type EndSemMarkDoc } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
 import { GradeSheet } from '@/lib/models/grade-sheet';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
-import { User } from '@/lib/models/user';
 import { queueAttainment, queueGradeSheets, queueInternalMarks, queueLockOffering } from '@/lib/queue';
 import {
   BatchTerm,
@@ -58,7 +58,7 @@ const stale = (why: string) => ({ status: 'incomplete', rows: [], credits: 0, sg
 
 // T3: one course, with a reason when some students' marks are incomplete (M08 decision 2).
 export const lockOffering = action(
-  { input: LockOffering, roles: ['admin'] },
+  { input: LockOffering, can: 'evaluation.manage' },
   async ({ offeringId, overrideReason }, viewer) => {
     const result = await lock(offeringId, viewer.id, new Date(), overrideReason);
     if (result.outcome === 'already') throw new AppError('CONFLICT', 'This course is already locked.');
@@ -74,7 +74,7 @@ export const lockOffering = action(
 // T3: every unlocked credit course of the batch this term (at most 50), one job each; a course whose students' marks
 // are incomplete stays unlocked and the run says so.
 export const lockCompleteCourses = action(
-  { input: BatchTerm, roles: ['admin'] },
+  { input: BatchTerm, can: 'evaluation.manage' },
   async ({ termId, batchId }, viewer) => {
     await batchTerm(termId, batchId);
     if (await running('marks_lock', termId, batchId)) {
@@ -107,7 +107,7 @@ export const lockCompleteCourses = action(
 
 // T3: refused while a published sheet includes the course. Drafts that include it go back to incomplete.
 export const unlockOffering = action(
-  { input: UnlockOffering, roles: ['admin'] },
+  { input: UnlockOffering, can: 'evaluation.manage' },
   async ({ offeringId, reason }, viewer) => {
     await db();
     const offering = await Offering.findById(offeringId, { lockedAt: 1, courseId: 1 }).lean();
@@ -156,7 +156,7 @@ type Failure = { row: number; key: string | null; message: string };
 // T5: the export with its external columns filled in, all or nothing. Every row must match an active
 // enrolment in a credit course of this batch this term; a failed upload is kept as a run so the page lists its rows.
 export const importEndSem = action(
-  { input: ImportEndSem, roles: ['admin'] },
+  { input: ImportEndSem, can: 'evaluation.manage' },
   async ({ termId, batchId, file }, viewer) => {
     const startedAt = new Date();
     const { term, batch } = await batchTerm(termId, batchId);
@@ -183,7 +183,9 @@ export const importEndSem = action(
     const { rows } = parsed;
 
     const [students, courses, offerings] = await Promise.all([
-      User.find({ rollNo: { $in: [...new Set(rows.map((r) => r.rollNo))] }, roles: 'student' }, { rollNo: 1 }).lean(),
+      Membership.find({ rollNo: { $in: [...new Set(rows.map((r) => r.rollNo))] } }, { userId: 1, rollNo: 1 })
+        .lean()
+        .then((members) => members.map((m) => ({ _id: m.userId, rollNo: m.rollNo }))),
       Course.find({ code: { $in: [...new Set(rows.map((r) => r.courseCode))] } }, { code: 1 }).lean(),
       Offering.find(
         { batchId, termId, category: 'ugc', status: { $ne: 'draft' } },
@@ -317,7 +319,7 @@ export const importEndSem = action(
 
 // T6: the batch's sheets worked out in the worker. Asking again while a run is going does nothing.
 export const computeGradeSheets = action(
-  { input: BatchTerm, roles: ['admin'] },
+  { input: BatchTerm, can: 'evaluation.manage' },
   async ({ termId, batchId }, viewer) => {
     await batchTerm(termId, batchId);
     if (await running('grade_sheets', termId, batchId)) return { started: false };
@@ -340,7 +342,7 @@ export const computeGradeSheets = action(
 
 // T6: every draft of the batch published at once with its audit entry; then each student is told (in-app only).
 export const publishGradeSheets = action(
-  { input: BatchTerm, roles: ['admin'] },
+  { input: BatchTerm, can: 'evaluation.manage' },
   async ({ termId, batchId }, viewer) => {
     const { term } = await batchTerm(termId, batchId);
     if (await running('grade_sheets', termId, batchId)) {
@@ -384,7 +386,7 @@ export const publishGradeSheets = action(
 
 // T6: published sheets go back to drafts, so students no longer see them and end-sem marks can change again.
 export const unpublishGradeSheets = action(
-  { input: UnpublishGradeSheets, roles: ['admin'] },
+  { input: UnpublishGradeSheets, can: 'evaluation.manage' },
   async ({ termId, batchId, reason }, viewer) => {
     await batchTerm(termId, batchId);
     const count = await mongoose.connection.transaction(async (session) => {

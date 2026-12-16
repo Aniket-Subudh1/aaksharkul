@@ -90,7 +90,7 @@ const rowOf = (doc: RowSource, codeOf: ReadonlyMap<string, string>): BankRow => 
 
 // TP-05: a bank's page of questions, newest first, with its counts by level and how many lack a course outcome.
 export async function getBank(offeringId: string | undefined, filter: BankFilter, page: number): Promise<BankPage> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const bank = await bankAccess(viewer, offeringId);
   await db();
   const q = filter.q?.trim();
@@ -168,7 +168,7 @@ export async function getBankItem(
   offeringId: string | undefined,
   bankItemId: string,
 ): Promise<TeacherItem & { aiDraft: boolean }> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const bank = await bankAccess(viewer, offeringId);
   if (!Types.ObjectId.isValid(bankItemId)) notFound();
   await db();
@@ -184,7 +184,7 @@ export async function pickFromBank(
   types: readonly ItemType[],
   filter: { q?: string; topic?: string },
 ): Promise<BankRow[]> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const bank = await bankAccess(viewer, offeringId ?? undefined);
   await db();
   const q = filter.q?.trim();

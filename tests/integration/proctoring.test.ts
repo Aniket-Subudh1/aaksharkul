@@ -80,10 +80,11 @@ afterAll(async () => {
 // worth 5 marks; proctored with `proctoring` (null: not proctored).
 async function world(proctoring: Partial<typeof RULES> | null = RULES, over: Partial<AssessmentDoc> = {}) {
   const course = await makeCourse();
-  const faculty = await makeUser({ roles: ['faculty'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
   const offering = await makeOffering({ courseId: course._id, facultyIds: [faculty._id], category: 'skill' });
   const [student, second] = await Promise.all([makeUser(), makeUser()]);
-  const hod = await makeUser({ roles: ['faculty', 'hod'], departmentId: offering.departmentId });
+  // M19: one who oversees every course watches a test without acting (a head of department now runs theirs).
+  const reader = await makeUser({ presets: ['dean'] });
   await Promise.all([enroll(offering._id, student._id), enroll(offering._id, second._id)]);
   const right = newId();
   const itemId = newId();
@@ -112,7 +113,7 @@ async function world(proctoring: Partial<typeof RULES> | null = RULES, over: Par
     offering,
     student,
     second,
-    hod,
+    reader,
     aid: String(quiz._id),
     itemId: String(itemId),
     right: String(right),
@@ -149,7 +150,7 @@ describe('proctoring settings (TP-08)', () => {
       hardLimit: '2',
       penaltyEach: '0.5',
     };
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     await expect(saveProctoring(input)).rejects.toMatchObject({ digest: NOT_FOUND });
     await signInAs(w.faculty);
     expect(await saveProctoring({ ...input, penaltyEach: '0.555' })).toMatchObject({ code: 'VALIDATION' });
@@ -281,8 +282,8 @@ describe('the penalty for serious warnings', () => {
     expect(await Submission.findById(sid).lean()).toMatchObject({ status: 'graded', total: 2 });
 
     await signInAs(w.student);
-    expect(await waivePenalty({ submissionId: sid, waived: 'true' })).toMatchObject({ code: 'FORBIDDEN' });
-    await signInAs(w.hod);
+    await expect(waivePenalty({ submissionId: sid, waived: 'true' })).rejects.toMatchObject({ digest: NOT_FOUND });
+    await signInAs(w.reader);
     await expect(waivePenalty({ submissionId: sid, waived: 'true' })).rejects.toMatchObject({ digest: NOT_FOUND });
     await signInAs(w.faculty);
     const view = await getSubmissionForGrading(w.aid, sid);
@@ -377,16 +378,16 @@ describe('the live monitor (TP-08)', () => {
     expect(await beat(b, crypto.randomUUID())).toMatchObject({ data: { state: 'ended', endedBy: 'teacher' } });
   });
 
-  it('lets a head of department watch but not act, and nobody else in', async () => {
+  it('lets one who oversees the class watch but not act, and nobody else in', async () => {
     const w = await world();
     const sid = await start(w, w.student);
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     expect((await getMonitor(w.aid, 1)).canAct).toBe(false);
     await expect(extendAttempts({ assessmentId: w.aid, minutes: '5' })).rejects.toMatchObject({ digest: NOT_FOUND });
     await expect(endAttempt({ submissionId: sid })).rejects.toMatchObject({ digest: NOT_FOUND });
     await signInAs(w.second);
     await expect(getMonitor(w.aid, 1)).rejects.toMatchObject({ digest: NOT_FOUND });
-    expect(await messageTakers({ assessmentId: w.aid, text: 'Hi' })).toMatchObject({ code: 'FORBIDDEN' });
+    await expect(messageTakers({ assessmentId: w.aid, text: 'Hi' })).rejects.toMatchObject({ digest: NOT_FOUND });
   });
 });
 
@@ -427,7 +428,7 @@ describe('camera snapshots (TP-08)', () => {
     await signInAs(w.faculty);
     expect((await get(ticket.data.key)).status).toBe(302);
     expect((await getSubmissionForGrading(w.aid, sid)).proctor?.snapshots).toHaveLength(1);
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     expect((await get(ticket.data.key)).status).toBe(302);
   });
 

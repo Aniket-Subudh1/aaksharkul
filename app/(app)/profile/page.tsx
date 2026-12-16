@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { requireViewer } from '@/lib/auth/session';
 import { getGithubLink } from '@/lib/data/users';
-import { formatDate, initials, ROLE_LABEL } from '@/lib/format';
+import { formatDate, initials } from '@/lib/format';
 import { BRAND } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Profile' };
@@ -40,9 +40,10 @@ export default function ProfilePage({ searchParams }: PageProps<'/profile'>) {
 async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['searchParams'] }) {
   'use cache: private';
   cacheLife('screen');
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('account');
   const { github: result } = Search.parse(await searchParams);
-  const github = viewer.roles.includes('student') ? await getGithubLink() : null;
+  // A student's commits in a project repository count as theirs once GitHub is linked.
+  const github = viewer.membership?.presets.includes('student') ? await getGithubLink() : null;
   return (
     <>
       <PageHeader
@@ -65,9 +66,9 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
               <p className="text-muted-foreground text-sm break-all">{viewer.email}</p>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {viewer.roles.map((role) => (
+              {viewer.membership?.roleNames.map((role) => (
                 <Badge key={role} variant="secondary">
-                  {ROLE_LABEL[role]}
+                  {role}
                 </Badge>
               ))}
             </div>
@@ -121,7 +122,7 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
         >
           <ul className="grid gap-4 md:grid-cols-2">
             {/* A candidate signs in with an email code and has no password (M04b, TP-03). */}
-            {viewer.roles.some((role) => role !== 'candidate') && (
+            {!viewer.membership?.candidate && (
               <li className="surface flex flex-col gap-4 p-5">
                 <div className="flex items-start gap-3">
                   <span className="icon-chip size-10 [&_svg]:size-5">

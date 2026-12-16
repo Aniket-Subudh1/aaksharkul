@@ -29,7 +29,7 @@ export async function getStructureCounts(): Promise<{
   batches: number;
   noDepartment: number;
 }> {
-  await requireViewer(['admin']);
+  await requireViewer('structure.manage');
   return readStructureCounts(await workspaceInScope());
 }
 
@@ -62,7 +62,7 @@ export type DepartmentRow = {
 };
 
 export async function listDepartments(page: number): Promise<{ rows: DepartmentRow[]; total: number }> {
-  await requireViewer(['admin']);
+  await requireViewer('structure.manage');
   await db();
   const [docs, total] = await Promise.all([
     Department.find({}, { code: 1, name: 1, status: 1, schoolId: 1 })
@@ -94,7 +94,7 @@ export type SchoolRow = { id: string; code: string; name: string; status: 'activ
 
 // M14 (ROL-01): schools are few (a university has a handful), so the page lists them whole, up to 100.
 export async function listSchools(): Promise<SchoolRow[]> {
-  await requireViewer(['admin']);
+  await requireViewer('structure.manage');
   await db();
   const docs = await School.find({}, { code: 1, name: 1, status: 1 }).sort({ code: 1 }).limit(100).lean();
   const counts = await Department.aggregate<{ _id: unknown; n: number }>([
@@ -113,7 +113,7 @@ export async function listSchools(): Promise<SchoolRow[]> {
 
 // Departments are few (dozens); the cap keeps a select bounded all the same.
 export async function listDepartmentsForSelect(): Promise<{ id: string; label: string }[]> {
-  await requireViewer(['admin']);
+  await requireViewer('structure.manage');
   return readDepartmentOptions(await workspaceInScope());
 }
 
@@ -145,7 +145,7 @@ export async function listPrograms(
   page: number,
   filters: ProgramFilter,
 ): Promise<{ rows: ProgramRow[]; total: number }> {
-  await requireViewer(['admin']);
+  await requireViewer('structure.manage');
   await db();
   const q = filters.q?.trim();
   const filter = {
@@ -204,7 +204,7 @@ export type ProgramDetail = {
 };
 
 export async function getProgram(id: string): Promise<ProgramDetail> {
-  await requireViewer(['admin']);
+  await requireViewer('structure.manage');
   if (!isValidObjectId(id)) notFound();
   await db();
   const p = await Program.findById(id).lean();
@@ -254,7 +254,7 @@ export async function listCurriculum(
   page: number,
   basket: string | undefined,
 ): Promise<{ rows: CurriculumRow[]; total: number }> {
-  await requireViewer(['admin']);
+  await requireViewer('structure.manage');
   await db();
   const filter = { programId, ...(basket !== undefined ? { basket: basket || null } : {}) };
   const [entries, total] = await Promise.all([
@@ -298,7 +298,7 @@ export type BatchRow = {
 };
 
 export async function listBatches(programId: string, page: number): Promise<{ rows: BatchRow[]; total: number }> {
-  await requireViewer(['admin']);
+  await requireViewer('structure.manage');
   await db();
   const [docs, total] = await Promise.all([
     Batch.find({ programId }, { name: 1, startYear: 1, sections: 1, status: 1 })
@@ -351,7 +351,7 @@ const termRow = (t: {
 const termFields = { code: 1, name: 1, academicYear: 1, startsOn: 1, endsOn: 1, status: 1 };
 
 export async function listTerms(page: number): Promise<{ rows: TermRow[]; total: number }> {
-  await requireViewer(['admin']);
+  await requireViewer('structure.manage');
   await db();
   const [docs, total] = await Promise.all([
     Term.find({}, termFields).sort({ code: -1 }).skip(skip(page)).limit(pageSize).lean(),

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { acrossWorkspaces, currentScope, NoWorkspace, scopeOrNull, withWorkspace } from './tenancy';
 
 const A = '6b22cfebb9ae413251542c9a';
@@ -22,6 +22,16 @@ describe('the workspace in scope', () => {
 
   it('refuses something that is not a workspace id', () => {
     expect(() => withWorkspace('not-an-id', async () => null)).toThrow(NoWorkspace);
+  });
+
+  // M19 T5: Next bundles the module once per layer (a page, a route handler, a cached function) while the models are
+  // registered once; a model must see the scope any copy sets, or it asks the request again from inside its own read.
+  it('is one for every copy of the module', async () => {
+    vi.resetModules();
+    const copy = await import('./tenancy');
+    expect(copy.withWorkspace).not.toBe(withWorkspace);
+    await withWorkspace(A, async () => expect(await copy.currentScope()).toEqual({ workspaceId: A }));
+    await copy.acrossWorkspaces(async () => expect(await currentScope()).toBe('across'));
   });
 });
 

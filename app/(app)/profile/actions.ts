@@ -12,10 +12,9 @@ import { AppError } from '@/lib/errors';
 import { githubConfigured, oauthAuthorizeUrl } from '@/lib/integrations/github';
 import { User } from '@/lib/models/user';
 import { ChangePasswordInput } from '@/lib/schemas/auth';
-import { ROLES } from '@/lib/schemas/common';
 
 export const changePassword = action(
-  { input: ChangePasswordInput, roles: ROLES },
+  { input: ChangePasswordInput, can: 'account' },
   async ({ current, password }, viewer) => {
     const sessionVersion = await changeOwnPassword(viewer, current, password);
     // The bump signs out every other browser; re-sign this one with the new version.
@@ -23,7 +22,7 @@ export const changePassword = action(
   },
 );
 
-export const signOutEverywhere = action({ input: z.object({}), roles: ROLES }, async (_input, viewer) => {
+export const signOutEverywhere = action({ input: z.object({}), can: 'account' }, async (_input, viewer) => {
   await revokeOwnSessions(viewer);
   await signOut();
   redirect('/login');
@@ -31,7 +30,7 @@ export const signOutEverywhere = action({ input: z.object({}), roles: ROLES }, a
 
 // M07 T4: link a GitHub account, so a student's commits count as theirs. A 10-minute sealed state names this browser's
 // user; GitHub asks them to confirm and sends them to /api/auth/github/callback.
-export const startGithubLink = action({ input: z.object({}), roles: ROLES }, async (_input, viewer) => {
+export const startGithubLink = action({ input: z.object({}), can: 'account' }, async (_input, viewer) => {
   if (!githubConfigured()) throw new AppError('CONFLICT', 'GitHub is not set up yet. Ask an administrator.');
   await db();
   const user = await User.findById(viewer.id, { sessionVersion: 1 }).lean();
@@ -39,7 +38,7 @@ export const startGithubLink = action({ input: z.object({}), roles: ROLES }, asy
   redirect(oauthAuthorizeUrl(await createToken({ uid: viewer.id, sv: user.sessionVersion, purpose: 'github' })));
 });
 
-export const unlinkGithub = action({ input: z.object({}), roles: ROLES }, async (_input, viewer) => {
+export const unlinkGithub = action({ input: z.object({}), can: 'account' }, async (_input, viewer) => {
   await unlinkOwnGithub(viewer);
   refresh();
 });

@@ -123,10 +123,10 @@ async function world(size = MARKS.length) {
     sections: ['A'],
   });
   const [faculty, hod, otherHod, admin] = await Promise.all([
-    makeUser({ roles: ['faculty'], departmentId }),
-    makeUser({ roles: ['faculty', 'hod'], departmentId }),
-    makeUser({ roles: ['faculty', 'hod'], departmentId: newId() }),
-    makeUser({ roles: ['admin'] }),
+    makeUser({ presets: ['teacher'], departmentId }),
+    makeUser({ presets: ['teacher', 'hod'], departmentId }),
+    makeUser({ presets: ['teacher', 'hod'], departmentId: newId() }),
+    makeUser({ presets: ['admin'] }),
   ]);
   const students = await Promise.all(
     Array.from({ length: size }, (_, s) =>
@@ -466,7 +466,7 @@ describe('what queues it (EXM-06)', () => {
   it('"Work it out again" is for its teacher and admins, once a minute, and names who asked', async () => {
     const w = await world(1);
     await signInAs(w.students[0]);
-    expect(await requestAttainment({ offeringId: w.id })).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    await expect(requestAttainment({ offeringId: w.id })).rejects.toThrow(NOT_FOUND);
     await signInAs(w.faculty);
     expect(await requestAttainment({ offeringId: w.id })).toEqual({ ok: true, data: undefined });
     await finished(`att-${w.id}`);
@@ -477,6 +477,7 @@ describe('what queues it (EXM-06)', () => {
 
 describe('who reads it', () => {
   it('its teacher, its department’s head and admins; a student gets none, another department 404', async () => {
+    // M19: a head of department runs the department's courses (`courses.manage` in scope), so works it out again too.
     const w = await world(1);
     await recomputeAttainment(w.id, new Date());
     await signInAs(w.faculty);
@@ -484,7 +485,7 @@ describe('who reads it', () => {
     expect(view?.canRecompute).toBe(true);
     expect(view?.record?.cos.map((co) => co.code)).toEqual(['CO1', 'CO2', 'CO3']);
     await signInAs(w.hod);
-    expect(await getOfferingAttainment(w.id)).toMatchObject({ canRecompute: false });
+    expect(await getOfferingAttainment(w.id)).toMatchObject({ canRecompute: true });
     await signInAs(w.admin);
     expect(await getOfferingAttainment(w.id)).toMatchObject({ canRecompute: true });
     await signInAs(w.students[0]);

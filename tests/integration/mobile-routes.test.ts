@@ -119,7 +119,7 @@ beforeAll(async () => {
   const [student, outsider, faculty] = await Promise.all([
     makeUser({ email: 'app.student@example.test', passwordHash }),
     makeUser({ email: 'app.outsider@example.test', passwordHash }),
-    makeUser({ roles: ['faculty'] }),
+    makeUser({ presets: ['teacher'] }),
   ]);
   w.studentId = student._id;
   const c = await makeCourse({ objectives: ['Write C programs'] });

@@ -15,7 +15,7 @@ export type NotificationRow = {
 };
 
 export async function listMyNotifications(page: number): Promise<{ rows: NotificationRow[]; total: number }> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   await db();
   const filter = { userId: viewer.id };
   const [docs, total] = await Promise.all([
@@ -41,7 +41,7 @@ export async function listMyNotifications(page: number): Promise<{ rows: Notific
 
 // Once per request: the app layout's bell and Home both read it.
 export const unreadCount = cache(async (): Promise<number> => {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   await db();
   return Notification.countDocuments({ userId: viewer.id, readAt: null });
 });

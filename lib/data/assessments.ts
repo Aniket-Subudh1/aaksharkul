@@ -6,6 +6,7 @@ import {
   assessmentAccess,
   enrolledOfferingIds,
   instructs,
+  leads,
   offeringAccess,
 } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
@@ -22,6 +23,7 @@ import {
 } from '@/lib/data/results';
 import { getSettings } from '@/lib/data/settings';
 import { escapeRegex } from '@/lib/data/courses';
+import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { aiConfigured } from '@/lib/integrations/ai';
 import {
@@ -46,6 +48,7 @@ import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import type { BankItemDoc } from '@/lib/models/bank-item';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Submission, type SubmissionDoc } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
@@ -76,24 +79,24 @@ const DAY_MS = 86_400_000;
 async function testAccess(
   assessmentId: string,
 ): Promise<{ viewerId: string; access: AssessmentAccess; offeringId: string | null }> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const found = await assessmentAccess(viewer, assessmentId);
   return { viewerId: viewer.id, ...found };
 }
 
 async function viewerAccess(offeringId: string) {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const access = await offeringAccess(viewer, offeringId);
   // M14 (ROL-04): a teaching assistant builds, runs and grades the class's assessments too.
-  return { viewer, access, canTeach: instructs(viewer, access) };
+  return { viewer, access, canTeach: instructs(access) };
 }
 
 // M14 (ROL-04): whether the viewer releases a managed assessment's marks (publishes results, sets the result rules):
-// its class's teachers and admins, or, for a standalone test, whoever manages it.
+// whoever teaches or runs its class, or, for a standalone test, whoever manages it.
 async function releases(offeringId: string | null): Promise<boolean> {
   if (!offeringId) return true;
-  const viewer = await requireViewer();
-  return viewer.roles.includes('admin') || (await offeringAccess(viewer, offeringId)) === 'teach';
+  const viewer = await requireViewer('member');
+  return leads(await offeringAccess(viewer, offeringId));
 }
 
 // What the lists and pages call an assessment's state: a draft, the derived window of a published one, or
@@ -298,18 +301,18 @@ export type TestList =
     }
   | { view: 'take'; canCreate: boolean; rows: (AssessmentSummary & { mine: MyAttempts })[]; total: number };
 
-// TP-02: the Tests page. Faculty and admins see the standalone tests they own (an admin sees every one) with who
-// joined and handed in; everyone sees the tests a share link let them into, newest first.
+// TP-02: the Tests page. Whoever may create tests sees the standalone tests they own with who joined and handed in;
+// everyone sees the tests a share link let them into, newest first.
 export async function listTests(view: TestListView, filter: AssessmentListFilter, page: number): Promise<TestList> {
-  const viewer = await requireViewer();
-  const canCreate = viewer.roles.some((r) => r === 'faculty' || r === 'admin');
+  const viewer = await requireViewer('member');
+  const canCreate = viewer.permissions.has('tests.create');
   await db();
   const now = new Date();
   if (view === 'own' && canCreate) {
     const q = filter.q?.trim();
     const query: QueryFilter<AssessmentDoc> = {
       offeringId: null,
-      ...(viewer.roles.includes('admin') ? {} : { ownerIds: new Types.ObjectId(viewer.id) }),
+      ownerIds: new Types.ObjectId(viewer.id),
       ...(filter.mode ? { mode: filter.mode } : {}),
       ...(q ? { title: { $regex: escapeRegex(q), $options: 'i' } } : {}),
       ...stateFilter(filter.state, now),
@@ -997,7 +1000,7 @@ export async function getAttemptForStudent(assessmentId: string): Promise<Attemp
   const [attempt, offering, viewer, runner] = await Promise.all([
     readSubmission({ assessmentId: doc._id, studentId: viewerId, status: 'in_progress' }),
     offeringId ? Offering.findById(offeringId, { title: 1 }).lean() : null,
-    requireViewer(),
+    requireViewer('member'),
     getSettings('codeRunner'),
   ]);
   if (!attempt) return null;
@@ -1122,19 +1125,20 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
   const codeItems = doc.items.filter((item) => item.type === 'code');
   const q = filter.q?.trim();
   const students = q
-    ? await User.find(
+    ? await Membership.find(
         {
-          _id: { $in: await Submission.distinct('studentId', { assessmentId: doc._id }) },
+          userId: { $in: await Submission.distinct('studentId', { assessmentId: doc._id }) },
           $or: [
             { rollNo: { $regex: `^${escapeRegex(q)}`, $options: 'i' } },
             { email: { $regex: `^${escapeRegex(q)}`, $options: 'i' } },
             { name: { $regex: escapeRegex(q), $options: 'i' } },
           ],
         },
-        { _id: 1 },
+        { userId: 1 },
       )
         .limit(MAX_ENROLLMENTS)
         .lean()
+        .then((members) => members.map(asPerson))
     : null;
   const query: QueryFilter<SubmissionDoc> = {
     assessmentId: doc._id,
@@ -1170,7 +1174,9 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
       : TestGrant.countDocuments({ assessmentId }),
   ]);
   const [users, warned] = await Promise.all([
-    User.find({ _id: { $in: docs.map((d) => d.studentId) } }, { name: 1, email: 1, rollNo: 1 }).lean(),
+    Membership.find({ userId: { $in: docs.map((d) => d.studentId) } }, { userId: 1, name: 1, email: 1, rollNo: 1 })
+      .lean()
+      .then((members) => members.map(asPerson)),
     Submission.aggregate<{ _id: Types.ObjectId; hard: number }>([
       { $match: { _id: { $in: docs.map((d) => d._id) } } },
       { $project: { hard: { $ifNull: ['$proctor.hard', 0] } } },
@@ -1303,7 +1309,7 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
     $or: [{ submittedAt: { $lt: order.submittedAt } }, { submittedAt: order.submittedAt, _id: { $lt: order._id } }],
   };
   const [user, previous, nextAfter, firstToGrade] = await Promise.all([
-    User.findById(attempt.studentId, { name: 1, email: 1, rollNo: 1 }).lean(),
+    Membership.findOne({ userId: attempt.studentId }, { name: 1, email: 1, rollNo: 1 }).lean(),
     Submission.findOne({ assessmentId, status: { $in: ['submitted', 'graded'] }, ...before }, { _id: 1 })
       .sort({ submittedAt: -1, _id: -1 })
       .lean(),
@@ -1681,8 +1687,8 @@ export async function getRecordsGrid(offeringId: string, page: number, q?: strin
     Enrollment.distinct('studentId', { offeringId, status: 'active' }),
   ]);
   const term = q?.trim();
-  const userFilter = {
-    _id: { $in: enrolled },
+  const memberFilter = {
+    userId: { $in: enrolled },
     ...(term
       ? {
           $or: [
@@ -1693,12 +1699,13 @@ export async function getRecordsGrid(offeringId: string, page: number, q?: strin
       : {}),
   };
   const [students, total] = await Promise.all([
-    User.find(userFilter, { name: 1, rollNo: 1 })
+    Membership.find(memberFilter, { userId: 1, name: 1, rollNo: 1 })
       .sort({ rollNo: 1, _id: 1 })
       .skip((page - 1) * pageSize)
       .limit(pageSize)
-      .lean(),
-    User.countDocuments(userFilter),
+      .lean()
+      .then((members) => members.map(asPerson)),
+    Membership.countDocuments(memberFilter),
   ]);
   const attempts = await Submission.find(
     { assessmentId: { $in: records.map((r) => r._id) }, studentId: { $in: students.map((s) => s._id) } },
@@ -1758,7 +1765,7 @@ export type DueSoonRow = {
 // Home (M04 decision 1, A-105): open assessments of the student's courses closing within seven days that they have not
 // handed in, soonest first.
 export async function listDueSoon(): Promise<DueSoonRow[]> {
-  const viewer = await requireViewer(['student']);
+  const viewer = await requireViewer('member');
   await db();
   const now = new Date();
   const offerings = await Offering.find(
@@ -1810,7 +1817,7 @@ export type ToGradeRow = {
 // Home (M04 decision 1): published assessments of the classes the viewer teaches with hand-ins waiting for marks, the
 // most waiting first, with how many are already marked.
 export async function listToGrade(): Promise<ToGradeRow[]> {
-  const viewer = await requireViewer(['faculty']);
+  const viewer = await requireViewer('member');
   await db();
   const offerings = await Offering.find(
     { $or: [{ facultyIds: viewer.id }, { assistantIds: viewer.id }], status: { $ne: 'completed' } },

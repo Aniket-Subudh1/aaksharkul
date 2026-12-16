@@ -68,10 +68,11 @@ async function world() {
       { _id: co2, code: 'CO2', statement: 'Use files.' },
     ],
   });
-  const faculty = await makeUser({ roles: ['faculty'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
   const offering = await makeOffering({ courseId: course._id, facultyIds: [faculty._id], category: 'skill' });
-  const hod = await makeUser({ roles: ['faculty', 'hod'], departmentId: offering.departmentId });
-  return { co1: String(co1), co2: String(co2), course, faculty, hod, offeringId: String(offering._id) };
+  // M19: one who oversees every course reads its bank without changing it (a head of department now runs theirs).
+  const reader = await makeUser({ presets: ['dean'] });
+  return { co1: String(co1), co2: String(co2), course, faculty, reader, offeringId: String(offering._id) };
 }
 
 const ask = (fields: Record<string, string | string[]>) =>
@@ -190,13 +191,14 @@ describe('AI drafts in the question bank (TP-10)', () => {
     expect(await BankItem.countDocuments({ courseId: other.course._id, aiDraft: true })).toBe(1);
 
     // Those who only read a bank, and students, cannot approve its drafts.
-    await signInAs(other.hod);
+    await signInAs(other.reader);
     expect(await approveBankDrafts(form({ offeringId: other.offeringId, drafts: '1' }))).toMatchObject({
       code: 'FORBIDDEN',
     });
+    // M19: a student is a member, so the course itself refuses them, as not found.
     await signInAs(await makeUser());
-    expect(await approveBankDrafts(form({ offeringId: other.offeringId, drafts: '1' }))).toMatchObject({
-      code: 'FORBIDDEN',
+    await expect(approveBankDrafts(form({ offeringId: other.offeringId, drafts: '1' }))).rejects.toMatchObject({
+      digest: 'NEXT_HTTP_ERROR_FALLBACK;404',
     });
     expect(await BankItem.countDocuments({ courseId: other.course._id, aiDraft: true })).toBe(1);
 
@@ -224,11 +226,11 @@ describe('AI drafts in the question bank (TP-10)', () => {
       code: 'VALIDATION',
     });
     expect(await draftWithAi(ask({ offeringId: w.offeringId, count: '21' }))).toMatchObject({ code: 'VALIDATION' });
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     expect(await draftWithAi(ask({ offeringId: w.offeringId }))).toMatchObject({ code: 'FORBIDDEN' });
     const student = await makeUser();
     await signInAs(student);
-    expect(await draftWithAi(ask({}))).toMatchObject({ code: 'FORBIDDEN' });
+    await expect(draftWithAi(ask({}))).rejects.toMatchObject({ digest: 'NEXT_HTTP_ERROR_FALLBACK;404' });
   });
 
   it('go into a person’s own bank without outcomes, and the teacher is told when nothing could be used', async () => {
@@ -329,7 +331,7 @@ describe('AI drafts straight into a test (TP-10)', () => {
     expect(await approveTestDrafts(form({ assessmentId: aid, drafts: '1' }))).toMatchObject({ code: 'CONFLICT' });
     expect((await getBuilder(aid)).aiDrafts).toEqual([1, 2]);
 
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     await expect(approveTestDrafts(form({ assessmentId: aid, drafts: '2' }))).rejects.toMatchObject({
       digest: 'NEXT_HTTP_ERROR_FALLBACK;404',
     });
@@ -372,7 +374,7 @@ describe('AI drafts straight into a test (TP-10)', () => {
       message: 'AI suggestions are not set up.',
     });
     ai.configured = true;
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     await expect(draftIntoTest(ask({ assessmentId: String(quiz._id) }))).rejects.toMatchObject({
       digest: 'NEXT_HTTP_ERROR_FALLBACK;404',
     });

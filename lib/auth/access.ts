@@ -3,6 +3,7 @@ import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
 import { db } from '@/lib/db';
+import { inScope, type Scope } from '@/lib/domain/permissions';
 import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
@@ -12,65 +13,130 @@ import { LiveSession } from '@/lib/models/live-session';
 import { Offering } from '@/lib/models/offering';
 import { TestGrant } from '@/lib/models/test-grant';
 import type { Viewer } from '@/lib/auth/session';
+import type { Permission } from '@/lib/schemas/permissions';
 
-// `assist` (M14, ROL-04): a teaching assistant listed on the offering.
-export type OfferingAccess = 'teach' | 'assist' | 'learn' | 'oversee';
+// What the viewer is to one course run. `teach`: listed as its teacher. `manage`: runs it through `courses.manage`
+// (M19 §6.5), so may do what its teacher may. `assist` (M14, ROL-04): a teaching assistant listed on it. `oversee`:
+// sees it through `courses.view` without changing it. `learn`: enrolled.
+export type OfferingAccess = 'teach' | 'manage' | 'assist' | 'oversee' | 'learn';
 
-// M14 (ROL-01, ROL-02): the departments whose offerings the viewer oversees — a head of department's own, and every
-// department of a dean's school (at most a few dozen, so one bounded read). Admins oversee everything; callers check
-// that first.
-export const overseenDepartments = cache(async (viewer: Viewer): Promise<Types.ObjectId[]> => {
-  const ids = viewer.roles.includes('hod') && viewer.departmentId ? [new Types.ObjectId(viewer.departmentId)] : [];
-  if (viewer.roles.includes('dean') && viewer.schoolId) {
-    await db();
-    const school = await Department.find({ schoolId: viewer.schoolId }, { _id: 1 }).limit(200).lean();
-    ids.push(...school.map((d) => d._id));
-  }
-  return ids;
-});
+export type Place = { schoolId?: string | null; departmentId?: string | null; batchId?: string | null };
 
-// M14 (ROL-02): admins set up every department's offerings; a head of department their own department's (create,
-// teachers, status, delete). Only these Offerings actions use it: inside a class a head of department still oversees.
-export function managesDepartment(viewer: Viewer, departmentId: Types.ObjectId | string | null | undefined): boolean {
-  if (viewer.roles.includes('admin')) return true;
-  return viewer.roles.includes('hod') && viewer.departmentId !== null && String(departmentId) === viewer.departmentId;
+const isUnscoped = (scope: Scope) => scope.schoolIds.length + scope.departmentIds.length + scope.batchIds.length === 0;
+
+// M19 (WSP-05, WSP-06): whether the viewer holds a permission, and, given a place, whether their scope reaches it.
+// A place with nothing named is reached only by an unscoped membership (a catalogue course belongs to no department).
+export function can(viewer: Viewer, permission: Permission, where?: Place): boolean {
+  if (!viewer.permissions.has(permission)) return false;
+  return where === undefined || !viewer.membership || inScope(viewer.membership.scope, where);
 }
 
-// M14 (ROL-03): what a report covers. An admin picks any department or none (all); a dean one of the school's or
-// none (the whole school); a head of department has their own. `filter` narrows offerings; null means the viewer
-// oversees no department, so the report is empty.
+const schoolOf = cache(async (departmentId: string): Promise<string | null> => {
+  await db();
+  const department = await Department.findById(departmentId, { schoolId: 1 }).lean();
+  return department?.schoolId ? String(department.schoolId) : null;
+});
+
+// `can` for a course run: its department, that department's school (read only when the scope names schools) and its
+// batch.
+export async function canAtRun(
+  viewer: Viewer,
+  permission: Permission,
+  run: { departmentId: Types.ObjectId | string; batchId: Types.ObjectId | string },
+): Promise<boolean> {
+  if (!viewer.permissions.has(permission)) return false;
+  const scope = viewer.membership?.scope;
+  if (!scope || isUnscoped(scope)) return true;
+  const departmentId = String(run.departmentId);
+  const schoolId = scope.schoolIds.length > 0 ? await schoolOf(departmentId) : null;
+  return inScope(scope, { departmentId, batchId: String(run.batchId), schoolId });
+}
+
+// The departments a scope reaches: its own and those of its schools (at most a few hundred, one bounded read).
+async function departmentsOf(scope: Scope): Promise<Types.ObjectId[]> {
+  const named = scope.departmentIds.map((id) => new Types.ObjectId(id));
+  if (scope.schoolIds.length === 0) return named;
+  await db();
+  const ofSchools = await Department.find({ schoolId: { $in: scope.schoolIds } }, { _id: 1 })
+    .limit(500)
+    .lean();
+  return [...named, ...ofSchools.map((d) => d._id)];
+}
+
+// What a scoped permission reaches, as a filter on the department and batch that offerings and memberships both
+// record: everything for an unscoped membership, the scope's departments and batches otherwise, and null without the
+// permission or when the scope reaches nothing.
+export type ScopeFilter = {
+  departmentId?: Types.ObjectId;
+  $or?: ({ departmentId: { $in: Types.ObjectId[] } } | { batchId: { $in: Types.ObjectId[] } })[];
+};
+
+export const scopeFilter = cache(async (viewer: Viewer, permission: Permission): Promise<ScopeFilter | null> => {
+  if (!viewer.permissions.has(permission)) return null;
+  const scope = viewer.membership?.scope;
+  if (!scope || isUnscoped(scope)) return {};
+  const departments = await departmentsOf(scope);
+  const batches = scope.batchIds.map((id) => new Types.ObjectId(id));
+  const or = [
+    ...(departments.length > 0 ? [{ departmentId: { $in: departments } }] : []),
+    ...(batches.length > 0 ? [{ batchId: { $in: batches } }] : []),
+  ];
+  return or.length > 0 ? { $or: or } : null;
+});
+
+// The departments a permission reaches: null for the whole workspace, otherwise the scope's (none without it).
+export const scopeDepartments = cache(async (viewer: Viewer, permission: Permission): Promise<string[] | null> => {
+  if (!viewer.permissions.has(permission)) return [];
+  const scope = viewer.membership?.scope;
+  if (!scope || isUnscoped(scope)) return null;
+  return (await departmentsOf(scope)).map(String);
+});
+
+// For a list of runs: whether the viewer oversees or runs each one (`courses.view` or `courses.manage` in scope),
+// without a read per run.
+export async function overseer(
+  viewer: Viewer,
+): Promise<(run: { departmentId: Types.ObjectId; batchId: Types.ObjectId }) => boolean> {
+  const [views, manages] = await Promise.all([
+    scopeDepartments(viewer, 'courses.view'),
+    scopeDepartments(viewer, 'courses.manage'),
+  ]);
+  if (!viewer.permissions.has('courses.view') && !viewer.permissions.has('courses.manage')) return () => false;
+  if (views === null || manages === null) return () => true;
+  const departments = new Set([...views, ...manages]);
+  const batches = new Set(viewer.membership?.scope.batchIds);
+  return (run) => departments.has(String(run.departmentId)) || batches.has(String(run.batchId));
+}
+
+// M14 (ROL-03), M19: what a report covers. An unscoped viewer picks any department or none (all); a scope of schools
+// or several departments picks among its departments or none (the whole scope); a scope of one department has it.
+// `filter` narrows offerings; null means the viewer's scope reaches no run, so the report is empty.
 export type DepartmentScope = {
   scope: 'all' | 'school' | 'department';
   departments: { id: string; label: string }[];
   departmentId: Types.ObjectId | null;
-  filter: { departmentId?: Types.ObjectId | { $in: Types.ObjectId[] } } | null;
+  filter: ScopeFilter | null;
 };
 
 export async function departmentScope(viewer: Viewer, picked: string | undefined): Promise<DepartmentScope> {
   await db();
-  const admin = viewer.roles.includes('admin');
-  const dean = !admin && viewer.roles.includes('dean') && viewer.schoolId !== null;
-  const overseen = admin ? [] : await overseenDepartments(viewer);
-  if (!admin && !dean) {
-    const own = overseen.at(0) ?? null;
+  const scope = viewer.membership?.scope;
+  const unscoped = !scope || isUnscoped(scope);
+  const reached = unscoped ? [] : await departmentsOf(scope);
+  if (scope && !unscoped && scope.schoolIds.length === 0 && scope.batchIds.length === 0 && reached.length <= 1) {
+    const own = reached.at(0) ?? null;
     return { scope: 'department', departments: [], departmentId: own, filter: own ? { departmentId: own } : null };
   }
-  const departments = await Department.find(admin ? {} : { _id: { $in: overseen } }, { code: 1, name: 1 })
+  const departments = await Department.find(unscoped ? {} : { _id: { $in: reached } }, { code: 1, name: 1 })
     .sort({ code: 1 })
     .limit(200)
     .lean();
   const chosen = departments.find((d) => String(d._id) === picked)?._id ?? null;
   return {
-    scope: admin ? 'all' : 'school',
+    scope: unscoped ? 'all' : 'school',
     departments: departments.map((d) => ({ id: String(d._id), label: `${d.code} · ${d.name}` })),
     departmentId: chosen,
-    filter: chosen
-      ? { departmentId: chosen }
-      : admin
-        ? {}
-        : overseen.length > 0
-          ? { departmentId: { $in: overseen } }
-          : null,
+    filter: chosen ? { departmentId: chosen } : await scopeFilter(viewer, 'reports.view'),
   };
 }
 
@@ -88,6 +154,7 @@ export const offeringFacts = cache(async (offeringId: string) => {
     facultyIds: 1,
     assistantIds: 1,
     departmentId: 1,
+    batchId: 1,
     section: 1,
     credits: 1,
     coverKey: 1,
@@ -104,40 +171,41 @@ export const enrolledOfferingIds = cache(async (studentId: string): Promise<Type
 export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess> => {
   const offering = await offeringFacts(offeringId);
   if (!offering) notFound();
-  if (viewer.roles.includes('admin')) return 'oversee';
   if (offering.facultyIds.some((id) => id.equals(viewer.id))) return 'teach';
-  // Offerings created before M14 have no assistantIds (a lean read applies no default).
-  if ((offering.assistantIds ?? []).some((id) => id.equals(viewer.id))) return 'assist';
-  // M18: a dean's departments and the viewer's enrolment are asked for together.
+  // M18: the scope checks and the viewer's enrolment are asked for together.
   // Students see only active or completed offerings, though they are enrolled while it is still a draft.
-  const [overseen, enrolled] = await Promise.all([
-    overseenDepartments(viewer),
+  const [manages, views, enrolled] = await Promise.all([
+    canAtRun(viewer, 'courses.manage', offering),
+    canAtRun(viewer, 'courses.view', offering),
     offering.status === 'draft' ? null : Enrollment.exists({ offeringId, studentId: viewer.id, status: 'active' }),
   ]);
-  if (overseen.some((id) => id.equals(offering.departmentId))) return 'oversee';
+  if (manages) return 'manage';
+  // Offerings created before M14 have no assistantIds (a lean read applies no default).
+  if ((offering.assistantIds ?? []).some((id) => id.equals(viewer.id))) return 'assist';
+  if (views) return 'oversee';
   if (enrolled) return 'learn';
   notFound();
 });
 
-// Whoever teaches the offering, and admins: the class's set-up and its marks (the course plan, enrolments, rubric
-// marks, publishing results, the cover). M14: a teaching assistant is refused here.
+// The class's set-up and its marks (the course plan, enrolments, rubric marks, publishing results, the cover): whoever
+// teaches it or runs it. M14: a teaching assistant is refused here.
+export const leads = (access: OfferingAccess): boolean => access === 'teach' || access === 'manage';
+
 export async function requireTeach(viewer: Viewer, offeringId: string): Promise<void> {
-  const access = await offeringAccess(viewer, offeringId);
-  if (access !== 'teach' && !viewer.roles.includes('admin')) notFound();
+  if (!leads(await offeringAccess(viewer, offeringId))) notFound();
 }
 
 // M14 (ROL-04): the class's day-to-day work — lessons, live classes and attendance, assessments and grading, projects,
 // the question bank — is open to its teaching assistants too.
-export const instructs = (viewer: Viewer, access: OfferingAccess): boolean =>
-  access === 'teach' || access === 'assist' || viewer.roles.includes('admin');
+export const instructs = (access: OfferingAccess): boolean => leads(access) || access === 'assist';
 
 export async function requireInstructor(viewer: Viewer, offeringId: string): Promise<void> {
-  if (!instructs(viewer, await offeringAccess(viewer, offeringId))) notFound();
+  if (!instructs(await offeringAccess(viewer, offeringId))) notFound();
 }
 
 // M03c T4: who may do what in a live session's room, worked out from the session. A class follows its course: whoever
-// teaches it and admins host, its students take part, a head of department watches from the class page. A meeting
-// follows its people: its hosts host and its members take part; nobody else reaches it, admins included.
+// teaches or runs it hosts, its students take part, whoever oversees it watches from the class page. A meeting
+// follows its people: its hosts host and its members take part; nobody else reaches it, the workspace's admins included.
 export type RoomRole = 'host' | 'participant' | 'watch';
 export type RoomAccess = { role: RoomRole; kind: 'class' | 'review' | 'meeting'; offeringId: string | null };
 
@@ -154,7 +222,7 @@ export const roomAccess = cache(async (viewer: Viewer, sessionId: string): Promi
   }
   const offeringId = String(session.offeringId);
   const access = await offeringAccess(viewer, offeringId);
-  const role = instructs(viewer, access) ? 'host' : access === 'learn' ? 'participant' : 'watch';
+  const role = instructs(access) ? 'host' : access === 'learn' ? 'participant' : 'watch';
   return { role, kind: session.kind, offeringId };
 });
 
@@ -164,25 +232,30 @@ export async function requireRoomHost(viewer: Viewer, sessionId: string): Promis
   return access;
 }
 
-// CRS-07: a catalogue course's content is kept by the admins and by the faculty member who coordinates it.
+// CRS-07, M19 §6.4: a catalogue course's content is kept by whoever coordinates it or teaches one of its runs, and by
+// those who run every course (`courses.manage` for the whole workspace: a catalogue course belongs to no department).
 export async function canEditCourse(viewer: Viewer, courseId: string): Promise<boolean> {
-  if (viewer.roles.includes('admin')) return true;
-  if (!viewer.roles.includes('faculty') || !isValidObjectId(courseId)) return false;
+  if (can(viewer, 'courses.manage', {})) return true;
+  if (!isValidObjectId(courseId)) return false;
   await db();
-  return Boolean(await Course.exists({ _id: courseId, coordinatorId: viewer.id }));
+  const [coordinates, teaches] = await Promise.all([
+    Course.exists({ _id: courseId, coordinatorId: viewer.id }),
+    Offering.exists({ courseId, facultyIds: viewer.id }),
+  ]);
+  return Boolean(coordinates ?? teaches);
 }
 
 export async function requireCourseEditor(viewer: Viewer, courseId: string): Promise<void> {
   if (!(await canEditCourse(viewer, courseId))) {
-    throw new AppError('FORBIDDEN', 'Only the course coordinator and the administrators can change this course.');
+    throw new AppError('FORBIDDEN', 'Only the course’s coordinator and teachers can change this course.');
   }
 }
 
 export type AssessmentAccess = 'manage' | 'oversee' | 'take';
 
-// M04b (TP-02): who may do what with an assessment. A course's assessment follows its offering: whoever teaches it and
-// admins manage, a head of department oversees, an enrolled student takes it. A standalone test belongs to its owners
-// and the admins, and is taken by those a share link let in (`testGrants`). Takers never see a draft.
+// M04b (TP-02): who may do what with an assessment. A course's assessment follows its offering: whoever teaches, runs
+// or assists in it manages, whoever oversees it oversees, an enrolled student takes it. A standalone test belongs to
+// its owners (M19 §6.4), and is taken by those a share link let in (`testGrants`). Takers never see a draft.
 export const assessmentAccess = cache(
   async (viewer: Viewer, assessmentId: string): Promise<{ access: AssessmentAccess; offeringId: string | null }> => {
     if (!isValidObjectId(assessmentId)) notFound();
@@ -193,8 +266,8 @@ export const assessmentAccess = cache(
     let access: AssessmentAccess;
     if (offeringId) {
       const via = await offeringAccess(viewer, offeringId);
-      access = instructs(viewer, via) ? 'manage' : via === 'oversee' ? 'oversee' : 'take';
-    } else if (viewer.roles.includes('admin') || assessment.ownerIds.some((id) => id.equals(viewer.id))) {
+      access = instructs(via) ? 'manage' : via === 'oversee' ? 'oversee' : 'take';
+    } else if (assessment.ownerIds.some((id) => id.equals(viewer.id))) {
       access = 'manage';
     } else if (await TestGrant.exists({ assessmentId, userId: viewer.id })) {
       access = 'take';
@@ -213,8 +286,8 @@ export async function requireManage(viewer: Viewer, assessmentId: string) {
 }
 
 // M04b (TP-05): a question bank. Through an offering it is the course's bank, shared by every offering of the course:
-// whoever teaches the offering and admins change it, a head of department reads it. Without one it is the viewer's
-// own bank (faculty and admins), for their standalone tests.
+// whoever teaches, runs or assists in the offering changes it, whoever oversees it reads it. Without one it is the
+// viewer's own bank, for their standalone tests (`tests.create`).
 export type BankAccess = {
   filter: { courseId: Types.ObjectId } | { ownerId: Types.ObjectId };
   courseId: string | null;
@@ -223,7 +296,7 @@ export type BankAccess = {
 
 export async function bankAccess(viewer: Viewer, offeringId: string | undefined): Promise<BankAccess> {
   if (!offeringId) {
-    if (!viewer.roles.some((r) => r === 'faculty' || r === 'admin')) notFound();
+    if (!can(viewer, 'tests.create')) notFound();
     return { filter: { ownerId: new Types.ObjectId(viewer.id) }, courseId: null, canEdit: true };
   }
   const access = await offeringAccess(viewer, offeringId);
@@ -233,7 +306,7 @@ export async function bankAccess(viewer: Viewer, offeringId: string | undefined)
   return {
     filter: { courseId: offering.courseId },
     courseId: String(offering.courseId),
-    canEdit: instructs(viewer, access),
+    canEdit: instructs(access),
   };
 }
 

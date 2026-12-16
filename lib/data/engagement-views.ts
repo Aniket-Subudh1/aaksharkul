@@ -1,7 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
-import { departmentScope, offeringAccess, overseenDepartments, type DepartmentScope } from '@/lib/auth/access';
+import { departmentScope, offeringAccess, scopeFilter, type DepartmentScope } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import {
@@ -27,6 +27,7 @@ import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Project } from '@/lib/models/project';
 import { Submission } from '@/lib/models/submission';
 import { Term } from '@/lib/models/term';
+import { Membership } from '@/lib/models/membership';
 import { User } from '@/lib/models/user';
 import { limit } from '@/lib/rate-limit';
 import { ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
@@ -57,13 +58,13 @@ export type StudentEngagementView = {
 // T5 (ENG-02): one student's engagement for whoever teaches or oversees the class, with the records behind each
 // signal. A student never opens it (engagement is not shown to students), nor anyone outside the class.
 export async function getStudentEngagement(offeringId: string, studentId: string): Promise<StudentEngagementView> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   if ((await offeringAccess(viewer, offeringId)) === 'learn' || !isValidObjectId(studentId)) notFound();
   await db();
   const [offering, enrolment, user] = await Promise.all([
     Offering.findById(offeringId, { category: 1 }).lean(),
     Enrollment.findOne({ offeringId, studentId }, { status: 1, engagement: 1 }).lean(),
-    User.findById(studentId, { name: 1, rollNo: 1, email: 1 }).lean(),
+    Membership.findOne({ userId: studentId }, { name: 1, rollNo: 1, email: 1 }).lean(),
   ]);
   if (!offering || !enrolment || !user) notFound();
   const now = new Date();
@@ -225,7 +226,7 @@ export async function getEngagementReport(
   filter: { termId?: string; departmentId?: string; category?: 'ugc' | 'skill' },
   page: number,
 ): Promise<EngagementReport> {
-  const viewer = await requireViewer(['dean', 'hod', 'admin']);
+  const viewer = await requireViewer('reports.view');
   await db();
   const [terms, scope] = await Promise.all([
     Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean(),
@@ -353,23 +354,22 @@ export async function getEngagementReport(
 export type EngagementCourse = { id: string; title: string; students: number; scored: number; low: number };
 
 // T7 (AC-M10-02) for Home: a teacher's active offerings with their active students and how many are in the low band
-// (newest first, at most 20); a head of department's five department offerings with the most, from last night's
-// snapshot. One `$group` over enrolments each (index { offeringId, status }).
+// (newest first, at most 20); for whoever oversees or runs courses in a scope (a head of department), the five offerings
+// of that scope with the most, from last night's snapshot. One `$group` over enrolments each (index
+// { offeringId, status }). Whoever oversees every course has the reports instead.
 export async function getHomeEngagement(): Promise<{ teaching: EngagementCourse[]; department: EngagementCourse[] }> {
-  const viewer = await requireViewer();
-  const departments = await overseenDepartments(viewer);
-  const teaches = viewer.roles.includes('faculty');
-  if (!teaches && departments.length === 0) return { teaching: [], department: [] };
+  const viewer = await requireViewer('member');
+  const reach = (
+    await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')])
+  ).flatMap((filter) => filter?.$or ?? []);
   await db();
+  const me = new Types.ObjectId(viewer.id);
   const [taught, overseen] = await Promise.all([
-    teaches
-      ? Offering.find({ facultyIds: viewer.id, status: 'active' }, { title: 1 }).sort({ _id: -1 }).limit(20).lean()
-      : [],
-    departments.length > 0
-      ? Offering.find({ departmentId: { $in: departments }, status: 'active' }, { title: 1 })
-          .limit(500)
-          .lean()
-      : [],
+    Offering.find({ $or: [{ facultyIds: me }, { assistantIds: me }], status: 'active' }, { title: 1 })
+      .sort({ _id: -1 })
+      .limit(20)
+      .lean(),
+    reach.length > 0 ? Offering.find({ $or: reach, status: 'active' }, { title: 1 }).limit(500).lean() : [],
   ]);
   const countsOf = async (offerings: { _id: Types.ObjectId; title: string }[], top: number | null) => {
     if (offerings.length === 0) return [];
@@ -433,7 +433,7 @@ export function engagementMetrics(view: StudentEngagementView): Record<string, n
 export async function explainStudentEngagement(
   view: StudentEngagementView,
 ): Promise<{ text: string } | { text: null; reason: string }> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   if (!view.live?.band) return { text: null, reason: 'There is no score to explain yet.' };
   try {
     await limit('ai', viewer.id, 30, 60 * 60_000);

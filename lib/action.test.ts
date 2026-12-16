@@ -2,25 +2,35 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 const viewer = vi.fn();
-const inWorkspace = vi.fn((fn: () => Promise<unknown>) => fn());
-vi.mock('@/lib/auth/session', () => ({ getViewer: () => viewer(), inViewerWorkspace: inWorkspace }));
+vi.mock('@/lib/auth/session', () => ({ getViewer: () => viewer() }));
 const logError = vi.fn();
 vi.mock('@/lib/log', () => ({ log: { error: logError } }));
 const updateTag = vi.fn();
 vi.mock('next/cache', () => ({ refresh: vi.fn(), updateTag }));
 vi.mock('@/lib/queue', () => ({ redis: () => ({}) }));
 
+const WS = '64b000000000000000000001';
+// A viewer as lib/auth/session reads one (M19): the workspace they are in and what their roles let them do there.
+const person = (permissions: string[], workspace: string | null = WS) => ({
+  id: '7',
+  name: 'F',
+  email: 'u@x.in',
+  workspace: workspace && { id: workspace, slug: 'w', name: 'W', kind: 'individual', modules: ['core'] },
+  membership: workspace && { id: '9', candidate: false, scope: { schoolIds: [], departmentIds: [], batchIds: [] } },
+  permissions: new Set(permissions),
+});
+
 describe('action()', () => {
-  it('rejects anonymous, wrong role and invalid input before running', async () => {
+  it('rejects anonymous, a missing permission and invalid input before running', async () => {
     const { action } = await import('@/lib/action');
     const run = vi.fn(async () => 'ran');
-    const act = action({ input: z.object({ title: z.string().min(3) }), roles: ['faculty'] }, run);
+    const act = action({ input: z.object({ title: z.string().min(3) }), can: 'tests.create' }, run);
 
     viewer.mockResolvedValueOnce(null);
     expect(await act({ title: 'abc' })).toMatchObject({ ok: false, code: 'UNAUTHENTICATED' });
-    viewer.mockResolvedValueOnce({ id: '1', name: 'S', email: 'u@x.in', roles: ['student'] });
+    viewer.mockResolvedValueOnce(person(['meetings.host']));
     expect(await act({ title: 'abc' })).toMatchObject({ ok: false, code: 'FORBIDDEN' });
-    viewer.mockResolvedValueOnce({ id: '1', name: 'F', email: 'u@x.in', roles: ['faculty'] });
+    viewer.mockResolvedValueOnce(person(['tests.create']));
     const fd = new FormData();
     fd.set('title', 'x');
     expect(await act(fd)).toMatchObject({
@@ -29,16 +39,29 @@ describe('action()', () => {
       fieldErrors: { title: [expect.any(String)] },
     });
     expect(run).not.toHaveBeenCalled();
-    viewer.mockResolvedValueOnce({ id: '1', name: 'F', email: 'u@x.in', roles: ['faculty'] });
+    viewer.mockResolvedValueOnce(person(['tests.create']));
     expect(await act({ title: 'abcd' })).toEqual({ ok: true, data: 'ran' });
-    // M19: the work runs in the viewer's workspace, never before the checks.
-    expect(inWorkspace).toHaveBeenCalledOnce();
+  });
+
+  it("runs a member's work in their workspace, and an account's without one", async () => {
+    const { action } = await import('@/lib/action');
+    const { scopeOrNull } = await import('@/lib/tenancy');
+    const member = action({ input: z.object({}), can: 'member' }, async () => scopeOrNull());
+    const account = action({ input: z.object({}), can: 'account' }, async () => 'ran');
+
+    viewer.mockResolvedValueOnce(person([]));
+    expect(await member({})).toEqual({ ok: true, data: { workspaceId: WS, userId: '7' } });
+    // Without a workspace only an account's own actions run.
+    viewer.mockResolvedValueOnce(person([], null));
+    expect(await member({})).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    viewer.mockResolvedValueOnce(person([], null));
+    expect(await account({})).toEqual({ ok: true, data: 'ran' });
   });
 
   it('tells the browser of whoever acts to drop the screens it holds, except from the mobile API', async () => {
     const { action, fromMobileApi } = await import('@/lib/action');
-    const act = action({ input: z.object({}), roles: ['faculty'] }, async () => 'ran');
-    const faculty = { id: '7', name: 'F', email: 'u@x.in', roles: ['faculty'] };
+    const act = action({ input: z.object({}), can: 'member' }, async () => 'ran');
+    const faculty = person([]);
 
     updateTag.mockClear();
     viewer.mockResolvedValueOnce(faculty);

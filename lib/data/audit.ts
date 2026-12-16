@@ -39,7 +39,7 @@ const own = async () => ({ workspaceId: await workspaceInScope() });
 
 // The tiles above the audit log: entries in all, today and in the last seven IST days, and who made the week's.
 export async function getAuditStats(): Promise<AuditStats> {
-  await requireViewer(['admin']);
+  await requireViewer('audit.view');
   await db();
   const today = istStart(istDayKey(new Date()));
   const week = new Date(today.getTime() - 6 * DAY);
@@ -55,14 +55,14 @@ export async function getAuditStats(): Promise<AuditStats> {
 
 // The kinds of record the log holds, for its filter. The { workspaceId, entity, at } index serves a distinct scan.
 export async function listAuditEntities(): Promise<string[]> {
-  await requireViewer(['admin']);
+  await requireViewer('audit.view');
   await db();
   const entities: string[] = await AuditLog.distinct('entity', await own());
   return entities.toSorted();
 }
 
 export async function listAudit(page: number, filters: AuditFilters): Promise<{ rows: AuditRow[]; total: number }> {
-  await requireViewer(['admin']);
+  await requireViewer('audit.view');
   await db();
   const actor = filters.actorEmail
     ? await User.findOne({ email: filters.actorEmail.toLowerCase() }, { _id: 1 }).lean()

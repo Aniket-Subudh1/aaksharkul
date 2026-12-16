@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
 import { requireViewer } from '@/lib/auth/session';
 import { incompleteByOffering, type Incomplete } from '@/lib/data/locks';
+import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { formatCredits } from '@/lib/domain/catalog';
 import { Batch } from '@/lib/models/batch';
@@ -11,6 +12,7 @@ import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
 import { GradeSheet, type GradeSheetDoc } from '@/lib/models/grade-sheet';
 import { InternalMark } from '@/lib/models/internal-mark';
+import { Membership } from '@/lib/models/membership';
 import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
@@ -86,7 +88,7 @@ export type ExamsTerm = {
 
 // /admin/exams: every batch with credit courses in the term, ten a page by name.
 export async function getExamsTerm(termId: string | undefined, page: number): Promise<ExamsTerm> {
-  await requireViewer(['admin']);
+  await requireViewer('evaluation.manage');
   await db();
   const { options, term } = await terms(termId);
   const empty = { terms: options, termId: term ? String(term._id) : null, rows: [], total: 0 };
@@ -104,8 +106,8 @@ export async function getExamsTerm(termId: string | undefined, page: number): Pr
   const shownOfferings = offerings.filter((o) => shown.some((b) => b._id.equals(o.batchId)));
   const ids = shownOfferings.map((o) => o._id);
   const [students, enrolled, marked, sheets] = await Promise.all([
-    User.aggregate<{ _id: Types.ObjectId; n: number }>([
-      { $match: { batchId: { $in: shown.map((b) => b._id) }, roles: 'student', status: { $ne: 'disabled' } } },
+    Membership.aggregate<{ _id: Types.ObjectId; n: number }>([
+      { $match: { batchId: { $in: shown.map((b) => b._id) }, status: 'active' } },
       { $group: { _id: '$batchId', n: { $sum: 1 } } },
     ]),
     countBy(Enrollment, ids, { status: 'active' }),
@@ -195,7 +197,7 @@ export async function getExamBatch(
   batchId: string,
   filter: { termId?: string; status?: GradeSheetStatus; page: number },
 ): Promise<ExamBatch> {
-  await requireViewer(['admin']);
+  await requireViewer('evaluation.manage');
   if (!isValidObjectId(batchId)) notFound();
   await db();
   const [batch, { options, term }] = await Promise.all([
@@ -228,7 +230,7 @@ export async function getExamBatch(
       { $group: { _id: '$offeringId', n: { $sum: 1 } } },
     ]),
     countBy(EndSemMark, ids),
-    User.countDocuments({ batchId: batch._id, roles: 'student', status: { $ne: 'disabled' } }),
+    Membership.countDocuments({ batchId: batch._id, status: 'active' }),
     Promise.all(
       (['marks_lock', 'exam_push_csv', 'exam_pull_csv', 'grade_sheets'] as const).map((kind) =>
         SyncRun.findOne({ kind, termId: term._id, batchId: batch._id })
@@ -344,11 +346,12 @@ async function runOf(
 // One page of the batch's sheets in one state, by roll number.
 async function sheetPage(termId: Types.ObjectId, batchId: Types.ObjectId, status: GradeSheetStatus, page: number) {
   const ids = await GradeSheet.distinct('studentId', { termId, batchId, status });
-  const students = await User.find({ _id: { $in: ids } }, { name: 1, rollNo: 1 })
+  const students = await Membership.find({ userId: { $in: ids } }, { userId: 1, name: 1, rollNo: 1 })
     .sort({ rollNo: 1 })
     .skip((page - 1) * pageSize)
     .limit(pageSize)
-    .lean();
+    .lean()
+    .then((members) => members.map(asPerson));
   const sheets = await GradeSheet.find(
     { termId, studentId: { $in: students.map((s) => s._id) } },
     { studentId: 1, credits: 1, sgpa: 1, rows: 1, missing: 1 },
@@ -442,13 +445,13 @@ export async function getBatchSheet(
   studentId: string,
   termId: string | undefined,
 ): Promise<SheetView> {
-  await requireViewer(['admin']);
+  await requireViewer('evaluation.manage');
   if (!isValidObjectId(batchId) || !isValidObjectId(studentId) || !termId || !isValidObjectId(termId)) notFound();
   await db();
   const [sheet, term, student, batch] = await Promise.all([
     GradeSheet.findOne({ termId, studentId, batchId }).lean(),
     Term.findById(termId, { code: 1, name: 1 }).lean(),
-    User.findById(studentId, { name: 1, rollNo: 1 }).lean(),
+    Membership.findOne({ userId: studentId }, { name: 1, rollNo: 1 }).lean(),
     Batch.findById(batchId, { name: 1 }).lean(),
   ]);
   if (!sheet || !term || !student || !batch) notFound();
@@ -457,12 +460,12 @@ export async function getBatchSheet(
 
 // DSH-07: a student's own published sheets, newest term first (`studentId = me`, `published`).
 export async function getMyResults(): Promise<SheetView[]> {
-  const viewer = await requireViewer(['student']);
+  const viewer = await requireViewer('member');
   await db();
   const sheets = await GradeSheet.find({ studentId: viewer.id, status: 'published' }).limit(20).lean();
   const [found, me, batches] = await Promise.all([
     Term.find({ _id: { $in: sheets.map((s) => s.termId) } }, { code: 1, name: 1, startsOn: 1 }).lean(),
-    User.findById(viewer.id, { rollNo: 1 }).lean(),
+    Membership.findOne({ userId: viewer.id }, { rollNo: 1 }).lean(),
     Batch.find({ _id: { $in: sheets.map((s) => s.batchId) } }, { name: 1 }).lean(),
   ]);
   const termOf = new Map(found.map((t) => [String(t._id), t]));

@@ -18,13 +18,12 @@ import { queueInternalMarks } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
 import { OfferingRef, SaveRubricMarks } from '@/lib/schemas/marks';
 
-const TEACH = ['admin', 'faculty'] as const;
 const sameCriteria = (a: Partial<Record<string, number>>, b: Partial<Record<string, number>>) =>
   Object.keys({ ...a, ...b }).every((key) => a[key] === b[key]);
 
 // M06 T3 (Q-41): one page of the practice or project rubric grid. Each student's criteria in the policy's order; a
 // blank box clears that criterion. Only students whose criteria changed are written and audited.
-export const saveRubricMarks = action({ input: SaveRubricMarks, roles: TEACH }, async (input, viewer) => {
+export const saveRubricMarks = action({ input: SaveRubricMarks, can: 'member' }, async (input, viewer) => {
   const { offeringId, component } = input;
   await requireTeach(viewer, offeringId);
   // M07 decision 2: the project internal is the project reviews' average, marked on the Projects tab.
@@ -98,7 +97,7 @@ export const saveRubricMarks = action({ input: SaveRubricMarks, roles: TEACH }, 
 });
 
 // "Work them out again" (M06 T3): the recompute queued by hand, once a minute per class at most.
-export const requestRecompute = action({ input: OfferingRef, roles: TEACH }, async ({ offeringId }, viewer) => {
+export const requestRecompute = action({ input: OfferingRef, can: 'member' }, async ({ offeringId }, viewer) => {
   await requireInstructor(viewer, offeringId);
   await limit('internal-marks', offeringId, 1, 60_000);
   await queueInternalMarks(offeringId);

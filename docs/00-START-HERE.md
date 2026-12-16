@@ -22,7 +22,7 @@ Built in this order (01 §11, decision D11). Each depends on the ones before it.
 
 | # | File | What exists at the end | Status |
 |---|---|---|---|
-| M19 | `milestones/M19-workspaces.md` | Sign-up; workspaces; memberships, presets and custom roles; every query scoped; the superadmin console; the old customer gone | In progress (T0 to T4) |
+| M19 | `milestones/M19-workspaces.md` | Sign-up; workspaces; memberships, presets and custom roles; every query scoped; the superadmin console; the old customer gone | In progress (T0 to T5) |
 | M20 | `milestones/M20-simple-course.md` | Modules gating everything; a course from one field and a checklist; announcements; quizzes as steps; words by kind; screens brought in line with 04-UX | Not started |
 | M21 | `milestones/M21-store.md` | Course pages and the marketplace; checkout with the platform as seller; invoices, coupons, refunds, earnings, payouts, reviews, certificates, legal pages | Not started |
 | M22 | `milestones/M22-video.md` | Adaptive streaming from R2, expiring links, the watermark, the device limit | Not started |

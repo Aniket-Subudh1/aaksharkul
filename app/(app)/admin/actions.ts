@@ -36,7 +36,7 @@ const MAX_CURRICULUM = 1000;
 const taken = (what: string, value: string) => new AppError('CONFLICT', `${what} ${value} already exists.`);
 
 // M14 (ROL-01): a school groups departments for its dean.
-export const saveSchool = action({ input: SaveSchool, roles: ['admin'] }, async ({ id, ...fields }) => {
+export const saveSchool = action({ input: SaveSchool, can: 'structure.manage' }, async ({ id, ...fields }) => {
   await db();
   try {
     if (id) {
@@ -53,29 +53,32 @@ export const saveSchool = action({ input: SaveSchool, roles: ['admin'] }, async 
   refresh();
 });
 
-export const saveDepartment = action({ input: SaveDepartment, roles: ['admin'] }, async ({ id, schoolId, ...rest }) => {
-  await db();
-  if (schoolId && !(await School.exists({ _id: schoolId }))) {
-    throw new AppError('VALIDATION', 'Choose an existing school.');
-  }
-  // An empty choice takes the department out of its school.
-  const fields = { ...rest, schoolId: schoolId ?? null };
-  try {
-    if (id) {
-      const updated = await Department.findOneAndUpdate({ _id: id }, { $set: fields }, { projection: { _id: 1 } });
-      if (!updated) throw new AppError('NOT_FOUND', 'Department not found.');
-    } else {
-      await Department.create(fields);
+export const saveDepartment = action(
+  { input: SaveDepartment, can: 'structure.manage' },
+  async ({ id, schoolId, ...rest }) => {
+    await db();
+    if (schoolId && !(await School.exists({ _id: schoolId }))) {
+      throw new AppError('VALIDATION', 'Choose an existing school.');
     }
-  } catch (error) {
-    if (isDuplicateKey(error)) throw taken('A department with code', fields.code);
-    throw error;
-  }
-  updateTag(cacheTags.structure(await workspaceInScope()));
-  refresh();
-});
+    // An empty choice takes the department out of its school.
+    const fields = { ...rest, schoolId: schoolId ?? null };
+    try {
+      if (id) {
+        const updated = await Department.findOneAndUpdate({ _id: id }, { $set: fields }, { projection: { _id: 1 } });
+        if (!updated) throw new AppError('NOT_FOUND', 'Department not found.');
+      } else {
+        await Department.create(fields);
+      }
+    } catch (error) {
+      if (isDuplicateKey(error)) throw taken('A department with code', fields.code);
+      throw error;
+    }
+    updateTag(cacheTags.structure(await workspaceInScope()));
+    refresh();
+  },
+);
 
-export const saveProgram = action({ input: SaveProgram, roles: ['admin'] }, async ({ id, ...fields }) => {
+export const saveProgram = action({ input: SaveProgram, can: 'structure.manage' }, async ({ id, ...fields }) => {
   await db();
   if (!(await Department.exists({ _id: fields.departmentId }))) {
     throw new AppError('VALIDATION', 'Choose an existing department.');
@@ -105,7 +108,7 @@ export const saveProgram = action({ input: SaveProgram, roles: ['admin'] }, asyn
 });
 
 export const saveProgramOutcomes = action(
-  { input: SaveProgramOutcomes, roles: ['admin'] },
+  { input: SaveProgramOutcomes, can: 'structure.manage' },
   async ({ programId, outcomeTitles }, viewer) => {
     await db();
     const program = await Program.findById(programId, { outcomeTitles: 1 }).lean();
@@ -133,7 +136,7 @@ export const saveProgramOutcomes = action(
 // Basket rows keep their ids; a renamed basket takes its courses with it, and a basket that still lists courses
 // cannot be removed.
 export const saveBaskets = action(
-  { input: SaveBaskets, roles: ['admin'] },
+  { input: SaveBaskets, can: 'structure.manage' },
   async ({ programId, baskets, removed }, viewer) => {
     await db();
     const program = await Program.findById(programId, { baskets: 1 }).lean();
@@ -192,7 +195,7 @@ export const saveBaskets = action(
 );
 
 export const addProgrammeCourse = action(
-  { input: AddProgrammeCourse, roles: ['admin'] },
+  { input: AddProgrammeCourse, can: 'structure.manage' },
   async ({ programId, code: typed, basket }, viewer) => {
     const code = normalizeCode(typed);
     await db();
@@ -238,7 +241,7 @@ export const addProgrammeCourse = action(
 );
 
 export const removeProgrammeCourse = action(
-  { input: RemoveProgrammeCourse, roles: ['admin'] },
+  { input: RemoveProgrammeCourse, can: 'structure.manage' },
   async ({ programId, courseId }, viewer) => {
     await db();
     const entry = await CurriculumEntry.findOne({ programId, courseId }, { courseCode: 1 }).lean();
@@ -261,7 +264,7 @@ export const removeProgrammeCourse = action(
   },
 );
 
-export const saveBatch = action({ input: SaveBatch, roles: ['admin'] }, async ({ id, programId, ...fields }) => {
+export const saveBatch = action({ input: SaveBatch, can: 'structure.manage' }, async ({ id, programId, ...fields }) => {
   await db();
   if (!(await Program.exists({ _id: programId }))) throw new AppError('NOT_FOUND', 'Programme not found.');
   try {
@@ -283,7 +286,7 @@ export const saveBatch = action({ input: SaveBatch, roles: ['admin'] }, async ({
   refresh();
 });
 
-export const saveTerm = action({ input: SaveTerm, roles: ['admin'] }, async ({ id, ...input }) => {
+export const saveTerm = action({ input: SaveTerm, can: 'structure.manage' }, async ({ id, ...input }) => {
   await db();
   const fields = { ...input, startsOn: istDateToDate(input.startsOn), endsOn: istDateToDate(input.endsOn) };
   try {

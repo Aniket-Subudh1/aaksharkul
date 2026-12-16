@@ -31,6 +31,7 @@ import {
   listTermsForSelect,
   type OfferingRow,
 } from '@/lib/data/offerings';
+import { can } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { listDepartmentsForSelect } from '@/lib/data/structure';
 import { NEED_LABEL, statusTone } from '@/lib/format';
@@ -63,9 +64,10 @@ async function Offerings({ searchParams }: { searchParams: PageProps<'/admin/off
   'use cache: private';
   cacheLife('screen');
   const { page, q, term, department, status, need, batch } = Search.parse(await searchParams);
-  // M14 (ROL-02): a head of department sets up their own department's offerings, so there is no department to pick.
-  const viewer = await requireViewer(['admin', 'hod']);
-  const admin = viewer.roles.includes('admin');
+  // M14 (ROL-02), M19: a scoped viewer (a head of department) sets up their scope's offerings, so there is no
+  // department to pick.
+  const viewer = await requireViewer('courses.manage');
+  const admin = can(viewer, 'courses.manage', {});
   const [{ rows, total }, terms, departments, stats] = await Promise.all([
     listOfferings(page, { q, termId: term, departmentId: department, status, need }),
     listTermsForSelect(),

@@ -37,7 +37,7 @@ export type ShareLink = {
 
 // TP-01: a test's share links, for whoever manages it (they hold access codes). At most 20, newest first.
 export async function listLinks(assessmentId: string): Promise<ShareLink[]> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   await requireManage(viewer, assessmentId);
   await db();
   const links = await TestLink.find({ assessmentId }).sort({ createdAt: -1 }).limit(TEST_LIMITS.linksPerTest).lean();

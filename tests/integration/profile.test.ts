@@ -30,7 +30,6 @@ async function twoBrowsers(email: string) {
   const user = await m.User.create({
     name: 'Ravi Patnaik',
     email,
-    roles: ['faculty'],
     status: 'active',
     passwordHash: await m.hashPassword('current-password-1'),
   });

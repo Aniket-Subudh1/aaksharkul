@@ -48,8 +48,8 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
   'use cache: private';
   cacheLife('screen');
   const search = Search.parse(await searchParams);
-  const viewer = await requireViewer(['admin', 'dean', 'hod', 'faculty']);
-  const isAdmin = viewer.roles.includes('admin');
+  const viewer = await requireViewer('member');
+  const creates = viewer.permissions.has('courses.create');
   const [{ rows, total }, programmes, stats] = await Promise.all([
     listCatalog(search.page, {
       q: search.q,
@@ -73,7 +73,7 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
       title="Course catalogue"
       description="Every course, once. Open a course to see what it teaches; its coordinator keeps it complete."
       actions={
-        isAdmin && (
+        creates && (
           <FormDialog
             trigger={
               <Button>
@@ -132,7 +132,7 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
           <NativeSelectOption value="draft">Draft</NativeSelectOption>
           <NativeSelectOption value="archived">Archived</NativeSelectOption>
         </NativeSelect>
-        {viewer.roles.includes('faculty') && (
+        {creates && (
           <label className={TOGGLE}>
             <input
               type="checkbox"

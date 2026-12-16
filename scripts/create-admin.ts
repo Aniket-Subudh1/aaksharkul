@@ -41,16 +41,18 @@ if (existing && existing.status !== 'invited') {
 }
 const user = await User.findOneAndUpdate(
   { email },
-  { $set: { name, status: 'invited' }, $addToSet: { roles: 'admin' } },
+  { $set: { name, status: 'invited' } },
   { upsert: true, returnDocument: 'after', projection: { sessionVersion: 1 } },
 ).lean();
 if (!user) throw new Error('upsert returned no user');
 await withWorkspace(workspaceId, async () => {
   const admin = await Role.findOne({ preset: 'admin' }, { _id: 1 }).lean();
+  if (!admin) throw new Error('The workspace has no Admin role.');
   await Membership.updateOne(
     { userId: user._id },
     {
-      $setOnInsert: { name, email, roleIds: admin ? [admin._id] : [], addedBy: user._id },
+      $setOnInsert: { name, email, addedBy: user._id },
+      $addToSet: { roleIds: admin._id },
       $set: { lastUsedAt: new Date() },
     },
     { upsert: true },

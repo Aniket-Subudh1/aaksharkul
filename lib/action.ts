@@ -3,11 +3,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { refresh, updateTag } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import { z } from 'zod';
-import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
+import { getViewer, type Gate, type Viewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { AppError, type ActionResult } from '@/lib/errors';
 import { log } from '@/lib/log';
-import type { Role } from '@/lib/schemas/common';
+import { withWorkspace } from '@/lib/tenancy';
 
 function formDataToObject(fd: FormData): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -50,23 +50,30 @@ async function validated<S extends z.ZodType, R>(
   return { ok: true, data: await run(parsed.data) };
 }
 
+// M19 (WSP-05): every action names what it needs (lib/auth/session `Gate`). A permission or 'member' needs a
+// workspace, and the work runs in it; 'account' needs only a signed-in person (the profile).
 export function action<S extends z.ZodType, R>(
-  config: { input: S; roles: readonly Role[] },
+  config: { input: S; can: Gate },
   run: (input: z.infer<S>, viewer: Viewer) => Promise<R>,
 ) {
   return async (raw: z.input<S> | FormData): Promise<ActionResult<R>> =>
     settle(async () => {
       const viewer = await getViewer();
       if (!viewer) return { ok: false, code: 'UNAUTHENTICATED', message: 'Please sign in again.' };
-      if (!viewer.roles.some((r) => config.roles.includes(r))) {
+      const workspace = viewer.workspace;
+      if (config.can !== 'account' && !workspace) {
+        return { ok: false, code: 'FORBIDDEN', message: 'You are not a member of this workspace.' };
+      }
+      if (config.can !== 'account' && config.can !== 'member' && !viewer.permissions.has(config.can)) {
         return { ok: false, code: 'FORBIDDEN', message: 'You do not have access to this action.' };
       }
       // M18: a browser keeps the pre-loadable regions it has loaded for up to a minute, and `refresh()` does
       // not replace them. Expiring a tag from a Server Action makes the browser drop everything it holds, so whoever
       // acts sees the result at once on every page. Before the work, because an action may end in a redirect.
       if (!fromMobileApi.getStore()) updateTag(cacheTags.screens(viewer.id));
-      // M19: the work runs in the viewer's workspace (lib/tenancy); every query of it stays there.
-      return validated(config.input, raw, (input) => inViewerWorkspace(() => run(input, viewer)));
+      return validated(config.input, raw, (input) =>
+        workspace ? withWorkspace(workspace.id, () => run(input, viewer), { userId: viewer.id }) : run(input, viewer),
+      );
     });
 }
 

@@ -12,12 +12,11 @@ import { Course } from '@/lib/models/course';
 import { Submission } from '@/lib/models/submission';
 import { limit } from '@/lib/rate-limit';
 import { PROCTOR_LIMITS } from '@/lib/schemas/assessment';
-import { ROLES } from '@/lib/schemas/common';
 import { CreateUpload, UPLOAD_PURPOSES } from '@/lib/schemas/uploads';
 import { workspaceInScope } from '@/lib/tenancy';
 
 // The server decides the key and returns a 5-minute presigned PUT; the browser sends the bytes to storage.
-export const createUpload = action({ input: CreateUpload, roles: ROLES }, async (input, viewer) => {
+export const createUpload = action({ input: CreateUpload, can: 'member' }, async (input, viewer) => {
   const rule = UPLOAD_PURPOSES[input.purpose];
   if (!rule.contentTypes.some((type) => type === input.contentType)) {
     throw new AppError('VALIDATION', `This file type cannot be uploaded here. Choose a ${rule.accepts} file.`);

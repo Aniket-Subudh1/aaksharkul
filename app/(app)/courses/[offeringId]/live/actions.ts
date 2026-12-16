@@ -19,7 +19,6 @@ import { Offering } from '@/lib/models/offering';
 import { queueInternalMarks } from '@/lib/queue';
 import { MarkAttendance, MAX_SESSIONS, ScheduleSession, SessionRef, UpdateSession } from '@/lib/schemas/live';
 
-const TEACH = ['admin', 'faculty'] as const;
 const MINUTE_MS = 60_000;
 
 async function getOffering(offeringId: string) {
@@ -74,7 +73,7 @@ async function tellStudents(offeringId: string, kind: NotificationKind, title: s
 }
 
 // CRS-04, T3.
-export const scheduleSession = action({ input: ScheduleSession, roles: TEACH }, async (input, viewer) => {
+export const scheduleSession = action({ input: ScheduleSession, can: 'member' }, async (input, viewer) => {
   await requireInstructor(viewer, input.offeringId);
   await db();
   const offering = await getOffering(input.offeringId);
@@ -109,7 +108,7 @@ export const scheduleSession = action({ input: ScheduleSession, roles: TEACH }, 
 });
 
 // M03 decision 1: a class can be changed until it starts; students are told when its title or time changes.
-export const updateSession = action({ input: UpdateSession, roles: TEACH }, async (input, viewer) => {
+export const updateSession = action({ input: UpdateSession, can: 'member' }, async (input, viewer) => {
   await requireInstructor(viewer, input.offeringId);
   await db();
   const [offering, current] = await Promise.all([
@@ -145,7 +144,7 @@ export const updateSession = action({ input: UpdateSession, roles: TEACH }, asyn
   refresh();
 });
 
-export const cancelSession = action({ input: SessionRef, roles: TEACH }, async ({ offeringId, sessionId }, viewer) => {
+export const cancelSession = action({ input: SessionRef, can: 'member' }, async ({ offeringId, sessionId }, viewer) => {
   await requireInstructor(viewer, offeringId);
   await db();
   const [offering, session] = await Promise.all([getOffering(offeringId), findSession(offeringId, sessionId)]);
@@ -167,33 +166,36 @@ export const cancelSession = action({ input: SessionRef, roles: TEACH }, async (
 });
 
 // M03b T6: a cancelled class goes back on the timetable while its start is still ahead; students are told.
-export const restoreSession = action({ input: SessionRef, roles: TEACH }, async ({ offeringId, sessionId }, viewer) => {
-  await requireInstructor(viewer, offeringId);
-  await db();
-  const [offering, session] = await Promise.all([getOffering(offeringId), findSession(offeringId, sessionId)]);
-  if (session.status === 'scheduled') return refresh();
-  const written = await LiveSession.updateOne(
-    { _id: sessionId, status: 'cancelled', scheduledStart: { $gt: new Date() } },
-    { $set: { status: 'scheduled' } },
-  );
-  if (written.matchedCount === 0) {
-    throw new AppError(
-      'CLOSED',
-      'Only a cancelled class whose time is still ahead can be restored. Schedule a new one.',
+export const restoreSession = action(
+  { input: SessionRef, can: 'member' },
+  async ({ offeringId, sessionId }, viewer) => {
+    await requireInstructor(viewer, offeringId);
+    await db();
+    const [offering, session] = await Promise.all([getOffering(offeringId), findSession(offeringId, sessionId)]);
+    if (session.status === 'scheduled') return refresh();
+    const written = await LiveSession.updateOne(
+      { _id: sessionId, status: 'cancelled', scheduledStart: { $gt: new Date() } },
+      { $set: { status: 'scheduled' } },
     );
-  }
-  await tellStudents(
-    offeringId,
-    'live.changed',
-    `${session.title} is back on — ${when(session.scheduledStart)} (${offering.title})`,
-    sessionId,
-  );
-  refresh();
-});
+    if (written.matchedCount === 0) {
+      throw new AppError(
+        'CLOSED',
+        'Only a cancelled class whose time is still ahead can be restored. Schedule a new one.',
+      );
+    }
+    await tellStudents(
+      offeringId,
+      'live.changed',
+      `${session.title} is back on — ${when(session.scheduledStart)} (${offering.title})`,
+      sessionId,
+    );
+    refresh();
+  },
+);
 
 // M03b T6: a class that never ran — cancelled, or not held by its end — and has no attendance row can be
 // removed for good, audited. A class that is still ahead is cancelled first, so its students are told.
-export const deleteSession = action({ input: SessionRef, roles: TEACH }, async ({ offeringId, sessionId }, viewer) => {
+export const deleteSession = action({ input: SessionRef, can: 'member' }, async ({ offeringId, sessionId }, viewer) => {
   await requireInstructor(viewer, offeringId);
   await db();
   const session = await findSession(offeringId, sessionId);
@@ -238,7 +240,7 @@ export const deleteSession = action({ input: SessionRef, roles: TEACH }, async (
 });
 
 // T3: from 15 minutes before the start until the scheduled end; a second click finds the class live.
-export const startSession = action({ input: SessionRef, roles: TEACH }, async ({ offeringId, sessionId }, viewer) => {
+export const startSession = action({ input: SessionRef, can: 'member' }, async ({ offeringId, sessionId }, viewer) => {
   await requireInstructor(viewer, offeringId);
   await db();
   const [offering, session] = await Promise.all([getOffering(offeringId), findSession(offeringId, sessionId)]);
@@ -270,7 +272,7 @@ export const startSession = action({ input: SessionRef, roles: TEACH }, async ({
 });
 
 // T3: from the class page; the room's own "End class for everyone" is endRoom (app/(room)/actions.ts).
-export const endSession = action({ input: SessionRef, roles: TEACH }, async ({ offeringId, sessionId }, viewer) => {
+export const endSession = action({ input: SessionRef, can: 'member' }, async ({ offeringId, sessionId }, viewer) => {
   await requireInstructor(viewer, offeringId);
   await db();
   await endLiveSession(await findSession(offeringId, sessionId));
@@ -279,7 +281,7 @@ export const endSession = action({ input: SessionRef, roles: TEACH }, async ({ o
 
 // ATT-01, T7: only the students whose mark changes are written, with one audit entry for the save.
 export const markAttendance = action(
-  { input: MarkAttendance, roles: TEACH },
+  { input: MarkAttendance, can: 'member' },
   async ({ offeringId, sessionId, marks }, viewer) => {
     await requireInstructor(viewer, offeringId);
     await db();

@@ -1,7 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
-import { overseenDepartments, roomAccess, type RoomRole } from '@/lib/auth/access';
+import { can, roomAccess, scopeFilter, type RoomRole } from '@/lib/auth/access';
 import { meetingPassHolder } from '@/lib/auth/meeting-pass';
 import { linkHolderOf, meetingLinkUrl } from '@/lib/auth/meeting-link';
 import { getViewer, requireViewer, type Viewer } from '@/lib/auth/session';
@@ -19,10 +19,12 @@ import {
   type RoomControls,
   type RoomPoll,
 } from '@/lib/data/live';
+import { rolesGranting } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { joinToken, recordingEnabled } from '@/lib/integrations/live';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession, type LiveSessionDoc } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { User } from '@/lib/models/user';
 import { pageSize } from '@/lib/schemas/common';
@@ -32,65 +34,62 @@ import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 // M03c T4: a meeting is a live session without a course; the Meetings page lists the ones the viewer hosts
 // or is invited to, and its own page and room follow its people (roomAccess).
 
-export const STAFF_ROLES = ['faculty', 'dean', 'hod', 'admin'] as const;
-const isStaff = (roles: readonly string[]) => roles.some((r) => (STAFF_ROLES as readonly string[]).includes(r));
-
 type PeopleScope = (typeof PEOPLE_SCOPES)[number];
-// `staff`: the people who may be made co-hosts (faculty, heads of department, admins).
+// `staff`: the people who may be made co-hosts (whose roles let them host meetings).
 export type Person = { id: string; name: string; detail: string; staff: boolean };
 
+// A member of the workspace as the people picker reads them (M19: from memberships, which keep name, e-mail and
+// roll number for this workspace).
 type Candidate = {
-  _id: Types.ObjectId;
+  userId: Types.ObjectId;
   name: string;
   email: string;
   rollNo?: string | null;
-  roles: string[];
-  departmentId?: Types.ObjectId | null;
+  roleIds: Types.ObjectId[];
 };
+const CANDIDATE_FIELDS = { userId: 1, name: 1, email: 1, rollNo: 1, roleIds: 1 } as const;
 
-// Whom a member of staff may invite — staff, and the students they can already see: an admin every student, a
-// head of department their department's, a dean their school's (M14), a teacher those enrolled in the classes they teach.
-async function invitable(viewer: Viewer, people: Candidate[]): Promise<Candidate[]> {
-  if (viewer.roles.includes('admin')) return people;
-  const students = people.filter((p) => !isStaff(p.roles));
-  const overseen = await overseenDepartments(viewer);
-  const teaches = viewer.roles.includes('faculty')
-    ? await Offering.find(
-        { $or: [{ facultyIds: new Types.ObjectId(viewer.id) }, { assistantIds: new Types.ObjectId(viewer.id) }] },
-        { _id: 1 },
-      ).lean()
-    : [];
-  const taught = new Set(
-    teaches.length > 0 && students.length > 0
-      ? (
-          await Enrollment.distinct('studentId', {
-            offeringId: { $in: teaches.map((o) => o._id) },
-            studentId: { $in: students.map((p) => p._id) },
-            status: 'active',
-          })
-        ).map(String)
+const holds = (p: Candidate, granting: Types.ObjectId[]) => p.roleIds.some((id) => granting.some((r) => r.equals(id)));
+
+// Whom a host may invite — other hosts, and the people they can already see: everyone for whoever sees the
+// workspace's people, those inside their scope for whoever oversees or runs courses (a head of department their
+// department's, a dean their school's), and those enrolled in the classes they teach.
+async function invitable(viewer: Viewer, people: Candidate[], hosts: Types.ObjectId[]): Promise<Candidate[]> {
+  if (can(viewer, 'members.view', {})) return people;
+  const others = people.filter((p) => !holds(p, hosts)).map((p) => p.userId);
+  if (others.length === 0) return people;
+  const me = new Types.ObjectId(viewer.id);
+  const [teaches, ...reach] = await Promise.all([
+    Offering.find({ $or: [{ facultyIds: me }, { assistantIds: me }] }, { _id: 1 }).lean(),
+    scopeFilter(viewer, 'courses.view'),
+    scopeFilter(viewer, 'courses.manage'),
+  ]);
+  const [taught, ...seen] = await Promise.all([
+    teaches.length > 0
+      ? Enrollment.distinct('studentId', {
+          offeringId: { $in: teaches.map((o) => o._id) },
+          studentId: { $in: others },
+          status: 'active',
+        })
       : [],
-  );
-  return people.filter(
-    (p) => isStaff(p.roles) || taught.has(String(p._id)) || overseen.some((id) => p.departmentId?.equals(id)),
-  );
+    ...reach.flatMap((filter) =>
+      filter ? [Membership.distinct('userId', { userId: { $in: others }, ...filter })] : [],
+    ),
+  ]);
+  const ok = new Set([...taught, ...seen.flat()].map(String));
+  return people.filter((p) => holds(p, hosts) || ok.has(String(p.userId)));
 }
 
-const CANDIDATE_FIELDS = { name: 1, email: 1, rollNo: 1, roles: 1, departmentId: 1 } as const;
-const personOf = (p: Candidate): Person => ({
-  id: String(p._id),
+const personOf = (p: Candidate, hosts: Types.ObjectId[]): Person => ({
+  id: String(p.userId),
   name: p.name,
   detail: p.rollNo ?? p.email,
-  staff: isStaff(p.roles),
+  staff: holds(p, hosts),
 });
-const SCOPE_ROLES = {
-  all: [...STAFF_ROLES, 'student'],
-  staff: STAFF_ROLES,
-  faculty: ['faculty'],
-} as const;
 
-// The people picker (T4): an email or roll number finds that person; words find names (the users' text index). Ten
-// at most; co-hosts are staff only, an offering's faculty faculty only. The viewer is left out, except as faculty.
+// The people picker (T4): an email or roll number finds that person; words find names (the memberships' text index).
+// Ten at most; co-hosts are hosts only, an offering's teachers and assistants are those who may teach (`courses.create`)
+// or hold the Assistant preset. The viewer is left out, except as a teacher.
 export async function findPeople(viewer: Viewer, q: string, scope: PeopleScope): Promise<Person[]> {
   await db();
   const match = q.includes('@')
@@ -98,18 +97,24 @@ export async function findPeople(viewer: Viewer, q: string, scope: PeopleScope):
     : /\d/.test(q)
       ? { $or: [{ rollNo: q.toUpperCase() }, { $text: { $search: q } }] }
       : { $text: { $search: q } };
-  const found = await User.find(
+  const [hosts, teachers] = await Promise.all([
+    rolesGranting('meetings.host'),
+    rolesGranting('courses.create', 'assistant'),
+  ]);
+  const found = await Membership.find(
     {
       ...match,
-      status: { $ne: 'disabled' },
-      roles: { $in: [...SCOPE_ROLES[scope]] },
-      ...(scope === 'faculty' ? {} : { _id: { $ne: new Types.ObjectId(viewer.id) } }),
+      status: 'active',
+      candidate: false,
+      ...(scope === 'all' ? {} : { roleIds: { $in: scope === 'staff' ? hosts : teachers } }),
+      ...(scope === 'faculty' ? {} : { userId: { $ne: new Types.ObjectId(viewer.id) } }),
     },
     CANDIDATE_FIELDS,
   )
     .limit(30)
     .lean<Candidate[]>();
-  return (await invitable(viewer, found)).slice(0, 10).map(personOf);
+  const shown = scope === 'all' ? await invitable(viewer, found, hosts) : found;
+  return shown.slice(0, 10).map((p) => personOf(p, hosts));
 }
 
 // A pasted list (the meeting's people field): each email or roll number that is someone the viewer may invite, with
@@ -118,35 +123,39 @@ export async function matchPeople(viewer: Viewer, keys: string[]): Promise<{ key
   await db();
   const emails = keys.filter((k) => k.includes('@')).map((k) => k.toLowerCase());
   const rollNos = keys.filter((k) => !k.includes('@')).map((k) => k.toUpperCase());
-  const found = await User.find(
-    {
-      $or: [{ email: { $in: emails } }, { rollNo: { $in: rollNos } }],
-      status: { $ne: 'disabled' },
-      roles: { $in: [...SCOPE_ROLES.all] },
-      _id: { $ne: new Types.ObjectId(viewer.id) },
-    },
-    CANDIDATE_FIELDS,
-  )
-    .limit(keys.length)
-    .lean<Candidate[]>();
-  const allowed = await invitable(viewer, found);
+  const [hosts, found] = await Promise.all([
+    rolesGranting('meetings.host'),
+    Membership.find(
+      {
+        $or: [{ email: { $in: emails } }, { rollNo: { $in: rollNos } }],
+        status: 'active',
+        candidate: false,
+        userId: { $ne: new Types.ObjectId(viewer.id) },
+      },
+      CANDIDATE_FIELDS,
+    )
+      .limit(keys.length)
+      .lean<Candidate[]>(),
+  ]);
+  const allowed = await invitable(viewer, found, hosts);
   return keys.flatMap((key) => {
     const person = allowed.find((p) => p.email === key.toLowerCase() || p.rollNo === key.toUpperCase());
-    return person ? [{ key, person: personOf(person) }] : [];
+    return person ? [{ key, person: personOf(person, hosts) }] : [];
   });
 }
 
-// The people a save names must all be ones the viewer may invite (co-hosts staff); returns them for the emails.
+// The people a save names must all be ones the viewer may invite (co-hosts hosts); returns them for the emails.
 export async function requireInvitable(viewer: Viewer, coHostIds: string[], memberIds: string[]): Promise<Person[]> {
   const ids = [...coHostIds, ...memberIds];
   if (ids.length === 0) return [];
-  const found = await User.find({ _id: { $in: ids }, status: { $ne: 'disabled' } }, CANDIDATE_FIELDS).lean<
-    Candidate[]
-  >();
-  const allowed = await invitable(viewer, found);
-  const ok = new Set(allowed.map((p) => String(p._id)));
-  const staffOk = coHostIds.every((id) => found.some((p) => String(p._id) === id && isStaff(p.roles)));
-  return ids.every((id) => ok.has(id)) && staffOk ? allowed.map(personOf) : [];
+  const [hosts, found] = await Promise.all([
+    rolesGranting('meetings.host'),
+    Membership.find({ userId: { $in: ids }, status: 'active' }, CANDIDATE_FIELDS).lean<Candidate[]>(),
+  ]);
+  const allowed = await invitable(viewer, found, hosts);
+  const ok = new Set(allowed.map((p) => String(p.userId)));
+  const staffOk = coHostIds.every((id) => found.some((p) => String(p.userId) === id && holds(p, hosts)));
+  return ids.every((id) => ok.has(id)) && staffOk ? allowed.map((p) => personOf(p, hosts)) : [];
 }
 
 export type MeetingRow = LiveSessionRow & { hosts: string; hosting: boolean; people: number; guests: number };
@@ -200,7 +209,7 @@ async function rows(docs: MeetingDoc[], viewer: Viewer, now: Date): Promise<Meet
 // The Meetings page: still ahead (or running), soonest first; then past and cancelled ones, latest first. Both page
 // (indexes meeting.hostIds and meeting.memberIds with scheduledStart).
 export async function listMeetings(upcomingPage: number, pastPage: number): Promise<MeetingList> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   await db();
   const now = new Date();
   const me = new Types.ObjectId(viewer.id);
@@ -227,7 +236,13 @@ export async function listMeetings(upcomingPage: number, pastPage: number): Prom
     LiveSession.countDocuments({ $and: [mine, over] }),
   ]);
   const [upcomingRows, pastRows] = await Promise.all([rows(upcoming, viewer, now), rows(past, viewer, now)]);
-  return { canSchedule: isStaff(viewer.roles), upcoming: upcomingRows, upcomingTotal, past: pastRows, pastTotal };
+  return {
+    canSchedule: viewer.permissions.has('meetings.host'),
+    upcoming: upcomingRows,
+    upcomingTotal,
+    past: pastRows,
+    pastTotal,
+  };
 }
 
 // T14: a guest has joined once they have given a name; a removed one stays out until a host lets them back.
@@ -276,22 +291,19 @@ async function findMeeting(viewer: Viewer, meetingId: string) {
 
 // The meeting's own page (and the edit dialog): when, who, and for hosts the guests.
 export async function getMeeting(meetingId: string): Promise<MeetingDetail> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const { doc, role } = await findMeeting(viewer, meetingId);
   const now = new Date();
   const session = toRow(doc, now);
-  const users = await User.find(
-    { _id: { $in: [...doc.meeting.hostIds, ...doc.meeting.memberIds] } },
-    { name: 1, email: 1, rollNo: 1, roles: 1 },
-  ).lean();
+  const [hosts, members] = await Promise.all([
+    rolesGranting('meetings.host'),
+    Membership.find({ userId: { $in: [...doc.meeting.hostIds, ...doc.meeting.memberIds] } }, CANDIDATE_FIELDS).lean<
+      Candidate[]
+    >(),
+  ]);
   const person = (id: Types.ObjectId): Person => {
-    const u = users.find((x) => x._id.equals(id));
-    return {
-      id: String(id),
-      name: u?.name ?? 'Someone',
-      detail: u ? (u.rollNo ?? u.email) : '',
-      staff: u ? isStaff(u.roles) : false,
-    };
+    const m = members.find((x) => x.userId.equals(id));
+    return m ? personOf(m, hosts) : { id: String(id), name: 'Someone', detail: '', staff: false };
   };
   const [owner, ...coHosts] = doc.meeting.hostIds.map(person);
   const sessionId = String(doc._id);
@@ -351,7 +363,7 @@ export type MeetingRoom = {
 // The meeting's room, for its hosts and members: a token while it runs (not for someone a host removed), and the host
 // controls with the waiting guests.
 export async function getMeetingRoom(meetingId: string): Promise<MeetingRoom> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const { doc, role } = await findMeeting(viewer, meetingId);
   const session = toRow(doc, new Date());
   const host = role === 'host';

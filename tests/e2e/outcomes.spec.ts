@@ -50,11 +50,12 @@ test('a teacher works attainment out, the head of department reads it and the pr
   // Mock-up A2: the grid it was worked out with, and each outcome's value under it (CO1 maps to PO1).
   await expect(card(faculty, 'Outcomes reached').getByRole('row', { name: /^Attainment [\d.]+ / })).toBeVisible();
 
-  // The head of department reads it without the button, and the programme report lists the course.
+  // M19: the head of department runs the department's courses, so reads it and may work it out again; the programme
+  // report lists the course.
   const hod = await signedIn(browser, 'hod@seed.example.test');
   await hod.goto(`${course}/outcomes`);
   await expect(hod.getByText(/by Pradeep Sahoo with: target/)).toBeVisible();
-  await expect(hod.getByRole('button', { name: /^Work it out/ })).toHaveCount(0);
+  await expect(hod.getByRole('button', { name: /^Work it out/ })).toBeVisible();
   await hod.getByRole('link', { name: 'Reports', exact: true }).click();
   await expect(hod.getByRole('heading', { name: 'Continuous evaluation' })).toBeVisible();
   await hod.getByRole('tab', { name: 'Attainment' }).click();

@@ -41,7 +41,7 @@ import { withWorkspace } from '@/lib/tenancy';
 const { values } = parseArgs({ options: { e2e: { type: 'boolean' }, 'allow-remote': { type: 'boolean' } } });
 const e2e = values.e2e === true;
 
-function found<T>(doc: T | null, what: string): T {
+function found<T>(doc: T | null | undefined, what: string): T {
   if (!doc) throw new Error(`seed: ${what} was not created`);
   return doc;
 }
@@ -67,20 +67,23 @@ const passwordHash = password.success ? await hashPassword(password.data) : unde
 
 await db();
 
-const person = (
-  email: string,
-  name: string,
-  roles: ('admin' | 'dean' | 'hod' | 'faculty' | 'student')[],
-  extra: object = {},
-) => ({
-  updateOne: {
-    filter: { email },
-    update: {
-      $setOnInsert: { name, email, roles, sessionVersion: 1, ...extra },
-      $set: passwordHash ? { passwordHash, status: 'active' } : { status: 'invited' },
-    },
-    upsert: true,
-  },
+// M19: a person is an account and their membership of the demo workspace: its preset roles and the details the
+// workspace keeps (roll number, employee id, department, programme, batch, section; a dean's school, a head of
+// department's department, as scope).
+type Details = {
+  rollNo?: string;
+  employeeId?: string;
+  departmentId?: Types.ObjectId;
+  programId?: Types.ObjectId;
+  batchId?: Types.ObjectId;
+  section?: string;
+  scope?: { schoolIds?: Types.ObjectId[]; departmentIds?: Types.ObjectId[] };
+};
+const person = (email: string, name: string, presets: PresetKey[], details: Details = {}) => ({
+  email,
+  name,
+  presets,
+  details,
 });
 
 const upsert = <T>(model: mongoose.Model<T>, filter: object, doc: object) =>
@@ -202,53 +205,53 @@ await withWorkspace(String(workspace._id), async () => {
     'term 2026-ODD',
   );
 
-  const staff = [
-    person('hod@seed.example.test', 'Hema Mishra', ['hod', 'faculty'], {
+  const people = [
+    person('hod@seed.example.test', 'Hema Mishra', ['hod', 'teacher'], {
       employeeId: 'E001',
       departmentId: department._id,
+      scope: { departmentIds: [department._id] },
     }),
-    person('faculty1@seed.example.test', 'Pradeep Sahoo', ['faculty'], {
+    person('faculty1@seed.example.test', 'Pradeep Sahoo', ['teacher'], {
       employeeId: 'E002',
       departmentId: department._id,
     }),
-    person('faculty2@seed.example.test', 'Lipika Das', ['faculty'], {
+    person('faculty2@seed.example.test', 'Lipika Das', ['teacher'], {
       employeeId: 'E003',
       departmentId: department._id,
     }),
-    person('dean@seed.example.test', 'Debasis Rath', ['dean', 'faculty'], {
+    person('dean@seed.example.test', 'Debasis Rath', ['dean', 'teacher'], {
       employeeId: 'E004',
       departmentId: department._id,
-      schoolId: engineering._id,
+      scope: { schoolIds: [engineering._id] },
     }),
     ...(passwordHash ? [person('admin@seed.example.test', 'Anil Admin', ['admin'])] : []),
+    ...Array.from({ length: 20 }, (_, i) => {
+      const n = String(i + 1).padStart(2, '0');
+      return person(`student${n}@seed.example.test`, `Student ${n}`, ['student'], {
+        rollNo: `2501CSE0${n}`,
+        programId: program._id,
+        batchId: batch._id,
+        section: 'A',
+        departmentId: department._id,
+      });
+    }),
   ];
-  const students = Array.from({ length: 20 }, (_, i) => {
-    const n = String(i + 1).padStart(2, '0');
-    return person(`student${n}@seed.example.test`, `Student ${n}`, ['student'], {
-      rollNo: `2501CSE0${n}`,
-      programId: program._id,
-      batchId: batch._id,
-      section: 'A',
-      departmentId: department._id,
-    });
-  });
-  await User.bulkWrite([...staff, ...students]);
-
-  // Each account is a member of the workspace with the presets its roles match (roles move to memberships in M19 T5).
-  const PRESET_OF: Record<string, PresetKey> = {
-    admin: 'admin',
-    dean: 'dean',
-    hod: 'hod',
-    faculty: 'teacher',
-    student: 'student',
-    support: 'support',
-  };
-  const accounts = await User.find(
-    { email: { $in: [...staff, ...students].map((p) => p.updateOne.filter.email) } },
-    { name: 1, email: 1, roles: 1 },
-  ).lean();
-  const owner = accounts.find((a) => a.roles.includes('admin')) ?? accounts.find((a) => a.roles.includes('hod'));
-  if (!owner) throw new Error('seed: no account to own the workspace');
+  await User.bulkWrite(
+    people.map(({ email, name }) => ({
+      updateOne: {
+        filter: { email },
+        update: {
+          $setOnInsert: { name, email, sessionVersion: 1 },
+          $set: passwordHash ? { passwordHash, status: 'active' } : { status: 'invited' },
+        },
+        upsert: true,
+      },
+    })),
+  );
+  const accounts = await User.find({ email: { $in: people.map((p) => p.email) } }, { email: 1 }).lean();
+  const accountOf = new Map(accounts.map((a) => [a.email, a._id]));
+  const ownerOf = people.find((p) => p.presets.includes('admin')) ?? people.find((p) => p.presets.includes('hod'));
+  const owner = { _id: found(accountOf.get(ownerOf?.email ?? ''), "the owner's account") };
   await Workspace.updateOne({ _id: workspace._id }, { $set: { ownerId: owner._id, createdBy: owner._id } });
   const roleIds = new Map<PresetKey, Types.ObjectId>();
   for (const key of presetsOf('university')) {
@@ -263,24 +266,28 @@ await withWorkspace(String(workspace._id), async () => {
     roleIds.set(key, role._id);
   }
   await Membership.bulkWrite(
-    accounts.map((account) => ({
-      updateOne: {
-        filter: { userId: account._id },
-        update: {
-          $setOnInsert: {
-            name: account.name,
-            email: account.email,
-            addedBy: owner._id,
-            roleIds: [
-              ...(account._id.equals(owner._id) ? ['owner' as const] : []),
-              ...account.roles.flatMap((r) => PRESET_OF[r] ?? []),
-            ].flatMap((key) => roleIds.get(key) ?? []),
+    people.map(({ email, name, presets, details: { scope, ...details } }) => {
+      const userId = found(accountOf.get(email), email);
+      return {
+        updateOne: {
+          filter: { userId },
+          update: {
+            $setOnInsert: {
+              name,
+              email,
+              addedBy: owner._id,
+              roleIds: [...(userId.equals(owner._id) ? ['owner' as const] : []), ...presets].flatMap(
+                (key) => roleIds.get(key) ?? [],
+              ),
+              scope: { schoolIds: scope?.schoolIds ?? [], departmentIds: scope?.departmentIds ?? [], batchIds: [] },
+              ...details,
+            },
+            $set: { lastUsedAt: new Date() },
           },
-          $set: { lastUsedAt: new Date() },
+          upsert: true,
         },
-        upsert: true,
-      },
-    })),
+      };
+    }),
   );
 
   const faculty1 = found(await User.findOne({ email: 'faculty1@seed.example.test' }, { _id: 1 }).lean(), 'faculty1');
@@ -545,7 +552,9 @@ await withWorkspace(String(workspace._id), async () => {
     'offering DEMO1014 A',
   );
 
-  const enrolled = await User.find({ batchId: batch._id, section: 'A', roles: 'student' }, { _id: 1 }).lean();
+  const enrolled = (await Membership.find({ batchId: batch._id, section: 'A' }, { userId: 1 }).lean()).map((m) => ({
+    _id: m.userId,
+  }));
   await Enrollment.bulkWrite(
     [offering, tracker].flatMap(({ _id: offeringId }) =>
       enrolled.map((s) => ({
@@ -729,9 +738,11 @@ await withWorkspace(String(workspace._id), async () => {
   if (e2e) {
     const now = new Date();
     const trackerId = String(tracker._id);
-    const roll = await User.find({ _id: { $in: enrolled.map((s) => s._id) } }, { rollNo: 1 })
-      .sort({ rollNo: 1 })
-      .lean();
+    const roll = (
+      await Membership.find({ userId: { $in: enrolled.map((s) => s._id) } }, { userId: 1, rollNo: 1 })
+        .sort({ rollNo: 1 })
+        .lean()
+    ).map((m) => ({ _id: m.userId }));
     await EngagementDaily.deleteMany({ offeringId: tracker._id });
     await addEngagement(
       roll.flatMap((s, i) =>

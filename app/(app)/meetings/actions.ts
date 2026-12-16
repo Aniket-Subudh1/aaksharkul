@@ -8,12 +8,7 @@ import { action } from '@/lib/action';
 import { requireRoomHost } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
 import { closeLiveRooms, START_EARLY_MS } from '@/lib/data/live';
-import {
-  matchPeople as matchKeys,
-  findPeople as searchPeople,
-  requireInvitable,
-  STAFF_ROLES,
-} from '@/lib/data/meetings';
+import { matchPeople as matchKeys, findPeople as searchPeople, requireInvitable } from '@/lib/data/meetings';
 import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
 import { parseIstLocal } from '@/lib/domain/time';
@@ -25,7 +20,7 @@ import type { NotificationKind } from '@/lib/models/notification';
 import { User } from '@/lib/models/user';
 import { mailQueue, queueLiveControl } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
-import { ASSIGNABLE_ROLES, BRAND } from '@/lib/schemas/common';
+import { BRAND } from '@/lib/schemas/common';
 import type { MailJob } from '@/lib/schemas/jobs';
 import { FindPeople, MatchPeople, MEETING_LIMITS, MeetingRef, ResendInvitation, SaveMeeting } from '@/lib/schemas/live';
 
@@ -53,12 +48,18 @@ async function sendInvites(job: Omit<Extract<MailJob, { kind: 'meetingInvites' }
 
 const distinct = (ids: string[], without: string[]) => [...new Set(ids)].filter((id) => !without.includes(id));
 
-export const findPeople = action({ input: FindPeople, roles: STAFF_ROLES }, async ({ q, scope }, viewer) =>
-  searchPeople(viewer, q, scope),
-);
+// Meetings search for hosts; the teacher and assistant pickers ('faculty') for whoever teaches or runs courses.
+export const findPeople = action({ input: FindPeople, can: 'member' }, async ({ q, scope }, viewer) => {
+  const allowed =
+    scope === 'faculty'
+      ? viewer.permissions.has('courses.create') || viewer.permissions.has('courses.manage')
+      : viewer.permissions.has('meetings.host');
+  if (!allowed) throw new AppError('FORBIDDEN', 'You do not have access to this action.');
+  return searchPeople(viewer, q, scope);
+});
 
 // A list pasted into the meeting's people field: who among it is in the LMS.
-export const matchPeople = action({ input: MatchPeople, roles: STAFF_ROLES }, async ({ keys }, viewer) =>
+export const matchPeople = action({ input: MatchPeople, can: 'meetings.host' }, async ({ keys }, viewer) =>
   matchKeys(viewer, keys),
 );
 
@@ -76,7 +77,7 @@ async function hostedMeeting(viewer: Viewer, meetingId: string) {
 // (`sequence`), sent to everyone; otherwise only the people added are invited. People taken off get a cancellation.
 // T19 (decision 13): while it runs, its people change and nothing else — the people added are invited at once and can
 // join; the people taken off are put out of the room.
-export const saveMeeting = action({ input: SaveMeeting, roles: STAFF_ROLES }, async (input, viewer) => {
+export const saveMeeting = action({ input: SaveMeeting, can: 'meetings.host' }, async (input, viewer) => {
   await db();
   const start = parseIstLocal(`${input.date}T${input.startTime}`);
   const end = parseIstLocal(`${input.date}T${input.endTime}`);
@@ -241,7 +242,7 @@ export const saveMeeting = action({ input: SaveMeeting, roles: STAFF_ROLES }, as
 
 // Cancelling tells everyone invited, with a cancellation their calendar understands. T19 (decision 13): a host cancels at
 // any time until it ends; one that is running closes for everyone in it, and a recording running stops and is saved.
-export const cancelMeeting = action({ input: MeetingRef, roles: STAFF_ROLES }, async ({ meetingId }, viewer) => {
+export const cancelMeeting = action({ input: MeetingRef, can: 'meetings.host' }, async ({ meetingId }, viewer) => {
   const doc = await hostedMeeting(viewer, meetingId);
   if (doc.status === 'cancelled') return refresh();
   if (doc.status === 'ended') throw new AppError('CLOSED', 'This meeting is over.');
@@ -281,7 +282,7 @@ export const cancelMeeting = action({ input: MeetingRef, roles: STAFF_ROLES }, a
 // T14: a host sends one person their invitation again (the same link and passcode), for one that went astray. A few
 // times an hour per person, as each is an email.
 export const resendInvitation = action(
-  { input: ResendInvitation, roles: ASSIGNABLE_ROLES },
+  { input: ResendInvitation, can: 'member' },
   async ({ meetingId, personId }, viewer) => {
     const doc = await hostedMeeting(viewer, meetingId);
     if (doc.status === 'cancelled' || doc.status === 'ended') throw new AppError('CLOSED', 'This meeting is over.');
@@ -304,7 +305,7 @@ export const resendInvitation = action(
 
 // As a class (T3): from 15 minutes before the start until the scheduled end; the people from the LMS are told. Guests
 // waiting on their page see it open.
-export const startMeeting = action({ input: MeetingRef, roles: ASSIGNABLE_ROLES }, async ({ meetingId }, viewer) => {
+export const startMeeting = action({ input: MeetingRef, can: 'member' }, async ({ meetingId }, viewer) => {
   const doc = await hostedMeeting(viewer, meetingId);
   if (doc.status === 'live') return refresh();
   if (doc.status !== 'scheduled') throw new AppError('CLOSED', 'This meeting has ended or was cancelled.');

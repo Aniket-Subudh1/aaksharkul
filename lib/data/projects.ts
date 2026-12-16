@@ -1,7 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types } from 'mongoose';
-import { instructs, offeringAccess } from '@/lib/auth/access';
+import { instructs, leads, offeringAccess } from '@/lib/auth/access';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { policyOf } from '@/lib/data/internal-marks';
 import { getSettings } from '@/lib/data/settings';
@@ -14,6 +14,7 @@ import { githubConfigured, installUrl } from '@/lib/integrations/github';
 import { Commit } from '@/lib/models/commit';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Project, type ProjectDoc } from '@/lib/models/project';
 import { ProjectReview } from '@/lib/models/project-review';
@@ -29,12 +30,17 @@ const MAX_COMMITS = 10_000;
 
 type Person = { id: string; name: string; rollNo: string };
 
+// The account's GitHub link; the name and roll number this workspace keeps for them (M19).
 async function people(ids: readonly Types.ObjectId[]): Promise<Map<string, Person & { github: string | null }>> {
-  const users = await User.find({ _id: { $in: ids } }, { name: 1, rollNo: 1, github: 1 }).lean();
+  const [users, members] = await Promise.all([
+    User.find({ _id: { $in: ids } }, { github: 1 }).lean(),
+    Membership.find({ userId: { $in: ids } }, { userId: 1, name: 1, rollNo: 1 }).lean(),
+  ]);
+  const githubOf = new Map(users.map((u) => [String(u._id), u.github?.login ?? null]));
   return new Map(
-    users.map((u) => [
-      String(u._id),
-      { id: String(u._id), name: u.name, rollNo: u.rollNo ?? '—', github: u.github?.login ?? null },
+    members.map((m) => [
+      String(m.userId),
+      { id: String(m.userId), name: m.name, rollNo: m.rollNo ?? '—', github: githubOf.get(String(m.userId)) ?? null },
     ]),
   );
 }
@@ -53,7 +59,7 @@ async function projectOffering(viewer: Viewer, offeringId: string) {
   }).lean();
   if (!offering || offering.credits.project === 0 || !offering.projectMode) notFound();
   // M14 (ROL-04): a teaching assistant runs projects too.
-  const canTeach = instructs(viewer, access);
+  const canTeach = instructs(access);
   return { access, offering, canTeach, mode: offering.projectMode };
 }
 
@@ -87,7 +93,7 @@ export type ProjectsView = {
 // M07 T3 (P1): a class's projects for whoever teaches or oversees it; a student sees their own. All of them are read
 // (at most 200) for the counts and for who is already in a team; the reviews only for the page's.
 export async function listProjects(offeringId: string, page = 1): Promise<ProjectsView> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const { access, offering, canTeach, mode } = await projectOffering(viewer, offeringId);
   const learn = access === 'learn';
   const projects = await Project.find(learn ? { offeringId, memberIds: viewer.id } : { offeringId })
@@ -240,7 +246,7 @@ async function readProject(viewer: Viewer, offeringId: string, projectId: string
 
 // M07 T6, T7 (P2 A, P3 A): one project — a GitHub project's metrics or a tracker project's board — and its reviews.
 export async function getProject(offeringId: string, projectId: string): Promise<ProjectView> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const { project, isMember, canTeach, offering } = await readProject(viewer, offeringId, projectId);
   const names = await people([...project.memberIds, project.guideId]);
   const members = project.memberIds.flatMap((m) => names.get(String(m)) ?? []);
@@ -384,7 +390,7 @@ export type ReviewSheet = {
 // M07 T8 (P4): one review's marking grid — the policy's six project criteria per member, with each member's GitHub
 // suggested score or tracker on-time rate beside them for the teacher to weigh. Students read their own marks on Marks.
 export async function getReviewSheet(offeringId: string, projectId: string, reviewId: string): Promise<ReviewSheet> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const { project, offering, access } = await readProject(viewer, offeringId, projectId);
   if (access === 'learn' || !Types.ObjectId.isValid(reviewId)) notFound();
   const review = await ProjectReview.findOne({ _id: reviewId, projectId }).lean();
@@ -406,7 +412,7 @@ export async function getReviewSheet(offeringId: string, projectId: string, revi
   const criteria = RUBRICS.project.map((key) => ({ key, label: CRITERION_LABEL[key], max: policy[key] }));
   return {
     // Review marks feed the project rubric, so they are the class's teachers' (M14).
-    canEdit: (access === 'teach' || viewer.roles.includes('admin')) && !offering.lockedAt,
+    canEdit: leads(access) && !offering.lockedAt,
     locked: Boolean(offering.lockedAt),
     review: {
       id: String(review._id),

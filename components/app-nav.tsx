@@ -17,7 +17,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ASSIGNABLE_ROLES, type Role } from '@/lib/schemas/common';
 import {
   SidebarGroup,
   SidebarGroupLabel,
@@ -28,62 +27,61 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 
-type Item = { href: string; label: string; icon: PageIconName; roles?: Role[] };
+type Item = { href: string; label: string; icon: PageIconName };
 type Group = { label: string; items: Item[] };
 
-const STAFF: Role[] = ['faculty', 'dean', 'hod', 'admin'];
-
-// FleetYo's labelled groups (Aniket, 16 Dec 2026). A user with several roles sees the union; `roles` absent
-// means everyone. Notifications is the bell in the top bar, and Profile and Sign out are in the account menu.
+// FleetYo's labelled groups (Aniket, 16 Dec 2026). Which items a viewer sees is worked out on the server from their
+// permissions and what they do in the workspace (app/(app)/layout.tsx, M19 §7.9). Notifications is the bell in the top
+// bar, and Profile and Sign out are in the account menu.
 const NAV: Group[] = [
   {
     label: 'Main menu',
-    items: [{ href: '/home', label: 'Dashboard', icon: 'dashboard', roles: [...ASSIGNABLE_ROLES] }],
+    items: [{ href: '/home', label: 'Dashboard', icon: 'dashboard' }],
   },
   {
     // Named for the viewer: "Learning" for a student or a test candidate, "Teaching" for everyone else.
     label: 'Teaching',
     items: [
-      { href: '/courses', label: 'My courses', icon: 'courses', roles: ['student', ...STAFF] },
-      { href: '/catalog', label: 'Course catalogue', icon: 'catalog', roles: STAFF },
+      { href: '/courses', label: 'My courses', icon: 'courses' },
+      { href: '/catalog', label: 'Course catalogue', icon: 'catalog' },
       // M04b (TP-02): standalone tests, and those a share link let anyone into (a candidate's whole LMS).
       { href: '/tests', label: 'Tests', icon: 'tests' },
-      { href: '/meetings', label: 'Meetings', icon: 'meetings', roles: ['student', ...STAFF] },
+      { href: '/meetings', label: 'Meetings', icon: 'meetings' },
       // M08 (DSH-07): a student's published grade sheets.
-      { href: '/results', label: 'Results', icon: 'results', roles: ['student'] },
+      { href: '/results', label: 'Results', icon: 'results' },
     ],
   },
   {
     label: 'Insights',
     // M06 (DSH-02): internal marks across a department's courses; M09 adds attainment and M10 engagement, as tabs.
-    items: [{ href: '/reports', label: 'Reports', icon: 'reports', roles: ['dean', 'hod', 'admin'] }],
+    items: [{ href: '/reports', label: 'Reports', icon: 'reports' }],
   },
   {
     label: 'Structure',
     items: [
-      { href: '/admin', label: 'Overview', icon: 'structure', roles: ['admin'] },
-      { href: '/admin/departments', label: 'Departments', icon: 'departments', roles: ['admin'] },
-      { href: '/admin/programs', label: 'Programmes', icon: 'programmes', roles: ['admin'] },
-      { href: '/admin/terms', label: 'Terms', icon: 'terms', roles: ['admin'] },
-      // M14 (ROL-02): a head of department sets up their department's offerings.
-      { href: '/admin/offerings', label: 'Offerings', icon: 'offerings', roles: ['admin', 'hod'] },
+      { href: '/admin', label: 'Overview', icon: 'structure' },
+      { href: '/admin/departments', label: 'Departments', icon: 'departments' },
+      { href: '/admin/programs', label: 'Programmes', icon: 'programmes' },
+      { href: '/admin/terms', label: 'Terms', icon: 'terms' },
+      // M14 (ROL-02): whoever runs courses sets up offerings, a head of department their department's.
+      { href: '/admin/offerings', label: 'Offerings', icon: 'offerings' },
     ],
   },
   {
     label: 'Records',
     items: [
       // M08: locks, the exam section's file and grade sheets, a batch at a time.
-      { href: '/admin/exams', label: 'Exams', icon: 'exams', roles: ['admin'] },
-      { href: '/admin/audit', label: 'Audit log', icon: 'audit', roles: ['admin'] },
+      { href: '/admin/exams', label: 'Exams', icon: 'exams' },
+      { href: '/admin/audit', label: 'Audit log', icon: 'audit' },
     ],
   },
   {
     label: 'System',
     items: [
-      { href: '/admin/users', label: 'Users', icon: 'users', roles: ['admin', 'support'] },
-      { href: '/admin/settings', label: 'Settings', icon: 'settings', roles: ['admin'] },
+      { href: '/admin/users', label: 'Users', icon: 'users' },
+      { href: '/admin/settings', label: 'Settings', icon: 'settings' },
       // M07 T9: GitHub's state and every queue's failed jobs.
-      { href: '/admin/integrations', label: 'Integrations', icon: 'integrations', roles: ['admin'] },
+      { href: '/admin/integrations', label: 'Integrations', icon: 'integrations' },
     ],
   },
 ];
@@ -102,16 +100,17 @@ function useCurrent(groups: Group[]) {
     .sort((a, b) => b.item.href.length - a.item.href.length)[0];
 }
 
-function visible(roles: Role[]): Group[] {
-  const learner = roles.every((r) => r === 'student' || r === 'candidate');
+export type Menu = { shown: string[]; learner: boolean };
+
+function visible({ shown, learner }: Menu): Group[] {
   return NAV.map((g) => ({
     label: g.label === 'Teaching' && learner ? 'Learning' : g.label,
-    items: g.items.filter((item) => !item.roles || item.roles.some((r) => roles.includes(r))),
+    items: g.items.filter((item) => shown.includes(item.href)),
   })).filter((g) => g.items.length > 0);
 }
 
-export function AppNav({ roles }: { roles: Role[] }) {
-  const groups = visible(roles);
+export function AppNav({ menu }: { menu: Menu }) {
+  const groups = visible(menu);
   const current = useCurrent(groups);
   const { setOpenMobile } = useSidebar();
   return groups.map((group, i) => (
@@ -149,8 +148,8 @@ export function AppNav({ roles }: { roles: Role[] }) {
 }
 
 // FleetYo's breadcrumb: the group in the muted colour, a slash, then the current page in ink.
-export function AppBreadcrumb({ roles }: { roles: Role[] }) {
-  const current = useCurrent(visible(roles));
+export function AppBreadcrumb({ menu }: { menu: Menu }) {
+  const current = useCurrent(visible(menu));
   if (!current) return null;
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">

@@ -58,9 +58,9 @@ async function world() {
     endsOn: new Date(),
     status: 'current',
   });
-  const facultyA = await makeUser({ roles: ['faculty'], departmentId: deptA._id });
-  const facultyB = await makeUser({ roles: ['faculty'], departmentId: deptB._id });
-  const hodA = await makeUser({ roles: ['hod'], departmentId: deptA._id });
+  const facultyA = await makeUser({ presets: ['teacher'], departmentId: deptA._id });
+  const facultyB = await makeUser({ presets: ['teacher'], departmentId: deptB._id });
+  const hodA = await makeUser({ presets: ['hod'], departmentId: deptA._id });
   const base = { termId: term._id, status: 'active' as const };
   const offA = await makeOffering({ ...base, departmentId: deptA._id, facultyIds: [facultyA._id], title: `A ${n}` });
   const offB = await makeOffering({ ...base, departmentId: deptB._id, facultyIds: [facultyB._id], title: `B ${n}` });
@@ -96,7 +96,7 @@ describe('listMyOfferings', () => {
 
   it('shows a student only the active or completed offerings they are enrolled in', async () => {
     const w = await world();
-    const student = await makeUser({ roles: ['student'] });
+    const student = await makeUser({ presets: ['student'] });
     const completed = await makeOffering({ status: 'completed', title: 'Done' });
     const dropped = await makeOffering({ status: 'active', title: 'Dropped' });
     await Promise.all([
@@ -112,7 +112,7 @@ describe('listMyOfferings', () => {
 
   it('shows an admin everything and applies the term and department filters', async () => {
     const w = await world();
-    await signInAs(await makeUser({ roles: ['admin'] }));
+    await signInAs(await makeUser({ presets: ['admin'] }));
     expect(await ids(1, { termId: String(w.term._id) })).toHaveLength(3);
     expect(await ids(1, { termId: String(w.term._id), departmentId: String(w.deptB._id) })).toEqual([
       String(w.offB._id),
@@ -131,7 +131,7 @@ describe('listMyOfferings', () => {
         $push: { modules: { title: 'Unit 1', order: 1 } },
       },
     );
-    const student = await makeUser({ roles: ['student'] });
+    const student = await makeUser({ presets: ['student'] });
     await enroll(w.offA._id, student._id);
     const lesson = (published: boolean, durationSec: number) =>
       Lesson.create({
@@ -185,9 +185,10 @@ describe('listMyOfferings', () => {
     expect(await ids(1, { q: 'volcanology' })).toEqual([String(w.offA._id)]);
   });
 
-  it('is not for support or signed-out visitors', async () => {
-    await signInAs(await makeUser({ roles: ['support'] }));
-    await expect(listMyOfferings(1, {})).rejects.toMatchObject(redirectsTo('/home'));
+  it('lists nothing for a member who neither teaches nor learns, and is not for signed-out visitors', async () => {
+    // M19: My courses is every member's (§7.9); support teaches and learns nothing.
+    await signInAs(await makeUser({ presets: ['support'] }));
+    expect(await listMyOfferings(1, {})).toEqual({ rows: [], total: 0 });
     switchBrowser(new Map());
     await expect(listMyOfferings(1, {})).rejects.toMatchObject(redirectsTo('/login'));
   });
@@ -196,8 +197,8 @@ describe('listMyOfferings', () => {
 describe('getHomeSummary', () => {
   it('counts what each role works with', async () => {
     const w = await world();
-    const student = await makeUser({ roles: ['student'] });
-    const other = await makeUser({ roles: ['student'] });
+    const student = await makeUser({ presets: ['student'] });
+    const other = await makeUser({ presets: ['student'] });
     await Promise.all([
       enroll(w.offA._id, student._id),
       enroll(w.offA._id, other._id, 'dropped'),
@@ -217,13 +218,13 @@ describe('getHomeSummary', () => {
       ...none,
       student: { courses: 1, attended: 0, held: 0, attendance: [], completed: 0, started: 0, published: 0 },
     });
-    await signInAs(await makeUser({ roles: ['support'] }));
+    await signInAs(await makeUser({ presets: ['support'] }));
     expect(await getHomeSummary()).toEqual({ myOfferings: null, enrolments: null, ...none });
   });
 
   it('gives a student their attendance and lessons in active courses only, and a teacher the hand-ins and marks', async () => {
     const w = await world();
-    const student = await makeUser({ roles: ['student'] });
+    const student = await makeUser({ presets: ['student'] });
     const course = await makeCourse();
     await Offering.updateOne({ _id: w.offA._id }, { $set: { courseId: course._id } });
     const done = await makeOffering({ status: 'completed', title: 'Done' });
@@ -288,17 +289,16 @@ describe('getHomeSummary', () => {
   });
 
   it('gives admins the platform counts and the current term by readiness', async () => {
-    const admin = await makeUser({ roles: ['admin'] });
+    const admin = await makeUser({ presets: ['admin'] });
     await signInAs(admin);
     const before = await getHomeSummary();
     await world();
-    await makeUser({ roles: ['faculty', 'hod'], status: 'invited' });
+    await makeUser({ presets: ['teacher', 'hod'], status: 'invited' });
     const after = await getHomeSummary();
     expect(after.myOfferings).toBeNull();
     expect(after.student).toBeNull();
     expect(after.admin).toMatchObject({
       activeOfferings: (before.admin?.activeOfferings ?? 0) + 2,
-      invited: (before.admin?.invited ?? 0) + 1,
     });
     expect(after.admin?.readiness?.term.code).toMatch(/^WT\d+$/);
   });
@@ -307,7 +307,7 @@ describe('getHomeSummary', () => {
 describe('offeringNeeds and the need filter', () => {
   it('counts each offering once, by its first gap, and lists the same offerings', async () => {
     const w = await world();
-    const student = await makeUser({ roles: ['student'] });
+    const student = await makeUser({ presets: ['student'] });
     const base = { termId: w.term._id, departmentId: w.deptA._id, status: 'active' as const };
     const noTeacher = await makeOffering({ ...base, facultyIds: [], title: 'No teacher' });
     const ready = await makeOffering({ ...base, facultyIds: [w.facultyA._id], title: 'Ready' });
@@ -319,7 +319,7 @@ describe('offeringNeeds and the need filter', () => {
       enroll(noTeacher._id, student._id),
       enroll(w.offB._id, student._id, 'dropped'),
     ]);
-    await signInAs(await makeUser({ roles: ['admin'] }));
+    await signInAs(await makeUser({ presets: ['admin'] }));
 
     const needs = await offeringNeeds(w.term._id);
     expect(needs.counts).toEqual({ draft: 1, no_teacher: 1, no_students: 1, no_plan: 1, ready: 1 });
@@ -352,15 +352,18 @@ describe('getClassroom', () => {
       access: 'teach',
       canTeach: true,
     });
+    // M19: the department's head runs its offerings; whoever only oversees them reads.
     await signInAs(w.hodA);
+    expect(await getClassroom(String(w.offA._id))).toMatchObject({ access: 'manage', canTeach: true });
+    await signInAs(await makeUser({ presets: ['dean'] }));
     expect(await getClassroom(String(w.offA._id))).toMatchObject({ access: 'oversee', canTeach: false });
-    await signInAs(await makeUser({ roles: ['admin'] }));
-    expect(await getClassroom(String(w.offB._id))).toMatchObject({ access: 'oversee', canTeach: true });
+    await signInAs(await makeUser({ presets: ['admin'] }));
+    expect(await getClassroom(String(w.offB._id))).toMatchObject({ access: 'manage', canTeach: true });
   });
 
   it('answers 404 for another department, an unenrolled student, a draft, and a malformed id', async () => {
     const w = await world();
-    const student = await makeUser({ roles: ['student'] });
+    const student = await makeUser({ presets: ['student'] });
     await enroll(w.draftA._id, student._id);
     await signInAs(w.hodA);
     await expect(getClassroom(String(w.offB._id))).rejects.toMatchObject({ digest: NOT_FOUND });
@@ -377,8 +380,8 @@ describe('getClassroom', () => {
 describe('listRoster', () => {
   it('lists the roster for teachers and overseers but not for students', async () => {
     const w = await world();
-    const student = await makeUser({ roles: ['student'], rollNo: `RS${seq}` });
-    const gone = await makeUser({ roles: ['student'], rollNo: `RG${seq}` });
+    const student = await makeUser({ presets: ['student'], rollNo: `RS${seq}` });
+    const gone = await makeUser({ presets: ['student'], rollNo: `RG${seq}` });
     await Promise.all([enroll(w.offA._id, student._id), enroll(w.offA._id, gone._id, 'dropped')]);
 
     await signInAs(w.facultyA);
@@ -412,7 +415,7 @@ describe('getOfferingCourse', () => {
       status: 'active',
       departmentId: w.deptA._id,
     });
-    const student = await makeUser({ roles: ['student'] });
+    const student = await makeUser({ presets: ['student'] });
     await enroll(offering._id, student._id);
 
     await signInAs(student);
@@ -421,7 +424,7 @@ describe('getOfferingCourse', () => {
       outcomes: expect.arrayContaining([{ code: 'PO1', title: 'First' }]),
       cells: { [`${coId}:PO1`]: 2 },
     });
-    await signInAs(await makeUser({ roles: ['student'] }));
+    await signInAs(await makeUser({ presets: ['student'] }));
     await expect(getOfferingCourse(String(offering._id))).rejects.toMatchObject({ digest: NOT_FOUND });
   });
 });
@@ -438,7 +441,7 @@ describe('fillCalendarFromCourse (AC-M01b-09)', () => {
     fillCalendarFromCourse(form({ offeringId, firstDay: '2026-07-06', 'weekdays[]': ['1', '3', '5'], ...over }));
 
   it('dates the course session plan on the chosen weekdays, and asks before replacing sessions', async () => {
-    const faculty = await makeUser({ roles: ['faculty'] });
+    const faculty = await makeUser({ presets: ['teacher'] });
     const course = await makeCourse({ sessionPlan });
     const offering = await makeOffering({ courseId: course._id, facultyIds: [faculty._id] });
     const id = String(offering._id);
@@ -462,7 +465,7 @@ describe('fillCalendarFromCourse (AC-M01b-09)', () => {
   });
 
   it('is for those who teach the offering, and needs a session plan and a weekday', async () => {
-    const faculty = await makeUser({ roles: ['faculty'] });
+    const faculty = await makeUser({ presets: ['teacher'] });
     const offering = await makeOffering({ courseId: (await makeCourse())._id, facultyIds: [faculty._id] });
     const id = String(offering._id);
     await signInAs(faculty);
@@ -471,9 +474,9 @@ describe('fillCalendarFromCourse (AC-M01b-09)', () => {
       ok: false,
       fieldErrors: { 'weekdays[]': ['Tick at least one day.'] },
     });
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     await expect(fill(id)).rejects.toThrow(NOT_FOUND);
-    await signInAs(await makeUser({ roles: ['student'] }));
-    expect(await fill(id)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    await signInAs(await makeUser({ presets: ['student'] }));
+    await expect(fill(id)).rejects.toThrow(NOT_FOUND);
   });
 });

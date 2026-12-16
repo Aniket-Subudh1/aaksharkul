@@ -95,16 +95,17 @@ async function world(over: Partial<OfferingDoc> = {}) {
   const course = await makeCourse({
     cos: [{ _id: coId, code: 'CO1', statement: 'Explain the basic constructs of C.' }],
   });
-  const faculty = await makeUser({ roles: ['faculty'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
   const offering = await makeOffering({ courseId: course._id, facultyIds: [faculty._id], ...over });
   const [student, second, outsider, other, admin] = await Promise.all([
     makeUser(),
     makeUser(),
     makeUser(),
-    makeUser({ roles: ['faculty'] }),
-    makeUser({ roles: ['admin'] }),
+    makeUser({ presets: ['teacher'] }),
+    makeUser({ presets: ['admin'] }),
   ]);
-  const hod = await makeUser({ roles: ['faculty', 'hod'], departmentId: offering.departmentId });
+  // M19: one who oversees every course reads the class without changing it (a head of department now runs theirs).
+  const reader = await makeUser({ presets: ['dean'] });
   await Promise.all([enroll(offering._id, student._id), enroll(offering._id, second._id)]);
   return {
     course,
@@ -117,7 +118,7 @@ async function world(over: Partial<OfferingDoc> = {}) {
     outsider,
     other,
     admin,
-    hod,
+    reader,
   };
 }
 type World = Awaited<ReturnType<typeof world>>;
@@ -228,14 +229,15 @@ describe('building an assessment (T4)', () => {
       opensAt: istLocal(60),
       closesAt: istLocal(120),
     };
+    // M19: a student is a member, so the class itself refuses them, as not found.
     await signInAs(w.student);
-    expect(await createAssessment(input)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
-    for (const who of [w.other, w.hod]) {
+    await expect(createAssessment(input)).rejects.toThrow(NOT_FOUND);
+    for (const who of [w.other, w.reader]) {
       await signInAs(who);
       await expect(createAssessment(input)).rejects.toThrow(NOT_FOUND);
     }
     const { aid } = await quiz(w, { status: 'draft' });
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     expect((await getBuilder(aid)).canEdit).toBe(false);
     await expect(
       saveItem({
@@ -633,7 +635,7 @@ describe('grading and results (T6)', () => {
     const w = await world();
     const s = await handedIn(w);
     await signInAs(w.student);
-    expect(await grade(w, s, ['2', '0', ''], ['3', '1'])).toMatchObject({ code: 'FORBIDDEN' });
+    await expect(grade(w, s, ['2', '0', ''], ['3', '1'])).rejects.toThrow(NOT_FOUND);
     await signInAs(w.faculty);
     expect(await grade(w, s, ['2', '4', ''], ['3', '1'])).toMatchObject({
       code: 'VALIDATION',
@@ -748,7 +750,7 @@ describe('grading and results (T6)', () => {
     expect(list.counts).toMatchObject({ enrolled: 2, handedIn: 2, toGrade: 2, late: 1 });
     expect((await listSubmissions(s.aid, { late: true }, 1)).rows.map((r) => r.id)).toEqual([String(later._id)]);
     expect((await getSubmissionForGrading(s.aid, s.submissionId)).nextToGradeId).toBe(String(later._id));
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     expect((await getSubmissionForGrading(s.aid, s.submissionId)).canGrade).toBe(false);
   });
 });

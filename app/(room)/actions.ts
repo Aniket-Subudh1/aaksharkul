@@ -24,7 +24,6 @@ import {
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession } from '@/lib/models/live-session';
 import { queueLiveControl } from '@/lib/queue';
-import { ASSIGNABLE_ROLES } from '@/lib/schemas/common';
 import {
   ALL_RIGHTS,
   AnswerPoll,
@@ -67,7 +66,7 @@ async function liveRoom(sessionId: string) {
 }
 
 // M03b: someone taking part raises a hand; everyone in the room sees it, in the order raised. Hosts do not.
-export const raiseHand = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, async ({ sessionId }, viewer) => {
+export const raiseHand = action({ input: RoomRef, can: 'member' }, async ({ sessionId }, viewer) => {
   if ((await roomAccess(viewer, sessionId)).role !== 'participant') {
     throw new AppError('FORBIDDEN', 'Only the people taking part raise a hand.');
   }
@@ -76,7 +75,7 @@ export const raiseHand = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, asy
 
 // Anyone lowers their own hand; a host lowers anyone's, one or all.
 export const lowerHands = action(
-  { input: RoomPeople, roles: ASSIGNABLE_ROLES },
+  { input: RoomPeople, can: 'member' },
   async ({ sessionId, 'identity[]': identities }, viewer) => {
     if (identities.length === 1 && identities[0] === viewer.id) await roomAccess(viewer, sessionId);
     else await requireRoomHost(viewer, sessionId);
@@ -92,19 +91,16 @@ export const lowerHands = action(
 // --- Host controls (M03c T2). Every host sees a change at once: the room tells their browsers to reload the controls. ---
 
 // As in Google Meet, a host turns someone's microphone off, not on; they are told who did it.
-export const muteParticipant = action(
-  { input: RoomPerson, roles: ASSIGNABLE_ROLES },
-  async ({ sessionId, identity }, viewer) => {
-    await requireRoomHost(viewer, sessionId);
-    const { roomName } = await liveRoom(sessionId);
-    if (await muteMicrophone(roomName, identity)) {
-      await tell(roomName, 'notice', `${viewer.name} muted your microphone`, [identity]);
-    }
-  },
-);
+export const muteParticipant = action({ input: RoomPerson, can: 'member' }, async ({ sessionId, identity }, viewer) => {
+  await requireRoomHost(viewer, sessionId);
+  const { roomName } = await liveRoom(sessionId);
+  if (await muteMicrophone(roomName, identity)) {
+    await tell(roomName, 'notice', `${viewer.name} muted your microphone`, [identity]);
+  }
+});
 
 // Everyone's microphone but the host's own; the worker reaches them all.
-export const muteEveryone = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, async ({ sessionId }, viewer) => {
+export const muteEveryone = action({ input: RoomRef, can: 'member' }, async ({ sessionId }, viewer) => {
   await requireRoomHost(viewer, sessionId);
   await liveRoom(sessionId);
   await queueLiveControl({ op: 'muteAll', sessionId, byId: viewer.id, byName: viewer.name.slice(0, 120) });
@@ -113,7 +109,7 @@ export const muteEveryone = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, 
 // What the others may do: saved on the session, so people who join later get it too, and applied by the worker to
 // those already in the room.
 export const setStudentRight = action(
-  { input: RoomRight, roles: ASSIGNABLE_ROLES },
+  { input: RoomRight, can: 'member' },
   async ({ sessionId, right, allowed }, viewer) => {
     await requireRoomHost(viewer, sessionId);
     const { roomName } = await liveRoom(sessionId);
@@ -128,7 +124,7 @@ export const setStudentRight = action(
 // in the room so far still counts. Saved before the disconnect, so a quick rejoin is refused too. Audited. A class's
 // hosts remove its students; a meeting's hosts remove its members and guests.
 export const removeParticipant = action(
-  { input: RoomPerson, roles: ASSIGNABLE_ROLES },
+  { input: RoomPerson, can: 'member' },
   async ({ sessionId, identity }, viewer) => {
     const { offeringId } = await requireRoomHost(viewer, sessionId);
     const session = await liveRoom(sessionId);
@@ -186,37 +182,34 @@ export const removeParticipant = action(
   },
 );
 
-export const allowBack = action(
-  { input: RoomPerson, roles: ASSIGNABLE_ROLES },
-  async ({ sessionId, identity }, viewer) => {
-    const { offeringId, kind } = await requireRoomHost(viewer, sessionId);
-    const session = await LiveSession.findById(sessionId, { status: 1, roomName: 1 }).lean();
-    await mongoose.connection.transaction(async (txn) => {
-      const written = await LiveSession.updateOne(
-        { _id: sessionId, 'removed.userId': identity },
-        { $pull: { removed: { userId: identity } } },
-        { session: txn },
-      );
-      if (written.modifiedCount === 0) return;
-      await writeAudit(
-        {
-          actorId: viewer.id,
-          action: 'live.allowed_back',
-          entity: 'live_session',
-          entityId: sessionId,
-          ...(offeringId ? { offeringId } : {}),
-          before: kind === 'meeting' ? { identity } : { studentId: identity },
-        },
-        txn,
-      );
-    });
-    if (session?.status === 'live') await tell(session.roomName, 'controls', 'allowed');
-    refresh();
-  },
-);
+export const allowBack = action({ input: RoomPerson, can: 'member' }, async ({ sessionId, identity }, viewer) => {
+  const { offeringId, kind } = await requireRoomHost(viewer, sessionId);
+  const session = await LiveSession.findById(sessionId, { status: 1, roomName: 1 }).lean();
+  await mongoose.connection.transaction(async (txn) => {
+    const written = await LiveSession.updateOne(
+      { _id: sessionId, 'removed.userId': identity },
+      { $pull: { removed: { userId: identity } } },
+      { session: txn },
+    );
+    if (written.modifiedCount === 0) return;
+    await writeAudit(
+      {
+        actorId: viewer.id,
+        action: 'live.allowed_back',
+        entity: 'live_session',
+        entityId: sessionId,
+        ...(offeringId ? { offeringId } : {}),
+        before: kind === 'meeting' ? { identity } : { studentId: identity },
+      },
+      txn,
+    );
+  });
+  if (session?.status === 'live') await tell(session.roomName, 'controls', 'allowed');
+  refresh();
+});
 
 // The room's "End … for everyone": the class or the meeting ends for everyone and is finalized.
-export const endRoom = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, async ({ sessionId }, viewer) => {
+export const endRoom = action({ input: RoomRef, can: 'member' }, async ({ sessionId }, viewer) => {
   await requireRoomHost(viewer, sessionId);
   await db();
   const session = await LiveSession.findById(sessionId, { status: 1, roomName: 1, breakout: 1 }).lean();
@@ -230,7 +223,7 @@ export const endRoom = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, async
 
 const SETTLE_AFTER_STOP_MS = 2 * 60_000;
 
-export const startRecording = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, async ({ sessionId }, viewer) => {
+export const startRecording = action({ input: RoomRef, can: 'member' }, async ({ sessionId }, viewer) => {
   const { offeringId, kind } = await requireRoomHost(viewer, sessionId);
   if (!recordingEnabled()) throw new AppError('CONFLICT', 'Recording is not set up on this server.');
   const { roomName } = await liveRoom(sessionId);
@@ -291,7 +284,7 @@ export const startRecording = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }
 
 // M03c T13: every recording the engine runs for the room stops, whether or not the LMS stored its id. The engine saves
 // the file and says so (the webhook); the worker settles the row in two minutes in case that never arrives.
-export const stopRecording = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, async ({ sessionId }, viewer) => {
+export const stopRecording = action({ input: RoomRef, can: 'member' }, async ({ sessionId }, viewer) => {
   const { offeringId } = await requireRoomHost(viewer, sessionId);
   const { roomName } = await liveRoom(sessionId);
   const running = await activeRecordings(roomName);
@@ -318,7 +311,7 @@ export const stopRecording = action({ input: RoomRef, roles: ASSIGNABLE_ROLES },
 // a poll is no record. ---
 
 export const createPoll = action(
-  { input: CreatePoll, roles: ASSIGNABLE_ROLES },
+  { input: CreatePoll, can: 'member' },
   async ({ sessionId, question, 'option[]': options, showResults }, viewer) => {
     await requireRoomHost(viewer, sessionId);
     const { roomName } = await liveRoom(sessionId);
@@ -353,7 +346,7 @@ export const createPoll = action(
 
 // The people taking part answer, and may change their answer while the poll is open; hosts do not.
 export const answerPoll = action(
-  { input: AnswerPoll, roles: ASSIGNABLE_ROLES },
+  { input: AnswerPoll, can: 'member' },
   async ({ sessionId, pollId, optionId }, viewer) => {
     if ((await roomAccess(viewer, sessionId)).role !== 'participant') {
       throw new AppError('FORBIDDEN', 'Only the people taking part answer a poll.');
@@ -364,7 +357,7 @@ export const answerPoll = action(
   },
 );
 
-export const endPoll = action({ input: PollRef, roles: ASSIGNABLE_ROLES }, async ({ sessionId, pollId }, viewer) => {
+export const endPoll = action({ input: PollRef, can: 'member' }, async ({ sessionId, pollId }, viewer) => {
   await requireRoomHost(viewer, sessionId);
   const { roomName } = await liveRoom(sessionId);
   await LiveSession.updateOne(
@@ -376,20 +369,17 @@ export const endPoll = action({ input: PollRef, roles: ASSIGNABLE_ROLES }, async
   refresh();
 });
 
-export const showPollResults = action(
-  { input: PollRef, roles: ASSIGNABLE_ROLES },
-  async ({ sessionId, pollId }, viewer) => {
-    await requireRoomHost(viewer, sessionId);
-    const { roomName } = await liveRoom(sessionId);
-    await LiveSession.updateOne(
-      { _id: sessionId },
-      { $set: { 'polls.$[p].sharedAt': new Date() } },
-      { arrayFilters: [{ 'p._id': new Types.ObjectId(pollId) }] },
-    );
-    await tell(roomName, 'poll', 'shared');
-    refresh();
-  },
-);
+export const showPollResults = action({ input: PollRef, can: 'member' }, async ({ sessionId, pollId }, viewer) => {
+  await requireRoomHost(viewer, sessionId);
+  const { roomName } = await liveRoom(sessionId);
+  await LiveSession.updateOne(
+    { _id: sessionId },
+    { $set: { 'polls.$[p].sharedAt': new Date() } },
+    { arrayFilters: [{ 'p._id': new Types.ObjectId(pollId) }] },
+  );
+  await tell(roomName, 'poll', 'shared');
+  refresh();
+});
 
 // --- Breakout rooms (M03c T7, mock-up R3-D): a host sends the people taking part to 2–20 rooms, each its own LiveKit
 // room named after the class (time there counts as time in the class: the webhook maps it back). People move with a
@@ -397,7 +387,7 @@ export const showPollResults = action(
 // after a host closes them; the worker then closes the LiveKit rooms. Guests stay in the main room (A-201). ---
 
 export const openBreakouts = action(
-  { input: OpenBreakouts, roles: ASSIGNABLE_ROLES },
+  { input: OpenBreakouts, can: 'member' },
   async ({ sessionId, rooms, limitMin, 'assign[]': assign }, viewer) => {
     const { kind, offeringId } = await requireRoomHost(viewer, sessionId);
     const session = await liveRoom(sessionId);
@@ -439,7 +429,7 @@ export const openBreakouts = action(
 );
 
 // Everyone returns a minute from now (or sooner, if the time limit ends first).
-export const closeBreakouts = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, async ({ sessionId }, viewer) => {
+export const closeBreakouts = action({ input: RoomRef, can: 'member' }, async ({ sessionId }, viewer) => {
   await requireRoomHost(viewer, sessionId);
   const session = await liveRoom(sessionId);
   const breakout = (await LiveSession.findById(sessionId, { breakout: 1 }).lean())?.breakout;
@@ -458,7 +448,7 @@ export const closeBreakouts = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }
 });
 
 export const messageBreakouts = action(
-  { input: BreakoutMessage, roles: ASSIGNABLE_ROLES },
+  { input: BreakoutMessage, can: 'member' },
   async ({ sessionId, text }, viewer) => {
     await requireRoomHost(viewer, sessionId);
     const session = await liveRoom(sessionId);
@@ -470,59 +460,53 @@ export const messageBreakouts = action(
 );
 
 // A token for the class or meeting itself (room 0) or a breakout room: one's own, or any for a host.
-export const roomToken = action(
-  { input: RoomTokenRef, roles: ASSIGNABLE_ROLES },
-  async ({ sessionId, room }, viewer) => {
-    const { role } = await roomAccess(viewer, sessionId);
-    if (role === 'watch') throw new AppError('FORBIDDEN', 'You follow this class from its page.');
-    const session = await LiveSession.findById(sessionId, {
-      status: 1,
-      roomName: 1,
-      studentsMay: 1,
-      breakout: 1,
-      removed: { $elemMatch: { userId: new Types.ObjectId(viewer.id) } },
-    }).lean();
-    if (session?.status !== 'live') throw new AppError('CLOSED', 'It is not running.');
-    if (session.removed?.length) throw new AppError('FORBIDDEN', 'A host removed you.');
-    if (room > 0) {
-      const breakout = session.breakout;
-      const now = new Date();
-      if (!breakout || breakout.closedAt || (breakout.closesAt && breakout.closesAt <= now) || room > breakout.rooms) {
-        throw new AppError('CLOSED', 'The breakout rooms are closed.');
-      }
-      if (role !== 'host' && !breakout.assignments.some((a) => a.userId.equals(viewer.id) && a.room === room)) {
-        throw new AppError('FORBIDDEN', 'This is not your breakout room.');
-      }
+export const roomToken = action({ input: RoomTokenRef, can: 'member' }, async ({ sessionId, room }, viewer) => {
+  const { role } = await roomAccess(viewer, sessionId);
+  if (role === 'watch') throw new AppError('FORBIDDEN', 'You follow this class from its page.');
+  const session = await LiveSession.findById(sessionId, {
+    status: 1,
+    roomName: 1,
+    studentsMay: 1,
+    breakout: 1,
+    removed: { $elemMatch: { userId: new Types.ObjectId(viewer.id) } },
+  }).lean();
+  if (session?.status !== 'live') throw new AppError('CLOSED', 'It is not running.');
+  if (session.removed?.length) throw new AppError('FORBIDDEN', 'A host removed you.');
+  if (room > 0) {
+    const breakout = session.breakout;
+    const now = new Date();
+    if (!breakout || breakout.closedAt || (breakout.closesAt && breakout.closesAt <= now) || room > breakout.rooms) {
+      throw new AppError('CLOSED', 'The breakout rooms are closed.');
     }
-    return joinToken({
-      roomName: breakoutRoomName(session.roomName, room),
-      userId: viewer.id,
-      name: viewer.name,
-      role: role === 'host' ? 'host' : 'participant',
-      rights: { ...ALL_RIGHTS, ...session.studentsMay },
-    });
-  },
-);
+    if (role !== 'host' && !breakout.assignments.some((a) => a.userId.equals(viewer.id) && a.room === room)) {
+      throw new AppError('FORBIDDEN', 'This is not your breakout room.');
+    }
+  }
+  return joinToken({
+    roomName: breakoutRoomName(session.roomName, room),
+    userId: viewer.id,
+    name: viewer.name,
+    role: role === 'host' ? 'host' : 'participant',
+    rights: { ...ALL_RIGHTS, ...session.studentsMay },
+  });
+});
 
 // --- The whiteboard (M03c T8, mock-up R3-E): a host opens it on the stage for everyone and decides whether the others
 // may draw; closing it ends it for everyone. Its drawing goes from browser to browser and is not stored. ---
 
-export const openBoard = action(
-  { input: OpenBoard, roles: ASSIGNABLE_ROLES },
-  async ({ sessionId, studentsDraw }, viewer) => {
-    await requireRoomHost(viewer, sessionId);
-    const { roomName } = await liveRoom(sessionId);
-    await LiveSession.updateOne(
-      { _id: sessionId, status: 'live', board: null },
-      { $set: { board: { by: viewer.id, openedAt: new Date(), studentsDraw } } },
-    );
-    await tell(roomName, 'board', 'opened');
-    refresh();
-  },
-);
+export const openBoard = action({ input: OpenBoard, can: 'member' }, async ({ sessionId, studentsDraw }, viewer) => {
+  await requireRoomHost(viewer, sessionId);
+  const { roomName } = await liveRoom(sessionId);
+  await LiveSession.updateOne(
+    { _id: sessionId, status: 'live', board: null },
+    { $set: { board: { by: viewer.id, openedAt: new Date(), studentsDraw } } },
+  );
+  await tell(roomName, 'board', 'opened');
+  refresh();
+});
 
 export const setBoardDrawing = action(
-  { input: BoardDrawing, roles: ASSIGNABLE_ROLES },
+  { input: BoardDrawing, can: 'member' },
   async ({ sessionId, allowed }, viewer) => {
     await requireRoomHost(viewer, sessionId);
     const { roomName } = await liveRoom(sessionId);
@@ -532,7 +516,7 @@ export const setBoardDrawing = action(
   },
 );
 
-export const closeBoard = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, async ({ sessionId }, viewer) => {
+export const closeBoard = action({ input: RoomRef, can: 'member' }, async ({ sessionId }, viewer) => {
   await requireRoomHost(viewer, sessionId);
   const { roomName } = await liveRoom(sessionId);
   await LiveSession.updateOne({ _id: sessionId }, { $unset: { board: '' } });

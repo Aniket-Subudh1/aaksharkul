@@ -4,17 +4,20 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
 import {
+  can,
   enrolledOfferingIds,
-  managesDepartment,
+  leads,
   offeringAccess,
   type OfferingAccess,
   offeringFacts,
-  overseenDepartments,
+  overseer,
+  scopeFilter,
 } from '@/lib/auth/access';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { escapeRegex } from '@/lib/data/courses';
+import { asPerson } from '@/lib/data/members';
 import { offeringNeeds, type OfferingNeeds } from '@/lib/data/offerings';
 import { readSnapshot, type EngagementSnapshot } from '@/lib/data/engagement';
 import { getSettings } from '@/lib/data/settings';
@@ -31,14 +34,17 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LiveSession } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
+import { Role } from '@/lib/models/role';
 import { Submission } from '@/lib/models/submission';
 import { Term } from '@/lib/models/term';
+import { TestGrant } from '@/lib/models/test-grant';
 import { User } from '@/lib/models/user';
 import { ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
 import type { EngagementBand, EngagementTrend } from '@/lib/schemas/engagement';
-import { pageSize, RichTextDoc, ROLES, type Role } from '@/lib/schemas/common';
+import { pageSize, RichTextDoc } from '@/lib/schemas/common';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { MAX_ENROLLMENTS, type OFFERING_STATUSES, type SESSION_KINDS } from '@/lib/schemas/structure';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
@@ -64,32 +70,25 @@ export type MyOfferingRow = {
     | { as: 'teacher'; students: number; planPublished: boolean };
 };
 
-// Offerings the viewer teaches or, as a head of department or a dean, oversees (M14).
+// Offerings the viewer teaches, assists in (M14, ROL-04), or oversees or runs within their scope (M19).
 async function teachingScope(viewer: Viewer) {
-  const overseen = await overseenDepartments(viewer);
-  return [
-    { facultyIds: viewer.id },
-    // M14 (ROL-04): the classes the viewer assists.
-    { assistantIds: viewer.id },
-    ...(overseen.length > 0 ? [{ departmentId: { $in: overseen } }] : []),
-  ];
+  const reach = await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')]);
+  return [{ facultyIds: viewer.id }, { assistantIds: viewer.id }, ...reach.flatMap((filter) => filter?.$or ?? [])];
 }
 
-// Admin sees every offering; faculty theirs; a head of department or a dean those they oversee; a student the active or
-// completed offerings they are enrolled in. The same rules decide who may open a classroom.
+// Whoever oversees or runs every course sees every offering; anyone else those they teach, assist in or oversee within
+// their scope, and the active or completed offerings they are enrolled in. The same rules decide who may open a
+// classroom.
 async function offeringScope(viewer: Viewer) {
-  if (viewer.roles.includes('admin')) return {};
+  const reach = await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')]);
+  if (reach.some((filter) => filter && !filter.$or)) return {};
   return {
     $or: [
       ...(await teachingScope(viewer)),
-      ...(viewer.roles.includes('student')
-        ? [
-            {
-              status: { $in: ['active', 'completed'] satisfies Status[] },
-              _id: { $in: await enrolledOfferingIds(viewer.id) },
-            },
-          ]
-        : []),
+      {
+        status: { $in: ['active', 'completed'] satisfies Status[] },
+        _id: { $in: await enrolledOfferingIds(viewer.id) },
+      },
     ],
   };
 }
@@ -99,9 +98,9 @@ export async function listMyOfferings(
   // M16 (MOB-04): `status` narrows a student's list to active or completed courses for the mobile app.
   filters: { q?: string; termId?: string; departmentId?: string; status?: 'active' | 'completed' },
 ): Promise<{ rows: MyOfferingRow[]; total: number }> {
-  const viewer = await requireViewer(['admin', 'dean', 'hod', 'faculty', 'student']);
+  const viewer = await requireViewer('member');
   await db();
-  const [scope, overseen] = await Promise.all([offeringScope(viewer), overseenDepartments(viewer)]);
+  const [scope, oversees] = await Promise.all([offeringScope(viewer), overseer(viewer)]);
   const q = filters.q?.trim();
   const filter = {
     ...scope,
@@ -116,6 +115,7 @@ export async function listMyOfferings(
       courseId: 1,
       termId: 1,
       departmentId: 1,
+      batchId: 1,
       section: 1,
       credits: 1,
       modules: 1,
@@ -133,10 +133,9 @@ export async function listMyOfferings(
   ]);
   // The same rule as offeringAccess: an offering the viewer neither oversees nor teaches is one they are enrolled in.
   const learns = (o: (typeof docs)[number]) =>
-    !viewer.roles.includes('admin') &&
     !o.facultyIds.some((id) => id.equals(viewer.id)) &&
     !(o.assistantIds ?? []).some((id) => id.equals(viewer.id)) &&
-    !overseen.some((id) => id.equals(o.departmentId));
+    !oversees(o);
   const learnIds = docs.filter(learns).map((o) => o._id);
   const teachIds = docs.filter((o) => !learns(o)).map((o) => o._id);
   const [terms, faculty, courses, students, planned, lessons, completed] = await Promise.all([
@@ -242,33 +241,50 @@ export type HomeSummary = {
     programs: number;
     courses: number;
     activeOfferings: number;
+    // Members of the workspace.
     users: number;
-    invited: number;
-    // The current term's offerings by their first gap; null when no term exists.
-    // Active accounts by role (a person with two roles counts in both).
-    people: Record<Role, number>;
+    // Members by role (a person with two roles counts in both).
+    people: { id: string; name: string; count: number }[];
+    // The current term's offerings by their first gap; null when no term exists or the viewer does not run courses.
     readiness: ({ term: { id: string; code: string } } & OfferingNeeds) | null;
   } | null;
 };
 
-export async function getHomeSummary(): Promise<HomeSummary> {
-  const viewer = await requireViewer();
+// M19 §6.4, §7.9: what the viewer does in this workspace, for Home and the menu: teaches or assists in a course, is
+// enrolled in one, or has a test a share link let them into. Read once per request.
+export const getViewerFacts = cache(async (): Promise<{ teaches: boolean; learns: boolean; takesTests: boolean }> => {
+  const viewer = await requireViewer('member');
   await db();
-  const isAdmin = viewer.roles.includes('admin');
-  const learns = viewer.roles.some((r) => r === 'dean' || r === 'hod' || r === 'faculty' || r === 'student');
-  const teaches = viewer.roles.some((r) => r === 'dean' || r === 'hod' || r === 'faculty');
+  const me = new Types.ObjectId(viewer.id);
+  const [teaches, learns, takesTests] = await Promise.all([
+    Offering.exists({ $or: [{ facultyIds: me }, { assistantIds: me }] }),
+    Enrollment.exists({ studentId: me, status: 'active' }),
+    TestGrant.exists({ userId: me }),
+  ]);
+  return { teaches: Boolean(teaches), learns: Boolean(learns), takesTests: Boolean(takesTests) };
+});
+
+export async function getHomeSummary(): Promise<HomeSummary> {
+  const viewer = await requireViewer('member');
+  await db();
+  const facts = await getViewerFacts();
+  // Whoever oversees or runs every course has the workspace's tiles instead of a count of their own.
+  const seesAll = can(viewer, 'courses.manage', {}) || can(viewer, 'courses.view', {});
+  const oversees = viewer.permissions.has('courses.view') || viewer.permissions.has('courses.manage');
   const [myOfferings, enrolments, student, marking, admin] = await Promise.all([
-    !isAdmin && learns ? Offering.countDocuments(await offeringScope(viewer)) : null,
-    teaches
+    !seesAll && (facts.teaches || facts.learns || oversees)
+      ? Offering.countDocuments(await offeringScope(viewer))
+      : null,
+    facts.teaches || oversees
       ? Offering.find({ $or: await teachingScope(viewer) }, { _id: 1 })
           .lean()
           .then((taught) =>
             Enrollment.countDocuments({ offeringId: { $in: taught.map((o) => o._id) }, status: 'active' }),
           )
       : null,
-    viewer.roles.includes('student') ? studentSummary(viewer.id) : null,
-    viewer.roles.includes('faculty') ? handIns(viewer.id) : null,
-    isAdmin ? adminSummary() : null,
+    facts.learns ? studentSummary(viewer.id) : null,
+    facts.teaches ? handIns(viewer.id) : null,
+    viewer.permissions.has('workspace.settings') ? adminSummary(viewer) : null,
   ]);
   return {
     myOfferings,
@@ -363,31 +379,35 @@ async function handIns(facultyId: string): Promise<{ toGrade: number; graded: nu
   return { toGrade: of('submitted'), graded: of('graded') };
 }
 
-async function adminSummary(): Promise<NonNullable<HomeSummary['admin']>> {
-  const [programs, courses, activeOfferings, users, invited, term] = await Promise.all([
+async function adminSummary(viewer: Viewer): Promise<NonNullable<HomeSummary['admin']>> {
+  const [programs, courses, activeOfferings, users, roles, term] = await Promise.all([
     Program.countDocuments({ status: 'active' }),
     Course.countDocuments(),
     Offering.countDocuments({ status: 'active' }),
-    User.estimatedDocumentCount(),
-    // Every user has a role, so matching all of them lets the { roles, status } index serve a count by status.
-    User.countDocuments({ roles: { $in: ROLES }, status: 'invited' }),
+    Membership.countDocuments(),
+    Role.find({}, { name: 1 }).sort({ _id: 1 }).limit(40).lean(),
     Term.findOne({ status: 'current' }, { code: 1 })
       .lean()
       .then((current) => current ?? Term.findOne({}, { code: 1 }).sort({ code: -1 }).lean()),
   ]);
-  // Each a count on the { roles, status } index.
-  // In ROLES order.
-  const [admin, dean, hod, faculty, student, support, candidate] = await Promise.all(
-    ROLES.map((role) => User.countDocuments({ roles: role, status: 'active' })),
+  // Each a count on the { workspaceId, roleIds } index.
+  const people = await Promise.all(
+    roles.map(async (r) => ({
+      id: String(r._id),
+      name: r.name,
+      count: await Membership.countDocuments({ roleIds: r._id }),
+    })),
   );
   return {
     programs,
     courses,
     activeOfferings,
     users,
-    invited,
-    people: { admin, dean, hod, faculty, student, support, candidate },
-    readiness: term ? { term: { id: String(term._id), code: term.code }, ...(await offeringNeeds(term._id)) } : null,
+    people,
+    readiness:
+      term && viewer.permissions.has('courses.manage')
+        ? { term: { id: String(term._id), code: term.code }, ...(await offeringNeeds(term._id)) }
+        : null,
   };
 }
 
@@ -407,11 +427,9 @@ export type Classroom = {
   // M14 (ROL-04): the offering's teaching assistants.
   assistants: { id: string; name: string; email: string }[];
   access: OfferingAccess;
-  // Admin and the offering's own faculty change enrolment, the plan and the cover; a head of department only looks,
-  // and a teaching assistant (`access` assist) does the day-to-day work but not these.
+  // Whoever teaches or runs the offering changes enrolment, the plan, the cover and its teaching assistants; whoever
+  // oversees it only looks, and a teaching assistant (`access` assist) does the day-to-day work but not these.
   canTeach: boolean;
-  // M14: who chooses the teaching assistants — the class's teachers, admins and the department's head.
-  canStaff: boolean;
   // The header's chips: a student counts only published lessons (M03b).
   stats: { modules: number; lessons: number; videoSec: number; students: number };
 };
@@ -492,7 +510,7 @@ async function classroomFacts(
 // M18: two trips deep. The viewer and the offering are read side by side; then the access check runs beside the
 // header's facts, which do not depend on it, and a refused viewer gets none of them (the check rejects the lot).
 export const getClassroom = cache(async (offeringId: string): Promise<Classroom> => {
-  const [viewer, offering] = await Promise.all([requireViewer(), offeringFacts(offeringId)]);
+  const [viewer, offering] = await Promise.all([requireViewer('member'), offeringFacts(offeringId)]);
   if (!offering) notFound();
   const [access, facts] = await Promise.all([
     offeringAccess(viewer, offeringId),
@@ -524,8 +542,7 @@ export const getClassroom = cache(async (offeringId: string): Promise<Classroom>
     faculty: facts.faculty.map((f) => ({ ...f, coordinator: f.id === facts.coordinatorId })),
     assistants: facts.assistants,
     access,
-    canTeach: access === 'teach' || viewer.roles.includes('admin'),
-    canStaff: access === 'teach' || managesDepartment(viewer, offering.departmentId),
+    canTeach: leads(access),
     stats: {
       modules: offering.modules.length,
       lessons: lessons.count,
@@ -539,7 +556,7 @@ export type PlanRequestRow = { id: string; title: string };
 
 // CRS-06, T10: the faculty home's "publish your plan" list, active offerings the viewer teaches without a plan.
 export async function listPlanRequests(): Promise<PlanRequestRow[]> {
-  const viewer = await requireViewer(['faculty']);
+  const viewer = await requireViewer('member');
   await db();
   const docs = await Offering.find({ facultyIds: viewer.id, status: 'active', 'plan.publishedAt': null }, { title: 1 })
     .sort({ _id: -1 })
@@ -608,11 +625,11 @@ async function readPlan(offeringId: string): Promise<CoursePlan> {
 // The Course plan tab for every role (M03b): teachers and admins edit it; a head of department reads it as saved;
 // a student reads it once a version is published (null before).
 export async function getPlanView(offeringId: string): Promise<{ plan: CoursePlan | null; canTeach: boolean }> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const access = await offeringAccess(viewer, offeringId);
   const plan = await readPlan(offeringId);
   if (access === 'learn' && !plan.publishedAt) return { plan: null, canTeach: false };
-  return { plan, canTeach: access === 'teach' || viewer.roles.includes('admin') };
+  return { plan, canTeach: leads(access) };
 }
 
 export type SetupStep = { done: boolean; detail: string };
@@ -626,7 +643,7 @@ export type CourseSetup = {
 
 // The teacher's checklist on Overview: what students need before and while the course runs, in order.
 export async function getCourseSetup(offeringId: string): Promise<CourseSetup | null> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   if ((await offeringAccess(viewer, offeringId)) === 'learn') return null;
   await db();
   const offering = await Offering.findById(offeringId, { plan: 1, 'calendar._id': 1 }).lean();
@@ -707,7 +724,7 @@ export type Roster = {
 // filtered by status. An offering holds at most MAX_ENROLLMENTS enrolments (A-83), so its students are read whole and
 // the search runs on that bounded set (users by _id); the page then reads only its own rows' lesson progress.
 export async function listRoster(offeringId: string, page: number, filter: RosterFilter = {}): Promise<Roster> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   await db();
   // M18: the access check beside the two reads that do not depend on it; a refused viewer gets neither (the check
   // rejects the lot). An id that is not one fails the check and must not reach the reads, which would throw on it.
@@ -729,8 +746,8 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
   );
   const enrolmentOf = new Map(shown.map((e) => [String(e.studentId), e]));
   const q = filter.q?.trim();
-  const userFilter = {
-    _id: { $in: shown.map((e) => e.studentId) },
+  const memberFilter = {
+    userId: { $in: shown.map((e) => e.studentId) },
     ...(q
       ? {
           $or: [
@@ -741,32 +758,36 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
         }
       : {}),
   };
-  const projection = { name: 1, email: 1, rollNo: 1 };
+  const projection = { userId: 1, name: 1, email: 1, rollNo: 1 };
   const [students, total] =
     filter.sort === 'engagement'
       ? // M10 T4: the lowest score first, those without one last; the matching students are a bounded set (A-83).
-        await User.find(userFilter, { rollNo: 1 })
+        await Membership.find(memberFilter, { userId: 1, rollNo: 1 })
           .sort({ rollNo: 1, _id: 1 })
           .lean()
           .then(async (matching) => {
             // Scores run 0–100, so 101 sorts after every one.
             const scoreOf = (id: Types.ObjectId) => enrolmentOf.get(String(id))?.engagement?.score ?? 101;
             const ids = matching
-              .map((u) => u._id)
+              .map((m) => m.userId)
               .sort((a, b) => scoreOf(a) - scoreOf(b))
               .slice((page - 1) * pageSize, page * pageSize);
             const docs = new Map(
-              (await User.find({ _id: { $in: ids } }, projection).lean()).map((u) => [String(u._id), u]),
+              (await Membership.find({ userId: { $in: ids } }, projection).lean()).map((m) => [
+                String(m.userId),
+                asPerson(m),
+              ]),
             );
             return [ids.flatMap((id) => docs.get(String(id)) ?? []), matching.length] as const;
           })
       : await Promise.all([
-          User.find(userFilter, projection)
+          Membership.find(memberFilter, projection)
             .sort({ rollNo: 1, _id: 1 })
             .skip((page - 1) * pageSize)
             .limit(pageSize)
-            .lean(),
-          User.countDocuments(userFilter),
+            .lean()
+            .then((members) => members.map(asPerson)),
+          Membership.countDocuments(memberFilter),
         ]);
   const studentIds = students.map((s) => s._id);
   // M18: the page's four groups of figures are independent, so they are read together.
@@ -929,7 +950,7 @@ export type NextUp = {
 
 // The Overview's "Up next" (M03b): one indexed read of the next class, and the calendar, stored in date order.
 export async function getNextUp(offeringId: string): Promise<NextUp> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const access = await offeringAccess(viewer, offeringId);
   await db();
   const now = new Date();
@@ -979,7 +1000,7 @@ export type ClassProgress = {
 
 // "How the class is doing" on a teacher's Overview (M03b). Bounded by the offering's students and lessons.
 export async function getClassProgress(offeringId: string): Promise<ClassProgress | null> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   if ((await offeringAccess(viewer, offeringId)) === 'learn') return null;
   await db();
   const [enrolled, publishedIds, attendance] = await Promise.all([

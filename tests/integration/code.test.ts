@@ -79,7 +79,7 @@ afterAll(async () => {
 // ones (weights 1 and 2), C and C++, three runs; and a written question, so a hand-in waits for a grader.
 async function world(over: { runLimit?: number } = {}) {
   const course = await makeCourse();
-  const faculty = await makeUser({ roles: ['faculty'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
   const offering = await makeOffering({ courseId: course._id, facultyIds: [faculty._id], category: 'skill' });
   const [student, second] = await Promise.all([makeUser(), makeUser()]);
   await Promise.all([enroll(offering._id, student._id), enroll(offering._id, second._id)]);
@@ -324,8 +324,9 @@ describe('grading code (TP-09, LAB-05)', () => {
     expect(await Submission.findById(sid).lean()).toMatchObject({ total: 7, status: 'graded' });
     expect((await Submission.findById(sid).lean())?.scores?.[w.itemId]).toMatchObject({ marks: 6 });
     expect(await AuditLog.findOne({ entityId: sid, action: 'submission.code_rerun' }).lean()).toBeTruthy();
+    // M19: a student is a member, so the test itself refuses them, as not found.
     await signInAs(w.student);
-    expect(await rerunCode({ submissionId: sid })).toMatchObject({ code: 'FORBIDDEN' });
+    await expect(rerunCode({ submissionId: sid })).rejects.toMatchObject({ digest: 'NEXT_HTTP_ERROR_FALLBACK;404' });
   });
 
   it('scores code that does not compile, and an unanswered question, 0', async () => {

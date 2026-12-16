@@ -2,10 +2,13 @@ import { Types, type AnyKeys } from 'mongoose';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { Course, type CourseDoc } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Membership } from '@/lib/models/membership';
 import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Program, type ProgramDoc } from '@/lib/models/program';
+import { Role } from '@/lib/models/role';
 import { User, type UserDoc } from '@/lib/models/user';
-import { signIn, type Viewer } from '@/lib/auth/session';
+import { loadViewer, signIn, type Viewer } from '@/lib/auth/session';
+import type { PresetKey } from '@/lib/schemas/permissions';
 import { switchBrowser } from './next-request';
 
 let counter = 0;
@@ -16,33 +19,56 @@ export const newId = () => new Types.ObjectId();
 // fallback of lib/tenancy).
 export const TEST_WORKSPACE_ID = String(new Types.ObjectId());
 
-export async function makeUser(over: Partial<UserDoc> = {}) {
-  const i = next();
-  return User.create({
-    name: `User ${i}`,
-    email: `user${i}@example.test`,
-    roles: ['student'],
-    status: 'active',
-    ...over,
-  });
-}
-
-export function viewerOf(user: {
-  _id: Types.ObjectId;
-  name: string;
-  email: string;
-  roles: Viewer['roles'];
+// M19: a person in the workspace in scope (the test workspace unless a test names another): an account, and a
+// membership holding the presets named (a Student by default) with the details the workspace keeps. As the old roles
+// did, a head of department is scoped to their department and a dean to their school. `candidate` is someone a test
+// link let in.
+export type PersonFields = Partial<UserDoc> & {
+  presets?: PresetKey[];
+  candidate?: boolean;
+  rollNo?: string;
+  employeeId?: string;
   departmentId?: Types.ObjectId | null;
   schoolId?: Types.ObjectId | null;
-}): Viewer {
-  return {
-    id: String(user._id),
+  programId?: Types.ObjectId;
+  batchId?: Types.ObjectId;
+  section?: string;
+};
+
+export async function makeUser(fields: PersonFields = {}) {
+  const i = next();
+  const { presets = ['student'], candidate = false, rollNo, employeeId, departmentId, schoolId, ...rest } = fields;
+  const { programId, batchId, section, ...account } = rest;
+  const user = await User.create({ name: `User ${i}`, email: `user${i}@example.test`, status: 'active', ...account });
+  const roles = candidate ? [] : await Role.find({ preset: { $in: presets } }, { _id: 1 }).lean();
+  await Membership.create({
+    userId: user._id,
     name: user.name,
     email: user.email,
-    roles: user.roles,
-    departmentId: user.departmentId ? String(user.departmentId) : null,
-    schoolId: user.schoolId ? String(user.schoolId) : null,
-  };
+    candidate,
+    roleIds: roles.map((role) => role._id),
+    scope: {
+      schoolIds: presets.includes('dean') && schoolId ? [schoolId] : [],
+      departmentIds: presets.includes('hod') && departmentId ? [departmentId] : [],
+      batchIds: [],
+    },
+    rollNo,
+    employeeId,
+    departmentId: departmentId ?? undefined,
+    programId,
+    batchId,
+    section,
+    addedBy: user._id,
+  });
+  // The roll number the membership keeps, for the tests that type it into a form or a file.
+  return Object.assign(user, { rollNo });
+}
+
+// The viewer lib/auth/session reads for this person: their workspace, membership and permissions.
+export async function viewerOf(user: { _id: Types.ObjectId; sessionVersion: number }): Promise<Viewer> {
+  const viewer = await loadViewer(String(user._id), user.sessionVersion);
+  if (!viewer) throw new Error(`No viewer for ${String(user._id)}: is the account active?`);
+  return viewer;
 }
 
 // A credit course (3-0-1) unless the test says otherwise; codes are unique per test file.

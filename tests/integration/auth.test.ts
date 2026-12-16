@@ -30,7 +30,6 @@ async function makeUser(email: string, fields: { status?: 'invited' | 'active' |
   const user = await m.User.create({
     name: 'Asha Mohanty',
     email,
-    roles: ['student'],
     status: fields.status ?? 'active',
     passwordHash,
   });
@@ -67,7 +66,8 @@ describe('login', () => {
       m.login(form({ email: ' Login.OK@example.local ', password: 'correct-horse-1' })),
     ).rejects.toMatchObject(REDIRECT_HOME);
     expect(browser.cookies.has('lms_session')).toBe(true);
-    expect(await m.getViewer()).toMatchObject({ id, email: 'login.ok@example.local', roles: ['student'] });
+    // M19: an account of no workspace signs in too; it has its profile only.
+    expect(await m.getViewer()).toMatchObject({ id, email: 'login.ok@example.local', workspace: null });
     expect((await m.User.findById(id).lean())?.lastLoginAt).toBeInstanceOf(Date);
   });
 

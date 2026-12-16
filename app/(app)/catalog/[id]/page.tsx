@@ -85,8 +85,8 @@ async function Course({
         description={`${formatCredits(course.credits)} (${plural(creditTotal(course.credits), 'credit')}) · Coordinator: ${course.coordinator?.name ?? 'not assigned'}`}
         actions={
           <>
-            {course.isAdmin && <CoordinatorDialog course={course} search={coord} />}
-            {course.isAdmin && (
+            {course.canAssign && <CoordinatorDialog course={course} search={coord} />}
+            {course.canEdit && (
               <FormDialog
                 trigger={
                   <Button variant="outline">
@@ -199,7 +199,7 @@ function Readiness({ course }: { course: CatalogCourse }) {
     },
   };
   const steps: ChecklistStep[] = course.readiness.map(({ key, done }) => {
-    const canDo = key === 'coordinator' ? course.isAdmin : course.canEdit;
+    const canDo = key === 'coordinator' ? course.canAssign : course.canEdit;
     return {
       title: step[key].title,
       detail: done ? step[key].done : step[key].todo,
@@ -327,7 +327,7 @@ function Programmes({ course }: { course: CatalogCourse }) {
         <ul className="surface grid gap-2 p-4 text-sm">
           {course.programmes.map((p) => (
             <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-2">
-              {course.isAdmin ? (
+              {course.linksProgrammes ? (
                 <Link href={`/admin/programs/${p.id}`} className="font-medium hover:underline">
                   {p.code} · {p.name}
                 </Link>

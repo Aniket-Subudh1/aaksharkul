@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import { BellIcon, CalendarBlankIcon } from '@phosphor-icons/react/ssr';
-import { AppAccount, AppBreadcrumb, AppNav } from '@/components/app-nav';
+import { AppAccount, AppBreadcrumb, AppNav, type Menu } from '@/components/app-nav';
 import { BrandMark } from '@/components/brand-mark';
 import { NavProgress } from '@/components/nav-progress';
 import { PageSkeleton } from '@/components/page-skeleton';
@@ -19,10 +19,12 @@ import {
   SidebarRail,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
-import { getViewer } from '@/lib/auth/session';
+import { getViewer, type Viewer } from '@/lib/auth/session';
+import { getViewerFacts } from '@/lib/data/classroom';
 import { unreadCount } from '@/lib/data/notifications';
-import { formatLongDate, initials, ROLE_LABEL } from '@/lib/format';
-import { BRAND, ROLES } from '@/lib/schemas/common';
+import { formatLongDate, initials } from '@/lib/format';
+import { BRAND } from '@/lib/schemas/common';
+import type { Permission } from '@/lib/schemas/permissions';
 
 // FleetYo's outlined controls in the top bar: white on a hairline, a faint grey on hover.
 const PILL =
@@ -32,12 +34,12 @@ async function Account() {
   await connection();
   const viewer = await getViewer();
   if (!viewer) return null;
-  const role = ROLES.find((r) => viewer.roles.includes(r));
+  const member = viewer.membership;
   return (
     <AppAccount
       name={viewer.name}
       email={viewer.email}
-      role={role ? ROLE_LABEL[role] : ''}
+      role={member ? member.roleNames.join(', ') || (member.candidate ? 'Candidate' : '') : ''}
       initials={initials(viewer.name)}
     />
   );
@@ -46,7 +48,8 @@ async function Account() {
 // COM-03: the unread count on a small red badge over the bell.
 async function Bell() {
   await connection();
-  const unread = await unreadCount();
+  // Someone with no workspace (their profile only) has no notifications to count.
+  const unread = (await getViewer())?.workspace ? await unreadCount() : 0;
   return (
     <Link
       href="/notifications"
@@ -63,16 +66,46 @@ async function Bell() {
   );
 }
 
+// M19 §7.9: who sees each menu item, by permission and by what the viewer does in this workspace. A test candidate
+// has only their tests.
+async function menuOf(viewer: Viewer | null): Promise<Menu> {
+  if (!viewer?.membership) return { shown: [], learner: true };
+  if (viewer.membership.candidate) return { shown: ['/tests'], learner: true };
+  const facts = await getViewerFacts();
+  const has = (permission: Permission) => viewer.permissions.has(permission);
+  const items: [string, boolean][] = [
+    ['/home', true],
+    ['/courses', true],
+    ['/meetings', true],
+    ['/catalog', has('courses.create') || has('courses.manage')],
+    ['/tests', has('tests.create') || facts.takesTests],
+    ['/results', facts.learns],
+    ['/reports', has('reports.view')],
+    ['/admin', has('structure.manage')],
+    ['/admin/departments', has('structure.manage')],
+    ['/admin/programs', has('structure.manage')],
+    ['/admin/terms', has('structure.manage')],
+    ['/admin/offerings', has('courses.manage')],
+    ['/admin/exams', has('evaluation.manage')],
+    ['/admin/audit', has('audit.view')],
+    ['/admin/users', has('members.view')],
+    ['/admin/settings', has('workspace.settings')],
+    ['/admin/integrations', has('workspace.settings')],
+  ];
+  return {
+    shown: items.flatMap(([href, shown]) => (shown ? [href] : [])),
+    learner: viewer.permissions.size === 0 && !facts.teaches,
+  };
+}
+
 async function Nav() {
   await connection();
-  const viewer = await getViewer();
-  return <AppNav roles={viewer?.roles ?? []} />;
+  return <AppNav menu={await menuOf(await getViewer())} />;
 }
 
 async function Crumbs() {
   await connection();
-  const viewer = await getViewer();
-  return <AppBreadcrumb roles={viewer?.roles ?? []} />;
+  return <AppBreadcrumb menu={await menuOf(await getViewer())} />;
 }
 
 async function Today() {

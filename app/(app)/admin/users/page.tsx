@@ -18,18 +18,18 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireViewer } from '@/lib/auth/session';
 import { getUserFormOptions, getUserStats, listUsers } from '@/lib/data/users';
-import { initials, ROLE_LABEL, statusTone } from '@/lib/format';
-import { page as pageParam, pageSize, ROLES } from '@/lib/schemas/common';
+import { initials, statusTone } from '@/lib/format';
+import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
+import { MEMBERSHIP_STATUSES } from '@/lib/schemas/workspace';
 
 export const metadata: Metadata = { title: 'Users' };
-
-const STATUSES = ['invited', 'active', 'disabled'] as const;
 
 const Search = z.object({
   page: pageParam.catch(1),
   q: z.string().trim().max(100).optional().catch(undefined),
-  role: z.enum(ROLES).optional().catch(undefined),
-  status: z.enum(STATUSES).optional().catch(undefined),
+  // M19: a role of this workspace, by id.
+  role: objectId.optional().catch(undefined),
+  status: z.enum(MEMBERSHIP_STATUSES).optional().catch(undefined),
 });
 
 export default function UsersPage({ searchParams }: PageProps<'/admin/users'>) {
@@ -43,9 +43,12 @@ export default function UsersPage({ searchParams }: PageProps<'/admin/users'>) {
 async function Users({ searchParams }: { searchParams: PageProps<'/admin/users'>['searchParams'] }) {
   'use cache: private';
   cacheLife('screen');
-  const viewer = await requireViewer(['admin', 'support']);
+  const viewer = await requireViewer('members.view');
   const { page, q, role, status } = Search.parse(await searchParams);
-  const [{ rows, total }, stats] = await Promise.all([listUsers(page, { q, role, status }), getUserStats()]);
+  const [{ rows, total, roles }, stats] = await Promise.all([
+    listUsers(page, { q, roleId: role, status }),
+    getUserStats(),
+  ]);
   const query = Object.fromEntries(
     Object.entries({ q, role, status }).filter((entry): entry is [string, string] => Boolean(entry[1])),
   );
@@ -53,9 +56,9 @@ async function Users({ searchParams }: { searchParams: PageProps<'/admin/users'>
     <PageHeader
       icon={<PageIcon name="users" />}
       title="Users"
-      description="Everyone who can sign in: students, faculty, heads of department and staff."
+      description="Everyone in this workspace: students, teachers, heads of department and staff."
       actions={
-        viewer.roles.includes('admin') && (
+        viewer.permissions.has('members.manage') && (
           <>
             <ImportUsers />
             <NewUser />
@@ -65,8 +68,7 @@ async function Users({ searchParams }: { searchParams: PageProps<'/admin/users'>
       stats={[
         { label: 'Users', value: stats.total, icon: <PageIcon name="users" className="size-7" /> },
         { label: 'Students', value: stats.students, icon: <PageIcon name="students" className="size-7" /> },
-        { label: 'Faculty and HoDs', value: stats.staff, icon: <PageIcon name="faculty" className="size-7" /> },
-        { label: 'Yet to sign in', value: stats.invited, icon: <PageIcon name="envelope" className="size-7" /> },
+        { label: 'Teachers and HoDs', value: stats.staff, icon: <PageIcon name="faculty" className="size-7" /> },
       ]}
     >
       <FilterForm
@@ -76,15 +78,15 @@ async function Users({ searchParams }: { searchParams: PageProps<'/admin/users'>
       >
         <NativeSelect name="role" aria-label="Role" defaultValue={role ?? ''}>
           <NativeSelectOption value="">Any role</NativeSelectOption>
-          {ROLES.map((r) => (
-            <NativeSelectOption key={r} value={r}>
-              {ROLE_LABEL[r]}
+          {roles.map((r) => (
+            <NativeSelectOption key={r.id} value={r.id}>
+              {r.name}
             </NativeSelectOption>
           ))}
         </NativeSelect>
         <NativeSelect name="status" aria-label="Status" defaultValue={status ?? ''}>
           <NativeSelectOption value="">Any status</NativeSelectOption>
-          {STATUSES.map((s) => (
+          {MEMBERSHIP_STATUSES.map((s) => (
             <NativeSelectOption key={s} value={s}>
               {s.charAt(0).toUpperCase() + s.slice(1)}
             </NativeSelectOption>
@@ -118,9 +120,9 @@ async function Users({ searchParams }: { searchParams: PageProps<'/admin/users'>
             header: 'Roles',
             cell: (u) => (
               <span className="flex flex-wrap gap-1">
-                {u.roles.map((r) => (
+                {u.roleNames.map((r) => (
                   <span key={r} className="bg-muted rounded-md px-2 py-0.5 text-xs">
-                    {ROLE_LABEL[r]}
+                    {r}
                   </span>
                 ))}
               </span>
@@ -142,7 +144,7 @@ async function Users({ searchParams }: { searchParams: PageProps<'/admin/users'>
 }
 
 async function NewUser() {
-  const { departments, schools, batches } = await getUserFormOptions();
+  const { roles, departments, schools, batches } = await getUserFormOptions();
   return (
     <FormDialog
       trigger={
@@ -153,7 +155,7 @@ async function NewUser() {
       size="wide"
       icon={<PageIcon name="users" className="size-8" />}
       title="New user"
-      description="The person receives an email to set their password. Fill in the student fields for a student and the staff fields for faculty or head of department."
+      description="Someone new receives an email to set their password. Fill in the student fields for a student and the staff fields for a teacher or head of department."
       openParam="user"
       action={createUser}
       submitLabel="Create and invite"
@@ -170,17 +172,17 @@ async function NewUser() {
       <fieldset className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">Roles</legend>
         <div className="flex flex-wrap gap-2">
-          {ROLES.map((r) => (
+          {roles.map((r) => (
             <label
-              key={r}
+              key={r.id}
               className="ring-border has-checked:bg-primary/10 has-checked:ring-primary/40 flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ring-1 transition-colors"
             >
-              <input type="checkbox" name="roles[]" value={r} className="accent-primary size-4" />
-              {ROLE_LABEL[r]}
+              <input type="checkbox" name="roleIds[]" value={r.id} className="accent-primary size-4" />
+              {r.name}
             </label>
           ))}
         </div>
-        <FieldErrors name="roles[]" />
+        <FieldErrors name="roleIds[]" />
       </fieldset>
       <fieldset className="bg-muted/50 grid gap-5 rounded-md p-4 sm:grid-cols-3">
         <legend className="sr-only">Student</legend>
@@ -204,8 +206,8 @@ async function NewUser() {
         </Field>
       </fieldset>
       <fieldset className="bg-muted/50 grid gap-5 rounded-md p-4 sm:grid-cols-2">
-        <legend className="sr-only">Faculty, head of department and dean</legend>
-        <p className="eyebrow sm:col-span-2">Faculty, head of department and dean</p>
+        <legend className="sr-only">Teacher, head of department and dean</legend>
+        <p className="eyebrow sm:col-span-2">Teacher, head of department and dean</p>
         <Field name="employeeId" label="Employee id">
           <Input name="employeeId" maxLength={30} />
         </Field>

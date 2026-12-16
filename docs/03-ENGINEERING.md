@@ -229,10 +229,11 @@ Imports `zod` only. Messages are written for the person on screen. Form strings 
 
 ### 3.4 Session and record access — `lib/auth/session.ts`, `lib/auth/access.ts`
 
-- `getViewer()` is React `cache()` around `readViewer`, which runs inside `'use cache: private'` with `cacheLife({ stale: 300 })`; no server stores it. With no cookie it accepts the student app's bearer token (`lib/mobile/session.ts`). `loadViewer(uid, sv)` returns the user only while active and on the same `sessionVersion`.
-- `requireViewer(roles?)`: no viewer → `redirect('/login')`; no matching role → `redirect('/home')`.
-- `offeringAccess(viewer, offeringId)` answers `teach`, `assist`, `learn` or `oversee`, or calls `notFound()` (rules: §5.2). `requireTeach` covers set-up and marks; `requireInstructor` adds assistants for lessons, live classes, assessments, grading, projects and the bank. Also `assessmentAccess`, `roomAccess`, `bankAccess`, `requireCourseEditor`.
-- From M19: the cookie also holds the active workspace (`ws`); `requireViewer({ can })` replaces role lists, where `can` is a `Permission`, `'member'` or `'account'`; `can(viewer, permission, where?)` and `scopeFilter` join `lib/auth/access.ts`; the console uses `requirePlatform()`.
+- `getViewer()` is React `cache()` around `readViewer`, which runs inside `'use cache: private'` with `cacheLife({ stale: 300 })`; no server stores it. With no cookie it accepts the student app's bearer token (`lib/mobile/session.ts`). `loadViewer(uid, sv)` returns the viewer only while the account is active and on the same `sessionVersion`.
+- The viewer (M19): `{ id, name, email, workspace, membership, permissions }`. `workspace` and `membership` are the active membership's (until T7's switcher, the one used last) and null without one or when the workspace is suspended; `membership` holds `candidate`, `scope`, the role names and the presets among them; `permissions` is the union of its roles' (`permissionsOf`), limited to the workspace's modules.
+- `requireViewer(can)`, where `can` is a `Permission`, `'member'` or `'account'`: no viewer → `redirect('/login')`; no workspace for a member gate → `redirect('/profile')` (sign-up's workspace step from T6); no permission → `redirect('/home')`.
+- `offeringAccess(viewer, offeringId)` answers `teach`, `manage`, `assist`, `oversee` or `learn`, or calls `notFound()` (rules: §5.2). `leads(access)` (teach or manage) covers set-up and marks (`requireTeach`); `instructs(access)` adds assistants for lessons, live classes, assessments, grading, projects and the bank (`requireInstructor`). Also `assessmentAccess`, `roomAccess`, `bankAccess`, `requireCourseEditor`.
+- Scope: `can(viewer, permission, where?)`, `canAtRun(viewer, permission, run)`, `scopeFilter(viewer, permission)`, `scopeDepartments`, `overseer(viewer)` (a per-run test for lists) and `departmentScope` (reports).
 
 ### 3.5 DAL read — `lib/data/notifications.ts` `listMyNotifications`; `lib/data/classroom.ts` `getClassroom`; `lib/data/settings.ts` `getSettings`
 
@@ -243,11 +244,11 @@ Imports `zod` only. Messages are written for the person on screen. Form strings 
 
 ### 3.6 Server Action — `lib/action.ts` `action`; `app/(app)/admin/settings/actions.ts` `saveSettings`; `app/(app)/admin/actions.ts` `saveTerm`
 
-- `action({ input, roles }, run)` (from M19 `action({ input, can }, run)`, 02 §9.2) parses `FormData` or a plain object with Zod, refuses without a viewer (UNAUTHENTICATED) or role (FORBIDDEN), expires `cacheTags.screens(viewer.id)` (not for the mobile API), runs, and turns errors into `ActionResult` (§4.1). The role check is coarse; the record check inside `run` is mandatory.
+- `action({ input, can }, run)` (02 §9.2) parses `FormData` or a plain object with Zod, refuses without a viewer (UNAUTHENTICATED), without a workspace for a member gate or without the permission (FORBIDDEN), expires `cacheTags.screens(viewer.id)` (not for the mobile API), runs `run` inside `withWorkspace(viewer.workspace.id)` (an `'account'` action without one), and turns errors into `ActionResult` (§4.1). The gate is coarse; the record check inside `run` is mandatory.
 - `publicAction(input, run)` only before sign-in: `app/(auth)/actions.ts`, `app/(auth)/t/[token]/actions.ts`, `app/(room)/m/[token]/actions.ts`.
 - Repeated fields are named `name[]` and arrive as arrays. Expected failures throw `AppError`; `redirect()` and `notFound()` pass through (`unstable_rethrow`), so an access helper ends a tampered id in a 404.
 - After a write, `refresh()` unless you redirect, and `updateTag(tag)` when a cached shared read changed. A `FormDialog` action never redirects; a create returns `{ next }` (§4.1).
-- From M19: `action({ input, can }, run)`, with `can` a `Permission`, `'member'` or `'account'`; it refuses a form from another workspace (CONFLICT) and runs `run` inside `withWorkspace`. The console's actions use `platformAction(input, run)`.
+- From M19 T7: it refuses a form from another workspace (CONFLICT); from T9 the console's actions use `platformAction(input, run)`.
 
 ### 3.7 Page — `app/(app)/courses/page.tsx`, `app/(app)/courses/[offeringId]/marks/page.tsx`, `app/(app)/reports/ce/page.tsx`
 
@@ -323,7 +324,7 @@ type ActionResult<T> =
 | `marks` | `common.ts` | A coerced number 0–1000; the action rounds with `roundHalfUp(x, 2)` |
 | `ids[]` | — | `z.array(objectId).max(n)` with the `name[]` convention |
 | `Email`, `Password`, `NextPath` | `auth.ts` | Trimmed lower-case email; 10–128 characters; a path on this site (one leading `/`, no `//`, no backslash, no spaces, ≤ 500) |
-| `ROLES`, `ASSIGNABLE_ROLES`, `BRAND` | `common.ts` | Today's roles: admin, dean, hod, faculty, student, support, and `candidate`, never assigned by hand. `BRAND.product`, `BRAND.legal` name the product and its publisher |
+| `BRAND` | `common.ts` | `BRAND.product`, `BRAND.legal` name the product and its publisher. Roles are the workspace's (`lib/schemas/permissions.ts`, M19) |
 
 From M19: workspace roles and permissions (`lib/schemas/permissions.ts`) replace the fixed roles.
 
@@ -451,31 +452,32 @@ From M19: one workspace's data must never reach another; the tenant plugin fails
 
 ### 5.2 Data scoping rules
 
-Two checks, always both: the role (`action({ roles })`, `requireViewer(roles)`) and the record (`lib/auth/access.ts`). A class's access, from `offeringAccess`:
+Two checks, always both: the permission (`action({ can })`, `requireViewer(can)`) and the record (`lib/auth/access.ts`). A class's access, from `offeringAccess`:
 
 | Access | Who | Allows |
 |---|---|---|
-| `oversee` | Admins; a head of department for their department; a dean for their school's departments | Admins everything; the others read |
+| `manage` | `courses.manage` within the viewer's scope: an admin everywhere, a head of department in their department | Everything in the class (`requireTeach`) |
+| `oversee` | `courses.view` within the viewer's scope: a dean in their school's departments | Read |
 | `teach` | Listed in the class's `facultyIds` | Everything in the class (`requireTeach`) |
 | `assist` | Listed in `assistantIds` | Day-to-day work (`requireInstructor`), not set-up or marks |
 | `learn` | An active enrolment in a class that is not a draft | Their own records only |
 
 | Data | Learner | Teacher, assistant | Head of department, dean | Admin |
 |---|---|---|---|---|
-| Classes | Enrolled, not a draft | Their own | Their departments' | All |
-| Lessons, assessments | Published lessons; assessments not in draft | All of the class | All (read) | All |
-| Submissions, attendance, internal marks, progress | Own | The class's | The class's (read) | All |
+| Classes | Enrolled, not a draft | Their own | Their scope's | All |
+| Lessons, assessments | Published lessons; assessments not in draft | All of the class | All (the dean reads; the head of department changes) | All |
+| Submissions, attendance, internal marks, progress | Own | The class's | The class's (the dean reads; the head of department changes) | All |
 | Engagement | Never shown | The class's | The class's | All |
 | End-semester marks, grade sheets | Own, once published | — | — | All |
-| Standalone tests | Those a link let them into; own attempts | Their own (manage) | — | All (manage) |
+| Standalone tests | Those a link let them into; own attempts | Their own (manage) | — | Their own (manage) |
 | Proctoring records | Own warning count and messages, never own snapshots | Tests they manage | Read | All |
 | Meetings | Its hosts and members only, whatever the role, admins included | | | |
-| Users | Self | Students of their classes (name, roll number, email) | Users of their departments | All |
-| Catalogue courses | Through a class | Read all; edit where they coordinate | Read | All |
+| Users | Self | Students of their classes (name, roll number, email) | Users of their departments | All (`members.view`) |
+| Catalogue courses | Through a class | Read all; edit where they coordinate or teach a run | Read | All |
 
 - Filter **inside the query**, never by filtering results in JavaScript. Never accept a `studentId` from a learner: use `viewer.id`. Never trust a hidden field for ownership: re-check the `offeringId` a form sends.
 - An assessment's access comes from the assessment (`assessmentAccess`: `manage`, `oversee`, `take`); a page under a class 404s for another class's assessment. A `candidate` reaches only their granted tests and their own results.
-- A catalogue course is edited by admins and its coordinator (`requireCourseEditor`); anyone else gets FORBIDDEN and sees no Edit button.
+- A catalogue course is edited by its coordinator, the teachers of its runs and whoever runs every course (`requireCourseEditor`); anyone else gets FORBIDDEN and sees no Edit button. Its coordinator is chosen by whoever runs every course.
 
 From M19: every tenant-owned record carries `workspaceId`; a query outside `withWorkspace` or the request's scope throws `NoWorkspace`, and only allow-listed functions run in `acrossWorkspaces`. Inside a course, access still comes from the course; a scoped membership limits a permission to its schools, departments or batches (`02-ARCHITECTURE.md` §9).
 
@@ -707,7 +709,7 @@ From M19: a tab, menu item or field of a module that is off does not appear (`01
 ### 6.6 Words and formatting
 
 - Plain words for teachers and learners, in sentence case, one meaning each (UX-32); buttons named by what they do (UX-25); empty lists say what will appear and offer the one action that starts it (UX-28). Course outcomes, thinking levels and credit splits appear only where their module is on (`01-PRODUCT.md` §9). Planned: the words of the workspace's kind (`01-PRODUCT.md` §6.4).
-- `lib/format.ts`: `formatDateTime()` gives `12 Oct 2026, 10:30 AM` in IST; relative time only in due labels (`formatDue()`); marks as `36 / 50` (`formatMarks`); percentages with at most 2 decimals and no trailing zeros (`formatPct`); labels for roles, statuses and kinds (`ROLE_LABEL`, `statusTone`, the `*_LABEL` maps).
+- `lib/format.ts`: `formatDateTime()` gives `12 Oct 2026, 10:30 AM` in IST; relative time only in due labels (`formatDue()`); marks as `36 / 50` (`formatMarks`); percentages with at most 2 decimals and no trailing zeros (`formatPct`); labels for statuses and kinds (`statusTone`, the `*_LABEL` maps); a role's name is the workspace's own.
 - Errors come from `AppError` messages (§4.1), never a stack trace or vendor text. The interface is English.
 
 ### 6.7 Accessibility and responsiveness

@@ -19,6 +19,7 @@ import { env } from '@/lib/env';
 import { Assessment } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
 import { Otp } from '@/lib/models/otp';
 import { Submission } from '@/lib/models/submission';
@@ -64,7 +65,7 @@ afterAll(async () => {
 
 // A published standalone test with one answer worth 2 marks, open for the hour around now.
 async function standalone(over: Record<string, unknown> = {}) {
-  const owner = await makeUser({ roles: ['faculty'] });
+  const owner = await makeUser({ presets: ['teacher'] });
   const right = newId();
   const item = {
     _id: newId(),
@@ -106,11 +107,12 @@ async function queuedMail(to: string) {
 }
 
 describe('standalone tests (TP-02)', () => {
-  it('are made by faculty and admins, open in the builder and belong to their maker', async () => {
+  // M19 §6.4: made by whoever has `tests.create`; a standalone test is its owners' alone, the admins' included.
+  it('are made by teachers and admins, open in the builder and belong to their maker', async () => {
     const [faculty, other, admin, student] = await Promise.all([
-      makeUser({ roles: ['faculty'] }),
-      makeUser({ roles: ['faculty'] }),
-      makeUser({ roles: ['admin'] }),
+      makeUser({ presets: ['teacher'] }),
+      makeUser({ presets: ['teacher'] }),
+      makeUser({ presets: ['admin'] }),
       makeUser(),
     ]);
     const input = { mode: 'quiz', title: 'Placement round 1', opensAt: istLocal(60), closesAt: istLocal(120) } as const;
@@ -127,7 +129,8 @@ describe('standalone tests (TP-02)', () => {
     await signInAs(other);
     await expect(getBuilder(aid)).rejects.toThrow(NOT_FOUND);
     await signInAs(admin);
-    expect((await getBuilder(aid)).canEdit).toBe(true);
+    await expect(getBuilder(aid)).rejects.toThrow(NOT_FOUND);
+    expect(await createTest({ ...input, title: 'Admin round' })).toMatchObject({ ok: true });
   });
 
   it('lists the tests a member of staff runs, and the tests a link let anyone into', async () => {
@@ -149,7 +152,7 @@ describe('standalone tests (TP-02)', () => {
 describe('share links (TP-01)', () => {
   it('are made by whoever manages the test, never for guests on a course, and at most 20', async () => {
     const { owner, aid } = await standalone();
-    const faculty = await makeUser({ roles: ['faculty'] });
+    const faculty = await makeUser({ presets: ['teacher'] });
     const offering = await makeOffering({ facultyIds: [faculty._id] });
     const course = await makeAssessment({ offeringId: offering._id, createdBy: faculty._id });
     await signInAs(faculty);
@@ -267,7 +270,7 @@ describe('share links (TP-01)', () => {
   });
 
   it('takes an enrolled student to their course assessment without a grant', async () => {
-    const faculty = await makeUser({ roles: ['faculty'] });
+    const faculty = await makeUser({ presets: ['teacher'] });
     const offering = await makeOffering({ facultyIds: [faculty._id] });
     const course = await makeAssessment({ offeringId: offering._id, createdBy: faculty._id });
     const student = await makeUser();
@@ -348,7 +351,9 @@ describe('guests (TP-03)', () => {
     });
     await expect(verifyGuestCode({ ...verify, code })).rejects.toMatchObject(redirectsTo(`/tests/${aid}`));
     const guest = await User.findOne({ email }).lean();
-    expect(guest).toMatchObject({ name: 'Riya Patnaik', roles: ['candidate'], status: 'active' });
+    expect(guest).toMatchObject({ name: 'Riya Patnaik', status: 'active' });
+    // M19: a candidate of the link's workspace, holding no role.
+    expect(await Membership.findOne({ userId: guest?._id }).lean()).toMatchObject({ candidate: true, roleIds: [] });
     expect(guest?.passwordHash).toBeUndefined();
     expect((await getViewer())?.id).toBe(String(guest?._id));
     expect(await TestGrant.exists({ assessmentId: aid, userId: guest?._id })).toBeTruthy();
@@ -356,10 +361,15 @@ describe('guests (TP-03)', () => {
     expect((await TestLink.findById(shared._id).lean())?.uses).toBe(1);
   });
 
-  it('never sign in an LMS account, and stop after five wrong codes', async () => {
+  // M19: an account with a password signs in with it, never with a code.
+  it('never sign in an account that has a password, and stop after five wrong codes', async () => {
     const { aid } = await standalone();
     const shared = await link(aid, { audience: 'guests' });
-    const staff = await makeUser({ roles: ['faculty'], email: `staff${newId().toHexString()}@example.org` });
+    const staff = await makeUser({
+      presets: ['teacher'],
+      email: `staff${newId().toHexString()}@example.org`,
+      passwordHash: 'set',
+    });
     freshBrowser();
     const fields = { token: shared.token, name: 'Someone', consent: 'true' };
     expect(await registerGuest({ ...fields, email: staff.email })).toMatchObject({
@@ -388,7 +398,7 @@ describe('guests (TP-03)', () => {
     const { aid } = await standalone();
     const shared = await link(aid, { audience: 'guests', accessCode: 'GO', maxUses: 1, uses: 1, active: false });
     const email = `back${newId().toHexString()}@gmail.com`;
-    const guest = await makeUser({ roles: ['candidate'], email, name: 'Riya Patnaik' });
+    const guest = await makeUser({ candidate: true, email, name: 'Riya Patnaik' });
     await TestGrant.create({ assessmentId: aid, userId: guest._id, linkId: shared._id, grantedAt: new Date() });
     freshBrowser();
     expect(
@@ -426,7 +436,7 @@ describe('a standalone test, start to finish', () => {
       maxMarks: 4,
     });
     const textId = String(test.items[0]?._id);
-    const candidate = await makeUser({ roles: ['candidate'], email: `c${newId().toHexString()}@gmail.com` });
+    const candidate = await makeUser({ candidate: true, email: `c${newId().toHexString()}@gmail.com` });
     await TestGrant.create({ assessmentId: aid, userId: candidate._id, linkId: newId(), grantedAt: new Date() });
     await signInAs(candidate);
     await expect(startAttempt({ assessmentId: aid, agree: 'true' })).rejects.toMatchObject(

@@ -53,11 +53,11 @@ async function world() {
     outcomeTitles: [{ code: 'PO1', title: 'Engineering knowledge' }],
   });
   const faculty = await makeUser({
-    roles: ['faculty'],
+    presets: ['teacher'],
     name: 'Ritu Faculty',
     email: `ritu.${String(co1)}@example.test`,
   });
-  const student = await makeUser({ roles: ['student'], name: 'Sanjay Student', rollNo: `R${String(co2).slice(-6)}` });
+  const student = await makeUser({ presets: ['student'], name: 'Sanjay Student', rollNo: `R${String(co2).slice(-6)}` });
   const offering = await makeOffering({ courseId: course._id, programId: program._id, facultyIds: [faculty._id] });
   const test = await makeAssessment({ offeringId: offering._id, status: 'draft' });
   return { co1: String(co1), co2: String(co2), course, program, faculty, student, offering, test };
@@ -105,7 +105,7 @@ describe('suggestItemTags', () => {
     expect(await suggestItemTags(form({ prompt: doc('Q?'), assessmentId: String(standalone._id) }))).toMatchObject({
       code: 'CONFLICT',
     });
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     await expect(suggestItemTags(form({ prompt: doc('Q?'), offeringId: String(w.offering._id) }))).rejects.toThrow(
       'NEXT_HTTP_ERROR_FALLBACK;404',
     );
@@ -115,7 +115,7 @@ describe('suggestItemTags', () => {
 describe('suggestCoMap', () => {
   it('asks with the programme’s titled outcomes only, names the untitled, and changes no map', async () => {
     const w = await world();
-    const admin = await makeUser({ roles: ['admin'] });
+    const admin = await makeUser({ presets: ['admin'] });
     await signInAs(admin);
     ai.map.mockResolvedValue([{ co: 'CO2', outcome: 'PO1', level: 3, rationale: 'Files are core knowledge.' }]);
     const result = await suggestCoMap({ courseId: String(w.course._id), offeringId: String(w.offering._id) });
@@ -140,7 +140,7 @@ describe('suggestCoMap', () => {
       { programId: w.program._id, courseId: w.course._id, courseCode: w.course.code, basket: 'Core' },
       { programId: earlier._id, courseId: w.course._id, courseCode: w.course.code, basket: 'Core' },
     ]);
-    await signInAs(await makeUser({ roles: ['admin'] }));
+    await signInAs(await makeUser({ presets: ['admin'] }));
     ai.map.mockResolvedValue(null);
     expect(await suggestCoMap({ courseId: String(w.course._id) })).toEqual({ ok: true, data: null });
     expect(ai.map.mock.calls.at(-1)?.[0].outcomes).toEqual([

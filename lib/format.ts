@@ -1,20 +1,9 @@
 import type { AssessmentMode, ItemType, ProctorEvent } from '@/lib/schemas/assessment';
-import type { Role } from '@/lib/schemas/common';
 import type { EngagementBand, EngagementSignal, EngagementTrend } from '@/lib/schemas/engagement';
 import type { RUBRICS } from '@/lib/domain/evaluation';
 import { roundHalfUp } from '@/lib/domain/round';
 import type { RubricComponent, TheoryPart, Trend } from '@/lib/schemas/marks';
 import type { OfferingNeed } from '@/lib/schemas/structure';
-
-export const ROLE_LABEL: Record<Role, string> = {
-  admin: 'Administrator',
-  dean: 'Dean',
-  hod: 'Head of department',
-  faculty: 'Faculty',
-  student: 'Student',
-  support: 'Support',
-  candidate: 'Candidate',
-};
 
 const IST = 'Asia/Kolkata';
 const dateFormat = new Intl.DateTimeFormat('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' });
@@ -90,6 +79,7 @@ const TONE: Record<string, Tone> = {
   draft: 'secondary',
   upcoming: 'secondary',
   disabled: 'danger',
+  suspended: 'danger',
   archived: 'outline',
   closed: 'outline',
   retired: 'outline',

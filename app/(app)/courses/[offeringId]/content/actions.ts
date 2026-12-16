@@ -38,7 +38,6 @@ import {
 import type { UploadedFile } from '@/lib/schemas/uploads';
 
 const MAX_MODULES = 40;
-const TEACH = ['admin', 'faculty'] as const;
 
 async function requireModule(offeringId: string, moduleId: string) {
   if (!(await Offering.exists({ _id: offeringId, 'modules._id': moduleId }))) {
@@ -99,7 +98,7 @@ async function teachLesson(viewer: Viewer, offeringId: string, lessonId: string)
 }
 
 export const saveModule = action(
-  { input: SaveModule, roles: TEACH },
+  { input: SaveModule, can: 'member' },
   async ({ offeringId, moduleId, title, summary }, viewer) => {
     await requireInstructor(viewer, offeringId);
     await db();
@@ -127,7 +126,7 @@ export const saveModule = action(
 );
 
 // Only an empty module goes; its lessons are moved or deleted first, each by its own rule.
-export const deleteModule = action({ input: ModuleRef, roles: TEACH }, async ({ offeringId, moduleId }, viewer) => {
+export const deleteModule = action({ input: ModuleRef, can: 'member' }, async ({ offeringId, moduleId }, viewer) => {
   await requireInstructor(viewer, offeringId);
   await db();
   const lessons = await Lesson.countDocuments({ offeringId, moduleId });
@@ -143,7 +142,7 @@ export const deleteModule = action({ input: ModuleRef, roles: TEACH }, async ({ 
   refresh();
 });
 
-export const reorderModules = action({ input: ReorderModules, roles: TEACH }, async (input, viewer) => {
+export const reorderModules = action({ input: ReorderModules, can: 'member' }, async (input, viewer) => {
   await requireInstructor(viewer, input.offeringId);
   await db();
   const offering = await Offering.findById(input.offeringId, { 'modules._id': 1 }).lean();
@@ -169,7 +168,7 @@ export const reorderModules = action({ input: ReorderModules, roles: TEACH }, as
   refresh();
 });
 
-export const reorderLessons = action({ input: ReorderLessons, roles: TEACH }, async (input, viewer) => {
+export const reorderLessons = action({ input: ReorderLessons, can: 'member' }, async (input, viewer) => {
   await requireInstructor(viewer, input.offeringId);
   await db();
   const lessons = await Lesson.find({ offeringId: input.offeringId, moduleId: input.moduleId }, { _id: 1 }).lean();
@@ -189,7 +188,7 @@ export const reorderLessons = action({ input: ReorderLessons, roles: TEACH }, as
   refresh();
 });
 
-export const moveLessonToModule = action({ input: MoveLessonToModule, roles: TEACH }, async (input, viewer) => {
+export const moveLessonToModule = action({ input: MoveLessonToModule, can: 'member' }, async (input, viewer) => {
   const lesson = await teachLesson(viewer, input.offeringId, input.lessonId);
   await requireModule(input.offeringId, input.moduleId);
   if (lesson.moduleId.equals(input.moduleId)) return;
@@ -203,7 +202,7 @@ export const moveLessonToModule = action({ input: MoveLessonToModule, roles: TEA
 
 // Publish all or unpublish all of a module's lessons at once (students are not notified, as for one lesson).
 export const setModulePublished = action(
-  { input: SetModulePublished, roles: TEACH },
+  { input: SetModulePublished, can: 'member' },
   async ({ offeringId, moduleId, published }, viewer) => {
     await requireInstructor(viewer, offeringId);
     await db();
@@ -217,7 +216,7 @@ export const setModulePublished = action(
   },
 );
 
-export const createLesson = action({ input: CreateLesson, roles: TEACH }, async (input, viewer) => {
+export const createLesson = action({ input: CreateLesson, can: 'member' }, async (input, viewer) => {
   await requireInstructor(viewer, input.offeringId);
   await db();
   await requireModule(input.offeringId, input.moduleId);
@@ -261,7 +260,7 @@ export const createLesson = action({ input: CreateLesson, roles: TEACH }, async 
   refresh();
 });
 
-export const updateLesson = action({ input: UpdateLesson, roles: TEACH }, async (input, viewer) => {
+export const updateLesson = action({ input: UpdateLesson, can: 'member' }, async (input, viewer) => {
   await requireInstructor(viewer, input.offeringId);
   await db();
   await requireModule(input.offeringId, input.moduleId);
@@ -293,7 +292,7 @@ export const updateLesson = action({ input: UpdateLesson, roles: TEACH }, async 
 
 // A document can always be swapped. A video only until a student has watched any of it: their seconds watched belong
 // to the old file (A-82). The new video gets a new frame and phone copy; the old objects go once the write is done.
-export const replaceLessonFile = action({ input: ReplaceLessonFile, roles: TEACH }, async (input, viewer) => {
+export const replaceLessonFile = action({ input: ReplaceLessonFile, can: 'member' }, async (input, viewer) => {
   const lesson = await teachLesson(viewer, input.offeringId, input.lessonId);
   if (lesson.kind === 'link') throw new AppError('VALIDATION', 'A link lesson has no file. Edit its link instead.');
   const old = [lesson.fileKey, lesson.lowKey, lesson.frameKey].flatMap((key) => (key ? [key] : []));
@@ -327,7 +326,7 @@ export const replaceLessonFile = action({ input: ReplaceLessonFile, roles: TEACH
   refresh();
 });
 
-export const setLessonThumb = action({ input: SetLessonThumb, roles: TEACH }, async (input, viewer) => {
+export const setLessonThumb = action({ input: SetLessonThumb, can: 'member' }, async (input, viewer) => {
   const lesson = await teachLesson(viewer, input.offeringId, input.lessonId);
   const thumbKey = ownUpload(input['thumb[]'][0], 'lesson-thumb', input.offeringId, viewer.id).fileKey;
   await Lesson.updateOne({ _id: lesson._id }, { $set: { thumbKey } });
@@ -337,7 +336,7 @@ export const setLessonThumb = action({ input: SetLessonThumb, roles: TEACH }, as
 });
 
 // The video's own frame shows again; other lessons fall back to their type's mark.
-export const clearLessonThumb = action({ input: LessonRef, roles: TEACH }, async (input, viewer) => {
+export const clearLessonThumb = action({ input: LessonRef, can: 'member' }, async (input, viewer) => {
   const lesson = await teachLesson(viewer, input.offeringId, input.lessonId);
   if (!lesson.thumbKey) return;
   await Lesson.updateOne({ _id: lesson._id }, { $unset: { thumbKey: 1 } });
@@ -346,7 +345,7 @@ export const clearLessonThumb = action({ input: LessonRef, roles: TEACH }, async
   refresh();
 });
 
-export const addLessonNotes = action({ input: AddLessonNotes, roles: TEACH }, async (input, viewer) => {
+export const addLessonNotes = action({ input: AddLessonNotes, can: 'member' }, async (input, viewer) => {
   const lesson = await teachLesson(viewer, input.offeringId, input.lessonId);
   const notes = notesOf(input['notes[]'], input.offeringId, viewer.id);
   // The limit sits in the filter, so two parallel adds cannot pass five notes.
@@ -363,7 +362,7 @@ export const addLessonNotes = action({ input: AddLessonNotes, roles: TEACH }, as
   refresh();
 });
 
-export const removeLessonNote = action({ input: LessonNoteRef, roles: TEACH }, async (input, viewer) => {
+export const removeLessonNote = action({ input: LessonNoteRef, can: 'member' }, async (input, viewer) => {
   const lesson = await teachLesson(viewer, input.offeringId, input.lessonId);
   // Lessons saved before M03b have no `attachments` (a lean read applies no default).
   const note = (lesson.attachments ?? []).find((a) => a._id.equals(input.noteId));
@@ -375,7 +374,7 @@ export const removeLessonNote = action({ input: LessonNoteRef, roles: TEACH }, a
 });
 
 export const setLessonPublished = action(
-  { input: SetLessonPublished, roles: TEACH },
+  { input: SetLessonPublished, can: 'member' },
   async ({ offeringId, lessonId, published }, viewer) => {
     await requireInstructor(viewer, offeringId);
     await db();
@@ -390,7 +389,7 @@ export const setLessonPublished = action(
 );
 
 // Only a draft nobody has opened can go: progress rows are part of a student's record.
-export const deleteLesson = action({ input: LessonRef, roles: TEACH }, async ({ offeringId, lessonId }, viewer) => {
+export const deleteLesson = action({ input: LessonRef, can: 'member' }, async ({ offeringId, lessonId }, viewer) => {
   await requireInstructor(viewer, offeringId);
   await db();
   const lesson = await Lesson.findOne(
@@ -428,33 +427,30 @@ export const deleteLesson = action({ input: LessonRef, roles: TEACH }, async ({ 
 });
 
 // T8: documents and links are complete when the student says so; videos complete from watch progress.
-export const completeLesson = action(
-  { input: LessonRef, roles: ['student'] },
-  async ({ offeringId, lessonId }, viewer) => {
-    if ((await offeringAccess(viewer, offeringId)) !== 'learn')
-      throw new AppError('FORBIDDEN', 'Only enrolled students complete lessons.');
-    await db();
-    const lesson = await Lesson.findOne({ _id: lessonId, offeringId, published: true }, { kind: 1 }).lean();
-    if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
-    if (lesson.kind === 'video') throw new AppError('VALIDATION', 'A video completes on its own as you watch it.');
-    const now = new Date();
-    try {
-      // Matches only a row that is not complete yet; when the row is already complete the upsert collides with the
-      // unique (lessonId, studentId) index instead, so the lesson is counted once however often this runs.
-      await LessonProgress.updateOne(
-        { lessonId, studentId: viewer.id, completedAt: null },
-        {
-          $set: { completedAt: now, progressPct: 100 },
-          $min: { openedAt: now },
-          $setOnInsert: { offeringId, ranges: [], watchedSec: 0 },
-        },
-        { upsert: true },
-      );
-    } catch (error) {
-      if (isDuplicateKey(error)) return;
-      throw error;
-    }
-    await addEngagement([{ offeringId, studentId: viewer.id, at: now, inc: { lessonsCompleted: 1 } }]);
-    refreshPage();
-  },
-);
+export const completeLesson = action({ input: LessonRef, can: 'member' }, async ({ offeringId, lessonId }, viewer) => {
+  if ((await offeringAccess(viewer, offeringId)) !== 'learn')
+    throw new AppError('FORBIDDEN', 'Only enrolled students complete lessons.');
+  await db();
+  const lesson = await Lesson.findOne({ _id: lessonId, offeringId, published: true }, { kind: 1 }).lean();
+  if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
+  if (lesson.kind === 'video') throw new AppError('VALIDATION', 'A video completes on its own as you watch it.');
+  const now = new Date();
+  try {
+    // Matches only a row that is not complete yet; when the row is already complete the upsert collides with the
+    // unique (lessonId, studentId) index instead, so the lesson is counted once however often this runs.
+    await LessonProgress.updateOne(
+      { lessonId, studentId: viewer.id, completedAt: null },
+      {
+        $set: { completedAt: now, progressPct: 100 },
+        $min: { openedAt: now },
+        $setOnInsert: { offeringId, ranges: [], watchedSec: 0 },
+      },
+      { upsert: true },
+    );
+  } catch (error) {
+    if (isDuplicateKey(error)) return;
+    throw error;
+  }
+  await addEngagement([{ offeringId, studentId: viewer.id, at: now, inc: { lessonsCompleted: 1 } }]);
+  refreshPage();
+});

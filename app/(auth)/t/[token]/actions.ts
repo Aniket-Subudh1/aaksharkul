@@ -19,7 +19,7 @@ import { TestLink } from '@/lib/models/test-link';
 import { User } from '@/lib/models/user';
 import { mailQueue } from '@/lib/queue';
 import { clientIp, limit } from '@/lib/rate-limit';
-import { BRAND, ROLES } from '@/lib/schemas/common';
+import { BRAND } from '@/lib/schemas/common';
 import { linkToken, OpenLink, RegisterGuest, ReturnAsGuest, SignInToTest, VerifyGuestCode } from '@/lib/schemas/tests';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 import { Membership } from '@/lib/models/membership';
@@ -32,7 +32,9 @@ const NOT_OPEN: Record<Exclude<LinkState, 'open'>, string> = {
   full: 'This link has been used as many times as it allows. Ask whoever sent it for a new one.',
 };
 
-const onlyCandidate = (user: { roles: string[] }) => user.roles.every((role) => role === 'candidate');
+// M19: only an account without a password (a guest's, made by a link) signs in with an e-mailed code, so a link is
+// never a way into an account that has one.
+const codeOnly = (user: { passwordHash?: string | null }) => !user.passwordHash;
 
 async function findLink(token: string) {
   await db();
@@ -158,7 +160,7 @@ async function sendCode(link: LinkRead, test: string, email: string, name: strin
 }
 
 // TP-01: someone already signed in continues to the test.
-export const openLink = action({ input: OpenLink, roles: ROLES }, async ({ token, accessCode }, viewer) =>
+export const openLink = action({ input: OpenLink, can: 'account' }, async ({ token, accessCode }, viewer) =>
   inLinkWorkspace(token, async (link) => {
     const back = await alreadyIn(link, viewer.id);
     if (back) {
@@ -202,8 +204,8 @@ export const registerGuest = publicAction(RegisterGuest, async ({ token, name, e
 async function registerWith(link: LinkRead, name: string, email: string, accessCode: string | undefined) {
   if (link.audience !== 'guests')
     throw new AppError('FORBIDDEN', `This link is for ${BRAND.product} users. Sign in instead.`);
-  const existing = await User.findOne({ email }, { roles: 1, status: 1, name: 1 }).lean();
-  if (existing && !onlyCandidate(existing)) {
+  const existing = await User.findOne({ email }, { passwordHash: 1, status: 1, name: 1 }).lean();
+  if (existing && !codeOnly(existing)) {
     throw new AppError(
       'CONFLICT',
       `This email has an ${BRAND.product} account. Sign in with your password below instead.`,
@@ -232,8 +234,8 @@ export const returnAsGuest = publicAction(ReturnAsGuest, async ({ token, email }
 });
 
 async function returnWith(link: LinkRead, email: string) {
-  const user = await User.findOne({ email, status: 'active' }, { roles: 1, name: 1 }).lean();
-  if (!user || !onlyCandidate(user) || !(await alreadyIn(link, String(user._id)))) {
+  const user = await User.findOne({ email, status: 'active' }, { passwordHash: 1, name: 1 }).lean();
+  if (!user || !codeOnly(user) || !(await alreadyIn(link, String(user._id)))) {
     throw new AppError('NOT_FOUND', 'No one has joined this test through this link with that email.', {
       email: ['Use the email you registered with.'],
     });
@@ -264,8 +266,8 @@ async function verifyWith(link: LinkRead, otpId: string, code: string) {
     });
   }
   await Otp.deleteOne({ _id: otp._id });
-  const existing = await User.findOne({ email: otp.email }, { roles: 1, status: 1, sessionVersion: 1 }).lean();
-  if (existing && (!onlyCandidate(existing) || existing.status !== 'active')) {
+  const existing = await User.findOne({ email: otp.email }, { passwordHash: 1, status: 1, sessionVersion: 1 }).lean();
+  if (existing && (!codeOnly(existing) || existing.status !== 'active')) {
     throw new AppError('FORBIDDEN', 'This email cannot sign in with a code. Sign in with your password instead.');
   }
   const back = existing ? await alreadyIn(link, String(existing._id)) : null;
@@ -275,8 +277,8 @@ async function verifyWith(link: LinkRead, otpId: string, code: string) {
     existing ??
     (await User.findOneAndUpdate(
       { email: otp.email },
-      { $setOnInsert: { name: otp.name, email: otp.email, roles: ['candidate'], status: 'active' } },
-      { upsert: true, returnDocument: 'after', projection: { roles: 1, status: 1, sessionVersion: 1 } },
+      { $setOnInsert: { name: otp.name, email: otp.email, status: 'active' } },
+      { upsert: true, returnDocument: 'after', projection: { status: 1, sessionVersion: 1 } },
     ).lean());
   if (!user) throw new AppError('INTERNAL', 'The account could not be made. Try again.');
   await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });

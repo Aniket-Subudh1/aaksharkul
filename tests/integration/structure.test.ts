@@ -39,7 +39,7 @@ beforeAll(async () => {
 });
 
 async function asAdmin() {
-  await signInAs(await makeUser({ roles: ['admin'] }));
+  await signInAs(await makeUser({ presets: ['admin'] }));
 }
 
 async function makeDepartment(code: string) {
@@ -51,15 +51,15 @@ describe('who may change the structure', () => {
     const fields = form({ code: 'X', name: 'X', status: 'active' });
     switchBrowser(new Map());
     expect(await saveDepartment(fields)).toMatchObject({ ok: false, code: 'UNAUTHENTICATED' });
-    for (const roles of [['faculty'], ['hod'], ['support'], ['student']] as const) {
-      await signInAs(await makeUser({ roles: [...roles] }));
+    for (const presets of [['teacher'], ['hod'], ['support'], ['student']] as const) {
+      await signInAs(await makeUser({ presets: [...presets] }));
       expect(await saveDepartment(fields)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
     }
     expect(await Department.countDocuments({ code: 'X' })).toBe(0);
   });
 
   it('keeps every read behind the admin role', async () => {
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     await expect(listDepartments(1)).rejects.toMatchObject(redirectsTo('/home'));
     await expect(listPrograms(1, {})).rejects.toMatchObject(redirectsTo('/home'));
     await expect(getStructureCounts()).rejects.toMatchObject(redirectsTo('/home'));
@@ -428,7 +428,7 @@ describe('schools', () => {
   });
 
   it('is for admins only', async () => {
-    await signInAs(await makeUser({ roles: ['faculty', 'hod'] }));
+    await signInAs(await makeUser({ presets: ['teacher', 'hod'] }));
     expect(await saveSchool(form({ code: 'NOPE', name: 'Nope', status: 'active' }))).toMatchObject({
       ok: false,
       code: 'FORBIDDEN',

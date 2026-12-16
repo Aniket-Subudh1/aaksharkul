@@ -1,5 +1,6 @@
 import 'server-only';
 import { Types, type AnyBulkWriteOperation } from 'mongoose';
+import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { policyOf } from '@/lib/data/internal-marks';
 import { notesOf } from '@/lib/data/locks';
@@ -14,7 +15,7 @@ import { InternalMark } from '@/lib/models/internal-mark';
 import { Offering } from '@/lib/models/offering';
 import { Setting } from '@/lib/models/setting';
 import { SyncRun } from '@/lib/models/sync-run';
-import { User } from '@/lib/models/user';
+import { Membership } from '@/lib/models/membership';
 import type { GradeSheetsJob } from '@/lib/schemas/jobs';
 import { SETTINGS } from '@/lib/schemas/settings';
 
@@ -38,10 +39,9 @@ export async function workOutGradeSheets(job: GradeSheetsJob, now: Date, lastTry
     const grading = SETTINGS.grading.schema.parse(
       (await Setting.findOne({ key: 'grading' }, { value: 1 }).lean())?.value ?? {},
     );
-    const students = await User.find(
-      { batchId: batch._id, roles: 'student', status: { $ne: 'disabled' } },
-      { _id: 1 },
-    ).lean();
+    const students = await Membership.find({ batchId: batch._id, status: 'active' }, { userId: 1 })
+      .lean()
+      .then((members) => members.map(asPerson));
     // The term's credit courses met so far, by offering id (null: not a credit course of this term).
     const courses = new Map<string, TermCourse | null>();
     const stats = { rows: 0, applied: 0, skipped: 0, failed: 0 };

@@ -8,6 +8,7 @@ import { OfferingCard } from '@/components/offering-card';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { can } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { listTermsForSelect } from '@/lib/data/offerings';
 import { listDepartmentsForSelect } from '@/lib/data/structure';
@@ -34,9 +35,10 @@ export default function CoursesPage({ searchParams }: PageProps<'/courses'>) {
 async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['searchParams'] }) {
   'use cache: private';
   cacheLife('screen');
-  const viewer = await requireViewer(['admin', 'dean', 'hod', 'faculty', 'student']);
+  const viewer = await requireViewer('member');
   const { page, q, term, department } = Search.parse(await searchParams);
-  const isAdmin = viewer.roles.includes('admin');
+  // Whoever oversees or runs every course sees every offering, with the term and department to narrow it.
+  const isAdmin = can(viewer, 'courses.manage', {}) || can(viewer, 'courses.view', {});
   const [{ rows, total }, terms, departments] = await Promise.all([
     listMyOfferings(page, { q, termId: term, departmentId: department }),
     isAdmin ? listTermsForSelect() : [],

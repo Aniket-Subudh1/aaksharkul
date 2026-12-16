@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T4 committed |
+| M19 Workspaces and roles | In progress | T0 to T5 committed |
 | M20 Simple course and modules | Not started | |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -56,6 +56,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q6 | One scope per membership, or one per role? | @owner | One per membership | — |
 | M19 Q7 | Changes made by the superadmin inside a workspace shown as "Platform support"? | @owner | Yes; the account in the activity log | M19 T9 |
 | M19 Q8 | Rename the GitHub repository and the local folder, which carry the old customer's name? | @owner | Yes, when convenient; point the test server's deploy at the new name | — |
+| M19 Q9 | A standalone test is its owners' alone (M19 §6.4), so an Admin no longer sees or edits a teacher's standalone tests, as admins could before T5. Keep, or let whoever runs every course manage every standalone test? | @owner | Keep for now; decide with institutes (M23) | — |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
@@ -79,6 +80,11 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A6 | The activity log stays one platform-wide collection: each entry carries its workspace (none for an account's own sign-in events) and every read filters by it | M19 T4 | — |
 | M19-A7 | A job's workspace is stamped by the queue when it is added, not declared in each job's payload schema | M19 T4 | — |
 | M19-A8 | Until the switcher (T7), a request runs in the workspace the viewer used last | M19 T4 | T7 |
+| M19-A9 | A course run's access gains `manage` (`courses.manage` in scope), which may do what its teacher may; a head of department therefore changes their department's runs, marks included, and `oversee` (`courses.view`, a dean) only reads | M19 T5 | — |
+| M19-A10 | A teacher who creates a catalogue course coordinates it; its coordinator, the teachers of its runs and whoever runs every course change its details as well as its content | M19 T5 | — |
+| M19-A11 | Teachers in the pickers are members holding a role that gives `courses.create`, or the Assistant preset; those enrolled by roll number or e-mail hold the Student preset; a batch's students are the members with that batch | M19 T5 | T8 |
+| M19-A12 | A test link signs in with an e-mailed code only an account without a password (it was: an account whose only role was candidate) | M19 T5 | — |
+| M19-A13 | Until the superadmin's console (T9), Integrations is `workspace.settings` and shows and retries only the workspace's own failed jobs | M19 T5 | T9 |
 
 ## 5. Carried over from the first build
 
@@ -186,4 +192,39 @@ Milestone files written: M19 784 lines, M20 886, M21 984, M22 869, M23 844, M24 
 - `npm run test:integration` at 00:04 IST: 33 files, 421 of 421 passed. An earlier run had one failure in `attainment.test.ts` ("Work it out again…") that did not repeat in two reruns of the file or the full run.
 - `npm run build`: exit 0. `npm run check:bundle`: 362 files scanned, clean.
 - Browser suite on a recreated `lms_e2e` (`npm run build:e2e`, `npm run db:indexes:e2e`, `npm run db:seed:e2e`: 1 workspace, 25 memberships, 8 roles, no course without a workspace): 21 passed, 9 failed. Seven are the known failures of §5. The other two, `auth.spec.ts:139` and `:171`, signed in as an admin made by `scripts/create-admin.ts` with no membership; after the script was fixed, `tests/e2e/auth.spec.ts` passed except the known `:90`.
+
+### 2026-12-17 · M19/T5 · Claude Code
+
+**Created** (116 files changed, 1 new)
+- Account and viewer: `lib/models/user.ts` loses the role list and the structure fields with their indexes; `lib/auth/session.ts` reads the workspace, the membership, its roles and their permissions (`Viewer`, `Gate`, `requireViewer(can)`); `lib/auth/sign-in.ts`; `lib/mobile/session.ts` (the app's profile from the membership; only a Student holds a token); `lib/schemas/common.ts` and `lib/format.ts` lose the role list and its labels.
+- Gates: `lib/action.ts` (`action({ input, can }, run)`, run in the workspace); every action file under `app/` now names a permission, `'member'` or `'account'`: structure `structure.manage` (programme outcomes `outcomes.manage`), exams and the policy refresh `evaluation.manage`, settings and integrations `workspace.settings`, offerings `courses.manage`, users `members.manage` (reset links `members.reset`), meetings `meetings.host`, standalone tests `tests.create`, the profile `'account'`, everything inside a course `'member'` with its record check.
+- Record checks: `lib/auth/access.ts` (`can`, `canAtRun`, `scopeFilter`, `scopeDepartments`, `overseer`, `departmentScope`, `offeringAccess` with `manage`, `leads`, `instructs`, `canEditCourse`, `bankAccess`, `assessmentAccess`).
+- People from memberships: `lib/data/members.ts` (new); `lib/data/{users,classroom,courses,offerings,meetings,assessments,live,marks,exams,grade-sheets,locks,engagement-views,attainment-views,projects,content,integrations}.ts`; `app/api/{files,beacon,exports/internal-marks,mobile/v1/auth/sign-in,mobile/v1/me,mobile/v1/me/password}`; `worker/jobs/test-files.ts`.
+- Screens: the menu (`components/app-nav.tsx`, `app/(app)/layout.tsx`), Home, the profile, the catalogue, My courses, Offerings, the class's People tab, the old Users list and person page (on memberships until T8).
+- `app/(auth)/t/[token]/actions.ts`: code sign-in only for an account without a password.
+- `lib/tenancy.ts`: its state once per process (found by the browser suite: the marks export never answered, its viewer read waiting on itself through a second copy of the module).
+- `scripts/seed.ts` (people as accounts and memberships with presets, details and scope), `scripts/create-admin.ts`.
+- Tests: `tests/factories.ts` (`makeUser({ presets, candidate, rollNo, … })` makes the membership; `viewerOf` reads the real viewer), `tests/setup.ts` (the test workspace's presets), `lib/action.test.ts`, `lib/tenancy.test.ts` (one scope for every copy of the module), `tests/integration/users.test.ts` (rewritten for memberships), `access.test.ts` and 24 more integration files, `tests/e2e/outcomes.spec.ts`.
+- Docs: 02 §7.3, §9.2–§9.4; 03 §3.4, §3.6, §5.2; M19 §6.4, §6.5, T5 row and §T5.
+
+**Behaviour that changes** (each from M19 §6.4–§6.5, or recorded as an assumption)
+- A head of department changes their department's course runs (content, classes, marks) as an admin does (M19-A9); a dean reads.
+- Admins no longer see or edit others' standalone tests (M19 Q9).
+- A student calling a teacher's action inside a course gets not found, as anyone else refused by a course does, instead of the old role refusal.
+- A workspace suspends a person in it; only the account's own "sign out everywhere" remains (the superadmin's comes in T9).
+
+**Not done**
+- The `$ws` check of stale tabs (T7, with switching), the superadmin flag and entry (T9), the phone (M21).
+- No e-mail tells an existing account it was added to a workspace (T6's and T8's e-mails).
+- Rosters and mark sheets read names from memberships, so a person whose membership T8 deletes drops off them; T8's removal must keep their enrolments readable.
+- `scripts/seed-load.ts` still writes the old account fields (T10).
+
+**Assumptions** — M19-A9 to M19-A13 (§4).
+**Open questions** — M19 Q9 (§3).
+**Verification**
+- `git grep -n "roles: \[\|roles\.includes\|roles\.some" -- app lib components worker scripts hooks proxy.ts`: nothing.
+- `npm run check`: lint 0 errors (the 2 existing warnings), typecheck clean, 47 files and 634 tests passed.
+- `npm run test:integration`: 33 files, 419 of 419 passed.
+- `npm run build`: exit 0. `npm run check:bundle`: 362 files scanned, clean.
+- Browser suite on a recreated `lms_e2e` (`npm run build:e2e`, `npm run db:indexes:e2e`, `npm run db:seed:e2e`): 23 passed, 7 failed, the 7 of §5 that need mail, storage, LiveKit or an AI key. On the way, `exams.spec.ts` showed the marks export never answering (fixed in `lib/tenancy.ts`, guarded by `lib/tenancy.test.ts`), and `outcomes.spec.ts` now expects a head of department to see "Work it out again" (M19-A9).
 

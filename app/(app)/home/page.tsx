@@ -56,9 +56,10 @@ import {
   type HomeSummary,
   type MyOfferingRow,
   type PlanRequestRow,
+  getViewerFacts,
 } from '@/lib/data/classroom';
 import { cn } from '@/lib/cn';
-import type { Role } from '@/lib/schemas/common';
+import type { Permission } from '@/lib/schemas/permissions';
 import { OFFERING_NEEDS, type OfferingNeed } from '@/lib/schemas/structure';
 import { formatDue, formatLongDate, formatTime, NEED_LABEL } from '@/lib/format';
 
@@ -105,21 +106,27 @@ export default function HomePage() {
 // other roles keep their cards in the same look.
 async function Home() {
   await connection();
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   // M04b (TP-03): a candidate has only their tests.
-  if (viewer.roles.every((role) => role === 'candidate')) redirect('/tests');
-  const has = (role: Viewer['roles'][number]) => viewer.roles.includes(role);
-  const faculty = has('faculty');
-  const learns = has('student') && !faculty;
-  const oversees = has('dean') || has('hod');
+  if (viewer.membership?.candidate) redirect('/tests');
+  // M19 §6.4: the cards follow what the viewer does here and may do, not a role's name. Whoever oversees or runs
+  // courses within a scope (a head of department, a dean) has the department's cards; whoever runs the workspace
+  // (`workspace.settings`) its tiles.
+  const facts = await getViewerFacts();
+  const scope = viewer.membership?.scope;
+  const scoped = Boolean(scope && scope.schoolIds.length + scope.departmentIds.length + scope.batchIds.length > 0);
+  const admin = viewer.permissions.has('workspace.settings');
+  const faculty = facts.teaches;
+  const learns = facts.learns && !faculty;
+  const oversees = scoped && (viewer.permissions.has('courses.view') || viewer.permissions.has('courses.manage'));
   const [summary, offerings, continueLearning, planRequests, unread, today, dueSoon, toGrade, recent, engagement] =
     await Promise.all([
-      has('admin') || learns || faculty ? getHomeSummary() : null,
-      has('admin') ? listMyOfferings(1, {}) : null,
+      admin || learns || faculty ? getHomeSummary() : null,
+      admin ? listMyOfferings(1, {}) : null,
       learns ? listContinueLearning() : [],
       faculty ? listPlanRequests() : [],
       unreadCount(),
-      learns || faculty || oversees || has('admin') ? listTodaysLiveSessions() : [],
+      learns || faculty || oversees || admin ? listTodaysLiveSessions() : [],
       learns ? listDueSoon() : [],
       faculty ? listToGrade() : [],
       faculty ? listRecentClassAttendance() : [],
@@ -130,7 +137,7 @@ async function Home() {
   const now = new Date();
   const hour = Number(istHour.format(now));
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const actions = quickActions(viewer, engagement.teaching);
+  const actions = quickActions(viewer, { teaches: faculty, learns: facts.learns, oversees }, engagement.teaching);
   return (
     <div className="grid gap-4.5">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
@@ -505,15 +512,20 @@ function TeacherHome({
 
 // One row of a role's most common jobs, each to the page or dialog that does it. A job inside a course asks
 // which course when the viewer teaches several. A student's class and lessons are on the board itself.
-function quickActions(viewer: Viewer, teaching: EngagementCourse[]): QuickAction[] {
+function quickActions(
+  viewer: Viewer,
+  does: { teaches: boolean; learns: boolean; oversees: boolean },
+  teaching: EngagementCourse[],
+): QuickAction[] {
   const actions: QuickAction[] = [];
+  const has = (permission: Permission) => viewer.permissions.has(permission);
   const inCourse = (label: string, icon: Icon, path: (id: string) => string): QuickAction | null =>
     teaching.length === 0
       ? null
       : teaching.length === 1
         ? { label, icon, href: path(teaching[0].id) }
         : { label, icon, pick: teaching.map((c) => ({ label: c.title, href: path(c.id) })) };
-  if (viewer.roles.includes('faculty')) {
+  if (does.teaches) {
     actions.push(
       ...[
         inCourse('Schedule a class', CalendarPlusIcon, (id) => `/courses/${id}/live?new=schedule`),
@@ -521,28 +533,21 @@ function quickActions(viewer: Viewer, teaching: EngagementCourse[]): QuickAction
       ].flatMap((a) => (a ? [a] : [])),
     );
   }
-  if (viewer.roles.includes('student')) actions.push({ label: 'My results', icon: MedalIcon, href: '/results' });
-  if (viewer.roles.some((r) => r === 'dean' || r === 'hod')) {
+  if (does.learns) actions.push({ label: 'My results', icon: MedalIcon, href: '/results' });
+  if (does.oversees && has('reports.view')) {
     actions.push(
       { label: 'Engagement report', icon: ChartBarIcon, href: '/reports/engagement' },
       { label: 'Continuous evaluation', icon: ClipboardTextIcon, href: '/reports/ce' },
-      {
-        label: viewer.roles.includes('hod') ? 'Department courses' : 'School courses',
-        icon: BooksIcon,
-        href: '/courses',
-      },
+      { label: 'Courses you oversee', icon: BooksIcon, href: '/courses' },
     );
   }
-  if (viewer.roles.some((r) => r === 'faculty' || r === 'dean' || r === 'hod')) {
-    actions.push({ label: 'New meeting', icon: UsersThreeIcon, href: '/meetings?new=meeting' });
+  if (has('meetings.host')) actions.push({ label: 'New meeting', icon: UsersThreeIcon, href: '/meetings?new=meeting' });
+  if (has('members.manage')) actions.push({ label: 'Add users', icon: UserPlusIcon, href: '/admin/users?new=user' });
+  if (has('courses.manage')) {
+    actions.push({ label: 'New offering', icon: PlusIcon, href: '/admin/offerings?new=offering' });
   }
-  if (viewer.roles.includes('admin')) {
-    actions.push(
-      { label: 'Add users', icon: UserPlusIcon, href: '/admin/users?new=user' },
-      { label: 'New offering', icon: PlusIcon, href: '/admin/offerings?new=offering' },
-      { label: 'Settings', icon: GearIcon, href: '/admin/settings' },
-    );
-  } else if (viewer.roles.includes('support')) {
+  if (has('workspace.settings')) actions.push({ label: 'Settings', icon: GearIcon, href: '/admin/settings' });
+  else if (has('members.view') && !has('members.manage')) {
     actions.push({ label: 'Find a user', icon: MagnifyingGlassIcon, href: '/admin/users' });
   }
   return actions.filter((a, i) => actions.findIndex((b) => b.label === a.label) === i);
@@ -1137,9 +1142,6 @@ function Tiles({ admin }: { admin: NonNullable<HomeSummary['admin']> }) {
             <span className="font-display text-[2.25rem] leading-none tabular-nums">
               {count.format(t.value(admin))}
             </span>
-            {t.label === 'Users' && (
-              <span className="text-muted-foreground text-xs">{count.format(admin.invited)} yet to sign in</span>
-            )}
             <LinkSpinner className="absolute right-3 bottom-3" />
           </Link>
         </li>
@@ -1278,43 +1280,20 @@ function NeedsSettingUp({ readiness }: { readiness: Readiness }) {
   );
 }
 
-const PEOPLE: { role: Role; label: string }[] = [
-  { role: 'student', label: 'Students' },
-  { role: 'faculty', label: 'Faculty' },
-  { role: 'dean', label: 'Deans' },
-  { role: 'hod', label: 'Heads of department' },
-  { role: 'admin', label: 'Administrators' },
-  { role: 'support', label: 'Support' },
-];
-
-// Who uses the LMS: active accounts by role, and those invited who have not signed in yet.
+// Who is in the workspace: its members by role (M19: roles are the workspace's own).
 function People({ admin }: { admin: NonNullable<HomeSummary['admin']> }) {
-  const row = (key: string, href: string, label: string, value: ReactNode) => (
-    <li key={key}>
-      <Link href={href} className={cn(ROW, 'min-h-11 items-center gap-3 px-3.5 py-2')}>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
-        {value}
-        <LinkSpinner />
-      </Link>
-    </li>
-  );
   return (
-    <Card title="People" description="Active accounts by role." more={{ href: '/admin/users', label: 'All users' }}>
+    <Card title="People" description="Members by role." more={{ href: '/admin/users', label: 'All users' }}>
       <ul className="grid gap-2">
-        {PEOPLE.map((p) =>
-          row(
-            p.role,
-            `/admin/users?role=${p.role}&status=active`,
-            p.label,
-            <span className="text-sm font-semibold tabular-nums">{count.format(admin.people[p.role])}</span>,
-          ),
-        )}
-        {row(
-          'invited',
-          '/admin/users?status=invited',
-          'Yet to sign in',
-          <Chip tone={admin.invited > 0 ? 'warning' : 'muted'}>{count.format(admin.invited)} invited</Chip>,
-        )}
+        {admin.people.map((p) => (
+          <li key={p.id}>
+            <Link href={`/admin/users?role=${p.id}`} className={cn(ROW, 'min-h-11 items-center gap-3 px-3.5 py-2')}>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+              <span className="text-sm font-semibold tabular-nums">{count.format(p.count)}</span>
+              <LinkSpinner />
+            </Link>
+          </li>
+        ))}
       </ul>
     </Card>
   );

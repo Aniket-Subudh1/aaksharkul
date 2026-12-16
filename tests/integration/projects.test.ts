@@ -80,7 +80,7 @@ afterAll(async () => {
 
 // A class with project credits in `mode`, taught by `faculty`, with three students and a HoD.
 async function world(mode: 'github' | 'tracker') {
-  const faculty = await makeUser({ roles: ['faculty'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
   const offering = await makeOffering({
     facultyIds: [faculty._id],
     credits: { theory: 0, practice: 0, project: 2 },
@@ -89,8 +89,9 @@ async function world(mode: 'github' | 'tracker') {
   });
   const [a, b, c] = await Promise.all([makeUser(), makeUser(), makeUser()]);
   await Promise.all([a, b, c].map((s) => enroll(offering._id, s._id)));
-  const hod = await makeUser({ roles: ['faculty', 'hod'], departmentId: offering.departmentId });
-  return { faculty, offering, a, b, c, hod };
+  // M19: one who oversees every course reads the class without changing it (a head of department now runs theirs).
+  const reader = await makeUser({ presets: ['dean'] });
+  return { faculty, offering, a, b, c, reader };
 }
 type World = Awaited<ReturnType<typeof world>>;
 const project = (w: World, members: { _id: Types.ObjectId }[], title = 'Smart attendance app') => ({
@@ -115,21 +116,21 @@ describe('projects and teams (T3)', () => {
       code: 'CONFLICT',
       message: expect.stringContaining('Smart attendance app'),
     });
-    expect(await saveProject(form({ ...project(w, [w.c]), guideId: String(w.hod._id) }))).toMatchObject({
+    expect(await saveProject(form({ ...project(w, [w.c]), guideId: String(w.reader._id) }))).toMatchObject({
       code: 'VALIDATION',
     });
     await signInAs(w.a);
-    expect(await saveProject(form(project(w, [w.c], 'Mine')))).toMatchObject({ code: 'FORBIDDEN' });
+    await expect(saveProject(form(project(w, [w.c], 'Mine')))).rejects.toMatchObject({ digest: NOT_FOUND });
   });
 
-  it('are read by their team and the department, not by another student', async () => {
+  it('are read by their team and whoever oversees the class, not by another student', async () => {
     const w = await world('tracker');
     const id = await made(w, [w.a, w.b]);
     await signInAs(w.a);
     expect((await getProject(String(w.offering._id), id)).isMember).toBe(true);
     await signInAs(w.c);
     await expect(getProject(String(w.offering._id), id)).rejects.toMatchObject({ digest: NOT_FOUND });
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     expect((await getProject(String(w.offering._id), id)).canTeach).toBe(false);
   });
   it('list ten a page by title, with counts over every team, and a student sees only their own', async () => {

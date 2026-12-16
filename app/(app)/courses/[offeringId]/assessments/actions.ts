@@ -34,7 +34,7 @@ import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestFile } from '@/lib/models/test-file';
 import { TestLink } from '@/lib/models/test-link';
-import { User } from '@/lib/models/user';
+import { Membership } from '@/lib/models/membership';
 import {
   queueAttainment,
   queueDraftQuestions,
@@ -72,9 +72,7 @@ import {
 } from '@/lib/schemas/assessment';
 import { AddFromBank, ApproveTestDrafts, DraftIntoTest } from '@/lib/schemas/bank';
 import { SuggestMarks } from '@/lib/schemas/ai';
-import { marks as marksInput, RichTextDoc, ROLES } from '@/lib/schemas/common';
-
-const TEACH = ['admin', 'faculty'] as const;
+import { marks as marksInput, RichTextDoc } from '@/lib/schemas/common';
 
 // These actions serve a course's assessments and standalone tests alike (M04b): access comes from the assessment.
 const fit = (title: string) => (title.length > 160 ? `${title.slice(0, 159)}…` : title);
@@ -149,7 +147,7 @@ async function requireCourseCos(
 }
 
 // A-107: the type, title and window come from the dialog; the rest from the type's typical settings.
-export const createAssessment = action({ input: CreateAssessment, roles: TEACH }, async (input, viewer) => {
+export const createAssessment = action({ input: CreateAssessment, can: 'member' }, async (input, viewer) => {
   await requireInstructor(viewer, input.offeringId);
   await db();
   if ((await Assessment.countDocuments({ offeringId: input.offeringId })) >= ASSESSMENT_LIMITS.perOffering) {
@@ -174,7 +172,7 @@ export const createAssessment = action({ input: CreateAssessment, roles: TEACH }
 
 // T4: everything while no student has started; afterwards only the title and the dates.
 export const updateAssessmentSettings = action(
-  { input: UpdateAssessmentSettings, roles: TEACH },
+  { input: UpdateAssessmentSettings, can: 'member' },
   async (input, viewer) => {
     const assessment = await manageAssessment(viewer, input.assessmentId);
     const started = Boolean(await Submission.exists({ assessmentId: assessment._id }));
@@ -230,7 +228,7 @@ export const updateAssessmentSettings = action(
   },
 );
 
-export const saveInstructions = action({ input: SaveInstructions, roles: TEACH }, async (input, viewer) => {
+export const saveInstructions = action({ input: SaveInstructions, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   await Assessment.updateOne(
     { _id: assessment._id },
@@ -240,7 +238,7 @@ export const saveInstructions = action({ input: SaveInstructions, roles: TEACH }
 });
 
 // T4: one question at a time. CPP-05/06: on a credit course every question names at least one of the course's COs.
-export const saveItem = action({ input: SaveItem, roles: TEACH }, async (input, viewer) => {
+export const saveItem = action({ input: SaveItem, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (!MODE_ITEM_TYPES[assessment.mode].includes(input.type)) {
     throw new AppError('VALIDATION', 'This kind of question is not used in this type of assessment.');
@@ -285,7 +283,7 @@ export const saveItem = action({ input: SaveItem, roles: TEACH }, async (input, 
   refresh();
 });
 
-export const deleteItem = action({ input: ItemRef, roles: TEACH }, async (input, viewer) => {
+export const deleteItem = action({ input: ItemRef, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
   await Assessment.updateOne({ _id: assessment._id }, { $pull: { items: { _id: input.itemId } } });
@@ -294,7 +292,7 @@ export const deleteItem = action({ input: ItemRef, roles: TEACH }, async (input,
 });
 
 // M04 decision 3: a drag or a Move menu sends the whole new order.
-export const reorderItems = action({ input: ReorderItems, roles: TEACH }, async (input, viewer) => {
+export const reorderItems = action({ input: ReorderItems, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
   const current = assessment.items.map((item) => String(item._id));
@@ -315,7 +313,7 @@ export const reorderItems = action({ input: ReorderItems, roles: TEACH }, async 
 
 // TP-05: bank questions copied in as the test's own, into a section (the first when none is chosen). The bank is the
 // course's, or the viewer's own for a standalone test.
-export const addFromBank = action({ input: AddFromBank, roles: TEACH }, async (input, viewer) => {
+export const addFromBank = action({ input: AddFromBank, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
   const offering = assessment.offeringId
@@ -357,7 +355,7 @@ export const addFromBank = action({ input: AddFromBank, roles: TEACH }, async (i
 // draft until the teacher saves it in its dialog or approves them all, and publishing is refused meanwhile, so only a
 // draft test takes them.
 // Only the topic, the chosen outcomes' statements and the level are sent. Limited as AI suggestions.
-export const draftIntoTest = action({ input: DraftIntoTest, roles: TEACH }, async (input, viewer) => {
+export const draftIntoTest = action({ input: DraftIntoTest, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (assessment.status !== 'draft') {
     throw new AppError('CONFLICT', 'AI drafts go into a test before it is published. Draft into the bank instead.');
@@ -390,7 +388,7 @@ export const draftIntoTest = action({ input: DraftIntoTest, roles: TEACH }, asyn
 
 // TP-10: "Approve all" accepts every draft in the test at once, as the AI wrote it, instead of saving each in its dialog.
 // Publishing still checks each question's outcome and rubric.
-export const approveTestDrafts = action({ input: ApproveTestDrafts, roles: TEACH }, async (input, viewer) => {
+export const approveTestDrafts = action({ input: ApproveTestDrafts, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (assessment.items.filter((item) => item.aiDraft).length !== input.drafts) {
     throw new AppError('CONFLICT', 'The AI drafts changed. Reload the page.');
@@ -405,7 +403,7 @@ export const approveTestDrafts = action({ input: ApproveTestDrafts, roles: TEACH
 
 // M04b (TP-05, TP-06): a section's name, clock, order rule, passage and draw from the bank. The first section takes
 // every question there is; a section's draw is worth its marks each, so the total follows.
-export const saveSection = action({ input: SaveSection, roles: TEACH }, async (input, viewer) => {
+export const saveSection = action({ input: SaveSection, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
   await requireCourseCos(assessment.offeringId, input['drawCos[]'], 'drawCos[]');
@@ -450,7 +448,7 @@ export const saveSection = action({ input: SaveSection, roles: TEACH }, async (i
 });
 
 // A section goes only once its questions have moved to another or been deleted.
-export const deleteSection = action({ input: SectionRef, roles: TEACH }, async (input, viewer) => {
+export const deleteSection = action({ input: SectionRef, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
   if (assessment.items.some((item) => String(item.sectionId) === input.sectionId)) {
@@ -461,7 +459,7 @@ export const deleteSection = action({ input: SectionRef, roles: TEACH }, async (
   refresh();
 });
 
-export const reorderSections = action({ input: ReorderSections, roles: TEACH }, async (input, viewer) => {
+export const reorderSections = action({ input: ReorderSections, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
   const current = assessment.sections.map((section) => String(section._id));
@@ -481,13 +479,15 @@ export const reorderSections = action({ input: ReorderSections, roles: TEACH }, 
 
 // TP-07: extra minutes for one person, found by email or roll number; a running attempt gets them at once. Audited,
 // as the time a person had bears on their marks.
-export const setExtraTime = action({ input: SetExtraTime, roles: TEACH }, async (input, viewer) => {
+export const setExtraTime = action({ input: SetExtraTime, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   const who = input.who.trim();
-  const person = await User.findOne(
+  // M19: someone in this workspace, by the e-mail or roll number it keeps for them.
+  const member = await Membership.findOne(
     { $or: [{ email: who.toLowerCase() }, { rollNo: who.toUpperCase() }] },
-    { _id: 1 },
+    { userId: 1 },
   ).lean();
+  const person = member && { _id: member.userId };
   if (!person) {
     throw new AppError('VALIDATION', 'No one has that email or roll number.', {
       who: ['No one has that email or roll number.'],
@@ -547,7 +547,7 @@ export const setExtraTime = action({ input: SetExtraTime, roles: TEACH }, async 
 
 // TP-08: proctoring is set while nobody has started, like the other settings, so every attempt runs under the same
 // rules. Unticking "Proctor this test" turns it off.
-export const saveProctoring = action({ input: SaveProctoring, roles: TEACH }, async (input, viewer) => {
+export const saveProctoring = action({ input: SaveProctoring, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (await Submission.exists({ assessmentId: assessment._id })) {
     throw new AppError('CONFLICT', 'Proctoring cannot change after anyone has started.');
@@ -580,7 +580,7 @@ const nobodyRunning = (submissionId: string | undefined) =>
 
 // Minutes added to running attempts reach each runner at its next beat. Audited, as the time a person had bears on
 // their marks.
-export const extendAttempts = action({ input: ExtendAttempts, roles: TEACH }, async (input, viewer) => {
+export const extendAttempts = action({ input: ExtendAttempts, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   const now = new Date();
   await mongoose.connection.transaction(async (session) => {
@@ -613,7 +613,7 @@ export const extendAttempts = action({ input: ExtendAttempts, roles: TEACH }, as
 });
 
 // Shown by each runner at its next beat; a runner keeps the newest PROCTOR_LIMITS.messages.
-export const messageTakers = action({ input: MessageTakers, roles: TEACH }, async (input, viewer) => {
+export const messageTakers = action({ input: MessageTakers, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   await limit('monitor-message', viewer.id, 30, 60_000);
   const written = await Submission.updateMany(running(assessment._id, input.submissionId, new Date()), {
@@ -625,7 +625,7 @@ export const messageTakers = action({ input: MessageTakers, roles: TEACH }, asyn
 });
 
 // "End attempt": the answers saved so far are handed in now. Audited.
-export const endAttempt = action({ input: SubmissionRef, roles: TEACH }, async (input, viewer) => {
+export const endAttempt = action({ input: SubmissionRef, can: 'member' }, async (input, viewer) => {
   await db();
   const attempt = await Submission.findById(input.submissionId, { assessmentId: 1 }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Attempt not found.');
@@ -647,7 +647,7 @@ export const endAttempt = action({ input: SubmissionRef, roles: TEACH }, async (
 
 // A grader waives the penalty for serious warnings, or puts it back, and the total follows. Audited and refused
 // while marks are locked, like grading.
-export const waivePenalty = action({ input: WaivePenalty, roles: TEACH }, async (input, viewer) => {
+export const waivePenalty = action({ input: WaivePenalty, can: 'member' }, async (input, viewer) => {
   await db();
   const attempt = await Submission.findById(input.submissionId, {
     assessmentId: 1,
@@ -700,7 +700,7 @@ export const waivePenalty = action({ input: WaivePenalty, roles: TEACH }, async 
 });
 
 // T4: AC-M04-01, a credit course's assessment is published only when every question names a CO.
-export const publishAssessment = action({ input: AssessmentRef, roles: TEACH }, async (input, viewer) => {
+export const publishAssessment = action({ input: AssessmentRef, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (assessment.status !== 'draft') throw new AppError('CONFLICT', 'This assessment is already published.');
   if (assessment.items.length === 0 && !assessment.sections.some((section) => section.draw)) {
@@ -764,7 +764,7 @@ export const publishAssessment = action({ input: AssessmentRef, roles: TEACH }, 
 });
 
 // Only a draft is deleted; nothing refers to it yet.
-export const deleteAssessment = action({ input: AssessmentRef, roles: TEACH }, async (input, viewer) => {
+export const deleteAssessment = action({ input: AssessmentRef, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   const removed = await Assessment.deleteOne({ _id: assessment._id, status: 'draft' });
   if (removed.deletedCount === 0) throw new AppError('CONFLICT', 'Only a draft can be deleted.');
@@ -775,7 +775,7 @@ export const deleteAssessment = action({ input: AssessmentRef, roles: TEACH }, a
 
 // T6: marks per question (a rubric question's are its criteria), comments, and overrides of the automatic marks. Every
 // change is audited with each question's marks before and after (AC-M04-07); regrading after publication is allowed.
-export const gradeSubmission = action({ input: GradeSubmission, roles: TEACH }, async (input, viewer) => {
+export const gradeSubmission = action({ input: GradeSubmission, can: 'member' }, async (input, viewer) => {
   await db();
   const attempt = await Submission.findById(input.submissionId, {
     assessmentId: 1,
@@ -934,7 +934,7 @@ const textOf = (doc: unknown) => {
 // Nothing is stored and no mark changes: the grader accepts a suggestion into the mark box and saves the form, which
 // `gradeSubmission` checks and audits as always. Sent: the questions, model answers, criteria and the answers' text,
 // never the student's name, roll number or email. A suggestion outside the question's marks is dropped.
-export const suggestMarks = action({ input: SuggestMarks, roles: TEACH }, async (input, viewer) => {
+export const suggestMarks = action({ input: SuggestMarks, can: 'member' }, async (input, viewer) => {
   await db();
   const attempt = await Submission.findById(input.submissionId, {
     assessmentId: 1,
@@ -1002,7 +1002,7 @@ export const suggestMarks = action({ input: SuggestMarks, roles: TEACH }, async 
 // TP-11: when the results go out and what they show — answers, explanations, a leaderboard and the
 // recommendation bands. They change no mark, so they may change at any time; whoever saves an automatic release is
 // the one the audit log names when it publishes the results.
-export const saveResultRules = action({ input: SaveResultRules, roles: TEACH }, async (input, viewer) => {
+export const saveResultRules = action({ input: SaveResultRules, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   await requireLead(viewer, assessment);
   const { release, showAnswers, showExplanations, leaderboard, certificateFromPct, bands } = input;
@@ -1012,7 +1012,7 @@ export const saveResultRules = action({ input: SaveResultRules, roles: TEACH }, 
 });
 
 // TP-11: "Work them out again" on the results page — ranks, analysis and similar answers (the testStats job).
-export const refreshResults = action({ input: AssessmentRef, roles: TEACH }, async (input, viewer) => {
+export const refreshResults = action({ input: AssessmentRef, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   await queueTestStats(String(assessment._id));
 });
@@ -1020,7 +1020,7 @@ export const refreshResults = action({ input: AssessmentRef, roles: TEACH }, asy
 // TP-12: ask the worker to make a file from a test's results. The staff's Excel export and reports PDF (a head of
 // department's too: they read the results) once anyone has handed in; a taker's scorecard once their result shows, and
 // their certificate when it reaches the test's threshold. Asking again makes it anew.
-export const requestTestFile = action({ input: RequestTestFile, roles: ROLES }, async (input, viewer) => {
+export const requestTestFile = action({ input: RequestTestFile, can: 'member' }, async (input, viewer) => {
   const { access } = await assessmentAccess(viewer, input.assessmentId);
   await db();
   const test = await Assessment.findById(input.assessmentId, {
@@ -1068,7 +1068,7 @@ export const requestTestFile = action({ input: RequestTestFile, roles: ROLES }, 
 // TP-09: a grader's "Run the tests again" — the code questions of a handed-in attempt are run on every test and
 // marked anew by the gradeCode job (marks a grader gave stay). Audited, as marks may change; refused while marks are
 // locked.
-export const rerunCode = action({ input: SubmissionRef, roles: TEACH }, async (input, viewer) => {
+export const rerunCode = action({ input: SubmissionRef, can: 'member' }, async (input, viewer) => {
   await db();
   const attempt = await Submission.findById(input.submissionId, { assessmentId: 1, status: 1, paper: 1 }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Hand-in not found.');
@@ -1091,7 +1091,7 @@ export const rerunCode = action({ input: SubmissionRef, roles: TEACH }, async (i
 
 // T6: AC-M04-06. Results go out once the window has closed (A-103) and every hand-in is marked; attempts still
 // running have expired by then and are handed in first. Only students who handed something in are told.
-export const publishResults = action({ input: AssessmentRef, roles: TEACH }, async (input, viewer) => {
+export const publishResults = action({ input: AssessmentRef, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   await requireLead(viewer, assessment);
   await assertUnlocked(assessment.offeringId);

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Email } from '@/lib/schemas/auth';
-import { ASSIGNABLE_ROLES, istDate, objectId } from '@/lib/schemas/common';
+import { istDate, objectId } from '@/lib/schemas/common';
+import { MEMBERSHIP_STATUSES, WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
 import { uploadedFiles } from '@/lib/schemas/uploads';
 
 export const CATEGORIES = ['ugc', 'skill'] as const;
@@ -425,17 +426,17 @@ export const SetOfferingAssistants = z.object({
   ),
 });
 
-// --- Users (M01 T8) ---
+// --- Users (M01 T8; M19: members of the workspace, with its roles, until T8's People) ---
 
 const userRoles = z.preprocess(
   noneChecked,
-  z.array(z.enum(ASSIGNABLE_ROLES)).min(1, 'Pick at least one role.').max(3).refine(unique),
+  z.array(objectId).min(1, 'Pick at least one role.').max(WORKSPACE_LIMITS.rolesPerMember).refine(unique),
 );
 
 export const CreateUser = z.object({
   name: text(120),
   email: Email,
-  'roles[]': userRoles,
+  'roleIds[]': userRoles,
   rollNo: optionalText(30),
   employeeId: optionalText(30),
   departmentId: optionalId,
@@ -445,9 +446,10 @@ export const CreateUser = z.object({
   section: optionalText(10),
 });
 export const ImportUsers = z.object({ file: csvFile });
-// M14 (ROL-01): `schoolId` is the school of a dean; required when the roles include dean.
-export const UpdateUserRoles = z.object({ userId: objectId, 'roles[]': userRoles, schoolId: optionalId });
-export const SetUserStatus = z.object({ userId: objectId, status: z.enum(['active', 'disabled']) });
+// M14 (ROL-01): `schoolId` is the school of a dean; required when the roles include Dean.
+export const UpdateUserRoles = z.object({ userId: objectId, 'roleIds[]': userRoles, schoolId: optionalId });
+// M19: suspended in this workspace only; the account itself is the superadmin's.
+export const SetUserStatus = z.object({ userId: objectId, status: z.enum(MEMBERSHIP_STATUSES) });
 export const UserIdInput = z.object({ userId: objectId });
 
 // --- CSV rows. Messages are shown to the admin next to "Row N:". ---

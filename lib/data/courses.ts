@@ -1,9 +1,10 @@
 import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { isValidObjectId } from 'mongoose';
-import { canEditCourse, offeringAccess } from '@/lib/auth/access';
-import { requireViewer } from '@/lib/auth/session';
+import { can, canEditCourse, offeringAccess } from '@/lib/auth/access';
+import { requireViewer, type Viewer } from '@/lib/auth/session';
+import { rolesGranting } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { aiConfigured } from '@/lib/integrations/ai';
 import {
@@ -18,6 +19,7 @@ import {
 } from '@/lib/domain/catalog';
 import { Course, type CourseDoc } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { User } from '@/lib/models/user';
@@ -28,8 +30,14 @@ import { cacheTags } from '@/lib/cache-tags';
 
 type OutcomeCode = (typeof OUTCOME_CODES)[number];
 type Status = 'draft' | 'active' | 'archived';
-// The catalogue is for staff; students see a course through their offering's Overview.
-const STAFF = ['admin', 'dean', 'hod', 'faculty'] as const;
+// The catalogue is for whoever creates, runs or oversees courses; a student sees a course through their offering's
+// Overview.
+async function catalogReader(): Promise<Viewer> {
+  const viewer = await requireViewer('member');
+  const reads = ['courses.create', 'courses.manage', 'courses.view'] as const;
+  if (!reads.some((p) => viewer.permissions.has(p))) redirect('/home');
+  return viewer;
+}
 
 async function readProgramOptions(workspaceId: string) {
   'use cache';
@@ -50,7 +58,7 @@ async function readProgramOptions(workspaceId: string) {
 }
 
 export async function listProgramsForSelect(): Promise<{ id: string; label: string; baskets: string[] }[]> {
-  await requireViewer(STAFF);
+  await catalogReader();
   return readProgramOptions(await workspaceInScope());
 }
 
@@ -78,7 +86,7 @@ export type CatalogStats = { total: number; active: number; unassigned: number }
 
 // The tiles above the catalogue, each served by one of the course indexes.
 export async function getCatalogStats(): Promise<CatalogStats> {
-  await requireViewer(STAFF);
+  await catalogReader();
   await db();
   const [total, active, unassigned] = await Promise.all([
     Course.countDocuments(),
@@ -92,7 +100,7 @@ export async function listCatalog(
   page: number,
   filters: CatalogFilter,
 ): Promise<{ rows: CatalogRow[]; total: number }> {
-  const viewer = await requireViewer(STAFF);
+  const viewer = await catalogReader();
   await db();
   const q = filters.q?.trim() ?? '';
   // "PHY15" or "phy 1535" is the start of a code; anything else searches codes and titles by word.
@@ -222,7 +230,10 @@ export type EditableCourse = CourseDetail & { canEdit: boolean; aiReady: boolean
 export type CatalogCourse = CourseDetail & {
   canEdit: boolean;
   aiReady: boolean;
-  isAdmin: boolean;
+  // Choosing the coordinator: whoever runs every course.
+  canAssign: boolean;
+  // The programme pages are open to `structure.manage`.
+  linksProgrammes: boolean;
   // A course that has been offered keeps its code (A-62).
   offered: boolean;
   readiness: { key: ReadinessKey; done: boolean }[];
@@ -230,7 +241,7 @@ export type CatalogCourse = CourseDetail & {
 };
 
 export async function getCatalogCourse(id: string): Promise<CatalogCourse> {
-  const viewer = await requireViewer(STAFF);
+  const viewer = await catalogReader();
   if (!isValidObjectId(id)) notFound();
   await db();
   const course = await Course.findById(id).lean();
@@ -247,7 +258,8 @@ export async function getCatalogCourse(id: string): Promise<CatalogCourse> {
     ...detail,
     canEdit,
     aiReady: aiConfigured(),
-    isAdmin: viewer.roles.includes('admin'),
+    canAssign: can(viewer, 'courses.manage', {}),
+    linksProgrammes: viewer.permissions.has('structure.manage'),
     offered: Boolean(offered),
     readiness: readiness(course),
     programmes: entries
@@ -271,7 +283,7 @@ export type OfferingCourse = CourseDetail & {
 
 // The course behind an offering, for anyone who may open that offering's classroom.
 export async function getOfferingCourse(offeringId: string): Promise<OfferingCourse> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   await offeringAccess(viewer, offeringId);
   const offering = await Offering.findById(offeringId, { courseId: 1, programId: 1 }).lean();
   if (!offering) notFound();
@@ -293,22 +305,22 @@ export async function getOfferingCourse(offeringId: string): Promise<OfferingCou
 
 export type FacultyMatch = { id: string; name: string; email: string };
 
-// The coordinator picker: faculty whose name or email matches what the admin typed (20 at most).
+// The coordinator picker: the workspace's teachers whose name or e-mail matches what was typed (20 at most).
 export async function listFacultyMatches(q: string): Promise<FacultyMatch[]> {
-  await requireViewer(['admin']);
+  await requireViewer('courses.manage');
   const text = q.trim();
   if (text.length < 2) return [];
   await db();
-  const docs = await User.find(
+  const docs = await Membership.find(
     {
-      roles: 'faculty',
-      status: { $ne: 'disabled' },
+      status: 'active',
+      roleIds: { $in: await rolesGranting('courses.create') },
       ...(text.includes('@') ? { email: text.toLowerCase() } : { $text: { $search: text } }),
     },
-    { name: 1, email: 1 },
+    { userId: 1, name: 1, email: 1 },
   )
     .sort({ name: 1 })
     .limit(20)
     .lean();
-  return docs.map((u) => ({ id: String(u._id), name: u.name, email: u.email }));
+  return docs.map((m) => ({ id: String(m.userId), name: m.name, email: m.email }));
 }

@@ -87,7 +87,7 @@ afterAll(async () => {
 // A term, a batch of three students and an admin.
 async function world() {
   const i = ++n;
-  const admin = await makeUser({ roles: ['admin'] });
+  const admin = await makeUser({ presets: ['admin'] });
   const term = await Term.create({
     code: `2026-ODD-${i}`,
     name: `Odd semester ${i}`,

@@ -320,7 +320,7 @@ The superadmin console uses `platformAction(input, run)` and `requirePlatform()`
 | `['admin']`, `['admin', 'hod']` on offerings (create, staff, enrol) | `courses.manage`, within scope |
 | `['admin']` on exams, locks, grade sheets | `evaluation.manage` |
 | `['admin']` on the audit log | `audit.view` |
-| `['admin']` on integrations (queues) | superadmin only, at `/platform/health` |
+| `['admin']` on integrations (queues) | superadmin only, at `/platform/health` (T9); until then `workspace.settings`, showing and retrying only the workspace's own jobs |
 | `['admin']` on imports | removed (T2) |
 | `TEACH`, `EDITORS`, `['faculty']`, `['admin', 'faculty']` inside a course | `'member'` plus the record check: `teach`, `assist` or `oversee` (§6.5) |
 | `STAFF` on tests and the question bank | `tests.create` (create, share); `'member'` plus the record check to edit one's own |
@@ -338,7 +338,7 @@ The superadmin console uses `platformAction(input, run)` and `requirePlatform()`
 
 ### 6.5 Record access
 
-`offeringAccess(viewer, offeringId)` keeps its answers `teach` · `assist` · `learn` · `oversee`. `oversee` now means `courses.view` (read) or `courses.manage` (write), with the run's department or batch inside the viewer's scope. Writes that need `oversee` require `courses.manage`. Everything else in `lib/auth/access.ts` changes only where it read `viewer.roles`.
+`offeringAccess(viewer, offeringId)` answers `teach` · `manage` · `assist` · `oversee` · `learn` (as built in T5, M19-A9): `manage` is `courses.manage` and `oversee` is `courses.view`, each with the run's department, that department's school or the run's batch inside the viewer's scope. `manage` may do what the run's teacher may (`leads`); `oversee` reads. A head of department therefore changes their department's runs, marks included, as an admin does everywhere. Everything else in `lib/auth/access.ts` changes only where it read `viewer.roles`.
 
 ### 6.6 Presets by kind (01 §7.3)
 
@@ -635,7 +635,7 @@ False for a candidate, and when every role is the Student preset; true otherwise
 | T2 | Remove what was the old customer's | §T2 below | done: the grep in §T2 finds nothing; checks green | `M19(remove)` |
 | T3 | Workspace, membership and role models; permissions; modules | `lib/models/{workspace,membership,role}.ts`, `lib/schemas/{workspace,permissions,modules}.ts`, `lib/domain/{workspace,permissions}.ts` + tests, `tests/integration/workspaces.test.ts`, `scripts/sync-indexes.ts` | done: models and vectors pass; nothing else changed | `M19(models)` |
 | T4 | Every query in a workspace (done) | `lib/tenancy.ts`, `lib/models/tenant.ts`, every tenant model, hand fixes, cached readers, cache tags, queue payloads, worker wrapper and sweeps, storage keys, webhooks, public token routes, `tests/factories.ts`, `tests/setup.ts`, `scripts/seed.ts` | §T4 checks pass; integration green inside workspaces | `M19(tenancy)` |
-| T5 | Roles become permissions | `lib/auth/{session,access}.ts`, `lib/action.ts`, `components/action-form.tsx`, `lib/models/user.ts`, `lib/mobile/session.ts`, every action and page with a role check, `components/app-nav.tsx`, `app/(app)/home/page.tsx` | no `roles` field or list remains (`git grep -n "roles: \[\|roles\.includes\|roles\.some"` empty); permission tests pass | `M19(roles)` |
+| T5 | Roles become permissions (done) | `lib/auth/{session,access}.ts`, `lib/action.ts`, `lib/models/user.ts`, `lib/mobile/session.ts`, every action and page with a role check, `components/app-nav.tsx`, `app/(app)/home/page.tsx` | no `roles` field or list remains (`git grep -n "roles: \[\|roles\.includes\|roles\.some"` empty); permission tests pass | `M19(roles)` |
 | T6 | Sign-up and the first workspace | `app/(auth)/signup/**`, `lib/models/otp.ts`, `lib/domain/email-templates.ts`, `app/(auth)/reset-password` (name field for invitations) | J1 and J3 pass in the browser suite | `M19(signup)` |
 | T7 | Switching, links, My learning, notifications, the app | `proxy.ts`, `app/(auth)/switch/route.ts`, `app/(auth)/not-a-member`, `app/(app)/learning`, `lib/data/{workspaces,learning,notifications}.ts`, `components/app-nav.tsx` (switcher, after Q1), `app/api/mobile/v1/me/**` | J6, J7 pass; mobile tests pass | `M19(switch)` |
 | T8 | People and Roles | `app/(app)/people/**`, `lib/data/{members,roles}.ts`; `components/ui/{checkbox,radio-group}.tsx`; `app/(app)/admin/users/**` deleted | J2, J4, J5 pass; both tabs checked by hand against 04-UX (M20 adds them to the automated check) | `M19(people)` |
@@ -676,7 +676,17 @@ Checks: `lib/models/tenant.test.ts` (every model scoped or platform-wide; unique
 
 ### T5 · Roles become permissions
 
-Apply §6.4 file by file. `User` loses its role and structure fields; reads of them move to the membership (People, the CSV, `lib/data/users.ts`, the faculty pickers, the student's batch in timetables and exams). The commit's PROGRESS entry lists every file changed and the gate each action now uses.
+Done (`PROGRESS.md`). As built:
+
+1. `User` lost `roles`, `rollNo`, `employeeId`, `departmentId`, `schoolId`, `programId`, `batchId`, `section` and their indexes; those details live on the membership. `superadmin` and `phone` come with their first reader (T9, M21).
+2. The viewer is `{ id, name, email, workspace, membership, permissions }` (§8.2 without `superadmin`, `entryId` and `suspended`, which T9 adds); a suspended workspace or none gives `workspace: null`. `requireViewer(can)` takes the gate itself; a member gate without a workspace goes to `/profile` until T6's sign-up.
+3. `action({ input, can }, run)` runs `run` in the viewer's workspace; the `$ws` check comes with switching (T7), as nothing changes the active workspace before it.
+4. `lib/auth/access.ts`: `can`, `canAtRun`, `scopeFilter`, `scopeDepartments`, `overseer`, `departmentScope`; `offeringAccess` adds `manage` (§6.5); `leads` and `instructs` take the access alone. A catalogue course is kept by its coordinator, the teachers of its runs and an unscoped `courses.manage`; a teacher who creates one coordinates it.
+5. Who is who comes from memberships (`lib/data/members.ts`: `rolesGranting`, `presetRoles`, `asPerson`): teachers are the roles giving `courses.create` plus the Assistant preset; students enrolled by roll number or e-mail hold the Student preset; a batch's students are its members; rosters, mark sheets, grade sheets and exports read the name and roll number the membership keeps.
+6. The menu, Home and the profile follow permissions and what the viewer does (teaches, learns, has a test); labels and looks are unchanged until T8 renames Users and Audit log.
+7. The old Users screen works on memberships until T8: roles of the workspace, suspension in it, the audit actions `member.add`, `member.import`, `member.roles`, `member.status`; a workspace no longer signs a person out everywhere.
+8. A test link signs in by e-mailed code only an account without a password; the app signs in only a Student.
+9. `lib/tenancy.ts` keeps its state once per process (02 §7.3): a route handler's viewer read otherwise waited on itself.
 
 ### T7 · Switching
 

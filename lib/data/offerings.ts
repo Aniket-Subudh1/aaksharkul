@@ -1,8 +1,10 @@
 import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
+import { scopeDepartments, scopeFilter } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
+import { rolesGranting } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { formatCredits } from '@/lib/domain/catalog';
@@ -10,6 +12,7 @@ import { Batch } from '@/lib/models/batch';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Term } from '@/lib/models/term';
@@ -47,19 +50,24 @@ async function readCurriculumOptions(workspaceId: string, programId: string): Pr
   });
 }
 
-// M14 (ROL-02): the department whose offerings the viewer sets up — null for an admin (every department).
-async function managedDepartment() {
-  const viewer = await requireViewer(['admin', 'hod']);
-  if (viewer.roles.includes('admin')) return null;
-  if (!viewer.departmentId) notFound();
-  return new Types.ObjectId(viewer.departmentId);
+// M14 (ROL-02), M19: the runs the viewer sets up, as a filter on offerings, and the departments of their scope (null:
+// every department). A head of department's are their department's.
+async function managed() {
+  const viewer = await requireViewer('courses.manage');
+  const [filter, departments] = await Promise.all([
+    scopeFilter(viewer, 'courses.manage'),
+    scopeDepartments(viewer, 'courses.manage'),
+  ]);
+  if (!filter) notFound();
+  return { viewer, filter, departments };
 }
 
 export async function listCurriculumForSelect(programId: string): Promise<CourseOption[]> {
-  const department = await managedDepartment();
-  if (department) {
+  const { departments } = await managed();
+  if (departments) {
     await db();
-    if (!isValidObjectId(programId) || !(await Program.exists({ _id: programId, departmentId: department }))) return [];
+    if (!isValidObjectId(programId)) return [];
+    if (!(await Program.exists({ _id: programId, departmentId: { $in: departments } }))) return [];
   }
   return readCurriculumOptions(await workspaceInScope(), programId);
 }
@@ -73,18 +81,22 @@ export type BatchOption = Option & {
 
 // Active batches of every programme, for the first step of the New offering dialog.
 export async function listBatchesForSelect(): Promise<BatchOption[]> {
-  const department = await managedDepartment();
-  return readBatchOptions(await workspaceInScope(), department ? String(department) : null);
+  const { departments } = await managed();
+  return readBatchOptions(await workspaceInScope(), departments);
 }
 
-// M18 T2: a department's batches, or every batch; expired by the batch and programme actions.
-async function readBatchOptions(workspaceId: string, department: string | null): Promise<BatchOption[]> {
+// M18 T2: some departments' batches, or every batch; expired by the batch and programme actions.
+async function readBatchOptions(workspaceId: string, departments: string[] | null): Promise<BatchOption[]> {
   'use cache';
   cacheLife('facts');
   cacheTag(cacheTags.structure(workspaceId), cacheTags.catalog(workspaceId));
   await db();
   return withWorkspace(workspaceId, async () => {
-    const own = department ? await Program.find({ departmentId: department }, { _id: 1 }).limit(200).lean() : null;
+    const own = departments
+      ? await Program.find({ departmentId: { $in: departments } }, { _id: 1 })
+          .limit(500)
+          .lean()
+      : null;
     const docs = await Batch.find(
       { status: 'active', ...(own ? { programId: { $in: own.map((p) => p._id) } } : {}) },
       { programId: 1, name: 1, startYear: 1, sections: 1 },
@@ -112,7 +124,7 @@ async function readBatchOptions(workspaceId: string, department: string | null):
 }
 
 export async function listTermsForSelect(): Promise<(Option & { current: boolean })[]> {
-  await managedDepartment();
+  await managed();
   return readTermOptions(await workspaceInScope());
 }
 
@@ -132,16 +144,19 @@ async function readTermOptions(workspaceId: string): Promise<(Option & { current
   });
 }
 
-// The faculty of a department, ticked by name in the offering dialogs (A department has at most a few hundred).
+// The teachers of a department, ticked by name in the offering dialogs (a department has at most a few hundred):
+// its members whose roles let them teach or assist.
 export async function listDepartmentFaculty(departmentId: string | null): Promise<Option[]> {
-  const department = await managedDepartment();
-  if (!departmentId || (department && !department.equals(departmentId))) return [];
+  const { departments } = await managed();
+  if (!departmentId || (departments && !departments.includes(departmentId))) return [];
   await db();
-  const docs = await User.find({ departmentId, roles: 'faculty', status: { $ne: 'disabled' } }, { name: 1, email: 1 })
-    .sort({ name: 1 })
+  const docs = await Membership.find(
+    { departmentId, status: 'active', roleIds: { $in: await rolesGranting('courses.create', 'assistant') } },
+    { userId: 1, name: 1 },
+  )
     .limit(200)
     .lean();
-  return docs.map((u) => ({ id: String(u._id), label: u.name }));
+  return docs.map((m) => ({ id: String(m.userId), label: m.name })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
 export type OfferingRow = {
@@ -208,13 +223,13 @@ const GAPS_SHOWN = 5;
 
 // Admin Home: a term's offerings counted by their first gap, and the first few that are not ready.
 export async function offeringNeeds(termId: Types.ObjectId): Promise<OfferingNeeds> {
-  await requireViewer(['admin']);
+  const { filter } = await managed();
   await db();
   const [result] = await Offering.aggregate<{
     counts: { _id: OfferingNeed; n: number }[];
     gaps: { _id: Types.ObjectId; title: string; need: OfferingNeed; rank: number }[];
   }>([
-    { $match: { termId } },
+    { $match: { termId, ...filter } },
     ...needStages(),
     {
       $facet: {
@@ -248,9 +263,8 @@ export type OfferingStats = { total: number; active: number; draft: number; comp
 
 // The tiles above the admin offering list, each a count on the { status, _id } index.
 export async function getOfferingStats(): Promise<OfferingStats> {
-  const department = await managedDepartment();
+  const { filter: own } = await managed();
   await db();
-  const own = department ? { departmentId: department } : {};
   const [total, active, draft, completed] = await Promise.all([
     Offering.countDocuments(own),
     Offering.countDocuments({ ...own, status: 'active' }),
@@ -264,16 +278,16 @@ export async function listOfferings(
   page: number,
   filters: OfferingFilter,
 ): Promise<{ rows: OfferingRow[]; total: number }> {
-  const department = await managedDepartment();
+  const { viewer, filter: own } = await managed();
   await db();
   const q = filters.q?.trim();
   const filter = {
     ...(q ? { $text: { $search: q } } : {}),
     // ObjectIds, not strings: an aggregate's $match is not cast as find's filter is.
     ...(filters.termId ? { termId: new Types.ObjectId(filters.termId) } : {}),
-    // M14 (ROL-02): a head of department sees only their department's offerings, whatever the URL asks for.
-    ...(department
-      ? { departmentId: department }
+    // M14 (ROL-02), M19: a scoped viewer sees only the offerings of their scope, whatever the URL asks for.
+    ...(Object.keys(own).length > 0
+      ? own
       : filters.departmentId
         ? { departmentId: new Types.ObjectId(filters.departmentId) }
         : {}),
@@ -336,8 +350,8 @@ export async function listOfferings(
       status: o.status,
       faculty: o.facultyIds.flatMap((id) => people.get(String(id)) ?? []),
       students: students.get(String(o._id)) ?? 0,
-      // Refreshing the evaluation policy stays an admin's (M14).
-      refreshable: department === null && o.category === 'ugc' && !o.lockedAt,
+      // Refreshing the evaluation policy is the marking policy's (`evaluation.manage`).
+      refreshable: viewer.permissions.has('evaluation.manage') && o.category === 'ugc' && !o.lockedAt,
     })),
     total,
   };

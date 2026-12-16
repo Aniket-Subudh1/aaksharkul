@@ -1,6 +1,7 @@
 import 'server-only';
 import mongoose, { Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
+import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { AppError } from '@/lib/errors';
@@ -8,7 +9,7 @@ import { PART_LABEL } from '@/lib/format';
 import { InternalMark, type InternalMarkDoc } from '@/lib/models/internal-mark';
 import { Offering } from '@/lib/models/offering';
 import { SyncRun } from '@/lib/models/sync-run';
-import { User } from '@/lib/models/user';
+import { Membership } from '@/lib/models/membership';
 import type { Component } from '@/lib/schemas/exams';
 import type { LockOfferingJob } from '@/lib/schemas/jobs';
 
@@ -37,7 +38,12 @@ export async function incompleteStudents(
     InternalMark.countDocuments({ offeringId, complete: false }),
     InternalMark.find({ offeringId, complete: false }, { studentId: 1, parts: 1, components: 1 }).limit(limit).lean(),
   ]);
-  const users = await User.find({ _id: { $in: rows.map((r) => r.studentId) } }, { name: 1, rollNo: 1 }).lean();
+  const users = await Membership.find(
+    { userId: { $in: rows.map((r) => r.studentId) } },
+    { userId: 1, name: 1, rollNo: 1 },
+  )
+    .lean()
+    .then((members) => members.map(asPerson));
   return { total, students: named(rows, users) };
 }
 
@@ -73,10 +79,12 @@ export async function incompleteByOffering(
       },
     },
   ]);
-  const users = await User.find(
-    { _id: { $in: groups.flatMap((g) => g.rows.map((r) => r.studentId)) } },
-    { name: 1, rollNo: 1 },
-  ).lean();
+  const users = await Membership.find(
+    { userId: { $in: groups.flatMap((g) => g.rows.map((r) => r.studentId)) } },
+    { userId: 1, name: 1, rollNo: 1 },
+  )
+    .lean()
+    .then((members) => members.map(asPerson));
   return new Map(groups.map((g) => [String(g._id), named(g.rows, users)]));
 }
 

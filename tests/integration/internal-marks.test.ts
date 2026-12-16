@@ -64,7 +64,7 @@ afterAll(async () => {
 // The worked example as real records: a 3-1-0 course on the default policy taught by `faculty`; `student` has the
 // example's results, 17 of 20 classes and the practice rubric; `second` handed in nothing and attended no class.
 async function world() {
-  const faculty = await makeUser({ roles: ['faculty'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
   const term = await Term.create({
     code: `T${String(newId()).slice(-8)}`,
     name: 'Odd semester',
@@ -78,10 +78,10 @@ async function world() {
     credits: { theory: 3, practice: 1, project: 0 },
     evaluation: POLICY,
   });
-  const [student, second, admin] = await Promise.all([makeUser(), makeUser(), makeUser({ roles: ['admin'] })]);
+  const [student, second, admin] = await Promise.all([makeUser(), makeUser(), makeUser({ presets: ['admin'] })]);
   const [hod, otherHod] = await Promise.all([
-    makeUser({ roles: ['faculty', 'hod'], departmentId: offering.departmentId }),
-    makeUser({ roles: ['faculty', 'hod'], departmentId: newId() }),
+    makeUser({ presets: ['teacher', 'hod'], departmentId: offering.departmentId }),
+    makeUser({ presets: ['teacher', 'hod'], departmentId: newId() }),
   ]);
   await Promise.all([enroll(offering._id, student._id), enroll(offering._id, second._id)]);
   const start = Date.now() - 30 * DAY;
@@ -278,11 +278,14 @@ describe('the practice rubric (Q-41)', () => {
     expect(await saveRubricMarks(form(grid(w, ['4', '10', '', '10', '5', '10'])))).toMatchObject({ code: 'LOCKED' });
   });
 
-  it('is not saved by a student or a head of department, and a project rubric needs project credits', async () => {
+  // M19: a head of department runs the department's classes and so marks them; one who only oversees them does not.
+  it('is not saved by a student or one who only oversees the class, and a project rubric needs project credits', async () => {
     const w = await world();
     await signInAs(w.student);
-    expect(await saveRubricMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])))).toMatchObject({ code: 'FORBIDDEN' });
-    await signInAs(w.hod);
+    await expect(saveRubricMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])))).rejects.toMatchObject({
+      digest: NOT_FOUND,
+    });
+    await signInAs(await makeUser({ presets: ['dean'] }));
     await expect(saveRubricMarks(form(grid(w, ['5', '10', '', '10', '5', '10'])))).rejects.toMatchObject({
       digest: NOT_FOUND,
     });
@@ -336,7 +339,7 @@ describe('who reads the marks (AC-M06-05)', () => {
     await expect(getRubricSheet(id, 'project', undefined, 1)).rejects.toMatchObject({ digest: NOT_FOUND });
 
     await signInAs(w.hod);
-    expect((await getMarksSheet(id, {}, 1)).canTeach).toBe(false);
+    expect((await getMarksSheet(id, {}, 1)).canTeach).toBe(true);
     const report = await getCeReport({ termId: String(w.offering.termId) }, 1);
     expect(report.rows.map((r) => r.id)).toEqual([id]);
     expect(report.rows[0]).toMatchObject({ students: 2, completePct: 50, dropping: 1, averagePct: 76.7 });

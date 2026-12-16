@@ -146,6 +146,8 @@ async function live(viewer: Viewer, beacon: Extract<Parsed, { kind: 'live' }>): 
 export async function POST(request: Request): Promise<Response> {
   const viewer = await getViewer();
   if (!viewer) return new Response(null, { status: 401 });
+  // M19: a beacon counts towards a course of the viewer's workspace; without one there is nothing to count.
+  if (!viewer.workspace) return new Response(null, { status: 404 });
   let body: unknown;
   try {
     body = JSON.parse(await request.text());

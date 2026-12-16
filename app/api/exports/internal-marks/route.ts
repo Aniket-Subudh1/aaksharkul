@@ -1,6 +1,7 @@
 import mongoose, { Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
+import { asPerson } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { buildInternalMarksCsv, type InternalMarksRow } from '@/lib/domain/csv';
 import { Batch } from '@/lib/models/batch';
@@ -10,7 +11,7 @@ import { InternalMark } from '@/lib/models/internal-mark';
 import { Offering } from '@/lib/models/offering';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
-import { User } from '@/lib/models/user';
+import { Membership } from '@/lib/models/membership';
 import { BatchTerm, EXAM_LIMITS } from '@/lib/schemas/exams';
 
 const text = (status: number, body: string) =>
@@ -21,7 +22,7 @@ const text = (status: number, body: string) =>
 // route handler a page calls. The run, the courses' `lastPushedAt` and the audit entry are written together.
 export async function GET(request: Request): Promise<Response> {
   const viewer = await getViewer();
-  if (!viewer?.roles.includes('admin')) return new Response(null, { status: 404 });
+  if (!viewer?.permissions.has('evaluation.manage')) return new Response(null, { status: 404 });
   return inViewerWorkspace(() => exportMarks(request, viewer));
 }
 
@@ -51,10 +52,12 @@ async function exportMarks(request: Request, viewer: Viewer): Promise<Response> 
   }
   const [courses, students, marks] = await Promise.all([
     Course.find({ _id: { $in: offerings.map((o) => o.courseId) } }, { code: 1 }).lean(),
-    User.find(
-      { _id: { $in: [...new Set(enrolments.map((e) => String(e.studentId)))] } },
-      { name: 1, rollNo: 1 },
-    ).lean(),
+    Membership.find(
+      { userId: { $in: [...new Set(enrolments.map((e) => String(e.studentId)))] } },
+      { userId: 1, name: 1, rollNo: 1 },
+    )
+      .lean()
+      .then((members) => members.map(asPerson)),
     InternalMark.find(
       { offeringId: { $in: offerings.map((o) => o._id) } },
       { offeringId: 1, studentId: 1, components: 1 },

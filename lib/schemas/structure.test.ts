@@ -204,7 +204,7 @@ describe('SaveTerm', () => {
 describe('checkbox groups', () => {
   it('turn "nothing ticked" into the field message, not a type error', () => {
     expect(fieldErrors(CreateUser.safeParse({ name: 'N', email: 'n@example.test' }))).toEqual({
-      'roles[]': ['Pick at least one role.'],
+      'roleIds[]': ['Pick at least one role.'],
     });
   });
 });

@@ -17,11 +17,10 @@ import { limit } from '@/lib/rate-limit';
 import { MODE_DEFAULTS } from '@/lib/schemas/assessment';
 import { CreateTest, InviteToTest, LinkRef, SaveLink, SetLinkActive, TEST_LIMITS } from '@/lib/schemas/tests';
 
-const STAFF = ['admin', 'faculty'] as const;
 const DAY = 86_400_000;
 
 // TP-02: a test outside any course, owned by whoever made it. It opens in the builder, like a course's assessment.
-export const createTest = action({ input: CreateTest, roles: STAFF }, async (input, viewer) => {
+export const createTest = action({ input: CreateTest, can: 'tests.create' }, async (input, viewer) => {
   await db();
   const [created] = await Assessment.create([
     {
@@ -40,7 +39,7 @@ export const createTest = action({ input: CreateTest, roles: STAFF }, async (inp
 
 // TP-01: a new share link. Guests (outside people) may take only a standalone test; a course's assessment is for its
 // enrolled students, so its links are "this class" links that take them straight to it.
-export const createLink = action({ input: SaveLink, roles: STAFF }, async (input, viewer) => {
+export const createLink = action({ input: SaveLink, can: 'member' }, async (input, viewer) => {
   const { offeringId } = await requireManage(viewer, input.assessmentId);
   if (offeringId && input.audience === 'guests') {
     throw new AppError('VALIDATION', 'Guests can take only tests outside a course. Choose “This class”.');
@@ -63,7 +62,7 @@ export const createLink = action({ input: SaveLink, roles: STAFF }, async (input
   refresh();
 });
 
-export const setLinkActive = action({ input: SetLinkActive, roles: STAFF }, async (input, viewer) => {
+export const setLinkActive = action({ input: SetLinkActive, can: 'member' }, async (input, viewer) => {
   await requireManage(viewer, input.assessmentId);
   await db();
   const written = await TestLink.updateOne(
@@ -75,7 +74,7 @@ export const setLinkActive = action({ input: SetLinkActive, roles: STAFF }, asyn
 });
 
 // A link someone came in through stays, as the record of how they got in; it can be turned off instead.
-export const deleteLink = action({ input: LinkRef, roles: STAFF }, async (input, viewer) => {
+export const deleteLink = action({ input: LinkRef, can: 'member' }, async (input, viewer) => {
   await requireManage(viewer, input.assessmentId);
   await db();
   const removed = await TestLink.deleteOne({ _id: input.linkId, assessmentId: input.assessmentId, uses: 0 });
@@ -87,7 +86,7 @@ export const deleteLink = action({ input: LinkRef, roles: STAFF }, async (input,
 
 // TP-01: the link emailed to a list of addresses, one mail each, through the mail queue. A day's repeat to the same
 // address is dropped by its job id.
-export const inviteToTest = action({ input: InviteToTest, roles: STAFF }, async (input, viewer) => {
+export const inviteToTest = action({ input: InviteToTest, can: 'member' }, async (input, viewer) => {
   await requireManage(viewer, input.assessmentId);
   await limit('test-invite', viewer.id, 20, DAY);
   await db();

@@ -1,9 +1,8 @@
 import type { Types } from 'mongoose';
-import { enrolledOfferingIds, overseenDepartments } from '@/lib/auth/access';
+import { enrolledOfferingIds, scopeFilter } from '@/lib/auth/access';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { parseKey, type KeyOwner } from '@/lib/domain/uploads';
-import { workspaceInScope } from '@/lib/tenancy';
 import { presignDownload } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
 import { Lesson } from '@/lib/models/lesson';
@@ -15,15 +14,16 @@ import { TestFile } from '@/lib/models/test-file';
 
 const missing = () => new Response(null, { status: 404 });
 
-// The offeringAccess rules for "some offering matching `filter`": staff who teach or oversee it, or a student
-// enrolled in it once it is no longer a draft. Route handlers answer 404 themselves instead of calling notFound().
+// The offeringAccess rules for "some offering matching `filter`": staff who teach, assist in, run or oversee it, or a
+// student enrolled in it once it is no longer a draft. Route handlers answer 404 themselves instead of calling
+// notFound().
 async function reach(viewer: Viewer, filter: { _id: string } | { courseId: Types.ObjectId | string }) {
-  if (viewer.roles.includes('admin')) return 'staff';
-  const overseen = await overseenDepartments(viewer);
+  const scopes = await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')]);
+  if (scopes.some((scope) => scope && !scope.$or)) return 'staff';
   const staff = [
     { facultyIds: viewer.id },
     { assistantIds: viewer.id },
-    ...(overseen.length > 0 ? [{ departmentId: { $in: overseen } }] : []),
+    ...scopes.flatMap((scope) => scope?.$or ?? []),
   ];
   if (await Offering.exists({ ...filter, $or: staff })) return 'staff';
   const enrolled = await enrolledOfferingIds(viewer.id);
@@ -37,14 +37,14 @@ function redirect(url: string) {
   return new Response(null, { status: 302, headers: { Location: url, 'Cache-Control': 'private, max-age=300' } });
 }
 
-// Whoever teaches or oversees the assessment's class — or, for a standalone test (M04b), its owners and the admins.
-// Null when the assessment does not exist.
+// Whoever teaches or oversees the assessment's class — or, for a standalone test (M04b), its owners. Null when the
+// assessment does not exist.
 async function assessmentStaff(viewer: Viewer, assessmentId: Types.ObjectId | string): Promise<boolean | null> {
   const assessment = await Assessment.findById(assessmentId, { offeringId: 1, ownerIds: 1 }).lean();
   if (!assessment) return null;
   return assessment.offeringId
     ? (await reach(viewer, { _id: String(assessment.offeringId) })) === 'staff'
-    : viewer.roles.includes('admin') || assessment.ownerIds.some((id) => id.equals(viewer.id));
+    : assessment.ownerIds.some((id) => id.equals(viewer.id));
 }
 
 // "who may download", re-checked on every request; then a 10-minute presigned GET (S6: no bytes through Next).
@@ -56,16 +56,16 @@ export async function GET(_request: Request, context: RouteContext<'/api/files/[
   if (!owner) return missing();
   await db();
   // M19: a key of another workspace is not found, whatever else it names.
-  if (owner.workspaceId !== (await workspaceInScope())) return missing();
+  if (owner.workspaceId !== viewer.workspace?.id) return missing();
   return inViewerWorkspace(() => serve(viewer, key, owner));
 }
 
 async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Response> {
   if (owner.purpose === 'syllabus') {
     const course = await Course.findOne({ _id: owner.contextId, syllabusFileKey: key }, { code: 1 }).lean();
-    // Q-53: every staff member opens the catalogue course page, so its PDF too; a student only for a course they study.
-    const staff = viewer.roles.some(
-      (role) => role === 'admin' || role === 'dean' || role === 'hod' || role === 'faculty',
+    // Q-53: whoever opens the catalogue (lib/data/courses) opens its PDF too; a student only for a course they study.
+    const staff = (['courses.create', 'courses.manage', 'courses.view'] as const).some((p) =>
+      viewer.permissions.has(p),
     );
     if (!course || !(staff || (await reach(viewer, { courseId: course._id })))) return missing();
     return redirect(await presignDownload(key, `${course.code} syllabus.pdf`));

@@ -6,15 +6,16 @@ import { notFound } from 'next/navigation';
 import mongoose from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
-import { managesDepartment, requireTeach } from '@/lib/auth/access';
+import { canAtRun, requireTeach } from '@/lib/auth/access';
+import { presetRoles, rolesGranting } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { formatCsvErrors, parseEnrollmentCsv, type CsvError } from '@/lib/domain/csv';
 import { parseKey } from '@/lib/domain/uploads';
 import { AppError, csvRejected } from '@/lib/errors';
 import { deleteObjects } from '@/lib/integrations/storage';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
-import { User } from '@/lib/models/user';
 import { queueInternalMarks } from '@/lib/queue';
 import {
   AddStudent,
@@ -25,8 +26,6 @@ import {
   SetOfferingAssistants,
   SetOfferingCover,
 } from '@/lib/schemas/structure';
-
-const TEACH = ['admin', 'faculty'] as const;
 
 // Marks locked for the offering freeze its enrolment.
 async function requireUnlocked(offeringId: string) {
@@ -41,7 +40,7 @@ const full = () =>
 
 // All or nothing: one bad row stops the whole file.
 export const changeEnrollments = action(
-  { input: ChangeEnrollments, roles: ['admin', 'faculty'] },
+  { input: ChangeEnrollments, can: 'member' },
   async ({ offeringId, file }, viewer) => {
     await requireTeach(viewer, offeringId);
     await db();
@@ -50,10 +49,16 @@ export const changeEnrollments = action(
     const parsed = parseEnrollmentCsv(await file.text());
     if (!parsed.ok) throw csvRejected(formatCsvErrors(parsed.errors));
 
-    const students = await User.find(
-      { rollNo: { $in: parsed.rows.map((r) => r.rollNo) }, roles: 'student' },
-      { rollNo: 1 },
-    ).lean();
+    const students = await Membership.find(
+      {
+        rollNo: { $in: parsed.rows.map((r) => r.rollNo) },
+        status: 'active',
+        roleIds: { $in: await presetRoles('student') },
+      },
+      { userId: 1, rollNo: 1 },
+    )
+      .lean()
+      .then((members) => members.map((m) => ({ _id: m.userId, rollNo: m.rollNo })));
     const studentIds = new Map(students.map((s) => [s.rollNo, s._id]));
     const current = await Enrollment.find(
       { offeringId, studentId: { $in: students.map((s) => s._id) } },
@@ -120,59 +125,56 @@ export const changeEnrollments = action(
 );
 
 // M03b: the class's cover, kept by its teachers (A-81). The key must be the viewer's own upload for this offering.
-export const setOfferingCover = action(
-  { input: SetOfferingCover, roles: ['admin', 'faculty'] },
-  async (input, viewer) => {
-    await requireTeach(viewer, input.offeringId);
-    await db();
-    const key = input['cover[]'][0].key;
-    const owner = parseKey(key);
-    if (
-      !owner ||
-      owner.purpose !== 'offering-cover' ||
-      owner.contextId !== input.offeringId ||
-      owner.userId !== viewer.id
-    ) {
-      throw new AppError('VALIDATION', 'Upload the picture again.', { 'cover[]': ['Upload the picture again.'] });
-    }
-    const before = await Offering.findOneAndUpdate(
-      { _id: input.offeringId },
-      { $set: { coverKey: key } },
-      { projection: { coverKey: 1 } },
-    ).lean();
-    if (before?.coverKey) await deleteObjects([before.coverKey]);
-    refresh();
-  },
-);
+export const setOfferingCover = action({ input: SetOfferingCover, can: 'member' }, async (input, viewer) => {
+  await requireTeach(viewer, input.offeringId);
+  await db();
+  const key = input['cover[]'][0].key;
+  const owner = parseKey(key);
+  if (
+    !owner ||
+    owner.purpose !== 'offering-cover' ||
+    owner.contextId !== input.offeringId ||
+    owner.userId !== viewer.id
+  ) {
+    throw new AppError('VALIDATION', 'Upload the picture again.', { 'cover[]': ['Upload the picture again.'] });
+  }
+  const before = await Offering.findOneAndUpdate(
+    { _id: input.offeringId },
+    { $set: { coverKey: key } },
+    { projection: { coverKey: 1 } },
+  ).lean();
+  if (before?.coverKey) await deleteObjects([before.coverKey]);
+  refresh();
+});
 
-export const clearOfferingCover = action(
-  { input: OfferingRef, roles: ['admin', 'faculty'] },
-  async ({ offeringId }, viewer) => {
-    await requireTeach(viewer, offeringId);
-    await db();
-    const before = await Offering.findOneAndUpdate(
-      { _id: offeringId },
-      { $unset: { coverKey: 1 } },
-      { projection: { coverKey: 1 } },
-    ).lean();
-    if (before?.coverKey) await deleteObjects([before.coverKey]);
-    refresh();
-  },
-);
+export const clearOfferingCover = action({ input: OfferingRef, can: 'member' }, async ({ offeringId }, viewer) => {
+  await requireTeach(viewer, offeringId);
+  await db();
+  const before = await Offering.findOneAndUpdate(
+    { _id: offeringId },
+    { $unset: { coverKey: 1 } },
+    { projection: { coverKey: 1 } },
+  ).lean();
+  if (before?.coverKey) await deleteObjects([before.coverKey]);
+  refresh();
+});
 
 // M03b T7: one student by roll number or email; a dropped student is added again. Audited like a CSV change.
-export const addStudent = action({ input: AddStudent, roles: TEACH }, async ({ offeringId, who }, viewer) => {
+export const addStudent = action({ input: AddStudent, can: 'member' }, async ({ offeringId, who }, viewer) => {
   await requireTeach(viewer, offeringId);
   await db();
   await requireUnlocked(offeringId);
-  const student = await User.findOne(
+  // M19: a Student of this workspace, found by the e-mail or roll number it keeps for them.
+  const member = await Membership.findOne(
     {
-      roles: 'student',
+      status: 'active',
+      roleIds: { $in: await presetRoles('student') },
       // Roll numbers are stored as typed, and are usually written in capitals.
       ...(who.includes('@') ? { email: who.toLowerCase() } : { rollNo: { $in: [who, who.toUpperCase()] } }),
     },
-    { rollNo: 1, name: 1 },
+    { userId: 1, rollNo: 1, name: 1 },
   ).lean();
+  const student = member && { _id: member.userId, rollNo: member.rollNo, name: member.name };
   if (!student) {
     const message = who.includes('@') ? `No student has the email ${who}.` : `No student has roll number ${who}.`;
     throw new AppError('VALIDATION', message, { who: [message] });
@@ -209,7 +211,7 @@ export const addStudent = action({ input: AddStudent, roles: TEACH }, async ({ o
 
 // M03b T7: drop a student, or add a dropped one again, from the roster. Their progress and attendance are kept.
 export const setEnrollmentStatus = action(
-  { input: SetEnrollmentStatus, roles: TEACH },
+  { input: SetEnrollmentStatus, can: 'member' },
   async ({ offeringId, enrollmentId, status }, viewer) => {
     await requireTeach(viewer, offeringId);
     await db();
@@ -217,7 +219,7 @@ export const setEnrollmentStatus = action(
     const enrolment = await Enrollment.findOne({ _id: enrollmentId, offeringId }, { studentId: 1, status: 1 }).lean();
     if (!enrolment) throw new AppError('NOT_FOUND', 'That student is not in this class.');
     if (enrolment.status === status) return refresh();
-    const student = await User.findById(enrolment.studentId, { rollNo: 1 }).lean();
+    const student = await Membership.findOne({ userId: enrolment.studentId }, { rollNo: 1 }).lean();
     await mongoose.connection.transaction(async (session) => {
       await Enrollment.updateOne({ _id: enrollmentId, status: enrolment.status }, { $set: { status } }, { session });
       await writeAudit(
@@ -243,23 +245,34 @@ export const setEnrollmentStatus = action(
   },
 );
 
-// M14 (ROL-04): the class's teaching assistants, chosen by its teachers, admins or the department's head; faculty
-// accounts that are not disabled and do not already teach it. Audited before and after.
+// M14 (ROL-04): the class's teaching assistants, chosen by its teachers or whoever runs it (`courses.manage` in scope);
+// members whose roles let them teach or assist and who do not already teach it. Audited before and after.
 export const setOfferingAssistants = action(
-  { input: SetOfferingAssistants, roles: ['admin', 'hod', 'faculty'] },
+  { input: SetOfferingAssistants, can: 'member' },
   async ({ offeringId, 'assistants[]': ids }, viewer) => {
     await db();
-    const offering = await Offering.findById(offeringId, { facultyIds: 1, assistantIds: 1, departmentId: 1 }).lean();
+    const offering = await Offering.findById(offeringId, {
+      facultyIds: 1,
+      assistantIds: 1,
+      departmentId: 1,
+      batchId: 1,
+    }).lean();
     if (!offering) throw new AppError('NOT_FOUND', 'Offering not found.');
     const teaches = offering.facultyIds.some((id) => id.equals(viewer.id));
-    if (!teaches && !managesDepartment(viewer, offering.departmentId)) notFound();
+    if (!teaches && !(await canAtRun(viewer, 'courses.manage', offering))) notFound();
     const wanted = [...new Set(ids)];
-    const found = await User.find(
-      { _id: { $in: wanted }, roles: 'faculty', status: { $in: ['invited', 'active'] } },
-      { _id: 1 },
-    ).lean();
+    const found = await Membership.find(
+      {
+        userId: { $in: wanted },
+        status: 'active',
+        roleIds: { $in: await rolesGranting('courses.create', 'assistant') },
+      },
+      { userId: 1 },
+    )
+      .lean()
+      .then((members) => members.map((m) => ({ _id: m.userId })));
     if (found.length !== wanted.length) {
-      throw new AppError('VALIDATION', 'A teaching assistant must be a faculty account that is not disabled.');
+      throw new AppError('VALIDATION', 'A teaching assistant must be a teacher in this workspace.');
     }
     if (offering.facultyIds.some((id) => wanted.includes(String(id)))) {
       throw new AppError('VALIDATION', 'Someone who teaches the class is already a teacher, not an assistant.');

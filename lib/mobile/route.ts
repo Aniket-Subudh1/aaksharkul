@@ -52,7 +52,7 @@ async function settle(work: () => Promise<Response>): Promise<Response> {
     // Student actions called from here skip refresh() (lib/action.ts refreshPage).
     return await fromMobileApi.run(true, work);
   } catch (error) {
-    // The DAL's page answers: notFound() and requireViewer()'s redirects (to sign-in, or away from what is not
+    // The DAL's page answers: notFound() and requireViewer('member')'s redirects (to sign-in, or away from what is not
     // the student's). Absent data is a 404, never a 403 (the app's contract §1).
     const digest = typeof error === 'object' && error !== null && 'digest' in error ? String(error.digest) : '';
     if (digest.startsWith('NEXT_HTTP_ERROR_FALLBACK;404')) return failure(new AppError('NOT_FOUND', NOT_FOUND));

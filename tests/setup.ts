@@ -4,8 +4,10 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { Redis } from 'ioredis';
 import './next-request';
 import { db } from '@/lib/db';
+import { Role } from '@/lib/models/role';
 import { Workspace } from '@/lib/models/workspace';
 import { KIND_MODULES } from '@/lib/schemas/modules';
+import { PRESET_KEYS, PRESETS } from '@/lib/schemas/permissions';
 import { setFallbackWorkspace } from '@/lib/tenancy';
 import { TEST_WORKSPACE_ID } from './factories';
 
@@ -67,6 +69,15 @@ beforeAll(async () => {
     createdBy: TEST_WORKSPACE_ID,
   });
   setFallbackWorkspace(TEST_WORKSPACE_ID);
+  // Its roles: every preset (tests/factories.ts makeUser gives them by name).
+  await Role.insertMany(
+    PRESET_KEYS.map((preset) => ({
+      preset,
+      name: PRESETS[preset].name,
+      description: PRESETS[preset].line,
+      createdBy: TEST_WORKSPACE_ID,
+    })),
+  );
 });
 
 afterAll(async () => {

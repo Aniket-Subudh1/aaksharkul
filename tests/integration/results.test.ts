@@ -95,10 +95,11 @@ async function world(over: Partial<AssessmentDoc> = {}) {
       { _id: co2, code: 'CO2', statement: 'Apply.' },
     ],
   });
-  const faculty = await makeUser({ roles: ['faculty'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
   const offering = await makeOffering({ courseId: course._id, facultyIds: [faculty._id], category: 'skill' });
   const students = await Promise.all(Array.from({ length: 4 }, () => makeUser()));
-  const hod = await makeUser({ roles: ['faculty', 'hod'], departmentId: offering.departmentId });
+  // M19: one who oversees every course reads the class without changing it (a head of department now runs theirs).
+  const reader = await makeUser({ presets: ['dean'] });
   await Promise.all(students.map((s) => enroll(offering._id, s._id)));
   const [q1, q2, q3, right1, wrong1, right2, wrong2] = Array.from({ length: 7 }, newId);
   const quiz = await makeAssessment({
@@ -137,7 +138,7 @@ async function world(over: Partial<AssessmentDoc> = {}) {
   });
   return {
     faculty,
-    hod,
+    reader,
     students,
     offering,
     aid: String(quiz._id),
@@ -199,7 +200,7 @@ const rules = (w: World, over: Record<string, string | string[]> = {}) =>
 describe('result rules (TP-11)', () => {
   it('are saved by whoever manages the test, with bands highest first', async () => {
     const w = await world();
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     await expect(saveResultRules(rules(w))).rejects.toMatchObject({ digest: NOT_FOUND });
     await signInAs(w.faculty);
     expect(await saveResultRules(rules(w, { 'bandMin[]': ['75', ''] }))).toMatchObject({ code: 'VALIDATION' });
@@ -288,8 +289,8 @@ describe('published results (TP-11)', () => {
     });
     expect(page.view === 'student' && page.result?.leaderboard?.find((row) => row.you)).toMatchObject({ rank: 3 });
 
-    // The analysis is the staff's; HoD reads it, a student does not.
-    await signInAs(w.hod);
+    // The analysis is the staff's; whoever oversees the class reads it, a student does not.
+    await signInAs(w.reader);
     expect((await getTestResults(w.aid)).stats?.takers).toBe(4);
     await signInAs(a);
     await expect(getTestResults(w.aid)).rejects.toMatchObject({ digest: NOT_FOUND });
@@ -494,7 +495,7 @@ describe('files made from the results (TP-12)', () => {
     const xlsx = { assessmentId: w.aid, kind: 'results_xlsx' } as const;
     const reports = { assessmentId: w.aid, kind: 'reports_pdf' } as const;
 
-    await signInAs(w.hod);
+    await signInAs(w.reader);
     expect(await requestTestFile(form(reports))).toMatchObject({ ok: true });
     await signInAs(w.faculty);
     expect(await requestTestFile(form(xlsx))).toMatchObject({ ok: true });

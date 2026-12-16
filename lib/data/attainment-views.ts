@@ -1,7 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId } from 'mongoose';
-import { instructs, offeringAccess, overseenDepartments } from '@/lib/auth/access';
+import { instructs, offeringAccess, scopeDepartments } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { attainmentSettings } from '@/lib/data/attainment';
 import { db } from '@/lib/db';
@@ -31,7 +31,7 @@ export type OfferingAttainmentView = { canRecompute: boolean; record: Attainment
 // T3 (CPP-09): a credit offering's attainment for whoever teaches or oversees it; a student gets none, and
 // someone with no access to the offering a 404.
 export async function getOfferingAttainment(offeringId: string): Promise<OfferingAttainmentView | null> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') return null;
   const [offering, doc] = await Promise.all([
@@ -41,7 +41,7 @@ export async function getOfferingAttainment(offeringId: string): Promise<Offerin
   if (offering?.category === 'skill') return null;
   const by = doc?.computedBy ? await User.findById(doc.computedBy, { name: 1 }).lean() : null;
   return {
-    canRecompute: instructs(viewer, access),
+    canRecompute: instructs(access),
     record: doc
       ? {
           config: doc.config,
@@ -90,7 +90,7 @@ export async function getProgramAttainment(input: {
   batchId: string;
   termId?: string;
 }): Promise<ProgramAttainment> {
-  const viewer = await requireViewer(['admin', 'dean', 'hod']);
+  const viewer = await requireViewer('reports.view');
   if (![input.programId, input.batchId, input.termId ?? input.batchId].every(isValidObjectId)) notFound();
   await db();
   const program = await Program.findById(input.programId, {
@@ -100,12 +100,9 @@ export async function getProgramAttainment(input: {
     outcomeTitles: 1,
   }).lean();
   if (!program) notFound();
-  if (
-    !viewer.roles.includes('admin') &&
-    !(await overseenDepartments(viewer)).some((id) => program.departmentId?.equals(id))
-  ) {
-    notFound();
-  }
+  // M19: a programme's report is for whoever sees the workspace's reports within their scope.
+  const departments = await scopeDepartments(viewer, 'reports.view');
+  if (departments && !departments.some((id) => program.departmentId?.equals(id))) notFound();
   const offerings = await Offering.find(
     {
       batchId: input.batchId,
@@ -179,13 +176,12 @@ export async function getAttainmentFilters(filter: {
   batchId?: string;
   termId?: string;
 }): Promise<AttainmentFilters> {
-  const viewer = await requireViewer(['admin', 'dean', 'hod']);
+  const viewer = await requireViewer('reports.view');
   await db();
-  const admin = viewer.roles.includes('admin');
-  const overseen = admin ? [] : await overseenDepartments(viewer);
+  const departments = await scopeDepartments(viewer, 'reports.view');
   const [programs, terms] = await Promise.all([
-    admin || overseen.length > 0
-      ? Program.find(admin ? {} : { departmentId: { $in: overseen } }, { code: 1, name: 1 })
+    !departments || departments.length > 0
+      ? Program.find(departments ? { departmentId: { $in: departments } } : {}, { code: 1, name: 1 })
           .sort({ code: 1 })
           .limit(200)
           .lean()

@@ -14,10 +14,10 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LiveSession } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
-import { User } from '@/lib/models/user';
 import { computeQueue } from '@/lib/queue';
 import { ENGAGEMENT_BANDS, ENGAGEMENT_TRENDS } from '@/lib/schemas/engagement';
 import { startComputeWorker } from '@/worker/jobs/compute';
@@ -57,7 +57,7 @@ beforeAll(async () => {
       Offering,
       Setting,
       Submission,
-      User,
+      Membership,
     ].map(async (m) => {
       await m.createCollection();
       await m.createIndexes();
@@ -81,12 +81,12 @@ afterAll(async () => {
 async function world() {
   const now = new Date();
   const departmentId = newId();
-  const faculty = await makeUser({ roles: ['faculty'], name: 'Ritu Faculty' });
-  const hod = await makeUser({ roles: ['hod'], departmentId });
-  const otherHod = await makeUser({ roles: ['hod'], departmentId: newId() });
+  const faculty = await makeUser({ presets: ['teacher'], name: 'Ritu Faculty' });
+  const hod = await makeUser({ presets: ['hod'], departmentId });
+  const otherHod = await makeUser({ presets: ['hod'], departmentId: newId() });
   const [steady, patchy, silent] = await Promise.all(
     ['Asha Steady', 'Bikash Patchy', 'Chitra Silent'].map((name, i) =>
-      makeUser({ roles: ['student'], name, rollNo: `ENG${String(departmentId).slice(-5)}${i}` }),
+      makeUser({ presets: ['student'], name, rollNo: `ENG${String(departmentId).slice(-5)}${i}` }),
     ),
   );
   const offering = await makeOffering({
@@ -293,7 +293,7 @@ describe('explainStudentEngagement', () => {
     expect(ENGAGEMENT_BANDS).toContain(input?.band);
     expect(ENGAGEMENT_TRENDS).toContain(input?.trend);
     const told = JSON.stringify(input);
-    const patchy = await User.findById(w.patchy._id, { name: 1, email: 1, rollNo: 1 }).lean();
+    const patchy = await Membership.findOne({ userId: w.patchy._id }, { name: 1, email: 1, rollNo: 1 }).lean();
     for (const value of [patchy?.name, patchy?.email, patchy?.rollNo, w.offering.title, w.faculty.name]) {
       expect(value).toBeTruthy();
       expect(told).not.toContain(value);

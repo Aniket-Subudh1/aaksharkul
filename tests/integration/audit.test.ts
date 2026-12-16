@@ -15,14 +15,14 @@ beforeAll(async () => {
 
 describe('listAudit', () => {
   it('is for admins only', async () => {
-    await signInAs(await makeUser({ roles: ['support'] }));
+    await signInAs(await makeUser({ presets: ['support'] }));
     await expect(listAudit(1, {})).rejects.toMatchObject(redirectsTo('/home'));
     switchBrowser(new Map());
     await expect(listAudit(1, {})).rejects.toMatchObject(redirectsTo('/login'));
   });
 
   it('filters by entity, entity id, actor, offering and IST day, newest first', async () => {
-    const admin = await makeUser({ roles: ['admin'], email: 'auditor@example.test', name: 'Auditor' });
+    const admin = await makeUser({ presets: ['admin'], email: 'auditor@example.test', name: 'Auditor' });
     await signInAs(admin);
     const entityId = newId();
     const offeringId = newId();
@@ -63,7 +63,7 @@ describe('listAudit', () => {
   });
 
   it('pages 10 at a time', async () => {
-    await signInAs(await makeUser({ roles: ['admin'] }));
+    await signInAs(await makeUser({ presets: ['admin'] }));
     const entityId = newId();
     await AuditLog.insertMany(
       Array.from({ length: 13 }, (_, i) => ({
@@ -83,7 +83,7 @@ describe('listAudit', () => {
 
 describe('getAuditStats and listAuditEntities', () => {
   it('counts entries today and in the last seven IST days, who made them, and lists the kinds of record', async () => {
-    await signInAs(await makeUser({ roles: ['admin'] }));
+    await signInAs(await makeUser({ presets: ['admin'] }));
     const [one, two] = [newId(), newId()];
     const entry = (actorId: typeof one, daysAgo: number, entity: string) => ({
       workspaceId: TEST_WORKSPACE_ID,
@@ -101,7 +101,7 @@ describe('getAuditStats and listAuditEntities', () => {
     expect(after.people - before.people).toBe(2);
     expect(after.today - before.today).toBe(1);
     expect(await listAuditEntities()).toEqual(expect.arrayContaining(['stats_old', 'stats_today', 'stats_week']));
-    await signInAs(await makeUser({ roles: ['faculty'] }));
+    await signInAs(await makeUser({ presets: ['teacher'] }));
     await expect(getAuditStats()).rejects.toMatchObject(redirectsTo('/home'));
   });
 });

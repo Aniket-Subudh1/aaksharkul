@@ -180,11 +180,11 @@ function tomorrow(hourIst = 10) {
 }
 
 async function world() {
-  const faculty = await makeUser({ roles: ['faculty'] });
-  const colleague = await makeUser({ roles: ['faculty'] });
-  const taught = await makeUser({ roles: ['student'] });
-  const untaught = await makeUser({ roles: ['student'] });
-  const admin = await makeUser({ roles: ['admin'] });
+  const faculty = await makeUser({ presets: ['teacher'] });
+  const colleague = await makeUser({ presets: ['teacher'] });
+  const taught = await makeUser({ presets: ['student'] });
+  const untaught = await makeUser({ presets: ['student'] });
+  const admin = await makeUser({ presets: ['admin'] });
   const offering = await makeOffering({ facultyIds: [faculty._id], status: 'active' });
   await enroll(offering._id, taught._id);
   return { faculty, colleague, taught, untaught, admin };
@@ -306,7 +306,7 @@ describe('scheduling a meeting (M03c T4)', () => {
     };
     sendMail.mockClear();
     // Someone added at the same time: only they are invited, at the same version.
-    const other = await makeUser({ roles: ['faculty'] });
+    const other = await makeUser({ presets: ['teacher'] });
     expect(
       await saveMeeting({
         ...meeting,
@@ -864,7 +864,7 @@ describe('polls (M03c T6)', () => {
 describe('breakout rooms (M03c T7)', () => {
   it('sends the people taking part to rooms, gives each a token for their own, and lets hosts visit any', async () => {
     const w = await world();
-    const other = await makeUser({ roles: ['student'] });
+    const other = await makeUser({ presets: ['student'] });
     const offering = await makeOffering({ facultyIds: [w.faculty._id], status: 'active' });
     await enroll(offering._id, other._id);
     const id = await schedule(w, { 'member[]': [String(w.taught._id), String(other._id)] });

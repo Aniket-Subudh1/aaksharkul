@@ -16,10 +16,12 @@ import { passwordLink } from '@/lib/auth/tokens';
 import { db } from '@/lib/db';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Batch } from '@/lib/models/batch';
+import { Membership } from '@/lib/models/membership';
 import { Program } from '@/lib/models/program';
+import { Role } from '@/lib/models/role';
 import { User } from '@/lib/models/user';
 import { mailQueue, redis } from '@/lib/queue';
-import { newId } from '../factories';
+import { makeUser, newId, type PersonFields } from '../factories';
 import { browser, switchBrowser } from '../next-request';
 
 const github = vi.hoisted(() => ({
@@ -35,13 +37,11 @@ vi.mock('@/lib/integrations/github', () => ({
 const PASSWORD = 'correct-horse-1';
 let counter = 0;
 
-async function makeAccount(over: Record<string, unknown> = {}) {
+async function makeAccount(over: PersonFields = {}) {
   const i = ++counter;
-  const user = await User.create({
+  const user = await makeUser({
     name: `Asha ${i}`,
     email: `mobile${i}@example.test`,
-    roles: ['student'],
-    status: 'active',
     passwordHash: await hashPassword(PASSWORD),
     ...over,
   });
@@ -133,7 +133,7 @@ describe('sign-in', () => {
   });
 
   it('sends staff to the web LMS', async () => {
-    const { email } = await makeAccount({ roles: ['faculty'] });
+    const { email } = await makeAccount({ presets: ['teacher'] });
     const res = await signIn(post({ email, password: PASSWORD }));
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ code: 'FORBIDDEN', message: 'Use the web LMS.' });
@@ -179,9 +179,12 @@ describe('the bearer token', () => {
   it('is refused once the account is no longer an active student', async () => {
     const { id, email } = await makeAccount();
     const token = await tokenFor(email);
-    await User.updateOne({ _id: id }, { $set: { roles: ['faculty'] } });
+    // M19: the Student preset is held in the workspace, on the membership.
+    const role = async (preset: 'student' | 'teacher') => (await Role.findOne({ preset }, { _id: 1 }).lean())?._id;
+    await Membership.updateOne({ userId: id }, { $set: { roleIds: [await role('teacher')] } });
     expect((await me(get(token))).status).toBe(401);
-    await User.updateOne({ _id: id }, { $set: { roles: ['student'], status: 'disabled' } });
+    await Membership.updateOne({ userId: id }, { $set: { roleIds: [await role('student')] } });
+    await User.updateOne({ _id: id }, { $set: { status: 'disabled' } });
     expect((await me(get(token))).status).toBe(401);
   });
 
@@ -258,7 +261,7 @@ describe('forgot and reset password', () => {
   });
 
   it('sets the password once from a link, and activates an invitation', async () => {
-    const invited = await User.create({ name: 'New', email: 'invited.mobile@example.test', roles: ['student'] });
+    const invited = await makeUser({ name: 'New', email: 'invited.mobile@example.test', status: 'invited' });
     const link = await passwordLink({ uid: String(invited._id), sv: 1, purpose: 'invite' });
     const token = new URL(link).searchParams.get('token') ?? '';
     const weak = await resetPassword(post({ token, password: 'short' }));

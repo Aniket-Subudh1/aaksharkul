@@ -97,16 +97,16 @@ async function readLessonTree(workspaceId: string, offeringId: string) {
 // M18: once per request (a student's Lessons tab and their progress both read it). The access check and the viewer's
 // own progress are read for every request; the tree they are laid over is the cached one above.
 export const getContent = cache(async (offeringId: string): Promise<Content> => {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   await db();
   const known = isValidObjectId(offeringId);
   const readProgress = () =>
     LessonProgress.find({ offeringId, studentId: viewer.id }, { lessonId: 1, progressPct: 1, completedAt: 1 })
       .limit(MAX_LESSONS)
       .lean();
-  // Someone with no staff role can only be a learner here, so their progress is asked for beside the access check
-  // (and thrown away if the check refuses them).
-  const onlyLearns = viewer.roles.every((role) => role === 'student' || role === 'candidate');
+  // Someone whose roles give no permission is most likely a learner here, so their progress is asked for beside the
+  // access check (and thrown away if the check refuses them or finds they teach).
+  const onlyLearns = viewer.permissions.size === 0;
   const [access, tree, early] = await Promise.all([
     offeringAccess(viewer, offeringId),
     // An id that is not one fails the access check; it must not reach the reads, which would throw on it.
@@ -143,7 +143,7 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
   return {
     offeringId,
     access,
-    canTeach: instructs(viewer, access),
+    canTeach: instructs(access),
     category: tree.category,
     modules: learn ? modules.filter((m) => m.lessons.length > 0) : modules,
   };
@@ -173,7 +173,7 @@ export type LessonDetail = {
 };
 
 export async function getLesson(offeringId: string, lessonId: string): Promise<LessonDetail> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const learn = (await offeringAccess(viewer, offeringId)) === 'learn';
   await db();
   const lesson = await Lesson.findOne(
@@ -248,7 +248,7 @@ export type LearnerProgress = {
 // The viewer's own progress through an offering's published lessons (T9 for skill courses, and the
 // "continue" link on every course's Overview). Null for anyone who is not a student of the offering.
 export async function getMyProgress(offeringId: string): Promise<LearnerProgress | null> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   if ((await offeringAccess(viewer, offeringId)) !== 'learn') return null;
   const [content, watched] = await Promise.all([
     getContent(offeringId),
@@ -301,7 +301,7 @@ export type ContinueRow = {
 
 // T10: up to five videos the student has started and not finished, most recently watched first.
 export async function listContinueLearning(): Promise<ContinueRow[]> {
-  const viewer = await requireViewer(['student']);
+  const viewer = await requireViewer('member');
   await db();
   const enrolled = await enrolledOfferingIds(viewer.id);
   const progress = await LessonProgress.find(
@@ -344,7 +344,7 @@ export async function getLessonActivity(
   offeringId: string,
   lessonIds: readonly string[],
 ): Promise<Map<string, LessonActivity>> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   if ((await offeringAccess(viewer, offeringId)) === 'learn') return new Map();
   await db();
   const rows = await LessonProgress.aggregate<{ _id: Types.ObjectId; opened: number; done: number }>([

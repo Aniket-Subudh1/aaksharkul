@@ -83,11 +83,6 @@ export const marks = z.coerce
   .min(0, 'Marks cannot be negative.')
   .max(1000, 'Use at most 1000 marks.');
 
-// The roles an administrator gives. `candidate` (M04b, TP-03) is given only by registering through a test link.
-export const ASSIGNABLE_ROLES = ['admin', 'dean', 'hod', 'faculty', 'student', 'support'] as const;
-export const ROLES = [...ASSIGNABLE_ROLES, 'candidate'] as const;
-export type Role = (typeof ROLES)[number];
-
 // The product's name everywhere, in the UI, emails, files and metadata, and its wordmark (Aniket, 15 Dec 2026; it was
 // "Devsomeware LMS" from M13). Devsomeware Private Limited publishes it.
 export const BRAND = {

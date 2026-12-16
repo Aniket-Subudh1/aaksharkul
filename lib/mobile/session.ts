@@ -7,9 +7,11 @@ import { env } from '@/lib/env';
 import { log } from '@/lib/log';
 import { Batch } from '@/lib/models/batch';
 import { Device } from '@/lib/models/device';
+import { Membership } from '@/lib/models/membership';
 import { Program } from '@/lib/models/program';
 import { User } from '@/lib/models/user';
 import { redis } from '@/lib/queue';
+import { withWorkspace } from '@/lib/tenancy';
 
 // M16 (MOB-01): the student mobile app's session. A sealed bearer token instead of
 // the browser's cookie; it lives 12 h like the cookie and passes the same check (`loadViewer`: active account, current
@@ -41,43 +43,45 @@ export type Me = {
 
 export type MobileSession = { token: string; expiresAt: string; user: Me };
 
-export async function getMe(userId: string): Promise<Me> {
+// The account, with the details its workspace keeps about the student (M19: on the membership).
+export async function getMe(viewer: Viewer): Promise<Me> {
+  const workspaceId = viewer.workspace?.id;
+  if (!workspaceId) throw new Error(`signed-in user ${viewer.id} has no workspace`);
   await db();
-  const user = await User.findById(userId, {
-    name: 1,
-    email: 1,
-    rollNo: 1,
-    programId: 1,
-    batchId: 1,
-    section: 1,
-    'github.login': 1,
-  }).lean();
-  if (!user) throw new Error(`signed-in user ${userId} not found`);
-  const [program, batch] = await Promise.all([
-    user.programId ? Program.findById(user.programId, { code: 1, name: 1 }).lean() : null,
-    user.batchId ? Batch.findById(user.batchId, { name: 1 }).lean() : null,
-  ]);
-  return {
-    id: String(user._id),
-    name: user.name,
-    email: user.email,
-    rollNo: user.rollNo ?? null,
-    program: program ? `${program.code} · ${program.name}` : null,
-    batch: batch?.name ?? null,
-    section: user.section ?? null,
-    github: user.github ? { login: user.github.login } : null,
-  };
+  return withWorkspace(workspaceId, async () => {
+    const [user, member] = await Promise.all([
+      User.findById(viewer.id, { 'github.login': 1 }).lean(),
+      Membership.findOne({ userId: viewer.id }, { rollNo: 1, programId: 1, batchId: 1, section: 1 }).lean(),
+    ]);
+    const [program, batch] = await Promise.all([
+      member?.programId ? Program.findById(member.programId, { code: 1, name: 1 }).lean() : null,
+      member?.batchId ? Batch.findById(member.batchId, { name: 1 }).lean() : null,
+    ]);
+    return {
+      id: viewer.id,
+      name: viewer.name,
+      email: viewer.email,
+      rollNo: member?.rollNo ?? null,
+      program: program ? `${program.code} · ${program.name}` : null,
+      batch: batch?.name ?? null,
+      section: member?.section ?? null,
+      github: user?.github ? { login: user.github.login } : null,
+    };
+  });
 }
 
-export async function startMobileSession(user: { id: string; sessionVersion: number }): Promise<MobileSession> {
+export async function startMobileSession(
+  user: { id: string; sessionVersion: number },
+  viewer: Viewer,
+): Promise<MobileSession> {
   const exp = Date.now() + TTL_SEC * 1000;
   const data: MobileToken = { purpose: 'mobile', uid: user.id, sv: user.sessionVersion, jti: crypto.randomUUID(), exp };
   const token = await sealData(data, { password: env().SESSION_PASSWORD, ttl: TTL_SEC });
-  return { token, expiresAt: new Date(exp).toISOString(), user: await getMe(user.id) };
+  return { token, expiresAt: new Date(exp).toISOString(), user: await getMe(viewer) };
 }
 
-// The signed-in student behind `Authorization: Bearer <token>`, or null. Only students hold a mobile token, and an
-// account that has lost the role since is refused like a signed-out one.
+// The signed-in student behind `Authorization: Bearer <token>`, or null. Only Students hold a mobile token, and an
+// account that no longer holds the preset in its workspace is refused like a signed-out one.
 export async function readMobileToken(header: string): Promise<{ viewer: Viewer; token: MobileToken } | null> {
   const sealed = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (!sealed) return null;
@@ -94,7 +98,7 @@ export async function readMobileToken(header: string): Promise<{ viewer: Viewer;
   const token = parsed.data;
   if (await redis().exists(revokedKey(token.jti))) return null;
   const viewer = await loadViewer(token.uid, token.sv);
-  if (!viewer?.roles.includes('student')) return null;
+  if (!viewer?.membership?.presets.includes('student')) return null;
   return { viewer, token };
 }
 

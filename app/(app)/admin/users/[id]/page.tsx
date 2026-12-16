@@ -2,8 +2,8 @@ import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
 import { type ReactNode } from 'react';
 import type { Metadata } from 'next';
-import { PencilSimpleIcon, ProhibitIcon, SignOutIcon } from '@phosphor-icons/react/ssr';
-import { revokeUserSessions, sendResetLink, setUserStatus, updateUserRoles } from '../actions';
+import { PencilSimpleIcon, ProhibitIcon } from '@phosphor-icons/react/ssr';
+import { sendResetLink, setUserStatus, updateUserRoles } from '../actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -13,9 +13,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireViewer } from '@/lib/auth/session';
-import { getUserDetail, getUserFormOptions, type UserDetail } from '@/lib/data/users';
-import { formatDateTime, ROLE_LABEL, statusTone } from '@/lib/format';
-import { ASSIGNABLE_ROLES } from '@/lib/schemas/common';
+import { getUserDetail, getUserFormOptions, type UserDetail, type UserFormOptions } from '@/lib/data/users';
+import { formatDateTime, statusTone } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'User' };
 
@@ -30,10 +29,9 @@ export default function UserPage({ params }: PageProps<'/admin/users/[id]'>) {
 async function User({ params }: { params: PageProps<'/admin/users/[id]'>['params'] }) {
   'use cache: private';
   cacheLife('screen');
-  const viewer = await requireViewer(['admin', 'support']);
-  const isAdmin = viewer.roles.includes('admin');
-  const [user, options] = await Promise.all([getUserDetail((await params).id), isAdmin ? getUserFormOptions() : null]);
-  const schools = options?.schools ?? [];
+  const viewer = await requireViewer('members.view');
+  const manages = viewer.permissions.has('members.manage');
+  const [user, options] = await Promise.all([getUserDetail((await params).id), manages ? getUserFormOptions() : null]);
   const facts: [string, string | null][] = [
     ['Email', user.email],
     ['Roll number', user.rollNo],
@@ -50,7 +48,7 @@ async function User({ params }: { params: PageProps<'/admin/users/[id]'>['params
       <PageHeader
         icon={<PageIcon name="badge" />}
         title={user.name}
-        description={user.roles.map((r) => ROLE_LABEL[r]).join(', ')}
+        description={user.roleNames.join(', ')}
         actions={<Badge variant={statusTone(user.status)}>{user.status}</Badge>}
       />
       <div className="grid gap-8">
@@ -63,8 +61,8 @@ async function User({ params }: { params: PageProps<'/admin/users/[id]'>['params
               </Fact>
             ))}
         </dl>
-        {user.roles.includes('student') && <Enrollments enrollments={user.enrollments} />}
-        <Access user={user} isAdmin={isAdmin} schools={schools} />
+        {user.presets.includes('student') && <Enrollments enrollments={user.enrollments} />}
+        <Access user={user} options={options} canReset={viewer.permissions.has('members.reset')} />
       </div>
     </>
   );
@@ -118,16 +116,10 @@ function AccessCard({
   );
 }
 
-function Access({
-  user,
-  isAdmin,
-  schools,
-}: {
-  user: UserDetail;
-  isAdmin: boolean;
-  schools: { id: string; label: string }[];
-}) {
-  const disabled = user.status === 'disabled';
+// M19: roles and suspension are this workspace's (an account itself is the superadmin's to disable), and signing
+// someone out everywhere stays their own action.
+function Access({ user, options, canReset }: { user: UserDetail; options: UserFormOptions | null; canReset: boolean }) {
+  const suspended = user.status === 'suspended';
   return (
     <Section
       icon={<PageIcon name="signin" className="size-8" />}
@@ -135,7 +127,7 @@ function Access({
       description="Every change here is recorded in the audit log."
     >
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-4">
-        {!disabled && (
+        {canReset && !suspended && (
           <AccessCard
             icon={<PageIcon name="envelope" className="size-8" />}
             title="Password link"
@@ -151,12 +143,12 @@ function Access({
             </ActionForm>
           </AccessCard>
         )}
-        {isAdmin && (
+        {options && (
           <>
             <AccessCard
               icon={<PageIcon name="badge" className="size-8" />}
               title="Roles"
-              description={user.roles.map((r) => ROLE_LABEL[r]).join(', ')}
+              description={user.roleNames.join(', ')}
             >
               <FormDialog
                 trigger={
@@ -175,28 +167,28 @@ function Access({
                 <fieldset className="grid gap-2">
                   <legend className="mb-2 text-sm font-medium">Roles</legend>
                   <div className="flex flex-wrap gap-2">
-                    {ASSIGNABLE_ROLES.map((r) => (
+                    {options.roles.map((r) => (
                       <label
-                        key={r}
+                        key={r.id}
                         className="ring-border has-checked:bg-primary/10 has-checked:ring-primary/40 flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ring-1 transition-colors"
                       >
                         <input
                           type="checkbox"
-                          name="roles[]"
-                          value={r}
-                          defaultChecked={user.roles.includes(r)}
+                          name="roleIds[]"
+                          value={r.id}
+                          defaultChecked={user.roleIds.includes(r.id)}
                           className="accent-primary size-4"
                         />
-                        {ROLE_LABEL[r]}
+                        {r.name}
                       </label>
                     ))}
                   </div>
-                  <FieldErrors name="roles[]" />
+                  <FieldErrors name="roleIds[]" />
                 </fieldset>
                 <Field name="schoolId" label="School" hint="For a dean: the school whose departments they oversee.">
                   <NativeSelect name="schoolId" defaultValue={user.schoolId ?? ''} className="w-full">
                     <NativeSelectOption value="">None</NativeSelectOption>
-                    {schools.map((sc) => (
+                    {options.schools.map((sc) => (
                       <NativeSelectOption key={sc.id} value={sc.id}>
                         {sc.label}
                       </NativeSelectOption>
@@ -207,43 +199,26 @@ function Access({
             </AccessCard>
             <AccessCard
               icon={<ProhibitIcon weight="duotone" />}
-              title={disabled ? 'Account disabled' : 'Account status'}
+              title={suspended ? 'Suspended here' : 'Membership'}
               description={
-                disabled ? 'The person cannot sign in.' : 'Disabling signs the person out and blocks sign-in.'
+                suspended
+                  ? 'The person cannot open this workspace.'
+                  : 'Suspending keeps the person out of this workspace only.'
               }
             >
               <ActionForm
                 action={setUserStatus}
-                submitLabel={disabled ? 'Enable account' : 'Disable account'}
-                submitVariant={disabled ? 'default' : 'destructive'}
+                submitLabel={suspended ? 'Restore' : 'Suspend'}
+                submitVariant={suspended ? 'default' : 'destructive'}
                 submitSize="sm"
                 confirm={
-                  disabled
-                    ? { title: 'Enable this account?', message: 'The person can sign in again.' }
-                    : { title: 'Disable this account?', message: 'They are signed out everywhere and cannot sign in.' }
+                  suspended
+                    ? { title: 'Restore this person?', message: 'They can open this workspace again.' }
+                    : { title: 'Suspend this person?', message: 'They can no longer open this workspace.' }
                 }
               >
                 <input type="hidden" name="userId" value={user.id} />
-                <input type="hidden" name="status" value={disabled ? 'active' : 'disabled'} />
-              </ActionForm>
-            </AccessCard>
-            <AccessCard
-              icon={<SignOutIcon weight="duotone" />}
-              title="Sessions"
-              description="End every session and retire any unused password link."
-            >
-              <ActionForm
-                action={revokeUserSessions}
-                submitLabel="Sign out everywhere"
-                submitVariant="destructive"
-                submitSize="sm"
-                successMessage="All sessions ended."
-                confirm={{
-                  title: 'Sign this user out everywhere?',
-                  message: 'Every session ends, and any unused password link stops working.',
-                }}
-              >
-                <input type="hidden" name="userId" value={user.id} />
+                <input type="hidden" name="status" value={suspended ? 'active' : 'suspended'} />
               </ActionForm>
             </AccessCard>
           </>

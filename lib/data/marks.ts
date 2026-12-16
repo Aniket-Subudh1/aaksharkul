@@ -1,9 +1,10 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types, type QueryFilter } from 'mongoose';
-import { departmentScope, offeringAccess, type DepartmentScope } from '@/lib/auth/access';
+import { departmentScope, leads, offeringAccess, type DepartmentScope } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { escapeRegex } from '@/lib/data/courses';
+import { asPerson } from '@/lib/data/members';
 import { classesOf, gradedAttempts, policyOf } from '@/lib/data/internal-marks';
 import { db } from '@/lib/db';
 import { countedAttempt } from '@/lib/domain/attempts';
@@ -12,6 +13,7 @@ import { CRITERION_LABEL, PART_LABEL } from '@/lib/format';
 import { Assessment } from '@/lib/models/assessment';
 import { Enrollment } from '@/lib/models/enrollment';
 import { InternalMark, type InternalMarkDoc } from '@/lib/models/internal-mark';
+import { Membership } from '@/lib/models/membership';
 import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { ProjectReview } from '@/lib/models/project-review';
 import { RubricMark } from '@/lib/models/rubric-mark';
@@ -53,8 +55,8 @@ async function creditOffering(offeringId: string) {
 // The active students of an offering, a page at a time by roll number, optionally searched and narrowed (A-83 bounds it).
 async function studentPage(offeringId: string, ids: Types.ObjectId[], q: string | undefined, page: number) {
   const query = q?.trim();
-  const filter: QueryFilter<{ _id: Types.ObjectId }> = {
-    _id: { $in: ids },
+  const filter: QueryFilter<{ userId: Types.ObjectId }> = {
+    userId: { $in: ids },
     ...(query
       ? {
           $or: [
@@ -65,12 +67,13 @@ async function studentPage(offeringId: string, ids: Types.ObjectId[], q: string 
       : {}),
   };
   const [students, total] = await Promise.all([
-    User.find(filter, { name: 1, rollNo: 1 })
+    Membership.find(filter, { userId: 1, name: 1, rollNo: 1 })
       .sort({ rollNo: 1, _id: 1 })
       .skip((page - 1) * pageSize)
       .limit(pageSize)
-      .lean(),
-    User.countDocuments(filter),
+      .lean()
+      .then((members) => members.map(asPerson)),
+    Membership.countDocuments(filter),
   ]);
   return { students, total };
 }
@@ -136,7 +139,7 @@ export type MarksFilter = { q?: string; show?: 'dropping' | 'incomplete' };
 
 // M06 T4 (CE-09, DSH-02): the class's internal marks for whoever teaches or oversees it, ten students a page.
 export async function getMarksSheet(offeringId: string, filter: MarksFilter, page: number): Promise<MarksSheet> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') notFound();
   await db();
@@ -190,7 +193,7 @@ export async function getMarksSheet(offeringId: string, filter: MarksFilter, pag
   }
   const s = summary[0];
   return {
-    canTeach: access === 'teach' || viewer.roles.includes('admin'),
+    canTeach: leads(access),
     locked: Boolean(offering.lockedAt),
     computedAt: s?.computedAt ?? null,
     components: componentsOf(offering.credits, policy),
@@ -252,7 +255,7 @@ export async function getRubricSheet(
   q: string | undefined,
   page: number,
 ): Promise<RubricSheet> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') notFound();
   await db();
@@ -278,7 +281,7 @@ export async function getRubricSheet(
   ]);
   const attempts = await gradedAttempts(labRecords, studentIds);
   return {
-    canEdit: !fromReviews && (access === 'teach' || viewer.roles.includes('admin')) && !offering.lockedAt,
+    canEdit: !fromReviews && leads(access) && !offering.lockedAt,
     fromReviews,
     locked: Boolean(offering.lockedAt),
     component,
@@ -324,7 +327,7 @@ export type MyMarks = {
 
 // M06 T4 (M3): a student's own internal marks, with the assessments and classes behind each part (their own only).
 export async function getMyMarks(offeringId: string): Promise<MyMarks> {
-  const viewer = await requireViewer();
+  const viewer = await requireViewer('member');
   if ((await offeringAccess(viewer, offeringId)) !== 'learn') notFound();
   await db();
   const { offering, policy } = await creditOffering(offeringId);
@@ -427,7 +430,7 @@ const totalsBy = (offeringIds: Types.ObjectId[], perOffering: boolean) =>
 // M06 T4 (DSH-02, M5): internal marks across a term's credit offerings — a head of department's own department, or
 // any for an admin. Ten offerings a page; the tiles count the whole selection (A-80).
 export async function getCeReport(filter: { termId?: string; departmentId?: string }, page: number): Promise<CeReport> {
-  const viewer = await requireViewer(['dean', 'hod', 'admin']);
+  const viewer = await requireViewer('reports.view');
   await db();
   const [terms, scope] = await Promise.all([
     Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean(),

@@ -36,7 +36,6 @@ import {
 } from '@/lib/schemas/assessment';
 
 // A course's students, and the candidates and LMS users a share link let into a standalone test (M04b).
-const TAKERS = ['student', 'candidate', 'faculty', 'hod', 'admin', 'support'] as const;
 const RELOAD = 'Reload the page and answer again.';
 
 async function requireTake(viewer: Viewer, assessmentId: string) {
@@ -52,7 +51,7 @@ const isExpired = (attempt: { deadlineAt: Date }, now: Date) =>
 // T5. An attempt left running past its deadline is handed in first; a second tab starting at the same moment finds the
 // unique attempt number taken and resumes the first one. M04b: the attempt keeps its own paper (drawn from the bank
 // where sections say so), opens the first section, and gets the person's extra time.
-export const startAttempt = action({ input: StartAttempt, roles: TAKERS }, async ({ assessmentId, agree }, viewer) => {
+export const startAttempt = action({ input: StartAttempt, can: 'member' }, async ({ assessmentId, agree }, viewer) => {
   const offeringId = await requireTake(viewer, assessmentId);
   const assessment = await Assessment.findOne(
     { _id: assessmentId, status: { $ne: 'draft' } },
@@ -182,7 +181,7 @@ async function runningAttempt(viewer: Viewer, submissionId: string) {
 // T5: one question's answer, an atomic $set on its key, checked against the question on this attempt's
 // paper. M04b: a section that closed (left for good, or out of time) takes no more answers; the seconds spent on the
 // question add up (TP-07). 60 saves a minute.
-export const saveAnswer = action({ input: SaveAnswer, roles: TAKERS }, async (input, viewer) => {
+export const saveAnswer = action({ input: SaveAnswer, can: 'member' }, async (input, viewer) => {
   const { attempt, now, requireOpen } = await runningAttempt(viewer, input.submissionId);
   await limit('autosave', viewer.id, 60, 60_000);
   const item = attempt.paper.find((i) => String(i._id) === input.itemId);
@@ -271,7 +270,7 @@ export const saveAnswer = action({ input: SaveAnswer, roles: TAKERS }, async (in
 // question's visible tests only, so the reply names no hidden test. A question allows `runLimit` runs an
 // attempt; a person one run every `runCooldownSec` and 200 an hour. Each run is kept for the grader (`runs`)
 // and counted in the course's engagement (ENG-01).
-export const runCode = action({ input: RunCode, roles: TAKERS }, async (input, viewer) => {
+export const runCode = action({ input: RunCode, can: 'member' }, async (input, viewer) => {
   const { attempt, now, requireOpen } = await runningAttempt(viewer, input.submissionId);
   const item = attempt.paper.find((i) => String(i._id) === input.itemId);
   if (!item || item.type !== 'code' || !item.code) throw new AppError('VALIDATION', RELOAD);
@@ -322,7 +321,7 @@ export const runCode = action({ input: RunCode, roles: TAKERS }, async (input, v
 });
 
 // TP-07: "Flag for review", kept with the attempt so it survives a reload.
-export const flagItem = action({ input: FlagItem, roles: TAKERS }, async (input, viewer) => {
+export const flagItem = action({ input: FlagItem, can: 'member' }, async (input, viewer) => {
   const { attempt } = await runningAttempt(viewer, input.submissionId);
   if (!attempt.paper.some((item) => String(item._id) === input.itemId)) throw new AppError('VALIDATION', RELOAD);
   await Submission.updateOne(
@@ -333,7 +332,7 @@ export const flagItem = action({ input: FlagItem, roles: TAKERS }, async (input,
 
 // TP-06: opening a section (a tab, or the runner's move on). A "no going back" section left closes for good, and a
 // closed or gated section stays shut; the server, not the page, decides.
-export const enterSection = action({ input: EnterSection, roles: TAKERS }, async (input, viewer) => {
+export const enterSection = action({ input: EnterSection, can: 'member' }, async (input, viewer) => {
   const { attempt, now, rules, visits } = await runningAttempt(viewer, input.submissionId);
   const from = attempt.currentSectionId ? String(attempt.currentSectionId) : null;
   const move = planSectionMove(rules, visits, from, input.sectionId, now, attempt.deadlineAt);
@@ -367,7 +366,7 @@ const asRead = (count: number) => (count === 0 ? { $in: [0, null] } : count);
 // and any lost connection, hands the attempt in at the serious-warning limit, and answers with the deadline (the
 // monitor may have added time), the serious warnings so far and the monitor's messages. Unproctored attempts beat too,
 // for the monitor's "last seen", time and messages. 30 a minute.
-export const proctorBeat = action({ input: ProctorBeat, roles: TAKERS }, async (input, viewer) => {
+export const proctorBeat = action({ input: ProctorBeat, can: 'member' }, async (input, viewer) => {
   await db();
   const found = await Submission.findOne({ _id: input.submissionId, studentId: viewer.id }, { assessmentId: 1 }).lean();
   if (!found) throw new AppError('NOT_FOUND', 'Attempt not found.');
@@ -449,7 +448,7 @@ export const proctorBeat = action({ input: ProctorBeat, roles: TAKERS }, async (
 
 // TP-08: a camera snapshot the runner uploaded (createUpload checked the attempt, the test's camera rule and the
 // limit), recorded while the attempt runs. Only staff see it.
-export const addSnapshot = action({ input: AddSnapshot, roles: TAKERS }, async (input, viewer) => {
+export const addSnapshot = action({ input: AddSnapshot, can: 'member' }, async (input, viewer) => {
   const { attempt, now } = await runningAttempt(viewer, input.submissionId);
   const owner = parseKey(input.key);
   if (
@@ -473,7 +472,7 @@ export const addSnapshot = action({ input: AddSnapshot, roles: TAKERS }, async (
 });
 
 // T5: the student's Submit, or the runner's at 0:00 (handInAttempts marks that one as the timer's).
-export const submitAttempt = action({ input: SubmissionRef, roles: TAKERS }, async ({ submissionId }, viewer) => {
+export const submitAttempt = action({ input: SubmissionRef, can: 'member' }, async ({ submissionId }, viewer) => {
   await db();
   const attempt = await Submission.findOne({ _id: submissionId, studentId: viewer.id }, { assessmentId: 1 }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Attempt not found.');

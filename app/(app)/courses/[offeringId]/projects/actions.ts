@@ -4,7 +4,7 @@ import { refresh } from 'next/cache';
 import mongoose, { Types } from 'mongoose';
 import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
-import { instructs, offeringAccess, requireInstructor } from '@/lib/auth/access';
+import { instructs, leads, offeringAccess, requireInstructor } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
 import { policyOf } from '@/lib/data/internal-marks';
 import { notify } from '@/lib/data/notify';
@@ -24,7 +24,6 @@ import { ProjectReview } from '@/lib/models/project-review';
 import { ProjectTask } from '@/lib/models/project-task';
 import { queueGithubSync, queueInternalMarks } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
-import { ROLES } from '@/lib/schemas/common';
 import { MAX_SESSIONS } from '@/lib/schemas/live';
 import {
   LinkRepository,
@@ -39,7 +38,6 @@ import {
   TaskRef,
 } from '@/lib/schemas/projects';
 
-const TEACH = ['admin', 'faculty'] as const;
 const DAY_MS = 86_400_000;
 
 // A project of a course with project credits; `teach` is required unless `member` lets a team member in. M14: the
@@ -49,7 +47,7 @@ async function readProject(viewer: Viewer, projectId: string, allow: 'lead' | 't
   const project = await Project.findById(projectId).lean();
   if (!project) throw new AppError('NOT_FOUND', 'Project not found.');
   const access = await offeringAccess(viewer, String(project.offeringId));
-  const teaches = allow === 'lead' ? access === 'teach' || viewer.roles.includes('admin') : instructs(viewer, access);
+  const teaches = allow === 'lead' ? leads(access) : instructs(access);
   const member = project.memberIds.some((m) => m.equals(viewer.id));
   if (!teaches && !(allow === 'member' && member)) {
     throw new AppError('FORBIDDEN', 'Only the class’s teachers can change this project.');
@@ -62,7 +60,7 @@ const pathOf = (offeringId: string | Types.ObjectId, projectId: string | Types.O
 
 // T3: a team's project. Its members are active students of the class, each in one project only; its guide is one of
 // the class's faculty; its mode is the class's.
-export const saveProject = action({ input: SaveProject, roles: TEACH }, async (input, viewer) => {
+export const saveProject = action({ input: SaveProject, can: 'member' }, async (input, viewer) => {
   await requireInstructor(viewer, input.offeringId);
   await db();
   const offering = await Offering.findById(input.offeringId, { credits: 1, projectMode: 1, facultyIds: 1 }).lean();
@@ -113,7 +111,7 @@ export const saveProject = action({ input: SaveProject, roles: TEACH }, async (i
 });
 
 // T5 (PRJ-02): a member or a teacher links the team's repository, once the App is installed on it.
-export const linkRepository = action({ input: LinkRepository, roles: ROLES }, async (input, viewer) => {
+export const linkRepository = action({ input: LinkRepository, can: 'member' }, async (input, viewer) => {
   const { project } = await readProject(viewer, input.projectId, 'member');
   if (project.mode !== 'github') throw new AppError('VALIDATION', 'Only a GitHub project has a repository.');
   if (!githubConfigured()) throw new AppError('CONFLICT', 'GitHub is not set up yet. Ask an administrator.');
@@ -153,7 +151,7 @@ export const linkRepository = action({ input: LinkRepository, roles: ROLES }, as
 });
 
 // T6: "Sync now", once a minute a project.
-export const requestGithubSync = action({ input: ProjectRef, roles: TEACH }, async ({ projectId }, viewer) => {
+export const requestGithubSync = action({ input: ProjectRef, can: 'member' }, async ({ projectId }, viewer) => {
   const { project } = await readProject(viewer, projectId, 'teach');
   if (!project.repo) throw new AppError('VALIDATION', 'Link a repository first.');
   await limit('github-sync', projectId, 1, 60_000);
@@ -162,7 +160,7 @@ export const requestGithubSync = action({ input: ProjectRef, roles: TEACH }, asy
 });
 
 // T7 (PRJ-06): the project manager sets a task for a member; a new one starts in Backlog and its assignee is told.
-export const saveTask = action({ input: SaveTask, roles: TEACH }, async (input, viewer) => {
+export const saveTask = action({ input: SaveTask, can: 'member' }, async (input, viewer) => {
   const { project } = await readProject(viewer, input.projectId, 'teach');
   if (project.mode !== 'tracker') throw new AppError('VALIDATION', 'Only a tracker project has tasks.');
   if (!project.memberIds.some((m) => m.equals(input.assigneeId))) {
@@ -210,7 +208,7 @@ export const saveTask = action({ input: SaveTask, roles: TEACH }, async (input, 
 
 // T7 (PRJ-08): an assignee moves their own task up to Review and back; the faculty member makes any move. Done records
 // when it was done; leaving Done clears it. The move holds only if the task is still where the page showed it.
-export const moveTask = action({ input: MoveTask, roles: ROLES }, async ({ taskId, to }, viewer) => {
+export const moveTask = action({ input: MoveTask, can: 'member' }, async ({ taskId, to }, viewer) => {
   await db();
   const task = await ProjectTask.findById(taskId, { projectId: 1, assigneeId: 1, status: 1 }).lean();
   if (!task) throw new AppError('NOT_FOUND', 'Task not found.');
@@ -234,7 +232,7 @@ export const moveTask = action({ input: MoveTask, roles: ROLES }, async ({ taskI
   refreshPage();
 });
 
-export const deleteTask = action({ input: TaskRef, roles: TEACH }, async ({ taskId }, viewer) => {
+export const deleteTask = action({ input: TaskRef, can: 'member' }, async ({ taskId }, viewer) => {
   await db();
   const task = await ProjectTask.findById(taskId, { projectId: 1, status: 1 }).lean();
   if (!task) throw new AppError('NOT_FOUND', 'Task not found.');
@@ -245,7 +243,7 @@ export const deleteTask = action({ input: TaskRef, roles: TEACH }, async ({ task
 });
 
 // T8 (PRJ-09): a review on a date and time; held as a live class too when asked, which only the team is told about.
-export const saveReview = action({ input: SaveReview, roles: TEACH }, async (input, viewer) => {
+export const saveReview = action({ input: SaveReview, can: 'member' }, async (input, viewer) => {
   const { project } = await readProject(viewer, input.projectId, 'teach');
   const heldOn = parseIstLocal(`${input.date}T${input.time}`);
   if (input.reviewId) {
@@ -318,7 +316,7 @@ export const saveReview = action({ input: SaveReview, roles: TEACH }, async (inp
 });
 
 // A review is deleted only while nobody has marks in it; its class, if not held, is cancelled.
-export const deleteReview = action({ input: ReviewRef, roles: TEACH }, async ({ reviewId }, viewer) => {
+export const deleteReview = action({ input: ReviewRef, can: 'member' }, async ({ reviewId }, viewer) => {
   await db();
   const review = await ProjectReview.findById(reviewId, { projectId: 1, sessionId: 1, marks: 1 }).lean();
   if (!review) throw new AppError('NOT_FOUND', 'Review not found.');
@@ -335,7 +333,7 @@ export const deleteReview = action({ input: ReviewRef, roles: TEACH }, async ({ 
 
 // T8 (decision 2): the six criteria for each member, each 0 to its maximum in the offering's policy, blank allowed.
 // Only members whose criteria changed are written and audited; the internal marks follow.
-export const saveReviewMarks = action({ input: SaveReviewMarks, roles: TEACH }, async (input, viewer) => {
+export const saveReviewMarks = action({ input: SaveReviewMarks, can: 'member' }, async (input, viewer) => {
   await db();
   const review = await ProjectReview.findById(input.reviewId, { projectId: 1, offeringId: 1, marks: 1 }).lean();
   if (!review) throw new AppError('NOT_FOUND', 'Review not found.');

@@ -61,9 +61,9 @@ describe('mail worker', () => {
   it('turns an invitation fan-out into one email per user still waiting for it', async () => {
     sendMail.mockClear();
     const [waiting, other, active] = await m.User.create([
-      { name: 'Waiting', email: 'waiting@example.test', roles: ['student'], status: 'invited' },
-      { name: 'Other', email: 'other@example.test', roles: ['faculty'], status: 'invited' },
-      { name: 'Active', email: 'active@example.test', roles: ['student'], status: 'active' },
+      { name: 'Waiting', email: 'waiting@example.test', status: 'invited' },
+      { name: 'Other', email: 'other@example.test', status: 'invited' },
+      { name: 'Active', email: 'active@example.test', status: 'active' },
     ]);
     const userIds = [waiting, other, active].map((u) => String(u._id));
 
@@ -122,9 +122,9 @@ describe('mail worker', () => {
       calendar: [{ date: new Date('2026-10-19T18:30:00Z'), topic: 'Stacks', coIds: [course.cos[0]._id] }],
     });
     const [asha, ravi, gone] = await m.User.create([
-      { name: 'Asha', email: 'asha.plan@example.test', roles: ['student'], status: 'active' },
-      { name: 'Ravi', email: 'ravi.plan@example.test', roles: ['student'], status: 'invited' },
-      { name: 'Gone', email: 'gone.plan@example.test', roles: ['student'], status: 'active' },
+      { name: 'Asha', email: 'asha.plan@example.test', status: 'active' },
+      { name: 'Ravi', email: 'ravi.plan@example.test', status: 'invited' },
+      { name: 'Gone', email: 'gone.plan@example.test', status: 'active' },
     ]);
     await m.Enrollment.create([
       { offeringId: offering._id, studentId: asha._id, status: 'active' },

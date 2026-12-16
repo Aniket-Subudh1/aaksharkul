@@ -40,7 +40,7 @@ export async function getSettings<K extends SettingsKey>(key: K): Promise<Settin
 export type SettingsCard = { key: SettingsKey; label: string; description: string; updatedAt: Date | null };
 
 export async function listSettings(): Promise<SettingsCard[]> {
-  await requireViewer(['admin']);
+  await requireViewer('workspace.settings');
   await db();
   const docs = await Setting.find({}, { key: 1, updatedAt: 1 }).limit(settingsKey.options.length).lean();
   const updated = new Map(docs.map((doc) => [doc.key, doc.updatedAt]));
@@ -55,7 +55,7 @@ export async function listSettings(): Promise<SettingsCard[]> {
 // TP-09: the code runner's own languages, to check the ids in the codeRunner setting; null when it does not answer
 // (the adapter logs why).
 export async function getRunnerLanguages(): Promise<{ id: number; name: string }[] | null> {
-  await requireViewer(['admin']);
+  await requireViewer('workspace.settings');
   return listLanguages().then(
     (languages) => languages,
     () => null,
@@ -73,7 +73,7 @@ export type SettingsPage<K extends SettingsKey> = {
 };
 
 export async function getSettingsPage<K extends SettingsKey>(key: K): Promise<SettingsPage<K>> {
-  await requireViewer(['admin']);
+  await requireViewer('workspace.settings');
   await db();
   const doc = await Setting.findOne({ key }, { value: 1, updatedBy: 1, updatedAt: 1 }).lean();
   const by = doc ? await User.findById(doc.updatedBy, { name: 1 }).lean() : null;

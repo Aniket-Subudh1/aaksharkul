@@ -13,6 +13,7 @@ import { Device } from '@/lib/models/device';
 import { User } from '@/lib/models/user';
 import { mailQueue, redis } from '@/lib/queue';
 import { startMailWorker } from '@/worker/jobs/mail';
+import { makeUser } from '../factories';
 import { switchBrowser } from '../next-request';
 
 type Messages = { to: string; title: string; data: { href: string; kind: string } }[];
@@ -28,11 +29,9 @@ let worker: ReturnType<typeof startMailWorker>;
 
 async function student() {
   const i = ++counter;
-  const user = await User.create({
+  const user = await makeUser({
     name: `Push ${i}`,
     email: `push${i}@example.test`,
-    roles: ['student'],
-    status: 'active',
     passwordHash: await hashPassword(PASSWORD),
   });
   return { id: String(user._id), email: user.email };
