@@ -74,28 +74,48 @@ export async function departmentScope(viewer: Viewer, picked: string | undefined
   };
 }
 
-export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess> => {
-  if (!isValidObjectId(offeringId)) notFound();
+// M18: the offering as the access check and the workspace header need it, read once per request. Both use the same
+// document, and a caller may ask for it beside the viewer. Null for an id that is not one, or that names nothing.
+export const offeringFacts = cache(async (offeringId: string) => {
+  if (!isValidObjectId(offeringId)) return null;
   await db();
-  const offering = await Offering.findById(offeringId, {
+  return Offering.findById(offeringId, {
+    title: 1,
+    status: 1,
+    category: 1,
+    termId: 1,
+    courseId: 1,
     facultyIds: 1,
     assistantIds: 1,
     departmentId: 1,
-    status: 1,
+    section: 1,
+    credits: 1,
+    coverKey: 1,
+    'modules._id': 1,
   }).lean();
+});
+
+// M18: the offerings a student is enrolled in, read once per request. Home asks for them from four lists at once.
+export const enrolledOfferingIds = cache(async (studentId: string): Promise<Types.ObjectId[]> => {
+  await db();
+  return Enrollment.distinct('offeringId', { studentId, status: 'active' });
+});
+
+export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess> => {
+  const offering = await offeringFacts(offeringId);
   if (!offering) notFound();
   if (viewer.roles.includes('admin')) return 'oversee';
   if (offering.facultyIds.some((id) => id.equals(viewer.id))) return 'teach';
   // Offerings created before M14 have no assistantIds (a lean read applies no default).
   if ((offering.assistantIds ?? []).some((id) => id.equals(viewer.id))) return 'assist';
-  if ((await overseenDepartments(viewer)).some((id) => id.equals(offering.departmentId))) return 'oversee';
+  // M18: a dean's departments and the viewer's enrolment are asked for together.
   // 09 §3: students see only active or completed offerings, though they are enrolled while it is still a draft.
-  if (
-    offering.status !== 'draft' &&
-    (await Enrollment.exists({ offeringId, studentId: viewer.id, status: 'active' }))
-  ) {
-    return 'learn';
-  }
+  const [overseen, enrolled] = await Promise.all([
+    overseenDepartments(viewer),
+    offering.status === 'draft' ? null : Enrollment.exists({ offeringId, studentId: viewer.id, status: 'active' }),
+  ]);
+  if (overseen.some((id) => id.equals(offering.departmentId))) return 'oversee';
+  if (enrolled) return 'learn';
   notFound();
 });
 
@@ -208,7 +228,7 @@ export async function bankAccess(viewer: Viewer, offeringId: string | undefined)
   }
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') notFound();
-  const offering = await Offering.findById(offeringId, { courseId: 1 }).lean();
+  const offering = await offeringFacts(offeringId);
   if (!offering) notFound();
   return {
     filter: { courseId: offering.courseId },

@@ -225,13 +225,8 @@ export async function listMeetings(upcomingPage: number, pastPage: number): Prom
       .lean(),
     LiveSession.countDocuments({ $and: [mine, over] }),
   ]);
-  return {
-    canSchedule: isStaff(viewer.roles),
-    upcoming: await rows(upcoming, viewer, now),
-    upcomingTotal,
-    past: await rows(past, viewer, now),
-    pastTotal,
-  };
+  const [upcomingRows, pastRows] = await Promise.all([rows(upcoming, viewer, now), rows(past, viewer, now)]);
+  return { canSchedule: isStaff(viewer.roles), upcoming: upcomingRows, upcomingTotal, past: pastRows, pastTotal };
 }
 
 // T14: a guest has joined once they have given a name; a removed one stays out until a host lets them back.

@@ -1,7 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types } from 'mongoose';
-import { instructs, offeringAccess, overseenDepartments } from '@/lib/auth/access';
+import { enrolledOfferingIds, instructs, offeringAccess, overseenDepartments } from '@/lib/auth/access';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { getSettings } from '@/lib/data/settings';
 import { db } from '@/lib/db';
@@ -664,10 +664,10 @@ export async function listTodaysLiveSessions(): Promise<TodayClass[]> {
       join: true,
     }));
   }
-  const enrolledIn = viewer.roles.includes('student')
-    ? await Enrollment.distinct('offeringId', { studentId: viewer.id, status: 'active' })
-    : [];
-  const overseen = await overseenDepartments(viewer);
+  const [enrolledIn, overseen] = await Promise.all([
+    viewer.roles.includes('student') ? enrolledOfferingIds(viewer.id) : [],
+    overseenDepartments(viewer),
+  ]);
   const scope = [
     ...(enrolledIn.length > 0 ? [{ _id: { $in: enrolledIn } }] : []),
     ...(viewer.roles.includes('faculty')

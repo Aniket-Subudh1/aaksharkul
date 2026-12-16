@@ -100,9 +100,9 @@ async function ContentView({
 }) {
   const { offeringId } = await params;
   const search = Search.parse(await searchParams);
-  const content = await getContent(offeringId);
+  // M18: a student's progress is asked for beside the content (it is null for anyone else, at no extra read).
+  const [content, progress] = await Promise.all([getContent(offeringId), getMyProgress(offeringId)]);
   if (content.access === 'learn') {
-    const progress = await getMyProgress(offeringId);
     if (!progress) return null;
     const selected =
       content.modules.find((m) => m.id === search.module) ??

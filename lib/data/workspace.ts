@@ -2,7 +2,14 @@ import 'server-only';
 import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { Types } from 'mongoose';
-import { managesDepartment, offeringAccess, type OfferingAccess, overseenDepartments } from '@/lib/auth/access';
+import {
+  enrolledOfferingIds,
+  managesDepartment,
+  offeringAccess,
+  type OfferingAccess,
+  offeringFacts,
+  overseenDepartments,
+} from '@/lib/auth/access';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { escapeRegex } from '@/lib/data/courses';
@@ -83,7 +90,7 @@ async function offeringScope(viewer: Viewer) {
         ? [
             {
               status: { $in: ['active', 'completed'] satisfies Status[] },
-              _id: { $in: await Enrollment.distinct('offeringId', { studentId: viewer.id, status: 'active' }) },
+              _id: { $in: await enrolledOfferingIds(viewer.id) },
             },
           ]
         : []),
@@ -409,37 +416,39 @@ export type Workspace = {
   stats: { modules: number; lessons: number; videoSec: number; students: number };
 };
 
+// M18: two trips deep. The viewer and the offering are read side by side; then the access check runs beside the
+// header's reads, none of which depends on it, and a refused viewer gets none of them (the check rejects the lot).
 export const getWorkspace = cache(async (offeringId: string): Promise<Workspace> => {
-  const viewer = await requireViewer();
-  const access = await offeringAccess(viewer, offeringId);
-  const offering = await Offering.findById(offeringId, {
-    title: 1,
-    status: 1,
-    category: 1,
-    termId: 1,
-    courseId: 1,
-    facultyIds: 1,
-    assistantIds: 1,
-    departmentId: 1,
-    section: 1,
-    credits: 1,
-    coverKey: 1,
-    'modules._id': 1,
-  }).lean();
+  const [viewer, offering] = await Promise.all([requireViewer(), offeringFacts(offeringId)]);
   if (!offering) notFound();
-  const [term, course, faculty, assistants, lessons, students] = await Promise.all([
+  const [access, term, course, faculty, assistants, lessonTotals, students] = await Promise.all([
+    offeringAccess(viewer, offeringId),
     Term.findById(offering.termId, { name: 1 }).lean(),
     Course.findById(offering.courseId, { code: 1, title: 1, coordinatorId: 1 }).lean(),
     User.find({ _id: { $in: offering.facultyIds } }, { name: 1, email: 1 }).lean(),
     User.find({ _id: { $in: offering.assistantIds ?? [] } }, { name: 1, email: 1 })
       .sort({ name: 1 })
       .lean(),
-    Lesson.aggregate<{ count: number; videoSec: number }>([
-      { $match: { offeringId: offering._id, ...(access === 'learn' ? { published: true } : {}) } },
-      { $group: { _id: null, count: { $sum: 1 }, videoSec: { $sum: '$durationSec' } } },
+    // Both counts in one pass: which one the header shows depends on the access check running beside this.
+    Lesson.aggregate<{ count: number; videoSec: number; published: number; publishedVideoSec: number }>([
+      { $match: { offeringId: offering._id } },
+      {
+        $group: {
+          _id: null,
+          count: { $sum: 1 },
+          videoSec: { $sum: '$durationSec' },
+          published: { $sum: { $cond: ['$published', 1, 0] } },
+          publishedVideoSec: { $sum: { $cond: ['$published', '$durationSec', 0] } },
+        },
+      },
     ]),
     Enrollment.countDocuments({ offeringId, status: 'active' }),
   ]);
+  const totals = lessonTotals[0];
+  const lessons =
+    access === 'learn'
+      ? { count: totals?.published ?? 0, videoSec: totals?.publishedVideoSec ?? 0 }
+      : { count: totals?.count ?? 0, videoSec: totals?.videoSec ?? 0 };
   return {
     id: String(offering._id),
     title: offering.title,
@@ -467,8 +476,8 @@ export const getWorkspace = cache(async (offeringId: string): Promise<Workspace>
     canStaff: access === 'teach' || managesDepartment(viewer, offering.departmentId),
     stats: {
       modules: offering.modules.length,
-      lessons: lessons[0]?.count ?? 0,
-      videoSec: lessons[0]?.videoSec ?? 0,
+      lessons: lessons.count,
+      videoSec: lessons.videoSec,
       students,
     },
   };

@@ -38,7 +38,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M13 Devsomeware branding | Done — awaiting human validation. On main, pushed 16 Dec 2026 | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026, spelled Aaksharkul from 16 Dec 2026 (entries of those dates); its own mark, the lotus of pages, since 16 Dec 2026 (Q-66) |
 | M14 Roles | Done — awaiting human validation. M14a and M14b on main, pushed 12 Nov 2026 | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
-| M18 Performance | In progress: T0 (baseline, development database, health timings) on 16 Dec 2026 | | Owner request, 16 Dec 2026. Plan, measurements and decisions in `docs/milestones/M18-performance.md` |
+| M18 Performance | In progress: T0 (baseline, development database, health timings) and T1 (fewer database trips) on 16 Dec 2026 | | Owner request, 16 Dec 2026. Plan, measurements and decisions in `docs/milestones/M18-performance.md` |
 
 ## 3. Open questions
 
@@ -4987,3 +4987,43 @@ Aniket asked why every click, load and filter is slow, and for the site to be fa
 - Production server on port 3200 with `MONGODB_URI` through a proxy adding 44 ms a round trip: `/api/health` → `{"ok":true,"mongo":"up","redis":"up","mongoMs":47,"redisMs":52}`; without the proxy `mongoMs` 1.
 - The click timings and server timings were taken with two scripts kept outside the repository (Playwright Chromium, 5 rounds, median; `fetch` of each route 7 times, median), signed in as an admin and as a student of the local copy.
 - Not run: `npm run check`, the integration and browser suites (run with T1).
+
+### 2026-12-16 · M18/T1 · Claude Code
+
+Fewer database trips, and the independent ones side by side.
+
+**Created** (*changed*)
+- `lib/auth/access.ts`: `offeringFacts` (the offering read once per request, with the fields the access check and the workspace header both need) and `enrolledOfferingIds` (a student's offerings, once per request). `offeringAccess` uses the first and asks for a dean's departments and the enrolment together; `bankAccess` no longer reads the offering again.
+- `lib/data/workspace.ts`: `getWorkspace` is two trips deep (viewer beside offering, then the access check beside the header's six reads; the lesson totals come as both counts in one pass, so they do not wait for the check). `offeringScope` uses `enrolledOfferingIds`.
+- `lib/data/content.ts`: `getContent` is memoised per request and three trips deep; `getMyProgress` reads the content and the watch times together; `listContinueLearning` uses `enrolledOfferingIds`.
+- `lib/data/live.ts`, `lib/data/assessments.ts`, `app/api/files/[...key]/route.ts`: `enrolledOfferingIds` in place of their own `Enrollment.distinct`.
+- `lib/data/locks.ts`: `incompleteByOffering`, the incomplete lists for many courses in two reads. `lib/data/exams.ts`: `getExamBatch` uses it and one `distinct` for "no classes held", where it ran up to four queries per course (04 S4).
+- `lib/data/meetings.ts`: the two lists' host names are read together.
+- `app/(app)/courses/[offeringId]/content/page.tsx`, `content/[lessonId]/page.tsx`, `app/(app)/admin/users/[id]/page.tsx`: independent reads in one `Promise.all`.
+
+**Found** (production build, the database 44 ms away, median of 5)
+| Journey | Before | After |
+|---|---|---|
+| My courses → open a course (student) | 646 ms | 346 ms |
+| Course → Lessons tab (student) | 513 ms | 347 ms |
+| Course → People tab (admin) | 480 ms | 431 ms |
+| The other eleven journeys | 347–350 ms | 345–353 ms |
+
+Every journey but People now ends on the 300 ms a skeleton lasts, whatever the server does in that time (it takes 110–270 ms a page). Going lower needs the content in the browser at the click: T4.
+
+**Not done**
+- The indexes of the plan (users by role, notifications by date, standalone tests, audit by entity): `explain()` says nothing on 214 documents, so they wait for the seeded volume of T6.
+- The reports' aggregates: not touched, for the same reason.
+- `app/api/beacon/route.ts`: read, not changed. Its chain is data-dependent (the lesson names the offering, the offering the enrolment).
+- The Marks and Records tabs and a live session's page still read in sequence: what they read next depends on the access just found.
+- Home's inner chains (`listDueSoon`, `studentSummary`) are shorter by the shared enrolment read only.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+- `npm run check`: exit 0, 44 files and 690 tests passed. `npm run test:integration` (a local Redis on 6379): 33 files, 417 passed, before and after the exam-batch change.
+- `npm run build`: exit 0.
+- Click timings and server timings as in T0, on the rebuilt server behind the 44 ms proxy.
+- Not run: the browser suite.

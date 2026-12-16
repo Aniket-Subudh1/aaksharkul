@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
 import { requireViewer } from '@/lib/auth/session';
 import { STALE_RUN_MS } from '@/lib/data/imports';
-import { incompleteStudents, type Incomplete } from '@/lib/data/locks';
+import { incompleteByOffering, type Incomplete } from '@/lib/data/locks';
 import { db } from '@/lib/db';
 import { formatCredits } from '@/lib/domain/catalog';
 import { Batch } from '@/lib/models/batch';
@@ -257,35 +257,40 @@ export async function getExamBatch(
   const courseOf = new Map(courses.map((c) => [String(c._id), c]));
   const nameOf = new Map(people.map((p) => [String(p._id), p.name]));
   const completeOf = new Map(completes.map((c) => [String(c._id), c.n]));
-  const rows = await Promise.all(
-    offerings.map(async (o): Promise<BatchCourse> => {
-      const students = enrolled.get(String(o._id)) ?? 0;
-      const complete = completeOf.get(String(o._id)) ?? 0;
-      const gaps = !o.lockedAt && complete < students ? await incompleteStudents(String(o._id), 20) : null;
-      const noClasses =
-        gaps !== null &&
-        o.credits.theory > 0 &&
-        !(await InternalMark.exists({
-          offeringId: o._id,
-          parts: { $elemMatch: { key: 'attendance', count: { $gt: 0 } } },
-        }));
-      const course = courseOf.get(String(o.courseId));
-      return {
-        id: String(o._id),
-        code: course?.code ?? '—',
-        title: course?.title ?? o.title,
-        section: o.section ?? null,
-        credits: formatCredits(o.credits),
-        faculty: o.facultyIds.flatMap((id) => nameOf.get(String(id)) ?? []),
-        students,
-        complete,
-        incomplete: gaps?.students ?? [],
-        noClasses,
-        locked: o.lockedAt ? { at: o.lockedAt, by: nameOf.get(String(o.lockedBy)) ?? 'an administrator' } : null,
-        endSem: marked.get(String(o._id)) ?? 0,
-      };
-    }),
+  // M18 (04 S4): the open courses' gaps in three reads for the batch, not four per course.
+  const open = offerings.filter(
+    (o) => !o.lockedAt && (completeOf.get(String(o._id)) ?? 0) < (enrolled.get(String(o._id)) ?? 0),
   );
+  const openIds = open.map((o) => o._id);
+  const [gapsOf, attended] = await Promise.all([
+    incompleteByOffering(openIds, 20),
+    InternalMark.distinct('offeringId', {
+      offeringId: { $in: open.filter((o) => o.credits.theory > 0).map((o) => o._id) },
+      parts: { $elemMatch: { key: 'attendance', count: { $gt: 0 } } },
+    }),
+  ]);
+  const hadClasses = new Set(attended.map(String));
+  const rows = offerings.map((o): BatchCourse => {
+    const students = enrolled.get(String(o._id)) ?? 0;
+    const complete = completeOf.get(String(o._id)) ?? 0;
+    const gaps = open.includes(o) ? (gapsOf.get(String(o._id)) ?? []) : null;
+    const noClasses = gaps !== null && o.credits.theory > 0 && !hadClasses.has(String(o._id));
+    const course = courseOf.get(String(o.courseId));
+    return {
+      id: String(o._id),
+      code: course?.code ?? '—',
+      title: course?.title ?? o.title,
+      section: o.section ?? null,
+      credits: formatCredits(o.credits),
+      faculty: o.facultyIds.flatMap((id) => nameOf.get(String(id)) ?? []),
+      students,
+      complete,
+      incomplete: gaps ?? [],
+      noClasses,
+      locked: o.lockedAt ? { at: o.lockedAt, by: nameOf.get(String(o.lockedBy)) ?? 'an administrator' } : null,
+      endSem: marked.get(String(o._id)) ?? 0,
+    };
+  });
   const [lockRun, exportRun, importRun, sheetRun] = await Promise.all(runs.map((run) => runOf(run)));
   const counts = (await sheetCounts(term._id, [batch._id])).get(String(batch._id)) ?? {
     incomplete: 0,

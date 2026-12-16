@@ -1,7 +1,13 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types, type QueryFilter } from 'mongoose';
-import { type AssessmentAccess, assessmentAccess, instructs, offeringAccess } from '@/lib/auth/access';
+import {
+  type AssessmentAccess,
+  assessmentAccess,
+  enrolledOfferingIds,
+  instructs,
+  offeringAccess,
+} from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { SAVE_GRACE_MS } from '@/lib/data/attempts';
 import { bankTopics, sectionPools, shortfallMessages } from '@/lib/data/papers';
@@ -1757,7 +1763,7 @@ export async function listDueSoon(): Promise<DueSoonRow[]> {
   const now = new Date();
   const offerings = await Offering.find(
     {
-      _id: { $in: await Enrollment.distinct('offeringId', { studentId: viewer.id, status: 'active' }) },
+      _id: { $in: await enrolledOfferingIds(viewer.id) },
       status: { $ne: 'draft' },
     },
     { title: 1 },

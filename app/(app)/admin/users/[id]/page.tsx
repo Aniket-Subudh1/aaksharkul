@@ -28,9 +28,9 @@ export default function UserPage({ params }: PageProps<'/admin/users/[id]'>) {
 
 async function User({ params }: { params: PageProps<'/admin/users/[id]'>['params'] }) {
   const viewer = await requireViewer(['admin', 'support']);
-  const user = await getUserDetail((await params).id);
   const isAdmin = viewer.roles.includes('admin');
-  const schools = isAdmin ? (await getUserFormOptions()).schools : [];
+  const [user, options] = await Promise.all([getUserDetail((await params).id), isAdmin ? getUserFormOptions() : null]);
+  const schools = options?.schools ?? [];
   const facts: [string, string | null][] = [
     ['Email', user.email],
     ['Roll number', user.rollNo],

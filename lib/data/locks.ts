@@ -38,16 +38,46 @@ export async function incompleteStudents(
     InternalMark.find({ offeringId, complete: false }, { studentId: 1, parts: 1, components: 1 }).limit(limit).lean(),
   ]);
   const users = await User.find({ _id: { $in: rows.map((r) => r.studentId) } }, { name: 1, rollNo: 1 }).lean();
+  return { total, students: named(rows, users) };
+}
+
+type OpenRow = Pick<InternalMarkDoc, 'studentId' | 'parts' | 'components'>;
+
+function named(rows: OpenRow[], users: { _id: Types.ObjectId; name: string; rollNo?: string | null }[]): Incomplete[] {
   const who = new Map(users.map((u) => [String(u._id), u]));
-  const students = rows.map((row) => ({
-    studentId: String(row.studentId),
-    name: who.get(String(row.studentId))?.name ?? 'Unknown student',
-    rollNo: who.get(String(row.studentId))?.rollNo ?? '—',
-    why: Object.entries(notesOf(row))
-      .map(([component, note]) => `${component[0].toUpperCase()}${component.slice(1)} internal missing: ${note}`)
-      .join('; '),
-  }));
-  return { total, students: students.sort((a, b) => a.rollNo.localeCompare(b.rollNo)) };
+  return rows
+    .map((row) => ({
+      studentId: String(row.studentId),
+      name: who.get(String(row.studentId))?.name ?? 'Unknown student',
+      rollNo: who.get(String(row.studentId))?.rollNo ?? '—',
+      why: Object.entries(notesOf(row))
+        .map(([component, note]) => `${component[0].toUpperCase()}${component.slice(1)} internal missing: ${note}`)
+        .join('; '),
+    }))
+    .sort((a, b) => a.rollNo.localeCompare(b.rollNo));
+}
+
+// M18 (04 S4): the same lists for a batch's courses in two reads, where the exam page asked three times per course.
+export async function incompleteByOffering(
+  offeringIds: Types.ObjectId[],
+  limit: number,
+): Promise<Map<string, Incomplete[]>> {
+  const groups = await InternalMark.aggregate<{ _id: Types.ObjectId; rows: OpenRow[] }>([
+    { $match: { offeringId: { $in: offeringIds }, complete: false } },
+    {
+      $group: {
+        _id: '$offeringId',
+        rows: {
+          $firstN: { n: limit, input: { studentId: '$studentId', parts: '$parts', components: '$components' } },
+        },
+      },
+    },
+  ]);
+  const users = await User.find(
+    { _id: { $in: groups.flatMap((g) => g.rows.map((r) => r.studentId)) } },
+    { name: 1, rollNo: 1 },
+  ).lean();
+  return new Map(groups.map((g) => [String(g._id), named(g.rows, users)]));
 }
 
 export type LockResult =

@@ -1,11 +1,10 @@
 import type { Types } from 'mongoose';
-import { overseenDepartments } from '@/lib/auth/access';
+import { enrolledOfferingIds, overseenDepartments } from '@/lib/auth/access';
 import { getViewer, type Viewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { parseKey } from '@/lib/domain/uploads';
 import { presignDownload } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
-import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { LiveSession } from '@/lib/models/live-session';
 import { Assessment } from '@/lib/models/assessment';
@@ -26,7 +25,7 @@ async function reach(viewer: Viewer, filter: { _id: string } | { courseId: Types
     ...(overseen.length > 0 ? [{ departmentId: { $in: overseen } }] : []),
   ];
   if (await Offering.exists({ ...filter, $or: staff })) return 'staff';
-  const enrolled = await Enrollment.distinct('offeringId', { studentId: viewer.id, status: 'active' });
+  const enrolled = await enrolledOfferingIds(viewer.id);
   if (await Offering.exists({ $and: [filter, { _id: { $in: enrolled } }], status: { $ne: 'draft' } })) return 'student';
   return null;
 }

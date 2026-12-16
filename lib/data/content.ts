@@ -1,11 +1,11 @@
 import 'server-only';
+import { cache } from 'react';
 import { notFound } from 'next/navigation';
-import { Types } from 'mongoose';
-import { instructs, type OfferingAccess, offeringAccess } from '@/lib/auth/access';
+import { isValidObjectId, Types } from 'mongoose';
+import { enrolledOfferingIds, instructs, type OfferingAccess, offeringAccess } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { attendancePct } from '@/lib/domain/attendance';
-import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Offering } from '@/lib/models/offering';
@@ -40,14 +40,19 @@ export type Content = {
 };
 
 // Modules in order with their lessons. A student sees published lessons only, with their own progress (T8).
-export async function getContent(offeringId: string): Promise<Content> {
+// M18: once per request (a student's Lessons tab and their progress both read it), and three trips deep: the viewer,
+// then the access check beside the modules, then the lessons beside the viewer's progress.
+export const getContent = cache(async (offeringId: string): Promise<Content> => {
   const viewer = await requireViewer();
-  const access = await offeringAccess(viewer, offeringId);
   await db();
-  const offering = await Offering.findById(offeringId, { modules: 1, category: 1 }).lean();
+  const [access, offering] = await Promise.all([
+    offeringAccess(viewer, offeringId),
+    // An id that is not one fails the access check; it must not reach the read, which would throw on it.
+    isValidObjectId(offeringId) ? Offering.findById(offeringId, { modules: 1, category: 1 }).lean() : null,
+  ]);
   if (!offering) notFound();
   const learn = access === 'learn';
-  const lessons = await Lesson.find(
+  const lessonsQuery = Lesson.find(
     { offeringId, ...(learn ? { published: true } : {}) },
     {
       moduleId: 1,
@@ -65,11 +70,14 @@ export async function getContent(offeringId: string): Promise<Content> {
     .sort({ moduleId: 1, order: 1 })
     .limit(MAX_LESSONS)
     .lean();
-  const progress = learn
-    ? await LessonProgress.find({ offeringId, studentId: viewer.id }, { lessonId: 1, progressPct: 1, completedAt: 1 })
-        .limit(MAX_LESSONS)
-        .lean()
-    : [];
+  const [lessons, progress] = await Promise.all([
+    lessonsQuery,
+    learn
+      ? LessonProgress.find({ offeringId, studentId: viewer.id }, { lessonId: 1, progressPct: 1, completedAt: 1 })
+          .limit(MAX_LESSONS)
+          .lean()
+      : [],
+  ]);
   const mine = new Map(progress.map((p) => [String(p.lessonId), p]));
   const byModule = Map.groupBy(lessons, (lesson) => String(lesson.moduleId));
   const modules = offering.modules
@@ -103,7 +111,7 @@ export async function getContent(offeringId: string): Promise<Content> {
     category: offering.category,
     modules: learn ? modules.filter((m) => m.lessons.length > 0) : modules,
   };
-}
+});
 
 export type LessonDetail = {
   id: string;
@@ -206,15 +214,17 @@ export type LearnerProgress = {
 export async function getMyProgress(offeringId: string): Promise<LearnerProgress | null> {
   const viewer = await requireViewer();
   if ((await offeringAccess(viewer, offeringId)) !== 'learn') return null;
-  const content = await getContent(offeringId);
+  const [content, watched] = await Promise.all([
+    getContent(offeringId),
+    LessonProgress.find(
+      { offeringId, studentId: viewer.id },
+      { lessonId: 1, watchedSec: 1, lastBeaconAt: 1, completedAt: 1 },
+    )
+      .limit(MAX_LESSONS)
+      .lean(),
+  ]);
   const lessons = content.modules.flatMap((m) => m.lessons);
   const completed = lessons.filter((l) => l.completed).length;
-  const watched = await LessonProgress.find(
-    { offeringId, studentId: viewer.id },
-    { lessonId: 1, watchedSec: 1, lastBeaconAt: 1, completedAt: 1 },
-  )
-    .limit(MAX_LESSONS)
-    .lean();
   const lastWatched = watched
     .filter((p) => p.lastBeaconAt && !p.completedAt)
     .toSorted((a, b) => (b.lastBeaconAt?.getTime() ?? 0) - (a.lastBeaconAt?.getTime() ?? 0))[0];
@@ -257,7 +267,7 @@ export type ContinueRow = {
 export async function listContinueLearning(): Promise<ContinueRow[]> {
   const viewer = await requireViewer(['student']);
   await db();
-  const enrolled = await Enrollment.distinct('offeringId', { studentId: viewer.id, status: 'active' });
+  const enrolled = await enrolledOfferingIds(viewer.id);
   const progress = await LessonProgress.find(
     { studentId: viewer.id, offeringId: { $in: enrolled }, progressPct: { $lt: 100 }, lastBeaconAt: { $ne: null } },
     { lessonId: 1, offeringId: 1, progressPct: 1, lastBeaconAt: 1 },

@@ -84,13 +84,14 @@ export default function LessonPage({ params }: PageProps<'/courses/[offeringId]/
 
 async function LessonView({ params }: { params: PageProps<'/courses/[offeringId]/content/[lessonId]'>['params'] }) {
   const { offeringId, lessonId } = await params;
-  const [lesson, content, { completePct }] = await Promise.all([
+  // M18: a student's progress is asked for beside the rest (it is null for anyone else, at no extra read).
+  const [lesson, content, { completePct }, progress] = await Promise.all([
     getLesson(offeringId, lessonId),
     getContent(offeringId),
     getSettings('lessons'),
+    getMyProgress(offeringId),
   ]);
   if (content.access === 'learn') {
-    const progress = await getMyProgress(offeringId);
     return (
       <Player
         lesson={lesson}
