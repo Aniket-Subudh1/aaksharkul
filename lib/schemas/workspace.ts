@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 // M19 (WSP-02, WSP-04, WSP-05): the limits of a workspace, its memberships and its roles.
 
 export const WORKSPACE_STATUSES = ['active', 'suspended'] as const;
@@ -55,3 +57,12 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   'aaksharkul',
   'devsomeware',
 ]);
+
+// M19 (WSP-02): a workspace is made with one field, its name.
+export const CreateWorkspaceInput = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(WORKSPACE_LIMITS.nameMin, `Use at least ${WORKSPACE_LIMITS.nameMin} characters.`)
+    .max(WORKSPACE_LIMITS.nameMax, `Use at most ${WORKSPACE_LIMITS.nameMax} characters.`),
+});

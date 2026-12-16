@@ -24,7 +24,7 @@ const { email, name, workspace: slug } = args.data;
 
 await db();
 // M19: an admin of one workspace: the one named, or the only one there is.
-const workspaces = await Workspace.find(slug ? { slug } : {}, { _id: 1 })
+const workspaces = await Workspace.find(slug ? { slug } : {}, { name: 1 })
   .limit(2)
   .lean();
 if (workspaces.length !== 1) {
@@ -60,9 +60,13 @@ await withWorkspace(workspaceId, async () => {
 });
 
 const link = await passwordLink({ uid: String(user._id), sv: user.sessionVersion, purpose: 'invite' });
-await mailQueue().add('send', invitationEmail({ to: email, name, link }), {
-  jobId: `mail-invite-${user._id}-${Math.floor(Date.now() / 60_000)}`,
-});
+await mailQueue().add(
+  'send',
+  invitationEmail({ to: email, name, link, workspace: workspaces[0].name, inviter: null }),
+  {
+    jobId: `mail-invite-${user._id}-${Math.floor(Date.now() / 60_000)}`,
+  },
+);
 console.log(`Invitation for ${email} queued (the worker sends it). The link is valid for 7 days:\n${link}`);
 
 await mailQueue().close();

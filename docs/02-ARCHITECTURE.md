@@ -275,7 +275,7 @@ With no workspace in scope, a query on a tenant-owned collection **throws**. Not
 - the superadmin console (`app/(platform)/**` and its DAL), where every entry into a workspace is written to that workspace's audit log;
 - "My learning", the notification list and the workspace switcher, which read the signed-in person's own memberships, enrolments and notices in every workspace, always filtered by their account id;
 - the marketplace and public pages (M21), which read only published listings of active workspaces;
-- the session, which finds the signed-in person's own memberships to know their workspace (`lib/auth/session.ts`);
+- the session, which finds the signed-in person's own memberships to know their workspace (`lib/auth/session.ts`), and accepting an invitation, which writes the name the person chose on their own memberships (`lib/auth/sign-in.ts`);
 - a webhook that must find a record's workspace by an id the vendor gave, and a public link that must find its workspace by its token (a test's share link `t/[token]`, a meeting guest's link `m/[token]`, a certificate check `v/[code]`), each reading only that workspace id.
 
 Tokens and codes that are looked up before the workspace is known stay unique on the whole platform: they are random, and their unique index does not lead with `workspaceId`.

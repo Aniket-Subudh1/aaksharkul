@@ -208,7 +208,7 @@ function Register({ landing }: { landing: LinkLanding }) {
       <div className="grid gap-2">
         <label className="flex items-start gap-2.5 text-[0.8125rem] leading-relaxed">
           <input type="checkbox" name="consent" value="true" required className="accent-foreground mt-1 size-4" />
-          The university keeps my name, email and answers as the record of this test.
+          Whoever runs this test keeps my name, email and answers as the record of it.
         </label>
         <FieldErrors name="consent" />
       </div>

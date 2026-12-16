@@ -58,22 +58,29 @@ describe('mail worker', () => {
     expect(sendMail).toHaveBeenCalledTimes(1);
   });
 
-  it('turns an invitation fan-out into one email per user still waiting for it', async () => {
+  // M19 (J3): an invitation to whoever still has no password, a note to an account in use; both name the workspace (the
+  // job's) and who added them.
+  it('turns an invitation fan-out into an invitation or an added note per person, naming the workspace', async () => {
     sendMail.mockClear();
-    const [waiting, other, active] = await m.User.create([
+    const [waiting, other, active, asha] = await m.User.create([
       { name: 'Waiting', email: 'waiting@example.test', status: 'invited' },
       { name: 'Other', email: 'other@example.test', status: 'invited' },
       { name: 'Active', email: 'active@example.test', status: 'active' },
+      { name: 'Asha', email: 'asha.inviter@example.test', status: 'active' },
     ]);
     const userIds = [waiting, other, active].map((u) => String(u._id));
 
-    const job = await m.mailQueue().add('fanout', { kind: 'invitation', userIds });
+    const job = await m.mailQueue().add('fanout', { kind: 'invitation', userIds, invitedBy: String(asha._id) });
     await job.waitUntilFinished(events);
 
-    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(2));
-    const sent = sendMail.mock.calls.map(([message]) => message);
-    expect(sent.map((s) => s.to).sort()).toEqual(['other@example.test', 'waiting@example.test']);
-    expect(sent.every((s) => /http:\/\/localhost:3000\/reset-password\?token=\S+/.test(s.text))).toBe(true);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(3));
+    const sent = new Map(sendMail.mock.calls.map(([message]) => [message.to, message]));
+    for (const to of ['waiting@example.test', 'other@example.test']) {
+      expect(sent.get(to)?.subject).toBe('Asha invited you to Test workspace on Aaksharkul');
+      expect(sent.get(to)?.text).toMatch(/http:\/\/localhost:3000\/reset-password\?token=\S+/);
+    }
+    expect(sent.get('active@example.test')?.subject).toBe('You were added to Test workspace');
+    expect(sent.get('active@example.test')?.text).toMatch(/http:\/\/localhost:3000\/home\?w=test-[a-f\d]{24}/);
   });
 
   it('rejects a fan-out with no recipients', async () => {

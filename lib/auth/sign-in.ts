@@ -5,8 +5,10 @@ import { signIn } from '@/lib/auth/session';
 import { queueResetLink, readToken } from '@/lib/auth/tokens';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
+import { Membership } from '@/lib/models/membership';
 import { User } from '@/lib/models/user';
 import { clientIp, limit } from '@/lib/rate-limit';
+import { acrossWorkspaces } from '@/lib/tenancy';
 
 const MINUTE = 60_000;
 
@@ -53,10 +55,13 @@ export async function requestResetLink(email: string): Promise<boolean> {
 }
 
 // Sets a password from a reset or invitation link (the page and, M16 MOB-02, the mobile app) and activates an invited
-// account. Null when the link has expired or was used.
+// account. M19 (J3): the invitation's page also asks the person's name, which replaces the one whoever invited them
+// typed, on the account and on each of its memberships; without one (the mobile app) the name stays. Null when the link
+// has expired or was used.
 export async function setPasswordWithToken(
   token: string,
   password: string,
+  name?: string,
 ): Promise<{ id: string; sessionVersion: number } | null> {
   const data = await readToken(token, ['reset', 'invite']);
   if (!data) return null;
@@ -69,10 +74,15 @@ export async function setPasswordWithToken(
   // Conditional on the token's sessionVersion, so a link works once even when two requests race.
   const updated = await User.findOneAndUpdate(
     pending,
-    { $set: { passwordHash: await hashPassword(password), status: 'active' }, $inc: { sessionVersion: 1 } },
+    {
+      $set: { passwordHash: await hashPassword(password), status: 'active', ...(name ? { name } : {}) },
+      $inc: { sessionVersion: 1 },
+    },
     { projection: { sessionVersion: 1 }, returnDocument: 'after' },
   ).lean();
   if (!updated) return null;
+  // The workspaces keep a copy of the name for their lists (M19 §5.2); an account's own are its memberships everywhere.
+  if (name) await acrossWorkspaces(() => Membership.updateMany({ userId: data.uid }, { $set: { name } }));
   await writeAudit({
     actorId: data.uid,
     action: 'user.password_changed',

@@ -7,6 +7,7 @@ import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { presetRoles } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
+import { maskEmail } from '@/lib/domain/test-links';
 import { githubConfigured } from '@/lib/integrations/github';
 import { Batch } from '@/lib/models/batch';
 import { Course } from '@/lib/models/course';
@@ -14,6 +15,7 @@ import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
+import { Otp } from '@/lib/models/otp';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
@@ -198,6 +200,15 @@ export async function getUserFormOptions(): Promise<UserFormOptions> {
       sections: b.sections,
     })),
   };
+}
+
+// M19 (WSP-01, J1): a sign-up waiting for its code, for the page's second step. The address is half hidden, as anyone
+// with the page's address can open it. Null once it is gone: confirmed, or an hour after the last code.
+export async function getPendingSignup(otpId: string): Promise<{ email: string } | null> {
+  if (!isValidObjectId(otpId)) return null;
+  await db();
+  const otp = await Otp.findOne({ _id: otpId, purpose: 'signup', expiresAt: { $gt: new Date() } }, { email: 1 }).lean();
+  return otp && { email: maskEmail(otp.email) };
 }
 
 export type GithubLink = { ready: boolean; login: string | null; linkedAt: Date | null };

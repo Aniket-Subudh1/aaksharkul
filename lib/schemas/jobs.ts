@@ -13,7 +13,12 @@ export type MailSend = z.infer<typeof MailSend>;
 
 // A job that expands into one `mail/send` per recipient. Producers chunk `userIds` to at most 500.
 export const MailJob = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('invitation'), userIds: z.array(objectId).min(1).max(500) }),
+  // M19 (J3): people added to the job's workspace; `invitedBy` names who added them in the e-mail.
+  z.object({
+    kind: z.literal('invitation'),
+    userIds: z.array(objectId).min(1).max(500),
+    invitedBy: objectId.optional(),
+  }),
   z.object({ kind: z.literal('coursePlanPublished'), offeringId: objectId, version: z.number().int().min(1) }),
   // M03c T4: a meeting's invitation (or its cancellation) to the people named; `cancelTo` are people taken off it,
   // whose address the meeting no longer holds. T14: `changed` says the meeting itself changed (people only added get

@@ -136,7 +136,7 @@ async function enter({ link, test }: Usable, userId: string): Promise<never> {
 async function sendCode(link: LinkRead, test: string, email: string, name: string): Promise<never> {
   const code = newCode();
   const otp = await Otp.findOneAndUpdate(
-    { email, linkId: link._id },
+    { email, purpose: 'guest', linkId: link._id },
     {
       $set: {
         codeHash: codeHash(email, String(link._id), code),
@@ -254,7 +254,7 @@ export const verifyGuestCode = publicAction(VerifyGuestCode, async ({ token, otp
 async function verifyWith(link: LinkRead, otpId: string, code: string) {
   // Each try is counted before the check, so parallel guesses share the five.
   const otp = await Otp.findOneAndUpdate(
-    { _id: otpId, linkId: link._id, expiresAt: { $gt: new Date() }, attempts: { $lt: OTP_TRIES } },
+    { _id: otpId, purpose: 'guest', linkId: link._id, expiresAt: { $gt: new Date() }, attempts: { $lt: OTP_TRIES } },
     { $inc: { attempts: 1 } },
     { returnDocument: 'after' },
   ).lean();

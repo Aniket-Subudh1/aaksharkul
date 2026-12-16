@@ -20,20 +20,21 @@ import { mailQueue } from '@/lib/queue';
 import type { PresetKey } from '@/lib/schemas/permissions';
 import { CreateUser, ImportUsers, SetUserStatus, UpdateUserRoles, UserIdInput } from '@/lib/schemas/structure';
 
-// M19: the people of this workspace are its memberships; an account is made only for an e-mail new to the platform,
-// and only it is invited. People and Roles (T8) replace this screen.
+// M19: the people of this workspace are its memberships; an account is made only for an e-mail new to the platform.
+// Everyone added is told (J3): an invitation for a new account, a note for one in use. People and Roles (T8) replace
+// this screen.
 
 const MINUTE = 60_000;
 const INVITE_CHUNK = 500;
 
-// Invitations go out through the worker, 500 users per job.
-async function enqueueInvitations(userIds: string[]): Promise<void> {
+// The e-mails go out through the worker, 500 people per job, naming who added them.
+async function enqueueInvitations(userIds: string[], invitedBy: string): Promise<void> {
   const bucket = Math.floor(Date.now() / MINUTE);
   for (let i = 0; i < userIds.length; i += INVITE_CHUNK) {
     const chunk = userIds.slice(i, i + INVITE_CHUNK);
     await mailQueue().add(
       'fanout',
-      { kind: 'invitation', userIds: chunk },
+      { kind: 'invitation', userIds: chunk, invitedBy },
       { jobId: `invitation-${chunk[0]}-${bucket}` },
     );
   }
@@ -143,7 +144,7 @@ export const createUser = action({ input: CreateUser, can: 'members.manage' }, a
     );
     return String(id);
   });
-  if (!account) await enqueueInvitations([userId]);
+  await enqueueInvitations([userId], viewer.id);
   return { next: `/admin/users/${userId}` };
 });
 
@@ -219,7 +220,7 @@ export const importUsers = action({ input: ImportUsers, can: 'members.manage' },
   }
   if (errors.length > 0) throw csvRejected(formatCsvErrors(errors));
 
-  const invited = await mongoose.connection.transaction(async (session) => {
+  const newcomers = await mongoose.connection.transaction(async (session) => {
     // Existing accounts keep their status and password; only new ones are made, as invited.
     const fresh = set.filter((p) => !accountOf.has(p.email));
     if (fresh.length > 0) {
@@ -243,6 +244,8 @@ export const importUsers = action({ input: ImportUsers, can: 'members.manage' },
       { session },
     );
     const created = fresh.flatMap((p) => accountOf.get(p.email) ?? []).map(String);
+    // Everyone new to the workspace is told, whether their account is new or not.
+    const added = set.filter((p) => !memberOf.has(p.email)).flatMap((p) => accountOf.get(p.email) ?? []);
     await writeAudit(
       {
         actorId: viewer.id,
@@ -253,9 +256,9 @@ export const importUsers = action({ input: ImportUsers, can: 'members.manage' },
       },
       session,
     );
-    return created;
+    return added.map(String);
   });
-  await enqueueInvitations(invited);
+  await enqueueInvitations(newcomers, viewer.id);
   refresh();
 });
 

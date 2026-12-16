@@ -52,8 +52,10 @@ async function emailLink(to: string, subject: string): Promise<string> {
   return link;
 }
 
-async function setPassword(page: Page, link: string, password: string) {
+// M19 (J3): an invitation's page also asks the name the person goes by.
+async function setPassword(page: Page, link: string, password: string, name?: string) {
   await page.goto(link);
+  if (name) await field(page, 'Your name').fill(name);
   await field(page, 'New password', { exact: true }).fill(password);
   await field(page, /^Repeat/).fill(password);
   await page.getByRole('button', { name: 'Save password' }).click();
@@ -96,10 +98,10 @@ test('invited admin sets a password, signs in and out, and resets a forgotten pa
   await expect(page).toHaveURL(/\/login\?next=%2Fhome$/);
 
   const invite = createAdmin(email, name);
-  expect(await emailLink(email, 'Welcome to Aaksharkul: set your password')).toBe(invite);
+  expect(await emailLink(email, 'You are invited to Demo University on Aaksharkul')).toBe(invite);
   await page.goto(invite);
   await expect(page.getByRole('heading', { name: 'Set up your account' })).toBeVisible();
-  await setPassword(page, invite, 'first-password-123');
+  await setPassword(page, invite, 'first-password-123', name);
   // Setting the password signs the person in and lands on Home (the role chips left Home in the UI redesign).
   await expect(page).toHaveURL(/\/home$/);
   // M10: Home greets by the time of day in IST.
@@ -141,7 +143,7 @@ test('changing the password and signing out everywhere end the other browser ses
   const name = 'Ravi Patnaik';
   const first = await (await browser.newContext()).newPage();
   const second = await (await browser.newContext()).newPage();
-  await setPassword(first, createAdmin(email, name), 'first-password-123');
+  await setPassword(first, createAdmin(email, name), 'first-password-123', name);
   await signIn(second, email, 'first-password-123');
   await expect(second).toHaveURL(/\/home$/);
 
@@ -176,7 +178,7 @@ test('phone width: no horizontal scroll and the sidebar opens as a sheet', async
 
   await page.goto('/login');
   await noHorizontalScroll();
-  await setPassword(page, createAdmin(email, 'Sita Das'), 'first-password-123');
+  await setPassword(page, createAdmin(email, 'Sita Das'), 'first-password-123', 'Sita Das');
   await noHorizontalScroll();
   await expect(page.getByRole('button', { name: 'Sita Das' })).toBeHidden();
   await page.getByRole('button', { name: 'Toggle Sidebar' }).click();

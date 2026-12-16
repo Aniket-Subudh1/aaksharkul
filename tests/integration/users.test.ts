@@ -118,7 +118,8 @@ describe('createUser', () => {
     expect(await invited()).toContain(String(user?._id));
   });
 
-  it('adds an existing account without inviting it, and scopes a head of department to the department', async () => {
+  // M19 T6 (J3): the existing account is told it was added (the worker sends it "You were added", not an invitation).
+  it('adds an existing account and tells it, and scopes a head of department to the department', async () => {
     await asAdmin();
     const s = await setup();
     const account = await User.create({ name: 'Dr Rao', email: `rao${s.n}@example.test`, status: 'active' });
@@ -139,7 +140,7 @@ describe('createUser', () => {
       departmentId: s.department._id,
       scope: { departmentIds: [s.department._id], schoolIds: [] },
     });
-    expect(await invited()).not.toContain(String(account._id));
+    expect(await invited()).toContain(String(account._id));
   });
 
   it('reports what is missing for each role, and a section the batch does not have', async () => {

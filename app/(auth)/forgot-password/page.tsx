@@ -16,7 +16,7 @@ export default function ForgotPasswordPage() {
         <div className="grid gap-2">
           <h1 className="font-display text-3xl leading-tight">Forgot your password?</h1>
           <p className="text-muted-foreground text-sm text-balance">
-            Enter your university email. We will send you a link to choose a new password.
+            Enter the e-mail of your account. We will send you a link to choose a new password.
           </p>
         </div>
       </div>

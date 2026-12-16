@@ -6,6 +6,7 @@ import { CheckCircleIcon, CircleIcon } from '@phosphor-icons/react/ssr';
 import { ActionForm, Field } from '@/components/action-form';
 import { PageIcon } from '@/components/page-icon';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/password-input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isTokenCurrent, readToken } from '@/lib/auth/tokens';
@@ -69,13 +70,19 @@ async function ResetForm({ searchParams }: { searchParams: PageProps<'/reset-pas
           </h1>
           <p className="text-muted-foreground text-sm text-balance">
             {invite
-              ? `Welcome to ${BRAND.product}. Choose a password to activate your account; you will be signed in once it is saved.`
+              ? `Welcome to ${BRAND.product}. Tell us your name and choose a password; you will be signed in once they are saved.`
               : 'You will be signed in once it is saved.'}
           </p>
         </div>
       </div>
       <ActionForm action={resetPassword} submitLabel="Save password" fullWidth>
         <input type="hidden" name="token" value={token} />
+        {/* M19 (J3): an invitation asks the name the person goes by; whoever invited them typed one for now. */}
+        {invite && (
+          <Field name="name" label="Your name">
+            <Input name="name" autoComplete="name" required maxLength={120} className="h-10" />
+          </Field>
+        )}
         <div className="group/rules grid gap-2.5">
           <Field name="password" label="New password">
             <PasswordInput

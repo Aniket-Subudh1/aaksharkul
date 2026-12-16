@@ -98,26 +98,109 @@ function facts(rows: [string, string][]): string {
   );
 }
 
-export function invitationEmail({ to, name, link }: Recipient): MailSend {
+// A subject within the 200 characters a mail job allows: names typed by people (a workspace's, an inviter's) can be
+// long.
+const subjectOf = (text: string) => (text.length <= 200 ? text : `${text.slice(0, 199)}…`);
+
+// M19 (J3): someone without an account, added to a workspace: they choose their name and a password, and are in.
+export function invitationEmail(mail: Recipient & { workspace: string; inviter: string | null }): MailSend {
+  const invited = mail.inviter
+    ? `${mail.inviter} invited you to ${mail.workspace} on ${BRAND.product}`
+    : `You are invited to ${mail.workspace} on ${BRAND.product}`;
   return {
-    to,
-    subject: `Welcome to ${BRAND.product}: set your password`,
+    to: mail.to,
+    subject: subjectOf(invited),
     text:
-      `Hello ${name},\n\nAn account has been created for you on ${BRAND.product}, the university's learning platform. ` +
-      `Set a password to sign in.\n\nSet your password: ${link}\n\nThe link works for 7 days.${SIGN_OFF}`,
+      `Hello ${mail.name},\n\n${invited}. Accept the invitation to choose your name and a password; you will be signed ` +
+      `in once they are saved.\n\nAccept the invitation: ${mail.link}\n\nThe link works for 7 days.${SIGN_OFF}`,
     html: layout({
-      origin: origin(link),
-      preview: 'Your account is ready. Set a password to sign in.',
-      label: 'Welcome',
-      heading: 'Your account is ready',
+      origin: origin(mail.link),
+      preview: 'Choose a password to join. The link works for 7 days.',
+      label: 'Invitation',
+      heading: mail.workspace,
       body:
-        paragraph(`Hello ${name},`) +
+        paragraph(`Hello ${mail.name},`) +
         paragraph(
-          `An account has been created for you on ${BRAND.product}, the university's learning platform. Set a password to sign in.`,
+          `${invited}. Accept the invitation to choose your name and a password; you will be signed in once they are saved.`,
         ) +
-        button('Set your password', link) +
+        button('Accept invitation', mail.link) +
         note('The link works for 7 days.') +
-        fallbackLink(link),
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
+// M19 (J3): someone who already has an account, added to one more workspace.
+export function addedEmail(mail: Recipient & { workspace: string; inviter: string | null }): MailSend {
+  const added = `${mail.inviter ?? 'Someone'} added you to ${mail.workspace} on ${BRAND.product}`;
+  return {
+    to: mail.to,
+    subject: subjectOf(`You were added to ${mail.workspace}`),
+    text:
+      `Hello ${mail.name},\n\n${added}. Sign in as usual; it is among your workspaces.\n\n` +
+      `Open ${mail.workspace}: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: 'It is among your workspaces now.',
+      label: 'New workspace',
+      heading: mail.workspace,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(`${added}. Sign in as usual; it is among your workspaces.`) +
+        button(`Open ${mail.workspace}`, mail.link) +
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
+// M19 (WSP-01): the code that confirms a new account's e-mail. It is in the subject too, so a phone's notification
+// shows it.
+export function signupCodeEmail(mail: Recipient & { code: string }): MailSend {
+  return {
+    to: mail.to,
+    subject: `${mail.code} is your ${BRAND.product} code`,
+    text:
+      `Hello ${mail.name},\n\nYour code to confirm this e-mail is:\n\n    ${mail.code}\n\n` +
+      `Type it on the sign-up page. It works for 10 minutes.\n\nBack to sign-up: ${mail.link}\n\n` +
+      `If you did not sign up, ignore this e-mail: no account is made without the code.${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: `Your code is ${mail.code}. It works for 10 minutes.`,
+      label: 'Sign-up code',
+      heading: 'Confirm your e-mail',
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph('Here is your code. Type it on the sign-up page to create your account.') +
+        codeBox('Your code', mail.code, 'It works for 10 minutes.') +
+        button('Back to sign-up', mail.link) +
+        note('If you did not sign up, ignore this e-mail: no account is made without the code.') +
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
+// M19 (WSP-01): sent instead of a code when the e-mail already has an account, so the sign-up page never says who is
+// registered. `link` is the sign-in page; `resetLink` the page that sends a new password link.
+export function accountExistsEmail(mail: Recipient & { resetLink: string }): MailSend {
+  return {
+    to: mail.to,
+    subject: `You already have an ${BRAND.product} account`,
+    text:
+      `Hello ${mail.name},\n\nSomeone, perhaps you, tried to sign up with this e-mail. You already have an account: ` +
+      `sign in, or reset your password if you forgot it.\n\nSign in: ${mail.link}\nReset your password: ${mail.resetLink}\n\n` +
+      `If it was not you, ignore this e-mail: nothing has changed.${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: 'Sign in, or reset your password if you forgot it.',
+      label: 'Sign-up',
+      heading: 'You already have an account',
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph('Someone, perhaps you, tried to sign up with this e-mail. You already have an account.') +
+        button('Sign in', mail.link) +
+        note('Forgot your password? Choose “Reset it” on the sign-in page.') +
+        note('If it was not you, ignore this e-mail: nothing has changed.') +
+        fallbackLink(mail.link),
     }),
   };
 }

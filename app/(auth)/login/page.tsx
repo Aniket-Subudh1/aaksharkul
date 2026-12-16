@@ -7,7 +7,6 @@ import { PageIcon } from '@/components/page-icon';
 import { PasswordInput } from '@/components/password-input';
 import { Input } from '@/components/ui/input';
 import { login } from '../actions';
-import { BRAND } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Sign in' };
 
@@ -18,6 +17,18 @@ async function NextField({ searchParams }: { searchParams: PageProps<'/login'>['
   return typeof next === 'string' ? <input type="hidden" name="next" value={next} /> : null;
 }
 
+// M19 (WSP-01): a new person creates their account, coming back to the same page afterwards.
+async function SignupLink({ searchParams }: { searchParams: PageProps<'/login'>['searchParams'] }) {
+  await connection();
+  const { next } = await searchParams;
+  const href = typeof next === 'string' ? `/signup?next=${encodeURIComponent(next)}` : '/signup';
+  return (
+    <Link href={href} className="text-foreground font-medium underline underline-offset-4">
+      Create an account
+    </Link>
+  );
+}
+
 export default function LoginPage({ searchParams }: PageProps<'/login'>) {
   return (
     <div className="grid gap-8">
@@ -25,7 +36,7 @@ export default function LoginPage({ searchParams }: PageProps<'/login'>) {
         <PageIcon name="signin" className="size-16" />
         <div className="grid gap-2">
           <h1 className="font-display text-3xl leading-tight">Sign in to your account</h1>
-          <p className="text-muted-foreground text-sm">Use your university email address.</p>
+          <p className="text-muted-foreground text-sm">Use the e-mail of your account.</p>
         </div>
       </div>
       <ActionForm action={login} submitLabel="Sign in" fullWidth>
@@ -53,9 +64,17 @@ export default function LoginPage({ searchParams }: PageProps<'/login'>) {
             Reset it
           </Link>
         </p>
-        <p className="text-muted-foreground ring-foreground/10 rounded-lg px-4 py-3 text-xs leading-relaxed ring-1">
-          New here? Accounts are created by the university. Look for the “Welcome to {BRAND.product}” email to set up
-          yours.
+        <p className="text-muted-foreground">
+          New here?{' '}
+          <Suspense
+            fallback={
+              <Link href="/signup" className="text-foreground font-medium underline underline-offset-4">
+                Create an account
+              </Link>
+            }
+          >
+            <SignupLink searchParams={searchParams} />
+          </Suspense>
         </p>
       </div>
     </div>

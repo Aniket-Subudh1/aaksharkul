@@ -128,7 +128,10 @@ async function landing(token: string, otpId: string | undefined): Promise<LinkLa
     ]).then(([doc]) => doc),
     getViewer(),
     otpId && Types.ObjectId.isValid(otpId)
-      ? Otp.findOne({ _id: otpId, linkId: link._id, expiresAt: { $gt: new Date() } }, { email: 1 }).lean()
+      ? Otp.findOne(
+          { _id: otpId, purpose: 'guest', linkId: link._id, expiresAt: { $gt: new Date() } },
+          { email: 1 },
+        ).lean()
       : null,
   ]);
   if (!test) notFound();

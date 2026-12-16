@@ -3,7 +3,7 @@ import { Redis } from 'ioredis';
 import { meetingLinkUrl } from '@/lib/auth/meeting-link';
 import { passwordLink } from '@/lib/auth/tokens';
 import { formatCredits } from '@/lib/domain/catalog';
-import { coursePlanEmail, invitationEmail, meetingEmail } from '@/lib/domain/email-templates';
+import { addedEmail, coursePlanEmail, invitationEmail, meetingEmail } from '@/lib/domain/email-templates';
 import { meetingIcs } from '@/lib/domain/ics';
 import { env } from '@/lib/env';
 import { sendMail } from '@/lib/integrations/mail';
@@ -16,30 +16,48 @@ import { LiveSession } from '@/lib/models/live-session';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { User } from '@/lib/models/user';
+import { Workspace } from '@/lib/models/workspace';
 import { mailQueue, type MailData, type MailName } from '@/lib/queue';
 import { MailJob, MailSend, PushJob, PushSend } from '@/lib/schemas/jobs';
 import { OUTCOME_CODES } from '@/lib/schemas/structure';
 import { BRAND } from '@/lib/schemas/common';
-import { inJobWorkspace } from '@/lib/tenancy';
+import { inJobWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 const MINUTE = 60_000;
 
-// One `mail/send` per user who is still waiting for their invitation; the job ids make a re-run a no-op within the minute.
-async function invite(userIds: string[]): Promise<void> {
-  const users = await User.find(
-    { _id: { $in: userIds }, status: 'invited' },
-    { name: 1, email: 1, sessionVersion: 1 },
-  ).lean();
+// M19 (J3): one `mail/send` per person added to the job's workspace: an invitation to choose a name and a password for
+// an account still waiting for one, a note that they were added for an account in use. The job ids make a re-run a
+// no-op within the minute.
+async function invite(userIds: string[], invitedBy: string | undefined): Promise<void> {
+  const [users, workspace, inviter] = await Promise.all([
+    User.find(
+      { _id: { $in: userIds }, status: { $in: ['invited', 'active'] } },
+      {
+        name: 1,
+        email: 1,
+        sessionVersion: 1,
+        status: 1,
+      },
+    ).lean(),
+    Workspace.findById(await workspaceInScope(), { name: 1, slug: 1 }).lean(),
+    invitedBy ? User.findById(invitedBy, { name: 1 }).lean() : null,
+  ]);
+  if (!workspace) return;
+  const from = { workspace: workspace.name, inviter: inviter?.name ?? null };
   const bucket = Math.floor(Date.now() / MINUTE);
   const jobs = await Promise.all(
     users.map(async (u) => ({
       name: 'send' as const,
-      data: invitationEmail({
-        to: u.email,
-        name: u.name,
-        link: await passwordLink({ uid: String(u._id), sv: u.sessionVersion, purpose: 'invite' }),
-      }),
-      opts: { jobId: `mail-invite-${u._id}-${bucket}` },
+      data:
+        u.status === 'invited'
+          ? invitationEmail({
+              to: u.email,
+              name: u.name,
+              link: await passwordLink({ uid: String(u._id), sv: u.sessionVersion, purpose: 'invite' }),
+              ...from,
+            })
+          : addedEmail({ to: u.email, name: u.name, link: `${env().APP_URL}/home?w=${workspace.slug}`, ...from }),
+      opts: { jobId: `mail-${u.status === 'invited' ? 'invite' : 'added'}-${u._id}-${bucket}` },
     })),
   );
   await mailQueue().addBulk(jobs);
@@ -229,7 +247,7 @@ async function runIn(job: Job<MailData, void, MailName>): Promise<void> {
   if (job.name === 'push') return push(job.id ?? String(job.timestamp), PushJob.parse(job.data));
   if (job.name === 'pushSend') return pushSend(PushSend.parse(job.data));
   const mail = MailJob.parse(job.data);
-  if (mail.kind === 'invitation') return invite(mail.userIds);
+  if (mail.kind === 'invitation') return invite(mail.userIds, mail.invitedBy);
   if (mail.kind === 'meetingInvites') return meetingInvites(mail);
   return coursePlanPublished(mail.offeringId, mail.version);
 }

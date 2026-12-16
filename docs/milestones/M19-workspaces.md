@@ -216,7 +216,7 @@ Invariants: a workspace has the preset documents of its kind (created with it, a
 
 **`settings`** (plugin): `_id` becomes an ObjectId; `key` (the old `_id`, same enum) is a field; `{ workspaceId: 1, key: 1 }` unique. A workspace without a document for a key reads the code's defaults, as today.
 
-**`otps`** (platform-wide): gains `purpose: 'guest' | 'signup'` (required); `linkId` becomes required only for `guest`; the unique index becomes `{ email: 1, purpose: 1, linkId: 1 }`. For `signup` it also stores `passwordHash` (argon2id of the chosen password; the code's own hash is HMAC as today), so the password is never kept in clear while the code is pending.
+**`otps`** (platform-wide): gains `purpose: 'guest' | 'signup'` (required); `linkId` becomes required only for `guest`; the unique index becomes `{ email: 1, purpose: 1, linkId: 1 }`. For `signup` it also stores `passwordHash` (argon2id of the chosen password; the code's own hash is HMAC as today), so the password is never kept in clear while the code is pending, and `sentAt` (as built in T6): a code works 10 minutes from `sentAt` while the row lives an hour (`expiresAt`), so "Send a new code" needs nothing typed again.
 
 ### 5.5 The plugin and the 34 tenant-owned collections
 
@@ -636,7 +636,7 @@ False for a candidate, and when every role is the Student preset; true otherwise
 | T3 | Workspace, membership and role models; permissions; modules | `lib/models/{workspace,membership,role}.ts`, `lib/schemas/{workspace,permissions,modules}.ts`, `lib/domain/{workspace,permissions}.ts` + tests, `tests/integration/workspaces.test.ts`, `scripts/sync-indexes.ts` | done: models and vectors pass; nothing else changed | `M19(models)` |
 | T4 | Every query in a workspace (done) | `lib/tenancy.ts`, `lib/models/tenant.ts`, every tenant model, hand fixes, cached readers, cache tags, queue payloads, worker wrapper and sweeps, storage keys, webhooks, public token routes, `tests/factories.ts`, `tests/setup.ts`, `scripts/seed.ts` | §T4 checks pass; integration green inside workspaces | `M19(tenancy)` |
 | T5 | Roles become permissions (done) | `lib/auth/{session,access}.ts`, `lib/action.ts`, `lib/models/user.ts`, `lib/mobile/session.ts`, every action and page with a role check, `components/app-nav.tsx`, `app/(app)/home/page.tsx` | no `roles` field or list remains (`git grep -n "roles: \[\|roles\.includes\|roles\.some"` empty); permission tests pass | `M19(roles)` |
-| T6 | Sign-up and the first workspace | `app/(auth)/signup/**`, `lib/models/otp.ts`, `lib/domain/email-templates.ts`, `app/(auth)/reset-password` (name field for invitations) | J1 and J3 pass in the browser suite | `M19(signup)` |
+| T6 | Sign-up and the first workspace (done) | `app/(auth)/signup/**`, `lib/models/otp.ts`, `lib/domain/email-templates.ts`, `app/(auth)/reset-password` (name field for invitations) | J1 and J3 pass in the browser suite | `M19(signup)` |
 | T7 | Switching, links, My learning, notifications, the app | `proxy.ts`, `app/(auth)/switch/route.ts`, `app/(auth)/not-a-member`, `app/(app)/learning`, `lib/data/{workspaces,learning,notifications}.ts`, `components/app-nav.tsx` (switcher, after Q1), `app/api/mobile/v1/me/**` | J6, J7 pass; mobile tests pass | `M19(switch)` |
 | T8 | People and Roles | `app/(app)/people/**`, `lib/data/{members,roles}.ts`; `components/ui/{checkbox,radio-group}.tsx`; `app/(app)/admin/users/**` deleted | J2, J4, J5 pass; both tabs checked by hand against 04-UX (M20 adds them to the automated check) | `M19(people)` |
 | T9 | The superadmin console | `app/(platform)/**`, `lib/data/platform.ts`, `scripts/create-superadmin.ts` (replaces `create-admin.ts`), the banner in `app/(app)/layout.tsx` (after Q1), `app/(app)/admin/integrations` deleted | J8 passes; entries in the audit log | `M19(platform)` |
@@ -687,6 +687,17 @@ Done (`PROGRESS.md`). As built:
 7. The old Users screen works on memberships until T8: roles of the workspace, suspension in it, the audit actions `member.add`, `member.import`, `member.roles`, `member.status`; a workspace no longer signs a person out everywhere.
 8. A test link signs in by e-mailed code only an account without a password; the app signs in only a Student.
 9. `lib/tenancy.ts` keeps its state once per process (02 §7.3): a route handler's viewer read otherwise waited on itself.
+
+### T6 · Sign-up and the first workspace
+
+Done (`PROGRESS.md`). As built:
+
+1. `/signup` (public in `proxy.ts`): step 1 `startSignup`, step 2 `/signup?otp=<id>` with `confirmSignup` and `resendSignupCode` (a minute after the last code), step 3 `/signup?step=workspace` with `createWorkspace`; `next` rides along and, after the code, replaces step 3. Step 2 shows the address half hidden (`maskEmail`), as anyone with the page's address can open it.
+2. An e-mail with an account in use gets "You already have an account" instead of a code, so no code can ever confirm it; an invited account is finished by the code (password set, its workspaces there).
+3. `lib/data/workspaces.ts` `createWorkspaceFor(owner, name, kind)` makes the workspace, its kind's presets and the Owner's membership in one transaction, retrying the address with a suffix; T9's console uses it with another kind.
+4. A signed-in person without a workspace is sent to step 3 by `requireViewer`.
+5. The invitation e-mail names the workspace and who added the person; an account in use gets "You were added to …" instead, from the same `invitation` fan-out (`invitedBy` in its payload). The invitation's page asks the name, written on the account and its memberships.
+6. Sign-in links to sign-up; the sign-in pages no longer speak of "the university".
 
 ### T7 · Switching
 

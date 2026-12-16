@@ -23,8 +23,8 @@ export const requestPasswordReset = publicAction(ResetRequestInput, async ({ ema
   if (!(await requestResetLink(email))) throw new AppError('NOT_FOUND', 'This email does not exist in the database.');
 });
 
-export const resetPassword = publicAction(ResetInput, async ({ token, password }) => {
-  const user = await setPasswordWithToken(token, password);
+export const resetPassword = publicAction(ResetInput, async ({ token, name, password }) => {
+  const user = await setPasswordWithToken(token, password, name);
   if (!user) throw new AppError('VALIDATION', EXPIRED);
   await signIn(user);
   redirect('/home');

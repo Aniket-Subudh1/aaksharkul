@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accountExistsEmail,
+  addedEmail,
   coursePlanEmail,
   guestCodeEmail,
   invitationEmail,
   meetingEmail,
   resetEmail,
+  signupCodeEmail,
 } from '@/lib/domain/email-templates';
 
 describe('email templates', () => {
@@ -20,12 +23,70 @@ describe('email templates', () => {
     expect(mail.text).toContain('Reset your password: http://localhost:3000/reset-password?token=a"b&c');
   });
 
-  it('addresses the invitation to the recipient', () => {
-    const mail = invitationEmail({ to: 'ravi@example.org', name: 'Ravi', link: 'http://x/reset-password?token=t' });
-    expect(mail).toMatchObject({ to: 'ravi@example.org', subject: 'Welcome to Aaksharkul: set your password' });
+  it('invites to the workspace by name, from whoever added the person (M19, J3)', () => {
+    const link = 'http://x/reset-password?token=t';
+    const mail = invitationEmail({
+      to: 'ravi@example.org',
+      name: 'Ravi',
+      link,
+      workspace: "Asha's Physics",
+      inviter: 'Asha',
+    });
+    expect(mail).toMatchObject({ to: 'ravi@example.org', subject: "Asha invited you to Asha's Physics on Aaksharkul" });
     expect(mail.html).toContain('src="http://x/brand/logo-email.png"');
+    expect(mail.html).toContain('Asha&#39;s Physics');
     expect(mail.text).toContain('Hello Ravi,');
-    expect(mail.text).toContain('Set your password: http://x/reset-password?token=t');
+    expect(mail.text).toContain('Accept the invitation: http://x/reset-password?token=t');
+    const unsigned = invitationEmail({ to: 'r@x.in', name: 'R', link, workspace: 'W', inviter: null });
+    expect(unsigned.subject).toBe('You are invited to W on Aaksharkul');
+  });
+
+  it('tells someone with an account they were added, with a link to the workspace (M19, J3)', () => {
+    const mail = addedEmail({
+      to: 'ravi@example.org',
+      name: 'Ravi',
+      link: 'http://x/home?w=asha-physics',
+      workspace: "Asha's Physics",
+      inviter: 'Asha',
+    });
+    expect(mail.subject).toBe("You were added to Asha's Physics");
+    expect(mail.text).toContain("Asha added you to Asha's Physics on Aaksharkul.");
+    expect(mail.text).toContain("Open Asha's Physics: http://x/home?w=asha-physics");
+    // A long workspace name and inviter still fit a mail job's subject.
+    const long = invitationEmail({
+      to: 'r@x.in',
+      name: 'R',
+      link: 'http://x/',
+      workspace: 'W'.repeat(80),
+      inviter: 'I'.repeat(120),
+    });
+    expect(long.subject.length).toBeLessThanOrEqual(200);
+  });
+
+  it('confirms a sign-up with the code in the subject and the box, and says no account is made without it (M19, J1)', () => {
+    const mail = signupCodeEmail({
+      to: 'asha@example.com',
+      name: 'Asha',
+      code: '204816',
+      link: 'http://x/signup?otp=1',
+    });
+    expect(mail.subject).toBe('204816 is your Aaksharkul code');
+    expect(mail.html).toMatch(/user-select:all">204816</);
+    expect(mail.text).toContain('Back to sign-up: http://x/signup?otp=1');
+    expect(mail.text).toContain('no account is made without the code');
+  });
+
+  it('answers a sign-up for a registered e-mail without a code (M19, J1)', () => {
+    const mail = accountExistsEmail({
+      to: 'asha@example.com',
+      name: 'Asha',
+      link: 'http://x/login',
+      resetLink: 'http://x/forgot-password',
+    });
+    expect(mail.subject).toBe('You already have an Aaksharkul account');
+    expect(mail.text).toContain('Sign in: http://x/login');
+    expect(mail.text).toContain('Reset your password: http://x/forgot-password');
+    expect(mail.text).not.toMatch(/\d{6}/);
   });
 
   it('shows a guest their code in the highlighted box and leads the subject with it', () => {

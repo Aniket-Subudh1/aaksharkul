@@ -153,13 +153,13 @@ export async function inViewerWorkspace<T>(fn: () => Promise<T>): Promise<T> {
   return withWorkspace(await workspaceInScope(), fn);
 }
 
-// Pages and DAL reads start here. Signed out: to sign in. Without a workspace, a page that needs one sends the person
-// to their profile until sign-up (T6) offers to create one. Without the permission: home.
+// Pages and DAL reads start here. Signed out: to sign in. Without a workspace, a page that needs one offers to create
+// it (sign-up's last step, M19 §7.1). Without the permission: home.
 export async function requireViewer(can: Gate): Promise<Viewer> {
   const viewer = await getViewer();
   if (!viewer) redirect('/login');
   if (can === 'account') return viewer;
-  if (!viewer.workspace) redirect('/profile');
+  if (!viewer.workspace) redirect('/signup?step=workspace');
   if (can !== 'member' && !viewer.permissions.has(can)) redirect('/home');
   return viewer;
 }

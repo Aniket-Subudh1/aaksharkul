@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T5 committed |
+| M19 Workspaces and roles | In progress | T0 to T6 committed |
 | M20 Simple course and modules | Not started | |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -56,6 +56,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q6 | One scope per membership, or one per role? | @owner | One per membership | — |
 | M19 Q7 | Changes made by the superadmin inside a workspace shown as "Platform support"? | @owner | Yes; the account in the activity log | M19 T9 |
 | M19 Q8 | Rename the GitHub repository and the local folder, which carry the old customer's name? | @owner | Yes, when convenient; point the test server's deploy at the new name | — |
+| M19 Q10 | "Forgot your password?" says whether an e-mail is registered ("This email does not exist in the database."), which undoes sign-up's care never to say it (M19 §11). Answer the same either way, as the app's route already does? | @dev | Yes, with T8 or before launch | — |
 | M19 Q9 | A standalone test is its owners' alone (M19 §6.4), so an Admin no longer sees or edits a teacher's standalone tests, as admins could before T5. Keep, or let whoever runs every course manage every standalone test? | @owner | Keep for now; decide with institutes (M23) | — |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -85,6 +86,9 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A11 | Teachers in the pickers are members holding a role that gives `courses.create`, or the Assistant preset; those enrolled by roll number or e-mail hold the Student preset; a batch's students are the members with that batch | M19 T5 | T8 |
 | M19-A12 | A test link signs in with an e-mailed code only an account without a password (it was: an account whose only role was candidate) | M19 T5 | — |
 | M19-A13 | Until the superadmin's console (T9), Integrations is `workspace.settings` and shows and retries only the workspace's own failed jobs | M19 T5 | T9 |
+| M19-A14 | Sign-up's second step shows the address half hidden ("as••••@example.com"), not whole as J1 writes it: anyone with the page's address can open it | M19 T6 | — |
+| M19-A15 | "Send a new code" is always shown and refused within a minute of the last code, instead of appearing after a minute (which needs a timer in the browser) | M19 T6 | — |
+| M19-A16 | An invited account finished by sign-up's code keeps the name it was invited with; the invitation's own page asks the name | M19 T6 | — |
 
 ## 5. Carried over from the first build
 
@@ -227,4 +231,30 @@ Milestone files written: M19 784 lines, M20 886, M21 984, M22 869, M23 844, M24 
 - `npm run test:integration`: 33 files, 419 of 419 passed.
 - `npm run build`: exit 0. `npm run check:bundle`: 362 files scanned, clean.
 - Browser suite on a recreated `lms_e2e` (`npm run build:e2e`, `npm run db:indexes:e2e`, `npm run db:seed:e2e`): 23 passed, 7 failed, the 7 of §5 that need mail, storage, LiveKit or an AI key. On the way, `exams.spec.ts` showed the marks export never answering (fixed in `lib/tenancy.ts`, guarded by `lib/tenancy.test.ts`), and `outcomes.spec.ts` now expects a head of department to see "Work it out again" (M19-A9).
+
+### 2026-12-17 · M19/T6 · Claude Code
+
+**Created**
+- `app/(auth)/signup/page.tsx` and `actions.ts` (new): three steps on one page, `startSignup`, `confirmSignup`, `resendSignupCode`, `createWorkspace`; `proxy.ts` opens `/signup` to visitors.
+- `lib/data/workspaces.ts` (new): `createWorkspaceFor`, the workspace, its kind's presets and the Owner's membership in one transaction, the address retried with a suffix.
+- `lib/models/otp.ts` (`purpose`, `passwordHash`, `sentAt`, the new unique index), `lib/auth/otp.ts`, `lib/schemas/auth.ts` (sign-up inputs, the invitation's name), `lib/schemas/workspace.ts` (`CreateWorkspaceInput`); the test link's code flow names its purpose (`app/(auth)/t/[token]/actions.ts`, `lib/data/test-links.ts`).
+- E-mails (`lib/domain/email-templates.ts`): `signupCodeEmail`, `accountExistsEmail`, `invitationEmail` naming the workspace and who added the person, `addedEmail`; `worker/jobs/mail.ts` sends the invitation or the added note by the account's status (`invitedBy` in `lib/schemas/jobs.ts`); `app/(app)/admin/users/actions.ts` tells everyone added; `scripts/create-admin.ts` names the workspace.
+- The invitation's page asks the name (`app/(auth)/reset-password/page.tsx`, `app/(auth)/actions.ts`, `lib/auth/sign-in.ts`, which writes it on the account's memberships: a new allowed use of `acrossWorkspaces`, 02 §7.4).
+- `lib/auth/session.ts`: no workspace → sign-up's last step. `lib/data/users.ts` `getPendingSignup`.
+- Sign-in links to sign-up; the sign-in, forgot-password and test-link pages no longer speak of "the university".
+- Tests: `tests/integration/signup.test.ts` (11, new), `lib/domain/email-templates.test.ts` (4 new), `tests/integration/mail-worker.test.ts`, `tests/integration/users.test.ts`, `lib/tenancy.test.ts`, `tests/e2e/signup.spec.ts` (J1, new), `tests/e2e/auth.spec.ts` (the invitation's subject and name).
+- Docs: 02 §7.4; 03 §3.4; M19 §5.4, T6 row and §T6.
+
+**Not done**
+- The daily invitation limit per workspace (`invite-ws`, §11) comes with People's `addMembers` (T8).
+- Existing databases keep the old `{ email, linkId }` index on `otps` beside the new one (the index script never drops); it cannot clash, and the first M19 deploy starts from a fresh database (M19 Q3).
+- The J1 and J3 browser tests need Mailpit, which this machine does not have (below).
+
+**Assumptions** — M19-A14 to M19-A16 (§4).
+**Open questions** — M19 Q10 (§3).
+**Verification**
+- `npm run check`: lint 0 errors (the 2 existing warnings), typecheck clean, 47 files and 637 tests passed.
+- `npm run test:integration`: 34 files, 429 of 430 on the first run; the one failure was `users.test.ts` expecting an existing account added to a workspace not to be queued, which T6 changed on purpose (it is now told it was added); the test was updated and passes (23 of 23).
+- `npm run build`: exit 0. `npm run check:bundle`: 362 files scanned, clean.
+- Browser tests that T6 touches, on a recreated `lms_e2e` after `npm run build:e2e`: `auth`, `signup`, `home`, `navigation`: 9 passed, 2 failed, both at reading Mailpit ("fetch failed": none runs here): `auth.spec.ts:92` (as before T6) and the new `signup.spec.ts`, which went through sign-in's link, the account step and the code step (its page showed "We sent a 6-digit code to te••••@example.local") before stopping there. The rest of J1 and J3 is covered by `signup.test.ts` and `mail-worker.test.ts`. The full browser suite was not run: T6 does not touch the course pages.
 

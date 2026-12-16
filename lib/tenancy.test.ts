@@ -42,6 +42,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     'app/api/webhooks/github/route.ts',
     'app/api/webhooks/live/route.ts',
     'lib/auth/session.ts',
+    'lib/auth/sign-in.ts',
     'lib/data/meetings.ts',
     'lib/data/results.ts',
     'lib/data/test-links.ts',
