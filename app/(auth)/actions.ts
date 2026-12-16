@@ -19,8 +19,10 @@ export async function logout(): Promise<void> {
   redirect('/login');
 }
 
+// M19 (§11, Q10): the same answer whether or not the e-mail has an account, as sign-up and the app give, so the page
+// never says who is registered.
 export const requestPasswordReset = publicAction(ResetRequestInput, async ({ email }) => {
-  if (!(await requestResetLink(email))) throw new AppError('NOT_FOUND', 'This email does not exist in the database.');
+  await requestResetLink(email);
 });
 
 export const resetPassword = publicAction(ResetInput, async ({ token, name, password }) => {

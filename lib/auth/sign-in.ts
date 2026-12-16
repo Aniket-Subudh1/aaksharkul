@@ -34,9 +34,9 @@ export async function passwordSignIn(email: string, password: string): Promise<v
   await signIn(await checkPassword(email, password));
 }
 
-// "Forgot password" from the sign-in page and from the mobile app (M16, MOB-02), rate-limited. Returns
-// whether an account got a link: the page says so, the app does not.
-export async function requestResetLink(email: string): Promise<boolean> {
+// "Forgot password" from the sign-in page and from the mobile app (M16, MOB-02), rate-limited. Neither says whether an
+// account got a link (M19 §11).
+export async function requestResetLink(email: string): Promise<void> {
   await limit('reset-ip', await clientIp(), 20, 60 * MINUTE);
   await limit('reset', email, 3, 60 * MINUTE);
   await db();
@@ -44,14 +44,13 @@ export async function requestResetLink(email: string): Promise<boolean> {
     { email, status: { $in: ['active', 'invited'] } },
     { name: 1, email: 1, sessionVersion: 1 },
   ).lean();
-  if (!user) return false;
+  if (!user) return;
   await queueResetLink({
     id: String(user._id),
     name: user.name,
     email: user.email,
     sessionVersion: user.sessionVersion,
   });
-  return true;
 }
 
 // Sets a password from a reset or invitation link (the page and, M16 MOB-02, the mobile app) and activates an invited

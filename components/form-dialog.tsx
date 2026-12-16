@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ActionForm } from '@/components/action-form';
+import { ActionForm, nextOf } from '@/components/action-form';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -32,12 +32,6 @@ const BODY = cn(
   '[&_fieldset>*]:min-w-0 [&_[data-slot=native-select-wrapper]]:w-full',
   '[&_[data-slot=form-footer]]:bg-background [&_[data-slot=form-footer]]:sticky [&_[data-slot=form-footer]]:bottom-0 [&_[data-slot=form-footer]]:z-10 [&_[data-slot=form-footer]]:-mx-6 [&_[data-slot=form-footer]]:mt-1 [&_[data-slot=form-footer]]:justify-end [&_[data-slot=form-footer]]:border-t [&_[data-slot=form-footer]]:px-6 [&_[data-slot=form-footer]]:py-3.5',
 );
-
-function nextOf(data: unknown) {
-  return typeof data === 'object' && data !== null && 'next' in data && typeof data.next === 'string'
-    ? data.next
-    : null;
-}
 
 export function FormDialog({
   trigger,

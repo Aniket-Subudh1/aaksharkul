@@ -26,6 +26,9 @@ function createAdmin(email: string, name: string): string {
       email,
       '--name',
       name,
+      // M19: the seed's workspace, by its address (sign-up tests add others).
+      '--workspace',
+      'demo-university',
     ],
     { encoding: 'utf8' },
   );
@@ -125,7 +128,9 @@ test('invited admin sets a password, signs in and out, and resets a forgotten pa
   await expect(page.getByRole('heading', { name: 'Forgot your password?' })).toBeVisible();
   await field(page, 'Email').fill(email);
   await page.getByRole('button', { name: 'Send link' }).click();
-  await expect(page.getByText('This email is registered. A reset link has been sent.')).toBeVisible();
+  await expect(
+    page.getByText('If an account has this e-mail, a link to choose a new password is on its way.'),
+  ).toBeVisible();
   const reset = await emailLink(email, 'Reset your Aaksharkul password');
   await page.goto(reset);
   await expect(page.getByRole('heading', { name: 'Choose a new password' })).toBeVisible();

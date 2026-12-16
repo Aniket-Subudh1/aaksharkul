@@ -56,7 +56,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q6 | One scope per membership, or one per role? | @owner | One per membership | — |
 | M19 Q7 | Changes made by the superadmin inside a workspace shown as "Platform support"? | @owner | Yes; the account in the activity log | M19 T9 |
 | M19 Q8 | Rename the GitHub repository and the local folder, which carry the old customer's name? | @owner | Yes, when convenient; point the test server's deploy at the new name | — |
-| M19 Q10 | "Forgot your password?" says whether an e-mail is registered ("This email does not exist in the database."), which undoes sign-up's care never to say it (M19 §11). Answer the same either way, as the app's route already does? | @dev | Yes, with T8 or before launch | — |
+| M19 Q10 | "Forgot your password?" says whether an e-mail is registered ("This email does not exist in the database."), which undoes sign-up's care never to say it (M19 §11). Answer the same either way, as the app's route already does? | @dev | Settled 17 Dec 2026: yes, done | — |
 | M19 Q9 | A standalone test is its owners' alone (M19 §6.4), so an Admin no longer sees or edits a teacher's standalone tests, as admins could before T5. Keep, or let whoever runs every course manage every standalone test? | @owner | Keep for now; decide with institutes (M23) | — |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -257,4 +257,29 @@ Milestone files written: M19 784 lines, M20 886, M21 984, M22 869, M23 844, M24 
 - `npm run test:integration`: 34 files, 429 of 430 on the first run; the one failure was `users.test.ts` expecting an existing account added to a workspace not to be queued, which T6 changed on purpose (it is now told it was added); the test was updated and passes (23 of 23).
 - `npm run build`: exit 0. `npm run check:bundle`: 362 files scanned, clean.
 - Browser tests that T6 touches, on a recreated `lms_e2e` after `npm run build:e2e`: `auth`, `signup`, `home`, `navigation`: 9 passed, 2 failed, both at reading Mailpit ("fetch failed": none runs here): `auth.spec.ts:92` (as before T6) and the new `signup.spec.ts`, which went through sign-in's link, the account step and the code step (its page showed "We sent a 6-digit code to te••••@example.local") before stopping there. The rest of J1 and J3 is covered by `signup.test.ts` and `mail-worker.test.ts`. The full browser suite was not run: T6 does not touch the course pages.
+
+### 2026-12-17 · M19/T6 fixes · Claude Code
+
+Asked: "fix everything" before T7.
+
+**Created**
+- "Forgot your password?" gives one answer for any e-mail (M19 Q10): `app/(auth)/actions.ts`, `app/(auth)/forgot-password/page.tsx`, `lib/auth/sign-in.ts` (`requestResetLink` returns nothing).
+- A wrong sign-up code shows "That code is not right." on the form and the tries left under the field, as a test link's code does; it said the whole sentence twice.
+- A new workspace now opens at once. The browser suite, run with Mailpit for the first time, showed J1 stopping on "Name your workspace": a Server Action that redirects has its target rendered inside its own request, whose viewer was read before the workspace existed. Now:
+  - `lib/auth/session.ts`: the session cookie holds `ws`, the workspace this browser works in (`setWorkspace`; sign-in clears it); `loadViewer` reads that membership, else the one used last.
+  - `app/(auth)/switch/route.ts` (new, M19 §7.2): `/switch?w=<address>&next=<path>` enters a workspace the account is a member of (the membership's `lastUsedAt` moves), sets `ws` and answers 303 to `next`; a non-member goes to `app/(auth)/not-a-member/page.tsx` (new, J6), which names only the workspace the link named.
+  - `lib/data/workspaces.ts`: `enterWorkspace`, `getWorkspaceName`.
+  - `createWorkspace` answers `{ next: '/switch?w=…&next=/home' }`; `components/action-form.tsx` opens a returned `next` as a page load when no caller handles success (`nextOf` now shared with `components/form-dialog.tsx`).
+- The browser tests' admin script names its workspace (`--workspace demo-university`), as sign-up tests add others to the e2e database.
+- Mailpit installed with Homebrew (`brew install mailpit`, run as `mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025`), so the browser tests that read e-mail run on this machine.
+- Tests: `tests/integration/switch.test.ts` (new, 3), `tests/integration/signup.test.ts`, `tests/integration/auth.test.ts`, `tests/e2e/signup.spec.ts`, `tests/e2e/auth.spec.ts`.
+- Docs: M19 §7.2 and §T6.
+
+**Not done** — the rest of T7 (the switcher, `?w=` on any page, My learning, notifications across workspaces, the app's workspace, the stale-tab check) follows; the switcher waits for the mock-up (M19 Q1).
+**Assumptions** — none new.
+**Open questions** — M19 Q10 settled.
+**Verification**
+- `tests/e2e/auth.spec.ts` and `tests/e2e/signup.spec.ts` on a recreated `lms_e2e` with Mailpit running: 6 of 6 passed, among them J1 (sign-up to Home as Owner) and J3 (an invitation accepted with a name), for the first time on this machine.
+- `npm run test:integration`: 35 files, 433 of 433 passed.
+- `npm run check`: lint 0 errors (the 2 known warnings), types clean, 637 unit tests passed.
 

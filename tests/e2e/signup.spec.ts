@@ -43,7 +43,8 @@ test('a teacher signs up, confirms the e-mailed code, names a workspace and is i
   const code = await emailedCode(email);
   await field(page, 'Code').fill(code === '000000' ? '111111' : '000000');
   await page.getByRole('button', { name: 'Confirm' }).click();
-  await expect(page.getByText('That code is not right. You have 4 tries left.')).toBeVisible();
+  await expect(page.getByRole('alert').getByText('That code is not right.')).toBeVisible();
+  await expect(page.getByText('You have 4 tries left.')).toBeVisible();
   await field(page, 'Code').fill(code);
   await page.getByRole('button', { name: 'Confirm' }).click();
 
@@ -52,8 +53,9 @@ test('a teacher signs up, confirms the e-mailed code, names a workspace and is i
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page).toHaveURL(/\/home$/);
   await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening), Asha$/ })).toBeVisible();
-  // The Owner of an Individual workspace: its settings and people, and none of a university's structure.
-  await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Users' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Departments' })).toHaveCount(0);
+  // The Owner of an Individual workspace: its settings and people in the menu, and none of a university's structure.
+  const menu = page.locator('[data-sidebar=content]');
+  await expect(menu.getByRole('link', { name: 'Settings' })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Users' })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Departments' })).toHaveCount(0);
 });

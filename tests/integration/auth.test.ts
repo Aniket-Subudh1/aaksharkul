@@ -118,13 +118,10 @@ describe('login', () => {
 });
 
 describe('password reset', () => {
-  it('says when the email is missing and queues one email when it is registered', async () => {
+  // M19 (Q10): the answer never says whether an e-mail is registered; only a registered one gets the e-mail.
+  it('answers the same for any e-mail and queues one email when it is registered', async () => {
     await makeUser('reset.known@example.local', { password: 'correct-horse-1' });
-    expect(await m.requestPasswordReset(form({ email: 'reset.unknown@example.local' }))).toEqual({
-      ok: false,
-      code: 'NOT_FOUND',
-      message: 'This email does not exist in the database.',
-    });
+    expect(await m.requestPasswordReset(form({ email: 'reset.unknown@example.local' }))).toEqual({ ok: true });
     expect(await m.requestPasswordReset(form({ email: 'reset.known@example.local' }))).toEqual({ ok: true });
     expect(await queuedLink('reset.known@example.local')).toMatch(/^http:\/\/localhost:3000\/reset-password\?token=/);
     await expect(queuedLink('reset.unknown@example.local')).rejects.toThrow('no email queued');
@@ -132,9 +129,7 @@ describe('password reset', () => {
 
   it('limits requests to 3 per hour per email', async () => {
     for (let i = 0; i < 3; i++) {
-      expect(await m.requestPasswordReset(form({ email: 'reset.limit@example.local' }))).toMatchObject({
-        code: 'NOT_FOUND',
-      });
+      expect(await m.requestPasswordReset(form({ email: 'reset.limit@example.local' }))).toEqual({ ok: true });
     }
     expect(await m.requestPasswordReset(form({ email: 'reset.limit@example.local' }))).toMatchObject({
       code: 'RATE_LIMITED',

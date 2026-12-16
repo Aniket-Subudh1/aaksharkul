@@ -363,7 +363,7 @@ Every screen follows `04-UX.md`. "Live" and "pre-loadable" are the stages of 02 
 
 ### 7.2 `(auth)/switch` — route handler
 
-`GET /switch?w=<slug>&next=<path>`: checks the account's membership (or the superadmin's entry), sets `ws`, updates `lastUsedAt`, and redirects to `next` (a same-site path checked by `NextPath`, `lib/schemas/auth.ts:11`). Not a member: redirect to `/not-a-member?w=<slug>`, a page that says J6's words. Signed out: to `/login?next=…`.
+`GET /switch?w=<slug>&next=<path>`: checks the account's membership (or the superadmin's entry), sets `ws`, updates `lastUsedAt`, and redirects (303) to `next` (a same-site path checked by `NextPath`, `lib/schemas/auth.ts:11`). Not a member: redirect to `/not-a-member?w=<slug>`, a page that says J6's words. Signed out: to `/login?next=…`. Built in the T6 fixes: a new workspace is entered through it as a page load, because an action's own redirect renders its target in the action's request, with the viewer read before the change.
 
 ### 7.3 `/people` — `(app)`, `members.view`
 
@@ -694,7 +694,7 @@ Done (`PROGRESS.md`). As built:
 
 1. `/signup` (public in `proxy.ts`): step 1 `startSignup`, step 2 `/signup?otp=<id>` with `confirmSignup` and `resendSignupCode` (a minute after the last code), step 3 `/signup?step=workspace` with `createWorkspace`; `next` rides along and, after the code, replaces step 3. Step 2 shows the address half hidden (`maskEmail`), as anyone with the page's address can open it.
 2. An e-mail with an account in use gets "You already have an account" instead of a code, so no code can ever confirm it; an invited account is finished by the code (password set, its workspaces there).
-3. `lib/data/workspaces.ts` `createWorkspaceFor(owner, name, kind)` makes the workspace, its kind's presets and the Owner's membership in one transaction, retrying the address with a suffix; T9's console uses it with another kind.
+3. `lib/data/workspaces.ts` `createWorkspaceFor(owner, name, kind)` makes the workspace, its kind's presets and the Owner's membership in one transaction, retrying the address with a suffix; T9's console uses it with another kind. `createWorkspace` answers `{ next: '/switch?w=…&next=/home' }`, opened as a page load (§7.2).
 4. A signed-in person without a workspace is sent to step 3 by `requireViewer`.
 5. The invitation e-mail names the workspace and who added the person; an account in use gets "You were added to …" instead, from the same `invitation` fan-out (`invitedBy` in its payload). The invitation's page asks the name, written on the account and its memberships.
 6. Sign-in links to sign-up; the sign-in pages no longer speak of "the university".

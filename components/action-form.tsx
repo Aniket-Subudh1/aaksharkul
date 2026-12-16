@@ -21,6 +21,13 @@ type Result = ActionResult<unknown> | null;
 const FormErrors = createContext<Partial<Record<string, string[]>> | undefined>(undefined);
 const noSubscription = () => () => {};
 
+// A create answers `{ next }`, the page to open (03 §4.1).
+export function nextOf(data: unknown) {
+  return typeof data === 'object' && data !== null && 'next' in data && typeof data.next === 'string'
+    ? data.next
+    : null;
+}
+
 export function ActionForm({
   action,
   submitLabel,
@@ -60,6 +67,10 @@ export function ActionForm({
     if (result.ok) {
       form.current?.reset();
       onSuccess?.(result.data);
+      // Without a caller that handles it (FormDialog), `next` opens as a page load of its own: entering a workspace
+      // (M19) must not reuse anything the browser or the action's own request read before.
+      const next = nextOf(result.data);
+      if (next && !onSuccess) window.location.assign(next);
     }
     return result;
   }, null);

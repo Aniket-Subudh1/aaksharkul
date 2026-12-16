@@ -55,8 +55,9 @@ export const startSignup = publicAction(SignupInput, async ({ name, email, passw
   await limit('signup-ip', await clientIp(), 20, 15 * MINUTE);
   await limit('signup-email', email, 5, 15 * MINUTE);
   if (password.toLowerCase() === email) {
-    const message = 'Your password must not be your email address.';
-    throw new AppError('VALIDATION', message, { password: [message] });
+    throw new AppError('VALIDATION', 'Please correct the highlighted fields.', {
+      password: ['Your password must not be your email address.'],
+    });
   }
   await db();
   const code = newCode();
@@ -102,11 +103,9 @@ export const confirmSignup = publicAction(ConfirmSignupInput, async ({ otpId, co
   const account = await User.findOne({ email: otp.email }, { status: 1 }).lean();
   if ((account && account.status !== 'invited') || !codeMatches(otp.codeHash, otp.email, SIGNUP, code)) {
     const left = OTP_TRIES - otp.attempts;
-    const message =
-      left > 0
-        ? `That code is not right. You have ${left} ${left === 1 ? 'try' : 'tries'} left.`
-        : 'That code is not right, and there are no tries left. Send a new one.';
-    throw new AppError('VALIDATION', message, { code: [message] });
+    throw new AppError('VALIDATION', 'That code is not right.', {
+      code: [left > 0 ? `You have ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'No tries left. Send a new code.'],
+    });
   }
   // Used once: a confirmation racing this one finds nothing.
   if (!(await Otp.findOneAndDelete({ _id: otp._id }, { projection: { _id: 1 } }).lean())) {
@@ -170,9 +169,11 @@ export const resendSignupCode = publicAction(ResendSignupInput, async ({ otpId, 
   await mailCode(otpId, otp.email, otp.name, code, next);
 });
 
-// Step 3, and the switcher's "Create a workspace" (T7): its Owner is whoever makes it; it starts as Individual.
+// Step 3, and the switcher's "Create a workspace" (T7): its Owner is whoever makes it; it starts as Individual, and
+// becomes the one this browser works in through `/switch`, opened as a page load (a redirect from here would render Home
+// in this request, which read the viewer before the workspace existed).
 export const createWorkspace = action({ input: CreateWorkspaceInput, can: 'account' }, async ({ name }, viewer) => {
   await limit('workspace-create', viewer.id, 5, DAY);
-  await createWorkspaceFor(viewer, name);
-  redirect('/home');
+  const { slug } = await createWorkspaceFor(viewer, name);
+  return { next: `/switch?w=${slug}&next=%2Fhome` };
 });

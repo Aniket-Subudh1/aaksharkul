@@ -23,7 +23,7 @@ export default function ForgotPasswordPage() {
       <ActionForm
         action={requestPasswordReset}
         submitLabel="Send link"
-        successMessage="This email is registered. A reset link has been sent."
+        successMessage="If an account has this e-mail, a link to choose a new password is on its way."
         replaceOnSuccess
         fullWidth
       >

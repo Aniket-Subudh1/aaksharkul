@@ -23,6 +23,8 @@ import { switchBrowser } from '../next-request';
 const redirectsTo = (path: string) => ({
   digest: expect.stringMatching(new RegExp(`;${path.replace(/[?]/g, '\\?')};`)),
 });
+// A new workspace is entered through `/switch`, which opens Home.
+const toNewWorkspace = { ok: true, data: { next: expect.stringMatching(/^\/switch\?w=[a-z0-9-]+&next=%2Fhome$/) } };
 let ip = 0;
 const freshBrowser = () => switchBrowser(new Map(), `198.51.100.${++ip}`);
 let seq = 0;
@@ -94,11 +96,12 @@ describe('signing up (J1)', () => {
     const wrong = code === '000000' ? '111111' : '000000';
     expect(await confirmSignup(form({ otpId, code: wrong }))).toMatchObject({
       code: 'VALIDATION',
-      fieldErrors: { code: ['That code is not right. You have 4 tries left.'] },
+      message: 'That code is not right.',
+      fieldErrors: { code: ['You have 4 tries left.'] },
     });
     for (let i = 0; i < 3; i++) await confirmSignup(form({ otpId, code: wrong }));
     expect(await confirmSignup(form({ otpId, code: wrong }))).toMatchObject({
-      fieldErrors: { code: ['That code is not right, and there are no tries left. Send a new one.'] },
+      fieldErrors: { code: ['No tries left. Send a new code.'] },
     });
     expect(await confirmSignup(form({ otpId, code }))).toMatchObject({
       code: 'CLOSED',
@@ -185,7 +188,10 @@ describe('the first workspace (WSP-02)', () => {
     const email = nextEmail();
     const otpId = await start(email);
     await expect(confirmSignup(form({ otpId, code: await codeOf(email) }))).rejects.toMatchObject(redirectsTo('/home'));
-    await expect(createWorkspace(form({ name: "Asha's Physics Classes" }))).rejects.toMatchObject(redirectsTo('/home'));
+    expect(await createWorkspace(form({ name: "Asha's Physics Classes" }))).toEqual({
+      ok: true,
+      data: { next: '/switch?w=asha-s-physics-classes&next=%2Fhome' },
+    });
 
     const viewer = await getViewer();
     const workspace = await Workspace.findOne({ name: "Asha's Physics Classes", ownerId: viewer?.id }).lean();
@@ -208,15 +214,15 @@ describe('the first workspace (WSP-02)', () => {
     await signIn({ id: String(user._id), sessionVersion: user.sessionVersion });
     const name = `Clash ${newId().toHexString().slice(-6)}`;
     for (let i = 0; i < 2; i++) {
-      await expect(createWorkspace(form({ name }))).rejects.toMatchObject(redirectsTo('/home'));
+      expect(await createWorkspace(form({ name }))).toMatchObject(toNewWorkspace);
     }
     const slugs = (await Workspace.find({ name }, { slug: 1 }).sort({ _id: 1 }).lean()).map((w) => w.slug);
     expect(slugs[0]).toBe(name.toLowerCase().replace(' ', '-'));
     expect(slugs[1]).toMatch(new RegExp(`^${slugs[0]}-[a-z0-9]{4}$`));
-    await expect(createWorkspace(form({ name: 'Admin' }))).rejects.toMatchObject(redirectsTo('/home'));
+    expect(await createWorkspace(form({ name: 'Admin' }))).toMatchObject(toNewWorkspace);
     expect((await Workspace.findOne({ name: 'Admin', ownerId: user._id }).lean())?.slug).toMatch(/^w-[a-z0-9]{4}$/);
-    await expect(createWorkspace(form({ name: 'Fourth' }))).rejects.toMatchObject(redirectsTo('/home'));
-    await expect(createWorkspace(form({ name: 'Fifth' }))).rejects.toMatchObject(redirectsTo('/home'));
+    expect(await createWorkspace(form({ name: 'Fourth' }))).toMatchObject(toNewWorkspace);
+    expect(await createWorkspace(form({ name: 'Fifth' }))).toMatchObject(toNewWorkspace);
     expect(await createWorkspace(form({ name: 'Sixth' }))).toMatchObject({ ok: false, code: 'RATE_LIMITED' });
     expect(await Workspace.countDocuments({ ownerId: user._id })).toBe(5);
   });

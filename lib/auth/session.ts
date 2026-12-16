@@ -4,6 +4,7 @@ import { cacheLife } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getIronSession, type SessionOptions } from 'iron-session';
+import { isValidObjectId } from 'mongoose';
 import { db } from '@/lib/db';
 import { permissionsOf, type Scope } from '@/lib/domain/permissions';
 import { env } from '@/lib/env';
@@ -16,7 +17,9 @@ import type { ModuleKey, WorkspaceKind } from '@/lib/schemas/modules';
 import type { Permission, PresetKey } from '@/lib/schemas/permissions';
 import { acrossWorkspaces, onRequestScope, withWorkspace, workspaceInScope, type TenantScope } from '@/lib/tenancy';
 
-export type SessionData = { uid: string; sv: number };
+// M19 (§8.2): `ws` is the workspace the person works in; without it, or once its membership is gone, the one they
+// used last.
+export type SessionData = { uid: string; sv: number; ws?: string };
 
 // M19 (WSP-05, WSP-06): who is signed in, the workspace they are working in, and what they may do there. What a
 // person may do inside one course comes from the course (lib/auth/access), not from these permissions.
@@ -63,6 +66,15 @@ export async function signIn(user: { id: string; sessionVersion: number }): Prom
   const s = await session();
   s.uid = user.id;
   s.sv = user.sessionVersion;
+  delete s.ws;
+  await s.save();
+}
+
+// M19: the workspace this browser works in. Setting the cookie in an action also makes the page the action redirects
+// to read the viewer again, in it.
+export async function setWorkspace(workspaceId: string): Promise<void> {
+  const s = await session();
+  s.ws = workspaceId;
   await s.save();
 }
 
@@ -78,7 +90,7 @@ async function readViewer(): Promise<Viewer | null> {
   'use cache: private';
   cacheLife({ stale: 300 });
   const s = await session();
-  if (s.uid && s.sv !== undefined) return loadViewer(s.uid, s.sv);
+  if (s.uid && s.sv !== undefined) return loadViewer(s.uid, s.sv, s.ws);
   // M16 (MOB-04): no cookie, but the student app's bearer token, so its routes run
   // the same DAL reads and actions as the pages. A browser never sends this header on its own.
   const authorization = (await headers()).get('authorization');
@@ -91,15 +103,16 @@ export const getViewer = cache(readViewer);
 
 // The check every session passes, a browser's cookie or (M16, MOB-01) the mobile app's token: an active account whose
 // sessionVersion still matches, so signing out everywhere and changing the password end both. M19: with it, the
-// workspace the person used last (switching comes in T7), their membership there and the permissions of its roles.
-export async function loadViewer(uid: string, sv: number): Promise<Viewer | null> {
+// workspace `ws` names (else the one used last), the membership there and the permissions of its roles.
+export async function loadViewer(uid: string, sv: number, ws?: string): Promise<Viewer | null> {
   await db();
+  const own = { userId: uid, status: 'active' as const };
+  const pick = (filter: typeof own & { workspaceId?: string }) =>
+    Membership.findOne(filter, { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1 }).sort({ lastUsedAt: -1 }).lean();
   const [user, membership] = await Promise.all([
     User.findById(uid, { name: 1, email: 1, sessionVersion: 1, status: 1 }).lean(),
-    acrossWorkspaces(() =>
-      Membership.findOne({ userId: uid, status: 'active' }, { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1 })
-        .sort({ lastUsedAt: -1 })
-        .lean(),
+    acrossWorkspaces(
+      async () => (ws && isValidObjectId(ws) ? await pick({ ...own, workspaceId: ws }) : null) ?? pick(own),
     ),
   ]);
   if (!user || user.status !== 'active' || user.sessionVersion !== sv) return null;
