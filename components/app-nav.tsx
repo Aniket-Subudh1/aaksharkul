@@ -1,14 +1,20 @@
 'use client';
 
-import { Fragment } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { CaretUpDownIcon, SignOutIcon, UserCircleIcon } from '@phosphor-icons/react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { BookOpenIcon, CaretUpDownIcon, CheckIcon, PlusIcon, SignOutIcon, UserCircleIcon } from '@phosphor-icons/react';
 import { logout } from '@/app/(auth)/actions';
+import { createWorkspace } from '@/app/(auth)/signup/actions';
+import { ActionForm, Field } from '@/components/action-form';
 import { IntentLink } from '@/components/intent-link';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
+import { SchoolArt, WorkspaceTile } from '@/components/school-art';
+import { NamedSchool, SchoolNaming, WorkspaceNameInput } from '@/components/school-board';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,6 +32,8 @@ import {
   SidebarSeparator,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { cn } from '@/lib/cn';
+import type { WorkspaceKind } from '@/lib/schemas/modules';
 
 type Item = { href: string; label: string; icon: PageIconName };
 type Group = { label: string; items: Item[] };
@@ -36,7 +44,11 @@ type Group = { label: string; items: Item[] };
 const NAV: Group[] = [
   {
     label: 'Main menu',
-    items: [{ href: '/home', label: 'Dashboard', icon: 'dashboard' }],
+    items: [
+      { href: '/home', label: 'Dashboard', icon: 'dashboard' },
+      // M19 (WSP-11): the courses someone takes in every workspace, for anyone enrolled anywhere.
+      { href: '/learning', label: 'My learning', icon: 'lessons' },
+    ],
   },
   {
     // Named for the viewer: "Learning" for a student or a test candidate, "Teaching" for everyone else.
@@ -165,6 +177,197 @@ export function AppBreadcrumb({ menu }: { menu: Menu }) {
         </li>
       </ol>
     </nav>
+  );
+}
+
+// The panel under the logo: a workspace's building and name; folded to the rail, only the building.
+const PANEL =
+  'flex h-15 w-full items-center gap-2.5 pr-3 pl-2.5 text-left group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0';
+
+function WorkspacePanel({ current, line }: { current: SwitcherWorkspace | null; line: string }) {
+  return (
+    <>
+      <WorkspaceTile kind={current?.kind ?? 'individual'} />
+      <span className="grid min-w-0 flex-1 gap-0.5 group-data-[collapsible=icon]:sr-only">
+        <span className="truncate text-sm font-medium">{current?.name ?? 'Your workspaces'}</span>
+        <span className="text-muted-foreground truncate text-xs">{line}</span>
+      </span>
+    </>
+  );
+}
+
+export type SwitcherWorkspace = { slug: string; name: string; kind: WorkspaceKind; role: string };
+
+// M19 (WSP-03, J6; design of 17 Dec 2026): the workspace the person is in, in a panel of its own under the logo. It opens
+// a picture of it with its name on the school's board, the other workspaces they work in, "Create a workspace" and My
+// learning. Each is a plain link: entering a workspace is always a page load (§7.2). Folded to the rail, only the
+// building shows.
+export function AppSwitcher({
+  current,
+  others,
+  learner,
+}: {
+  current: SwitcherWorkspace | null;
+  others: SwitcherWorkspace[];
+  learner: boolean;
+}) {
+  const [creating, setCreating] = useState(false);
+  // Someone who only learns did not come for a workspace: they see whose courses these are, and nothing to switch or make.
+  if (learner) {
+    return (
+      <div className={cn(PANEL, 'surface')}>
+        <WorkspacePanel current={current} line={current?.role ?? ''} />
+      </div>
+    );
+  }
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          className={cn(
+            PANEL,
+            'surface hover:bg-accent focus-visible:ring-ring/50 data-[state=open]:bg-accent outline-none focus-visible:ring-[3px]',
+          )}
+        >
+          <WorkspacePanel current={current} line="Workspace" />
+          <CaretUpDownIcon className="size-4.5 shrink-0 group-data-[collapsible=icon]:hidden" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          sideOffset={8}
+          className="w-[21rem] max-w-[calc(100vw-1.5rem)] rounded-[1.25rem] p-1.5"
+        >
+          {current && (
+            <>
+              <div className="bg-brand/20 relative h-44 overflow-hidden rounded-2xl">
+                <SchoolArt
+                  scene={current.kind}
+                  name={current.name}
+                  sizes="400px"
+                  className="absolute top-1/2 left-[45%] w-[121%] -translate-x-1/2 -translate-y-[41%]"
+                />
+              </div>
+              <DropdownMenuLabel className="flex items-center gap-3 px-2 py-2.5 font-normal">
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className="truncate text-base font-semibold">{current.name}</span>
+                  <span className="text-muted-foreground truncate text-[0.8125rem]">{current.role}</span>
+                </span>
+                <CheckIcon className="text-brand-ink size-4.5 shrink-0" />
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator className="-mx-1.5" />
+            </>
+          )}
+          {others.length > 0 && (
+            <>
+              <DropdownMenuLabel className="text-muted-foreground px-2 pt-2 pb-1 text-[0.8125rem] font-normal">
+                Go to
+              </DropdownMenuLabel>
+              {others.map((w) => (
+                <DropdownMenuItem key={w.slug} asChild className="gap-3 rounded-xl p-2">
+                  <a href={`/switch?w=${w.slug}&next=/home`}>
+                    <WorkspaceTile kind={w.kind} className="size-11.5 rounded-[0.8125rem]" />
+                    <span className="grid min-w-0 flex-1 gap-0.5">
+                      <span className="truncate text-[0.9375rem] font-medium">{w.name}</span>
+                      <span className="text-muted-foreground truncate text-[0.8125rem]">{w.role}</span>
+                    </span>
+                  </a>
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator className="-mx-1.5" />
+            </>
+          )}
+          <DropdownMenuItem className="min-h-11 gap-2.5 rounded-xl px-3 font-medium" onSelect={() => setCreating(true)}>
+            <PlusIcon />
+            Create a workspace
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="min-h-11 gap-2.5 rounded-xl px-3 font-medium">
+            <Link href="/learning">
+              <BookOpenIcon />
+              My learning
+            </Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <CreateWorkspace open={creating} onOpenChange={setCreating} />
+    </>
+  );
+}
+
+// One field, as sign-up's last step: the name typed appears on the school's board.
+function CreateWorkspace({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-0 overflow-x-hidden overflow-y-auto border-0 p-0 sm:max-w-[26rem] md:max-w-[56rem] md:grid-cols-2">
+        <SchoolNaming>
+          <div className="bg-brand-soft relative h-52 overflow-hidden md:h-auto md:min-h-105">
+            <NamedSchool
+              sizes="(min-width: 768px) 660px, 420px"
+              className="absolute top-[52%] left-[48.4%] w-[110%] -translate-x-1/2 -translate-y-1/2 md:w-[147%]"
+            />
+          </div>
+          <div className="grid content-between gap-8 p-6 md:p-9 md:pt-10">
+            <div className="grid gap-2.5 pr-6">
+              <DialogTitle className="font-display text-[1.625rem] leading-tight">Create a workspace</DialogTitle>
+              <DialogDescription className="text-[0.9375rem] leading-relaxed">
+                A separate place with its own courses, people and settings.
+              </DialogDescription>
+            </div>
+            <ActionForm
+              action={createWorkspace}
+              submitLabel="Create workspace"
+              secondary={
+                <DialogClose asChild>
+                  <Button variant="outline">Cancel</Button>
+                </DialogClose>
+              }
+            >
+              <Field name="name" label="Workspace name">
+                <WorkspaceNameInput className="h-12 rounded-xl" />
+              </Field>
+            </ActionForm>
+          </div>
+        </SchoolNaming>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type TabWorkspace = { id: string; slug: string; name: string };
+
+// M19 (J6): the workspace this tab was opened in. ActionForm sends its id (`data-ws`) with every form, so one left open
+// here is refused after a switch elsewhere. Tabs tell each other where they are: when another enters a different
+// workspace, this one says so and offers to follow or to go back.
+export function WorkspaceTab({ id, slug, name }: TabWorkspace) {
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  const here = search ? `${pathname}?${search}` : pathname;
+  const [latest, setLatest] = useState<TabWorkspace | null>(null);
+  useEffect(() => {
+    const channel = new BroadcastChannel('workspace');
+    channel.onmessage = (event: MessageEvent<TabWorkspace>) => setLatest(event.data);
+    channel.postMessage({ id, slug, name });
+    return () => channel.close();
+  }, [id, slug, name]);
+  const moved = latest !== null && latest.id !== id ? latest : null;
+  return (
+    <div data-ws={id} className="print:hidden">
+      {moved && (
+        <div
+          role="status"
+          className="bg-brand/30 mb-4.5 flex min-h-15 flex-wrap items-center gap-2.5 rounded-2xl py-2.5 pr-2.5 pl-5"
+        >
+          <p className="min-w-0 flex-1 basis-64 text-[0.9375rem] font-medium">
+            You switched to {moved.name} in another tab.
+          </p>
+          <Button asChild variant="outline" className="h-10 rounded-full px-4.5">
+            <a href={`/switch?w=${slug}&next=${encodeURIComponent(here)}`}>Switch back</a>
+          </Button>
+          <Button asChild className="h-10 rounded-full px-4.5">
+            <a href={`/switch?w=${moved.slug}&next=/home`}>Go to {moved.name}</a>
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 

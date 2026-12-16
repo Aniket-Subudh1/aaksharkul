@@ -15,9 +15,10 @@ import {
 } from '@/lib/auth/otp';
 import { hashPassword } from '@/lib/auth/password';
 import { signIn } from '@/lib/auth/session';
-import { createWorkspaceFor } from '@/lib/data/workspaces';
+import { createWorkspaceFor, landingOf } from '@/lib/data/workspaces';
 import { db, isDuplicateKey } from '@/lib/db';
 import { accountExistsEmail, signupCodeEmail } from '@/lib/domain/email-templates';
+import { entersWorkspace } from '@/lib/domain/workspace';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { Otp } from '@/lib/models/otp';
@@ -140,8 +141,9 @@ export const confirmSignup = publicAction(ConfirmSignupInput, async ({ otpId, co
     entityId: id,
   });
   await signIn({ id, sessionVersion: user.sessionVersion });
+  if (next && entersWorkspace(next)) return { next };
   // Someone with a workspace (an invited person) lands in it; anyone else is asked to name one (Home sends them there).
-  redirect(next ?? '/home');
+  redirect(next ?? (await landingOf(id)));
 });
 
 // "Send a new code": a minute after the last, with the name and password already given.

@@ -5,13 +5,14 @@ import { unstable_rethrow } from 'next/navigation';
 import { z } from 'zod';
 import { getViewer, type Gate, type Viewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
-import { AppError, type ActionResult } from '@/lib/errors';
+import { AppError, TAB_WORKSPACE, type ActionResult } from '@/lib/errors';
 import { log } from '@/lib/log';
 import { withWorkspace } from '@/lib/tenancy';
 
 function formDataToObject(fd: FormData): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key of new Set(fd.keys())) {
+    if (key === TAB_WORKSPACE) continue;
     const values = fd.getAll(key);
     out[key] = key.endsWith('[]') || values.length > 1 ? values : values[0];
   }
@@ -63,6 +64,16 @@ export function action<S extends z.ZodType, R>(
       const workspace = viewer.workspace;
       if (config.can !== 'account' && !workspace) {
         return { ok: false, code: 'FORBIDDEN', message: 'You are not a member of this workspace.' };
+      }
+      // M19 (J6): ActionForm sends the workspace its page was opened in. After a switch in another tab that page must
+      // not write into the workspace the person went to.
+      const tab = raw instanceof FormData ? raw.get(TAB_WORKSPACE) : null;
+      if (config.can !== 'account' && tab !== null && tab !== workspace?.id) {
+        return {
+          ok: false,
+          code: 'CONFLICT',
+          message: 'This page belongs to another workspace. Reload it to continue.',
+        };
       }
       if (config.can !== 'account' && config.can !== 'member' && !viewer.permissions.has(config.can)) {
         return { ok: false, code: 'FORBIDDEN', message: 'You do not have access to this action.' };

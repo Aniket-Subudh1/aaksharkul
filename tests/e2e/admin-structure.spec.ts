@@ -19,7 +19,7 @@ async function signIn(page: Page, email: string) {
   await field(page, 'Email').fill(email);
   await field(page, 'Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/(home|learning)$/);
 }
 
 test('admin adds a department, finds a user and opens a course classroom', async ({ page }) => {

@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T6 committed |
+| M19 Workspaces and roles | In progress | T0 to T7 committed |
 | M20 Simple course and modules | Not started | |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -48,7 +48,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Q-P8 | The price of a sub-address and of an own domain | @owner | Decide before M25 | M25 |
 | Q-P9 | Ask a learner's age (and a parent's consent under 18) from the first paid sale, rather than in M26? The research report advises it; the DPDP duties start 13 May 2027 | @owner | Yes: build M26's age step before the first paid sale | M21 launch |
 | Q-P10 | Behind Cloudflare a client can forge the address the rate limits key on: `lib/rate-limit.ts` takes the first `X-Forwarded-For` entry, which Cloudflare appends to. Fix before production traffic goes through Cloudflare? | @dev | Yes: the origin proxy sets the address from `CF-Connecting-IP` and accepts only Cloudflare (M26) | production behind Cloudflare |
-| M19 Q1 | The switcher at the top of the menu and the superadmin's banner change the shell. Approve a mock-up first? | @owner | Yes | M19 T7, T9 (their screens) |
+| M19 Q1 | The switcher at the top of the menu and the superadmin's banner change the shell. Approve a mock-up first? | @owner | Settled 17 Dec 2026: approved as drawn, with the school artwork | — |
 | M19 Q2 | Kind chosen at sign-up? | @owner | No: Individual; the superadmin sets the others | — |
 | M19 Q3 | When may the test server's database and storage bucket be wiped and reseeded? | @owner | At the first deploy of M19, in a quiet hour | deploying M19 |
 | M19 Q4 | Who updates the student app for the workspace in its token? | @owner | The app's maintainer, after M19 T7 | the app's release |
@@ -89,6 +89,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A14 | Sign-up's second step shows the address half hidden ("as••••@example.com"), not whole as J1 writes it: anyone with the page's address can open it | M19 T6 | — |
 | M19-A15 | "Send a new code" is always shown and refused within a minute of the last code, instead of appearing after a minute (which needs a timer in the browser) | M19 T6 | — |
 | M19-A16 | An invited account finished by sign-up's code keeps the name it was invited with; the invitation's own page asks the name | M19 T6 | — |
+| M19-A17 | The student app lists and counts only the notifications of its token's workspace, and refuses a test link of another one: it could open neither | M19 T7 | — |
+| M19-A18 | Someone who only learns, wherever they are a member, sees their workspace's name in the menu but no switcher and no "Create a workspace" | M19 T7 | M19 T7b |
 
 ## 5. Carried over from the first build
 
@@ -283,3 +285,32 @@ Asked: "fix everything" before T7.
 - `npm run test:integration`: 35 files, 433 of 433 passed.
 - `npm run check`: lint 0 errors (the 2 known warnings), types clean, 637 unit tests passed.
 
+### 2026-12-17 · M19/T7 · Claude Code
+
+Asked: "start next t7"; then, on seeing the first mock-up, Awwwards-style design with artwork for the switcher, sign-up and creating a workspace; then the login page in the same look.
+
+**Created**
+- **Switching:** `AppSwitcher` and `WorkspaceTab` in `components/app-nav.tsx`, in `app/(app)/layout.tsx`; `workspacesOf`, `landingOf` in `lib/data/workspaces.ts`; `entersWorkspace` in `lib/domain/workspace.ts`; `?w=` on any page in `proxy.ts`; sign-in names the workspace used last in the session (`lib/auth/session.ts`).
+- **A tab left in another workspace:** its forms are refused (`$ws`, `TAB_WORKSPACE` in `lib/errors.ts`, `lib/action.ts`, `components/action-form.tsx`) and it says where the person went.
+- **My learning:** `app/(app)/learning/page.tsx`, `lib/data/learning.ts` (also `lessonCounts`, taken out of `lib/data/classroom.ts`).
+- **Notifications** from every workspace: `lib/data/notifications.ts`, `app/(app)/notifications/{page,actions}`, `notifications/open/route.ts` (new).
+- **The app:** its token names a workspace (`lib/mobile/session.ts`); `POST /api/mobile/v1/me/workspace` (new); `me`, sign-in, notifications and test links.
+- **Design:** `public/art` and its source `scripts/art/school.py` (Blender 5.1); `components/{school-art,school-board,auth-screen}.tsx`; sign-up, login, "Forgot your password?", "Choose a new password" and the invitation page on the split screen. The mock-up: the canvas "Workspace switcher mock-up".
+- **Seed:** a second workspace, Evening Coding Club, with faculty1 teaching and student01 learning in it (`scripts/seed.ts`).
+- Tests: `tests/integration/learning.test.ts`, `tests/e2e/workspaces.spec.ts` (new), and unit tests for `entersWorkspace` and `$ws`. Students land on My learning, so the browser tests' sign-in helpers accept it.
+- Docs: 02 §7.3, §7.4; 03 §3, §5, §6.4; M19 §8.6, §T7, §19.
+
+**Fixed on the way**
+- A test link of another workspace, opened by someone already signed in, left them in their own one and the test answered "not found" (since the T6 fixes).
+- A sign-in faster than 0.3 s lost the page to return to: the field came from the server after the form (`app/(auth)/login/next-field.tsx`).
+
+**Not done** — the superadmin's banner is T9's. Students sharing one sign-in page is replaced by T7b (the owner, 17 Dec).
+**Assumptions** — M19-A17, M19-A18 (§4).
+**Open questions** — M19 Q1 settled.
+**Verification**
+- `npm run check`: lint 0 errors (the 2 known warnings), types clean, 645 unit tests passed.
+- `npm run test:integration`: 36 files, 441 of 442 passed; the one failure expected an invited student on Home. Corrected, and `signup.test.ts` with `learning.test.ts` run again: 20 of 20.
+- `npm run build:e2e` and `npm run check:bundle`: clean.
+- Browser suite on a recreated `lms_e2e`: 30 passed, 5 failed: four need file storage, LiveKit or an AI key on this machine (§5), one new test assumed which workspace the teacher starts in. Corrected, then `workspaces`, `signup`, `auth`, `home`, `navigation`: 15 of 15.
+- `scripts/art/school.py` rendered again: the scene differs from `public/art` by 0.17 of 255 on average, the tiles by about a pixel's shift.
+- A person still has to look at: the switcher and login on a phone, and the two-tab banner.

@@ -1,9 +1,10 @@
 import 'server-only';
 import { randomInt } from 'node:crypto';
+import { cache } from 'react';
 import mongoose, { Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { db, isDuplicateKey } from '@/lib/db';
-import { presetsOf } from '@/lib/domain/permissions';
+import { presetsOf, visibleInSwitcher } from '@/lib/domain/permissions';
 import { slugFromName } from '@/lib/domain/workspace';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
@@ -12,7 +13,7 @@ import { Workspace } from '@/lib/models/workspace';
 import { KIND_MODULES, type WorkspaceKind } from '@/lib/schemas/modules';
 import { PRESETS } from '@/lib/schemas/permissions';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
-import { withWorkspace } from '@/lib/tenancy';
+import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 const SUFFIX = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const suffix = () => Array.from({ length: 4 }, () => SUFFIX[randomInt(SUFFIX.length)]).join('');
@@ -114,4 +115,61 @@ export async function getWorkspaceName(slug: string): Promise<string | null> {
   if (!SLUG_PATTERN.test(slug)) return null;
   await db();
   return (await Workspace.findOne({ slug, status: 'active' }, { name: 1 }).lean())?.name ?? null;
+}
+
+export type MyWorkspace = {
+  id: string;
+  slug: string;
+  name: string;
+  kind: WorkspaceKind;
+  roles: string[];
+  // Holds the Student role there.
+  learns: boolean;
+  // In the switcher's list: not one where they only learn or only take a test.
+  listed: boolean;
+};
+
+// M19 (WSP-03, §10.3): the active workspaces an account is an active member of, the one used last first. Read once per
+// request: the switcher, the notifications and My learning all start from it.
+export const workspacesOf = cache(async (userId: string): Promise<MyWorkspace[]> => {
+  await db();
+  return acrossWorkspaces(async () => {
+    const memberships = await Membership.find(
+      { userId, status: 'active' },
+      { workspaceId: 1, roleIds: 1, candidate: 1 },
+    )
+      .sort({ lastUsedAt: -1 })
+      .limit(100)
+      .lean();
+    const [spaces, roles] = await Promise.all([
+      Workspace.find(
+        { _id: { $in: memberships.map((m) => m.workspaceId) }, status: 'active' },
+        { slug: 1, name: 1, kind: 1 },
+      ).lean(),
+      Role.find({ _id: { $in: memberships.flatMap((m) => m.roleIds) } }, { preset: 1, name: 1 }).lean(),
+    ]);
+    const spaceOf = new Map(spaces.map((space) => [String(space._id), space]));
+    const roleOf = new Map(roles.map((role) => [String(role._id), role]));
+    return memberships.flatMap((m) => {
+      const space = spaceOf.get(String(m.workspaceId));
+      if (!space) return [];
+      const roleIds = m.roleIds.map(String);
+      return {
+        id: String(space._id),
+        slug: space.slug,
+        name: space.name,
+        kind: space.kind,
+        roles: roleIds.flatMap((id) => roleOf.get(id)?.name ?? []),
+        learns: roleIds.some((id) => roleOf.get(id)?.preset === 'student'),
+        listed: visibleInSwitcher({ candidate: m.candidate, roleIds }, (id) => roleOf.get(id)?.preset),
+      };
+    });
+  });
+});
+
+// Where sign-in lands (M19 §7.5): someone who only learns, wherever they are a member, on My learning; anyone else on
+// Home.
+export async function landingOf(userId: string): Promise<'/home' | '/learning'> {
+  const mine = await workspacesOf(userId);
+  return mine.length > 0 && mine.every((w) => w.learns && !w.listed) ? '/learning' : '/home';
 }

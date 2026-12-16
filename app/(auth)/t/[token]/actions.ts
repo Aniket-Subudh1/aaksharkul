@@ -2,9 +2,9 @@
 
 import { redirect } from 'next/navigation';
 import mongoose from 'mongoose';
-import { action, publicAction } from '@/lib/action';
+import { action, fromMobileApi, publicAction } from '@/lib/action';
 import { codeHash, codeMatches, newCode, OTP_TRIES, OTP_TTL_MS, sameSecret } from '@/lib/auth/otp';
-import { signIn, signOut } from '@/lib/auth/session';
+import { setWorkspace, signIn, signOut, type Viewer } from '@/lib/auth/session';
 import { passwordSignIn } from '@/lib/auth/sign-in';
 import { linkUrl } from '@/lib/data/test-links';
 import { db } from '@/lib/db';
@@ -21,7 +21,7 @@ import { mailQueue } from '@/lib/queue';
 import { clientIp, limit } from '@/lib/rate-limit';
 import { BRAND } from '@/lib/schemas/common';
 import { linkToken, OpenLink, RegisterGuest, ReturnAsGuest, SignInToTest, VerifyGuestCode } from '@/lib/schemas/tests';
-import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
+import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { Membership } from '@/lib/models/membership';
 
 const MINUTE = 60_000;
@@ -65,6 +65,15 @@ async function admit(userId: string): Promise<void> {
     },
     { upsert: true },
   );
+  // The app has no cookie; its token names its workspace.
+  if (!fromMobileApi.getStore()) await setWorkspace(await workspaceInScope());
+}
+
+// Sends someone already signed in to their test. From another workspace it opens as a page load (ActionForm): a redirect
+// would render the test inside this request, which read them in the workspace they came from (M19 §7.2).
+async function openAs(viewer: Viewer, path: string): Promise<{ next: string }> {
+  if (viewer.workspace?.id !== (await workspaceInScope())) return { next: path };
+  redirect(path);
 }
 
 // Someone a link already let into a standalone test goes straight to it, whatever the link's state now: the grant,
@@ -111,9 +120,9 @@ function requireDomain(link: LinkRead, email: string) {
   }
 }
 
-// Lets the signed-in person in and sends them to the test. A standalone test records a grant once (counting one use
+// Lets the signed-in person in and answers the path of the test. A standalone test records a grant once (counting one use
 // of the link, under its limit, in one transaction); a course's assessment needs none, as enrolment decides.
-async function enter({ link, test }: Usable, userId: string): Promise<never> {
+async function enter({ link, test }: Usable, userId: string): Promise<string> {
   await admit(userId);
   if (!test.offeringId) {
     await mongoose.connection.transaction(async (session) => {
@@ -129,7 +138,7 @@ async function enter({ link, test }: Usable, userId: string): Promise<never> {
       });
     });
   }
-  redirect(assessmentPath(test.offeringId ? String(test.offeringId) : null, String(test._id)));
+  return assessmentPath(test.offeringId ? String(test.offeringId) : null, String(test._id));
 }
 
 // TP-03: a 6-digit code to `email`, kept only as its hash, for 10 minutes and 5 tries; the page then asks for it.
@@ -165,12 +174,12 @@ export const openLink = action({ input: OpenLink, can: 'account' }, async ({ tok
     const back = await alreadyIn(link, viewer.id);
     if (back) {
       await admit(viewer.id);
-      redirect(back);
+      return openAs(viewer, back);
     }
     const usable = await usableLink(link);
     requireCode(link, accessCode);
     requireDomain(link, viewer.email);
-    return enter(usable, viewer.id);
+    return openAs(viewer, await enter(usable, viewer.id));
   }),
 );
 
@@ -189,7 +198,7 @@ export const signInToTest = publicAction(SignInToTest, async ({ token, email, pa
     requireDomain(link, email);
     await passwordSignIn(email, password);
     if (!known) throw new AppError('UNAUTHENTICATED', 'Please sign in again.');
-    return enter(usable, String(known._id));
+    return redirect(await enter(usable, String(known._id)));
   }),
 );
 
@@ -283,7 +292,7 @@ async function verifyWith(link: LinkRead, otpId: string, code: string) {
   if (!user) throw new AppError('INTERNAL', 'The account could not be made. Try again.');
   await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
   await signIn({ id: String(user._id), sessionVersion: user.sessionVersion });
-  if (usable) return enter(usable, String(user._id));
+  if (usable) return redirect(await enter(usable, String(user._id)));
   await admit(String(user._id));
   return redirect(back ?? '/tests');
 }

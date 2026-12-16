@@ -1,0 +1,82 @@
+import Image, { type StaticImageData } from 'next/image';
+import individual from '@/public/art/individual.webp';
+import institute from '@/public/art/institute.webp';
+import plot from '@/public/art/plot.webp';
+import tileIndividual from '@/public/art/tile-individual.webp';
+import tileInstitute from '@/public/art/tile-institute.webp';
+import tileUniversity from '@/public/art/tile-university.webp';
+import university from '@/public/art/university.webp';
+import walls from '@/public/art/walls.webp';
+import { cn } from '@/lib/cn';
+import type { WorkspaceKind } from '@/lib/schemas/modules';
+
+// Aaksharkul's own artwork (17 Dec 2026, rendered by scripts/art/school.py): a school on a ruled notebook, built as its
+// owner signs up, then one building for each kind of workspace. `board` is where the camera saw the top left corner of
+// the building's name board; every board has the same size and slope.
+const SCENES: Record<'plot' | 'walls' | WorkspaceKind, { src: StaticImageData; board?: string }> = {
+  plot: { src: plot },
+  walls: { src: walls },
+  individual: { src: individual, board: 'top-[40.04%] left-[34.34%]' },
+  institute: { src: institute, board: 'top-[28.59%] left-[37.16%]' },
+  university: { src: university },
+};
+
+// Every size is a share of the picture's width, so the name stays on the board at any size.
+const lettering = (name: string) =>
+  name.length <= 14
+    ? 'text-[2.7cqw]'
+    : name.length <= 24
+      ? 'text-[2.05cqw]'
+      : name.length <= 44
+        ? 'text-[1.8cqw]'
+        : 'text-[1.3cqw]';
+
+// The picture says nothing the page does not say in words, so it is decorative.
+export function SchoolArt({
+  scene,
+  name,
+  sizes,
+  priority = false,
+  className,
+}: {
+  scene: keyof typeof SCENES;
+  name?: string;
+  sizes: string;
+  priority?: boolean;
+  className?: string;
+}) {
+  const { src, board } = SCENES[scene];
+  return (
+    <span aria-hidden="true" className={cn('@container block aspect-[7/6]', className)}>
+      <span className="relative block size-full">
+        <Image src={src} alt="" fill sizes={sizes} loading={priority ? 'eager' : 'lazy'} />
+        {board && name && (
+          <span
+            className={cn(
+              'text-foreground absolute grid h-[6.52%] w-[27.16%] origin-top-left skew-y-[14.68deg] place-items-center overflow-hidden px-[0.8cqw] text-center leading-[1.08] font-semibold break-words',
+              board,
+              lettering(name),
+            )}
+          >
+            {name}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+const TILES: Record<WorkspaceKind, StaticImageData> = {
+  individual: tileIndividual,
+  institute: tileInstitute,
+  university: tileUniversity,
+};
+
+// A workspace's building, small, beside its name.
+export function WorkspaceTile({ kind, className }: { kind: WorkspaceKind; className?: string }) {
+  return (
+    <span className={cn('bg-brand-soft grid size-10 shrink-0 place-items-center rounded-xl', className)}>
+      <Image src={TILES[kind]} alt="" sizes="48px" className="size-[90%] object-contain" />
+    </span>
+  );
+}

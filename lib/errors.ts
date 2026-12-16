@@ -29,6 +29,9 @@ export type ActionResult<T> =
   | { ok: true; data: T }
   | { ok: false; code: ErrorCode; message: string; fieldErrors?: Partial<Record<string, string[]>> };
 
+// M19 (J6): the form field in which ActionForm sends the workspace its page was opened in; `action()` checks it.
+export const TAB_WORKSPACE = '$ws';
+
 // A rejected CSV: nothing was written, and `rows` are the "Row N: …" lines shown next to the file field.
 export function csvRejected(rows: string[]): AppError {
   return new AppError('VALIDATION', 'Nothing was saved. Fix the rows below and upload the file again.', { file: rows });

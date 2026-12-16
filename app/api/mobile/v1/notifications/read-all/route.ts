@@ -1,8 +1,8 @@
-import { markAllRead } from '@/app/(app)/notifications/actions';
-import { noContent, studentRoute, unwrap } from '@/lib/mobile/route';
+import { readAllNotifications } from '@/lib/data/notifications';
+import { noContent, studentRoute } from '@/lib/mobile/route';
 
-// M16e (MOB-07): the web's own "Mark all read".
+// M16e (MOB-07): the web's "Mark all read", for the notifications the app lists.
 export const POST = studentRoute(async () => {
-  unwrap(await markAllRead({}));
+  await readAllNotifications('here');
   return noContent();
 });

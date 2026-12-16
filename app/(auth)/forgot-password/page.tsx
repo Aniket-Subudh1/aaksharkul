@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ssr';
 import { ActionForm, Field } from '@/components/action-form';
-import { PageIcon } from '@/components/page-icon';
+import { AUTH_INPUT, AuthHeading, AuthScreen } from '@/components/auth-screen';
 import { Input } from '@/components/ui/input';
 import { requestPasswordReset } from '../actions';
 
@@ -10,16 +10,10 @@ export const metadata: Metadata = { title: 'Forgot password' };
 
 export default function ForgotPasswordPage() {
   return (
-    <div className="grid gap-8">
-      <div className="grid justify-items-center gap-4 text-center">
-        <PageIcon name="envelope" className="size-16" />
-        <div className="grid gap-2">
-          <h1 className="font-display text-3xl leading-tight">Forgot your password?</h1>
-          <p className="text-muted-foreground text-sm text-balance">
-            Enter the e-mail of your account. We will send you a link to choose a new password.
-          </p>
-        </div>
-      </div>
+    <AuthScreen words={['Lost', 'the key?']}>
+      <AuthHeading title="Forgot your password?">
+        Enter the e-mail of your account. We will send you a link to choose a new password.
+      </AuthHeading>
       <ActionForm
         action={requestPasswordReset}
         submitLabel="Send link"
@@ -33,8 +27,9 @@ export default function ForgotPasswordPage() {
             type="email"
             autoComplete="username"
             placeholder="name@example.com"
+            spellCheck={false}
             required
-            className="h-10"
+            className={AUTH_INPUT}
           />
         </Field>
       </ActionForm>
@@ -43,6 +38,6 @@ export default function ForgotPasswordPage() {
           <ArrowLeftIcon className="size-4" /> Back to sign in
         </Link>
       </p>
-    </div>
+    </AuthScreen>
   );
 }

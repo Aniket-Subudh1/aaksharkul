@@ -12,6 +12,6 @@ const Query = z.object({
 
 export const GET = studentRoute(async (_session, request) => {
   const { page: pageNo } = await query(request, Query);
-  const { rows, total } = await listMyNotifications(pageNo);
+  const { rows, total } = await listMyNotifications(pageNo, 'here');
   return Response.json(page(rows, pageNo, pageSize, total));
 });

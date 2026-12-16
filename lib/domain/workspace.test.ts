@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RESERVED_SLUGS, SLUG_PATTERN } from '@/lib/schemas/workspace';
-import { slugFromName } from './workspace';
+import { entersWorkspace, slugFromName } from './workspace';
 
 // M19 §10.1.
 describe('slugFromName', () => {
@@ -40,5 +40,20 @@ describe('slugFromName', () => {
       expect(slug?.length).toBeLessThanOrEqual(40);
       expect(RESERVED_SLUGS.has(slug ?? '')).toBe(false);
     }
+  });
+});
+
+// M19 §7.2.
+describe('entersWorkspace', () => {
+  it.each([
+    ['/switch?w=asha&next=%2Fcourses', true],
+    ['/courses?w=asha', true],
+    ['/courses?page=2&w=asha', true],
+    ['/courses?page=2', false],
+    ['/courses?next=%2Fx%3Fw%3Dasha', false],
+    ['/switching', false],
+    ['/home', false],
+  ])('%s → %s', (path, expected) => {
+    expect(entersWorkspace(path)).toBe(expected);
   });
 });

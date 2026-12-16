@@ -4,14 +4,18 @@ import { redirect } from 'next/navigation';
 import { publicAction } from '@/lib/action';
 import { signIn, signOut } from '@/lib/auth/session';
 import { passwordSignIn, requestResetLink, setPasswordWithToken } from '@/lib/auth/sign-in';
+import { landingOf } from '@/lib/data/workspaces';
+import { entersWorkspace } from '@/lib/domain/workspace';
 import { AppError } from '@/lib/errors';
 import { LoginInput, ResetInput, ResetRequestInput } from '@/lib/schemas/auth';
 
 const EXPIRED = 'This link has expired or was already used.';
 
 export const login = publicAction(LoginInput, async ({ email, password, next }) => {
-  await passwordSignIn(email, password);
-  redirect(next ?? '/home');
+  const userId = await passwordSignIn(email, password);
+  // A page of a named workspace is opened as a page load (ActionForm), as entering one always is (M19 §7.2).
+  if (next && entersWorkspace(next)) return { next };
+  redirect(next ?? (await landingOf(userId)));
 });
 
 export async function logout(): Promise<void> {
@@ -29,5 +33,5 @@ export const resetPassword = publicAction(ResetInput, async ({ token, name, pass
   const user = await setPasswordWithToken(token, password, name);
   if (!user) throw new AppError('VALIDATION', EXPIRED);
   await signIn(user);
-  redirect('/home');
+  redirect(await landingOf(user.id));
 });

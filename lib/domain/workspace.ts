@@ -23,3 +23,10 @@ export function slugFromName(name: string, suffix?: string): string | null {
   if (!suffix) return usable ? base : null;
   return usable ? `${base}-${suffix}` : `w-${suffix}`;
 }
+
+// Whether opening a path on this site enters another workspace (M19 §7.2): the switch itself, or any page named with
+// `?w=`. Such a page must be a page load of its own.
+export function entersWorkspace(path: string): boolean {
+  const url = new URL(path, 'http://localhost');
+  return url.pathname === '/switch' || url.searchParams.has('w');
+}

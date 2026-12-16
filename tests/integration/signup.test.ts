@@ -244,7 +244,10 @@ describe('an invitation accepted (J3)', () => {
       code: 'VALIDATION',
       fieldErrors: { name: ['Enter your name.'] },
     });
-    await expect(resetPassword(form({ ...fields, name: 'Ravi Patnaik' }))).rejects.toMatchObject(redirectsTo('/home'));
+    // Invited as a student: My learning.
+    await expect(resetPassword(form({ ...fields, name: 'Ravi Patnaik' }))).rejects.toMatchObject(
+      redirectsTo('/learning'),
+    );
     expect(await User.findById(invited._id).lean()).toMatchObject({ name: 'Ravi Patnaik', status: 'active' });
     expect(await Membership.findOne({ userId: invited._id }).lean()).toMatchObject({
       name: 'Ravi Patnaik',

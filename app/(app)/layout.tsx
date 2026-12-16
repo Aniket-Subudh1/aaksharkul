@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import { BellIcon, CalendarBlankIcon } from '@phosphor-icons/react/ssr';
-import { AppAccount, AppBreadcrumb, AppNav, type Menu } from '@/components/app-nav';
+import { AppAccount, AppBreadcrumb, AppNav, AppSwitcher, WorkspaceTab, type Menu } from '@/components/app-nav';
 import { BrandMark } from '@/components/brand-mark';
 import { NavProgress } from '@/components/nav-progress';
 import { PageSkeleton } from '@/components/page-skeleton';
@@ -21,7 +21,9 @@ import {
 } from '@/components/ui/sidebar';
 import { getViewer, type Viewer } from '@/lib/auth/session';
 import { getViewerFacts } from '@/lib/data/classroom';
+import { learnsAnywhere } from '@/lib/data/learning';
 import { unreadCount } from '@/lib/data/notifications';
+import { workspacesOf } from '@/lib/data/workspaces';
 import { formatLongDate, initials } from '@/lib/format';
 import { BRAND } from '@/lib/schemas/common';
 import type { Permission } from '@/lib/schemas/permissions';
@@ -30,16 +32,41 @@ import type { Permission } from '@/lib/schemas/permissions';
 const PILL =
   'border-input bg-card text-foreground hover:bg-accent focus-visible:ring-ring/50 shrink-0 rounded-full border transition-colors outline-none focus-visible:ring-[3px]';
 
+const roleOf = (member: Viewer['membership']) =>
+  member ? member.roleNames.join(', ') || (member.candidate ? 'Candidate' : '') : '';
+
+// M19 (J6, §10.3): the person's other workspaces, those they only learn in left out (My learning has them).
+async function Switcher() {
+  await connection();
+  const viewer = await getViewer();
+  if (!viewer) return null;
+  const here = viewer.workspace;
+  const mine = await workspacesOf(viewer.id);
+  const others = mine.filter((w) => w.listed && w.id !== here?.id);
+  return (
+    <AppSwitcher
+      current={here && { slug: here.slug, name: here.name, kind: here.kind, role: roleOf(viewer.membership) }}
+      learner={mine.length > 0 && !mine.some((w) => w.listed)}
+      others={others.map(({ slug, name, kind, roles }) => ({ slug, name, kind, role: roles.join(', ') }))}
+    />
+  );
+}
+
+async function Tab() {
+  await connection();
+  const workspace = (await getViewer())?.workspace;
+  return workspace && <WorkspaceTab id={workspace.id} slug={workspace.slug} name={workspace.name} />;
+}
+
 async function Account() {
   await connection();
   const viewer = await getViewer();
   if (!viewer) return null;
-  const member = viewer.membership;
   return (
     <AppAccount
       name={viewer.name}
       email={viewer.email}
-      role={member ? member.roleNames.join(', ') || (member.candidate ? 'Candidate' : '') : ''}
+      role={roleOf(viewer.membership)}
       initials={initials(viewer.name)}
     />
   );
@@ -69,8 +96,10 @@ async function Bell() {
 // M19 §7.9: who sees each menu item, by permission and by what the viewer does in this workspace. A test candidate
 // has only their tests.
 async function menuOf(viewer: Viewer | null): Promise<Menu> {
-  if (!viewer?.membership) return { shown: [], learner: true };
-  if (viewer.membership.candidate) return { shown: ['/tests'], learner: true };
+  if (!viewer) return { shown: [], learner: true };
+  const learning = (await learnsAnywhere()) ? ['/learning'] : [];
+  if (!viewer.membership) return { shown: learning, learner: true };
+  if (viewer.membership.candidate) return { shown: ['/tests', ...learning], learner: true };
   const facts = await getViewerFacts();
   const has = (permission: Permission) => viewer.permissions.has(permission);
   const items: [string, boolean][] = [
@@ -93,7 +122,7 @@ async function menuOf(viewer: Viewer | null): Promise<Menu> {
     ['/admin/integrations', has('workspace.settings')],
   ];
   return {
-    shown: items.flatMap(([href, shown]) => (shown ? [href] : [])),
+    shown: [...learning, ...items.flatMap(([href, shown]) => (shown ? [href] : []))],
     learner: viewer.permissions.size === 0 && !facts.teaches,
   };
 }
@@ -122,8 +151,8 @@ async function Today() {
 }
 
 // The shell, copied from Nija Works' FleetYo dashboard (Aniket, 16 Dec 2026): on the grey page, the sidebar is
-// three white panels (the lockup, the menu, the account) and the top bar a fourth. The menu panel scrolls on its own,
-// so the lockup and the account stay in view.
+// white panels (the lockup, the workspace, the menu, the account) and the top bar another. The menu panel scrolls on its
+// own, so the others stay in view.
 export default function AppLayout({ children }: LayoutProps<'/'>) {
   return (
     <SidebarProvider className="[--sidebar-width-icon:5.375rem]! [--sidebar-width:17.125rem]!">
@@ -144,6 +173,11 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
           </Link>
           <SidebarTrigger className="text-muted-foreground ml-auto size-9 rounded-[0.625rem] group-data-[collapsible=icon]:hidden in-data-[mobile=true]:hidden" />
         </SidebarHeader>
+        <div className="mt-2.5 shrink-0 in-data-[mobile=true]:mx-3">
+          <Suspense fallback={<Skeleton className="h-15 rounded-2xl" />}>
+            <Switcher />
+          </Suspense>
+        </div>
         <SidebarContent className="surface mt-2.5 [scrollbar-width:none] gap-0 p-2.5 group-data-[collapsible=icon]:overflow-auto group-data-[collapsible=icon]:px-0 in-data-[mobile=true]:mx-3 [&::-webkit-scrollbar]:hidden">
           <Suspense
             fallback={
@@ -185,6 +219,9 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
             </div>
           </header>
         </div>
+        <Suspense>
+          <Tab />
+        </Suspense>
         <div className="motion-safe:animate-in motion-safe:fade-in-0 min-w-0 flex-1 motion-safe:duration-500">
           {/* M18: this boundary belongs to the layout, so it shows on a full page load only; a click between pages keeps
               the current one until the next is ready (a skeleton, once shown, stays 300 ms). */}

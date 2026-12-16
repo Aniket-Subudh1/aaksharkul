@@ -1,5 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+// They read `w` themselves.
+const OWN_W = new Set(['/switch', '/not-a-member']);
+
 // M03c T14: sign-in comes back to the page that asked for it.
 export function proxy(request: NextRequest) {
   if (!request.cookies.has('lms_session')) {
@@ -7,6 +10,17 @@ export function proxy(request: NextRequest) {
     const { pathname, search } = request.nextUrl;
     if (pathname !== '/') login.searchParams.set('next', `${pathname}${search}`);
     return NextResponse.redirect(login);
+  }
+  // M19 (J6): a link to a page of one workspace (`?w=<address>`) enters it first, then opens the page.
+  const { pathname, searchParams } = request.nextUrl;
+  const workspace = searchParams.get('w');
+  if (workspace !== null && request.method === 'GET' && !OWN_W.has(pathname)) {
+    const rest = new URLSearchParams(searchParams);
+    rest.delete('w');
+    const enter = new URL('/switch', request.url);
+    enter.searchParams.set('w', workspace);
+    enter.searchParams.set('next', rest.size ? `${pathname}?${rest}` : pathname);
+    return NextResponse.redirect(enter);
   }
   return NextResponse.next();
 }

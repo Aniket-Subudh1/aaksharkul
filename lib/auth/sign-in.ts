@@ -30,8 +30,11 @@ export async function checkPassword(email: string, password: string): Promise<{ 
   return { id: String(user._id), sessionVersion: user.sessionVersion };
 }
 
-export async function passwordSignIn(email: string, password: string): Promise<void> {
-  await signIn(await checkPassword(email, password));
+// Answers the account's id.
+export async function passwordSignIn(email: string, password: string): Promise<string> {
+  const user = await checkPassword(email, password);
+  await signIn(user);
+  return user.id;
 }
 
 // "Forgot password" from the sign-in page and from the mobile app (M16, MOB-02), rate-limited. Neither says whether an

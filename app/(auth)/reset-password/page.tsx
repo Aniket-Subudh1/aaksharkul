@@ -4,11 +4,10 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import { CheckCircleIcon, CircleIcon } from '@phosphor-icons/react/ssr';
 import { ActionForm, Field } from '@/components/action-form';
-import { PageIcon } from '@/components/page-icon';
+import { AUTH_INPUT, AuthHeading, AuthScreen, AuthSkeleton } from '@/components/auth-screen';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/password-input';
-import { Skeleton } from '@/components/ui/skeleton';
 import { isTokenCurrent, readToken } from '@/lib/auth/tokens';
 import { resetPassword } from '../actions';
 import { BRAND } from '@/lib/schemas/common';
@@ -17,25 +16,9 @@ export const metadata: Metadata = { title: 'Set password' };
 
 export default function ResetPasswordPage({ searchParams }: PageProps<'/reset-password'>) {
   return (
-    <Suspense fallback={<FormSkeleton />}>
+    <Suspense fallback={<AuthSkeleton />}>
       <ResetForm searchParams={searchParams} />
     </Suspense>
-  );
-}
-
-function FormSkeleton() {
-  return (
-    <div className="grid gap-8" aria-busy="true" aria-label="Loading">
-      <div className="grid justify-items-center gap-2">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-4 w-full" />
-      </div>
-      <div className="grid gap-5">
-        <Skeleton className="h-10 rounded-md" />
-        <Skeleton className="h-10 rounded-md" />
-        <Skeleton className="h-10 rounded-md" />
-      </div>
-    </div>
   );
 }
 
@@ -47,40 +30,28 @@ async function ResetForm({ searchParams }: { searchParams: PageProps<'/reset-pas
   const data = typeof token === 'string' ? await readToken(token, ['reset', 'invite']) : null;
   if (!data || !(await isTokenCurrent(data))) {
     return (
-      <div className="grid gap-8">
-        <div className="grid justify-items-center gap-3 text-center">
-          <PageIcon name="missing" className="size-16" />
-          <h1 className="font-display text-3xl leading-tight">Link not valid</h1>
-          <p className="text-muted-foreground text-sm">This link has expired or was already used.</p>
-        </div>
-        <Button asChild className="h-10 rounded-md">
+      <AuthScreen words={['Lost', 'the key?']}>
+        <AuthHeading title="Link not valid">This link has expired or was already used.</AuthHeading>
+        <Button asChild className="h-11 rounded-xl">
           <Link href="/forgot-password">Request a new link</Link>
         </Button>
-      </div>
+      </AuthScreen>
     );
   }
   const invite = data.purpose === 'invite';
   return (
-    <div className="grid gap-8">
-      <div className="grid justify-items-center gap-4 text-center">
-        <PageIcon name="key" className="size-16" />
-        <div className="grid gap-2">
-          <h1 className="font-display text-3xl leading-tight">
-            {invite ? 'Set up your account' : 'Choose a new password'}
-          </h1>
-          <p className="text-muted-foreground text-sm text-balance">
-            {invite
-              ? `Welcome to ${BRAND.product}. Tell us your name and choose a password; you will be signed in once they are saved.`
-              : 'You will be signed in once it is saved.'}
-          </p>
-        </div>
-      </div>
+    <AuthScreen words={invite ? ['Come', 'on in.'] : ['A new', 'key.']}>
+      <AuthHeading title={invite ? 'Set up your account' : 'Choose a new password'}>
+        {invite
+          ? `Welcome to ${BRAND.product}. Tell us your name and choose a password; you will be signed in once they are saved.`
+          : 'You will be signed in once it is saved.'}
+      </AuthHeading>
       <ActionForm action={resetPassword} submitLabel="Save password" fullWidth>
         <input type="hidden" name="token" value={token} />
         {/* M19 (J3): an invitation asks the name the person goes by; whoever invited them typed one for now. */}
         {invite && (
           <Field name="name" label="Your name">
-            <Input name="name" autoComplete="name" required maxLength={120} className="h-10" />
+            <Input name="name" autoComplete="name" required maxLength={120} className={AUTH_INPUT} />
           </Field>
         )}
         <div className="group/rules grid gap-2.5">
@@ -91,7 +62,7 @@ async function ResetForm({ searchParams }: { searchParams: PageProps<'/reset-pas
               required
               minLength={10}
               maxLength={128}
-              className="h-10"
+              className={AUTH_INPUT}
             />
           </Field>
           <ul className="grid gap-1 px-5 text-xs" aria-label="Password rules">
@@ -110,9 +81,9 @@ async function ResetForm({ searchParams }: { searchParams: PageProps<'/reset-pas
           </ul>
         </div>
         <Field name="confirm" label="Repeat the password">
-          <PasswordInput name="confirm" autoComplete="new-password" required className="h-10" />
+          <PasswordInput name="confirm" autoComplete="new-password" required className={AUTH_INPUT} />
         </Field>
       </ActionForm>
-    </div>
+    </AuthScreen>
   );
 }

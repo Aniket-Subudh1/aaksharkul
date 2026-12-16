@@ -2,6 +2,7 @@ import 'server-only';
 import { sealData, unsealData } from 'iron-session';
 import { z } from 'zod';
 import { loadViewer, type Viewer } from '@/lib/auth/session';
+import { workspacesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
@@ -23,6 +24,8 @@ const TokenData = z.object({
   purpose: z.literal('mobile'),
   uid: z.string(),
   sv: z.number().int(),
+  // M19: the workspace the app works in; another one needs another token (POST me/workspace).
+  ws: z.string(),
   jti: z.string(),
   exp: z.number().int(),
 });
@@ -39,18 +42,25 @@ export type Me = {
   batch: string | null;
   section: string | null;
   github: { login: string } | null;
+  workspace: { slug: string; name: string };
+  // The workspaces the student learns in, the one used last first.
+  workspaces: { slug: string; name: string }[];
 };
 
 export type MobileSession = { token: string; expiresAt: string; user: Me };
 
+// Where an account may use the app: the workspaces it holds the Student role in.
+export const learningWorkspaces = async (userId: string) => (await workspacesOf(userId)).filter((w) => w.learns);
+
 // The account, with the details its workspace keeps about the student (M19: on the membership).
 export async function getMe(viewer: Viewer): Promise<Me> {
-  const workspaceId = viewer.workspace?.id;
-  if (!workspaceId) throw new Error(`signed-in user ${viewer.id} has no workspace`);
+  const workspace = viewer.workspace;
+  if (!workspace) throw new Error(`signed-in user ${viewer.id} has no workspace`);
   await db();
-  return withWorkspace(workspaceId, async () => {
-    const [user, member] = await Promise.all([
+  return withWorkspace(workspace.id, async () => {
+    const [user, learning, member] = await Promise.all([
       User.findById(viewer.id, { 'github.login': 1 }).lean(),
+      learningWorkspaces(viewer.id),
       Membership.findOne({ userId: viewer.id }, { rollNo: 1, programId: 1, batchId: 1, section: 1 }).lean(),
     ]);
     const [program, batch] = await Promise.all([
@@ -66,6 +76,8 @@ export async function getMe(viewer: Viewer): Promise<Me> {
       batch: batch?.name ?? null,
       section: member?.section ?? null,
       github: user?.github ? { login: user.github.login } : null,
+      workspace: { slug: workspace.slug, name: workspace.name },
+      workspaces: learning.map(({ slug, name }) => ({ slug, name })),
     };
   });
 }
@@ -75,7 +87,15 @@ export async function startMobileSession(
   viewer: Viewer,
 ): Promise<MobileSession> {
   const exp = Date.now() + TTL_SEC * 1000;
-  const data: MobileToken = { purpose: 'mobile', uid: user.id, sv: user.sessionVersion, jti: crypto.randomUUID(), exp };
+  if (!viewer.workspace) throw new Error(`signed-in user ${viewer.id} has no workspace`);
+  const data: MobileToken = {
+    purpose: 'mobile',
+    uid: user.id,
+    sv: user.sessionVersion,
+    ws: viewer.workspace.id,
+    jti: crypto.randomUUID(),
+    exp,
+  };
   const token = await sealData(data, { password: env().SESSION_PASSWORD, ttl: TTL_SEC });
   return { token, expiresAt: new Date(exp).toISOString(), user: await getMe(viewer) };
 }
@@ -97,8 +117,8 @@ export async function readMobileToken(header: string): Promise<{ viewer: Viewer;
   if (!parsed.success || parsed.data.exp <= Date.now()) return null;
   const token = parsed.data;
   if (await redis().exists(revokedKey(token.jti))) return null;
-  const viewer = await loadViewer(token.uid, token.sv);
-  if (!viewer?.membership?.presets.includes('student')) return null;
+  const viewer = await loadViewer(token.uid, token.sv, token.ws);
+  if (viewer?.workspace?.id !== token.ws || !viewer.membership?.presets.includes('student')) return null;
   return { viewer, token };
 }
 

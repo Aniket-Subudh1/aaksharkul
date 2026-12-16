@@ -20,6 +20,7 @@ import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
 import { offeringNeeds, type OfferingNeeds } from '@/lib/data/offerings';
 import { readSnapshot, type EngagementSnapshot } from '@/lib/data/engagement';
+import { lessonCounts } from '@/lib/data/learning';
 import { getSettings } from '@/lib/data/settings';
 import { countedScore } from '@/lib/domain/attempts';
 import { attendancePct, shortOfAttendance } from '@/lib/domain/attendance';
@@ -138,7 +139,7 @@ export async function listMyOfferings(
     !oversees(o);
   const learnIds = docs.filter(learns).map((o) => o._id);
   const teachIds = docs.filter((o) => !learns(o)).map((o) => o._id);
-  const [terms, faculty, courses, students, planned, lessons, completed] = await Promise.all([
+  const [terms, faculty, courses, students, planned, lessonsOf] = await Promise.all([
     Term.find({ _id: { $in: docs.map((o) => o.termId) } }, { code: 1 }).lean(),
     User.find({ _id: { $in: docs.flatMap((o) => o.facultyIds) } }, { name: 1 }).lean(),
     Course.find({ _id: { $in: docs.map((o) => o.courseId) } }, { code: 1, title: 1 }).lean(),
@@ -147,49 +148,18 @@ export async function listMyOfferings(
       { $group: { _id: '$offeringId', count: { $sum: 1 } } },
     ]),
     Offering.distinct('_id', { _id: { $in: teachIds }, 'plan.publishedAt': { $ne: null } }),
-    Lesson.aggregate<{ _id: Types.ObjectId; count: number; videoSec: number }>([
-      { $match: { offeringId: { $in: learnIds }, published: true } },
-      { $group: { _id: '$offeringId', count: { $sum: 1 }, videoSec: { $sum: '$durationSec' } } },
-    ]),
-    // As in getContent, a completed lesson counts only while it is published, so the card agrees with the Overview.
-    LessonProgress.aggregate<{ _id: Types.ObjectId; count: number }>([
-      {
-        $match: {
-          offeringId: { $in: learnIds },
-          studentId: new Types.ObjectId(viewer.id),
-          completedAt: { $ne: null },
-        },
-      },
-      {
-        $lookup: {
-          from: Lesson.collection.name,
-          localField: 'lessonId',
-          foreignField: '_id',
-          // M19: a lookup reads a second collection the tenant plugin does not filter; keep it in this workspace.
-          let: { workspaceId: '$workspaceId' },
-          pipeline: [
-            { $match: { published: true, $expr: { $eq: ['$workspaceId', '$$workspaceId'] } } },
-            { $project: { _id: 1 } },
-          ],
-          as: 'lesson',
-        },
-      },
-      { $match: { lesson: { $ne: [] } } },
-      { $group: { _id: '$offeringId', count: { $sum: 1 } } },
-    ]),
+    lessonCounts(learnIds, viewer.id),
   ]);
   const termCodes = new Map(terms.map((t) => [String(t._id), t.code]));
   const names = new Map(faculty.map((f) => [String(f._id), f.name]));
   const courseOf = new Map(courses.map((c) => [String(c._id), c]));
   const studentsOf = new Map(students.map((e) => [String(e._id), e.count]));
   const planPublished = new Set(planned.map(String));
-  const lessonsOf = new Map(lessons.map((l) => [String(l._id), l]));
-  const completedOf = new Map(completed.map((p) => [String(p._id), p.count]));
   return {
     rows: docs.map((o): MyOfferingRow => {
       const id = String(o._id);
       const course = courseOf.get(String(o.courseId));
-      const published = lessonsOf.get(id);
+      const lessons = lessonsOf.get(id);
       return {
         id,
         title: o.title,
@@ -205,9 +175,9 @@ export async function listMyOfferings(
         view: learns(o)
           ? {
               as: 'learner',
-              completed: completedOf.get(id) ?? 0,
-              published: published?.count ?? 0,
-              videoSec: published?.videoSec ?? 0,
+              completed: lessons?.completed ?? 0,
+              published: lessons?.published ?? 0,
+              videoSec: lessons?.videoSec ?? 0,
             }
           : { as: 'teacher', students: studentsOf.get(id) ?? 0, planPublished: planPublished.has(id) },
       };

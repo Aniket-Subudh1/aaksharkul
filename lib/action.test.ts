@@ -58,6 +58,32 @@ describe('action()', () => {
     expect(await account({})).toEqual({ ok: true, data: 'ran' });
   });
 
+  // M19 (J6): the page a form sits in was opened in one workspace; the person has since gone to another.
+  it("refuses a form of another workspace's tab, and never hands the tab's workspace to the action", async () => {
+    const { action } = await import('@/lib/action');
+    const run = vi.fn(async (input: unknown) => input);
+    const act = action({ input: z.looseObject({}), can: 'member' }, run);
+    const from = (workspace: string) => {
+      const fd = new FormData();
+      fd.set('title', 'abc');
+      fd.set('$ws', workspace);
+      return fd;
+    };
+    viewer.mockResolvedValueOnce(person([]));
+    expect(await act(from('64b000000000000000000002'))).toEqual({
+      ok: false,
+      code: 'CONFLICT',
+      message: 'This page belongs to another workspace. Reload it to continue.',
+    });
+    expect(run).not.toHaveBeenCalled();
+    viewer.mockResolvedValueOnce(person([]));
+    expect(await act(from(WS))).toEqual({ ok: true, data: { title: 'abc' } });
+    // What belongs to the account is the same in every workspace.
+    const account = action({ input: z.object({}), can: 'account' }, async () => 'ran');
+    viewer.mockResolvedValueOnce(person([]));
+    expect(await account(from('64b000000000000000000002'))).toEqual({ ok: true, data: 'ran' });
+  });
+
   it('tells the browser of whoever acts to drop the screens it holds, except from the mobile API', async () => {
     const { action, fromMobileApi } = await import('@/lib/action');
     const act = action({ input: z.object({}), can: 'member' }, async () => 'ran');

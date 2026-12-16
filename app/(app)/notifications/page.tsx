@@ -37,6 +37,9 @@ const KIND: Record<NotificationKind, { label: string; icon: PageIconName }> = {
   'gradeSheet.published': { label: 'Grade sheet published', icon: 'results' },
 };
 
+// One of another workspace opens as a page load, through the switch (./open/route.ts).
+const OPEN_ELSEWHERE = { method: 'post', action: '/notifications/open' };
+
 export default function NotificationsPage({ searchParams }: PageProps<'/notifications'>) {
   return (
     <Preload>
@@ -83,7 +86,7 @@ async function Notifications({ searchParams }: { searchParams: PageProps<'/notif
               const { label, icon } = KIND[row.kind];
               return (
                 <li key={row.id}>
-                  <form action={openNotification}>
+                  <form {...(row.workspace ? OPEN_ELSEWHERE : { action: openNotification })}>
                     <input type="hidden" name="id" value={row.id} />
                     <button
                       type="submit"
@@ -106,6 +109,7 @@ async function Notifications({ searchParams }: { searchParams: PageProps<'/notif
                         <span className={cn('truncate', row.read ? 'font-medium' : 'font-semibold')}>{row.title}</span>
                         <span className="text-muted-foreground text-xs">
                           {label} · {formatDateTime(row.createdAt)}
+                          {row.workspace && ` · ${row.workspace.name}`}
                         </span>
                       </span>
                       {!row.read && (

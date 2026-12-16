@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import mongoose, { Types } from 'mongoose';
 import { hashPassword } from '@/lib/auth/password';
+import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { addEngagement, snapshotEngagement } from '@/lib/data/engagement';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { db } from '@/lib/db';
@@ -763,5 +764,115 @@ await withWorkspace(String(workspace._id), async () => {
       `${e2e ? '; the exams term 2025-EVEN with LAB0201; a published outcomes quiz and end-semester marks on DEMO1602; engagement on DEMO1014' : ''}` +
       `${passwordHash ? '; every account signs in with the seed password' : ''}.`,
   );
+});
+
+// M19 T7 (J6, J7; tests/e2e/workspaces.spec.ts): a second workspace with two people of the first in it: faculty1 teaches
+// there and student01 takes its one course. Both used the university last.
+const CLUB = 'evening-coding-club';
+const clubPeople = await User.find(
+  { email: { $in: ['faculty1@seed.example.test', 'faculty2@seed.example.test', 'student01@seed.example.test'] } },
+  { name: 1, email: 1 },
+).lean();
+const clubPerson = (name: string) =>
+  found(
+    clubPeople.find((u) => u.email === `${name}@seed.example.test`),
+    `account ${name}`,
+  );
+const runner = clubPerson('faculty2');
+if (!(await Workspace.exists({ slug: CLUB }))) {
+  await createWorkspaceFor(
+    { id: String(runner._id), name: runner.name, email: runner.email },
+    'Evening Coding Club',
+    'institute',
+  );
+}
+const club = found(await Workspace.findOne({ slug: CLUB }, { _id: 1 }).lean(), `workspace ${CLUB}`);
+await withWorkspace(String(club._id), async () => {
+  const teacher = clubPerson('faculty1');
+  const student = clubPerson('student01');
+  for (const [account, preset] of [
+    [teacher, 'teacher'],
+    [student, 'student'],
+  ] as const) {
+    const role = found(await Role.findOne({ preset }, { _id: 1 }).lean(), `role ${preset}`);
+    const { _id: userId, name, email } = account;
+    await upsert(Membership, { userId }, { userId, name, email, roleIds: [role._id], addedBy: runner._id });
+  }
+  await Membership.updateMany({}, { $set: { lastUsedAt: new Date('2026-07-01T00:00:00+05:30') } });
+  const department = found(
+    await upsert(Department, { code: 'CODE' }, { code: 'CODE', name: 'Coding' }),
+    'department CODE',
+  );
+  const program = found(
+    await upsert(
+      Program,
+      { code: 'EVENING' },
+      { code: 'EVENING', name: 'Evening classes', departmentId: department._id, durationSemesters: 1 },
+    ),
+    'programme EVENING',
+  );
+  const batch = found(
+    await upsert(
+      Batch,
+      { programId: program._id, startYear: 2026 },
+      { programId: program._id, name: '2026', startYear: 2026, sections: ['A'] },
+    ),
+    'batch EVENING 2026',
+  );
+  const term = found(
+    await upsert(
+      Term,
+      { code: '2026-27' },
+      {
+        code: '2026-27',
+        name: 'Year 2026–27',
+        academicYear: '2026-27',
+        startsOn: new Date('2026-07-01T00:00:00+05:30'),
+        endsOn: new Date('2027-06-30T00:00:00+05:30'),
+        status: 'current',
+      },
+    ),
+    'term 2026-27',
+  );
+  const course = found(
+    await upsert(
+      Course,
+      { code: 'CLUB101' },
+      {
+        code: 'CLUB101',
+        title: 'Python for Beginners',
+        credits: { theory: 0, practice: 0, project: 0 },
+        status: 'active',
+      },
+    ),
+    'course CLUB101',
+  );
+  const offering = found(
+    await upsert(
+      Offering,
+      { courseId: course._id, termId: term._id, batchId: batch._id, section: 'A' },
+      {
+        courseId: course._id,
+        termId: term._id,
+        batchId: batch._id,
+        section: 'A',
+        programId: program._id,
+        departmentId: department._id,
+        category: 'skill',
+        credits: course.credits,
+        evaluation: null,
+        title: 'CLUB101 · Python for Beginners · 2026-27 · A',
+        facultyIds: [teacher._id],
+        status: 'active',
+      },
+    ),
+    'offering CLUB101 A',
+  );
+  await upsert(
+    Enrollment,
+    { offeringId: offering._id, studentId: student._id },
+    { offeringId: offering._id, studentId: student._id, status: 'active' },
+  );
+  console.log('Seeded Evening Coding Club: 1 course; faculty1 teaches and student01 learns there too.');
 });
 await mongoose.disconnect();

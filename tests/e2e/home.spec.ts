@@ -10,7 +10,7 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/(home|learning)$/);
 }
 
 test('a teacher’s quick actions ask which course, and the low band is one click from Home', async ({ page }) => {

@@ -64,14 +64,22 @@ export async function session() {
 
 export async function signIn(user: { id: string; sessionVersion: number }): Promise<void> {
   const s = await session();
+  // M19: they start in the workspace they used last. Named in the cookie, so switching in one browser never moves
+  // another; kept when the same person signs in again here (a changed password).
+  if (s.uid !== user.id || !s.ws) {
+    await db();
+    const last = await acrossWorkspaces(() =>
+      Membership.findOne({ userId: user.id, status: 'active' }, { workspaceId: 1 }).sort({ lastUsedAt: -1 }).lean(),
+    );
+    if (last) s.ws = String(last.workspaceId);
+    else delete s.ws;
+  }
   s.uid = user.id;
   s.sv = user.sessionVersion;
-  delete s.ws;
   await s.save();
 }
 
-// M19: the workspace this browser works in. Setting the cookie in an action also makes the page the action redirects
-// to read the viewer again, in it.
+// M19: the workspace this browser works in from now on.
 export async function setWorkspace(workspaceId: string): Promise<void> {
   const s = await session();
   s.ws = workspaceId;

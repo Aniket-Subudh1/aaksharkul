@@ -264,7 +264,7 @@ A platform-wide collection is read only through DAL functions that filter by the
 | A script | `withWorkspace(id, fn)` (`scripts/seed.ts` writes its demo workspace this way) |
 | A test | the workspace `tests/setup.ts` makes and sets as the fallback (`setFallbackWorkspace`, used nowhere else) |
 
-Until M19 T7 adds switching, a person's active workspace is the membership they used most recently.
+A person's active workspace is the one the session names (`ws`, §8.4), set at sign-in to the membership they used most recently.
 
 With no workspace in scope, a query on a tenant-owned collection **throws**. Nothing falls back to "all workspaces".
 
@@ -273,7 +273,7 @@ With no workspace in scope, a query on a tenant-owned collection **throws**. Not
 `acrossWorkspaces(fn)` runs `fn` with tenant filtering off. It is allowed only in:
 
 - the superadmin console (`app/(platform)/**` and its DAL), where every entry into a workspace is written to that workspace's audit log;
-- "My learning", the notification list and the workspace switcher, which read the signed-in person's own memberships, enrolments and notices in every workspace, always filtered by their account id;
+- "My learning" (`lib/data/learning.ts`), the notification list (`lib/data/notifications.ts`) and the workspace switcher (`lib/data/workspaces.ts`), which read the signed-in person's own memberships, enrolments and notices in every workspace, always filtered by their account id;
 - the marketplace and public pages (M21), which read only published listings of active workspaces;
 - the session, which finds the signed-in person's own memberships to know their workspace (`lib/auth/session.ts`), and accepting an invitation, which writes the name the person chose on their own memberships (`lib/auth/sign-in.ts`);
 - a webhook that must find a record's workspace by an id the vendor gave, and a public link that must find its workspace by its token (a test's share link `t/[token]`, a meeting guest's link `m/[token]`, a certificate check `v/[code]`), each reading only that workspace id.

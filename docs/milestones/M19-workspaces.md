@@ -523,6 +523,7 @@ Cache tags expired: the actor's `screens` tag always (02 §6.2); none server-sid
 - `POST /api/mobile/v1/auth/sign-in`: the token's `ws` is the most recently used membership where the person learns.
 - `GET /api/mobile/v1/me`: adds `workspace: { slug, name }` and `workspaces: [{ slug, name }]` (where they learn).
 - `POST /api/mobile/v1/me/workspace` `{ slug }`: checks the membership, revokes the old `jti`, answers a new token for that workspace.
+- Notifications and the unread count are those of the token's workspace; a test link of another workspace is `404`, as the app could not open its test.
 
 ### 8.7 Jobs (T4)
 
@@ -701,7 +702,15 @@ Done (`PROGRESS.md`). As built:
 
 ### T7 · Switching
 
-The switcher and the banner change the shell. Show the owner a mock-up of both first (§19 Q1); build after approval.
+Done (`PROGRESS.md`). As built, from the mock-up the owner approved on 17 Dec 2026 (§19 Q1):
+
+1. **The switcher** (`AppSwitcher` in `components/app-nav.tsx`) is a panel of its own under the logo. Open, it shows the current workspace as a picture with its name on the building's board, the other workspaces as a building for their kind with the person's role, then **Create a workspace** and **My learning**. Every workspace is a plain link to `/switch`, so entering one is a page load.
+2. **The artwork** (`public/art`, made by `scripts/art/school.py`): a school on a ruled notebook, built across sign-up's three steps (the plot, the walls, the school with the typed name on its board), and one building for each kind. `/login`, `/forgot-password` and `/reset-password` share the split screen (`components/auth-screen.tsx`).
+3. **Session:** sign-in puts the workspace used last into `ws`, so a switch in one browser does not move another.
+4. **A path that enters a workspace** (`entersWorkspace`, `lib/domain/workspace.ts`: `/switch`, or any page with `?w=`) is answered by sign-in and sign-up as `{ next }` and opened as a page load. A test link opened by someone signed in elsewhere does the same.
+5. **Landing** (`landingOf`): someone who only learns, wherever they are a member, lands on **My learning**; anyone else on Home.
+6. **Notifications** come from every workspace on the web; one of another workspace posts to `/notifications/open`, which marks it read and goes through the switch. The app lists only those of its token's workspace.
+7. **Tabs:** `WorkspaceTab` carries the workspace id (`data-ws`) that `ActionForm` sends as `$ws`, and shows the banner.
 
 ### T8 · People and Roles
 
@@ -802,7 +811,7 @@ A person walks these on a fresh local database (`npm run db:indexes && npm run d
 
 | # | Question | For | Recommendation | Blocks |
 |---|---|---|---|---|
-| Q1 | The switcher at the top of the menu and the superadmin's banner change the shell. Approve a mock-up before they are built? | @owner | Yes: a mock-up of the menu's top with the switcher open, and of a page with the banner | T7, T9 (frontend parts) |
+| Q1 | The switcher at the top of the menu and the superadmin's banner change the shell. Approve a mock-up before they are built? | @owner | Settled 17 Dec 2026: the switcher in a panel of its own with the school artwork, and both banners (light orange for another tab, black for the superadmin) under the top bar | — |
 | Q2 | Should a workspace's kind also be choosable at sign-up ("I teach on my own / I run an institute / a university")? | @owner | No: every self-serve workspace starts Individual (01 §6.2); Institute and University are set by the superadmin on request, which also lifts the invitation limits | — |
 | Q3 | When may the test server's database and storage bucket be wiped and reseeded with the neutral seed? | @owner | At the first deploy of M19, during a quiet hour, after the owner's word | deploying M19 |
 | Q4 | Who updates the student app (a separate project) for the workspace in its token and the workspace switch? | @owner | The app's maintainer, after T7; until then the app keeps working with the most recently used workspace | the app's release |

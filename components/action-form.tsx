@@ -15,7 +15,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmSubmit } from '@/components/confirm-submit';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
-import type { ActionResult } from '@/lib/errors';
+import { TAB_WORKSPACE, type ActionResult } from '@/lib/errors';
 
 type Result = ActionResult<unknown> | null;
 const FormErrors = createContext<Partial<Record<string, string[]>> | undefined>(undefined);
@@ -108,6 +108,10 @@ export function ActionForm({
         // The button that submitted the form posts its own name and value (M04: "Save and open the next").
         const submitter = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
         const fd = new FormData(event.currentTarget, submitter);
+        // M19 (J6): which workspace this page belongs to (app-nav's WorkspaceTab), so that a form left open in a tab is
+        // refused after a switch in another.
+        const workspace = document.querySelector<HTMLElement>('[data-ws]')?.dataset.ws;
+        if (workspace) fd.set(TAB_WORKSPACE, workspace);
         startTransition(() => formAction(fd));
       }}
       className="grid gap-5"

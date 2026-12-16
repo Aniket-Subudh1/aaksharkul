@@ -3,15 +3,15 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
-import { EnvelopeSimpleIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { confirmSignup, createWorkspace, resendSignupCode, startSignup } from './actions';
 import { ActionForm, Field } from '@/components/action-form';
-import { PageIcon, type PageIconName } from '@/components/page-icon';
+import { AUTH_ART, AUTH_INPUT, AuthHeading, AuthScreen, AuthSkeleton } from '@/components/auth-screen';
 import { PasswordInput } from '@/components/password-input';
+import { SchoolArt } from '@/components/school-art';
+import { NamedSchool, SchoolNaming, WorkspaceNameInput } from '@/components/school-board';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
 import { getViewer } from '@/lib/auth/session';
 import { getPendingSignup } from '@/lib/data/users';
 import { NextPath } from '@/lib/schemas/auth';
@@ -20,48 +20,36 @@ import { objectId } from '@/lib/schemas/common';
 export const metadata: Metadata = { title: 'Create your account' };
 
 // M19 (WSP-01, J1): three steps on one page, each a short form (a UX-01 exception): the account, the code e-mailed to
-// confirm the address, the workspace's name. `next` is kept through them and skips the last.
+// confirm the address, the workspace's name. `next` is kept through them and skips the last. Beside the form a school is
+// built, a stage a step (17 Dec 2026): the plot, the walls, then the school with the name typed on its board.
 const Search = z.object({
   otp: objectId.optional().catch(undefined),
   step: z.literal('workspace').optional().catch(undefined),
   next: NextPath.optional().catch(undefined),
 });
 
-const INPUT = 'h-10';
 const withNext = (path: string, next?: string) => (next ? `${path}?next=${encodeURIComponent(next)}` : path);
 
 export default function SignupPage({ searchParams }: PageProps<'/signup'>) {
   return (
-    <Suspense fallback={<StepSkeleton />}>
+    <Suspense fallback={<AuthSkeleton />}>
       <Signup searchParams={searchParams} />
     </Suspense>
   );
 }
 
-function StepSkeleton() {
+// With `next` there is no third step.
+function Progress({ step, next }: { step: 1 | 2 | 3; next?: string }) {
+  const of = next ? 2 : 3;
   return (
-    <div className="grid gap-8" aria-busy="true" aria-label="Loading">
-      <div className="grid justify-items-center gap-2">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-4 w-full" />
-      </div>
-      <div className="grid gap-5">
-        <Skeleton className="h-10 rounded-md" />
-        <Skeleton className="h-10 rounded-md" />
-      </div>
-    </div>
-  );
-}
-
-function Heading({ icon, title, line }: { icon: PageIconName; title: string; line?: string }) {
-  return (
-    <div className="grid justify-items-center gap-4 text-center">
-      <PageIcon name={icon} className="size-16" />
-      <div className="grid gap-2">
-        <h1 className="font-display text-3xl leading-tight">{title}</h1>
-        {line && <p className="text-muted-foreground text-sm text-balance">{line}</p>}
-      </div>
-    </div>
+    <p className="text-muted-foreground flex items-center gap-3 text-[0.8125rem]">
+      <span aria-hidden="true" className="flex gap-1.5">
+        {Array.from({ length: of }, (_, i) => (
+          <span key={i} className={`h-[5px] w-9 rounded-full ${i < step ? 'bg-brand' : 'bg-border'}`} />
+        ))}
+      </span>
+      Step {step} of {of}
+    </p>
   );
 }
 
@@ -73,23 +61,26 @@ async function Signup({ searchParams }: { searchParams: PageProps<'/signup'>['se
   return <Account next={next} />;
 }
 
+const plot = <SchoolArt scene="plot" {...AUTH_ART} />;
+
 function Account({ next }: { next?: string }) {
   return (
-    <div className="grid gap-8">
-      <Heading icon="profile" title="Create your account" />
+    <AuthScreen top={<Progress step={1} next={next} />} art={plot} words={['Start with', 'an empty page.']}>
+      <AuthHeading title="Create your account" />
       <ActionForm action={startSignup} submitLabel="Create account" fullWidth>
         {next && <input type="hidden" name="next" value={next} />}
         <Field name="name" label="Your name">
-          <Input name="name" autoComplete="name" required maxLength={120} className={INPUT} />
+          <Input name="name" autoComplete="name" required maxLength={120} className={AUTH_INPUT} />
         </Field>
         <Field name="email" label="E-mail">
           <Input
             name="email"
             type="email"
             autoComplete="email"
+            spellCheck={false}
             placeholder="name@example.com"
             required
-            className={INPUT}
+            className={AUTH_INPUT}
           />
         </Field>
         <Field name="password" label="Password" hint="At least 10 characters.">
@@ -99,7 +90,7 @@ function Account({ next }: { next?: string }) {
             required
             minLength={10}
             maxLength={128}
-            className={INPUT}
+            className={AUTH_INPUT}
           />
         </Field>
       </ActionForm>
@@ -109,7 +100,7 @@ function Account({ next }: { next?: string }) {
           Sign in
         </Link>
       </p>
-    </div>
+    </AuthScreen>
   );
 }
 
@@ -117,25 +108,25 @@ async function ConfirmCode({ otpId, next }: { otpId: string; next?: string }) {
   const pending = await getPendingSignup(otpId);
   if (!pending) {
     return (
-      <div className="grid gap-8">
-        <Heading icon="missing" title="This sign-up has expired" line="Fill in the form again to get a new code." />
-        <Button asChild className="h-10 rounded-md">
+      <AuthScreen top={<Progress step={1} next={next} />} art={plot} words={['Start with', 'an empty page.']}>
+        <AuthHeading title="This sign-up has expired">Fill in the form again to get a new code.</AuthHeading>
+        <Button asChild className="h-11 rounded-xl">
           <Link href={withNext('/signup', next)}>Start again</Link>
         </Button>
-      </div>
+      </AuthScreen>
     );
   }
   return (
-    <div className="grid gap-8">
-      <Heading icon="envelope" title="Check your e-mail" />
-      <p className="flex gap-3 text-sm leading-relaxed">
-        <span className="icon-chip size-9 shrink-0">
-          <EnvelopeSimpleIcon className="size-4.5" />
-        </span>
-        <span>
-          We sent a 6-digit code to <b className="font-semibold">{pending.email}</b>. It works for 10 minutes.
-        </span>
-      </p>
+    <AuthScreen
+      top={<Progress step={2} next={next} />}
+      strip="h-56"
+      art={<SchoolArt scene="walls" {...AUTH_ART} />}
+      words={['The walls', 'are up.']}
+    >
+      <AuthHeading title="Check your e-mail">
+        We sent a 6-digit code to <b className="text-foreground font-semibold">{pending.email}</b>. It works for 10
+        minutes.
+      </AuthHeading>
       <ActionForm action={confirmSignup} submitLabel="Confirm" fullWidth>
         <input type="hidden" name="otpId" value={otpId} />
         {next && <input type="hidden" name="next" value={next} />}
@@ -148,12 +139,12 @@ async function ConfirmCode({ otpId, next }: { otpId: string; next?: string }) {
             maxLength={6}
             required
             autoFocus
-            className={`${INPUT} text-center text-lg font-semibold tracking-[0.5em]`}
+            className="h-15 rounded-xl text-center text-[1.625rem] font-semibold tracking-[0.3em] md:text-[1.625rem]"
           />
         </Field>
       </ActionForm>
-      <div className="grid justify-items-center gap-2 text-center text-sm">
-        <p className="text-muted-foreground">No e-mail? Check spam, or ask for a new code a minute after this one.</p>
+      <div className="text-muted-foreground grid justify-items-center gap-3 text-center text-sm">
+        <p>No e-mail? Check spam, or ask for a new code a minute after this one.</p>
         <ActionForm
           action={resendSignupCode}
           submitLabel="Send a new code"
@@ -165,7 +156,7 @@ async function ConfirmCode({ otpId, next }: { otpId: string; next?: string }) {
           {next && <input type="hidden" name="next" value={next} />}
         </ActionForm>
       </div>
-    </div>
+    </AuthScreen>
   );
 }
 
@@ -173,25 +164,22 @@ async function ConfirmCode({ otpId, next }: { otpId: string; next?: string }) {
 async function NameWorkspace() {
   if (!(await getViewer())) redirect(`/login?next=${encodeURIComponent('/signup?step=workspace')}`);
   return (
-    <div className="grid gap-8">
-      <Heading
-        icon="overview"
-        title="Name your workspace"
-        line="Your students will see this name. You can change it later."
-      />
-      <ActionForm action={createWorkspace} submitLabel="Create workspace" fullWidth>
-        <Field name="name" label="Workspace name">
-          <Input
-            name="name"
-            placeholder="Asha's Physics Classes"
-            required
-            minLength={2}
-            maxLength={80}
-            autoFocus
-            className={INPUT}
-          />
-        </Field>
-      </ActionForm>
-    </div>
+    <SchoolNaming>
+      <AuthScreen
+        top={<Progress step={3} />}
+        strip="h-80"
+        art={<NamedSchool {...AUTH_ART} />}
+        words={['Open', 'the doors.']}
+      >
+        <AuthHeading title="Name your workspace">
+          Your students will see this name. You can change it later.
+        </AuthHeading>
+        <ActionForm action={createWorkspace} submitLabel="Create workspace" fullWidth>
+          <Field name="name" label="Workspace name">
+            <WorkspaceNameInput className={AUTH_INPUT} />
+          </Field>
+        </ActionForm>
+      </AuthScreen>
+    </SchoolNaming>
   );
 }

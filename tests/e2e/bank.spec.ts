@@ -10,7 +10,7 @@ test('without an AI key, drafting with AI says it is not set up', async ({ page 
   await page.getByLabel('Email', { exact: true }).fill('faculty1@seed.example.test');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/(home|learning)$/);
   await page.goto(`/courses?q=${encodeURIComponent(COURSE)}`);
   await page.getByRole('link', { name: COURSE }).click();
   await page.getByRole('tab', { name: 'Question bank' }).click();
