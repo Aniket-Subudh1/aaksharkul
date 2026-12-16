@@ -38,7 +38,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M13 Devsomeware branding | Done — awaiting human validation. On main, pushed 16 Dec 2026 | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026, spelled Aaksharkul from 16 Dec 2026 (entries of those dates); its own mark, the lotus of pages, since 16 Dec 2026 (Q-66) |
 | M14 Roles | Done — awaiting human validation. M14a and M14b on main, pushed 12 Nov 2026 | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
-| M18 Performance | In progress: T0 (baseline, development database, health timings), T1 (fewer database trips) and the first wave of T4 (pre-loaded pages) on 16 Dec 2026 | | Owner request, 16 Dec 2026. Plan, measurements and decisions in `docs/milestones/M18-performance.md` |
+| M18 Performance | In progress: T0, T1, T4 (19 pre-loaded regions) and a first capacity measurement (11 §4.3) on 16 Dec 2026. Not done: T2 (deferred on the evidence), T3, T5, k6 and the indexes | | Owner request, 16 Dec 2026. Plan, measurements and decisions in `docs/milestones/M18-performance.md` |
 
 ## 3. Open questions
 
@@ -5072,3 +5072,32 @@ Pages that are in the browser before the click. Done ahead of T2 and T3 because 
 - `npm run check`: exit 0, 690 tests (the two existing lint warnings). `npm run test:integration`: 33 files, 417 passed. `npm run build`: exit 0.
 - Production server on port 3200 behind the 44 ms proxy. A browser opened 58 pages as an admin and as a student: all rendered, none on the error page, no console error, and the server log had no error.
 - Checks against the local copy, all passed: after another person's change a reload shows it at once and a click back within the minute shows the earlier screen; `/api/beacon` answers 400 to a signed-in bad body and 401 with no session; the sign-out action runs and My courses then asks to sign in; a disabled student's next beacon is 401 and their next click lands on `/login`.
+
+### 2026-12-16 · M18/T4 correction, T1 roster, T6 capacity · Claude Code
+
+**Created** (*changed*)
+- `app/(app)/courses/[offeringId]/assessments/page.tsx`, `people/page.tsx`, `outcomes/page.tsx`, `app/(app)/tests/page.tsx`: live again (`await connection()`). The first wave had made them pre-loadable, and they show records: a student's marks and a test in progress (Assessments, Tests), attendance (People), attainment (Outcomes). Nineteen regions stay pre-loadable. 02 §5.5 lists both sets.
+- `lib/data/workspace.ts`: `listRoster` asks for the access check beside the offering and the enrolments, and for the page's four groups of figures together (last activity, lesson stats, quiz attempts, attendance). It was eight trips deep.
+- `docs/11-OPERATIONS.md` §4.3 (new): the measured capacity of one web process, the rules that follow, and a sizing table for 3,000, 30,000 and 100,000 users at once.
+
+**Found**
+- People with the database 44 ms away: 480 ms before M18, 349 ms now (the skeleton's floor).
+- One production web process with the database local: 90 page renders a second alone, 166 a second at 8 and at 32 requests in flight (p95 65 ms and 260 ms), 158 a second at 128 (p95 1,022 ms). No errors in 15-second runs. The pages were a student's seven commonest, as whole documents of about 160 KB (Home: 134 KB raw, 18 KB gzipped, 12 KB Brotli).
+- First visits with a 350 ms rest on the link, database 44 ms away: My courses 46–52 ms, Users 44 ms, Departments 40 ms. The live pages 344–359 ms.
+
+**Not done** (of the plan Aniket approved)
+- **T2, a server-side cache with invalidation shared through Redis: not built, on purpose.** The measurements moved the gain elsewhere: a page is 6–15 ms on the server once the database is beside it, and the instant pages are instant because the browser holds them, where nothing can drift between servers. A shared cache would now pay only for database load at a scale the load test has not reached. It stays in 11 §4.3 as the step after batching the beacon. Aniket to confirm or ask for it.
+- **T3, frame first on every page: not done.** The three most used screens (Home, a course's Overview, Lessons) are still live and take ~345 ms. Making them fast means splitting each into a pre-loadable part and live parts, or deciding that a progress tick may be a minute old on a re-opened screen.
+- **T5, heavy editors and charts on demand: not done.** A client component's chunk is fetched only when the server renders it, so the static imports in server pages cost a student nothing; the gain is limited to editors inside closed dialogs.
+- **T6: k6 is not installed here**, so `tests/load/*.js` was not written; the figures above come from a plain generator kept outside the repository, on a laptop. The planned indexes and the reports' query plans need a seeded volume (30,000 students) that does not exist yet.
+- `instant()` tests and the browser suite: as in the T4 entry.
+- The test server's distance to Atlas: readable from `/api/health` once deployed; nothing was pushed.
+
+**Assumptions**
+- The sizing table's cost column is an order-of-magnitude guess, not a quote; its planning figure of 80 renders a second per cloud vCPU is half of what this laptop's core did.
+
+**Open questions** — none added to §3. Two decisions for Aniket are in "Not done": T2, and how Home, Overview and Lessons are to be made fast.
+
+**Verification**
+- `npm run check`: exit 0, 690 tests. `npm run test:integration`: 33 files, 417 passed. `npm run build`: exit 0.
+- Rebuilt server behind the 44 ms proxy: 58 pages opened as an admin and a student, none unclean; no error in the server log; the eight safety checks of the T4 entry passed again.

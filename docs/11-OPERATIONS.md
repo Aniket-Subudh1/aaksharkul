@@ -152,6 +152,36 @@ Costs that grow with students watching video are the ones to control:
 
 Illustration (verify current prices before quoting to the client): 40 live classes/day × 60 min × 150 students × 22 days ≈ 7.9 M viewer-minutes per month. At a per-minute delivery rate around $0.001, a per-minute API would bill roughly $7,900/month for delivery alone, before encoding and recorded-lecture viewing. On this stack the same month is the fixed cost of the LiveKit nodes and their bandwidth. R2 prices quoted here are from third-party summaries of Cloudflare's pricing; confirm on Cloudflare's pricing page.
 
+### 4.3 Web capacity, and the path to 100,000 at once (M18)
+
+**Measured, 16 Dec 2026** (one production web process, MongoDB on the same machine, an Apple M5 laptop; a student's seven commonest pages as whole signed-in documents of ~160 KB each; a plain load generator, not yet k6):
+
+| Requests in flight | Throughput | p50 | p95 | Errors |
+|---|---|---|---|---|
+| 1 | 90 /s | 11 ms | 15 ms | 0 |
+| 8 | 166 /s | 47 ms | 65 ms | 0 |
+| 32 | 166 /s | 187 ms | 260 ms | 0 |
+| 128 | 158 /s | 817 ms | 1,022 ms | 0 |
+
+One process is one core's worth: about **165 page renders a second**, and past that requests queue. A page costs 6–15 ms of server time when a query is 1 ms away, and 110–270 ms when it is 44 ms away (two to five trips deep after M18 T1), so:
+
+1. **Keep the database beside the web processes** (same private network, under ~2 ms; `/api/health` reports `mongoMs`). This is worth more than any other change in M18: the same build took fifteen to twenty times longer per page with the database 44 ms away.
+2. **Run one web process per core** behind the load balancer; a Node process does not use a second core.
+3. **Nothing ties a user to a process.** The session is a cookie, and M18's page lifetimes live in the browser (`'use cache: private'`), so no process holds per-user state and no shared cache is needed. The three reference readers of 02 §5.3 differ between processes for at most a minute.
+4. For several processes or machines: build once and run the same build everywhere; set `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` at build time so an action sealed by one process opens on another; set `deploymentId` for rolling deploys; let the proxy compress (measured: Home is 134 KB raw, 18 KB gzipped, 12 KB with Brotli) and pass the stream through unbuffered; serve `/_next/static/*` with its year-long immutable cache header, from a CDN if one is in front (bundled guide `self-hosting.md`).
+
+**Sizing from that number.** A cloud vCPU is slower than this laptop's core; 80 renders a second per vCPU is the planning figure until k6 is run on the real hosts (M11 T2). The documented ratio is one request per user every 10 seconds (02 §11: 3,000 users, 300 requests a second); pre-loaded and re-shown pages make the real ratio lower.
+
+| Users at once | Requests a second | Web tier | MongoDB | Rough monthly cost of these two tiers* |
+|---|---|---|---|---|
+| 3,000 (the signed target) | 300 | 4 vCPU (2 × 2 vCPU, as §4) | 3 × (4 vCPU, 16 GB), as §4 | the §4 starting size |
+| 30,000 | 3,000 | ~40 vCPU (10 × 4 vCPU) | 3 × (8 vCPU, 32 GB) | ₹25,000–50,000 |
+| 100,000 | 10,000 | ~125 vCPU (32 × 4 vCPU) | 3 × (16 vCPU, 64 GB), reports on a secondary | ₹80,000–1,60,000 |
+
+\* An order-of-magnitude guess for low-cost hosts with bandwidth included, not checked against a current price list; to be replaced by a quote. It excludes LiveKit, whose cost follows viewer-minutes (§4.2), and R2. The university has 30,000 students in all, so 3,000 at once is its real peak; the lower rows are for a platform serving many institutions.
+
+What would have to change beyond adding processes, in the order the load test is expected to show it: the Mongo connection pool (`maxPoolSize: 20` a process, 04 §6.2) against the database's connection limit; the video beacon (one request per watching student every 30 s, six reads and writes each, `app/api/beacon/route.ts`), which at 100,000 watchers is ~3,300 requests a second by itself and should be batched; the reports' whole-term aggregates, which should read the nightly snapshots; and shared reference data, which is where a server-side cache with a Redis-shared invalidation would pay (deferred, 02 ADR-23).
+
 ## 5. Build and deploy
 
 **Dockerfile** (multi-stage, two targets):

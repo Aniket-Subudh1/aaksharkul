@@ -1,6 +1,5 @@
-import { cacheLife } from 'next/cache';
-import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
@@ -34,17 +33,14 @@ const Search = z.object({
 export default function TestsPage({ searchParams }: PageProps<'/tests'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Preload>
-        <Tests searchParams={searchParams} />
-      </Preload>
+      <Tests searchParams={searchParams} />
     </Suspense>
   );
 }
 
 // TP-02: tests outside any course. Staff make and run their own; everyone sees the tests a share link let them into.
 async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['searchParams'] }) {
-  'use cache: private';
-  cacheLife('screen');
+  await connection();
   const { page, view, q, mode, state, new: open } = Search.parse(await searchParams);
   const list = await listTests(view ?? 'own', { q, mode, state }, page);
   const query = {

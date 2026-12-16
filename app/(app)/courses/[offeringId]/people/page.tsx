@@ -1,6 +1,5 @@
-import { cacheLife } from 'next/cache';
-import { Preload } from '@/components/preload';
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
@@ -70,9 +69,7 @@ const Search = z.object({
 export default function PeoplePage({ params, searchParams }: PageProps<'/courses/[offeringId]/people'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Preload>
-        <People params={params} searchParams={searchParams} />
-      </Preload>
+      <People params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
@@ -86,8 +83,7 @@ async function People({
   params: PageProps<'/courses/[offeringId]/people'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/people'>['searchParams'];
 }) {
-  'use cache: private';
-  cacheLife('screen');
+  await connection();
   const { offeringId } = await params;
   const { page, q, status, band, trend, sort, new: open } = Search.parse(await searchParams);
   const [workspace, roster] = await Promise.all([

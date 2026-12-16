@@ -1,7 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { notFound } from 'next/navigation';
-import { Types } from 'mongoose';
+import { isValidObjectId, Types } from 'mongoose';
 import {
   enrolledOfferingIds,
   managesDepartment,
@@ -656,14 +656,19 @@ export type Roster = {
 // the search runs on that bounded set (users by _id); the page then reads only its own rows' lesson progress.
 export async function listRoster(offeringId: string, page: number, filter: RosterFilter = {}): Promise<Roster> {
   const viewer = await requireViewer();
-  if ((await offeringAccess(viewer, offeringId)) === 'learn') notFound();
   await db();
-  const offering = await Offering.findById(offeringId, { category: 1, evaluation: 1 }).lean();
-  if (!offering) notFound();
+  // M18: the access check beside the two reads that do not depend on it; a refused viewer gets neither (the check
+  // rejects the lot). An id that is not one fails the check and must not reach the reads, which would throw on it.
+  const known = isValidObjectId(offeringId);
+  const [access, offering, enrolments] = await Promise.all([
+    offeringAccess(viewer, offeringId),
+    known ? Offering.findById(offeringId, { category: 1, evaluation: 1 }).lean() : null,
+    known
+      ? Enrollment.find({ offeringId }, { studentId: 1, status: 1, engagement: 1 }).limit(MAX_ENROLLMENTS).lean()
+      : [],
+  ]);
+  if (access === 'learn' || !offering) notFound();
   const skill = offering.category === 'skill';
-  const enrolments = await Enrollment.find({ offeringId }, { studentId: 1, status: 1, engagement: 1 })
-    .limit(MAX_ENROLLMENTS)
-    .lean();
   const shown = enrolments.filter(
     (e) =>
       (!filter.status || e.status === filter.status) &&
@@ -712,53 +717,79 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
           User.countDocuments(userFilter),
         ]);
   const studentIds = students.map((s) => s._id);
-  const lastActive = await EngagementDaily.aggregate<{ _id: Types.ObjectId; day: string }>([
+  // M18: the page's four groups of figures are independent, so they are read together.
+  const lastActiveRead = EngagementDaily.aggregate<{ _id: Types.ObjectId; day: string }>([
     { $match: { offeringId: new Types.ObjectId(offeringId), studentId: { $in: studentIds } } },
     { $group: { _id: '$studentId', day: { $max: '$day' } } },
   ]);
-  const lastActiveOf = new Map(lastActive.map((row) => [String(row._id), row.day]));
-
   // T9: per student on this page, completed published lessons, watched time and last activity (one $group).
-  const publishedIds = skill ? await Lesson.distinct('_id', { offeringId, published: true }) : [];
-  const stats = skill
-    ? await LessonProgress.aggregate<{
-        _id: Types.ObjectId;
-        completed: number;
-        watchedSec: number;
-        lastActiveAt: Date | null;
-      }>([
-        { $match: { offeringId: new Types.ObjectId(offeringId), studentId: { $in: studentIds } } },
+  const statsRead = async () => {
+    const publishedIds = skill ? await Lesson.distinct('_id', { offeringId, published: true }) : [];
+    const stats = skill
+      ? await LessonProgress.aggregate<{
+          _id: Types.ObjectId;
+          completed: number;
+          watchedSec: number;
+          lastActiveAt: Date | null;
+        }>([
+          { $match: { offeringId: new Types.ObjectId(offeringId), studentId: { $in: studentIds } } },
+          {
+            $group: {
+              _id: '$studentId',
+              completed: {
+                $sum: {
+                  $cond: [{ $and: [{ $gt: ['$completedAt', null] }, { $in: ['$lessonId', publishedIds] }] }, 1, 0],
+                },
+              },
+              watchedSec: { $sum: '$watchedSec' },
+              lastActiveAt: { $max: '$updatedAt' },
+            },
+          },
+        ])
+      : [];
+    return { publishedIds, stats };
+  };
+  // M04 T9: the class's quizzes (at most 200, A-102) and this page's attempts at them.
+  const quizRead = async () => {
+    const quizzes = skill
+      ? await Assessment.find(
+          { offeringId, mode: 'quiz', status: { $ne: 'draft' } },
+          { status: 1, maxMarks: 1, attemptPolicy: 1 },
+        )
+          .limit(ASSESSMENT_LIMITS.perOffering)
+          .lean()
+      : [];
+    const quizAttempts =
+      quizzes.length > 0
+        ? await Submission.find(
+            { assessmentId: { $in: quizzes.map((q) => q._id) }, studentId: { $in: studentIds } },
+            { assessmentId: 1, studentId: 1, attemptNo: 1, status: 1, total: 1 },
+          ).lean()
+        : [];
+    return { quizzes, quizAttempts };
+  };
+  // M03 T9: each student's finished classes (a row has a status once its class is finalized or marked, A-72), for the
+  // whole class at once: the page's rows and the "below the minimum" tile (index offeringId, studentId).
+  const liveRead = skill
+    ? []
+    : Attendance.aggregate<{ _id: Types.ObjectId; attended: number; held: number }>([
+        { $match: { offeringId: new Types.ObjectId(offeringId), status: { $in: ['present', 'absent'] } } },
         {
           $group: {
             _id: '$studentId',
-            completed: {
-              $sum: {
-                $cond: [{ $and: [{ $gt: ['$completedAt', null] }, { $in: ['$lessonId', publishedIds] }] }, 1, 0],
-              },
-            },
-            watchedSec: { $sum: '$watchedSec' },
-            lastActiveAt: { $max: '$updatedAt' },
+            attended: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } },
+            held: { $sum: 1 },
           },
         },
-      ])
-    : [];
+      ]);
+  const [lastActive, { publishedIds, stats }, { quizzes, quizAttempts }, live] = await Promise.all([
+    lastActiveRead,
+    statsRead(),
+    quizRead(),
+    liveRead,
+  ]);
+  const lastActiveOf = new Map(lastActive.map((row) => [String(row._id), row.day]));
   const statsById = new Map(stats.map((row) => [String(row._id), row]));
-  // M04 T9: the class's quizzes (at most 200, A-102) and this page's attempts at them.
-  const quizzes = skill
-    ? await Assessment.find(
-        { offeringId, mode: 'quiz', status: { $ne: 'draft' } },
-        { status: 1, maxMarks: 1, attemptPolicy: 1 },
-      )
-        .limit(ASSESSMENT_LIMITS.perOffering)
-        .lean()
-    : [];
-  const quizAttempts =
-    quizzes.length > 0
-      ? await Submission.find(
-          { assessmentId: { $in: quizzes.map((q) => q._id) }, studentId: { $in: studentIds } },
-          { assessmentId: 1, studentId: 1, attemptNo: 1, status: 1, total: 1 },
-        ).lean()
-      : [];
   const quizStats = (studentId: string) => {
     const mine = quizAttempts.filter((a) => String(a.studentId) === studentId);
     return {
@@ -776,20 +807,6 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
       ),
     };
   };
-  // M03 T9: each student's finished classes (a row has a status once its class is finalized or marked, A-72), for the
-  // whole class at once: the page's rows and the "below the minimum" tile (index offeringId, studentId).
-  const live = skill
-    ? []
-    : await Attendance.aggregate<{ _id: Types.ObjectId; attended: number; held: number }>([
-        { $match: { offeringId: new Types.ObjectId(offeringId), status: { $in: ['present', 'absent'] } } },
-        {
-          $group: {
-            _id: '$studentId',
-            attended: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } },
-            held: { $sum: 1 },
-          },
-        },
-      ]);
   const liveById = new Map(live.map((row) => [String(row._id), row]));
   // The offering's own copy of the evaluation policy decides (05 §3.8); one made before it had the field uses today's.
   const policy = SETTINGS.evaluation.schema.safeParse(offering.evaluation);
