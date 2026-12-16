@@ -14,10 +14,14 @@ export const cacheTags = {
   workspace: (offeringId: string) => `workspace:${offeringId}`,
   // A catalogue course's code, title and coordinator, shown on each of its offerings.
   course: (courseId: string) => `course:${courseId}`,
+  // Nothing on a server carries this one. Every Server Action expires it (`lib/action.ts`) so that the browser of the
+  // person acting drops the page regions it holds; the cache handler does not pass it on to other processes.
+  screens: (userId: string) => `${BROWSER_ONLY}${userId}`,
 };
 
 // The same three values as in `cache-handler.mjs`, which cannot import from the app (`lib/cache-tags.test.ts` holds
 // them together).
+export const BROWSER_ONLY = 'screens:';
 export const CHANNEL = 'lms:cache:expired';
 export const TAG_KEY = 'lms:cache:tag:';
 export const TAG_TTL_SECONDS = 2 * 60 * 60;

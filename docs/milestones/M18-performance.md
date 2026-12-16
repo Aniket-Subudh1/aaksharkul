@@ -72,6 +72,7 @@ Read 02 §5 and §6, 04 §3, §6.4 and §6.7, 09 §9, and in `node_modules/next/
 | `content:<offeringId>` | the offering's lesson tree; the lesson totals in its header | every lesson and module action in `courses/[offeringId]/content/actions.ts`; the media worker (`expireTags`) |
 | `workspace:<offeringId>` | the count of students in the header | `changeEnrollments`, `addStudent`, `setEnrollmentStatus` |
 | `course:<courseId>` | the course's code, title and coordinator in the headers of its offerings | `saveCourse`, `setCoordinator` |
+| `screens:<userId>` | nothing on a server: it makes the acting person's browser drop the page regions it holds (02 §5.5) | every Server Action, in `lib/action.ts` |
 
 Not expired per record, so they show after the entry's life (five minutes to an hour): a course's title after a courseware re-import, and a person's name after a user import.
 

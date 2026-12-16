@@ -19,6 +19,9 @@ const MAX_BYTES = 64 * 1024 * 1024;
 export const CHANNEL = 'lms:cache:expired';
 export const TAG_KEY = 'lms:cache:tag:';
 export const TAG_TTL_SECONDS = 2 * 60 * 60;
+// Tags that no server entry carries: every action expires one so that the acting person's browser drops the screens
+// it holds (`lib/action.ts`). They are not passed on to other processes.
+export const BROWSER_ONLY = 'screens:';
 
 /**
  * @typedef {{ value: Uint8Array, tags: string[], stale: number, timestamp: number, expire: number, revalidate: number }} Stored
@@ -176,12 +179,13 @@ const handler = {
     /** @type {Expiry} */
     const expiry = { tags, at: Date.now(), expire: durations?.expire, serveStale: durations !== undefined };
     mark(expiry);
-    if (!publisher) return;
+    const shared = tags.filter((tag) => !tag.startsWith(BROWSER_ONLY));
+    if (!publisher || shared.length === 0) return;
     const batch = publisher.multi();
     // The keys record immediate expiry only: a tag that may still be served stale needs no catching up.
     if (!expiry.serveStale)
-      for (const tag of tags) batch.set(`${TAG_KEY}${tag}`, String(expiry.at), 'EX', TAG_TTL_SECONDS);
-    batch.publish(CHANNEL, JSON.stringify(expiry));
+      for (const tag of shared) batch.set(`${TAG_KEY}${tag}`, String(expiry.at), 'EX', TAG_TTL_SECONDS);
+    batch.publish(CHANNEL, JSON.stringify({ ...expiry, tags: shared }));
     // If Redis cannot be reached the write that caused this has already happened and this process has forgotten the
     // entry, so the action must not fail: the other processes catch up from the keys, or when the entry's life ends.
     await batch.exec().catch(report);

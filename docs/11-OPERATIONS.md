@@ -163,6 +163,15 @@ Illustration (verify current prices before quoting to the client): 40 live class
 | 32 | 166 /s | 187 ms | 260 ms | 0 |
 | 128 | 158 /s | 817 ms | 1,022 ms | 0 |
 
+**With k6, the same day** (`tests/load`, 10 §3.1; four web processes, the 30,000-student database of `scripts/seed-load.ts`, MongoDB and Redis on the same laptop):
+
+| Scenario (02 §11) | Requests | Failed | Median | p95 | Limit |
+|---|---|---|---|---|---|
+| `pages.js`: 300 requests a second for ten minutes, a student's seven commonest pages | 180,001 | 0 | 13.9 ms | 35.6 ms | p95 < 800 ms, < 0.5 % failed |
+| `beacon.js`: 3,000 watching students reporting every 30 s, ten minutes | 60,001 | 0 | 17.3 ms | 21.2 ms | the same |
+
+So the code meets the signed target with a wide margin where the database is beside it. What this does not show is the real hosts: a cloud vCPU is slower than this laptop's core, and the load generator shared the machine.
+
 One process is one core's worth: about **165 page renders a second**, and past that requests queue. A page costs 6–15 ms of server time when a query is 1 ms away, and 110–270 ms when it is 44 ms away (two to five trips deep after M18 T1), so:
 
 1. **Keep the database beside the web processes** (same private network, under ~2 ms; `/api/health` reports `mongoMs`). This is worth more than any other change in M18: the same build took fifteen to twenty times longer per page with the database 44 ms away.

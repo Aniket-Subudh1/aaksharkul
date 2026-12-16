@@ -207,12 +207,30 @@ For each new DAL read: one test that a user with access gets the data and one th
 
 Journeys added per milestone are listed in each milestone file; together they form the release suite.
 
+### 3.1 Navigation and load tests (M18)
+
+**Navigation** — `tests/e2e/navigation.spec.ts` uses `instant()` from `@next/playwright`: inside it nothing that must come from the server after a click can show, so it proves a pre-loadable page (02 §5.5) was in the browser before the click. It also holds that a click between pages shows no skeleton (02 §5.1). It needs `npm run build:e2e`; CI's e2e job builds that way.
+
+**Load** — k6 (`brew install k6`), against a production build and a database of the size 02 §11 names:
+
+```
+MONGODB_URI='mongodb://localhost:27017/lms_load?replicaSet=rs0' npx tsx --env-file=.env.e2e --conditions=react-server scripts/seed.ts --e2e
+MONGODB_URI='mongodb://localhost:27017/lms_load?replicaSet=rs0' npm run db:indexes:e2e
+MONGODB_URI='mongodb://localhost:27017/lms_load?replicaSet=rs0' npm run db:seed:load -- --sessions 3000
+# one web process per core, each with MONGODB_URI set as above and its own PORT
+k6 run -e BASE_URLS=http://localhost:3200,http://localhost:3201 tests/load/pages.js
+k6 run -e BASE_URLS=http://localhost:3200,http://localhost:3201 tests/load/beacon.js
+```
+
+`scripts/seed-load.ts` adds 30,000 students in 300 classes of 500 with the rows that grow with them (150,000 enrolments and internal marks, 300,000 notifications, 600,000 lesson-progress and attendance rows, 200,000 audit rows), and with `--sessions` writes the session cookies the scripts use (`tests/load/.sessions.json`, gitignored, good for 12 hours; run it again with `--sessions` to renew them). `pages.js` is 300 requests a second for ten minutes over a student's seven commonest pages; `beacon.js` is 3,000 watching students reporting every 30 seconds. Both fail unless p95 < 800 ms and errors < 0.5 %. Not written yet: the autosave and code-run scenarios of M11 T2, and signing in itself (the sessions are sealed, so the login limit of 09 §4 does not shape the result; Q-33).
+
 ## 4. npm scripts (created in M00)
 
 | Script | Command | Purpose |
 |---|---|---|
 | `dev` | `next dev` | Local web |
 | `build` | `next build` | Production build (standalone output) |
+| `build:e2e` | `EXPOSE_TESTING_API=1 next build` | The build the browser tests run against: it carries Next's testing API, which `instant()` in `tests/e2e/navigation.spec.ts` needs (M18). Never deployed |
 | `start` | `node .next/standalone/server.js` | Production web (Docker copies `.next/static` — and `public/` once it has files — into the standalone folder) |
 | `start:local` | `cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/ && node --env-file-if-exists=.env --env-file-if-exists=.env.local .next/standalone/server.js` (add `cp -r public .next/standalone/` when `public/` gets its first file — git does not keep empty folders) | Run a production build locally (`next start` does not work with `output: 'standalone'` — verified warning) |
 | `start:e2e` | `cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/ && node --env-file=.env.e2e .next/standalone/server.js` (`.env.e2e` sets `PORT=3100`) | Playwright target |
@@ -222,6 +240,7 @@ Journeys added per milestone are listed in each milestone file; together they fo
 | `db:seed` | `tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --conditions=react-server scripts/seed.ts` | Development data: the e2e fixture structure above plus four CSE courses whose code, credits and content are their courseware pages (`tests/fixtures/courseware/` 1137 CUCS1002, 750 CUTM1884, 334 CUTM1900, 461 CUTM1019), each offered to section A with the twenty students. Users stay invited (needs an existing administrator) unless `SEED_PASSWORD` is set: then every account is active with it and `admin@seed.cutm.test` is created. Only a local MongoDB is seeded unless `npm run db:seed -- --allow-remote` names a hosted development database; never with `NODE_ENV=production` |
 | `db:indexes:e2e` | `tsx --env-file=.env.e2e --conditions=react-server scripts/sync-indexes.ts` | Collections and indexes in the e2e database (the production server does not auto-create them) |
 | `db:seed:e2e` | `tsx --env-file=.env.e2e --conditions=react-server scripts/seed.ts --e2e` | e2e fixtures with passwords |
+| `db:seed:load` | `tsx --env-file=.env.e2e --conditions=react-server scripts/seed-load.ts` | Load-test volume (M18, §3.1): refuses any database that is not local and named `*_load` |
 | `db:migrate:catalog-v2` | `tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --conditions=react-server scripts/migrate-catalog-v2.ts` | One-off move of an M01/M02 database to catalogue v2 (11 §5.1); a second run changes nothing |
 | `s3:setup:e2e` | `tsx --env-file=.env.e2e --conditions=react-server scripts/s3-setup.ts` | The e2e bucket and its CORS rule (M02) |
 | `admin:create` | `tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --conditions=react-server scripts/create-admin.ts` | First admin account |

@@ -5,6 +5,9 @@ const viewer = vi.fn();
 vi.mock('@/lib/auth/session', () => ({ getViewer: () => viewer() }));
 const logError = vi.fn();
 vi.mock('@/lib/log', () => ({ log: { error: logError } }));
+const updateTag = vi.fn();
+vi.mock('next/cache', () => ({ refresh: vi.fn(), updateTag }));
+vi.mock('@/lib/queue', () => ({ redis: () => ({}) }));
 
 describe('action()', () => {
   it('rejects anonymous, wrong role and invalid input before running', async () => {
@@ -27,6 +30,22 @@ describe('action()', () => {
     expect(run).not.toHaveBeenCalled();
     viewer.mockResolvedValueOnce({ id: '1', name: 'F', email: 'u@x.in', roles: ['faculty'] });
     expect(await act({ title: 'abcd' })).toEqual({ ok: true, data: 'ran' });
+  });
+
+  it('tells the browser of whoever acts to drop the screens it holds, except from the mobile API', async () => {
+    const { action, fromMobileApi } = await import('@/lib/action');
+    const act = action({ input: z.object({}), roles: ['faculty'] }, async () => 'ran');
+    const faculty = { id: '7', name: 'F', email: 'u@x.in', roles: ['faculty'] };
+
+    updateTag.mockClear();
+    viewer.mockResolvedValueOnce(faculty);
+    await act({});
+    expect(updateTag).toHaveBeenCalledExactlyOnceWith('screens:7');
+
+    updateTag.mockClear();
+    viewer.mockResolvedValueOnce(faculty);
+    await fromMobileApi.run(true, () => act({}));
+    expect(updateTag).not.toHaveBeenCalled();
   });
 
   it('maps thrown errors to results without leaking the exception', async () => {

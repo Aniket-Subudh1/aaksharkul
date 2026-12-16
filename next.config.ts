@@ -40,6 +40,9 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: '2mb' },
     optimizePackageImports: ['@phosphor-icons/react'],
     instantInsights: { validationLevel: 'manual-warning' },
+    // `instant()` in tests/e2e/navigation.spec.ts needs Next's testing API in the build it runs against. Only a build
+    // made for the browser tests asks for it (`npm run build:e2e`); a deployed build never has it.
+    exposeTestingApiInProductionBuild: process.env.EXPOSE_TESTING_API === '1',
   },
   turbopack: {
     rules: {

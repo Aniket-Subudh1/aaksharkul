@@ -38,7 +38,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M13 Devsomeware branding | Done — awaiting human validation. On main, pushed 16 Dec 2026 | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026, spelled Aaksharkul from 16 Dec 2026 (entries of those dates); its own mark, the lotus of pages, since 16 Dec 2026 (Q-66) |
 | M14 Roles | Done — awaiting human validation. M14a and M14b on main, pushed 12 Nov 2026 | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
-| M18 Performance | In progress: T0, T1, T4 (19 pre-loaded regions) and a first capacity measurement (11 §4.3) on 16 Dec 2026. Not done: T2 (deferred on the evidence), T3, T5, k6 and the indexes | | Owner request, 16 Dec 2026. Plan, measurements and decisions in `docs/milestones/M18-performance.md` |
+| M18 Performance | In progress: T0–T6 on 16 Dec 2026: fewer database trips, a shared server-side cache, pages with no skeleton on a click, 19 pre-loaded regions, the editor fetched on demand, k6 load tests passed locally (300 requests a second, p95 36 ms). Left: the chart and drag libraries on two student tabs, the autosave and code-run load scenarios, sizing on the real hosts | | Owner request, 16 Dec 2026. Plan, measurements and decisions in `docs/milestones/M18-performance.md` |
 
 ## 3. Open questions
 
@@ -5172,3 +5172,39 @@ The server-side cache, with its expiry shared by every web process. Deferred ear
 
 **Verification**
 - `npm run check`: exit 0, 691 tests. `npm run test:integration`: 33 files, 417 passed. `npm run build`: exit 0; `.next/standalone/cache-handler.mjs` is in the output and the built config points at it.
+
+### 2026-12-16 · M18/T5, T6, the navigation tests, and a regression of T4 · Claude Code
+
+**Created** (*changed* unless marked new)
+- `scripts/seed-load.ts` (new) and `db:seed:load`: 30,000 students in 300 classes of 500 with the rows that grow with them, and the session cookies the load scripts sign in with. Refuses any database that is not local and named `*_load`.
+- `tests/load/pages.js`, `tests/load/beacon.js` (new): the k6 scenarios (a) and (c) of M11 T2. `.gitignore`: `tests/load/.sessions.json`.
+- `lib/models/user.ts`, `docs/05-DATA-MODEL.md`: the index `{ status: 1, _id: -1 }`.
+- `tests/e2e/navigation.spec.ts` (new), `@next/playwright` 16.4.6, `build:e2e`, `next.config.ts` (`exposeTestingApiInProductionBuild` when `EXPOSE_TESTING_API=1`), `.github/workflows/ci.yml` (the e2e job builds with `build:e2e`).
+- `components/rich-text-editor.tsx` keeps the form field and fetches `components/rich-text-editor-tiptap.tsx` (the editor, moved there) with `next/dynamic` when an editor is first shown.
+- **The regression:** `lib/action.ts` expires `cacheTags.screens(viewer.id)` before every action; `cache-handler.mjs` keeps that tag local; `lib/action.test.ts` covers it. `lib/cache-tags.ts`: the tag.
+- Docs: 02 §5.5; 03 §3; 08 §5.2; 09 §9; 10 §3.1 and §4; the tag table in the milestone file.
+
+**Found**
+- **A regression of the first wave of T4, caught by the browser suite and fixed here.** On a pre-loadable page reached by a click, saving did not show: a session added to a course plan, a new project and a saved outcome mapping stayed invisible until a reload or a minute had passed. `refresh()` does not replace a region the browser holds. `catalog.spec.ts` and `projects.spec.ts` passed on the code before M18 (built and run in a separate folder) and failed after; with the fix they pass, and a session added on a plan reached by clicking shows at once. The earlier entry's sentence "an action's `refresh()` clears the browser's cache" was wrong; 02 §5.5 now says what happens.
+- **Load, on this laptop (Apple M5), four web processes, the 30,000-student database, MongoDB and Redis on the same machine:** `pages.js`, 300 requests a second for ten minutes: 180,001 requests, 0 failed, median 13.9 ms, p95 35.6 ms, slowest 1.7 s. `beacon.js`, 100 beacons a second for ten minutes: 60,001 requests, 0 failed, p95 21.2 ms; 3,000 progress rows were written. Both are inside 02 §11 (p95 under 800 ms, under 0.5 % failed).
+- **Query plans at that volume (22 reads):** none scans a collection. One was worth an index: the Users list filtered by a status few accounts have walked all 30,025 users (30 ms); with `{ status: 1, _id: -1 }` it reads none. The other gaps the first audit guessed at are not gaps: the planner already picks the role index for a rare role and the `_id` index for a common one; a user's notifications are sorted in memory, ten rows; the audit log's per-entity and by-date lists are exact. Left as measured: page 400 of the Users list reads 10,000 keys (31 ms); the audit page's "actors in the last 7 days" reads 23,338 rows (19 ms).
+- **Scripts a student downloads:** the Lessons tab, a lesson and the Course plan fetched the editor's library (403 KB before compression) though only teachers get an editor there, because a page's scripts are loaded for whatever it imports, shown or not. Loading the teacher's view of the Lessons page with `next/dynamic` from the server page changed nothing (tried, undone). With the editor behind a client-side import those three pages no longer fetch it.
+- `instant()` works on this build: My courses and Departments are complete inside it after the pointer has rested on their links.
+
+**Not done**
+- The Live tab still fetches the chart library (316 KB before compression) and the Lessons and Syllabus tabs the drag-and-drop library (48 KB) for a student.
+- k6 scenarios (b) autosave and (d) code runs of M11 T2, and signing in under load (Q-33), are not written.
+- The load figures are from one laptop with every service on it. They say the code has room; the sizing in 11 §4.3 still has to be measured on the real hosts.
+- The new index exists where `npm run db:indexes` has been run: the local databases. The test server and production need it run once.
+- The browser suite here: seven tests cannot pass on this machine (no mail, file storage or LiveKit service, and a local AI key that CI does not have): `auth.spec.ts:90`, `bank.spec.ts:8`, both of `content.spec.ts`, `live.spec.ts:32`, `results.spec.ts:42`, `tests.spec.ts:50`. CI has those services.
+
+**Assumptions**
+- Expiring one tag per action is the whole of "a user sees their own change": it relies on Next dropping the browser's held regions whenever a Server Action expires any tag, which the plan check and the two browser tests show on 16.4.6.
+
+**Open questions** — none.
+
+**Verification**
+- `npm run check`: exit 0, 45 files and 692 tests (the two existing lint warnings). `npm run test:integration`: 33 files, 417 passed. `npm run build`: exit 0. `npm run check:bundle`: 364 files scanned, clean.
+- `npm run test:e2e` on a build made with `npm run build:e2e`, a freshly made `lms_e2e` and a local Redis: 23 passed, 7 failed, the seven named under "Not done". Run twice on the same database it fails two more (`admin-structure.spec.ts:25`, `exams.spec.ts:19`), which is the database keeping the first run's work, not the code.
+- The same three specs on the code before M18, in a separate folder: `catalog` and `projects` passed there, so their failure after the first wave was a regression; both pass now.
+- k6 2.4.0: the two runs in "Found", each with both thresholds green.

@@ -118,7 +118,7 @@ jobs:
           LIVEKIT_API_KEY=lmsdevkey
           LIVEKIT_API_SECRET=lms-dev-livekit-secret-at-least-32-chars
           ENV
-      - run: npm run build
+      - run: npm run build:e2e
       - run: npm run db:indexes:e2e
       - run: npm run s3:setup:e2e
       - run: npm run db:seed:e2e

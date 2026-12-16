@@ -38,6 +38,9 @@ userSchema.index({ employeeId: 1 }, { unique: true, partialFilterExpression: { e
 userSchema.index({ 'github.id': 1 }, { unique: true, partialFilterExpression: { 'github.id': { $type: 'number' } } });
 userSchema.index({ batchId: 1, section: 1 });
 userSchema.index({ roles: 1, status: 1 });
+// M18: the Users list filtered by status alone, newest first. Without it a status few accounts have (invited, disabled)
+// walks every user to fill a page (30,025 keys at 30,000 students; none with it).
+userSchema.index({ status: 1, _id: -1 });
 // The faculty picker of the New offering dialog lists a department's faculty by name.
 userSchema.index({ departmentId: 1, roles: 1, name: 1 });
 userSchema.index({ name: 'text', email: 'text', rollNo: 'text' });

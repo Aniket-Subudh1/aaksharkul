@@ -9,5 +9,6 @@ describe('cache tags', () => {
     expect(app.CHANNEL).toBe(handler.CHANNEL);
     expect(app.TAG_KEY).toBe(handler.TAG_KEY);
     expect(app.TAG_TTL_SECONDS).toBe(handler.TAG_TTL_SECONDS);
+    expect(app.BROWSER_ONLY).toBe(handler.BROWSER_ONLY);
   });
 });

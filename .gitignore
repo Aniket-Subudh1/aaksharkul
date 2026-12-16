@@ -48,3 +48,6 @@ next-env.d.ts
 
 # Firebase service-account keys (they belong in the app's EAS project, never here)
 *firebase-adminsdk*.json
+
+# M18: session cookies of the load-test students (scripts/seed-load.ts --sessions)
+tests/load/.sessions.json

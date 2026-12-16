@@ -79,7 +79,7 @@ Every version below was checked against the npm registry or Docker Hub on 12 Oct
 | `mongodb-memory-server` | 11.3.0 | M00 | Ephemeral MongoDB replica set for integration tests (downloads `mongod` on first run; set `TEST_MONGODB_URI` to use a real replica set instead) |
 | `tsx` | 4.23.15 | M00 | Run `worker/index.ts` and `scripts/*.ts` |
 | `@playwright/test` | 1.64.0 | M00 | End-to-end tests |
-| `@next/playwright` | 16.4.6 | when the first `instant()` test is written | `instant()` helper for navigation assertions (optional use) |
+| `@next/playwright` | 16.4.6 | M18 | `instant()` in `tests/e2e/navigation.spec.ts`: asserts what is in the browser at a click (10 §3.1). Kept at Next's own version |
 | `prettier` | 3.9.10 | M00 | Formatting |
 | `prettier-plugin-tailwindcss` | 0.8.1 | M00 | Class ordering |
 | `@types/nodemailer` | 8.0.2 | M00 | Types |

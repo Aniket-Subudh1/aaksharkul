@@ -57,7 +57,7 @@ questionBank (M04b): courses' banks and staff's own banks ── drawn into subm
 | github | `{ login: S, id: N, linkedAt: D }?` | set by the OAuth link (M07) |
 | lastLoginAt | D? | |
 
-Indexes: `{ email: 1 }` unique · `{ rollNo: 1 }` unique partial (`rollNo` is string) · `{ employeeId: 1 }` unique partial · `{ 'github.id': 1 }` unique partial · `{ batchId: 1, section: 1 }` · `{ roles: 1, status: 1 }` · `{ departmentId: 1, roles: 1, name: 1 }` (the offering dialogs' faculty picker, M01b) · text `{ name: 'text', email: 'text', rollNo: 'text' }`.
+Indexes: `{ email: 1 }` unique · `{ rollNo: 1 }` unique partial (`rollNo` is string) · `{ employeeId: 1 }` unique partial · `{ 'github.id': 1 }` unique partial · `{ batchId: 1, section: 1 }` · `{ roles: 1, status: 1 }` · `{ status: 1, _id: -1 }` (M18: the Users list by status, newest first) · `{ departmentId: 1, roles: 1, name: 1 }` (the offering dialogs' faculty picker, M01b) · text `{ name: 'text', email: 'text', rollNo: 'text' }`.
 Invariants: a student has `programId` and `batchId`; an `hod` has `departmentId`; a `dean` has `schoolId` (M14). Users are never deleted (`disabled`).
 
 ### 3.2 `departments`
