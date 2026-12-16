@@ -3,11 +3,10 @@ import { Preload } from '@/components/preload';
 import { type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowSquareOutIcon, PencilSimpleIcon, SealCheckIcon, WarningIcon } from '@phosphor-icons/react/ssr';
+import { PencilSimpleIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { markReviewed, reimportCourse, saveCourse, saveSessionPlan, setCoordinator } from '../actions';
+import { saveCourse, saveSessionPlan, setCoordinator } from '../actions';
 import { CourseFields } from '../course-fields';
-import { ActionForm } from '@/components/action-form';
 import { Checklist, type ChecklistStep } from '@/components/checklist';
 import { CourseOutcomes } from '@/components/course-outcomes';
 import { CourseSyllabus } from '@/components/course-syllabus';
@@ -18,14 +17,13 @@ import { ListEditor } from '@/components/list-editor';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { Fact, Section } from '@/components/section';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getCatalogCourse, listFacultyMatches, type CatalogCourse } from '@/lib/data/courses';
 import { creditTotal, formatCredits, type ReadinessKey } from '@/lib/domain/catalog';
 import type { ActionResult } from '@/lib/errors';
-import { COURSE_TYPE_LABEL, formatDate, statusTone } from '@/lib/format';
+import { statusTone } from '@/lib/format';
 import { CATALOG_LIMITS, OUTCOME_CODES } from '@/lib/schemas/structure';
 
 // The session plan's kinds; a theory session is written without a prefix (parseSessionLines).
@@ -48,7 +46,6 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const OUTCOMES = OUTCOME_CODES.map((code) => ({ code, title: '' }));
 // Each readiness step opens its editor (FormDialog `openParam`) or scrolls to where it is done.
 const EDITOR: Record<ReadinessKey, string> = {
-  review: '#review',
   coordinator: '?new=coordinator',
   objectives: '?new=objectives',
   outcomes: '?new=co',
@@ -85,22 +82,9 @@ async function Course({
       <PageHeader
         icon={<PageIcon name="course" />}
         title={`${course.code} · ${course.title}`}
-        description={[
-          course.type ? COURSE_TYPE_LABEL[course.type] : null,
-          `${formatCredits(course.credits)} (${plural(creditTotal(course.credits), 'credit')})`,
-          `Coordinator: ${course.coordinator?.name ?? 'not assigned'}`,
-        ]
-          .filter(Boolean)
-          .join(' · ')}
+        description={`${formatCredits(course.credits)} (${plural(creditTotal(course.credits), 'credit')}) · Coordinator: ${course.coordinator?.name ?? 'not assigned'}`}
         actions={
           <>
-            {course.source && (
-              <Button asChild variant="outline">
-                <a href={course.source.url} target="_blank" rel="noreferrer">
-                  <ArrowSquareOutIcon /> Courseware page
-                </a>
-              </Button>
-            )}
             {course.isAdmin && <CoordinatorDialog course={course} search={coord} />}
             {course.isAdmin && (
               <FormDialog
@@ -124,7 +108,7 @@ async function Course({
         }
       />
       <div className="grid gap-6">
-        <dl className="surface grid grid-cols-2 gap-x-6 gap-y-4 p-5 md:grid-cols-4">
+        <dl className="surface grid grid-cols-2 gap-x-6 gap-y-4 p-5 md:grid-cols-3">
           <Fact label="Credits">
             <span className="flex flex-wrap gap-1.5 font-normal">
               <Badge variant="outline">Theory {course.credits.theory}</Badge>
@@ -138,13 +122,11 @@ async function Course({
               {credit ? 'Outcomes, mapping, marks and exams' : 'Videos and quizzes; attendance from lessons'}
             </span>
           </Fact>
-          <Fact label="Type">{course.type ? COURSE_TYPE_LABEL[course.type] : 'Not set'}</Fact>
           <Fact label="Status">
             <Badge variant={statusTone(course.status)}>{course.status}</Badge>
           </Fact>
         </dl>
 
-        {course.issues.length > 0 && <Review course={course} />}
         <Readiness course={course} />
 
         <CourseSyllabus course={course} base={base} open={open} />
@@ -165,12 +147,6 @@ function Readiness({ course }: { course: CatalogCourse }) {
   const mapped = new Set(Object.keys(course.cells).map((key) => key.split(':')[0])).size;
   const books = course.textbooks.length + course.references.length;
   const step: Record<ReadinessKey, { title: string; done: string; todo: string; action: string }> = {
-    review: {
-      title: 'Check the imported content',
-      done: 'Reviewed',
-      todo: `${plural(course.issues.length, 'note')} from the import to check`,
-      action: 'Review',
-    },
     coordinator: {
       title: 'Course coordinator',
       done: course.coordinator?.name ?? '',
@@ -241,62 +217,6 @@ function Readiness({ course }: { course: CatalogCourse }) {
       steps={steps}
       hint={course.canEdit ? 'Each step opens the place where it is done.' : undefined}
     />
-  );
-}
-
-function Review({ course }: { course: CatalogCourse }) {
-  return (
-    <Alert id="review" className="scroll-mt-24">
-      <WarningIcon weight="duotone" />
-      <AlertTitle>Check what the import could not settle</AlertTitle>
-      <AlertDescription className="grid gap-3">
-        <ul className="list-disc space-y-1 pl-5">
-          {course.issues.map((issue) => (
-            <li key={issue}>{issue}</li>
-          ))}
-        </ul>
-        {course.source && (
-          <p>
-            Imported from{' '}
-            <a href={course.source.url} target="_blank" rel="noreferrer" className="text-primary underline">
-              its courseware page
-            </a>{' '}
-            on {formatDate(course.source.importedAt)}. Compare, correct below, then mark it reviewed.
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {course.canEdit && (
-            <ActionForm
-              action={markReviewed}
-              submitLabel="Mark reviewed"
-              submitSize="sm"
-              submitIcon={<SealCheckIcon weight="duotone" />}
-              successMessage="Marked reviewed."
-            >
-              <input type="hidden" name="courseId" value={course.id} />
-            </ActionForm>
-          )}
-          {course.isAdmin && course.source && (
-            <FormDialog
-              trigger={
-                <Button variant="outline" size="sm">
-                  Replace with courseware content
-                </Button>
-              }
-              icon={<ArrowSquareOutIcon weight="duotone" />}
-              title="Replace with courseware content?"
-              description="The course page is read again and its outcomes, mapping, syllabus, books and sessions replace what was edited here. Outcomes keep their codes."
-              action={reimportCourse}
-              submitLabel="Replace"
-              submitVariant="destructive"
-              successMessage="Started. Opening the import…"
-            >
-              <input type="hidden" name="courseId" value={course.id} />
-            </FormDialog>
-          )}
-        </div>
-      </AlertDescription>
-    </Alert>
   );
 }
 

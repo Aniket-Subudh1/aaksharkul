@@ -12,7 +12,6 @@ import {
   nextCoCode,
   normalizeCode,
   type BloomLevel,
-  type CourseType,
   type Credits,
   type ReadinessKey,
   type SessionKind,
@@ -56,38 +55,33 @@ export type CatalogRow = {
   code: string;
   title: string;
   credits: Credits;
-  type: CourseType | null;
   coordinator: string | null;
   status: Status;
-  reviewNeeded: boolean;
 };
 
 export type CatalogFilter = {
   q?: string;
-  type?: CourseType;
   programId?: string;
   basket?: string;
   status?: Status;
-  review?: boolean;
   mine?: boolean;
 };
 
 // For a search typed by a person: the text matched as it is (also the roster search, lib/data/classroom.ts).
 export const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export type CatalogStats = { total: number; active: number; review: number; unassigned: number };
+export type CatalogStats = { total: number; active: number; unassigned: number };
 
 // The tiles above the catalogue, each served by one of the course indexes.
 export async function getCatalogStats(): Promise<CatalogStats> {
   await requireViewer(STAFF);
   await db();
-  const [total, active, review, unassigned] = await Promise.all([
+  const [total, active, unassigned] = await Promise.all([
     Course.estimatedDocumentCount(),
     Course.countDocuments({ status: 'active' }),
-    Course.countDocuments({ reviewNeeded: true }),
     Course.countDocuments({ coordinatorId: null }),
   ]);
-  return { total, active, review, unassigned };
+  return { total, active, unassigned };
 }
 
 export async function listCatalog(
@@ -97,7 +91,7 @@ export async function listCatalog(
   const viewer = await requireViewer(STAFF);
   await db();
   const q = filters.q?.trim() ?? '';
-  // "CUTM15" or "cutm 1535" is the start of a code; anything else searches codes and titles by word.
+  // "PHY15" or "phy 1535" is the start of a code; anything else searches codes and titles by word.
   const search = !q
     ? {}
     : /^[a-z]{2,6}\s?-?\d{0,4}$/i.test(q)
@@ -117,13 +111,11 @@ export async function listCatalog(
   const filter = {
     ...search,
     ...inProgramme,
-    ...(filters.type ? { type: filters.type } : {}),
     ...(filters.status ? { status: filters.status } : {}),
-    ...(filters.review ? { reviewNeeded: true } : {}),
     ...(filters.mine ? { coordinatorId: viewer.id } : {}),
   };
   const [docs, total] = await Promise.all([
-    Course.find(filter, { code: 1, title: 1, credits: 1, type: 1, coordinatorId: 1, status: 1, reviewNeeded: 1 })
+    Course.find(filter, { code: 1, title: 1, credits: 1, coordinatorId: 1, status: 1 })
       // A word search lists the closest matches first (text score); otherwise the usual order.
       .sort('$text' in filter ? { score: { $meta: 'textScore' }, code: 1 } : { code: 1 })
       .skip((page - 1) * pageSize)
@@ -142,10 +134,8 @@ export async function listCatalog(
       code: c.code,
       title: c.title,
       credits: c.credits,
-      type: c.type ?? null,
       coordinator: c.coordinatorId ? (names.get(String(c.coordinatorId)) ?? null) : null,
       status: c.status,
-      reviewNeeded: c.reviewNeeded,
     })),
     total,
   };
@@ -155,13 +145,12 @@ export type CourseDetail = {
   id: string;
   code: string;
   title: string;
-  type: CourseType | null;
   credits: Credits;
   mode: 'credit' | 'noncredit';
   status: Status;
   coordinator: { id: string; name: string } | null;
   objectives: string[];
-  cos: { id: string; code: string; statement: string; bloomLevels: BloomLevel[]; suggestedBloom: BloomLevel | null }[];
+  cos: { id: string; code: string; statement: string; bloomLevels: BloomLevel[] }[];
   // The code the next outcome added will get (M03b; never a deleted one's).
   nextCo: string;
   // `<coId>:<outcome code>` → level 1–3; only linked cells are present.
@@ -172,8 +161,6 @@ export type CourseDetail = {
   references: string[];
   sessionPlan: { topic: string; kind: SessionKind }[];
   syllabusFileKey: string | null;
-  source: { url: string; importedAt: Date } | null;
-  issues: string[];
 };
 
 async function detailOf(course: CourseDoc & { _id: unknown }): Promise<CourseDetail> {
@@ -182,7 +169,6 @@ async function detailOf(course: CourseDoc & { _id: unknown }): Promise<CourseDet
     id: String(course._id),
     code: course.code,
     title: course.title,
-    type: course.type ?? null,
     credits: course.credits,
     mode: courseMode(course.credits),
     status: course.status,
@@ -193,7 +179,6 @@ async function detailOf(course: CourseDoc & { _id: unknown }): Promise<CourseDet
       code: co.code,
       statement: co.statement,
       bloomLevels: co.bloomLevels,
-      suggestedBloom: co.suggestedBloom ?? null,
     })),
     // Lean reads apply no defaults: a course saved before M03b has no coSeq.
     nextCo: nextCoCode(course.cos, course.coSeq ?? 0),
@@ -210,15 +195,12 @@ async function detailOf(course: CourseDoc & { _id: unknown }): Promise<CourseDet
     references: course.references,
     sessionPlan: course.sessionPlan.map((s) => ({ topic: s.topic, kind: s.kind })),
     syllabusFileKey: course.syllabusFileKey ?? null,
-    source: course.source ? { url: course.source.url, importedAt: course.source.importedAt } : null,
-    issues: course.issues,
   };
 }
 
 const readiness = (course: CourseDoc) =>
   courseReadiness({
     credits: course.credits,
-    reviewNeeded: course.reviewNeeded,
     hasCoordinator: Boolean(course.coordinatorId),
     objectives: course.objectives.length,
     cos: course.cos.map((co) => ({ id: String(co._id), bloomLevels: co.bloomLevels })),

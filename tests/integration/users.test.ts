@@ -66,7 +66,7 @@ async function invited(): Promise<string[]> {
 describe('createUser', () => {
   it('is for admins only', async () => {
     const s = await setup();
-    const fields = { name: 'New', email: `new${s.n}@cutm.test`, 'roles[]': ['support'] };
+    const fields = { name: 'New', email: `new${s.n}@example.test`, 'roles[]': ['support'] };
     switchBrowser(new Map());
     expect(await createUser(form(fields))).toMatchObject({ ok: false, code: 'UNAUTHENTICATED' });
     await signInAs(await makeUser({ roles: ['support'] }));
@@ -77,7 +77,7 @@ describe('createUser', () => {
   it('creates an invited student with the programme taken from the batch, audits and queues the invitation', async () => {
     const admin = await asAdmin();
     const s = await setup();
-    const email = `student${s.n}@cutm.test`;
+    const email = `student${s.n}@example.test`;
     expect(
       await createUser(
         form({
@@ -106,14 +106,14 @@ describe('createUser', () => {
       await createUser(
         form({
           name: 'Dr Rao',
-          email: `rao${s.n}@cutm.test`,
+          email: `rao${s.n}@example.test`,
           'roles[]': ['faculty', 'hod'],
           employeeId: `E${s.n}`,
           departmentId: String(s.department._id),
         }),
       ),
     ).toMatchObject(USER_PAGE);
-    expect(await User.findOne({ email: `rao${s.n}@cutm.test` })).toMatchObject({
+    expect(await User.findOne({ email: `rao${s.n}@example.test` })).toMatchObject({
       roles: ['faculty', 'hod'],
       employeeId: `E${s.n}`,
     });
@@ -122,13 +122,13 @@ describe('createUser', () => {
   it('reports what is missing for each role, and a section the batch does not have', async () => {
     await asAdmin();
     const s = await setup();
-    const student = await createUser(form({ name: 'S', email: `a${s.n}@cutm.test`, 'roles[]': ['student'] }));
+    const student = await createUser(form({ name: 'S', email: `a${s.n}@example.test`, 'roles[]': ['student'] }));
     expect(student).toMatchObject({
       ok: false,
       code: 'VALIDATION',
       fieldErrors: { rollNo: expect.any(Array), batchId: expect.any(Array) },
     });
-    const staff = await createUser(form({ name: 'S', email: `b${s.n}@cutm.test`, 'roles[]': ['faculty'] }));
+    const staff = await createUser(form({ name: 'S', email: `b${s.n}@example.test`, 'roles[]': ['faculty'] }));
     expect(staff).toMatchObject({
       ok: false,
       code: 'VALIDATION',
@@ -137,7 +137,7 @@ describe('createUser', () => {
     const section = await createUser(
       form({
         name: 'S',
-        email: `c${s.n}@cutm.test`,
+        email: `c${s.n}@example.test`,
         'roles[]': ['student'],
         rollNo: `R${s.n}`,
         batchId: String(s.batch._id),
@@ -150,7 +150,9 @@ describe('createUser', () => {
       fieldErrors: { section: [expect.stringContaining('Z')] },
     });
     expect(
-      await User.countDocuments({ email: { $in: [`a${s.n}@cutm.test`, `b${s.n}@cutm.test`, `c${s.n}@cutm.test`] } }),
+      await User.countDocuments({
+        email: { $in: [`a${s.n}@example.test`, `b${s.n}@example.test`, `c${s.n}@example.test`] },
+      }),
     ).toBe(0);
   });
 
@@ -163,20 +165,20 @@ describe('createUser', () => {
       batchId: String(s.batch._id),
       section: 'A',
     };
-    expect(await createUser(form({ ...fields, email: `dup${s.n}@cutm.test`, rollNo: `R${s.n}` }))).toMatchObject(
+    expect(await createUser(form({ ...fields, email: `dup${s.n}@example.test`, rollNo: `R${s.n}` }))).toMatchObject(
       USER_PAGE,
     );
-    expect(await createUser(form({ ...fields, email: `dup${s.n}@cutm.test`, rollNo: `X${s.n}` }))).toMatchObject({
+    expect(await createUser(form({ ...fields, email: `dup${s.n}@example.test`, rollNo: `X${s.n}` }))).toMatchObject({
       ok: false,
       code: 'CONFLICT',
       message: expect.stringContaining('email'),
     });
-    expect(await createUser(form({ ...fields, email: `other${s.n}@cutm.test`, rollNo: `R${s.n}` }))).toMatchObject({
+    expect(await createUser(form({ ...fields, email: `other${s.n}@example.test`, rollNo: `R${s.n}` }))).toMatchObject({
       ok: false,
       code: 'CONFLICT',
       message: expect.stringContaining('roll number'),
     });
-    expect(await User.countDocuments({ email: `other${s.n}@cutm.test` })).toBe(0);
+    expect(await User.countDocuments({ email: `other${s.n}@example.test` })).toBe(0);
   });
 });
 
@@ -185,7 +187,7 @@ describe('importUsers', () => {
 
   it('is for admins only', async () => {
     await signInAs(await makeUser({ roles: ['support'] }));
-    expect(await importUsers(file('role,name,email\nsupport,A,a@cutm.test'))).toMatchObject({
+    expect(await importUsers(file('role,name,email\nsupport,A,a@example.test'))).toMatchObject({
       ok: false,
       code: 'FORBIDDEN',
     });
@@ -195,7 +197,7 @@ describe('importUsers', () => {
     await asAdmin();
     const s = await setup();
     const existing = await makeUser({
-      email: `old${s.n}@cutm.test`,
+      email: `old${s.n}@example.test`,
       roles: ['faculty'],
       status: 'active',
       name: 'Old name',
@@ -204,19 +206,19 @@ describe('importUsers', () => {
     });
     const csv = [
       'role,name,email,rollNo,program,batchStartYear,section,employeeId,department',
-      `student,Asha,asha${s.n}@cutm.test,R${s.n},${s.program.code.toLowerCase()},2025,A,,`,
-      `faculty,New name,old${s.n}@cutm.test,,,,,E${s.n},${s.department.code}`,
-      `support,Help Desk,help${s.n}@cutm.test,,,,,,`,
+      `student,Asha,asha${s.n}@example.test,R${s.n},${s.program.code.toLowerCase()},2025,A,,`,
+      `faculty,New name,old${s.n}@example.test,,,,,E${s.n},${s.department.code}`,
+      `support,Help Desk,help${s.n}@example.test,,,,,,`,
     ].join('\n');
 
     expect(await importUsers(file(csv))).toMatchObject({ ok: true });
 
-    const asha = await User.findOne({ email: `asha${s.n}@cutm.test` });
+    const asha = await User.findOne({ email: `asha${s.n}@example.test` });
     expect(asha).toMatchObject({ status: 'invited', roles: ['student'], section: 'A', sessionVersion: 1 });
     expect(asha?.batchId).toEqual(s.batch._id);
     expect(asha?.programId).toEqual(s.program._id);
     expect(await User.findById(existing._id)).toMatchObject({ name: 'New name', status: 'active' });
-    expect(await User.findOne({ email: `help${s.n}@cutm.test` })).toMatchObject({
+    expect(await User.findOne({ email: `help${s.n}@example.test` })).toMatchObject({
       roles: ['support'],
       status: 'invited',
     });
@@ -232,16 +234,16 @@ describe('importUsers', () => {
   it('saves nothing when any row is wrong and lists every problem', async () => {
     await asAdmin();
     const s = await setup();
-    const taken = await makeUser({ email: `taken${s.n}@cutm.test`, rollNo: `T${s.n}` });
-    const admin = await makeUser({ roles: ['admin'], email: `boss${s.n}@cutm.test` });
+    const taken = await makeUser({ email: `taken${s.n}@example.test`, rollNo: `T${s.n}` });
+    const admin = await makeUser({ roles: ['admin'], email: `boss${s.n}@example.test` });
     const csv = [
       'role,name,email,rollNo,program,batchStartYear,section,employeeId,department',
-      `student,Good,good${s.n}@cutm.test,G${s.n},${s.program.code},2025,A,,`,
-      `student,Bad program,p${s.n}@cutm.test,P${s.n},NOPE,2025,A,,`,
-      `student,Bad year,y${s.n}@cutm.test,Y${s.n},${s.program.code},2019,A,,`,
-      `student,Bad section,s${s.n}@cutm.test,S${s.n},${s.program.code},2025,Q,,`,
-      `student,Taken roll,t${s.n}@cutm.test,T${s.n},${s.program.code},2025,A,,`,
-      `faculty,Bad dept,f${s.n}@cutm.test,,,,,F${s.n},NOPE`,
+      `student,Good,good${s.n}@example.test,G${s.n},${s.program.code},2025,A,,`,
+      `student,Bad program,p${s.n}@example.test,P${s.n},NOPE,2025,A,,`,
+      `student,Bad year,y${s.n}@example.test,Y${s.n},${s.program.code},2019,A,,`,
+      `student,Bad section,s${s.n}@example.test,S${s.n},${s.program.code},2025,Q,,`,
+      `student,Taken roll,t${s.n}@example.test,T${s.n},${s.program.code},2025,A,,`,
+      `faculty,Bad dept,f${s.n}@example.test,,,,,F${s.n},NOPE`,
       `student,Admin,${admin.email},A${s.n},${s.program.code},2025,A,,`,
     ].join('\n');
 
@@ -254,7 +256,7 @@ describe('importUsers', () => {
     expect(rows.join('\n')).toMatch(/Row 5.*belongs to another user/);
     expect(rows.join('\n')).toMatch(/Row 6.*no department/);
     expect(rows.join('\n')).toMatch(/Row 7.*Administrator/);
-    expect(await User.countDocuments({ email: `good${s.n}@cutm.test` })).toBe(0);
+    expect(await User.countDocuments({ email: `good${s.n}@example.test` })).toBe(0);
     expect(await User.findById(taken._id)).toMatchObject({ rollNo: `T${s.n}` });
     expect(await AuditLog.countDocuments({ action: 'user.imported', 'after.rows': 7 })).toBe(0);
   });
@@ -395,16 +397,16 @@ describe('sendResetLink', () => {
 
   it('lets support queue a reset email for an active user', async () => {
     await signInAs(await makeUser({ roles: ['support'] }));
-    const user = await makeUser({ roles: ['student'], email: 'reset-me@cutm.test' });
+    const user = await makeUser({ roles: ['student'], email: 'reset-me@example.test' });
     expect(await sendResetLink(form({ userId: String(user._id) }))).toMatchObject({ ok: true });
-    expect(await queuedFor('reset-me@cutm.test')).toHaveLength(1);
+    expect(await queuedFor('reset-me@example.test')).toHaveLength(1);
   });
 
   it('refuses a disabled account and other roles', async () => {
-    const user = await makeUser({ roles: ['student'], status: 'disabled', email: 'off@cutm.test' });
+    const user = await makeUser({ roles: ['student'], status: 'disabled', email: 'off@example.test' });
     await signInAs(await makeUser({ roles: ['admin'] }));
     expect(await sendResetLink(form({ userId: String(user._id) }))).toMatchObject({ ok: false, code: 'CONFLICT' });
-    expect(await queuedFor('off@cutm.test')).toHaveLength(0);
+    expect(await queuedFor('off@example.test')).toHaveLength(0);
     await signInAs(await makeUser({ roles: ['faculty'] }));
     expect(await sendResetLink(form({ userId: String(user._id) }))).toMatchObject({ ok: false, code: 'FORBIDDEN' });
   });
@@ -415,16 +417,18 @@ describe('reads', () => {
     const s = await setup();
     const student = await makeUser({
       name: 'Ipsita Quillfeather',
-      email: `ipsita${s.n}@cutm.test`,
+      email: `ipsita${s.n}@example.test`,
       rollNo: `IQ${s.n}`,
       status: 'invited',
     });
-    await makeUser({ name: 'Ipsita Other', roles: ['faculty'], email: `other-ipsita${s.n}@cutm.test` });
+    await makeUser({ name: 'Ipsita Other', roles: ['faculty'], email: `other-ipsita${s.n}@example.test` });
 
     await signInAs(await makeUser({ roles: ['support'] }));
     const byName = await listUsers(1, { q: 'Quillfeather' });
     expect(byName.rows.map((r) => r.id)).toEqual([String(student._id)]);
-    expect((await listUsers(1, { q: `IPSITA${s.n}@cutm.test` })).rows.map((r) => r.id)).toEqual([String(student._id)]);
+    expect((await listUsers(1, { q: `IPSITA${s.n}@example.test` })).rows.map((r) => r.id)).toEqual([
+      String(student._id),
+    ]);
     expect((await listUsers(1, { q: 'Ipsita', role: 'faculty' })).rows).toHaveLength(1);
     expect((await listUsers(1, { q: 'Quillfeather', status: 'active' })).rows).toHaveLength(0);
     expect(byName.rows[0]).toMatchObject({ identifier: `IQ${s.n}`, status: 'invited' });

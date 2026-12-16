@@ -23,7 +23,7 @@ async function signIn(page: Page, email: string) {
 }
 
 test('admin adds a department, finds a user and opens a course classroom', async ({ page }) => {
-  await signIn(page, 'admin@seed.cutm.test');
+  await signIn(page, 'admin@seed.example.test');
   await page.getByRole('link', { name: 'Overview', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Academic structure' })).toBeVisible();
 
@@ -47,11 +47,11 @@ test('admin adds a department, finds a user and opens a course classroom', async
   await page.getByRole('link', { name: 'Student 05' }).click();
   await expect(page.getByRole('heading', { name: 'Student 05' })).toBeVisible();
   await expect(page.getByText('2501CSE005').filter({ visible: true })).toBeVisible();
-  await expect(page.getByText('CUTM1602 · Programming in C').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('DEMO1602 · Programming in C').filter({ visible: true })).toBeVisible();
 
   await page.goto('/courses');
-  await findCourse(page, 'CUTM1602 · Programming in C · 2026-ODD · A');
-  await page.getByRole('link', { name: 'CUTM1602 · Programming in C · 2026-ODD · A' }).click();
+  await findCourse(page, 'DEMO1602 · Programming in C · 2026-ODD · A');
+  await page.getByRole('link', { name: 'DEMO1602 · Programming in C · 2026-ODD · A' }).click();
   // M03b: the header names the course; its outcomes and their mapping have a tab of their own.
   await expect(page.getByRole('heading', { name: 'Programming in C', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Outcomes' }).click();
@@ -69,7 +69,7 @@ test('admin adds a department, finds a user and opens a course classroom', async
 
 // AC-M01b-06: one dialog creates an offering per section, with its students; a student sees theirs once it is active.
 test('admin offers a course to two sections at once and a student of one sees it', async ({ page }) => {
-  await signIn(page, 'admin@seed.cutm.test');
+  await signIn(page, 'admin@seed.example.test');
   const term = `E${String(run).slice(-8)}`;
   await page.goto('/admin/terms');
   await page.getByRole('button', { name: 'Add term' }).click();
@@ -91,7 +91,7 @@ test('admin offers a course to two sections at once and a student of one sees it
   await dialog.getByRole('button', { name: 'Continue' }).click();
   await dialog
     .getByRole('combobox', { name: 'Course' })
-    .selectOption({ label: 'CUTM1014 · Gender, Human Rights and Ethics · 1.5-0-1.5' });
+    .selectOption({ label: 'DEMO1014 · Gender, Human Rights and Ethics · 1.5-0-1.5' });
   await dialog.getByRole('combobox', { name: 'Term' }).selectOption({ label: `${term} · Term ${term}` });
   await expect(dialog.getByRole('checkbox', { name: 'Section A' })).toBeChecked();
   await expect(dialog.getByRole('checkbox', { name: 'Section B' })).toBeChecked();
@@ -102,7 +102,7 @@ test('admin offers a course to two sections at once and a student of one sees it
   await expect(dialog.getByText('Offerings created and students enrolled.')).toBeVisible();
   await expect(dialog).toBeHidden();
 
-  const title = `CUTM1014 · Gender, Human Rights and Ethics · ${term} · A`;
+  const title = `DEMO1014 · Gender, Human Rights and Ethics · ${term} · A`;
   await page.goto('/admin/offerings');
   const row = page.getByRole('row', { name: new RegExp(title) });
   await expect(page.getByRole('row', { name: new RegExp(`${term} · B`) })).toBeVisible();
@@ -111,7 +111,7 @@ test('admin offers a course to two sections at once and a student of one sees it
   await expect(row.getByText('active')).toBeVisible();
 
   await page.context().clearCookies();
-  await signIn(page, 'student01@seed.cutm.test');
+  await signIn(page, 'student01@seed.example.test');
   await page.goto('/courses');
   await expect(page.getByRole('link', { name: title })).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(`${term} · B`) })).toHaveCount(0);
@@ -119,11 +119,11 @@ test('admin offers a course to two sections at once and a student of one sees it
 
 // The CSV path; dropping and adding one student from a row is people.spec.ts.
 test('faculty drops and re-adds a student with a CSV of changes', async ({ page }) => {
-  await signIn(page, 'faculty1@seed.cutm.test');
+  await signIn(page, 'faculty1@seed.example.test');
   await page.getByRole('link', { name: 'My courses', exact: true }).click();
   await expect(page).toHaveURL(/\/courses$/);
-  await findCourse(page, 'CUTM1602 · Programming in C · 2026-ODD · A');
-  await page.getByRole('link', { name: 'CUTM1602 · Programming in C · 2026-ODD · A' }).click();
+  await findCourse(page, 'DEMO1602 · Programming in C · 2026-ODD · A');
+  await page.getByRole('link', { name: 'DEMO1602 · Programming in C · 2026-ODD · A' }).click();
   await page.getByRole('tab', { name: 'People' }).click();
 
   const row = page.getByRole('row', { name: /2501CSE003/ });
@@ -150,19 +150,19 @@ test('faculty drops and re-adds a student with a CSV of changes', async ({ page 
 });
 
 test('a student sees only their own course and cannot open administration', async ({ page }) => {
-  await signIn(page, 'student01@seed.cutm.test');
+  await signIn(page, 'student01@seed.example.test');
   await expect(page.getByRole('link', { name: 'Departments', exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: 'My courses', exact: true }).click();
   await expect(page).toHaveURL(/\/courses$/);
-  await findCourse(page, 'CUTM1602 · Programming in C · 2026-ODD · A');
-  await expect(page.getByRole('link', { name: 'CUTM1602 · Programming in C · 2026-ODD · A' })).toBeVisible();
+  await findCourse(page, 'DEMO1602 · Programming in C · 2026-ODD · A');
+  await expect(page.getByRole('link', { name: 'DEMO1602 · Programming in C · 2026-ODD · A' })).toBeVisible();
   await findCourse(page, 'Excel Basics');
   await expect(page.getByRole('link', { name: /Excel Basics/ })).toHaveCount(0);
 
   await page.goto('/admin/users');
   await expect(page).toHaveURL(/\/home$/);
   await page.goto('/courses');
-  await findCourse(page, 'CUTM1602 · Programming in C · 2026-ODD · A');
-  await page.getByRole('link', { name: 'CUTM1602 · Programming in C · 2026-ODD · A' }).click();
+  await findCourse(page, 'DEMO1602 · Programming in C · 2026-ODD · A');
+  await page.getByRole('link', { name: 'DEMO1602 · Programming in C · 2026-ODD · A' }).click();
   await expect(page.getByRole('tab', { name: 'People' })).toHaveCount(0);
 });

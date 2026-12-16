@@ -85,7 +85,11 @@ async function setup(opts: { credits?: Credits; listed?: boolean; withDepartment
   if (opts.listed !== false) {
     await CurriculumEntry.create({ programId: program._id, courseId: course._id, courseCode: course.code });
   }
-  const faculty = await makeUser({ roles: ['faculty'], email: `faculty${n}@cutm.test`, departmentId: department._id });
+  const faculty = await makeUser({
+    roles: ['faculty'],
+    email: `faculty${n}@example.test`,
+    departmentId: department._id,
+  });
   const student = (section: string, over: Record<string, unknown> = {}) =>
     makeUser({ roles: ['student'], status: 'active', batchId: batch._id, section, rollNo: `R${n}-${next()}`, ...over });
   const fields = (over: Record<string, string | string[]> = {}) =>
@@ -225,9 +229,9 @@ describe('createOfferings (AC-M01b-06)', () => {
       ok: false,
       fieldErrors: { 'sections[]': ['C is not a section of that batch.'] },
     });
-    expect(await createOfferings(s.fields({ otherFaculty: 'nobody@cutm.test' }))).toMatchObject({
+    expect(await createOfferings(s.fields({ otherFaculty: 'nobody@example.test' }))).toMatchObject({
       ok: false,
-      fieldErrors: { otherFaculty: ['No faculty account for nobody@cutm.test.'] },
+      fieldErrors: { otherFaculty: ['No faculty account for nobody@example.test.'] },
     });
     expect(await createOfferings(s.fields({ batchId: String(newId()) }))).toMatchObject({
       ok: false,
@@ -737,7 +741,7 @@ describe('teaching assistants (M14)', () => {
     const offering = await makeOffering({ departmentId: s.department._id, assistantIds: [ta._id] });
     await signInAs(ta);
     expect(await saveModule(form({ offeringId: String(offering._id), title: 'Week 1' }))).toMatchObject({ ok: true });
-    await expect(addStudent(form({ offeringId: String(offering._id), who: 'someone@cutm.test' }))).rejects.toThrow(
+    await expect(addStudent(form({ offeringId: String(offering._id), who: 'someone@example.test' }))).rejects.toThrow(
       NOT_FOUND,
     );
     const assessment = await makeAssessment({ offeringId: offering._id });

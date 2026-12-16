@@ -57,7 +57,7 @@ const languageLines = (value: unknown) =>
           return { key, label, runnerId };
         });
 
-// (M08): UGC CBCS letter grades; only O from 90 % is in CUTM's Examination Policy (Q-40). The form's
+// (M08): UGC CBCS letter grades (Q-40). The form's
 // table posts the scale as lines of `grade | from % | points`; a stored value is the parsed list.
 const SCALE = [
   { grade: 'O', minPct: 90, points: 10 },
@@ -100,7 +100,7 @@ export const SETTINGS = {
     },
   },
   evaluation: {
-    // M01b: CUTM's Examination Policy (2020). Every component is marked out of 100; the parts' names are fixed (the
+    // M01b: the default marking policy. Every component is marked out of 100; the parts' names are fixed (the
     // settings page labels them) and only their maxima are settings.
     schema: z
       .object({
@@ -182,7 +182,7 @@ export const SETTINGS = {
       }),
     label: 'Evaluation policy',
     description:
-      'How credit courses are marked: the Examination Policy. Each offering keeps the policy as it was when the offering was created.',
+      'How credit courses are marked: the marking policy. Each offering keeps the policy as it was when the offering was created.',
     fieldHelp: {},
   },
   attendance: {

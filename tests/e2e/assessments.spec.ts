@@ -1,9 +1,9 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// M04 T10. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD. CUTM1602 is a credit course
+// M04 T10. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD. DEMO1602 is a credit course
 // with CO1–CO3, taught by faculty1 to student01–student20. Each run makes its own quiz, so runs never collide.
 const password = process.env.E2E_PASSWORD ?? '';
-const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';
+const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 const QUIZ = `Quiz ${run}`;
 // The IST wall time `minutes` from now, as <input type="datetime-local"> takes it.
@@ -45,7 +45,7 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
   browser,
 }) => {
   test.setTimeout(240_000);
-  const faculty = await signedIn(browser, 'faculty1@seed.cutm.test');
+  const faculty = await signedIn(browser, 'faculty1@seed.example.test');
 
   // T4: the New assessment dialog asks for the type, title and window only (M04 decision 2).
   await faculty.getByRole('link', { name: 'New assessment' }).click();
@@ -91,7 +91,7 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
   await expect(faculty.getByRole('link', { name: /Hand-ins/ })).toBeVisible();
 
   // T5: the student starts; autosave survives a reload; the attempt is handed in.
-  const student = await signedIn(browser, 'student01@seed.cutm.test');
+  const student = await signedIn(browser, 'student01@seed.example.test');
   await student.getByRole('link', { name: QUIZ }).click();
   // M04b "Lobby B": the device check, then the rules to accept before Start.
   await expect(student.getByRole('heading', { name: 'Device check' })).toBeVisible();

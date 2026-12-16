@@ -5,7 +5,7 @@ import { assessmentRowOf, page } from '@/lib/mobile/shapes';
 import { pageSize } from '@/lib/schemas/common';
 import { ASSESSMENT_STATES } from '@/lib/schemas/assessment';
 
-// M16d (MOB-06, approved by Swagat on 26 Nov 2026): the course's Assessments (or Records) tab.
+// M16d (MOB-06): the course's Assessments (or Records) tab.
 const Query = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),

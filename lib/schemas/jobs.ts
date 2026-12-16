@@ -51,22 +51,6 @@ export type PushSend = z.infer<typeof PushSend>;
 export const MediaJob = z.object({ lessonId: objectId, fileKey: z.string().min(1).max(500) });
 export type MediaJob = z.infer<typeof MediaJob>;
 
-// `sync/coursewareList` and `sync/coursewarePage` (M01b): one courseware import run.
-export const CoursewareListJob = z.object({
-  syncRunId: objectId,
-  mode: z.enum(['new', 'all']),
-  page: z.number().int().min(1).max(10_000),
-});
-export type CoursewareListJob = z.infer<typeof CoursewareListJob>;
-
-// `force` replaces content edited in the LMS (an admin's "Replace with courseware content").
-export const CoursewarePageJob = z.object({
-  syncRunId: objectId,
-  coursewareId: z.number().int().min(1),
-  force: z.boolean(),
-});
-export type CoursewarePageJob = z.infer<typeof CoursewarePageJob>;
-
 // `compute/finalizeLiveSession` and the hourly `compute/liveSweep` (M03): derived attendance for a class.
 export const FinalizeLiveJob = z.object({ sessionId: objectId });
 export type FinalizeLiveJob = z.infer<typeof FinalizeLiveJob>;

@@ -14,7 +14,13 @@ export const newId = () => new Types.ObjectId();
 
 export async function makeUser(over: Partial<UserDoc> = {}) {
   const i = next();
-  return User.create({ name: `User ${i}`, email: `user${i}@cutm.test`, roles: ['student'], status: 'active', ...over });
+  return User.create({
+    name: `User ${i}`,
+    email: `user${i}@example.test`,
+    roles: ['student'],
+    status: 'active',
+    ...over,
+  });
 }
 
 export function viewerOf(user: {

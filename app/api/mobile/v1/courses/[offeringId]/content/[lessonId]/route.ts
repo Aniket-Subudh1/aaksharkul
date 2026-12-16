@@ -1,7 +1,7 @@
 import { getContent, getLesson } from '@/lib/data/content';
 import { studentRoute } from '@/lib/mobile/route';
 
-// M16b (MOB-04, approved by Swagat on 26 Nov 2026): one lesson, with the previous and next lessons in the web's order.
+// M16b (MOB-04): one lesson, with the previous and next lessons in the web's order.
 export const GET = studentRoute(async (_session, _request, { offeringId, lessonId }) => {
   const [lesson, content] = await Promise.all([getLesson(offeringId, lessonId), getContent(offeringId)]);
   const order = content.modules.flatMap((m) => m.lessons);

@@ -373,7 +373,7 @@ export type CoursePlanMail = {
   courseHref: string;
   courseCode: string;
   courseTitle: string;
-  // T-P-Pj, as CUTM prints it ("3-0-1").
+  // T-P-Pj: theory, practice and project credits ("3-0-1").
   credits: string;
   calendar: { date: Date; topic: string; cos: string[] }[];
   modules: { title: string; hours: string | null; topics: string; practicals: string[] }[];

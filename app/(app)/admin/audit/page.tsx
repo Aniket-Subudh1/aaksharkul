@@ -129,7 +129,7 @@ async function Audit({ searchParams }: { searchParams: PageProps<'/admin/audit'>
   );
 }
 
-// "course_list" → "Course list".
+// "sync_run" → "Sync run".
 const entityLabel = (entity: string) => {
   const words = entity.replaceAll('_', ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);

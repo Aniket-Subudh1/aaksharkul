@@ -15,12 +15,12 @@ describe('auth schemas', () => {
     for (const path of ['//evil.example', '/\\evil.example', 'https://evil.example', 'home', '/a b', '']) {
       expect(NextPath.safeParse(path).success).toBe(false);
     }
-    expect(LoginInput.parse({ email: 'a@cutm.ac.in', password: 'x', next: '//evil.example' }).next).toBeUndefined();
-    expect(LoginInput.parse({ email: 'a@cutm.ac.in', password: 'x', next: '/m/t' }).next).toBe('/m/t');
+    expect(LoginInput.parse({ email: 'a@example.org', password: 'x', next: '//evil.example' }).next).toBeUndefined();
+    expect(LoginInput.parse({ email: 'a@example.org', password: 'x', next: '/m/t' }).next).toBe('/m/t');
   });
 
   it('normalizes the email and reports a mismatched confirmation on its field', () => {
-    expect(LoginInput.parse({ email: ' Asha@CUTM.ac.in ', password: 'x' }).email).toBe('asha@cutm.ac.in');
+    expect(LoginInput.parse({ email: ' Asha@EXAMPLE.org ', password: 'x' }).email).toBe('asha@example.org');
     const result = ResetInput.safeParse({ token: 't', password: 'a'.repeat(10), confirm: 'b'.repeat(10) });
     expect(result.error?.issues).toMatchObject([{ path: ['confirm'], message: 'The passwords do not match.' }]);
   });

@@ -9,9 +9,6 @@ const curriculumEntrySchema = new Schema(
     courseCode: { type: String, required: true, maxlength: 20 },
     // The name of one of the programme's baskets; null = no basket.
     basket: { type: String, trim: true, maxlength: 60, default: null },
-    // Labels from the Course Repository for this programme: "CSE", "Foundation", "Humanities and Management(A)".
-    stream: { type: String, trim: true, maxlength: 60, default: null },
-    courseType: { type: String, trim: true, maxlength: 80, default: null },
   },
   { timestamps: true },
 );

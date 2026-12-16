@@ -19,7 +19,6 @@ const Env = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   MAIL_FROM: z.string().min(3),
-  COURSEWARE_URL: z.url().default('https://courseware.cutm.ac.in'),
   // The browser connects to LIVEKIT_URL (ws/wss); the server calls the room service at LIVEKIT_API_URL.
   LIVEKIT_URL: z.url(),
   LIVEKIT_API_URL: z.url(),

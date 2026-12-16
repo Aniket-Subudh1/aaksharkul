@@ -42,7 +42,7 @@ async function Review({
       <Section
         icon={<PageIcon name="evaluation" className="size-8" />}
         title={sheet.review.title}
-        description={`${formatDateTime(sheet.review.heldOn)} · out of ${formatMarks(sheet.max)}, by the Examination Policy’s project rubric. The external relevance, report and defence marks come from the exam section.`}
+        description={`${formatDateTime(sheet.review.heldOn)} · out of ${formatMarks(sheet.max)}, by the marking policy’s project rubric. The external relevance, report and defence marks come from the exam section.`}
         action={
           sheet.review.session && (
             <Button asChild size="sm" variant="outline">

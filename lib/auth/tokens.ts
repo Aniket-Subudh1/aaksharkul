@@ -8,7 +8,7 @@ import { log } from '@/lib/log';
 import { User } from '@/lib/models/user';
 import { mailQueue } from '@/lib/queue';
 
-// M07: `github` is the 10-minute state of linking a GitHub account (T4). M16 (MOB-03, approved by Swagat on
+// M07: `github` is the 10-minute state of linking a GitHub account (T4). M16 (MOB-03 on
 // 26 Nov 2026): `github-app` is the same state started from the mobile app, whose browser has no LMS cookie.
 const TTL_SEC = { reset: 30 * 60, invite: 7 * 24 * 60 * 60, github: 10 * 60, 'github-app': 10 * 60 } as const;
 export type TokenPurpose = keyof typeof TTL_SEC;

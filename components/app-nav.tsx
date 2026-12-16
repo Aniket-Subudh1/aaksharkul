@@ -72,7 +72,6 @@ const NAV: Group[] = [
   {
     label: 'Records',
     items: [
-      { href: '/admin/imports', label: 'Imports', icon: 'imports', roles: ['admin'] },
       // M08: locks, the exam section's file and grade sheets, a batch at a time.
       { href: '/admin/exams', label: 'Exams', icon: 'exams', roles: ['admin'] },
       { href: '/admin/audit', label: 'Audit log', icon: 'audit', roles: ['admin'] },

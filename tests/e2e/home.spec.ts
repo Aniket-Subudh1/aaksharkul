@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Home redesign and M10 T7 (DSH-01, AC-M10-02). The e2e seed puts Student 11–20 of CUTM1014 A, taught by faculty2,
+// Home redesign and M10 T7 (DSH-01, AC-M10-02). The e2e seed puts Student 11–20 of DEMO1014 A, taught by faculty2,
 // in the low engagement band; the head of department teaches nothing there.
 const password = process.env.E2E_PASSWORD ?? '';
-const ETHICS = 'CUTM1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
+const ETHICS = 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
 
 async function signIn(page: Page, email: string) {
   await page.goto('/login');
@@ -14,7 +14,7 @@ async function signIn(page: Page, email: string) {
 }
 
 test('a teacher’s quick actions ask which course, and the low band is one click from Home', async ({ page }) => {
-  await signIn(page, 'faculty2@seed.cutm.test');
+  await signIn(page, 'faculty2@seed.example.test');
   const actions = page.getByRole('navigation', { name: 'Quick actions' });
   await expect(actions.getByRole('link', { name: 'New meeting' })).toBeVisible();
 
@@ -30,11 +30,11 @@ test('a teacher’s quick actions ask which course, and the low band is one clic
   await expect(course).toContainText('10 low engagement');
   await course.click();
   await expect(page).toHaveURL(/\/people\?band=low&status=active$/);
-  await expect(page.getByRole('row').filter({ hasText: /student\d+@seed\.cutm\.test/ })).toHaveCount(10);
+  await expect(page.getByRole('row').filter({ hasText: /student\d+@seed\.example\.test/ })).toHaveCount(10);
 });
 
 test('a head of department is told they are caught up and sees the department’s low engagement', async ({ page }) => {
-  await signIn(page, 'hod@seed.cutm.test');
+  await signIn(page, 'hod@seed.example.test');
   await expect(page.getByText("You're all caught up")).toBeVisible();
   await expect(page.getByText('Nothing in your department needs you right now.')).toBeVisible();
   const low = page.getByRole('region', { name: 'Most students with low engagement' });

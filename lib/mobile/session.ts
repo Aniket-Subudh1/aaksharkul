@@ -11,7 +11,7 @@ import { Program } from '@/lib/models/program';
 import { User } from '@/lib/models/user';
 import { redis } from '@/lib/queue';
 
-// M16 (MOB-01, approved by Swagat on 26 Nov 2026): the student mobile app's session. A sealed bearer token instead of
+// M16 (MOB-01): the student mobile app's session. A sealed bearer token instead of
 // the browser's cookie; it lives 12 h like the cookie and passes the same check (`loadViewer`: active account, current
 // sessionVersion), so "Sign out everywhere" and a password change end it too. Signing out one device puts its `jti` on
 // a Redis deny list until the token would have expired.

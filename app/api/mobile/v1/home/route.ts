@@ -5,7 +5,7 @@ import { unreadCount } from '@/lib/data/notifications';
 import { getHomeSummary } from '@/lib/data/classroom';
 import { studentRoute } from '@/lib/mobile/route';
 
-// M16b (MOB-04, approved by Swagat on 26 Nov 2026): the student's Home, from the same reads as the web's Home.
+// M16b (MOB-04): the student's Home, from the same reads as the web's Home.
 export const GET = studentRoute(async () => {
   const [summary, continueLearning, today, dueSoon, unread] = await Promise.all([
     getHomeSummary(),

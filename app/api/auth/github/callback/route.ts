@@ -17,7 +17,7 @@ export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams;
   const code = params.get('code');
   const state = await readToken(params.get('state') ?? '', ['github', 'github-app']);
-  // M16 (MOB-03, approved by Swagat on 26 Nov 2026): a link started in the mobile app comes back in a browser without
+  // M16 (MOB-03): a link started in the mobile app comes back in a browser without
   // the LMS cookie, so its sealed state alone names the student (still checked against their sessionVersion below).
   let userId: string;
   if (state?.purpose === 'github-app') {

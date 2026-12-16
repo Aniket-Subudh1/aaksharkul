@@ -1,7 +1,7 @@
 import { getClassroom } from '@/lib/data/classroom';
 import { studentRoute } from '@/lib/mobile/route';
 
-// M16b (MOB-04, approved by Swagat on 26 Nov 2026): the course header, and the tabs the web shows a student
+// M16b (MOB-04): the course header, and the tabs the web shows a student
 // (app/(app)/courses/[offeringId]/layout.tsx).
 export const GET = studentRoute(async (_session, _request, { offeringId }) => {
   const w = await getClassroom(offeringId);

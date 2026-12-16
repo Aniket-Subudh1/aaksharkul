@@ -5,7 +5,7 @@ import { AppError } from '@/lib/errors';
 import { studentRoute, studentRouteWith, unwrap } from '@/lib/mobile/route';
 import { fileStateOf } from '@/lib/mobile/shapes';
 
-// M16d (MOB-06, approved by Swagat on 26 Nov 2026): the scorecard and certificate (TP-12), the web's own request.
+// M16d (MOB-06): the scorecard and certificate (TP-12), the web's own request.
 async function files(assessmentId: string) {
   const p = await getAssessmentPage(assessmentId);
   if (p.view !== 'student' || !p.result) throw new AppError('NOT_FOUND', 'The result is not out yet.');

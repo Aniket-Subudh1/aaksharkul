@@ -1,127 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
   courseReadiness,
-  courseTypeFromLabel,
   creditTotal,
-  extractCode,
   formatCredits,
-  inferBloom,
   mappingCoverage,
-  mergeCos,
   nextCoCode,
   normalizeCode,
-  normalizePersonName,
-  normalizeTitle,
-  parseBloomLevels,
-  parseCredits,
   parseSessionLines,
-  programmeCode,
   syllabusHours,
   type ReadinessInput,
 } from './catalog';
 
 const c = (theory: number, practice: number, project: number) => ({ theory, practice, project });
 
-describe('parseCredits', () => {
-  it.each([
-    ['3+0+1', c(3, 0, 1), false],
-    ['2--2--2', c(2, 2, 2), false],
-    ['1.5+0+1.5', c(1.5, 0, 1.5), false],
-    ['(3-0-1)', c(3, 0, 1), false],
-    ['CUTM 3114 (0-3-1)', c(0, 3, 1), false],
-    ['Code(Credit) : CUTM1535(3-0-1)', c(3, 0, 1), false],
-    ['3 – 1 – 0', c(3, 1, 0), false],
-    ['3 (2+1)', c(2, 1, 0), true],
-    ['0+0+24', c(0, 0, 24), false],
-    ['0-26.5-0', c(0, 26.5, 0), false],
-  ])('%s → %o', (text, credits, twoPart) => {
-    expect(parseCredits(text)).toEqual({ credits, twoPart });
-  });
-
-  it.each(['4', '1.25+0+1', '2021-2022', ''])('%s → null', (text) => {
-    expect(parseCredits(text)).toBeNull();
-  });
-
-  it('totals and prints credits the way CUTM does', () => {
+describe('credits', () => {
+  it('totals and prints theory, practice and project credits', () => {
     expect(creditTotal(c(1.5, 0, 1.5))).toBe(3);
     expect(formatCredits(c(3, 0, 1))).toBe('3-0-1');
     expect(formatCredits(c(1.5, 0, 1.5))).toBe('1.5-0-1.5');
   });
 });
 
-describe('course codes and titles', () => {
+describe('course codes', () => {
   it.each([
-    [' cutm 1535 ', 'CUTM1535'],
+    [' demo 1535 ', 'DEMO1535'],
     ['ASAG 1101', 'ASAG1101'],
-    ['CUTM-1535', 'CUTM1535'],
+    ['DEMO-1535', 'DEMO1535'],
     ['SK01', 'SK01'],
   ])('normalizeCode(%s) = %s', (raw, code) => {
     expect(normalizeCode(raw)).toBe(code);
-  });
-
-  it.each([
-    ['ADVANCED JAVA-CUST1051', 'CUST1051'],
-    ['- GENERAL ANATOMY CUTM 2603', 'CUTM2603'],
-    ['DECT0901', 'DECT0901'],
-    ['Module I (2 hour), SGJ/N0101', null],
-    ['PO12', null],
-    ['26507', null],
-  ])('extractCode(%s) = %s', (text, code) => {
-    expect(extractCode(text)).toBe(code);
-  });
-
-  it.each([
-    ['Core', 'core'],
-    ['Domain Elective', 'domain'],
-    ['SKILL', 'skill'],
-    ['Certificate', 'certificate'],
-    ['Advanced Certificate', 'advanced_certificate'],
-    ['Diploma', 'diploma'],
-    ['Open', null],
-  ])('courseTypeFromLabel(%s) = %s', (label, type) => {
-    expect(courseTypeFromLabel(label)).toBe(type);
-  });
-
-  it('compares titles and people loosely', () => {
-    expect(normalizeTitle('SKILL: Solar PV Installation')).toBe('solar pv installation');
-    expect(normalizeTitle('Accounting & Finance')).toBe(normalizeTitle('accounting and finance'));
-    expect(normalizePersonName('Dr. Goutam Kumar  Mahato')).toBe('goutam kumar mahato');
-    expect(normalizePersonName('Mrs. Saubhagyalaxmi Singh')).toBe('saubhagyalaxmi singh');
-  });
-
-  it('makes a programme code from its name', () => {
-    expect(programmeCode('M.Sc Mathematics', new Set())).toBe('MSC-MATHEMATICS');
-    expect(programmeCode('M.Sc Mathematics', new Set(['MSC-MATHEMATICS']))).toBe('MSC-MATHEMATICS-2');
-    expect(programmeCode('B.Tech Computer Science and Engineering', new Set()).length).toBeLessThanOrEqual(20);
-  });
-});
-
-describe('Bloom levels', () => {
-  it.each([
-    ['Explain the structure of a C program.', 'understand'],
-    ['Evaluate definite and improper real integrals using Cauchy’s Residue Theorem.', 'evaluate'],
-    ['Understand the fundamentals of residues, Laurent series.', 'understand'],
-    ['Get a deep understanding of complex numbers.', 'understand'],
-    ['Critically analyze the operations of organisations.', 'analyse'],
-    ['Read and interpret financial statements.', null],
-    ['Design a solar PV system for a house.', 'create'],
-    ['Analyze financial statements.', 'analyse'],
-    ['The student will able to develop dynamic web pages.', 'create'],
-    ['Students will be able to apply residues to integrals.', 'apply'],
-    ['CO3: Implement servlets.', 'apply'],
-  ])('inferBloom(%s) = %s', (statement, level) => {
-    expect(inferBloom(statement)).toBe(level);
-  });
-
-  it.each([
-    ['Apply, Create', ['apply', 'create'], false],
-    ['L2 - Understand', ['understand'], false],
-    ['Analyzing', ['analyse'], false],
-    ['K3', ['apply'], false],
-    ['Understand, Apply, Analyse, Create', ['understand', 'apply', 'analyse'], true],
-    ['', [], false],
-  ])('parseBloomLevels(%s)', (text, levels, extra) => {
-    expect(parseBloomLevels(text)).toEqual({ levels, extra });
   });
 });
 
@@ -146,12 +53,12 @@ describe('course outcomes', () => {
     expect(nextCoCode([{ code: 'CO1' }, { code: 'CO4' }], 0)).toBe('CO5');
     // CO6 was deleted: the course remembers it gave 6, so the next is CO7, not CO6 again.
     expect(nextCoCode([{ code: 'CO1' }, { code: 'CO5' }], 6)).toBe('CO7');
-    // An import may bring codes above the remembered number.
+    // A code above the remembered number still counts.
     expect(nextCoCode([{ code: 'CO9' }], 6)).toBe('CO10');
     expect(nextCoCode([{ code: 'Outcome 1' }], 0)).toBe('CO1');
   });
 
-  it('adds up the syllabus hours as CUTM writes them', () => {
+  it('adds up the syllabus hours, written as one number or as theory + practice + project', () => {
     expect(syllabusHours([{ hours: '4+0+2' }, { hours: '6' }, { hours: null }, { hours: '1.5+0+0.5' }])).toBe(14);
     expect(syllabusHours([])).toBe(0);
   });
@@ -185,31 +92,11 @@ describe('course outcomes', () => {
       unmappedCoIds: [],
     });
   });
-
-  it('keeps CO ids by code when content is imported again', () => {
-    let n = 0;
-    const merged = mergeCos(
-      [
-        { _id: 'a', code: 'CO1' },
-        { _id: 'b', code: 'CO2' },
-      ],
-      [
-        { code: 'CO1', statement: 'New one' },
-        { code: 'CO3', statement: 'New three' },
-      ],
-      () => `new-${++n}`,
-    );
-    expect(merged).toEqual([
-      { _id: 'a', code: 'CO1', statement: 'New one' },
-      { _id: 'new-1', code: 'CO3', statement: 'New three' },
-    ]);
-  });
 });
 
 describe('courseReadiness', () => {
-  const imported: ReadinessInput = {
+  const course: ReadinessInput = {
     credits: c(3, 0, 1),
-    reviewNeeded: false,
     hasCoordinator: false,
     objectives: 2,
     cos: [
@@ -223,8 +110,8 @@ describe('courseReadiness', () => {
     sessions: 43,
   };
 
-  it('lists the steps of a credit course in order (CUTM1535 freshly imported: 5 of 8 done)', () => {
-    const steps = courseReadiness(imported);
+  it('lists the steps of a credit course in order (5 of 8 done here)', () => {
+    const steps = courseReadiness(course);
     expect(steps.map((s) => s.key)).toEqual([
       'coordinator',
       'objectives',
@@ -238,9 +125,8 @@ describe('courseReadiness', () => {
     expect(steps.filter((s) => s.done).length).toBe(5);
   });
 
-  it('adds a review step first when the import left notes, and drops outcome steps for a non-credit course', () => {
-    expect(courseReadiness({ ...imported, reviewNeeded: true })[0]).toEqual({ key: 'review', done: false });
-    expect(courseReadiness({ ...imported, credits: c(0, 0, 0) }).map((s) => s.key)).toEqual([
+  it('drops the outcome steps for a non-credit course', () => {
+    expect(courseReadiness({ ...course, credits: c(0, 0, 0) }).map((s) => s.key)).toEqual([
       'coordinator',
       'objectives',
       'syllabus',
@@ -249,10 +135,10 @@ describe('courseReadiness', () => {
   });
 
   it('counts the mapping done only when every CO has at least one link', () => {
-    const mapped = courseReadiness({ ...imported, mappedCoIds: new Set(['1']) });
+    const mapped = courseReadiness({ ...course, mappedCoIds: new Set(['1']) });
     expect(mapped.find((s) => s.key === 'mapping')?.done).toBe(false);
     expect(
-      courseReadiness({ ...imported, mappedCoIds: new Set(['1', '2']) }).find((s) => s.key === 'mapping')?.done,
+      courseReadiness({ ...course, mappedCoIds: new Set(['1', '2']) }).find((s) => s.key === 'mapping')?.done,
     ).toBe(true);
   });
 });

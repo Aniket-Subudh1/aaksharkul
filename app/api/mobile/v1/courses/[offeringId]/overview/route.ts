@@ -4,7 +4,7 @@ import { getNextUp } from '@/lib/data/classroom';
 import { studentRoute } from '@/lib/mobile/route';
 import { dayOf, noProgress, progressOf } from '@/lib/mobile/shapes';
 
-// M16b (MOB-04, approved by Swagat on 26 Nov 2026): the Overview tab.
+// M16b (MOB-04): the Overview tab.
 export const GET = studentRoute(async (_session, _request, { offeringId }) => {
   const [progress, nextUp, course] = await Promise.all([
     getMyProgress(offeringId),

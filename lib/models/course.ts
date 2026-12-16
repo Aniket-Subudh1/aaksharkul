@@ -1,5 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
-import { BLOOM_LEVELS, CATALOG_LIMITS, COURSE_TYPES, OUTCOME_CODES, SESSION_KINDS } from '@/lib/schemas/structure';
+import { BLOOM_LEVELS, CATALOG_LIMITS, OUTCOME_CODES, SESSION_KINDS } from '@/lib/schemas/structure';
 
 const creditPart = { type: Number, required: true, min: 0, max: 30 };
 // T-P-Pj: theory, practice and project credits. Offerings keep a copy made when they are created.
@@ -12,8 +12,6 @@ const coSchema = new Schema({
   code: { type: String, required: true, trim: true, maxlength: 10 },
   statement: { type: String, required: true, trim: true, maxlength: CATALOG_LIMITS.coStatement },
   bloomLevels: { type: [{ type: String, enum: BLOOM_LEVELS }], default: [] },
-  // A level guessed from the statement's verb by the import; it becomes `bloomLevels` only when a person saves.
-  suggestedBloom: { type: String, enum: BLOOM_LEVELS, default: null },
 });
 
 const coMapSchema = new Schema(
@@ -41,26 +39,12 @@ const sessionSchema = new Schema(
   { _id: false },
 );
 
-// Where an imported course came from (ADM-07). `lastRunId` lets a run count each page once.
-const sourceSchema = new Schema(
-  {
-    coursewareId: { type: Number, required: true },
-    url: { type: String, required: true },
-    importedAt: { type: Date, required: true },
-    contentHash: { type: String, required: true },
-    facultyName: { type: String, default: null },
-    lastRunId: { type: Schema.Types.ObjectId, default: null },
-  },
-  { _id: false },
-);
-
 const text = (max: number) => ({ type: String, trim: true, maxlength: max });
 
 const courseSchema = new Schema(
   {
     code: { type: String, required: true, uppercase: true, trim: true, maxlength: 20 },
     title: { type: String, required: true, trim: true, maxlength: 160 },
-    type: { type: String, enum: COURSE_TYPES, default: null },
     credits: { type: creditsSchema, required: true },
     status: { type: String, enum: ['draft', 'active', 'archived'], required: true, default: 'draft' },
     coordinatorId: { type: Schema.Types.ObjectId, default: null },
@@ -75,24 +59,13 @@ const courseSchema = new Schema(
     references: { type: [text(CATALOG_LIMITS.book)], default: [] },
     sessionPlan: { type: [sessionSchema], default: [] },
     syllabusFileKey: { type: String },
-    source: { type: sourceSchema, default: null },
-    // Set by every content edit in the LMS; from then on the courseware import leaves the content alone.
-    contentEditedAt: { type: Date, default: null },
-    issues: { type: [text(CATALOG_LIMITS.issue)], default: [] },
-    reviewNeeded: { type: Boolean, required: true, default: false },
   },
   { timestamps: true },
 );
 
 courseSchema.index({ code: 1 }, { unique: true });
 courseSchema.index({ status: 1, code: 1 });
-courseSchema.index({ type: 1, code: 1 });
-courseSchema.index({ reviewNeeded: 1, code: 1 });
 courseSchema.index({ coordinatorId: 1, code: 1 });
-courseSchema.index(
-  { 'source.coursewareId': 1 },
-  { unique: true, partialFilterExpression: { 'source.coursewareId': { $type: 'number' } } },
-);
 courseSchema.index({ code: 'text', title: 'text' });
 
 export type CourseDoc = InferSchemaType<typeof courseSchema>;

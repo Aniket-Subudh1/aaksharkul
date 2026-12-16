@@ -40,12 +40,12 @@ describe('renderRichText', () => {
       content: [
         {
           type: 'paragraph',
-          content: [{ type: 'text', text: 'Docs', marks: [{ type: 'link', attrs: { href: 'https://cutm.ac.in' } }] }],
+          content: [{ type: 'text', text: 'Docs', marks: [{ type: 'link', attrs: { href: 'https://example.org' } }] }],
         },
       ],
     });
     expect(renderRichText(doc)).toContain(
-      '<a target="_blank" rel="noopener noreferrer nofollow" href="https://cutm.ac.in">',
+      '<a target="_blank" rel="noopener noreferrer nofollow" href="https://example.org">',
     );
   });
 });

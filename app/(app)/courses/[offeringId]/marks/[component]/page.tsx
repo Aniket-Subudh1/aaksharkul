@@ -62,7 +62,7 @@ async function Rubric({
       <Section
         icon={<PageIcon name={component.data === 'practice' ? 'lab' : 'projects'} className="size-8" />}
         title={TITLE[component.data]}
-        description={`Out of ${formatMarks(sheet.max)}, by the Examination Policy. ${EXTERNAL[component.data]}`}
+        description={`Out of ${formatMarks(sheet.max)}, by the marking policy. ${EXTERNAL[component.data]}`}
       >
         <FilterForm
           action={base}

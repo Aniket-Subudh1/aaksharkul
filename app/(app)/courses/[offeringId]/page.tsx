@@ -80,10 +80,9 @@ function Setup({
   const ready = course.readiness.filter((step) => step.done).length;
   const link = (href: string) => (canTeach ? href : null);
   // The first missing part opens where it is done: the Syllabus and Outcomes tabs (M03b), or the catalogue page for
-  // what only it holds (the import review, the coordinator, the course's session plan).
+  // what only it holds (the coordinator, the course's session plan).
   const missing = course.readiness.find((step) => !step.done)?.key;
   const where: Record<ReadinessKey, string> = {
-    review: `/catalog/${course.id}#review`,
     coordinator: `/catalog/${course.id}`,
     objectives: `${base}/syllabus?new=objectives`,
     outcomes: `${base}/outcomes?new=co`,

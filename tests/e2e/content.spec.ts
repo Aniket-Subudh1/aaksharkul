@@ -5,7 +5,7 @@ import { z } from 'zod';
 // mail is Mailpit from the compose stack, and Playwright starts the worker that transcodes and sends the email.
 const password = process.env.E2E_PASSWORD ?? '';
 const MAILPIT = 'http://localhost:8025';
-const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';
+const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 
 const MessageList = z.object({
@@ -35,7 +35,7 @@ test('faculty builds a module, reorders it from the keyboard and publishes a vid
   browser,
 }) => {
   test.setTimeout(180_000);
-  const faculty = await signedIn(browser, 'faculty1@seed.cutm.test');
+  const faculty = await signedIn(browser, 'faculty1@seed.example.test');
   await faculty.getByRole('tab', { name: 'Content' }).click();
 
   // M03b builder: modules on the left, the chosen module's lessons on the right.
@@ -94,7 +94,7 @@ test('faculty builds a module, reorders it from the keyboard and publishes a vid
     await expect(row.locator('img')).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 90_000 });
 
-  const student = await signedIn(browser, 'student01@seed.cutm.test');
+  const student = await signedIn(browser, 'student01@seed.example.test');
   await student.getByRole('tab', { name: 'Lessons' }).click();
   await student.locator('aside a[href*="?module="]').filter({ hasText: unit }).click();
   // The resume bar may name the same lesson; either link opens it.
@@ -121,7 +121,7 @@ test('faculty builds a module, reorders it from the keyboard and publishes a vid
 test('the course plan is written, its sessions added, edited and deleted, and publishing emails every student', async ({
   browser,
 }) => {
-  const faculty = await signedIn(browser, 'faculty1@seed.cutm.test');
+  const faculty = await signedIn(browser, 'faculty1@seed.example.test');
   await faculty.getByRole('tab', { name: 'Course plan' }).click();
 
   // M03b: the plan text and each session are edited in dialogs.
@@ -193,8 +193,8 @@ test('the course plan is written, its sessions added, edited and deleted, and pu
         const { messages } = MessageList.parse(await (await fetch(`${MAILPIT}/api/v1/messages`)).json());
         id = messages.find(
           (m) =>
-            m.Subject === 'Course plan: CUTM1602 Programming in C' &&
-            m.To.some((t) => t.Address === 'student01@seed.cutm.test'),
+            m.Subject === 'Course plan: DEMO1602 Programming in C' &&
+            m.To.some((t) => t.Address === 'student01@seed.example.test'),
         )?.ID;
         return id;
       },

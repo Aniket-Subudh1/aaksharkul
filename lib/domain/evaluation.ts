@@ -7,7 +7,7 @@ import type { SettingsValue } from '@/lib/schemas/settings';
 
 export type ComponentMarks = { theory?: number | null; practice?: number | null; project?: number | null };
 
-// (CUTM Examination Policy, 15 Jun 2020): each component is marked out of 100 and the course percentage is
+// The default marking policy: each component is marked out of 100 and the course percentage is
 // their credit-weighted average, rounded up once (Q-39). Null when a weighted component has no mark yet, or for a
 // non-credit course.
 export function coursePercentage(credits: Credits, marks: ComponentMarks): number | null {

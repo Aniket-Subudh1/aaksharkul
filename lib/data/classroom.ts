@@ -40,23 +40,16 @@ import { ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
 import type { EngagementBand, EngagementTrend } from '@/lib/schemas/engagement';
 import { pageSize, RichTextDoc, ROLES, type Role } from '@/lib/schemas/common';
 import { SETTINGS } from '@/lib/schemas/settings';
-import {
-  MAX_ENROLLMENTS,
-  type COURSE_TYPES,
-  type OFFERING_STATUSES,
-  type SESSION_KINDS,
-} from '@/lib/schemas/structure';
+import { MAX_ENROLLMENTS, type OFFERING_STATUSES, type SESSION_KINDS } from '@/lib/schemas/structure';
 
 type Status = (typeof OFFERING_STATUSES)[number];
-type CourseType = (typeof COURSE_TYPES)[number];
 
 export type MyOfferingRow = {
   id: string;
-  // The offering's full title ("CUTM1602 · Programming in C · 2026-ODD · A"); the course card shows its parts.
+  // The offering's full title ("DEMO1602 · Programming in C · 2026-ODD · A"); the course card shows its parts.
   title: string;
   code: string;
   courseTitle: string;
-  courseType: CourseType | null;
   credits: { theory: number; practice: number; project: number };
   section: string | null;
   units: number;
@@ -148,7 +141,7 @@ export async function listMyOfferings(
   const [terms, faculty, courses, students, planned, lessons, completed] = await Promise.all([
     Term.find({ _id: { $in: docs.map((o) => o.termId) } }, { code: 1 }).lean(),
     User.find({ _id: { $in: docs.flatMap((o) => o.facultyIds) } }, { name: 1 }).lean(),
-    Course.find({ _id: { $in: docs.map((o) => o.courseId) } }, { code: 1, title: 1, type: 1 }).lean(),
+    Course.find({ _id: { $in: docs.map((o) => o.courseId) } }, { code: 1, title: 1 }).lean(),
     Enrollment.aggregate<{ _id: Types.ObjectId; count: number }>([
       { $match: { offeringId: { $in: teachIds }, status: 'active' } },
       { $group: { _id: '$offeringId', count: { $sum: 1 } } },
@@ -197,7 +190,6 @@ export async function listMyOfferings(
         title: o.title,
         code: course?.code ?? '',
         courseTitle: course?.title ?? o.title,
-        courseType: course?.type ?? null,
         credits: { theory: o.credits.theory, practice: o.credits.practice, project: o.credits.project },
         section: o.section ?? null,
         units: o.modules.length,

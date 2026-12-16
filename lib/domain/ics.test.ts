@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { meetingIcs, type IcsEvent } from '@/lib/domain/ics';
 
 const EVENT: IcsEvent = {
-  uid: 'meeting-6ad1d7959796965a66ec3079@lms.cutm.ac.in',
+  uid: 'meeting-6ad1d7959796965a66ec3079@lms.example.org',
   sequence: 0,
   method: 'REQUEST',
   stamp: new Date('2026-10-24T05:30:00Z'),
@@ -10,8 +10,8 @@ const EVENT: IcsEvent = {
   end: new Date('2026-10-28T11:30:00Z'),
   title: 'Project review with an industry mentor',
   description: 'Pradeep Sahoo invited you.',
-  url: 'https://lms.cutm.ac.in/m/x',
-  organizer: { name: 'Pradeep Sahoo', email: 'no-reply@lms.cutm.ac.in' },
+  url: 'https://lms.example.org/m/x',
+  organizer: { name: 'Pradeep Sahoo', email: 'no-reply@lms.example.org' },
   attendee: { name: null, email: 'rao.kumar@example.com' },
 };
 
@@ -27,16 +27,16 @@ describe('meetingIcs', () => {
         'CALSCALE:GREGORIAN',
         'METHOD:REQUEST',
         'BEGIN:VEVENT',
-        'UID:meeting-6ad1d7959796965a66ec3079@lms.cutm.ac.in',
+        'UID:meeting-6ad1d7959796965a66ec3079@lms.example.org',
         'SEQUENCE:0',
         'DTSTAMP:20261024T053000Z',
         'DTSTART:20261028T103000Z',
         'DTEND:20261028T113000Z',
         'SUMMARY:Project review with an industry mentor',
         'DESCRIPTION:Pradeep Sahoo invited you.',
-        'URL:https://lms.cutm.ac.in/m/x',
-        'LOCATION:https://lms.cutm.ac.in/m/x',
-        'ORGANIZER;CN="Pradeep Sahoo":mailto:no-reply@lms.cutm.ac.in',
+        'URL:https://lms.example.org/m/x',
+        'LOCATION:https://lms.example.org/m/x',
+        'ORGANIZER;CN="Pradeep Sahoo":mailto:no-reply@lms.example.org',
         'ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=FALSE:mailto:rao.k',
         ' umar@example.com',
         'STATUS:CONFIRMED',

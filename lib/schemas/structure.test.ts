@@ -10,7 +10,6 @@ import {
   SaveCourseModule,
   SaveProgramOutcomes,
   SaveTerm,
-  StartCoursewareImport,
   UpdateCo,
 } from './structure';
 
@@ -21,7 +20,7 @@ const fieldErrors = (result: { success: boolean; error?: z.ZodError }) =>
 
 describe('SaveCourse', () => {
   const course = {
-    code: 'cutm 1535',
+    code: 'demo 1535',
     title: 'Advanced complex analysis',
     theory: '3',
     practice: '0',
@@ -29,9 +28,9 @@ describe('SaveCourse', () => {
     status: 'active',
   };
 
-  it('reads T-P-Pj in half steps and keeps the type optional', () => {
-    const ok = SaveCourse.safeParse({ ...course, type: '' });
-    expect(ok.success && ok.data).toMatchObject({ theory: 3, practice: 0, project: 1, type: undefined });
+  it('reads T-P-Pj in half steps', () => {
+    const ok = SaveCourse.safeParse(course);
+    expect(ok.success && ok.data).toMatchObject({ theory: 3, practice: 0, project: 1 });
     expect(fieldErrors(SaveCourse.safeParse({ ...course, practice: '0.25' }))).toEqual({
       practice: ['Credits go in steps of 0.5.'],
     });
@@ -167,7 +166,7 @@ describe('CreateOfferings', () => {
   it('takes several sections and faculty ticked or typed', () => {
     expect(CreateOfferings.safeParse(offering).success).toBe(true);
     expect(
-      CreateOfferings.safeParse({ ...offering, 'faculty[]': undefined, otherFaculty: 'a@cutm.ac.in' }).success,
+      CreateOfferings.safeParse({ ...offering, 'faculty[]': undefined, otherFaculty: 'a@example.org' }).success,
     ).toBe(true);
   });
 
@@ -180,15 +179,6 @@ describe('CreateOfferings', () => {
     });
     expect(fieldErrors(CreateOfferings.safeParse({ ...offering, 'sections[]': ['*', 'A'] }))).toEqual({
       'sections[]': ['Choose the whole batch or sections, not both.'],
-    });
-  });
-});
-
-describe('StartCoursewareImport', () => {
-  it('needs a page for "one page"', () => {
-    expect(StartCoursewareImport.safeParse({ mode: 'new' }).success).toBe(true);
-    expect(fieldErrors(StartCoursewareImport.safeParse({ mode: 'one', page: '' }))).toEqual({
-      page: ['Enter the page number or its link.'],
     });
   });
 });
@@ -213,7 +203,7 @@ describe('SaveTerm', () => {
 
 describe('checkbox groups', () => {
   it('turn "nothing ticked" into the field message, not a type error', () => {
-    expect(fieldErrors(CreateUser.safeParse({ name: 'N', email: 'n@cutm.test' }))).toEqual({
+    expect(fieldErrors(CreateUser.safeParse({ name: 'N', email: 'n@example.test' }))).toEqual({
       'roles[]': ['Pick at least one role.'],
     });
   });

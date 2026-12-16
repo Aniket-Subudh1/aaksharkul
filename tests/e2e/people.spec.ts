@@ -3,11 +3,11 @@ import { expect, test } from '@playwright/test';
 // M03b T7, acceptance 9. Fixture users come from `npm run db:seed:e2e`. The student is dropped and added back,
 // so the class ends as it started.
 const password = process.env.E2E_PASSWORD ?? '';
-const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';
+const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 
 test('a teacher drops a student from the roster and adds them back by roll number', async ({ page }) => {
   await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill('faculty1@seed.cutm.test');
+  await page.getByLabel('Email', { exact: true }).fill('faculty1@seed.example.test');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/home$/);
@@ -38,14 +38,14 @@ test('a teacher drops a student from the roster and adds them back by roll numbe
   await expect(row.getByText('active')).toBeVisible();
 });
 
-// M10 T8 (AC-M10-01, AC-M10-02). The e2e seed gives CUTM1014 A's Student 01–10 a high score and Student 11–20 a low
+// M10 T8 (AC-M10-01, AC-M10-02). The e2e seed gives DEMO1014 A's Student 01–10 a high score and Student 11–20 a low
 // one (10), from their quiz attempts and study days alone.
 test('a teacher lists the students with low engagement and opens one to see the numbers behind the score', async ({
   page,
 }) => {
-  const ethics = 'CUTM1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
+  const ethics = 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
   await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill('faculty2@seed.cutm.test');
+  await page.getByLabel('Email', { exact: true }).fill('faculty2@seed.example.test');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/home$/);
@@ -58,7 +58,7 @@ test('a teacher lists the students with low engagement and opens one to see the 
   // A filter applies as soon as it is chosen.
   await page.getByLabel('Engagement', { exact: true }).selectOption('low');
   await expect(page).toHaveURL(/band=low/);
-  const rows = page.getByRole('row').filter({ hasText: /student\d+@seed\.cutm\.test/ });
+  const rows = page.getByRole('row').filter({ hasText: /student\d+@seed\.example\.test/ });
   await expect(rows).toHaveCount(10);
   await expect(rows.filter({ hasText: 'Student 01' })).toHaveCount(0);
 

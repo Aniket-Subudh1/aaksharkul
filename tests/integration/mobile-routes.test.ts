@@ -1,4 +1,4 @@
-// M16b–M16e (MOB-04…07; approved by Swagat on 26 Nov 2026): the student app's course, live, assessment and account
+// M16b–M16e (MOB-04…07): the student app's course, live, assessment and account
 // routes, called as the app calls them, with a bearer token and no cookie.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Types } from 'mongoose';
@@ -108,8 +108,8 @@ beforeAll(async () => {
   );
   const passwordHash = await hashPassword(PASSWORD);
   const [student, outsider, faculty] = await Promise.all([
-    makeUser({ email: 'app.student@cutm.test', passwordHash }),
-    makeUser({ email: 'app.outsider@cutm.test', passwordHash }),
+    makeUser({ email: 'app.student@example.test', passwordHash }),
+    makeUser({ email: 'app.outsider@example.test', passwordHash }),
     makeUser({ roles: ['faculty'] }),
   ]);
   w.studentId = student._id;

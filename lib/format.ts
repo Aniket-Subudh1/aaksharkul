@@ -4,7 +4,7 @@ import type { EngagementBand, EngagementSignal, EngagementTrend } from '@/lib/sc
 import type { RUBRICS } from '@/lib/domain/evaluation';
 import { roundHalfUp } from '@/lib/domain/round';
 import type { RubricComponent, TheoryPart, Trend } from '@/lib/schemas/marks';
-import type { COURSE_TYPES, OfferingNeed } from '@/lib/schemas/structure';
+import type { OfferingNeed } from '@/lib/schemas/structure';
 
 export const ROLE_LABEL: Record<Role, string> = {
   admin: 'Administrator',
@@ -14,16 +14,6 @@ export const ROLE_LABEL: Record<Role, string> = {
   student: 'Student',
   support: 'Support',
   candidate: 'Candidate',
-};
-
-// The courseware's six course types (labels only; the credits decide the features).
-export const COURSE_TYPE_LABEL: Record<(typeof COURSE_TYPES)[number], string> = {
-  core: 'Core',
-  domain: 'Domain',
-  skill: 'Skill',
-  certificate: 'Certificate',
-  advanced_certificate: 'Advanced certificate',
-  diploma: 'Diploma',
 };
 
 const IST = 'Asia/Kolkata';
@@ -196,7 +186,7 @@ export const keptBy = (coordinator: { name: string } | null) =>
     ? `Kept by ${coordinator.name}, the course coordinator.`
     : 'Kept by the administrators until the course has a coordinator.';
 
-// M06: the Examination Policy's theory parts, the internal rubrics' criteria, and a student's trend.
+// M06: the marking policy's theory parts, the internal rubrics' criteria, and a student's trend.
 export const PART_LABEL: Record<TheoryPart, string> = {
   midTerm1: 'Mid-term I',
   midTerm2: 'Mid-term II',

@@ -5,7 +5,6 @@ import {
   clearSyllabusFile,
   deleteCo,
   deleteCourseModule,
-  markReviewed,
   reorderCourseModules,
   saveCoMap,
   saveCourse,
@@ -154,24 +153,6 @@ describe('course outcomes, one at a time (M03b)', () => {
     expect(await codes(courseId)).toEqual(['CO1', 'CO2', 'CO4']);
   });
 
-  it('confirms a guessed Bloom level when the outcome is saved unchanged', async () => {
-    const coId = newId();
-    const coordinator = await makeUser({ roles: ['faculty'] });
-    const course = await makeCourse({
-      coordinatorId: coordinator._id,
-      cos: [{ _id: coId, code: 'CO1', statement: 'Design a contour.', bloomLevels: [], suggestedBloom: 'create' }],
-    });
-    await signInAs(coordinator);
-    const courseId = String(course._id);
-    expect(
-      await updateCo(form({ courseId, coId: String(coId), statement: 'Design a contour.', 'bloom[]': 'create' })),
-    ).toMatchObject({ ok: true });
-    expect((await Course.findById(courseId).lean())?.cos[0]).toMatchObject({
-      bloomLevels: ['create'],
-      suggestedBloom: null,
-    });
-  });
-
   it('is for the coordinator and admins, on a credit course with room left', async () => {
     const { courseId } = await coordinated();
     await signInAs(await makeUser({ roles: ['faculty'] }));
@@ -228,10 +209,9 @@ describe('saveCoMap (AC-M01b-05)', () => {
 });
 
 describe('content edits', () => {
-  it('mark the course as edited here, so the courseware import leaves it alone', async () => {
+  it('save a module and the session plan, each with an audit entry', async () => {
     const { coordinator, courseId } = await coordinated();
     await signInAs(coordinator);
-    expect((await Course.findById(courseId).lean())?.contentEditedAt).toBeNull();
     expect(
       await saveCourseModule(form({ courseId, title: 'Residues', hours: '4+0+2', topics: 'Residue theorem' })),
     ).toMatchObject({ ok: true });
@@ -239,7 +219,6 @@ describe('content edits', () => {
       ok: true,
     });
     const course = await Course.findById(courseId).lean();
-    expect(course?.contentEditedAt).toBeInstanceOf(Date);
     expect(course?.modules.map((m) => [m.title, m.hours])).toEqual([['Residues', '4+0+2']]);
     expect(course?.sessionPlan).toEqual([
       { topic: 'Residues', kind: 'theory' },
@@ -306,24 +285,12 @@ describe('content edits', () => {
     expect(deleteObjects).toHaveBeenLastCalledWith([mine('b')]);
     expect((await Course.findById(courseId).lean())?.syllabusFileKey).toBeUndefined();
   });
-
-  it('clears the review notes when someone marks the course reviewed', async () => {
-    const coordinator = await makeUser({ roles: ['faculty'] });
-    const course = await makeCourse({
-      coordinatorId: coordinator._id,
-      issues: ['The outcomes had no CO numbers, so they were numbered in order.'],
-      reviewNeeded: true,
-    });
-    await signInAs(coordinator);
-    expect(await markReviewed(form({ courseId: String(course._id) }))).toMatchObject({ ok: true });
-    expect(await Course.findById(course._id).lean()).toMatchObject({ issues: [], reviewNeeded: false });
-  });
 });
 
 describe('saveCourse (admin)', () => {
   const fields = (over: Record<string, string> = {}) =>
     form({
-      code: 'cutm 9001',
+      code: 'demo 9001',
       title: 'New course',
       theory: '2',
       practice: '0',
@@ -338,27 +305,27 @@ describe('saveCourse (admin)', () => {
       ok: true,
       data: { next: expect.stringMatching(/^\/catalog\//) },
     });
-    expect(await Course.findOne({ code: 'CUTM9001' }).lean()).toMatchObject({
+    expect(await Course.findOne({ code: 'DEMO9001' }).lean()).toMatchObject({
       credits: { theory: 2, practice: 0, project: 1 },
     });
-    expect(await saveCourse(fields({ code: 'CUTM-9001' }))).toMatchObject({ ok: false, code: 'CONFLICT' });
+    expect(await saveCourse(fields({ code: 'DEMO-9001' }))).toMatchObject({ ok: false, code: 'CONFLICT' });
   });
 
   it('fixes the code once the course has been offered, and renames it in every curriculum before that', async () => {
     await signInAs(await makeUser({ roles: ['admin'] }));
-    const course = await makeCourse({ code: 'CUTM9002' });
+    const course = await makeCourse({ code: 'DEMO9002' });
     const program = await makeProgram();
-    await CurriculumEntry.create({ programId: program._id, courseId: course._id, courseCode: 'CUTM9002' });
-    expect(await saveCourse(fields({ id: String(course._id), code: 'CUTM9003' }))).toMatchObject({ ok: true });
-    expect(await CurriculumEntry.findOne({ courseId: course._id }).lean()).toMatchObject({ courseCode: 'CUTM9003' });
+    await CurriculumEntry.create({ programId: program._id, courseId: course._id, courseCode: 'DEMO9002' });
+    expect(await saveCourse(fields({ id: String(course._id), code: 'DEMO9003' }))).toMatchObject({ ok: true });
+    expect(await CurriculumEntry.findOne({ courseId: course._id }).lean()).toMatchObject({ courseCode: 'DEMO9003' });
 
     await makeOffering({ courseId: course._id });
-    expect(await saveCourse(fields({ id: String(course._id), code: 'CUTM9004' }))).toMatchObject({
+    expect(await saveCourse(fields({ id: String(course._id), code: 'DEMO9004' }))).toMatchObject({
       ok: false,
       code: 'CONFLICT',
       fieldErrors: { code: ['The code is fixed once the course has been offered.'] },
     });
-    expect(await saveCourse(fields({ id: String(course._id), code: 'CUTM9003', title: 'Renamed' }))).toMatchObject({
+    expect(await saveCourse(fields({ id: String(course._id), code: 'DEMO9003', title: 'Renamed' }))).toMatchObject({
       ok: true,
     });
   });
@@ -401,26 +368,24 @@ describe('listCatalog', () => {
   it('finds courses by the start of a code, by title words, and the ones a faculty member coordinates', async () => {
     const { coordinator } = await coordinated();
     await makeCourse({ code: 'ZZQA1001', title: 'Quantum widgets', coordinatorId: coordinator._id });
-    await makeCourse({ code: 'ZZQA1002', title: 'Classical gadgets', reviewNeeded: true, issues: ['Check me.'] });
+    await makeCourse({ code: 'ZZQA1002', title: 'Classical gadgets' });
     await signInAs(coordinator);
     const codes = async (filters: Parameters<typeof listCatalog>[1]) =>
       (await listCatalog(1, filters)).rows.map((r) => r.code);
     expect(await codes({ q: 'zzqa 100' })).toEqual(['ZZQA1001', 'ZZQA1002']);
     expect(await codes({ q: 'quantum' })).toEqual(['ZZQA1001']);
     expect(await codes({ q: 'zzqa', mine: true })).toEqual(['ZZQA1001']);
-    expect(await codes({ q: 'zzqa', review: true })).toEqual(['ZZQA1002']);
   });
 });
 
 describe('getCatalogStats', () => {
-  it('counts the courses, the active ones, those to review and those without a coordinator', async () => {
-    await makeCourse({ reviewNeeded: true, issues: ['Check me.'] });
+  it('counts the courses, the active ones and those without a coordinator', async () => {
+    await makeCourse();
     await makeCourse({ status: 'draft', coordinatorId: newId() });
     await signInAs(await makeUser({ roles: ['faculty'] }));
     expect(await getCatalogStats()).toEqual({
       total: await Course.countDocuments(),
       active: await Course.countDocuments({ status: 'active' }),
-      review: await Course.countDocuments({ reviewNeeded: true }),
       unassigned: await Course.countDocuments({ coordinatorId: null }),
     });
   });

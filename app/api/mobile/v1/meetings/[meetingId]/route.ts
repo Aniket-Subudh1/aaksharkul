@@ -2,7 +2,7 @@ import { getMeeting, type Person } from '@/lib/data/meetings';
 import { studentRoute } from '@/lib/mobile/route';
 import { recordingOf, sessionRowOf } from '@/lib/mobile/shapes';
 
-// M16c (MOB-05, approved by Swagat on 26 Nov 2026): a meeting's page; hosts' extras (guests, passcode) are not sent.
+// M16c (MOB-05): a meeting's page; hosts' extras (guests, passcode) are not sent.
 const personOf = ({ id, name, detail }: Person) => ({ id, name, detail });
 
 export const GET = studentRoute(async (_session, _request, { meetingId }) => {

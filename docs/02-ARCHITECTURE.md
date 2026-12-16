@@ -64,7 +64,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   ├── (app)/                   the signed-in shell: one <Suspense> round the page (§6.1)
 │   │   ├── home · courses/[offeringId]/… (a course: content, assessments, live, people, …)
 │   │   ├── catalog · meetings · notifications · profile · reports · results · tests
-│   │   ├── admin/…              workspace administration (becomes settings/… in M19–M20)
+│   │   ├── admin/…              workspace administration (becomes people, settings and structure in M19–M24)
 │   │   └── actions.ts · error.tsx · layout.tsx
 │   ├── (attempt)/               a quiz or test being taken, full screen
 │   ├── (room)/                  a live class or meeting, full screen; m/[token] for a meeting guest
@@ -392,7 +392,7 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 |---|---|---|---|
 | `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-up, invitations, notices, announcements (M20), receipts (M21) |
 | `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly` | 4 | actions, schedulers, webhooks |
-| `sync` | `githubProject`, `githubNightly` (the courseware jobs go in M19) | 2 | actions, scheduler |
+| `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
 | `media` | `transcodeLesson` (packaging for streaming in M22) | 1, CPU-bound; scale by adding processes | lesson upload |
 
 Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/Kolkata`:
@@ -462,7 +462,6 @@ Only the adapter imports the vendor's SDK or calls its URL (AGENTS.md law 8). If
 | GitHub | `github.ts` | `octokit`: an App installation and OAuth for linking an account | first build |
 | AI | `ai.ts` | `openai`, structured output; suggestions only, a person always confirms | first build |
 | Payments | `payments.ts` | chosen and verified in M21 | M21 |
-| Courseware importer | `courseware.ts` | removed in M19 (WSP-12) | — |
 
 ## 15. Hosting, capacity and cost
 

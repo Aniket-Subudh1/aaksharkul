@@ -20,7 +20,7 @@ test('an admin locks a course, sends and brings back its marks and publishes; a 
   browser,
 }) => {
   test.setTimeout(180_000);
-  const admin = await signedIn(browser, 'admin@seed.cutm.test');
+  const admin = await signedIn(browser, 'admin@seed.example.test');
   await admin.getByRole('link', { name: 'Exams' }).click();
   await admin.getByRole('combobox', { name: 'Term' }).selectOption({ label: '2025-EVEN · Even semester 2025-26' });
   await expect(admin).toHaveURL(/term=[0-9a-f]{24}/);
@@ -63,7 +63,7 @@ test('an admin locks a course, sends and brings back its marks and publishes; a 
   await expect(admin.getByText('Published · 20')).toBeVisible({ timeout: 30_000 });
 
   // 40.5 + 45 = 85.5, rounded up once to 86 %: A+, 9 points.
-  const student = await signedIn(browser, 'student01@seed.cutm.test');
+  const student = await signedIn(browser, 'student01@seed.example.test');
   // The sidebar's link; M10's Home also has a "My results" button.
   await student.getByRole('link', { name: 'Results', exact: true }).click();
   await expect(student.getByRole('heading', { name: '2025-EVEN · Even semester 2025-26' })).toBeVisible();

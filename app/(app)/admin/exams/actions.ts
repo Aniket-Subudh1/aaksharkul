@@ -4,7 +4,7 @@ import { refresh } from 'next/cache';
 import mongoose, { Types, type AnyBulkWriteOperation } from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
-import { STALE_RUN_MS } from '@/lib/data/imports';
+import { STALE_RUN_MS } from '@/lib/data/exams';
 import { policyOf } from '@/lib/data/internal-marks';
 import { lockOffering as lock } from '@/lib/data/locks';
 import { notify } from '@/lib/data/notify';

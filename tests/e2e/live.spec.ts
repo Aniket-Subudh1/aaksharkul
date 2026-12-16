@@ -3,7 +3,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 // M03 T10. The LiveKit server runs with livekit.yaml, whose webhooks reach this build on port 3100;
 // Chromium fakes the camera and microphone (playwright.config.ts). Fixture users come from `npm run db:seed:e2e`.
 const password = process.env.E2E_PASSWORD ?? '';
-const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';
+const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 
 // The IST date and time the schedule dialog takes.
@@ -32,7 +32,7 @@ async function signedIn(browser: Browser, email: string): Promise<Page> {
 test('faculty runs a live class; a student joins and is marked present', async ({ browser }) => {
   test.setTimeout(180_000);
   const title = `Pointers ${run}`;
-  const faculty = await signedIn(browser, 'faculty1@seed.cutm.test');
+  const faculty = await signedIn(browser, 'faculty1@seed.example.test');
   await faculty.getByRole('button', { name: 'Schedule a class' }).click();
   const schedule = faculty.getByRole('dialog', { name: 'Schedule a live class' });
   const start = Date.now() + 5 * 60_000;
@@ -46,7 +46,7 @@ test('faculty runs a live class; a student joins and is marked present', async (
   await expect(row.getByText('You can start it now')).toBeVisible();
 
   // The student waits on the class page; "Join class" appears there when the class starts.
-  const student = await signedIn(browser, 'student01@seed.cutm.test');
+  const student = await signedIn(browser, 'student01@seed.example.test');
   await student.getByRole('link', { name: title }).click();
   await expect(student.getByText(/Starts today at/)).toBeVisible();
 

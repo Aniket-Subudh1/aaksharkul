@@ -242,7 +242,6 @@ export type CurriculumRow = {
   title: string;
   credits: Credits;
   basket: string | null;
-  courseType: string | null;
 };
 
 export async function listCurriculum(
@@ -254,7 +253,7 @@ export async function listCurriculum(
   await db();
   const filter = { programId, ...(basket !== undefined ? { basket: basket || null } : {}) };
   const [entries, total] = await Promise.all([
-    CurriculumEntry.find(filter, { courseId: 1, basket: 1, courseType: 1 })
+    CurriculumEntry.find(filter, { courseId: 1, basket: 1 })
       .sort({ basket: 1, courseCode: 1 })
       .skip(skip(page))
       .limit(pageSize)
@@ -277,7 +276,6 @@ export async function listCurriculum(
               title: course.title,
               credits: course.credits,
               basket: e.basket ?? null,
-              courseType: e.courseType ?? null,
             },
           ]
         : [];

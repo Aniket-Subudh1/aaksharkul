@@ -1,4 +1,4 @@
-// M16a (MOB-01, MOB-02, MOB-03; approved by Swagat on 26 Nov 2026): the mobile app's sign-in and account routes.
+// M16a (MOB-01, MOB-02, MOB-03): the mobile app's sign-in and account routes.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as forgotPassword } from '@/app/api/mobile/v1/auth/forgot-password/route';
 import { POST as resetPassword } from '@/app/api/mobile/v1/auth/reset-password/route';
@@ -39,7 +39,7 @@ async function makeAccount(over: Record<string, unknown> = {}) {
   const i = ++counter;
   const user = await User.create({
     name: `Asha ${i}`,
-    email: `mobile${i}@cutm.test`,
+    email: `mobile${i}@example.test`,
     roles: ['student'],
     status: 'active',
     passwordHash: await hashPassword(PASSWORD),
@@ -123,7 +123,7 @@ describe('sign-in', () => {
     const incorrect = { code: 'UNAUTHENTICATED', message: 'Email or password is incorrect.' };
     for (const body of [
       { email, password: 'wrong-horse-1' },
-      { email: 'nobody@cutm.test', password: PASSWORD },
+      { email: 'nobody@example.test', password: PASSWORD },
       { email: disabled.email, password: PASSWORD },
     ]) {
       const res = await signIn(post(body));
@@ -253,12 +253,12 @@ describe('forgot and reset password', () => {
     const { email } = await makeAccount();
     expect((await forgotPassword(post({ email }))).status).toBe(204);
     expect(await queuedLinkFor(email)).toMatch(/\/reset-password\?token=/);
-    expect((await forgotPassword(post({ email: 'nobody@cutm.test' }))).status).toBe(204);
-    expect(await queuedLinkFor('nobody@cutm.test')).toBeUndefined();
+    expect((await forgotPassword(post({ email: 'nobody@example.test' }))).status).toBe(204);
+    expect(await queuedLinkFor('nobody@example.test')).toBeUndefined();
   });
 
   it('sets the password once from a link, and activates an invitation', async () => {
-    const invited = await User.create({ name: 'New', email: 'invited.mobile@cutm.test', roles: ['student'] });
+    const invited = await User.create({ name: 'New', email: 'invited.mobile@example.test', roles: ['student'] });
     const link = await passwordLink({ uid: String(invited._id), sv: 1, purpose: 'invite' });
     const token = new URL(link).searchParams.get('token') ?? '';
     const weak = await resetPassword(post({ token, password: 'short' }));
@@ -266,7 +266,7 @@ describe('forgot and reset password', () => {
     expect((await weak.json()).fieldErrors).toEqual({ password: 'Use at least 10 characters.' });
     expect((await resetPassword(post({ token, password: 'fresh-horse-3' }))).status).toBe(204);
     expect((await User.findById(invited._id).lean())?.status).toBe('active');
-    expect((await signIn(post({ email: 'invited.mobile@cutm.test', password: 'fresh-horse-3' }))).status).toBe(200);
+    expect((await signIn(post({ email: 'invited.mobile@example.test', password: 'fresh-horse-3' }))).status).toBe(200);
     const again = await resetPassword(post({ token, password: 'other-horse-4' }));
     expect(again.status).toBe(404);
     expect(await again.json()).toEqual({ code: 'NOT_FOUND', message: 'This link has expired or was already used.' });

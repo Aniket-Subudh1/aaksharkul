@@ -3,7 +3,7 @@ import type { AssessmentSummary, TestFileState } from '@/lib/data/assessments';
 import type { LearnerProgress } from '@/lib/data/content';
 import type { LiveSessionRow, RecordingRow, RoomPoll } from '@/lib/data/live';
 
-// M16 (MOB-04…07, approved by Swagat on 26 Nov 2026): small conversions from the DAL's DTOs to the shapes of the student
+// M16 (MOB-04…07): small conversions from the DAL's DTOs to the shapes of the student
 // app's contract (lms-student-app/docs/05-API-CONTRACT.md). Dates go out as ISO strings through Response.json.
 
 const IST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });

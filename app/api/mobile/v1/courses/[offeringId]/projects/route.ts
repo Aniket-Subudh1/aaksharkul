@@ -2,7 +2,7 @@ import { listProjects } from '@/lib/data/projects';
 import { studentRoute } from '@/lib/mobile/route';
 import { dayOf } from '@/lib/mobile/shapes';
 
-// M16e (MOB-07, approved by Swagat on 26 Nov 2026): the class's project mode and the student's own team.
+// M16e (MOB-07): the class's project mode and the student's own team.
 export const GET = studentRoute(async (_session, _request, { offeringId = '' }) => {
   const view = await listProjects(offeringId);
   const row = view.rows[0];

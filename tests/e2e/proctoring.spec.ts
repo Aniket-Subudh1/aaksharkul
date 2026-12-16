@@ -1,10 +1,10 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// M04b phase C (TP-08). faculty1 (from `npm run db:seed:e2e`) proctors a quiz on CUTM1602; student03 takes it in full
+// M04b phase C (TP-08). faculty1 (from `npm run db:seed:e2e`) proctors a quiz on DEMO1602; student03 takes it in full
 // screen, leaves it once and pastes once; the live monitor shows the warning and sends a message the runner shows;
 // the grader reads the log and waives the penalty. Each run makes its own quiz, so runs never collide.
 const password = process.env.E2E_PASSWORD ?? '';
-const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';
+const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 const QUIZ = `Proctored quiz ${run}`;
 const ist = (minutes: number) => new Date(Date.now() + (minutes + 330) * 60_000).toISOString().slice(0, 16);
@@ -30,7 +30,7 @@ test('a teacher proctors a quiz; leaving full screen is a warning the monitor se
   browser,
 }) => {
   test.setTimeout(240_000);
-  const faculty = await signedIn(browser, 'faculty1@seed.cutm.test');
+  const faculty = await signedIn(browser, 'faculty1@seed.example.test');
   await faculty.getByRole('link', { name: 'New assessment' }).click();
   const create = faculty.getByRole('dialog', { name: 'New assessment' });
   await create.getByLabel('Title').fill(QUIZ);
@@ -66,7 +66,7 @@ test('a teacher proctors a quiz; leaving full screen is a warning the monitor se
   await expect(faculty.getByRole('link', { name: /Live monitor/ })).toBeVisible();
 
   // The lobby says what is watched and checks that this browser can go full screen.
-  const student = await signedIn(browser, 'student03@seed.cutm.test');
+  const student = await signedIn(browser, 'student03@seed.example.test');
   await student.getByRole('link', { name: QUIZ }).click();
   await expect(student.getByText('This test is proctored.', { exact: false })).toBeVisible();
   await expect(student.getByText('3 of 3 ready')).toBeVisible({ timeout: 15_000 });

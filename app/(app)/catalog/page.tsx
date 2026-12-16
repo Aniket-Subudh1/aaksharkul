@@ -2,14 +2,13 @@ import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { PlusIcon, UploadSimpleIcon } from '@phosphor-icons/react/ssr';
+import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { saveCourse } from './actions';
 import { CourseFields } from './course-fields';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
-import { LinkSpinner } from '@/components/link-spinner';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { Badge } from '@/components/ui/badge';
@@ -18,9 +17,8 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { requireViewer } from '@/lib/auth/session';
 import { getCatalogStats, listCatalog, listProgramsForSelect, type CatalogRow } from '@/lib/data/courses';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
-import { COURSE_TYPE_LABEL, statusTone } from '@/lib/format';
+import { statusTone } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
-import { COURSE_TYPES } from '@/lib/schemas/structure';
 
 export const metadata: Metadata = { title: 'Course catalogue' };
 
@@ -32,11 +30,9 @@ const flag = z.literal('1').optional().catch(undefined);
 const Search = z.object({
   page: pageParam.catch(1),
   q: z.string().trim().max(80).optional().catch(undefined),
-  type: z.enum(COURSE_TYPES).optional().catch(undefined),
   program: objectId.optional().catch(undefined),
   basket: z.string().max(60).optional().catch(undefined),
   status: z.enum(['draft', 'active', 'archived']).optional().catch(undefined),
-  review: flag,
   mine: flag,
 });
 
@@ -57,11 +53,9 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
   const [{ rows, total }, programmes, stats] = await Promise.all([
     listCatalog(search.page, {
       q: search.q,
-      type: search.type,
       programId: search.program,
       basket: search.program ? search.basket : undefined,
       status: search.status,
-      review: search.review === '1',
       mine: search.mine === '1',
     }),
     listProgramsForSelect(),
@@ -80,36 +74,27 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
       description="Every course, once. Open a course to see what it teaches; its coordinator keeps it complete."
       actions={
         isAdmin && (
-          <>
-            <Button asChild variant="outline">
-              <Link href="/admin/imports">
-                <UploadSimpleIcon weight="duotone" /> Import courses
-                <LinkSpinner />
-              </Link>
-            </Button>
-            <FormDialog
-              trigger={
-                <Button>
-                  <PlusIcon weight="bold" /> New course
-                </Button>
-              }
-              icon={<PageIcon name="catalog" className="size-8" />}
-              title="New course"
-              description="Most courses come from the course list upload. Add one here when it is not in the list yet."
-              openParam="course"
-              action={saveCourse}
-              submitLabel="Add course"
-              successMessage="Course added. Opening it…"
-            >
-              <CourseFields />
-            </FormDialog>
-          </>
+          <FormDialog
+            trigger={
+              <Button>
+                <PlusIcon weight="bold" /> New course
+              </Button>
+            }
+            icon={<PageIcon name="catalog" className="size-8" />}
+            title="New course"
+            description="Its code, title and credits. Its coordinator fills in the rest on the course's page."
+            openParam="course"
+            action={saveCourse}
+            submitLabel="Add course"
+            successMessage="Course added. Opening it…"
+          >
+            <CourseFields />
+          </FormDialog>
         )
       }
       stats={[
         { label: 'Courses', value: stats.total, icon: <PageIcon name="catalog" className="size-7" /> },
         { label: 'Active', value: stats.active, icon: <PageIcon name="course" className="size-7" /> },
-        { label: 'Need review', value: stats.review, icon: <PageIcon name="missing" className="size-7" /> },
         { label: 'No coordinator', value: stats.unassigned, icon: <PageIcon name="profile" className="size-7" /> },
       ]}
     >
@@ -141,30 +126,12 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
             ))}
           </NativeSelect>
         )}
-        <NativeSelect name="type" aria-label="Type" defaultValue={search.type ?? ''}>
-          <NativeSelectOption value="">Any type</NativeSelectOption>
-          {COURSE_TYPES.map((type) => (
-            <NativeSelectOption key={type} value={type}>
-              {COURSE_TYPE_LABEL[type]}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
         <NativeSelect name="status" aria-label="Status" defaultValue={search.status ?? ''}>
           <NativeSelectOption value="">Any status</NativeSelectOption>
           <NativeSelectOption value="active">Active</NativeSelectOption>
           <NativeSelectOption value="draft">Draft</NativeSelectOption>
           <NativeSelectOption value="archived">Archived</NativeSelectOption>
         </NativeSelect>
-        <label className={TOGGLE}>
-          <input
-            type="checkbox"
-            name="review"
-            value="1"
-            defaultChecked={search.review === '1'}
-            className="accent-primary size-4"
-          />
-          Needs review
-        </label>
         {viewer.roles.includes('faculty') && (
           <label className={TOGGLE}>
             <input
@@ -198,19 +165,13 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
               </span>
             ),
           },
-          { header: 'Type', cell: (c) => (c.type ? COURSE_TYPE_LABEL[c.type] : '—') },
           {
             header: 'Coordinator',
             cell: (c) => c.coordinator ?? <span className="text-muted-foreground">Not assigned</span>,
           },
           {
             header: 'Status',
-            cell: (c) => (
-              <span className="flex flex-wrap gap-1.5">
-                <Badge variant={statusTone(c.status)}>{c.status}</Badge>
-                {c.reviewNeeded && <Badge variant="warning">Needs review</Badge>}
-              </span>
-            ),
+            cell: (c) => <Badge variant={statusTone(c.status)}>{c.status}</Badge>,
           },
         ]}
         rows={rows}
@@ -223,7 +184,7 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
         empty={
           Object.keys(query).length > 0
             ? 'No course matches. Try fewer filters or another spelling.'
-            : 'The catalogue is empty. An administrator loads it from Import courses.'
+            : 'The catalogue is empty. An administrator adds courses with New course.'
         }
       />
     </PageHeader>

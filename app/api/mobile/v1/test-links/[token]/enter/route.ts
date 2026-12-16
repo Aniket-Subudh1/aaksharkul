@@ -5,7 +5,7 @@ import { AppError } from '@/lib/errors';
 import { redirectOf, studentRouteWith } from '@/lib/mobile/route';
 import { TestLink } from '@/lib/models/test-link';
 
-// M16e (MOB-07, approved by Swagat on 26 Nov 2026): the web's openLink (audience, access code, email domains), which
+// M16e (MOB-07): the web's openLink (audience, access code, email domains), which
 // sends a browser to the test; the app gets its id.
 export const POST = studentRouteWith(
   z.object({ accessCode: z.string().max(40).optional() }).default({}),

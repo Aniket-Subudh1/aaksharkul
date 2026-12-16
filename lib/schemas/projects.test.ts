@@ -5,9 +5,9 @@ const id = (n: number) => String(n).padStart(24, 'a');
 
 describe('LinkRepository', () => {
   it.each([
-    ['cutm-cse/attendance', 'cutm-cse/attendance'],
-    ['https://github.com/cutm-cse/attendance', 'cutm-cse/attendance'],
-    ['https://github.com/cutm-cse/attendance.git', 'cutm-cse/attendance'],
+    ['demo-cse/attendance', 'demo-cse/attendance'],
+    ['https://github.com/demo-cse/attendance', 'demo-cse/attendance'],
+    ['https://github.com/demo-cse/attendance.git', 'demo-cse/attendance'],
   ])('reads %s as %s', (repo, expected) => {
     expect(LinkRepository.parse({ projectId: id(1), repo }).repo).toBe(expected);
   });

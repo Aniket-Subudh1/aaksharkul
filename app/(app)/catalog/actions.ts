@@ -8,7 +8,6 @@ import { action } from '@/lib/action';
 import { writeAudit, type AuditEntry } from '@/lib/audit';
 import { requireCourseEditor } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
-import { createCoursewareRun } from '@/lib/data/imports';
 import { db, isDuplicateKey } from '@/lib/db';
 import { coNumber, courseMode, nextCoCode, normalizeCode, parseSessionLines } from '@/lib/domain/catalog';
 import { isPermutation } from '@/lib/domain/order';
@@ -22,7 +21,7 @@ import { Program } from '@/lib/models/program';
 import { User } from '@/lib/models/user';
 import { aiConfigured, suggestCoMap as askCoMap } from '@/lib/integrations/ai';
 import { deleteObjects } from '@/lib/integrations/storage';
-import { queueAttainment, syncQueue } from '@/lib/queue';
+import { queueAttainment } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
 import { SuggestCoMap } from '@/lib/schemas/ai';
 import {
@@ -45,8 +44,7 @@ import {
   UpdateCo,
 } from '@/lib/schemas/structure';
 
-// The coordinator and the admins edit a course's content (CRS-07). Every edit is audited and sets
-// `contentEditedAt`, after which the courseware import leaves the course's content alone (A-57).
+// The coordinator and the admins edit a course's content (CRS-07). Every edit is audited.
 const EDITORS = ['admin', 'faculty'] as const;
 
 async function loadCourse<F extends string>(viewer: Viewer, courseId: string, fields: readonly F[]) {
@@ -75,7 +73,7 @@ async function saveContent(
   await mongoose.connection.transaction(async (session) => {
     await Course.updateOne(
       { _id: courseId },
-      { $set: { ...change.set, contentEditedAt: new Date() }, ...(change.unset ? { $unset: change.unset } : {}) },
+      { $set: change.set, ...(change.unset ? { $unset: change.unset } : {}) },
       { session },
     );
     await writeAudit(
@@ -131,13 +129,13 @@ export const addCo = action({ input: AddCo, roles: EDITORS }, async (input, view
   }
   // Lean reads apply no defaults: a course saved before M03b has no coSeq.
   const code = nextCoCode(course.cos, course.coSeq ?? 0);
-  const co = { _id: new Types.ObjectId(), code, statement, bloomLevels: input['bloom[]'], suggestedBloom: null };
+  const co = { _id: new Types.ObjectId(), code, statement, bloomLevels: input['bloom[]'] };
   await commit(
     async (session) =>
       (
         await Course.updateOne(
           { _id: courseId, 'cos.code': { $ne: code }, [`cos.${CATALOG_LIMITS.cos - 1}`]: { $exists: false } },
-          { $push: { cos: co }, $set: { coSeq: coNumber(code), contentEditedAt: new Date() } },
+          { $push: { cos: co }, $set: { coSeq: coNumber(code) } },
           { session },
         )
       ).matchedCount > 0,
@@ -162,20 +160,13 @@ export const updateCo = action({ input: UpdateCo, roles: EDITORS }, async (input
   if (!co) throw outcomesChanged();
   const before = coSummary(co);
   const after = { ...before, statement, bloomLevels: input['bloom[]'] };
-  if (isDeepStrictEqual(before, after) && !co.suggestedBloom) return;
+  if (isDeepStrictEqual(before, after)) return;
   await commit(
     async (session) =>
       (
         await Course.updateOne(
           { _id: courseId, 'cos._id': co._id },
-          {
-            $set: {
-              'cos.$.statement': statement,
-              'cos.$.bloomLevels': after.bloomLevels,
-              'cos.$.suggestedBloom': null,
-              contentEditedAt: new Date(),
-            },
-          },
+          { $set: { 'cos.$.statement': statement, 'cos.$.bloomLevels': after.bloomLevels } },
           { session },
         )
       ).matchedCount > 0,
@@ -205,11 +196,7 @@ export const deleteCo = action({ input: CoRef, roles: EDITORS }, async ({ course
       }
       const { matchedCount } = await Course.updateOne(
         { _id: courseId, 'cos._id': co._id },
-        {
-          $pull: { cos: { _id: co._id }, coMap: { coId: co._id } },
-          $max: { coSeq: coNumber(co.code) },
-          $set: { contentEditedAt: new Date() },
-        },
+        { $pull: { cos: { _id: co._id }, coMap: { coId: co._id } }, $max: { coSeq: coNumber(co.code) } },
         { session },
       );
       if (matchedCount === 0) return false;
@@ -321,11 +308,7 @@ export const saveCoMap = action({ input: SaveCoMap, roles: EDITORS }, async ({ c
     });
   if (changed.length === 0) return;
   await mongoose.connection.transaction(async (session) => {
-    await Course.updateOne(
-      { _id: courseId },
-      { $set: { coMap: [...cells.values()], contentEditedAt: new Date() } },
-      { session },
-    );
+    await Course.updateOne({ _id: courseId }, { $set: { coMap: [...cells.values()] } }, { session });
     await writeAudit(
       { actorId: viewer.id, action: 'course.map_changed', entity: 'course', entityId: courseId, after: changed },
       session,
@@ -360,7 +343,6 @@ export const saveCourseModule = action(
     if (moduleId && !existing) throw moduleGone();
     const before = existing ? moduleSummary(existing) : null;
     if (before && isDeepStrictEqual(before, fields)) return;
-    const contentEditedAt = new Date();
     await commit(
       async (session) =>
         (existing
@@ -372,14 +354,13 @@ export const saveCourseModule = action(
                   'modules.$.hours': fields.hours,
                   'modules.$.topics': fields.topics,
                   'modules.$.practicals': fields.practicals,
-                  contentEditedAt,
                 },
               },
               { session },
             )
           : await Course.updateOne(
               { _id: courseId, [`modules.${CATALOG_LIMITS.modules - 1}`]: { $exists: false } },
-              { $push: { modules: fields }, $set: { contentEditedAt } },
+              { $push: { modules: fields } },
               { session },
             )
         ).matchedCount > 0,
@@ -400,7 +381,7 @@ export const deleteCourseModule = action(
         (
           await Course.updateOne(
             { _id: courseId, 'modules._id': existing._id },
-            { $pull: { modules: { _id: existing._id } }, $set: { contentEditedAt: new Date() } },
+            { $pull: { modules: { _id: existing._id } } },
             { session },
           )
         ).matchedCount > 0,
@@ -426,7 +407,7 @@ export const reorderCourseModules = action(
         (
           await Course.updateOne(
             { _id: courseId, updatedAt: course.updatedAt },
-            { $set: { modules: ids.flatMap((id) => byId.get(id) ?? []), contentEditedAt: new Date() } },
+            { $set: { modules: ids.flatMap((id) => byId.get(id) ?? []) } },
             { session },
           )
         ).matchedCount > 0,
@@ -458,7 +439,7 @@ export const setSyllabusFile = action({ input: SetSyllabusFile, roles: EDITORS }
     async (session) => {
       const before = await Course.findOneAndUpdate(
         { _id: courseId },
-        { $set: { syllabusFileKey: key, contentEditedAt: new Date() } },
+        { $set: { syllabusFileKey: key } },
         { projection: { syllabusFileKey: 1 }, session },
       ).lean();
       previous = before?.syllabusFileKey ?? null;
@@ -476,13 +457,8 @@ export const clearSyllabusFile = action({ input: CourseRef, roles: EDITORS }, as
   if (!key) return;
   await commit(
     async (session) =>
-      (
-        await Course.updateOne(
-          { _id: courseId, syllabusFileKey: key },
-          { $unset: { syllabusFileKey: 1 }, $set: { contentEditedAt: new Date() } },
-          { session },
-        )
-      ).matchedCount > 0,
+      (await Course.updateOne({ _id: courseId, syllabusFileKey: key }, { $unset: { syllabusFileKey: 1 } }, { session }))
+        .matchedCount > 0,
     new AppError('CONFLICT', 'The PDF changed meanwhile. Reload the page.'),
     () => syllabusEntry(viewer, courseId, 'syllabus PDF', key, null),
   );
@@ -524,35 +500,16 @@ export const saveSessionPlan = action(
   },
 );
 
-export const markReviewed = action({ input: CourseRef, roles: EDITORS }, async ({ courseId }, viewer) => {
-  const course = await loadCourse(viewer, courseId, ['issues', 'reviewNeeded']);
-  if (!course.reviewNeeded && course.issues.length === 0) return;
-  await mongoose.connection.transaction(async (session) => {
-    await Course.updateOne({ _id: courseId }, { $set: { issues: [], reviewNeeded: false } }, { session });
-    await writeAudit(
-      {
-        actorId: viewer.id,
-        action: 'course.reviewed',
-        entity: 'course',
-        entityId: courseId,
-        before: { issues: course.issues },
-      },
-      session,
-    );
-  });
-  refresh();
-});
-
 // --- Admin only ---
 
 // A new course, or its details. The code is fixed once the course has been offered (A-62); renaming it before
 // that renames it in every programme's list too.
 export const saveCourse = action(
   { input: SaveCourse, roles: ['admin'] },
-  async ({ id, code: typed, theory, practice, project, type, ...fields }, viewer) => {
+  async ({ id, code: typed, theory, practice, project, ...fields }, viewer) => {
     const code = normalizeCode(typed);
     const credits = { theory, practice, project };
-    const after = { ...fields, code, type: type ?? null, credits };
+    const after = { ...fields, code, credits };
     await db();
     let courseId = id;
     try {
@@ -566,9 +523,7 @@ export const saveCourse = action(
           );
           return;
         }
-        const current = await Course.findById(id, { code: 1, title: 1, type: 1, credits: 1, status: 1 })
-          .session(session)
-          .lean();
+        const current = await Course.findById(id, { code: 1, title: 1, credits: 1, status: 1 }).session(session).lean();
         if (!current) throw new AppError('NOT_FOUND', 'Course not found.');
         if (current.code !== code && (await Offering.exists({ courseId: id }).session(session))) {
           throw new AppError('CONFLICT', `${current.code} has been offered, so its code cannot change.`, {
@@ -579,7 +534,6 @@ export const saveCourse = action(
           title: current.title,
           status: current.status,
           code: current.code,
-          type: current.type ?? null,
           credits: {
             theory: current.credits.theory,
             practice: current.credits.practice,
@@ -640,24 +594,3 @@ export const setCoordinator = action(
     refresh();
   },
 );
-
-// "Replace with courseware content": reads the course's page again and overwrites what was edited here.
-export const reimportCourse = action({ input: CourseRef, roles: ['admin'] }, async ({ courseId }, viewer) => {
-  await db();
-  const course = await Course.findById(courseId, { source: 1 }).lean();
-  if (!course?.source) throw new AppError('VALIDATION', 'This course was not imported from courseware.');
-  const syncRunId = await createCoursewareRun(viewer.id, 'one');
-  await writeAudit({
-    actorId: viewer.id,
-    action: 'courseware.import_started',
-    entity: 'sync_run',
-    entityId: syncRunId,
-    after: { mode: 'one', coursewareId: course.source.coursewareId, force: true },
-  });
-  await syncQueue().add(
-    'coursewarePage',
-    { syncRunId, coursewareId: course.source.coursewareId, force: true },
-    { jobId: `cw-${syncRunId}-${course.source.coursewareId}` },
-  );
-  return { next: `/admin/imports/${syncRunId}` };
-});

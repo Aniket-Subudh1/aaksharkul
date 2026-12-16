@@ -114,7 +114,7 @@ function ClassMarks({
     <Section
       icon={<PageIcon name="marks" className="size-8" />}
       title="Internal marks"
-      description="By the Examination Policy, from published results, live-class attendance and the rubrics."
+      description="By the marking policy, from published results, live-class attendance and the rubrics."
       action={
         <>
           {rubrics.map((c) => (

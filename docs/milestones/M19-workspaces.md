@@ -9,7 +9,7 @@
 | Permissions | All 22 keys of 01 §7.2 (`lib/schemas/permissions.ts`); the presets of 01 §7.3 |
 | Collections | New: `workspaces`, `memberships`, `roles`. Changed: `users` (loses roles and structure fields; gains `superadmin`, `phone`), `auditlogs` (gains `entryId`), `settings` (one per workspace and key), `otps` (gains `purpose`), and every tenant-owned collection (gains `workspaceId`) |
 | Routes | New: `(auth)/signup`, `(auth)/switch` (route handler), `(app)/people`, `(app)/people/roles`, `(app)/learning`, `(platform)/platform`, `(platform)/platform/health`. Changed: every page and action (permissions); `proxy.ts`; `/notifications`; `/api/mobile/v1/me` and `/api/mobile/v1/me/workspace` (new). Removed: `(app)/admin/users/**`, `(app)/admin/imports/**`, `(app)/admin/integrations` |
-| Packages | Removed: `happy-dom` (used only by the courseware importer). Added: — |
+| Packages | — (`happy-dom` stays: `@tiptap/html`'s server renderer needs it) |
 | Env vars | Removed: `COURSEWARE_URL`. Added: — |
 | Components | Primitives added on first use: `checkbox`, `radio-group` (shadcn/ui, pinned version in 03 §1). Inventory: — (the switcher lives inside `components/app-nav.tsx`) |
 
@@ -239,7 +239,6 @@ What the plugin does is in 02 §7.5. Its rules here:
 | batch | `{ programId, startYear }` | unchanged |
 | commit | `{ projectId, sha }` | unchanged |
 | course | `{ code }` | `{ workspaceId, code }` |
-| course | `{ 'source.coursewareId' }` partial | removed (T2) |
 | curriculum-entry | `{ programId, courseId }` | unchanged |
 | department | `{ code }` | `{ workspaceId, code }` |
 | end-sem-mark, internal-mark, enrollment | `{ offeringId, studentId }` | unchanged |
@@ -545,7 +544,7 @@ No vendor API changes. What changes is how a callback finds its workspace (T4):
 | Meeting guest link `/m/[token]` | the workspace id sealed into the link (`lib/auth/meeting-link.ts`) |
 | Certificate check `/v/[code]` | `Submission.findOne({ certificateCode }, { workspaceId: 1 })` across workspaces |
 
-`lib/integrations/courseware.ts` is deleted (T2). E-mail templates for sign-up, invitation and "added to" are pure functions in `lib/domain/email-templates.ts`.
+E-mail templates for sign-up, invitation and "added to" are pure functions in `lib/domain/email-templates.ts`.
 
 ## 10. Rules and calculations
 
@@ -632,7 +631,7 @@ False for a candidate, and when every role is the Student preset; true otherwise
 |---|---|---|---|---|
 | T0 | The product's documents | `docs/**`, `AGENTS.md`, `README.md`, code comments citing old sections | the old set is gone; every citation resolves; checks green | `M19(docs)` |
 | T1 | Course-level "workspace" renamed "classroom" | `lib/data/classroom.ts` and callers | done in `e70b4ed` | `M19(rename)` |
-| T2 | Remove what was the old customer's | §T2 below | the grep in §T2 finds nothing; checks green | `M19(remove)` |
+| T2 | Remove what was the old customer's | §T2 below | done: the grep in §T2 finds nothing; checks green | `M19(remove)` |
 | T3 | Workspace, membership and role models; permissions; modules | `lib/models/{workspace,membership,role}.ts`, `lib/schemas/{workspace,permissions,modules}.ts`, `lib/domain/{workspace,permissions}.ts` + tests | models and vectors pass; nothing else changed | `M19(models)` |
 | T4 | Every query in a workspace | `lib/tenancy.ts`, `lib/models/tenant.ts`, every tenant model, hand fixes, cached readers, cache tags, queue payloads, worker wrapper and sweeps, storage keys, webhooks, public token routes, `tests/factories.ts`, `tests/setup.ts`, `scripts/seed.ts` | §T4 checks pass; integration green inside workspaces | `M19(tenancy)` |
 | T5 | Roles become permissions | `lib/auth/{session,access}.ts`, `lib/action.ts`, `components/action-form.tsx`, `lib/models/user.ts`, `lib/mobile/session.ts`, every action and page with a role check, `components/app-nav.tsx`, `app/(app)/home/page.tsx` | no `roles` field or list remains (`git grep -n "roles: \[\|roles\.includes\|roles\.some"` empty); permission tests pass | `M19(roles)` |
@@ -648,10 +647,15 @@ Delete `docs/00-START-HERE.md`, `01-PROJECT-CONTEXT.md`, `03-TECH-STACK.md`, `04
 
 ### T2 · The old customer
 
-Delete: `lib/integrations/courseware.ts` and its test; `lib/domain/courseware.ts` and its test; the courseware jobs in `worker/jobs/sync.ts`, `lib/queue.ts` and `lib/schemas/jobs.ts`; `lib/data/imports.ts`; `app/(app)/admin/imports/**`; `tests/fixtures/courseware/` (12 pages); `tests/integration/courseware-import.test.ts` and the courseware parts of `tests/integration/catalog.test.ts` and `tests/setup.ts`; `COURSEWARE_URL` in `lib/env.ts` and `.env.example`; `happy-dom` from `package.json`; `scripts/migrate-catalog-v2.ts` and `scripts/seed-student-demo.ts` with their npm scripts; `Course.source` and its index; `COURSE_TYPES` (`lib/schemas/structure.ts:10`) and every use (`app/(app)/catalog/{course-fields,page}.tsx`, `lib/data/classroom.ts:45-51`, `lib/domain/catalog.ts`, `lib/format.ts`).
-Reword: "Examination Policy" in the 10 files to "marking policy" (the values stay until M24 sets neutral defaults); every comment that names the old customer, its site or its people, keeping the reason the comment gives.
-Rewrite: `scripts/seed.ts` with neutral data (§13); e2e fixtures to `example.test` addresses; the package's `name` in `package.json` and `package-lock.json` to `aaksharkul`; the compose project name, the bucket names and `MAIL_FROM` in `compose.yaml`, `.env.example` and `.github/workflows/ci.yml`; the `@cutm.test` addresses in `tests/factories.ts`; `COURSEWARE_URL`'s default in `lib/env.ts`.
-Done when `git grep -il "cutm\|courseware\|examination policy\|swagat" -- app lib components worker scripts tests hooks proxy.ts next.config.ts compose.yaml .env.example package.json package-lock.json .github` prints nothing.
+Done on 16 Dec 2026 (`PROGRESS.md`).
+
+- **Deleted:** the courseware importer (adapter, parser, jobs, pages, 12 fixture pages, tests); the course-list CSV import with its sample and tests; `scripts/migrate-catalog-v2.ts` and `scripts/seed-student-demo.ts`; `COURSEWARE_URL`.
+- **Fields nothing can fill any more, removed with their screen parts:** `Course.type`, `source`, `issues`, `reviewNeeded`, `contentEditedAt`, `cos.suggestedBloom`; `CurriculumEntry.stream` and `courseType`; `SyncRun` kind `courseware`, `mode`, `listedAt`. Gone from the screens: "Import courses", the Type filter, column, field and card label, "Needs review", the review box, "Replace with courseware content", "Listed as", the verb suggestion.
+- **Kept:** `happy-dom`. `@tiptap/html`'s server renderer imports it, so every rich-text render needs it.
+- **Renamed:** course codes `CUTM…` → `DEMO…`; e-mail domains to `example.test`, `example.local` and `example.org`; the package, compose project and buckets to `aaksharkul`; "Examination Policy" to "marking policy" (its values wait for M24); the 70 comments naming the old customer's approver.
+- **Seed:** neutral, written out in `scripts/seed.ts`; in `--e2e` mode it adds the course the catalogue test used to upload.
+
+Done when `git grep -il "cutm\|courseware\|examination policy\|swagat" -- app lib components worker scripts tests hooks public proxy.ts next.config.ts compose.yaml .env.example .prettierignore package.json package-lock.json .github` prints nothing.
 
 ### T4 · Tenancy
 

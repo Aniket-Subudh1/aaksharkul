@@ -2,7 +2,6 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
 import { requireViewer } from '@/lib/auth/session';
-import { STALE_RUN_MS } from '@/lib/data/imports';
 import { incompleteByOffering, type Incomplete } from '@/lib/data/locks';
 import { db } from '@/lib/db';
 import { formatCredits } from '@/lib/domain/catalog';
@@ -21,6 +20,9 @@ import type { Component, GradeSheetStatus } from '@/lib/schemas/exams';
 
 // M08 pages: the term's batches (/admin/exams), one batch's four steps (/admin/exams/<batchId>), one student's sheet,
 // and a student's own Results. Admins only, but for the last.
+
+// A run that has not moved for this long has stopped (the worker restarted mid-run); a new one may start.
+export const STALE_RUN_MS = 2 * 60 * 60_000;
 
 type Option = { id: string; label: string };
 type TermRef = { _id: Types.ObjectId; code: string; name: string; status: string };

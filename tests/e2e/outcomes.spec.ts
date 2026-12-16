@@ -1,10 +1,10 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// M09 T7. `npm run db:seed:e2e` gives CUTM1602 A a published quiz with one question per outcome and end-semester marks,
+// M09 T7. `npm run db:seed:e2e` gives DEMO1602 A a published quiz with one question per outcome and end-semester marks,
 // and starts its attainment record over; Playwright starts the worker that works it out. Earlier specs publish their
 // own tests on this class, so the values are checked for being there, not for the seed's numbers.
 const password = process.env.E2E_PASSWORD ?? '';
-const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';
+const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 
 async function signedIn(browser: Browser, email: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
@@ -32,7 +32,7 @@ test('a teacher works attainment out, the head of department reads it and the pr
   browser,
 }) => {
   test.setTimeout(120_000);
-  const faculty = await signedIn(browser, 'faculty1@seed.cutm.test');
+  const faculty = await signedIn(browser, 'faculty1@seed.example.test');
   const course = await openCourse(faculty);
   await faculty.getByRole('tab', { name: 'Outcomes' }).click();
   const attainment = card(faculty, 'Attainment');
@@ -51,7 +51,7 @@ test('a teacher works attainment out, the head of department reads it and the pr
   await expect(card(faculty, 'Outcomes reached').getByRole('row', { name: /^Attainment [\d.]+ / })).toBeVisible();
 
   // The head of department reads it without the button, and the programme report lists the course.
-  const hod = await signedIn(browser, 'hod@seed.cutm.test');
+  const hod = await signedIn(browser, 'hod@seed.example.test');
   await hod.goto(`${course}/outcomes`);
   await expect(hod.getByText(/by Pradeep Sahoo with: target/)).toBeVisible();
   await expect(hod.getByRole('button', { name: /^Work it out/ })).toHaveCount(0);
@@ -59,13 +59,13 @@ test('a teacher works attainment out, the head of department reads it and the pr
   await expect(hod.getByRole('heading', { name: 'Continuous evaluation' })).toBeVisible();
   await hod.getByRole('tab', { name: 'Attainment' }).click();
   await expect(hod.getByRole('heading', { name: 'Programme attainment' })).toBeVisible();
-  const row = hod.getByRole('row').filter({ hasText: 'CUTM1602 · Programming in C' });
+  const row = hod.getByRole('row').filter({ hasText: 'DEMO1602 · Programming in C' });
   await expect(row).toBeVisible();
   await expect(row.getByText('Not worked out yet')).toHaveCount(0);
   await expect(hod.getByRole('row', { name: /^Programme [\d.]+ / })).toBeVisible();
 
   // A student sees the outcomes as before, without attainment.
-  const student = await signedIn(browser, 'student01@seed.cutm.test');
+  const student = await signedIn(browser, 'student01@seed.example.test');
   await openCourse(student);
   await student.getByRole('tab', { name: 'Outcomes' }).click();
   await expect(student.getByRole('heading', { name: 'Course outcomes' })).toBeVisible();

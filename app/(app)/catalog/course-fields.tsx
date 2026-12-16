@@ -2,15 +2,13 @@ import { Field } from '@/components/action-form';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { Credits } from '@/lib/domain/catalog';
-import { COURSE_TYPE_LABEL } from '@/lib/format';
-import { COURSE_TYPES } from '@/lib/schemas/structure';
 
-// The fields of New course (/catalog) and Edit details (/catalog/[id]): code, title, type, T-P-Pj, status.
+// The fields of New course (/catalog) and Edit details (/catalog/[id]): code, title, T-P-Pj, status.
 export function CourseFields({
   course,
   codeLocked = false,
 }: {
-  course?: { code: string; title: string; type: string | null; credits: Credits; status: string };
+  course?: { code: string; title: string; credits: Credits; status: string };
   codeLocked?: boolean;
 }) {
   return (
@@ -51,25 +49,13 @@ export function CourseFields({
           ))}
         </div>
       </fieldset>
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field name="type" label="Type" hint="A label, as on courseware.">
-          <NativeSelect name="type" defaultValue={course?.type ?? ''}>
-            <NativeSelectOption value="">Not set</NativeSelectOption>
-            {COURSE_TYPES.map((type) => (
-              <NativeSelectOption key={type} value={type}>
-                {COURSE_TYPE_LABEL[type]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field name="status" label="Status">
-          <NativeSelect name="status" defaultValue={course?.status ?? 'active'}>
-            <NativeSelectOption value="active">Active</NativeSelectOption>
-            <NativeSelectOption value="draft">Draft</NativeSelectOption>
-            <NativeSelectOption value="archived">Archived</NativeSelectOption>
-          </NativeSelect>
-        </Field>
-      </div>
+      <Field name="status" label="Status">
+        <NativeSelect name="status" defaultValue={course?.status ?? 'active'}>
+          <NativeSelectOption value="active">Active</NativeSelectOption>
+          <NativeSelectOption value="draft">Draft</NativeSelectOption>
+          <NativeSelectOption value="archived">Archived</NativeSelectOption>
+        </NativeSelect>
+      </Field>
     </>
   );
 }

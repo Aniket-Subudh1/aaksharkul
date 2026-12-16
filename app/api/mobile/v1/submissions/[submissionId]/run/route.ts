@@ -4,7 +4,7 @@ import { getSettings } from '@/lib/data/settings';
 import { studentRouteWith, unwrap } from '@/lib/mobile/route';
 import { objectId } from '@/lib/schemas/common';
 
-// M16d (MOB-06, approved by Swagat on 26 Nov 2026): the web's "Run sample tests" (its cooldown and limits).
+// M16d (MOB-06): the web's "Run sample tests" (its cooldown and limits).
 const Input = z.object({ itemId: objectId, language: z.string().min(1).max(40), source: z.string().max(65_536) });
 
 export const POST = studentRouteWith(Input, async (_session, input, { submissionId = '' }) => {

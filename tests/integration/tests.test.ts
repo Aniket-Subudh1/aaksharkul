@@ -170,7 +170,7 @@ describe('share links (TP-01)', () => {
         accessCode: 'CSE-26',
         maxUses: '200',
         expiresAt: istLocal(90),
-        allowedDomains: 'gmail.com, @CUTM.ac.in',
+        allowedDomains: 'gmail.com, @EXAMPLE.org',
       }),
     ).toEqual({ ok: true, data: undefined });
     const [made] = await listLinks(aid);
@@ -179,7 +179,7 @@ describe('share links (TP-01)', () => {
       audience: 'guests',
       accessCode: 'CSE-26',
       maxUses: 200,
-      allowedDomains: ['gmail.com', 'cutm.ac.in'],
+      allowedDomains: ['gmail.com', 'example.org'],
       state: 'open',
       url: expect.stringMatching(/\/t\/[\w-]{24}$/),
     });
@@ -215,11 +215,11 @@ describe('share links (TP-01)', () => {
 
   it('checks the access code, the email domains, the use limit, the switch and the test window', async () => {
     const { aid } = await standalone();
-    const strict = await link(aid, { accessCode: 'AB12', allowedDomains: ['cutm.ac.in'], maxUses: 1 });
+    const strict = await link(aid, { accessCode: 'AB12', allowedDomains: ['example.org'], maxUses: 1 });
     const [gmail, first, second] = await Promise.all([
       makeUser({ email: `riya${newId().toHexString()}@gmail.com` }),
-      makeUser({ email: `a${newId().toHexString()}@cutm.ac.in` }),
-      makeUser({ email: `b${newId().toHexString()}@cutm.ac.in` }),
+      makeUser({ email: `a${newId().toHexString()}@example.org` }),
+      makeUser({ email: `b${newId().toHexString()}@example.org` }),
     ]);
     await signInAs(first);
     expect(await openLink({ token: strict.token, accessCode: 'ab12' })).toMatchObject({
@@ -283,7 +283,7 @@ describe('share links (TP-01)', () => {
   it('signs an LMS user in on the link page and lets them in', async () => {
     const { aid } = await standalone();
     const shared = await link(aid);
-    const email = `asha${newId().toHexString()}@cutm.ac.in`;
+    const email = `asha${newId().toHexString()}@example.org`;
     const user = await makeUser({ email, passwordHash: await hashPassword('correct horse battery') });
     freshBrowser();
     expect(await signInToTest({ token: shared.token, email, password: 'wrong password!' })).toMatchObject({
@@ -298,8 +298,8 @@ describe('share links (TP-01)', () => {
 
   it('emails invitations, one per address, only to allowed domains', async () => {
     const { owner, aid } = await standalone();
-    const shared = await link(aid, { allowedDomains: ['cutm.ac.in'] });
-    const to = [`x${newId().toHexString()}@cutm.ac.in`, `y${newId().toHexString()}@cutm.ac.in`];
+    const shared = await link(aid, { allowedDomains: ['example.org'] });
+    const to = [`x${newId().toHexString()}@example.org`, `y${newId().toHexString()}@example.org`];
     await signInAs(owner);
     expect(
       await inviteToTest({ assessmentId: aid, linkId: String(shared._id), emails: `${to[0]}, riya@gmail.com` }),
@@ -359,7 +359,7 @@ describe('guests (TP-03)', () => {
   it('never sign in an LMS account, and stop after five wrong codes', async () => {
     const { aid } = await standalone();
     const shared = await link(aid, { audience: 'guests' });
-    const staff = await makeUser({ roles: ['faculty'], email: `staff${newId().toHexString()}@cutm.ac.in` });
+    const staff = await makeUser({ roles: ['faculty'], email: `staff${newId().toHexString()}@example.org` });
     freshBrowser();
     const fields = { token: shared.token, name: 'Someone', consent: 'true' };
     expect(await registerGuest({ ...fields, email: staff.email })).toMatchObject({
@@ -429,7 +429,9 @@ describe('a standalone test, start to finish', () => {
     const candidate = await makeUser({ roles: ['candidate'], email: `c${newId().toHexString()}@gmail.com` });
     await TestGrant.create({ assessmentId: aid, userId: candidate._id, linkId: newId(), grantedAt: new Date() });
     await signInAs(candidate);
-    await expect(startAttempt({ assessmentId: aid, agree: 'true' })).rejects.toMatchObject(redirectsTo(`/tests/${aid}/attempt`));
+    await expect(startAttempt({ assessmentId: aid, agree: 'true' })).rejects.toMatchObject(
+      redirectsTo(`/tests/${aid}/attempt`),
+    );
     const attempt = await Submission.findOne({ assessmentId: aid, studentId: candidate._id }).lean();
     expect(attempt).toMatchObject({ offeringId: null, status: 'in_progress' });
     const submissionId = String(attempt?._id);

@@ -88,7 +88,7 @@ test('health check and security headers', async ({ request }) => {
 });
 
 test('invited admin sets a password, signs in and out, and resets a forgotten password', async ({ page }) => {
-  const email = `admin.${run}@cutm.local`;
+  const email = `admin.${run}@example.local`;
   const name = 'Asha Mohanty';
 
   await page.goto('/home');
@@ -137,7 +137,7 @@ test('invited admin sets a password, signs in and out, and resets a forgotten pa
 });
 
 test('changing the password and signing out everywhere end the other browser session', async ({ browser }) => {
-  const email = `everywhere.${run}@cutm.local`;
+  const email = `everywhere.${run}@example.local`;
   const name = 'Ravi Patnaik';
   const first = await (await browser.newContext()).newPage();
   const second = await (await browser.newContext()).newPage();
@@ -169,7 +169,7 @@ test('changing the password and signing out everywhere end the other browser ses
 });
 
 test('phone width: no horizontal scroll and the sidebar opens as a sheet', async ({ browser }) => {
-  const email = `phone.${run}@cutm.local`;
+  const email = `phone.${run}@example.local`;
   const page = await (await browser.newContext({ viewport: { width: 360, height: 740 } })).newPage();
   const noHorizontalScroll = async () =>
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
@@ -192,7 +192,7 @@ test('before hydration the sign-in form cannot submit, so fields never reach the
   await page.goto('/login');
   await expect(page.locator('form')).toHaveAttribute('method', 'post');
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeDisabled();
-  await field(page, 'Email').fill('someone@cutm.local');
+  await field(page, 'Email').fill('someone@example.local');
   await field(page, 'Password', { exact: true }).fill('secret-password-1');
   await field(page, 'Password', { exact: true }).press('Enter');
   await expect(page).toHaveURL(/\/login$/);

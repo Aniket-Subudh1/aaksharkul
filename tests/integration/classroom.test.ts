@@ -121,7 +121,7 @@ describe('listMyOfferings', () => {
 
   it("gives a student the course's parts and their progress through published lessons, and a teacher the class", async () => {
     const w = await world();
-    const course = await makeCourse({ title: 'Computer Networks', type: 'core' });
+    const course = await makeCourse({ title: 'Computer Networks' });
     await Offering.updateOne(
       { _id: w.offA._id },
       {
@@ -158,7 +158,6 @@ describe('listMyOfferings', () => {
       expect.objectContaining({
         code: course.code,
         courseTitle: 'Computer Networks',
-        courseType: 'core',
         section: 'A',
         units: 1,
         view: { as: 'learner', completed: 1, published: 2, videoSec: 900 },

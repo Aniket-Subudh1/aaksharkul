@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-// MOB-08 (approved by Swagat on 29 Nov 2026): a phone that receives the student app's push notifications. It belongs
+// MOB-08: a phone that receives the student app's push notifications. It belongs
 // to the mobile session that registered it: signing that session out deletes it (`jti`), "Sign out everywhere" and a
 // password change make it stale (`sv` behind the user's sessionVersion), and it expires with the session.
 const deviceSchema = new Schema(

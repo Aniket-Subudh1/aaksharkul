@@ -3,7 +3,7 @@ import { AppError } from '@/lib/errors';
 import { studentRoute } from '@/lib/mobile/route';
 import { fileStateOf } from '@/lib/mobile/shapes';
 
-// M16d (MOB-06, approved by Swagat on 26 Nov 2026): the student's own result, once the web would show it.
+// M16d (MOB-06): the student's own result, once the web would show it.
 export const GET = studentRoute(async (_session, _request, { assessmentId = '' }) => {
   const p = await getAssessmentPage(assessmentId);
   if (p.view !== 'student' || !p.result) throw new AppError('NOT_FOUND', 'The result is not out yet.');

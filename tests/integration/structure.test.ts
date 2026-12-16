@@ -242,16 +242,16 @@ describe('the curriculum', () => {
   it('adds a catalogue course by code into a basket, and removes it', async () => {
     await asAdmin();
     const program = await makeProgram({ baskets: [{ name: 'Basket I' }] });
-    const course = await makeCourse({ code: 'CUTM7001', credits: { theory: 3, practice: 0, project: 1 } });
+    const course = await makeCourse({ code: 'DEMO7001', credits: { theory: 3, practice: 0, project: 1 } });
     const programId = String(program._id);
-    expect(await addProgrammeCourse(form({ programId, code: 'cutm 7001', basket: 'Basket I' }))).toMatchObject({
+    expect(await addProgrammeCourse(form({ programId, code: 'demo 7001', basket: 'Basket I' }))).toMatchObject({
       ok: true,
     });
-    expect(await addProgrammeCourse(form({ programId, code: 'CUTM7999' }))).toMatchObject({
+    expect(await addProgrammeCourse(form({ programId, code: 'DEMO7999' }))).toMatchObject({
       ok: false,
       code: 'VALIDATION',
     });
-    expect(await addProgrammeCourse(form({ programId, code: 'CUTM7001', basket: 'Basket IX' }))).toMatchObject({
+    expect(await addProgrammeCourse(form({ programId, code: 'DEMO7001', basket: 'Basket IX' }))).toMatchObject({
       ok: false,
       code: 'VALIDATION',
     });
@@ -263,11 +263,10 @@ describe('the curriculum', () => {
     expect((await listCurriculum(programId, 1, undefined)).rows).toEqual([
       {
         courseId: String(course._id),
-        code: 'CUTM7001',
+        code: 'DEMO7001',
         title: course.title,
         credits: { theory: 3, practice: 0, project: 1 },
         basket: 'Basket I',
-        courseType: null,
       },
     ]);
     expect((await listCurriculum(programId, 1, '')).total).toBe(0);

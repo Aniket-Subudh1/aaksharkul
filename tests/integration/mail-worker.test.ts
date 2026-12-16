@@ -47,7 +47,7 @@ afterAll(async () => {
 
 describe('mail worker', () => {
   it('sends a valid message and fails an invalid one without sending', async () => {
-    const message = { to: 'asha@cutm.ac.in', subject: 'Hello', text: 'Hello', html: '<p>Hello</p>' };
+    const message = { to: 'asha@example.org', subject: 'Hello', text: 'Hello', html: '<p>Hello</p>' };
 
     const sent = await m.mailQueue().add('send', message, { jobId: `mail-test-${process.pid}` });
     await sent.waitUntilFinished(events);
@@ -61,9 +61,9 @@ describe('mail worker', () => {
   it('turns an invitation fan-out into one email per user still waiting for it', async () => {
     sendMail.mockClear();
     const [waiting, other, active] = await m.User.create([
-      { name: 'Waiting', email: 'waiting@cutm.test', roles: ['student'], status: 'invited' },
-      { name: 'Other', email: 'other@cutm.test', roles: ['faculty'], status: 'invited' },
-      { name: 'Active', email: 'active@cutm.test', roles: ['student'], status: 'active' },
+      { name: 'Waiting', email: 'waiting@example.test', roles: ['student'], status: 'invited' },
+      { name: 'Other', email: 'other@example.test', roles: ['faculty'], status: 'invited' },
+      { name: 'Active', email: 'active@example.test', roles: ['student'], status: 'active' },
     ]);
     const userIds = [waiting, other, active].map((u) => String(u._id));
 
@@ -72,7 +72,7 @@ describe('mail worker', () => {
 
     await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(2));
     const sent = sendMail.mock.calls.map(([message]) => message);
-    expect(sent.map((s) => s.to).sort()).toEqual(['other@cutm.test', 'waiting@cutm.test']);
+    expect(sent.map((s) => s.to).sort()).toEqual(['other@example.test', 'waiting@example.test']);
     expect(sent.every((s) => /http:\/\/localhost:3000\/reset-password\?token=\S+/.test(s.text))).toBe(true);
   });
 
@@ -95,7 +95,7 @@ describe('mail worker', () => {
       ],
     });
     const course = await m.Course.create({
-      code: 'CUTM1602',
+      code: 'DEMO1602',
       title: 'Programming in C',
       credits: { theory: 1, practice: 2, project: 1 },
       objectives: ['Choose the right structure for a problem'],
@@ -112,7 +112,7 @@ describe('mail worker', () => {
       departmentId,
       category: 'ugc',
       credits: course.credits,
-      title: 'CUTM1602 · Programming in C · 2026-ODD',
+      title: 'DEMO1602 · Programming in C · 2026-ODD',
       facultyIds: [new Types.ObjectId()],
       status: 'active',
       plan: {
@@ -122,9 +122,9 @@ describe('mail worker', () => {
       calendar: [{ date: new Date('2026-10-19T18:30:00Z'), topic: 'Stacks', coIds: [course.cos[0]._id] }],
     });
     const [asha, ravi, gone] = await m.User.create([
-      { name: 'Asha', email: 'asha.plan@cutm.test', roles: ['student'], status: 'active' },
-      { name: 'Ravi', email: 'ravi.plan@cutm.test', roles: ['student'], status: 'invited' },
-      { name: 'Gone', email: 'gone.plan@cutm.test', roles: ['student'], status: 'active' },
+      { name: 'Asha', email: 'asha.plan@example.test', roles: ['student'], status: 'active' },
+      { name: 'Ravi', email: 'ravi.plan@example.test', roles: ['student'], status: 'invited' },
+      { name: 'Gone', email: 'gone.plan@example.test', roles: ['student'], status: 'active' },
     ]);
     await m.Enrollment.create([
       { offeringId: offering._id, studentId: asha._id, status: 'active' },
@@ -139,9 +139,9 @@ describe('mail worker', () => {
     await (await m.mailQueue().add('fanout', payload, { jobId: `plan-${offering._id}-1-b` })).waitUntilFinished(events);
 
     const sent = sendMail.mock.calls.map(([message]) => message);
-    expect(sent.map((s) => s.to).sort()).toEqual(['asha.plan@cutm.test', 'ravi.plan@cutm.test']);
+    expect(sent.map((s) => s.to).sort()).toEqual(['asha.plan@example.test', 'ravi.plan@example.test']);
     for (const mail of sent) {
-      expect(mail.subject).toBe('Course plan: CUTM1602 Programming in C');
+      expect(mail.subject).toBe('Course plan: DEMO1602 Programming in C');
       for (const part of ['Course calendar', 'Syllabus', 'Course objectives', 'Course outcomes', 'Program outcomes']) {
         expect(mail.html).toContain(`>${part}</h2>`);
       }

@@ -22,7 +22,7 @@ describe('listAudit', () => {
   });
 
   it('filters by entity, entity id, actor, offering and IST day, newest first', async () => {
-    const admin = await makeUser({ roles: ['admin'], email: 'auditor@cutm.test', name: 'Auditor' });
+    const admin = await makeUser({ roles: ['admin'], email: 'auditor@example.test', name: 'Auditor' });
     await signInAs(admin);
     const entityId = newId();
     const offeringId = newId();
@@ -50,15 +50,15 @@ describe('listAudit', () => {
       'first moment of the 11th IST',
       'late on the 10th IST',
     ]);
-    expect(byEntity.rows[0]).toMatchObject({ actor: 'Auditor (auditor@cutm.test)', entity: 'probe' });
+    expect(byEntity.rows[0]).toMatchObject({ actor: 'Auditor (auditor@example.test)', entity: 'probe' });
 
     const day = await listAudit(1, { entityId: String(entityId), from: '2026-03-11', to: '2026-03-11' });
     expect(day.rows.map((r) => r.reason)).toEqual(['last moment of the 11th IST', 'first moment of the 11th IST']);
 
     expect((await listAudit(1, { offeringId: String(offeringId) })).rows[0]).toMatchObject({ after: { n: 1 } });
     expect((await listAudit(1, { entity: 'other' })).total).toBe(1);
-    expect((await listAudit(1, { actorEmail: 'AUDITOR@cutm.test', entityId: String(entityId) })).total).toBe(4);
-    expect((await listAudit(1, { actorEmail: 'nobody@cutm.test' })).total).toBe(0);
+    expect((await listAudit(1, { actorEmail: 'AUDITOR@example.test', entityId: String(entityId) })).total).toBe(4);
+    expect((await listAudit(1, { actorEmail: 'nobody@example.test' })).total).toBe(0);
   });
 
   it('pages 10 at a time', async () => {

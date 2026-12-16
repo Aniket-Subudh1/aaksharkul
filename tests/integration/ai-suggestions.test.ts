@@ -52,7 +52,11 @@ async function world() {
     code: `ZZ${String(course._id).slice(-6)}`,
     outcomeTitles: [{ code: 'PO1', title: 'Engineering knowledge' }],
   });
-  const faculty = await makeUser({ roles: ['faculty'], name: 'Ritu Faculty', email: `ritu.${String(co1)}@cutm.test` });
+  const faculty = await makeUser({
+    roles: ['faculty'],
+    name: 'Ritu Faculty',
+    email: `ritu.${String(co1)}@example.test`,
+  });
   const student = await makeUser({ roles: ['student'], name: 'Sanjay Student', rollNo: `R${String(co2).slice(-6)}` });
   const offering = await makeOffering({ courseId: course._id, programId: program._id, facultyIds: [faculty._id] });
   const test = await makeAssessment({ offeringId: offering._id, status: 'draft' });

@@ -62,35 +62,37 @@ afterAll(async () => {
 
 describe('login', () => {
   it('signs in an active user, records the time and redirects home', async () => {
-    const id = await makeUser('login.ok@cutm.local', { password: 'correct-horse-1' });
-    await expect(m.login(form({ email: ' Login.OK@cutm.local ', password: 'correct-horse-1' }))).rejects.toMatchObject(
-      REDIRECT_HOME,
-    );
+    const id = await makeUser('login.ok@example.local', { password: 'correct-horse-1' });
+    await expect(
+      m.login(form({ email: ' Login.OK@example.local ', password: 'correct-horse-1' })),
+    ).rejects.toMatchObject(REDIRECT_HOME);
     expect(browser.cookies.has('lms_session')).toBe(true);
-    expect(await m.getViewer()).toMatchObject({ id, email: 'login.ok@cutm.local', roles: ['student'] });
+    expect(await m.getViewer()).toMatchObject({ id, email: 'login.ok@example.local', roles: ['student'] });
     expect((await m.User.findById(id).lean())?.lastLoginAt).toBeInstanceOf(Date);
   });
 
   it('gives the same answer for a wrong password, a disabled user, an invited user and an unknown email', async () => {
-    await makeUser('login.wrong@cutm.local', { password: 'correct-horse-1' });
-    await makeUser('login.disabled@cutm.local', { status: 'disabled', password: 'correct-horse-1' });
-    await makeUser('login.invited@cutm.local', { status: 'invited' });
+    await makeUser('login.wrong@example.local', { password: 'correct-horse-1' });
+    await makeUser('login.disabled@example.local', { status: 'disabled', password: 'correct-horse-1' });
+    await makeUser('login.invited@example.local', { status: 'invited' });
     const incorrect = { ok: false, code: 'UNAUTHENTICATED', message: 'Email or password is incorrect.' };
-    expect(await m.login(form({ email: 'login.wrong@cutm.local', password: 'wrong-horse-1' }))).toEqual(incorrect);
-    expect(await m.login(form({ email: 'login.disabled@cutm.local', password: 'correct-horse-1' }))).toEqual(incorrect);
-    expect(await m.login(form({ email: 'login.invited@cutm.local', password: 'anything-12' }))).toEqual(incorrect);
-    expect(await m.login(form({ email: 'nobody@cutm.local', password: 'anything-12' }))).toEqual(incorrect);
+    expect(await m.login(form({ email: 'login.wrong@example.local', password: 'wrong-horse-1' }))).toEqual(incorrect);
+    expect(await m.login(form({ email: 'login.disabled@example.local', password: 'correct-horse-1' }))).toEqual(
+      incorrect,
+    );
+    expect(await m.login(form({ email: 'login.invited@example.local', password: 'anything-12' }))).toEqual(incorrect);
+    expect(await m.login(form({ email: 'nobody@example.local', password: 'anything-12' }))).toEqual(incorrect);
     expect(browser.cookies.size).toBe(0);
   });
 
   it('blocks the 6th failed attempt for one email, even with the right password', async () => {
-    await makeUser('login.limited@cutm.local', { password: 'correct-horse-1' });
+    await makeUser('login.limited@example.local', { password: 'correct-horse-1' });
     for (let i = 0; i < 5; i++) {
-      expect(await m.login(form({ email: 'login.limited@cutm.local', password: 'wrong-horse-1' }))).toMatchObject({
+      expect(await m.login(form({ email: 'login.limited@example.local', password: 'wrong-horse-1' }))).toMatchObject({
         code: 'UNAUTHENTICATED',
       });
     }
-    expect(await m.login(form({ email: 'login.limited@cutm.local', password: 'correct-horse-1' }))).toMatchObject({
+    expect(await m.login(form({ email: 'login.limited@example.local', password: 'correct-horse-1' }))).toMatchObject({
       ok: false,
       code: 'RATE_LIMITED',
       message: expect.stringMatching(/^Too many attempts\. Try again in \d+ minutes?\.$/),
@@ -98,10 +100,10 @@ describe('login', () => {
   });
 
   it('does not count successful sign-ins toward the limit', async () => {
-    await makeUser('login.often@cutm.local', { password: 'correct-horse-1' });
+    await makeUser('login.often@example.local', { password: 'correct-horse-1' });
     for (let i = 0; i < 7; i++) {
       await expect(
-        m.login(form({ email: 'login.often@cutm.local', password: 'correct-horse-1' })),
+        m.login(form({ email: 'login.often@example.local', password: 'correct-horse-1' })),
       ).rejects.toMatchObject(REDIRECT_HOME);
     }
   });
@@ -117,36 +119,36 @@ describe('login', () => {
 
 describe('password reset', () => {
   it('says when the email is missing and queues one email when it is registered', async () => {
-    await makeUser('reset.known@cutm.local', { password: 'correct-horse-1' });
-    expect(await m.requestPasswordReset(form({ email: 'reset.unknown@cutm.local' }))).toEqual({
+    await makeUser('reset.known@example.local', { password: 'correct-horse-1' });
+    expect(await m.requestPasswordReset(form({ email: 'reset.unknown@example.local' }))).toEqual({
       ok: false,
       code: 'NOT_FOUND',
       message: 'This email does not exist in the database.',
     });
-    expect(await m.requestPasswordReset(form({ email: 'reset.known@cutm.local' }))).toEqual({ ok: true });
-    expect(await queuedLink('reset.known@cutm.local')).toMatch(/^http:\/\/localhost:3000\/reset-password\?token=/);
-    await expect(queuedLink('reset.unknown@cutm.local')).rejects.toThrow('no email queued');
+    expect(await m.requestPasswordReset(form({ email: 'reset.known@example.local' }))).toEqual({ ok: true });
+    expect(await queuedLink('reset.known@example.local')).toMatch(/^http:\/\/localhost:3000\/reset-password\?token=/);
+    await expect(queuedLink('reset.unknown@example.local')).rejects.toThrow('no email queued');
   });
 
   it('limits requests to 3 per hour per email', async () => {
     for (let i = 0; i < 3; i++) {
-      expect(await m.requestPasswordReset(form({ email: 'reset.limit@cutm.local' }))).toMatchObject({
+      expect(await m.requestPasswordReset(form({ email: 'reset.limit@example.local' }))).toMatchObject({
         code: 'NOT_FOUND',
       });
     }
-    expect(await m.requestPasswordReset(form({ email: 'reset.limit@cutm.local' }))).toMatchObject({
+    expect(await m.requestPasswordReset(form({ email: 'reset.limit@example.local' }))).toMatchObject({
       code: 'RATE_LIMITED',
     });
   });
 
   it('sets the password once, signs in, revokes old sessions and is audited', async () => {
-    const id = await makeUser('reset.use@cutm.local', { password: 'old-password-1' });
+    const id = await makeUser('reset.use@example.local', { password: 'old-password-1' });
     const before = (await m.User.findById(id).lean())?.sessionVersion;
-    await m.requestPasswordReset(form({ email: 'reset.use@cutm.local' }));
-    const token = new URL(await queuedLink('reset.use@cutm.local')).searchParams.get('token') ?? '';
+    await m.requestPasswordReset(form({ email: 'reset.use@example.local' }));
+    const token = new URL(await queuedLink('reset.use@example.local')).searchParams.get('token') ?? '';
 
     expect(
-      await m.resetPassword(form({ token, password: 'reset.use@cutm.local', confirm: 'reset.use@cutm.local' })),
+      await m.resetPassword(form({ token, password: 'reset.use@example.local', confirm: 'reset.use@example.local' })),
     ).toEqual({ ok: false, code: 'VALIDATION', message: 'Your password must not be your email address.' });
     expect(
       await m.resetPassword(form({ token, password: 'new-password-1', confirm: 'other-password-1' })),
@@ -167,14 +169,14 @@ describe('password reset', () => {
       code: 'VALIDATION',
       message: 'This link has expired or was already used.',
     });
-    await expect(m.login(form({ email: 'reset.use@cutm.local', password: 'new-password-1' }))).rejects.toMatchObject(
+    await expect(m.login(form({ email: 'reset.use@example.local', password: 'new-password-1' }))).rejects.toMatchObject(
       REDIRECT_HOME,
     );
   });
 
   it('activates an invited user from an invite token', async () => {
     const { createToken } = await import('@/lib/auth/tokens');
-    const id = await makeUser('invite.accept@cutm.local', { status: 'invited' });
+    const id = await makeUser('invite.accept@example.local', { status: 'invited' });
     const token = await createToken({ uid: id, sv: 1, purpose: 'invite' });
     await expect(
       m.resetPassword(form({ token, password: 'first-password-1', confirm: 'first-password-1' })),

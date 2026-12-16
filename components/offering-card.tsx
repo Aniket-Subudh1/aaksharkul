@@ -1,5 +1,5 @@
 import { IntentLink } from '@/components/intent-link';
-import { CourseCover, coverTone } from '@/components/course-cover';
+import { CourseCover } from '@/components/course-cover';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageIcon } from '@/components/page-icon';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -8,15 +8,14 @@ import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/cn';
 import type { MyOfferingRow } from '@/lib/data/classroom';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
-import { COURSE_TYPE_LABEL, formatDuration, formatPct, initials, statusTone } from '@/lib/format';
+import { formatDuration, formatPct, initials, statusTone } from '@/lib/format';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Design "A · Cover on top" (chosen by Aniket from three mock-ups, 17 Oct 2026): the class's cover (CourseCover),
-// then type and credit chips, title, faculty, and the viewer's progress or the class at a glance.
+// then the credits, title, faculty, and the viewer's progress or the class at a glance.
 export function OfferingCard({ offering: o }: { offering: MyOfferingRow }) {
   const [lead, ...others] = o.faculty;
-  const tone = coverTone(o.code);
   const credits = creditTotal(o.credits);
   const { view } = o;
   const pct = view.as === 'learner' && view.published > 0 ? (100 * view.completed) / view.published : 0;
@@ -30,9 +29,6 @@ export function OfferingCard({ offering: o }: { offering: MyOfferingRow }) {
       </CourseCover>
       <span className="flex flex-1 flex-col gap-2.5 px-2 pt-3 pb-2">
         <span className="flex flex-wrap gap-1.5 text-xs font-medium">
-          {o.courseType && (
-            <span className={cn('rounded-md px-2 py-0.5', tone.chip)}>{COURSE_TYPE_LABEL[o.courseType]}</span>
-          )}
           <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5">
             {credits > 0 ? `${plural(credits, 'credit')} · ${formatCredits(o.credits)}` : 'Non-credit'}
           </span>

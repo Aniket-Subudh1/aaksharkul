@@ -26,14 +26,14 @@ const DECT0901 = course({
   internals: { theory: 30, practice: 44, project: 47 },
   externals: [ext('theory', 57), ext('practice', 45), ext('project', 45)],
 });
-const CUTM1535 = course({
-  courseCode: 'CUTM1535',
+const DEMO1535 = course({
+  courseCode: 'DEMO1535',
   credits: c(3, 0, 1),
   internals: { theory: 30, project: 40 },
   externals: [ext('theory', 44), ext('project', 40)],
 });
-const CUTM1014 = course({
-  courseCode: 'CUTM1014',
+const DEMO1014 = course({
+  courseCode: 'DEMO1014',
   credits: c(1.5, 0, 1.5),
   internals: { theory: 25, project: 30 },
   externals: [ext('theory', 35), ext('project', 31)],
@@ -64,20 +64,20 @@ describe('gradeFor', () => {
 describe('gradeSheet', () => {
   it.each([
     [DECT0901, 90, 'O', 10],
-    [CUTM1535, 76, 'A', 8],
-    [CUTM1014, 61, 'B+', 7],
+    [DEMO1535, 76, 'A', 8],
+    [DEMO1014, 61, 'B+', 7],
   ])('%s', (marks, pct, grade, gradePoint) => {
     const result = gradeSheetRow(marks, grading);
     expect(result).toMatchObject({ ok: true, row: { pct, grade, gradePoint } });
   });
 
   it('gives the worked example SGPA 103 / 12 = 8.58', () => {
-    const sheet = gradeSheet([DECT0901, CUTM1535, CUTM1014], grading);
+    const sheet = gradeSheet([DECT0901, DEMO1535, DEMO1014], grading);
     expect(sheet).toMatchObject({ status: 'draft', credits: 12, sgpa: 8.58 });
   });
 
   it('keeps each component as internal + external out of 100', () => {
-    const result = gradeSheetRow(CUTM1535, grading);
+    const result = gradeSheetRow(DEMO1535, grading);
     expect(result.ok && result.row.components).toEqual([
       { component: 'theory', internal: 30, internalMax: 40, external: 44, externalMax: 60, absent: false, marks: 74 },
       { component: 'project', internal: 40, internalMax: 50, external: 40, externalMax: 50, absent: false, marks: 80 },
@@ -91,7 +91,7 @@ describe('gradeSheet', () => {
       ok: true,
       row: { pct: 73, grade: 'Ab', gradePoint: 0 },
     });
-    expect(gradeSheet([absent, CUTM1535, CUTM1014], grading)).toMatchObject({ credits: 12, sgpa: 4.42 });
+    expect(gradeSheet([absent, DEMO1535, DEMO1014], grading)).toMatchObject({ credits: 12, sgpa: 4.42 });
   });
 
   it('leaves the SGPA out when the settings hide it', () => {
@@ -101,8 +101,8 @@ describe('gradeSheet', () => {
   it('guesses nothing: an unlocked course, a missing internal and a missing end-sem row are listed', () => {
     const sheet = gradeSheet(
       [
-        { ...CUTM1535, locked: false },
-        { ...CUTM1014, internals: { theory: null, project: 30 }, notes: { theory: 'attendance' } },
+        { ...DEMO1535, locked: false },
+        { ...DEMO1014, internals: { theory: null, project: 30 }, notes: { theory: 'attendance' } },
         { ...DECT0901, externals: null },
       ],
       grading,
@@ -110,15 +110,15 @@ describe('gradeSheet', () => {
     expect(sheet).toEqual({
       status: 'incomplete',
       missing: [
-        'CUTM1535: marks not locked yet',
-        'CUTM1014: theory internal missing (attendance)',
+        'DEMO1535: marks not locked yet',
+        'DEMO1014: theory internal missing (attendance)',
         'DECT0901: no end-semester marks',
       ],
     });
   });
 
   it('keeps at most 20 reasons', () => {
-    const courses = Array.from({ length: 25 }, (_, i) => ({ ...CUTM1535, courseCode: `C${i}`, externals: null }));
+    const courses = Array.from({ length: 25 }, (_, i) => ({ ...DEMO1535, courseCode: `C${i}`, externals: null }));
     const sheet = gradeSheet(courses, grading);
     expect(sheet.status === 'incomplete' && sheet.missing).toHaveLength(20);
     expect(sheet.status === 'incomplete' && sheet.missing.at(-1)).toBe('and 6 more');

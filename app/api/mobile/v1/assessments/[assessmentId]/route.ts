@@ -6,7 +6,7 @@ import { studentRoute } from '@/lib/mobile/route';
 import { Assessment } from '@/lib/models/assessment';
 import { Offering } from '@/lib/models/offering';
 
-// M16d (MOB-06, approved by Swagat on 26 Nov 2026): an assessment's lobby, the web's student page.
+// M16d (MOB-06): an assessment's lobby, the web's student page.
 export const GET = studentRoute(async (_session, _request, { assessmentId = '' }) => {
   const p = await getAssessmentPage(assessmentId);
   if (p.view !== 'student') throw new AppError('NOT_FOUND', 'Not found.');

@@ -7,7 +7,7 @@ import { pollOf } from '@/lib/mobile/shapes';
 import { LiveSession } from '@/lib/models/live-session';
 import { ALL_RIGHTS } from '@/lib/schemas/live';
 
-// M16c (MOB-05, approved by Swagat on 26 Nov 2026): what the app's room screen refetches when the room nudges it. The
+// M16c (MOB-05): what the app's room screen refetches when the room nudges it. The
 // reads are the web's (a class through its course, a meeting through its people). A raised hand is the LiveKit
 // attribute `hand`, which the app reads from its own connection (A-242), so `handRaised` is false here.
 export const GET = studentRoute(async (_session, _request, { sessionId }) => {

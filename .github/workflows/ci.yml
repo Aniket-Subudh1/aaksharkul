@@ -104,12 +104,12 @@ jobs:
           SMTP_HOST=localhost
           SMTP_PORT=1025
           SMTP_SECURE=false
-          MAIL_FROM="CUTM LMS <lms@localhost>"
+          MAIL_FROM="Aaksharkul <lms@localhost>"
           LOG_LEVEL=info
           E2E_PASSWORD=$(openssl rand -hex 12)
           S3_ENDPOINT=http://localhost:9000
           S3_REGION=us-east-1
-          S3_BUCKET=cutm-lms-e2e
+          S3_BUCKET=aaksharkul-e2e
           S3_ACCESS_KEY_ID=lmsdev
           S3_SECRET_ACCESS_KEY=lmsdev-secret-key
           S3_FORCE_PATH_STYLE=true

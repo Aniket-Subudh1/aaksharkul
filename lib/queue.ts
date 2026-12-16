@@ -6,8 +6,6 @@ import { env } from '@/lib/env';
 import type {
   AssessmentSweepJob,
   AttainmentJob,
-  CoursewareListJob,
-  CoursewarePageJob,
   DraftQuestionsJob,
   EngagementNightlyJob,
   EngagementSnapshotJob,
@@ -36,8 +34,8 @@ export type MailData = MailSend | MailJob | PushJob | PushSend;
 export type MailName = 'send' | 'fanout' | 'push' | 'pushSend';
 type MailQueue = Queue<MailData, void, MailName>;
 type MediaQueue = Queue<MediaJob, void, 'transcodeLesson'>;
-type SyncData = CoursewareListJob | CoursewarePageJob | GithubProjectJob | GithubNightlyJob;
-type SyncName = 'coursewareList' | 'coursewarePage' | 'githubProject' | 'githubNightly';
+type SyncData = GithubProjectJob | GithubNightlyJob;
+type SyncName = 'githubProject' | 'githubNightly';
 type SyncQueue = Queue<SyncData, void, SyncName>;
 type ComputeData =
   | FinalizeLiveJob
@@ -113,7 +111,7 @@ export function mediaQueue(): MediaQueue {
   return globalForQueue.media;
 }
 
-// Imports from other systems: the courseware import, GitHub (M07), the exam system later.
+// Reads from other systems: GitHub (M07).
 export function syncQueue(): SyncQueue {
   globalForQueue.sync ??= new Queue<SyncData, void, SyncName>('sync', {
     connection: redis(),

@@ -4,7 +4,7 @@ import { query, studentRoute } from '@/lib/mobile/route';
 import { assessmentRowOf, page } from '@/lib/mobile/shapes';
 import { pageSize } from '@/lib/schemas/common';
 
-// M16d (MOB-06, approved by Swagat on 26 Nov 2026): the standalone tests a share link let this student into.
+// M16d (MOB-06): the standalone tests a share link let this student into.
 const Query = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),

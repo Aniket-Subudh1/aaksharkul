@@ -2,7 +2,7 @@ import { getOfferingCourse } from '@/lib/data/courses';
 import { AppError } from '@/lib/errors';
 import { studentRoute } from '@/lib/mobile/route';
 
-// M16b (MOB-04, approved by Swagat on 26 Nov 2026): the course outcomes and their PO/PSO mapping. A non-credit course
+// M16b (MOB-04): the course outcomes and their PO/PSO mapping. A non-credit course
 // has none, as the web hides the tab.
 export const GET = studentRoute(async (_session, _request, { offeringId }) => {
   const course = await getOfferingCourse(offeringId);

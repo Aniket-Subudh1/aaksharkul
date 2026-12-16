@@ -6,8 +6,6 @@ import { uploadedFiles } from '@/lib/schemas/uploads';
 export const CATEGORIES = ['ugc', 'skill'] as const;
 export const BLOOM_LEVELS = ['remember', 'understand', 'apply', 'analyse', 'evaluate', 'create'] as const;
 export const TERM_STATUSES = ['upcoming', 'current', 'closed'] as const;
-// The six course types of CUTM's courseware (labels only; credits decide the features, decision of 15 Oct 2026).
-export const COURSE_TYPES = ['core', 'domain', 'skill', 'certificate', 'advanced_certificate', 'diploma'] as const;
 // CO-PO-PSO maps use these fixed codes; each programme gives them its own titles (CPP-02, Q-08).
 export const OUTCOME_CODES = [
   'PO1',
@@ -28,7 +26,7 @@ export const OUTCOME_CODES = [
 ] as const;
 export const SESSION_KINDS = ['theory', 'practice', 'project'] as const;
 export const BASKET_SCOPES = ['core', 'choice'] as const;
-// Sizes of a catalogue course's content; the editors' schemas and the courseware import share them.
+// Sizes of a catalogue course's content, shared by the editors' schemas and the model.
 export const CATALOG_LIMITS = {
   objectives: 20,
   objective: 500,
@@ -49,21 +47,8 @@ export const CATALOG_LIMITS = {
   // A session becomes a calendar row, whose topic holds 200 characters.
   sessions: 200,
   sessionTopic: 200,
-  // Review notes on a course ("Credits changed by the course list from 4 to 3-0-1").
-  issues: 20,
-  issue: 300,
 } as const;
 
-// lib/integrations/courseware.ts flattens a courseware page into these; lib/domain/courseware.ts reads them.
-export type CoursewareBlock = { kind: 'line'; text: string; bold: boolean } | { kind: 'table'; rows: string[][] };
-export type CoursewarePage = {
-  title: string;
-  // The two labels above the title: the course type ("Core", "Skill") and a code or slug ("ASEC 3103",
-  // "advanced-java-cust1051", "26507").
-  typeLabel: string | null;
-  identifier: string | null;
-  blocks: CoursewareBlock[];
-};
 export const OFFERING_STATUSES = ['draft', 'active', 'completed'] as const;
 // An offering's first gap, in this order: admin Home's bars and the offerings list's filter.
 export const OFFERING_NEEDS = ['draft', 'no_teacher', 'no_students', 'no_plan', 'ready'] as const;
@@ -185,7 +170,7 @@ export const SaveTerm = z
 
 // --- Course catalogue (M01b) ---
 
-// The code as typed; actions store `normalizeCode(code)` ("cutm 1535" → "CUTM1535").
+// The code as typed; actions store `normalizeCode(code)` ("demo 1535" → "DEMO1535").
 const courseCode = text(20).regex(/^[A-Za-z0-9 _-]+$/, 'Use letters and digits, such as CSE2101.');
 const creditPart = num.pipe(
   z.number().min(0, 'Use 0 to 30.').max(30, 'Use 0 to 30.').multipleOf(0.5, 'Credits go in steps of 0.5.'),
@@ -210,7 +195,6 @@ export const SaveCourse = z
     id: objectId.optional(),
     code: courseCode,
     title: text(160),
-    type: z.preprocess(blankToUndefined, z.enum(COURSE_TYPES).optional()),
     theory: creditPart,
     practice: creditPart,
     project: creditPart,
@@ -255,10 +239,10 @@ export const SaveCoMap = z.object({
   ),
 });
 
-// "6" or "4+0+2" (theory + practice + project hours), as CUTM's syllabi write them.
+// "6" or "4+0+2" (theory + practice + project hours), as syllabi write them.
 const HOURS = /^\d+(?:\.\d+)?(?:\s*\+\s*\d+(?:\.\d+)?){0,2}$/;
 
-// One syllabus module (M03b); `moduleId` absent adds one at the end. Hours as CUTM's syllabi write them.
+// One syllabus module (M03b); `moduleId` absent adds one at the end. Hours as syllabi write them.
 export const SaveCourseModule = z.object({
   courseId: objectId,
   moduleId: optionalId,
@@ -508,42 +492,6 @@ export const EnrollmentCsvRow = z.object({
   action: z.enum(['add', 'drop'], 'Action must be add or drop.'),
 });
 export type EnrollmentCsvRow = z.infer<typeof EnrollmentCsvRow>;
-
-const csvOptional = (max: number, message: string) =>
-  z
-    .string()
-    .trim()
-    .max(max, message)
-    .transform((v) => v || undefined);
-
-// One row per programme × course of CUTM's Course Repository. lib/domain/csv.ts normalises the code
-// and reads `tpp` (T+P+Pj), which must add up to `credits`.
-export const CourseListCsvRow = z.object({
-  programme: csvText(160, 'Programme is required (up to 160 characters).'),
-  stream: csvOptional(60, 'Stream uses at most 60 characters.'),
-  basket: csvOptional(60, 'Basket uses at most 60 characters.'),
-  type: csvOptional(80, 'Course type uses at most 80 characters.'),
-  code: csvText(20, 'Course code is required, such as CSE2101.'),
-  title: csvText(160, 'Course title is required (up to 160 characters).'),
-  credits: z.coerce
-    .number('Credits must be a number such as 4.')
-    .min(0, 'Credits must be between 0 and 30.')
-    .max(30, 'Credits must be between 0 and 30.')
-    .multipleOf(0.5, 'Credits go in steps of 0.5.'),
-  tpp: csvText(20, 'T+P+Pj is required, such as 3+0+1.'),
-});
-export type CourseListCsvRow = z.infer<typeof CourseListCsvRow>;
-
-// --- Imports (M01b) ---
-
-export const ImportCourseList = z.object({ file: csvFile, createProgrammes: z.stringbool().default(false) });
-
-export const StartCoursewareImport = z
-  .object({ mode: z.enum(['new', 'all', 'one']), page: optionalText(300) })
-  .refine((input) => input.mode !== 'one' || input.page !== undefined, {
-    message: 'Enter the page number or its link.',
-    path: ['page'],
-  });
 
 // "Start from the course's session plan" (M01b): the first class date and the weekdays classes are held on.
 export const FillCalendar = z.object({

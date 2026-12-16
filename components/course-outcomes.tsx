@@ -219,13 +219,7 @@ function CoRow({ course, co, base }: { course: EditableCourse; co: Co; base: str
           {co.bloomLevels.map((level) => (
             <BloomChip key={level} level={level} />
           ))}
-          {co.bloomLevels.length === 0 && (
-            <span className="text-warning text-xs">
-              {co.suggestedBloom
-                ? `“${co.suggestedBloom}” suggested from the verb; not confirmed`
-                : 'No Bloom level yet'}
-            </span>
-          )}
+          {co.bloomLevels.length === 0 && <span className="text-warning text-xs">No Bloom level yet</span>}
         </div>
       </div>
       {course.canEdit && (
@@ -261,7 +255,7 @@ function CoRow({ course, co, base }: { course: EditableCourse; co: Co; base: str
 }
 
 function CoDialog({ course, co }: { course: EditableCourse; co?: Co }) {
-  const ticked = co?.bloomLevels.length ? co.bloomLevels : co?.suggestedBloom ? [co.suggestedBloom] : [];
+  const ticked = co?.bloomLevels ?? [];
   return (
     <FormDialog
       openParam={co ? `co-${co.id}` : 'co'}
@@ -269,7 +263,7 @@ function CoDialog({ course, co }: { course: EditableCourse; co?: Co }) {
       title={co ? `Edit ${co.code}` : `Add ${course.nextCo}`}
       description={
         co
-          ? 'Saving also confirms its Bloom levels.'
+          ? 'Change its statement or its Bloom levels. Its code stays.'
           : 'What a student can do after this course. The code is given now and never changes.'
       }
       action={co ? updateCo : addCo}
@@ -289,11 +283,7 @@ function CoDialog({ course, co }: { course: EditableCourse; co?: Co }) {
       </Field>
       <fieldset className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">
-          Bloom levels{' '}
-          <span className="text-muted-foreground font-normal">
-            · up to three
-            {co && co.bloomLevels.length === 0 && co.suggestedBloom && `; “${co.suggestedBloom}” was suggested`}
-          </span>
+          Bloom levels <span className="text-muted-foreground font-normal">· up to three</span>
         </legend>
         <div className="flex flex-wrap gap-1.5">
           {BLOOM_LEVELS.map((level) => (

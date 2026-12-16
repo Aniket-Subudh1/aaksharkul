@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 // screen until the next is ready.
 const password = process.env.E2E_PASSWORD ?? '';
 // The class every seeded student is in.
-const ETHICS = 'CUTM1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
+const ETHICS = 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
 
 async function signIn(page: Page, email: string) {
   await page.goto('/login');
@@ -27,7 +27,7 @@ async function restOn(page: Page, name: string) {
 }
 
 test('My courses is ready at the click once the pointer has rested on its link', async ({ page }) => {
-  await signIn(page, 'student01@seed.cutm.test');
+  await signIn(page, 'student01@seed.example.test');
   const link = await restOn(page, 'My courses');
   await instant(page, async () => {
     await link.click();
@@ -38,7 +38,7 @@ test('My courses is ready at the click once the pointer has rested on its link',
 });
 
 test('an admin list is ready at the click once the pointer has rested on its link', async ({ page }) => {
-  await signIn(page, 'admin@seed.cutm.test');
+  await signIn(page, 'admin@seed.example.test');
   const link = await restOn(page, 'Departments');
   await instant(page, async () => {
     await link.click();
@@ -49,7 +49,7 @@ test('an admin list is ready at the click once the pointer has rested on its lin
 });
 
 test('a click between pages shows no skeleton', async ({ page }) => {
-  await signIn(page, 'student01@seed.cutm.test');
+  await signIn(page, 'student01@seed.example.test');
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => {
     new MutationObserver(() => {

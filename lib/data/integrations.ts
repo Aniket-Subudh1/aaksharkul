@@ -1,7 +1,7 @@
 import 'server-only';
 import { requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
-import { STALE_RUN_MS } from '@/lib/data/imports';
+import { STALE_RUN_MS } from '@/lib/data/exams';
 import { githubConfigured, installUrl } from '@/lib/integrations/github';
 import { Batch } from '@/lib/models/batch';
 import { Project } from '@/lib/models/project';

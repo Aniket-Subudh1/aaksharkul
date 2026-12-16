@@ -8,7 +8,7 @@ import { log } from '@/lib/log';
 import { readMobileToken, type MobileToken } from '@/lib/mobile/session';
 import { objectId } from '@/lib/schemas/common';
 
-// M16 (MOB-01, approved by Swagat on 26 Nov 2026): every route under app/api/mobile/v1 is built with these, so the
+// M16 (MOB-01): every route under app/api/mobile/v1 is built with these, so the
 // student app gets one error shape (`{ code, message, fieldErrors? }`, the app's docs/05-API-CONTRACT.md §1).
 
 // The app's contract has no CONFLICT; it reads 409 as CLOSED.

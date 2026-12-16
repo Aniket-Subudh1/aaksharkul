@@ -51,7 +51,7 @@ test('staff share a standalone test with guests; a guest registers by email code
   browser,
 }) => {
   test.setTimeout(240_000);
-  const faculty = await signedIn(browser, 'faculty1@seed.cutm.test');
+  const faculty = await signedIn(browser, 'faculty1@seed.example.test');
 
   // TP-02: a test outside any course, made from the Tests page.
   await faculty.getByRole('link', { name: 'Tests', exact: true }).click();

@@ -4,7 +4,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 // Playwright starts the worker that works the internal marks out. A student is in one project at a time, so each run
 // teams up the first student still free: a fresh seed has twenty.
 const password = process.env.E2E_PASSWORD ?? '';
-const COURSE = 'CUTM1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
+const COURSE = 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 
 // A date input's value, `days` from today in IST.
@@ -35,7 +35,7 @@ test('a teacher sets a team tasks and marks a review; the student moves a task a
   const tasks = [`Interview residents ${run}`, `Write the report ${run}`];
 
   // P1: the teacher makes a project of one free student.
-  const faculty = await signedIn(browser, 'faculty2@seed.cutm.test');
+  const faculty = await signedIn(browser, 'faculty2@seed.example.test');
   await openProjects(faculty);
   await faculty.getByRole('link', { name: 'New project' }).click();
   const dialog = faculty.getByRole('dialog', { name: 'New project' });
@@ -66,7 +66,7 @@ test('a teacher sets a team tasks and marks a review; the student moves a task a
   }
 
   // The student starts their task and sends it for review; only the teacher may mark it done.
-  const student = await signedIn(browser, `student${name?.slice(-2)}@seed.cutm.test`);
+  const student = await signedIn(browser, `student${name?.slice(-2)}@seed.example.test`);
   await openProjects(student);
   await expect(student.getByRole('heading', { name: 'Your project' })).toBeVisible();
   await student.getByRole('link', { name: 'Open' }).click();

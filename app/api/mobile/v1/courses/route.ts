@@ -6,7 +6,7 @@ import { page } from '@/lib/mobile/shapes';
 import { Offering } from '@/lib/models/offering';
 import { pageSize } from '@/lib/schemas/common';
 
-// M16b (MOB-04, approved by Swagat on 26 Nov 2026): My courses. The web's page size applies (10), and the answer says
+// M16b (MOB-04): My courses. The web's page size applies (10), and the answer says
 // so in `pageSize`.
 const Query = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),

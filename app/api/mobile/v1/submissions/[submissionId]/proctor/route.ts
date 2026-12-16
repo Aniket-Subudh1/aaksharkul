@@ -4,10 +4,10 @@ import { db } from '@/lib/db';
 import { studentRouteWith, unwrap } from '@/lib/mobile/route';
 import { Submission } from '@/lib/models/submission';
 
-// M16d (MOB-06, approved by Swagat on 26 Nov 2026): the web's proctoring beat. On a phone, left_page is the app going to
+// M16d (MOB-06): the web's proctoring beat. On a phone, left_page is the app going to
 // the background (or losing focus to the notification shade), fullscreen_exit is the app shrunk into split screen or a
 // floating window; the server counts them as on the web.
-// Approved by Swagat on 28 Nov 2026: the answer also carries what the web runner reads from the beat: whether this
+// Since 28 Nov 2026 the answer also carries what the web runner reads from the beat: whether this
 // device is blocked by another one holding the attempt, the deadline (the monitor's extra time), the monitor's
 // messages, the warnings on the ending beat and who ended it. Older app builds read only warnings, ended and message.
 const Input = z.object({

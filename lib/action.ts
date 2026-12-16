@@ -74,7 +74,7 @@ export function publicAction<S extends z.ZodType, R>(input: S, run: (input: z.in
   return async (raw: z.input<S> | FormData): Promise<ActionResult<R>> => settle(() => validated(input, raw, run));
 }
 
-// M16 (MOB-04…07, approved by Swagat on 26 Nov 2026): the mobile API runs some student actions from its route
+// M16 (MOB-04…07): the mobile API runs some student actions from its route
 // handlers, where Next has no page to refresh (refresh() throws there, after the write). Those actions call this.
 export const fromMobileApi = new AsyncLocalStorage<true>();
 export function refreshPage(): void {

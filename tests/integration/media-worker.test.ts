@@ -50,7 +50,7 @@ async function exec(args: string[]): Promise<{ code: number | null; stderr: stri
 }
 
 async function generateFixture(): Promise<Buffer> {
-  const workdir = await mkdtemp(join(tmpdir(), 'cutm-lms-fixture-'));
+  const workdir = await mkdtemp(join(tmpdir(), 'aaksharkul-fixture-'));
   const path = join(workdir, 'fixture.mp4');
   try {
     const result = await exec([
@@ -83,7 +83,7 @@ async function generateFixture(): Promise<Buffer> {
 }
 
 async function decodeVideo(buffer: Buffer): Promise<string> {
-  const workdir = await mkdtemp(join(tmpdir(), 'cutm-lms-verify-'));
+  const workdir = await mkdtemp(join(tmpdir(), 'aaksharkul-verify-'));
   const path = join(workdir, 'video.mp4');
   try {
     await writeFile(path, buffer);

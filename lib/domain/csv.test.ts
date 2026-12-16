@@ -5,7 +5,6 @@ import {
   checkEndSemRow,
   formatCsvErrors,
   parseBankCsv,
-  parseCourseListCsv,
   parseEndSemCsv,
   parseEnrollmentCsv,
   parseUsersCsv,
@@ -19,8 +18,8 @@ describe('parseUsersCsv', () => {
     const result = parseUsersCsv(
       [
         'Role, Name ,EMAIL,RollNo,EmployeeID,Department,Program,BatchStartYear,Section',
-        'student,Asha Rao,ASHA@cutm.ac.in,21CSE001,,,btech-cse,2025,A',
-        'hod,Dr Rao,rao@cutm.ac.in,,E100,cse,,,',
+        'student,Asha Rao,ASHA@example.org,21CSE001,,,btech-cse,2025,A',
+        'hod,Dr Rao,rao@example.org,,E100,cse,,,',
       ].join('\n'),
     );
     expect(result).toEqual({
@@ -30,13 +29,13 @@ describe('parseUsersCsv', () => {
           row: 1,
           role: 'student',
           name: 'Asha Rao',
-          email: 'asha@cutm.ac.in',
+          email: 'asha@example.org',
           rollNo: '21CSE001',
           program: 'BTECH-CSE',
           batchStartYear: 2025,
           section: 'A',
         },
-        { row: 2, role: 'hod', name: 'Dr Rao', email: 'rao@cutm.ac.in', employeeId: 'E100', department: 'CSE' },
+        { row: 2, role: 'hod', name: 'Dr Rao', email: 'rao@example.org', employeeId: 'E100', department: 'CSE' },
       ],
     });
   });
@@ -47,14 +46,14 @@ describe('parseUsersCsv', () => {
   });
 
   it('requires the student columns only when the file has students', () => {
-    expect(parseUsersCsv('role,name,email\nsupport,Sam,sam@cutm.ac.in').ok).toBe(true);
-    const result = parseUsersCsv('role,name,email\nstudent,Asha,asha@cutm.ac.in');
+    expect(parseUsersCsv('role,name,email\nsupport,Sam,sam@example.org').ok).toBe(true);
+    const result = parseUsersCsv('role,name,email\nstudent,Asha,asha@example.org');
     expect(result).toMatchObject({ ok: false });
     expect(result.ok ? [] : result.errors.map((e) => e.message)).toContain('Missing column "rollno".');
   });
 
   it('rejects more than 5,000 rows', () => {
-    const rows = Array.from({ length: 5001 }, (_, i) => `support,User ${i},u${i}@cutm.ac.in`);
+    const rows = Array.from({ length: 5001 }, (_, i) => `support,User ${i},u${i}@example.org`);
     const result = parseUsersCsv(['role,name,email', ...rows].join('\n'));
     expect(result).toEqual({
       ok: false,
@@ -63,25 +62,25 @@ describe('parseUsersCsv', () => {
   });
 
   it('accepts exactly 5,000 rows', () => {
-    const rows = Array.from({ length: 5000 }, (_, i) => `support,User ${i},u${i}@cutm.ac.in`);
+    const rows = Array.from({ length: 5000 }, (_, i) => `support,User ${i},u${i}@example.org`);
     expect(parseUsersCsv(['role,name,email', ...rows].join('\n')).ok).toBe(true);
   });
 
   it('reports a student row without a roll number as a row error', () => {
-    const result = parseUsersCsv(`${HEADER}\nstudent,Asha,asha@cutm.ac.in,,,,BTECH-CSE,2025,A`);
+    const result = parseUsersCsv(`${HEADER}\nstudent,Asha,asha@example.org,,,,BTECH-CSE,2025,A`);
     expect(result).toEqual({ ok: false, errors: [{ row: 1, message: 'Roll number is required for students.' }] });
   });
 
   it('reports a duplicate email inside the file on the later row', () => {
-    const result = parseUsersCsv(`${HEADER}\nsupport,Sam,sam@cutm.ac.in,,,,,,\nsupport,Sam Two,SAM@cutm.ac.in,,,,,,`);
+    const result = parseUsersCsv(`${HEADER}\nsupport,Sam,sam@example.org,,,,,,\nsupport,Sam Two,SAM@example.org,,,,,,`);
     expect(result).toEqual({
       ok: false,
-      errors: [{ row: 2, message: 'Email "sam@cutm.ac.in" already appears in row 1.' }],
+      errors: [{ row: 2, message: 'Email "sam@example.org" already appears in row 1.' }],
     });
   });
 
   it('reports an unknown role and an invalid email on their rows', () => {
-    const result = parseUsersCsv(`${HEADER}\nadmin,Root,root@cutm.ac.in,,,,,,\nsupport,Sam,not-an-email,,,,,,`);
+    const result = parseUsersCsv(`${HEADER}\nadmin,Root,root@example.org,,,,,,\nsupport,Sam,not-an-email,,,,,,`);
     expect(result).toEqual({
       ok: false,
       errors: [
@@ -92,7 +91,7 @@ describe('parseUsersCsv', () => {
   });
 
   it('reads a file with a byte-order mark', () => {
-    expect(parseUsersCsv('\uFEFFrole,name,email\nsupport,Sam,sam@cutm.ac.in').ok).toBe(true);
+    expect(parseUsersCsv('\uFEFFrole,name,email\nsupport,Sam,sam@example.org').ok).toBe(true);
   });
 });
 
@@ -138,80 +137,6 @@ describe('formatCsvErrors', () => {
     const lines = formatCsvErrors(many);
     expect(lines).toHaveLength(201);
     expect(lines.at(-1)).toBe('…and 5 more rows with errors.');
-  });
-});
-
-describe('parseCourseListCsv', () => {
-  const header = 'programme,stream,basket,type,code,title,credits,tpp';
-
-  it('reads the repository columns, half credits and separator variants', () => {
-    const result = parseCourseListCsv(
-      [
-        header,
-        'M.Sc Mathematics,,Basket I,Core,CUTM1535,Advanced complex analysis,4,3+0+1',
-        'B.Tech CSE,CSE/MCA,Basket IV,Core,cutm 1024,IT Infrastructure Management,6,2--2--2',
-        'B.Tech CSE,All,Basket II,Humanities and Management(A),CUTM1014,"Gender, Human Rights and Ethics",3,1.5+0+1.5',
-        'MBA,,Basket IV,,CUTM1014,"Gender, Human Rights and Ethics",3,1.5-0-1.5',
-      ].join('\n'),
-    );
-    expect(result).toEqual({
-      ok: true,
-      rows: [
-        {
-          row: 1,
-          programme: 'M.Sc Mathematics',
-          stream: undefined,
-          basket: 'Basket I',
-          type: 'Core',
-          code: 'CUTM1535',
-          title: 'Advanced complex analysis',
-          credits: { theory: 3, practice: 0, project: 1 },
-        },
-        expect.objectContaining({
-          row: 2,
-          code: 'CUTM1024',
-          stream: 'CSE/MCA',
-          credits: { theory: 2, practice: 2, project: 2 },
-        }),
-        expect.objectContaining({ row: 3, code: 'CUTM1014', credits: { theory: 1.5, practice: 0, project: 1.5 } }),
-        expect.objectContaining({ row: 4, programme: 'MBA', type: undefined }),
-      ],
-    });
-  });
-
-  it('reports every bad row: credits that do not add up, two-part splits, clashes and duplicates', () => {
-    const result = parseCourseListCsv(
-      [
-        header,
-        'BTech,,,,CUTM1001,Differential Equations,4,2+0+1',
-        'BTech,,,,CUTM1002,Laplace Transforms,3,2+1',
-        'BTech,,,,CUTM1003,Complex Analysis,3,2+0+1',
-        'MBA,,,,CUTM1003,Complex Analysis and Methods,3,2+0+1',
-        'BTech,,,,CUTM1003,Complex Analysis,3,2+0+1',
-        'BTech,,,,,No code,3,2+0+1',
-      ].join('\n'),
-    );
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.errors).toEqual([
-      { row: 1, message: 'Credits 4 do not match T+P+Pj 2-0-1.' },
-      { row: 2, message: 'T+P+Pj "2+1" must be three numbers, such as 3+0+1.' },
-      { row: 4, message: 'CUTM1003 has a different title in row 3.' },
-      { row: 5, message: 'CUTM1003 is already listed under BTech in row 3.' },
-      { row: 6, message: 'Course code is required, such as CSE2101.' },
-    ]);
-  });
-
-  it('needs the five required columns and at most 5,000 rows', () => {
-    expect(parseCourseListCsv('programme,code,title\nBTech,CUTM1,X')).toEqual({
-      ok: false,
-      errors: [
-        { row: 0, message: 'Missing column "credits".' },
-        { row: 0, message: 'Missing column "tpp".' },
-      ],
-    });
-    const many = [header, ...Array.from({ length: 5001 }, (_, i) => `BTech,,,,C${i},T,3,2+0+1`)].join('\n');
-    expect(parseCourseListCsv(many)).toMatchObject({ ok: false, errors: [{ row: 0 }] });
   });
 });
 
@@ -266,22 +191,22 @@ describe('buildInternalMarksCsv', () => {
       {
         rollNo: '2501CSE001',
         name: 'Asha Rao',
-        courseCode: 'CUTM1602',
+        courseCode: 'DEMO1602',
         termCode: '2026-ODD',
         internals: { theory: 28.5333333, practice: 40.5, project: 42 },
       },
       {
         rollNo: '2501CSE002',
         name: 'Ravi Das',
-        courseCode: 'CUTM1014',
+        courseCode: 'DEMO1014',
         termCode: '2026-ODD',
         internals: { theory: null, project: 38 },
       },
     ]);
     expect(csv.split('\r\n')).toEqual([
       EXAM_HEADER,
-      '2501CSE001,Asha Rao,CUTM1602,2026-ODD,28.53,40.5,42,,,',
-      '2501CSE002,Ravi Das,CUTM1014,2026-ODD,,,38,,,',
+      '2501CSE001,Asha Rao,DEMO1602,2026-ODD,28.53,40.5,42,,,',
+      '2501CSE002,Ravi Das,DEMO1014,2026-ODD,,,38,,,',
     ]);
   });
 
@@ -298,8 +223,8 @@ describe('parseEndSemCsv', () => {
     const result = parseEndSemCsv(
       [
         EXAM_HEADER,
-        '2501CSE001,Asha Rao,cutm 1602,2026-odd,28.53,40.5,42,48,ab,41.25',
-        '2501CSE002,Ravi Das,CUTM1014,2026-ODD,,,38,AB,,35',
+        '2501CSE001,Asha Rao,demo 1602,2026-odd,28.53,40.5,42,48,ab,41.25',
+        '2501CSE002,Ravi Das,DEMO1014,2026-ODD,,,38,AB,,35',
       ].join('\n'),
     );
     expect(result).toEqual({
@@ -308,7 +233,7 @@ describe('parseEndSemCsv', () => {
         {
           row: 1,
           rollNo: '2501CSE001',
-          courseCode: 'CUTM1602',
+          courseCode: 'DEMO1602',
           termCode: '2026-ODD',
           theory: 48,
           practice: 'AB',
@@ -317,7 +242,7 @@ describe('parseEndSemCsv', () => {
         {
           row: 2,
           rollNo: '2501CSE002',
-          courseCode: 'CUTM1014',
+          courseCode: 'DEMO1014',
           termCode: '2026-ODD',
           theory: 'AB',
           practice: null,
@@ -361,7 +286,7 @@ describe('parseEndSemCsv', () => {
 
 describe('checkEndSemRow', () => {
   const course = {
-    code: 'CUTM1001',
+    code: 'DEMO1001',
     credits: { theory: 2, practice: 0, project: 1 },
     maxima: { theory: 60, practice: 50, project: 50 },
   };
@@ -372,7 +297,7 @@ describe('checkEndSemRow', () => {
   ): EndSemRow => ({
     row: 1,
     rollNo: 'R1',
-    courseCode: 'CUTM1001',
+    courseCode: 'DEMO1001',
     termCode: '2026-ODD',
     theory,
     practice,
@@ -391,7 +316,7 @@ describe('checkEndSemRow', () => {
 
   it.each([
     [row(64, null, 40), 'theoryexternal 64 is more than 60.'],
-    [row(51, 40, 40), 'practiceexternal has a mark, but CUTM1001 has no practice.'],
+    [row(51, 40, 40), 'practiceexternal has a mark, but DEMO1001 has no practice.'],
     [row(null, null, 40), 'theoryexternal is empty: give the mark, or AB.'],
   ])('refuses %o', (input, message) => {
     expect(checkEndSemRow(input, course)).toEqual({ ok: false, message });
@@ -403,7 +328,6 @@ describe('sample files', () => {
   it.each([
     ['users.csv', parseUsersCsv],
     ['enrolment-changes.csv', parseEnrollmentCsv],
-    ['course-list.csv', parseCourseListCsv],
     ['question-bank.csv', parseBankCsv],
     ['my-question-bank.csv', parseBankCsv],
     ['exam-marks.csv', parseEndSemCsv],

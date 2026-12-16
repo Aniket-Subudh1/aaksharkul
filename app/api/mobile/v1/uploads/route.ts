@@ -6,7 +6,7 @@ import { studentRouteWith, unwrap } from '@/lib/mobile/route';
 import { Submission } from '@/lib/models/submission';
 import { objectId } from '@/lib/schemas/common';
 
-// M16b (MOB-04, approved by Swagat on 26 Nov 2026): the web's createUpload (its rules, sizes and limits). The app names
+// M16b (MOB-04): the web's createUpload (its rules, sizes and limits). The app names
 // the attempt; for an answer file the web's rule is keyed by the attempt's assessment.
 const Input = z.object({
   purpose: z.enum(['submission', 'proctor-snapshot']),

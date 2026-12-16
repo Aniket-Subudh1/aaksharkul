@@ -1,12 +1,12 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// M04b phase E (TP-11, TP-12). faculty1 (from `npm run db:seed:e2e`) sets a quiz on CUTM1602 to show each person's
+// M04b phase E (TP-11, TP-12). faculty1 (from `npm run db:seed:e2e`) sets a quiz on DEMO1602 to show each person's
 // marks at once, with the right answers, explanations, a leaderboard, a band and certificates from 60 %; student07
 // hands in, reads the result at once and downloads a certificate that anyone can then check; the results page works out
 // the analysis and exports it to Excel. The files are made by the worker and stored in the e2e bucket (RustFS). Each run
 // makes its own quiz, so runs never collide.
 const password = process.env.E2E_PASSWORD ?? '';
-const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';
+const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 const QUIZ = `Results quiz ${run}`;
 const ist = (minutes: number) => new Date(Date.now() + (minutes + 330) * 60_000).toISOString().slice(0, 16);
@@ -43,7 +43,7 @@ test('a quiz shows each person their marks at once, with answers and a band; the
   browser,
 }) => {
   test.setTimeout(240_000);
-  const faculty = await signedIn(browser, 'faculty1@seed.cutm.test');
+  const faculty = await signedIn(browser, 'faculty1@seed.example.test');
   await faculty.getByRole('link', { name: 'New assessment' }).click();
   const create = faculty.getByRole('dialog', { name: 'New assessment' });
   await create.getByLabel('Title').fill(QUIZ);
@@ -86,7 +86,7 @@ test('a quiz shows each person their marks at once, with answers and a band; the
   await faculty.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
   await expect(faculty.getByRole('link', { name: /Hand-ins/ })).toBeVisible();
 
-  const student = await signedIn(browser, 'student07@seed.cutm.test');
+  const student = await signedIn(browser, 'student07@seed.example.test');
   await student.getByRole('link', { name: QUIZ }).click();
   await student.getByRole('checkbox', { name: /I have read the rules/ }).check();
   await student.getByRole('button', { name: 'Start quiz' }).click();

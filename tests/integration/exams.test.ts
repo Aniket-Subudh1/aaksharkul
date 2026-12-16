@@ -322,11 +322,11 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
   // The worked example for student 1; student 2 lacks an attendance part; student 3 is AB in DECT0901's practice.
   async function sheets(w: World) {
     const dect = await course(w, c(1, 2, 2), `DECT${n}901`);
-    const cutm1535 = await course(w, c(3, 0, 1), `CUTM${n}535`);
-    const cutm1014 = await course(w, c(1.5, 0, 1.5), `CUTM${n}014`);
+    const demo1535 = await course(w, c(3, 0, 1), `DEMO${n}535`);
+    const demo1014 = await course(w, c(1.5, 0, 1.5), `DEMO${n}014`);
     const now = new Date();
     await Offering.updateMany(
-      { _id: { $in: [dect, cutm1535, cutm1014].map((x) => x.offering._id) } },
+      { _id: { $in: [dect, demo1535, demo1014].map((x) => x.offering._id) } },
       { $set: { lockedAt: now } },
     );
     const internal = (offering: Types.ObjectId, studentId: Types.ObjectId, components: object, complete = true) =>
@@ -342,9 +342,9 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
     const [a, b, s3] = w.students;
     for (const student of [a, b, s3]) {
       await internal(dect.offering._id, student._id, { theory: 30, practice: student === s3 ? 45 : 44, project: 47 });
-      await internal(cutm1535.offering._id, student._id, { theory: 30, project: 40 });
+      await internal(demo1535.offering._id, student._id, { theory: 30, project: 40 });
       await internal(
-        cutm1014.offering._id,
+        demo1014.offering._id,
         student._id,
         { theory: student === b ? null : 25, project: 30 },
         student !== b,
@@ -356,8 +356,8 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
       'rollno,coursecode,termcode,theoryexternal,practiceexternal,projectexternal',
       ...[a, b, s3].flatMap((s) => [
         row(s, dect.code, '57', s === s3 ? 'AB' : '45', '45'),
-        row(s, cutm1535.code, '44', '', '40'),
-        row(s, cutm1014.code, '35', '', '31'),
+        row(s, demo1535.code, '44', '', '40'),
+        row(s, demo1014.code, '35', '', '31'),
       ]),
     ].join('\n');
     await signInAs(w.admin);
@@ -365,29 +365,29 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
     expect(await computeGradeSheets(w.ids)).toMatchObject({ ok: true, data: { started: true } });
     const run = await SyncRun.findOne({ kind: 'grade_sheets', batchId: w.batch._id }).sort({ startedAt: -1 }).lean();
     await finished(`gs-${String(run?._id)}`);
-    return { dect, cutm1535, cutm1014 };
+    return { dect, demo1535, demo1014 };
   }
 
   it('reproduce the worked example, list the incomplete student, and give Ab for AB', async () => {
     const w = await world();
-    const { cutm1014 } = await sheets(w);
+    const { demo1014 } = await sheets(w);
     const [a, b, s3] = w.students;
     const sheetOf = (s: typeof a) => GradeSheet.findOne({ termId: w.term._id, studentId: s._id }).lean();
     const first = await sheetOf(a);
     expect(first).toMatchObject({ status: 'draft', credits: 12, sgpa: 8.58, batchId: w.batch._id });
     expect(first?.rows.map((r) => [r.pct, r.grade, r.gradePoint])).toEqual([
+      [90, 'O', 10],
       [61, 'B+', 7],
       [76, 'A', 8],
-      [90, 'O', 10],
     ]);
     expect(await sheetOf(b)).toMatchObject({
       status: 'incomplete',
       rows: [],
-      missing: [`${cutm1014.code}: theory internal missing (Attendance)`],
+      missing: [`${demo1014.code}: theory internal missing (Attendance)`],
     });
     const third = await sheetOf(s3);
     expect(third).toMatchObject({ status: 'draft', sgpa: 4.42 });
-    expect(third?.rows.at(-1)).toMatchObject({ pct: 73, grade: 'Ab', gradePoint: 0 });
+    expect(third?.rows.at(0)).toMatchObject({ pct: 73, grade: 'Ab', gradePoint: 0 });
     expect(await SyncRun.findOne({ kind: 'grade_sheets', batchId: w.batch._id }).lean()).toMatchObject({
       status: 'succeeded',
       stats: { rows: 3, applied: 2, failed: 1 },

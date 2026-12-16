@@ -4,7 +4,7 @@ import { AppError } from '@/lib/errors';
 import { studentRoute } from '@/lib/mobile/route';
 import { Assessment } from '@/lib/models/assessment';
 
-// M16d (MOB-06, approved by Swagat on 26 Nov 2026): the runner's attempt, the web's own read (never a key).
+// M16d (MOB-06): the runner's attempt, the web's own read (never a key).
 export const GET = studentRoute(async (_session, _request, { assessmentId = '' }) => {
   const attempt = await getAttemptForStudent(assessmentId);
   if (!attempt) throw new AppError('NOT_FOUND', 'No attempt is running.');

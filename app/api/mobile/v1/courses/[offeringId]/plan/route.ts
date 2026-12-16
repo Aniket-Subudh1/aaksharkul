@@ -3,7 +3,7 @@ import { AppError } from '@/lib/errors';
 import { studentRoute } from '@/lib/mobile/route';
 import { dayOf } from '@/lib/mobile/shapes';
 
-// M16b (MOB-04, approved by Swagat on 26 Nov 2026): the published course plan; 404 until there is one.
+// M16b (MOB-04): the published course plan; 404 until there is one.
 export const GET = studentRoute(async (_session, _request, { offeringId }) => {
   const { plan } = await getPlanView(offeringId);
   if (!plan?.publishedAt) throw new AppError('NOT_FOUND', 'The course plan is not published yet.');

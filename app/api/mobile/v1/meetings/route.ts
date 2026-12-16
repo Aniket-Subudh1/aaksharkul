@@ -3,7 +3,7 @@ import { listMeetings, type MeetingRow } from '@/lib/data/meetings';
 import { query, studentRoute } from '@/lib/mobile/route';
 import { sessionRowOf } from '@/lib/mobile/shapes';
 
-// M16c (MOB-05, approved by Swagat on 26 Nov 2026): the meetings a student was invited to.
+// M16c (MOB-05): the meetings a student was invited to.
 const Query = z.object({
   upcomingPage: z.coerce.number().int().min(1).max(10_000).default(1),
   pastPage: z.coerce.number().int().min(1).max(10_000).default(1),

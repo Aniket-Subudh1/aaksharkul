@@ -9,7 +9,7 @@ const fieldErrors = (input: object) => {
 };
 
 describe('evaluation policy', () => {
-  it("defaults to CUTM's Examination Policy", () => {
+  it('has the default marking policy', () => {
     expect(policy.parse({})).toMatchObject({
       theoryMidTerm1: 15,
       theoryMidTerm2: 15,

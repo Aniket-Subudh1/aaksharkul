@@ -59,7 +59,7 @@ async function readViewer(): Promise<Viewer | null> {
   cacheLife({ stale: 300 });
   const s = await session();
   if (s.uid && s.sv !== undefined) return loadViewer(s.uid, s.sv);
-  // M16 (MOB-04, approved by Swagat on 26 Nov 2026): no cookie, but the student app's bearer token, so its routes run
+  // M16 (MOB-04): no cookie, but the student app's bearer token, so its routes run
   // the same DAL reads and actions as the pages. A browser never sends this header on its own.
   const authorization = (await headers()).get('authorization');
   if (!authorization) return null;

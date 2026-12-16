@@ -1,13 +1,12 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-// One import or export run. M01b adds the courseware import; M07/M08 add theirs. M08's `marks_lock` (locking
-// several offerings) and `grade_sheets` (a batch's grade sheets) are runs of the same shape, kept per batch and term.
+// One import or export run (M07, M08). M08's `marks_lock` (locking several offerings) and `grade_sheets` (a batch's
+// grade sheets) are runs of the same shape, kept per batch and term.
 const syncRunSchema = new Schema(
   {
     kind: {
       type: String,
       enum: [
-        'courseware',
         'exam_pull_csv',
         'exam_push_csv',
         'exam_pull_api',
@@ -18,8 +17,6 @@ const syncRunSchema = new Schema(
       ],
       required: true,
     },
-    // courseware: `new` (pages not imported yet), `all`, or `one`.
-    mode: { type: String, enum: ['new', 'all', 'one'], default: null },
     offeringId: { type: Schema.Types.ObjectId, default: null },
     termId: { type: Schema.Types.ObjectId, default: null },
     batchId: { type: Schema.Types.ObjectId, default: null },
@@ -27,10 +24,8 @@ const syncRunSchema = new Schema(
     status: { type: String, enum: ['running', 'succeeded', 'partial', 'failed'], required: true, default: 'running' },
     actorId: { type: Schema.Types.ObjectId, default: null },
     startedAt: { type: Date, required: true },
-    // When the last page of a listing was read; until then `stats.rows` is still growing (courseware only).
-    listedAt: { type: Date, default: null },
     finishedAt: { type: Date, default: null },
-    // `rows` is unknown (null) until the listing is complete.
+    // `rows` is null while the number of rows is not known yet.
     stats: {
       type: new Schema(
         {

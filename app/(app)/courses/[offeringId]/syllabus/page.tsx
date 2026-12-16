@@ -6,7 +6,6 @@ import { CourseSyllabus } from '@/components/course-syllabus';
 import { Fact } from '@/components/section';
 import { getOfferingCourse } from '@/lib/data/courses';
 import { creditTotal, formatCredits, syllabusHours } from '@/lib/domain/catalog';
-import { COURSE_TYPE_LABEL } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Syllabus' };
 
@@ -36,11 +35,10 @@ async function Syllabus({
   const hours = syllabusHours(course.modules);
   return (
     <div className="grid gap-5">
-      <dl className="surface grid grid-cols-2 gap-x-6 gap-y-4 px-5 py-4 md:grid-cols-5">
+      <dl className="surface grid grid-cols-2 gap-x-6 gap-y-4 px-5 py-4 md:grid-cols-4">
         <Fact label="Credits">
           {formatCredits(course.credits)} · {creditTotal(course.credits)} in all
         </Fact>
-        <Fact label="Type">{course.type ? COURSE_TYPE_LABEL[course.type] : 'Not set'}</Fact>
         <Fact label="Coordinator">{course.coordinator?.name ?? 'Not assigned'}</Fact>
         <Fact label="Hours">
           {hours > 0 ? `${hours} in ${course.modules.length} modules` : `${course.modules.length} modules`}

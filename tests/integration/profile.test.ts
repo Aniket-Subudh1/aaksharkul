@@ -63,7 +63,7 @@ describe('changePassword', () => {
   });
 
   it('checks the current password and the email rule', async () => {
-    await twoBrowsers('change.rules@cutm.local');
+    await twoBrowsers('change.rules@example.local');
     expect(
       await m.changePassword(
         form({ current: 'wrong-password', password: 'new-password-12', confirm: 'new-password-12' }),
@@ -73,15 +73,15 @@ describe('changePassword', () => {
       await m.changePassword(
         form({
           current: 'current-password-1',
-          password: 'Change.Rules@cutm.local',
-          confirm: 'Change.Rules@cutm.local',
+          password: 'Change.Rules@example.local',
+          confirm: 'Change.Rules@example.local',
         }),
       ),
     ).toEqual({ ok: false, code: 'VALIDATION', message: 'Your password must not be your email address.' });
   });
 
   it('keeps this browser signed in, signs out the other one and is audited', async () => {
-    const { id, second } = await twoBrowsers('change.ok@cutm.local');
+    const { id, second } = await twoBrowsers('change.ok@example.local');
     expect(
       await m.changePassword(
         form({ current: 'current-password-1', password: 'new-password-12', confirm: 'new-password-12' }),
@@ -97,7 +97,7 @@ describe('changePassword', () => {
 
 describe('signOutEverywhere', () => {
   it('revokes every session, clears this cookie, redirects to /login and is audited', async () => {
-    const { id, first, second } = await twoBrowsers('everywhere@cutm.local');
+    const { id, first, second } = await twoBrowsers('everywhere@example.local');
     await expect(m.signOutEverywhere(form({}))).rejects.toMatchObject(REDIRECT_LOGIN);
     expect(first.has('lms_session')).toBe(false);
     switchBrowser(second);

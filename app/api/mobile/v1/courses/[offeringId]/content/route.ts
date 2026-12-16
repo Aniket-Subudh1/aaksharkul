@@ -2,7 +2,7 @@ import { getContent, getMyProgress } from '@/lib/data/content';
 import { studentRoute } from '@/lib/mobile/route';
 import { noProgress, progressOf } from '@/lib/mobile/shapes';
 
-// M16b (MOB-04, approved by Swagat on 26 Nov 2026): the Lessons tab; a student's read already holds published lessons
+// M16b (MOB-04): the Lessons tab; a student's read already holds published lessons
 // only, with their own progress.
 export const GET = studentRoute(async (_session, _request, { offeringId }) => {
   const [content, progress] = await Promise.all([getContent(offeringId), getMyProgress(offeringId)]);

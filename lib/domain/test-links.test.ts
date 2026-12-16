@@ -21,8 +21,8 @@ describe('linkState', () => {
 describe('emailAllowed', () => {
   it.each([
     ['riya@gmail.com', [], true],
-    ['riya@gmail.com', ['gmail.com', 'cutm.ac.in'], true],
-    ['Riya@CUTM.AC.IN', ['cutm.ac.in'], true],
+    ['riya@gmail.com', ['gmail.com', 'example.org'], true],
+    ['Riya@EXAMPLE.ORG', ['example.org'], true],
     ['riya@mail.gmail.com', ['gmail.com'], false],
     ['riya@yahoo.com', ['gmail.com'], false],
   ] as const)('%s with %o → %s', (email, domains, expected) => {
@@ -33,7 +33,7 @@ describe('emailAllowed', () => {
 describe('maskEmail', () => {
   it.each([
     ['riya.p@gmail.com', 'ri••••@gmail.com'],
-    ['ab@cutm.ac.in', 'a••••@cutm.ac.in'],
+    ['ab@example.org', 'a••••@example.org'],
     ['a@x.io', 'a••••@x.io'],
   ])('%s → %s', (email, expected) => {
     expect(maskEmail(email)).toBe(expected);

@@ -10,7 +10,7 @@ import {
 describe('email templates', () => {
   it('escapes every interpolated value in the HTML part', () => {
     const mail = resetEmail({
-      to: 'asha@cutm.ac.in',
+      to: 'asha@example.org',
       name: '<script>alert(1)</script>',
       link: 'http://localhost:3000/reset-password?token=a"b&c',
     });
@@ -21,8 +21,8 @@ describe('email templates', () => {
   });
 
   it('addresses the invitation to the recipient', () => {
-    const mail = invitationEmail({ to: 'ravi@cutm.ac.in', name: 'Ravi', link: 'http://x/reset-password?token=t' });
-    expect(mail).toMatchObject({ to: 'ravi@cutm.ac.in', subject: 'Welcome to Aaksharkul: set your password' });
+    const mail = invitationEmail({ to: 'ravi@example.org', name: 'Ravi', link: 'http://x/reset-password?token=t' });
+    expect(mail).toMatchObject({ to: 'ravi@example.org', subject: 'Welcome to Aaksharkul: set your password' });
     expect(mail.html).toContain('src="http://x/brand/logo-email.png"');
     expect(mail.text).toContain('Hello Ravi,');
     expect(mail.text).toContain('Set your password: http://x/reset-password?token=t');
@@ -44,7 +44,7 @@ describe('email templates', () => {
     end: new Date('2026-10-28T11:30:00Z'),
     hosts: ['Dr Asha Nayak'],
     invitedBy: 'Dr Asha Nayak',
-    link: 'https://lms.cutm.ac.in/m/abc.def',
+    link: 'https://lms.example.org/m/abc.def',
     guest: true,
     passcode: '123456',
     ics: 'BEGIN:VCALENDAR',
@@ -56,7 +56,7 @@ describe('email templates', () => {
     expect(mail.calendar).toEqual({ method: 'REQUEST', content: 'BEGIN:VCALENDAR' });
     expect(mail.html).toContain('Wednesday, 28 October 2026<br>4:00 pm – 5:00 pm IST');
     expect(mail.html).toMatch(/user-select:all">123456</);
-    expect(mail.html).toContain('href="https://lms.cutm.ac.in/m/abc.def"');
+    expect(mail.html).toContain('href="https://lms.example.org/m/abc.def"');
     expect(mail.html).toContain('Review &#38; &#60;plan&#62;');
     expect(mail.html).not.toContain('<plan>');
 
@@ -64,10 +64,10 @@ describe('email templates', () => {
     const params = new URL(google ?? 'https://x').searchParams;
     expect(params.get('text')).toBe('Review & <plan>');
     expect(params.get('dates')).toBe('20261028T103000Z/20261028T113000Z');
-    expect(params.get('details')).toBe('Join the meeting: https://lms.cutm.ac.in/m/abc.def\nPasscode: 123456');
+    expect(params.get('details')).toBe('Join the meeting: https://lms.example.org/m/abc.def\nPasscode: 123456');
     expect(mail.html).toContain('href="https://outlook.live.com/calendar/0/deeplink/compose?');
 
-    expect(mail.text).toContain('Join the meeting: https://lms.cutm.ac.in/m/abc.def');
+    expect(mail.text).toContain('Join the meeting: https://lms.example.org/m/abc.def');
     expect(mail.text).toContain('Passcode: 123456');
   });
 
@@ -89,10 +89,10 @@ describe('email templates', () => {
 
   it('puts all five course-plan sections in both parts and escapes every value', () => {
     const mail = coursePlanEmail({
-      to: 'asha@cutm.ac.in',
+      to: 'asha@example.org',
       name: 'Asha <b>',
-      courseHref: 'https://lms.cutm.ac.in/courses/abc',
-      courseCode: 'CUTM1535',
+      courseHref: 'https://lms.example.org/courses/abc',
+      courseCode: 'DEMO1535',
       courseTitle: 'Complex <Analysis>',
       credits: '3-0-1',
       calendar: [{ date: new Date('2026-10-13T18:30:00Z'), topic: 'Residues & <poles>', cos: ['CO1', 'CO2'] }],
@@ -107,13 +107,13 @@ describe('email templates', () => {
       projects: ['Study on residues'],
       textbooks: ['L. V. Ahlfors, “Complex Analysis” · Chapters: 4, 5'],
       references: [],
-      syllabusPdfHref: 'https://lms.cutm.ac.in/api/files/syllabus/x?a="b"',
+      syllabusPdfHref: 'https://lms.example.org/api/files/syllabus/x?a="b"',
       objectives: ['Learn <safely>'],
       cos: [{ code: 'CO1', statement: 'Explain <residues>', bloomLevels: ['understand', 'apply'] }],
       outcomes: [{ code: 'PO1', title: 'Engineering <knowledge>' }],
     });
 
-    expect(mail.subject).toBe('Course plan: CUTM1535 Complex <Analysis>');
+    expect(mail.subject).toBe('Course plan: DEMO1535 Complex <Analysis>');
     for (const heading of ['Course calendar', 'Syllabus', 'Course objectives', 'Course outcomes', 'Program outcomes']) {
       expect(mail.html).toContain(`>${heading}</h2>`);
       expect(mail.text).toContain(heading.toUpperCase());
@@ -125,7 +125,7 @@ describe('email templates', () => {
     expect(mail.html).toContain('Complex &#60;Analysis&#62;');
     expect(mail.html).toContain('Asha &#60;b&#62;');
     expect(mail.html).toContain('Engineering &#60;knowledge&#62;');
-    expect(mail.html).toContain('href="https://lms.cutm.ac.in/api/files/syllabus/x?a=&#34;b&#34;"');
+    expect(mail.html).toContain('href="https://lms.example.org/api/files/syllabus/x?a=&#34;b&#34;"');
     expect(mail.html).not.toContain('<script>');
     expect(mail.text).toContain('Residue <script>alert(1)</script>');
     expect(mail.text).toContain('Practical: Plot <poles>');

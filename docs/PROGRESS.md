@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T1 committed (`e70b4ed`); T0 in this commit |
+| M19 Workspaces and roles | In progress | T0, T1, T2 committed |
 | M20 Simple course and modules | Not started | |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -84,6 +84,7 @@ From M18's last entry (`git show e70b4ed:docs/PROGRESS.md`):
 - The load figures come from one laptop with every service on it; the sizing has to be measured on the real servers (M26, LCH-02).
 - The index `{ status: 1, _id: -1 }` on users exists only where `npm run db:indexes` has run (M19 moves it to memberships).
 - Seven browser tests cannot pass on a machine without mail, storage, LiveKit and an AI key; CI has them.
+- `tests/integration/meetings.test.ts`, "starts from 15 minutes before…", fails when run between about 22:50 and 23:50 IST: the hour-long meeting it schedules ten minutes ahead ends after midnight (found in M19 T2).
 
 ## 6. Log
 
@@ -107,3 +108,24 @@ Milestone files written: M19 784 lines, M20 886, M21 984, M22 869, M23 844, M24 
 **Assumptions** — A-P1 to A-P5, M19-A1 to A3.
 **Open questions** — Q-P1 to Q-P10; M19 Q1 to Q8; those of M20 and M21 copied in §3; the rest in each milestone's §19.
 **Verification** — `npm run check`: lint 0 errors (the 2 existing warnings), typecheck clean, 45 files and 692 tests passed. `npm run test:integration` (Redis on 6379): 33 files, 417 passed. `npm run build`: exit 0. `npm run check:bundle`: 364 files scanned, clean. No citation of a deleted document is left (`grep` over `docs`, code and configuration; the three left name Next's own docs and the student app's documents).
+
+### 2026-12-16 · M19/T2 · Claude Code
+
+**Created** — removed what was built for the first customer (WSP-12):
+- deleted: the courseware importer (`lib/integrations/courseware.ts`, `lib/domain/courseware.ts`, their tests, `lib/data/imports.ts`, `app/(app)/admin/imports/**`, the courseware jobs in `worker/jobs/sync.ts`, `lib/queue.ts`, `lib/schemas/jobs.ts`, 12 fixture pages, `tests/integration/courseware-import.test.ts`); the course-list CSV import (`parseCourseListCsv`, its schemas, `tests/integration/course-list.test.ts`, `public/samples/course-list.csv`, `tests/e2e/fixtures/course-list.csv`); `scripts/migrate-catalog-v2.ts` and `scripts/seed-student-demo.ts`; `COURSEWARE_URL`;
+- fields only the importers filled, with their screen parts: `Course.type`, `source`, `issues`, `reviewNeeded`, `contentEditedAt`, `cos.suggestedBloom` and two indexes; `CurriculumEntry.stream`, `courseType`; `SyncRun` kind `courseware`, `mode`, `listedAt`; on screens "Import courses", the Type filter, column, field and card label, "Need review" and "Needs review", the review box and `markReviewed`, "Replace with courseware content" and `reimportCourse`, "Listed as", the verb suggestion; the Imports menu item;
+- `lib/domain/catalog.ts` keeps only what the remaining code uses; `STALE_RUN_MS` moved to `lib/data/exams.ts`;
+- renamed in 123 files by script and 20 lines by hand: course codes to `DEMO…`, e-mail domains to `example.test`, `example.local` and `example.org`, the package, compose project, buckets and the CI sender to Aaksharkul; the approver's name dropped from 70 comments; "Examination Policy" to "marking policy" on five screens and in comments (its values unchanged until M24);
+- `scripts/seed.ts` writes its courses out and adds, with `--e2e`, the course `tests/e2e/catalog.spec.ts` used to upload; that spec now starts at the catalogue;
+- `tests/integration/workspace.test.ts` renamed `classroom.test.ts` (own commit, `de41cfd`);
+- docs: M19 (header, §5.6, §9, §T2: `happy-dom` stays), M24 T5, 02 §3, §11, §14, 03 §5.5.
+
+**Not done** — nothing of T2. The local development database `lms_local` and the test server's data still hold the old courses (M19 Q3).
+**Assumptions** — `happy-dom` stays: `@tiptap/html`'s server renderer imports it (`node_modules/@tiptap/html/dist/server/index.js:3`), against M19's first plan to remove it.
+**Open questions** — none new.
+**Verification** —
+- `git grep -il "cutm\|courseware\|examination policy\|swagat"` over code, tests, scripts, configuration and `.github`: nothing.
+- `npm run check`: lint 0 errors (3 warnings, 2 existing, 1 fixed before the commit), typecheck clean, 43 files and 606 tests passed (fewer, because the importer's own tests went with it).
+- `npm run test:integration`: 404 of 406 on the first run. `exams.test.ts` expected the grade-sheet rows in an order that came from the old course codes; the expectation now follows the new codes, and the file passes (9 of 9). `meetings.test.ts` ("starts from 15 minutes before…") failed with "Please correct the highlighted fields": run at 23:21 IST, it schedules an hour-long meeting ten minutes ahead, which ends after midnight, and the form refuses a meeting that ends before it starts on the clock. T2 did not change that file. Rerun with the process clock moved one hour forward (a `Date` proxy loaded with `NODE_OPTIONS=--import`): 22 of 22 passed; unshifted at 23:32, the same test failed again. The test therefore fails whenever it runs between about 22:50 and 23:50 IST; recorded in §5.
+- `npm run build:e2e`: exit 0. Browser suite on a recreated `lms_e2e` (`npm run db:indexes:e2e`, `npm run db:seed:e2e`): 23 passed, 7 failed. The 7 are the same tests that failed before T2 on this machine for lack of mail, storage, LiveKit and an AI key (`auth.spec.ts:90`, `bank.spec.ts:8`, `content.spec.ts:34` and `:121`, `live.spec.ts:32`, `results.spec.ts:42`, `tests.spec.ts:50`). The rewritten `catalog.spec.ts` passes.
+- `npm run build`: exit 0. `npm run check:bundle`: 362 files scanned, clean. `npm run check` again before committing: lint 0 errors (the 2 existing warnings), 606 tests passed.

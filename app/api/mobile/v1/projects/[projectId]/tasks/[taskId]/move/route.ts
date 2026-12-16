@@ -7,7 +7,7 @@ import { studentRouteWith, unwrap } from '@/lib/mobile/route';
 import { Project } from '@/lib/models/project';
 import { TASK_STATUSES } from '@/lib/schemas/projects';
 
-// M16e (MOB-07, approved by Swagat on 26 Nov 2026): the web's moveTask; the answer is the task as moved.
+// M16e (MOB-07): the web's moveTask; the answer is the task as moved.
 export const POST = studentRouteWith(
   z.object({ status: z.enum(TASK_STATUSES) }),
   async (_session, { status }, { projectId = '', taskId = '' }) => {

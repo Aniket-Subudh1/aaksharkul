@@ -298,7 +298,7 @@ function Grading({ page }: { page: SettingsPage<'grading'> }) {
             })}
           </ul>
           <p className="text-muted-foreground text-xs">
-            Only O from 90 % is in the Examination Policy; the rest is the UGC scale until the university confirms it.
+            This is the UGC letter-grade scale. Change it to match your own rules.
           </p>
         </Section>
       </div>
@@ -742,7 +742,7 @@ function Attendance({ page }: { page: SettingsPage<'attendance'> }) {
 type Policy = SettingsPage<'evaluation'>['value'];
 type Part = [field: keyof Policy, label: string];
 
-// The Examination Policy's parts; their names are fixed and only their marks are settings.
+// The marking policy's parts; their names are fixed and only their marks are settings.
 const THEORY: Part[] = [
   ['theoryMidTerm1', 'Mid-term I (online)'],
   ['theoryMidTerm2', 'Mid-term II (presentation)'],

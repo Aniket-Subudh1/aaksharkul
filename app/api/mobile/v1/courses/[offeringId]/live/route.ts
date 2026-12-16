@@ -3,7 +3,7 @@ import { listSessions } from '@/lib/data/live';
 import { query, studentRoute } from '@/lib/mobile/route';
 import { sessionRowOf } from '@/lib/mobile/shapes';
 
-// M16c (MOB-05, approved by Swagat on 26 Nov 2026): the course's Live tab.
+// M16c (MOB-05): the course's Live tab.
 const Query = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   upcomingPage: z.coerce.number().int().min(1).max(10_000).default(1),

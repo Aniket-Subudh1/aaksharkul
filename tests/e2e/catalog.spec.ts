@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// M01b T13. Fixture users come from `npm run db:seed:e2e`; the course list is tests/e2e/fixtures.
+// M01b T13. Fixture users and the course DEMO2101, which has no coordinator yet, come from `npm run db:seed:e2e`.
 const password = process.env.E2E_PASSWORD ?? '';
 
 async function signIn(page: Page, email: string) {
@@ -12,21 +12,11 @@ async function signIn(page: Page, email: string) {
   await expect(page).toHaveURL(/\/home$/);
 }
 
-test('admin loads a course and its coordinator completes it; other faculty only read it', async ({ page }) => {
-  // AC-M01b-01: the course list upload (uploading it again changes nothing).
-  await signIn(page, 'admin@seed.cutm.test');
-  await page.goto('/admin/imports');
-  await page.getByRole('button', { name: 'Upload course list' }).click();
-  const upload = page.getByRole('dialog', { name: 'Upload the course list' });
-  await upload.locator('input[type=file]').setInputFiles('tests/e2e/fixtures/course-list.csv');
-  await upload.getByRole('button', { name: 'Upload' }).click();
-  await expect(upload.getByText('Course list imported.')).toBeVisible();
-  await expect(upload).toBeHidden();
-  await expect(page.getByText(/2 rows ·/).first()).toBeVisible();
-
-  await page.goto('/catalog?q=CUTM2101');
-  await page.getByRole('link', { name: /CUTM2101/ }).click();
-  await expect(page.getByRole('heading', { name: 'CUTM2101 · Data Structures with C' })).toBeVisible();
+test('admin gives a course its coordinator, who completes it; other faculty only read it', async ({ page }) => {
+  await signIn(page, 'admin@seed.example.test');
+  await page.goto('/catalog?q=DEMO2101');
+  await page.getByRole('link', { name: /DEMO2101/ }).click();
+  await expect(page.getByRole('heading', { name: 'DEMO2101 · Data Structures with C' })).toBeVisible();
   const courseUrl = page.url();
   await expect(page.getByRole('link', { name: 'BTECH-CSE · B.Tech Computer Science and Engineering' })).toBeVisible();
 
@@ -40,9 +30,9 @@ test('admin loads a course and its coordinator completes it; other faculty only 
   await expect(page.getByText(/Coordinator: Pradeep Sahoo/)).toBeVisible();
 
   // CRS-07: the coordinator works through the readiness checklist.
-  await signIn(page, 'faculty1@seed.cutm.test');
-  await page.goto('/catalog?mine=1&q=CUTM2101');
-  await page.getByRole('link', { name: /CUTM2101/ }).click();
+  await signIn(page, 'faculty1@seed.example.test');
+  await page.goto('/catalog?mine=1&q=DEMO2101');
+  await page.getByRole('link', { name: /DEMO2101/ }).click();
   await expect(page.getByRole('heading', { name: 'Course readiness' })).toBeVisible();
 
   // M03b: one outcome at a time, in a dialog the URL opens; the server gives its code. The statement is new on every
@@ -71,7 +61,7 @@ test('admin loads a course and its coordinator completes it; other faculty only 
   await expect(page.getByText('No unsaved changes')).toBeVisible();
 
   // AC-M01b-04: another faculty member reads the course and cannot edit it.
-  await signIn(page, 'faculty2@seed.cutm.test');
+  await signIn(page, 'faculty2@seed.example.test');
   await page.goto(courseUrl);
   await expect(page.getByText(statement)).toBeVisible();
   await expect(page.getByLabel(`${code} to PO1: 3`)).toBeVisible();
@@ -81,7 +71,7 @@ test('admin loads a course and its coordinator completes it; other faculty only 
   await expect(page.getByText('Waiting for the course coordinator').first()).toBeVisible();
 
   // The coordinator deletes it from its row menu; its code is never given again.
-  await signIn(page, 'faculty1@seed.cutm.test');
+  await signIn(page, 'faculty1@seed.example.test');
   await page.goto(courseUrl);
   await page.getByRole('button', { name: `Actions for ${code}` }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();

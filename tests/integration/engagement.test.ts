@@ -92,7 +92,7 @@ async function world() {
   const offering = await makeOffering({
     departmentId,
     facultyIds: [faculty._id],
-    title: `CUTM9999 · Engagement ${String(departmentId).slice(-4)}`,
+    title: `DEMO9999 · Engagement ${String(departmentId).slice(-4)}`,
   });
   const offeringId = String(offering._id);
   await Promise.all([steady, patchy, silent].map((s) => enroll(offering._id, s._id)));

@@ -1,4 +1,4 @@
-// MOB-08 (approved by Swagat on 29 Nov 2026): a phone registers with POST /me/devices, every notify() reaches the
+// MOB-08: a phone registers with POST /me/devices, every notify() reaches the
 // phones still signed in, and signing out stops it.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as signIn } from '@/app/api/mobile/v1/auth/sign-in/route';
@@ -30,7 +30,7 @@ async function student() {
   const i = ++counter;
   const user = await User.create({
     name: `Push ${i}`,
-    email: `push${i}@cutm.test`,
+    email: `push${i}@example.test`,
     roles: ['student'],
     status: 'active',
     passwordHash: await hashPassword(PASSWORD),

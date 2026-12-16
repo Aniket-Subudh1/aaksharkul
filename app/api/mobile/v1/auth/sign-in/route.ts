@@ -5,7 +5,7 @@ import { publicRoute } from '@/lib/mobile/route';
 import { startMobileSession } from '@/lib/mobile/session';
 import { Email } from '@/lib/schemas/auth';
 
-// M16 (MOB-01, approved by Swagat on 26 Nov 2026): the student app signs in here. Same check, same limits and same
+// M16 (MOB-01): the student app signs in here. Same check, same limits and same
 // failure message as the sign-in page; staff, guests and admins keep using the web LMS.
 const Input = z.object({ email: Email, password: z.string().min(1, 'Enter your password.').max(128) });
 

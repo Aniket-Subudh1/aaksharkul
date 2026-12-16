@@ -1,11 +1,11 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// M04b phase D (TP-09). faculty1 (from `npm run db:seed:e2e`) builds a coding test on CUTM1602 with one code question,
+// M04b phase D (TP-09). faculty1 (from `npm run db:seed:e2e`) builds a coding test on DEMO1602 with one code question,
 // a visible test and a hidden one; student04 runs the sample test and hands in; the worker runs every test and the
 // grader sees the hidden one pass. Code runs on tests/e2e/fake-runner.ts, which prints each test's input, so the tests
 // here expect their input back. Each run makes its own test, so runs never collide.
 const password = process.env.E2E_PASSWORD ?? '';
-const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';
+const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 const TEST = `Coding test ${run}`;
 const ist = (minutes: number) => new Date(Date.now() + (minutes + 330) * 60_000).toISOString().slice(0, 16);
@@ -31,7 +31,7 @@ test('a teacher sets a code question; a student runs the sample test and hands i
   browser,
 }) => {
   test.setTimeout(240_000);
-  const faculty = await signedIn(browser, 'faculty1@seed.cutm.test');
+  const faculty = await signedIn(browser, 'faculty1@seed.example.test');
   await faculty.getByRole('link', { name: 'New assessment' }).click();
   const create = faculty.getByRole('dialog', { name: 'New assessment' });
   await create.locator('label', { hasText: 'Coding test' }).click();
@@ -61,7 +61,7 @@ test('a teacher sets a code question; a student runs the sample test and hands i
   await faculty.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
   await expect(faculty.getByRole('link', { name: /Hand-ins/ })).toBeVisible();
 
-  const student = await signedIn(browser, 'student04@seed.cutm.test');
+  const student = await signedIn(browser, 'student04@seed.example.test');
   await student.getByRole('link', { name: TEST }).click();
   await student.getByRole('checkbox', { name: /I have read the rules/ }).check();
   await student.getByRole('button', { name: 'Start coding test' }).click();

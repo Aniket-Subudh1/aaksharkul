@@ -377,7 +377,6 @@ function Curriculum({
             ),
           },
           { header: 'Basket', cell: (c) => c.basket ?? '—' },
-          { header: 'Listed as', cell: (c) => c.courseType ?? '—' },
           {
             header: 'Actions',
             className: 'w-0 text-right',

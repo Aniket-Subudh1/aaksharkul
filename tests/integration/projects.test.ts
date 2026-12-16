@@ -37,7 +37,7 @@ import { enroll, form, makeOffering, makeUser, signInAs } from '../factories';
 
 const github = vi.hoisted(() => ({
   githubConfigured: () => true,
-  installUrl: () => 'https://github.com/apps/cutm-lms-test/installations/new',
+  installUrl: () => 'https://github.com/apps/aaksharkul-test/installations/new',
   oauthAuthorizeUrl: (state: string) => `https://github.test/authorize?state=${state}`,
   exchangeOAuthCode: vi.fn(),
   resolveRepo: vi.fn(),
@@ -218,23 +218,23 @@ describe('GitHub (T4, T5)', () => {
       new AppError('NOT_FOUND', "Install Aaksharkul's GitHub App on this repository first."),
     );
     await signInAs(w.a);
-    expect(await linkRepository(form({ projectId: id, repo: 'cutm-cse/attendance' }))).toMatchObject({
+    expect(await linkRepository(form({ projectId: id, repo: 'demo-cse/attendance' }))).toMatchObject({
       code: 'NOT_FOUND',
       message: "Install Aaksharkul's GitHub App on this repository first.",
     });
     github.resolveRepo.mockResolvedValue({
       installationId: 7,
-      owner: 'CUTM-CSE',
+      owner: 'DEMO-CSE',
       name: 'attendance',
       defaultBranch: 'main',
     });
-    expect(await linkRepository(form({ projectId: id, repo: 'https://github.com/cutm-cse/attendance' }))).toMatchObject(
+    expect(await linkRepository(form({ projectId: id, repo: 'https://github.com/demo-cse/attendance' }))).toMatchObject(
       {
         ok: true,
       },
     );
     expect((await Project.findById(id).lean())?.repo).toMatchObject({
-      owner: 'CUTM-CSE',
+      owner: 'DEMO-CSE',
       name: 'attendance',
       installationId: 7,
     });
@@ -244,7 +244,7 @@ describe('GitHub (T4, T5)', () => {
     const other = await saveProject(form(project(w, [w.c], 'Other')));
     expect(other).toMatchObject({ ok: true });
     const otherId = String((await Project.findOne({ title: 'Other' }, { _id: 1 }).lean())?._id);
-    expect(await linkRepository(form({ projectId: otherId, repo: 'cutm-cse/attendance' }))).toMatchObject({
+    expect(await linkRepository(form({ projectId: otherId, repo: 'demo-cse/attendance' }))).toMatchObject({
       code: 'CONFLICT',
     });
   });
@@ -258,7 +258,7 @@ describe('GitHub (T4, T5)', () => {
       { _id: id },
       {
         $set: {
-          repo: { owner: 'cutm-cse', name: 'app', installationId: 7, defaultBranch: 'main', linkedAt: new Date() },
+          repo: { owner: 'demo-cse', name: 'app', installationId: 7, defaultBranch: 'main', linkedAt: new Date() },
         },
       },
     );
@@ -315,7 +315,7 @@ describe('GitHub (T4, T5)', () => {
       { _id: id },
       {
         $set: {
-          repo: { owner: 'cutm-cse', name: 'gone', installationId: 7, defaultBranch: 'main', linkedAt: new Date() },
+          repo: { owner: 'demo-cse', name: 'gone', installationId: 7, defaultBranch: 'main', linkedAt: new Date() },
         },
       },
     );
@@ -332,7 +332,7 @@ describe('GitHub (T4, T5)', () => {
       { _id: id },
       {
         $set: {
-          repo: { owner: 'cutm-cse', name: 'hooked', installationId: 7, defaultBranch: 'main', linkedAt: new Date() },
+          repo: { owner: 'demo-cse', name: 'hooked', installationId: 7, defaultBranch: 'main', linkedAt: new Date() },
         },
       },
     );
@@ -341,7 +341,7 @@ describe('GitHub (T4, T5)', () => {
         new Request('http://localhost/api/webhooks/github', {
           method: 'POST',
           headers: { 'x-hub-signature-256': signature, 'x-github-event': event },
-          body: JSON.stringify({ repository: { name: 'hooked', owner: { login: 'cutm-cse' } } }),
+          body: JSON.stringify({ repository: { name: 'hooked', owner: { login: 'demo-cse' } } }),
         }),
       );
     github.verifyWebhook.mockRejectedValueOnce(new AppError('FORBIDDEN', 'The webhook signature does not match.'));

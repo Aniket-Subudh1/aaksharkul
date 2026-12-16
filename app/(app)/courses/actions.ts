@@ -168,7 +168,7 @@ export const addStudent = action({ input: AddStudent, roles: TEACH }, async ({ o
   const student = await User.findOne(
     {
       roles: 'student',
-      // Roll numbers are stored as typed; CUTM writes them in capitals.
+      // Roll numbers are stored as typed, and are usually written in capitals.
       ...(who.includes('@') ? { email: who.toLowerCase() } : { rollNo: { $in: [who, who.toUpperCase()] } }),
     },
     { rollNo: 1, name: 1 },

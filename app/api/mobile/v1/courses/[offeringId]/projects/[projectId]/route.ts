@@ -2,7 +2,7 @@ import { getProject, type TaskView } from '@/lib/data/projects';
 import { studentRoute } from '@/lib/mobile/route';
 import { dayOf } from '@/lib/mobile/shapes';
 
-// M16e (MOB-07, approved by Swagat on 26 Nov 2026): the student's project: GitHub metrics or the task board, and its
+// M16e (MOB-07): the student's project: GitHub metrics or the task board, and its
 // reviews. Review marks are not in the web's project view; a student reads them under Marks (A-243).
 const taskOf = (t: TaskView) => ({
   ...t,
