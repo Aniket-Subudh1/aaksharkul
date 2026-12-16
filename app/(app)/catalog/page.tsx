@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -43,12 +45,16 @@ const Search = z.object({
 export default function CatalogPage({ searchParams }: PageProps<'/catalog'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Catalog searchParams={searchParams} />
+      <Preload>
+        <Catalog searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
 
 async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['searchParams'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const search = Search.parse(await searchParams);
   const viewer = await requireViewer(['admin', 'dean', 'hod', 'faculty']);
   const isAdmin = viewer.roles.includes('admin');

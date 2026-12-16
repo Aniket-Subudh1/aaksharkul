@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Loading from '../../../loading';
 import { QuestionBank } from '@/components/question-bank';
@@ -20,6 +21,7 @@ async function CourseBank({
   params: PageProps<'/courses/[offeringId]/bank'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/bank'>['searchParams'];
 }) {
+  await connection();
   const { offeringId } = await params;
   return <QuestionBank offeringId={offeringId} base={`/courses/${offeringId}/bank`} searchParams={searchParams} />;
 }

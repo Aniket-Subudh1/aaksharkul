@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
@@ -54,6 +55,7 @@ async function Live({
   params: PageProps<'/courses/[offeringId]/live'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/live'>['searchParams'];
 }) {
+  await connection();
   const { offeringId } = await params;
   const { page, up } = Search.parse(await searchParams);
   const list = await listSessions(offeringId, page, up);

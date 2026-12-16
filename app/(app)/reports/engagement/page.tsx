@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { z } from 'zod';
@@ -37,6 +38,7 @@ const one = (value: number) => String(Math.round(value * 10) / 10);
 // M10 T6 (DSH-01, DSH-05): last night's engagement across a term's courses — a head of department's own department,
 // any department for an admin — each linking to its People tab (its low band when it has one).
 async function Report({ searchParams }: { searchParams: PageProps<'/reports/engagement'>['searchParams'] }) {
+  await connection();
   const { page, term, department, category } = Search.parse(await searchParams);
   const report = await getEngagementReport({ termId: term, departmentId: department, category }, page);
   const query = {

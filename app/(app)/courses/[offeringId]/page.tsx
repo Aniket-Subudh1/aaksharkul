@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRightIcon, PlayIcon, VideoCameraIcon } from '@phosphor-icons/react/ssr';
@@ -41,6 +42,7 @@ export default function OverviewPage({ params }: PageProps<'/courses/[offeringId
 // Design "Frame A" Overview (17 Oct 2026): a few cards that each lead somewhere, instead of one long page. The full
 // syllabus and the CO-PO mapping have their own tabs.
 async function Overview({ params }: { params: PageProps<'/courses/[offeringId]'>['params'] }) {
+  await connection();
   const { offeringId } = await params;
   const [workspace, course, setup, progress, nextUp, cls] = await Promise.all([
     getWorkspace(offeringId),

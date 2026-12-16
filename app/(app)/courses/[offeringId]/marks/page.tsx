@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowsClockwiseIcon, WarningIcon } from '@phosphor-icons/react/ssr';
@@ -46,6 +47,7 @@ async function Marks({
   params: PageProps<'/courses/[offeringId]/marks'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/marks'>['searchParams'];
 }) {
+  await connection();
   const { offeringId } = await params;
   const workspace = await getWorkspace(offeringId);
   if (workspace.access === 'learn') return <MyMarksView marks={await getMyMarks(offeringId)} />;

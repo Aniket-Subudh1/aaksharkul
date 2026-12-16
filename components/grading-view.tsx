@@ -1,4 +1,5 @@
 import { Fragment } from 'react';
+import { connection } from 'next/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
@@ -45,6 +46,7 @@ export async function GradingPage({
 }: {
   params: Promise<{ offeringId?: string; aid: string; submissionId: string }>;
 }) {
+  await connection();
   const { offeringId, aid, submissionId } = await params;
   const view = await getSubmissionForGrading(aid, submissionId);
   if (view.path !== assessmentPath(offeringId ?? null, aid)) notFound();

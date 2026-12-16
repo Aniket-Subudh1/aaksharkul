@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { CaretRightIcon, ChecksIcon } from '@phosphor-icons/react/ssr';
@@ -40,12 +42,16 @@ const KIND: Record<NotificationKind, { label: string; icon: PageIconName }> = {
 export default function NotificationsPage({ searchParams }: PageProps<'/notifications'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Notifications searchParams={searchParams} />
+      <Preload>
+        <Notifications searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
 
 async function Notifications({ searchParams }: { searchParams: PageProps<'/notifications'>['searchParams'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const { page } = Search.parse(await searchParams);
   const [{ rows, total }, unread] = await Promise.all([listMyNotifications(page), unreadCount()]);
   return (

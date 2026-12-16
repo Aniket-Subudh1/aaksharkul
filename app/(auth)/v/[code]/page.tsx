@@ -20,6 +20,7 @@ export default function CertificatePage({ params }: PageProps<'/v/[code]'>) {
 // TP-12: what anyone scanning a certificate's QR code, or typing its link, sees — whether the LMS issued it, and what it
 // states, from the record as it is now. No sign-in, and nothing the certificate does not already print.
 async function Check({ params }: { params: PageProps<'/v/[code]'>['params'] }) {
+  await connection();
   const { code } = await params;
   // The record is read as it is now, on every visit.
   await connection();

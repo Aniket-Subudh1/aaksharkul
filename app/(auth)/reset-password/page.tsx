@@ -39,6 +39,7 @@ function FormSkeleton() {
 }
 
 async function ResetForm({ searchParams }: { searchParams: PageProps<'/reset-password'>['searchParams'] }) {
+  await connection();
   const { token } = await searchParams;
   // Unsealing checks the token's expiry against the clock, so it must run at request time.
   await connection();

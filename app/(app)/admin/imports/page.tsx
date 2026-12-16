@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CloudArrowDownIcon, DownloadSimpleIcon, FileArrowUpIcon } from '@phosphor-icons/react/ssr';
@@ -48,6 +49,7 @@ export default function ImportsPage({ searchParams }: PageProps<'/admin/imports'
 }
 
 async function Imports({ searchParams }: { searchParams: PageProps<'/admin/imports'>['searchParams'] }) {
+  await connection();
   const { page } = Search.parse(await searchParams);
   const [uploads, runs] = await Promise.all([listCourseListUploads(), listCoursewareRuns(page)]);
   return (

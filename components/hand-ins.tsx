@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react';
+import { connection } from 'next/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeftIcon, PaperPlaneTiltIcon, WarningIcon } from '@phosphor-icons/react/ssr';
@@ -41,6 +42,7 @@ export async function HandInsView({
   params: Promise<{ offeringId?: string; aid: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await connection();
   const { offeringId, aid } = await params;
   const { page, q, status, late } = Search.parse(await searchParams);
   const list = await listSubmissions(aid, { q, status, late: late === undefined ? undefined : late === 'late' }, page);

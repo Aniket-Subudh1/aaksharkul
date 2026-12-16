@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import { EyeIcon, ImageIcon } from '@phosphor-icons/react/ssr';
 import { clearOfferingCover, setOfferingCover } from '../actions';
@@ -20,6 +22,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // Design "Frame A" (chosen by Aniket from three mock-ups, 17 Oct 2026): a cover strip with the course's title,
 // teachers and stat chips, the same on every tab, then the tabs (08 §3).
 async function WorkspaceHeader({ params }: { params: LayoutProps<'/courses/[offeringId]'>['params'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const workspace = await getWorkspace((await params).offeringId);
   const base = `/courses/${workspace.id}`;
   const learn = workspace.access === 'learn';
@@ -190,7 +194,9 @@ export default function WorkspaceLayout({ children, params }: LayoutProps<'/cour
           </>
         }
       >
-        <WorkspaceHeader params={params} />
+        <Preload>
+          <WorkspaceHeader params={params} />
+        </Preload>
       </Suspense>
       {children}
     </>

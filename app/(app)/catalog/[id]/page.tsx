@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -61,7 +63,9 @@ const EDITOR: Record<ReadinessKey, string> = {
 export default function CoursePage({ params, searchParams }: PageProps<'/catalog/[id]'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Course params={params} searchParams={searchParams} />
+      <Preload>
+        <Course params={params} searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
@@ -73,6 +77,8 @@ async function Course({
   params: PageProps<'/catalog/[id]'>['params'];
   searchParams: PageProps<'/catalog/[id]'>['searchParams'];
 }) {
+  'use cache: private';
+  cacheLife('screen');
   const course = await getCatalogCourse((await params).id);
   const { coord, new: open } = Search.parse(await searchParams);
   const base = `/catalog/${course.id}`;

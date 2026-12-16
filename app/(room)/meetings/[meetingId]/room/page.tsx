@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, PlayIcon } from '@phosphor-icons/react/ssr';
@@ -30,6 +31,7 @@ export default function MeetingRoomPage({ params }: PageProps<'/meetings/[meetin
 }
 
 async function Room({ params }: { params: PageProps<'/meetings/[meetingId]/room'>['params'] }) {
+  await connection();
   const { meetingId } = await params;
   const room = await getMeetingRoom(meetingId);
   const { session } = room;

@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { ArrowsClockwiseIcon, PlusIcon, TrashIcon, UserSwitchIcon } from '@phosphor-icons/react/ssr';
@@ -53,12 +55,16 @@ const Search = z.object({
 export default function OfferingsPage({ searchParams }: PageProps<'/admin/offerings'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Offerings searchParams={searchParams} />
+      <Preload>
+        <Offerings searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
 
 async function Offerings({ searchParams }: { searchParams: PageProps<'/admin/offerings'>['searchParams'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const { page, q, term, department, status, need, batch } = Search.parse(await searchParams);
   // M14 (ROL-02): a head of department sets up their own department's offerings, so there is no department to pick.
   const viewer = await requireViewer(['admin', 'hod']);

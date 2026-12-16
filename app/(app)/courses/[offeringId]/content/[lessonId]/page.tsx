@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
@@ -83,6 +84,7 @@ export default function LessonPage({ params }: PageProps<'/courses/[offeringId]/
 }
 
 async function LessonView({ params }: { params: PageProps<'/courses/[offeringId]/content/[lessonId]'>['params'] }) {
+  await connection();
   const { offeringId, lessonId } = await params;
   // M18: a student's progress is asked for beside the rest (it is null for anyone else, at no extra read).
   const [lesson, content, { completePct }, progress] = await Promise.all([

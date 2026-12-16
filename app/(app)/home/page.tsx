@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -108,6 +109,7 @@ export default function HomePage() {
 // their next class, the hand-ins to grade, their students, what needs them and attendance in their last classes. The
 // other roles keep their cards in the same look.
 async function Home() {
+  await connection();
   const viewer = await requireViewer();
   // M04b (TP-03): a candidate has only their tests.
   if (viewer.roles.every((role) => role === 'candidate')) redirect('/tests');

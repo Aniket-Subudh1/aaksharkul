@@ -38,7 +38,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M13 Devsomeware branding | Done — awaiting human validation. On main, pushed 16 Dec 2026 | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026, spelled Aaksharkul from 16 Dec 2026 (entries of those dates); its own mark, the lotus of pages, since 16 Dec 2026 (Q-66) |
 | M14 Roles | Done — awaiting human validation. M14a and M14b on main, pushed 12 Nov 2026 | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
-| M18 Performance | In progress: T0 (baseline, development database, health timings) and T1 (fewer database trips) on 16 Dec 2026 | | Owner request, 16 Dec 2026. Plan, measurements and decisions in `docs/milestones/M18-performance.md` |
+| M18 Performance | In progress: T0 (baseline, development database, health timings), T1 (fewer database trips) and the first wave of T4 (pre-loaded pages) on 16 Dec 2026 | | Owner request, 16 Dec 2026. Plan, measurements and decisions in `docs/milestones/M18-performance.md` |
 
 ## 3. Open questions
 
@@ -5027,3 +5027,48 @@ Every journey but People now ends on the 300 ms a skeleton lasts, whatever the s
 - `npm run build`: exit 0.
 - Click timings and server timings as in T0, on the rebuilt server behind the 44 ms proxy.
 - Not run: the browser suite.
+
+### 2026-12-16 · M18/T4 (first wave) · Claude Code
+
+Pages that are in the browser before the click. Done ahead of T2 and T3 because T1's numbers showed that the 300 ms a skeleton lasts, not the server, is now the floor.
+
+**Created** (*changed* unless marked new)
+- `lib/auth/session.ts`: `getViewer` reads the session inside `'use cache: private'` (5-minute browser lifetime) and no longer calls `connection()`. The server stores nothing and runs the read on every request.
+- `components/preload.tsx` (new): `await prefetch()` around a region, so it stays out of the static shared shell.
+- `components/intent-link.tsx` (new): a `Link` whose `prefetch` turns on at hover, focus or touch.
+- `next.config.ts`: the `screen` lifetime (60 s in the browser).
+- 23 pre-loadable regions (`<Preload>` and `'use cache: private'; cacheLife('screen')`): `app/(app)/courses/page.tsx`, `courses/[offeringId]/layout.tsx` (the workspace header) and its `syllabus`, `outcomes`, `plan`, `assessments`, `people`, `projects` pages, `catalog/page.tsx`, `catalog/[id]`, `tests/page.tsx`, `notifications`, `profile`, `admin/page.tsx`, `admin/departments`, `admin/programs`, `admin/programs/[id]`, `admin/terms`, `admin/offerings`, `admin/users`, `admin/users/[id]`, `admin/settings`, `admin/settings/[key]`.
+- Every other async region under a `<Suspense>` begins with `await connection()` (live), which is what `getViewer` did for it before: the remaining pages and layouts under `app/`, and `components/{assessment-attempt,assessment-builder,assessment-overview,grading-view,hand-ins,live-monitor,question-bank,test-results}.tsx`.
+- `components/app-nav.tsx`, `tab-nav.tsx`, `offering-card.tsx`, `data-table.tsx`: their links are `IntentLink`s.
+- Docs: 02 §5.1, §5.5, §6 and ADR-23; 04 §6.4 and §6.7; 08 §5.2 (`IntentLink`, `Preload`); 09 §9.
+
+**Found** (production build, database 44 ms away)
+| Journey | Before M18 | Rested on the link 350 ms, first visit | Opened in the last minute |
+|---|---|---|---|
+| Home → My courses (admin / student) | 348 / 347 ms | 69 / 48 ms | 39 / 39 ms |
+| Course → Assessments tab (admin / student) | 348 / 348 ms | 49 / 43 ms | 45 / 40 ms |
+| Course → People tab | 480 ms | 433 ms | 52 ms |
+| → Users | 348 ms | 50 ms | 42 ms |
+| Users, filter by role | 220 ms | 234 ms | 24 ms |
+| → Departments | 350 ms | 45 ms | 44 ms |
+| Open a course, Lessons tab, Dashboard (live) | 347–646 ms | 345–374 ms | 344–347 ms |
+
+- A click made at once, with no rest on the link, on a page not opened in the last minute is as before (~350 ms): the pre-load needs the server's time for that page as a head start (110–270 ms with the database 44 ms away, 6–15 ms with it local). People takes ~400 ms on the server at that distance, so its first visit is not helped.
+- Turning a link's prefetch off does not avoid the skeleton (tried on the tabs: 347 ms, the shell still shows).
+- `'use cache: private'` works with `params` and `searchParams` promises passed in, and with a plain `'use cache'` reader called inside it.
+
+**Not done**
+- Home, a course's Overview and the Lessons tab stay live, so they stay on the ~345 ms floor. They show attendance and a class's live state, and a student changes lesson progress by beacon, not by an action. They need splitting into a pre-loadable part and live parts (T3).
+- `@next/playwright` and `instant()` tests: not added. The timings come from scripts outside the repository.
+- The browser suite (`npm run test:e2e`) was not run: it needs S3, mail and LiveKit services that are not running here. CI runs it on a push.
+- `next dev`: twelve page loads on the running dev server were clean, with nothing new in its log. Not checked there: whether a list shows a change at once after an action (Next documents that in development a private result is served once more while a fresh one is made).
+
+**Assumptions**
+- A region is pre-loadable only if what it shows changes through Server Actions or through other people (02 §5.5). Lesson progress, attendance summaries and live-class state fail that test, so their pages stay live.
+
+**Open questions** — none.
+
+**Verification**
+- `npm run check`: exit 0, 690 tests (the two existing lint warnings). `npm run test:integration`: 33 files, 417 passed. `npm run build`: exit 0.
+- Production server on port 3200 behind the 44 ms proxy. A browser opened 58 pages as an admin and as a student: all rendered, none on the error page, no console error, and the server log had no error.
+- Checks against the local copy, all passed: after another person's change a reload shows it at once and a click back within the minute shows the earlier screen; `/api/beacon` answers 400 to a signed-in bad body and 401 with no session; the sign-out action runs and My courses then asks to sign in; a disabled student's next beacon is 401 and their next click lands on `/login`.

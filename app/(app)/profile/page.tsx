@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { LockKeyIcon } from '@phosphor-icons/react/ssr';
@@ -32,12 +34,16 @@ const GITHUB_RESULT = {
 export default function ProfilePage({ searchParams }: PageProps<'/profile'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Profile searchParams={searchParams} />
+      <Preload>
+        <Profile searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
 
 async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['searchParams'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const viewer = await requireViewer();
   const { github: result } = Search.parse(await searchParams);
   const github = viewer.roles.includes('student') ? await getGithubLink() : null;

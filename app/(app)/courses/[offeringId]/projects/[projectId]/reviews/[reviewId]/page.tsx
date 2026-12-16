@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, LockSimpleIcon } from '@phosphor-icons/react/ssr';
@@ -33,6 +34,7 @@ async function Review({
 }: {
   params: PageProps<'/courses/[offeringId]/projects/[projectId]/reviews/[reviewId]'>['params'];
 }) {
+  await connection();
   const { offeringId, projectId, reviewId } = await params;
   const sheet = await getReviewSheet(offeringId, projectId, reviewId);
   const table = <Grid sheet={sheet} />;

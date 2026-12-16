@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { PencilSimpleIcon, ProhibitIcon, SignOutIcon } from '@phosphor-icons/react/ssr';
@@ -21,12 +23,16 @@ export const metadata: Metadata = { title: 'User' };
 export default function UserPage({ params }: PageProps<'/admin/users/[id]'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <User params={params} />
+      <Preload>
+        <User params={params} />
+      </Preload>
     </Suspense>
   );
 }
 
 async function User({ params }: { params: PageProps<'/admin/users/[id]'>['params'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const viewer = await requireViewer(['admin', 'support']);
   const isAdmin = viewer.roles.includes('admin');
   const [user, options] = await Promise.all([getUserDetail((await params).id), isAdmin ? getUserFormOptions() : null]);

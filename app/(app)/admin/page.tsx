@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -37,12 +39,16 @@ const SECTIONS = [
 export default function AdminPage() {
   return (
     <Suspense fallback={<Loading />}>
-      <Admin />
+      <Preload>
+        <Admin />
+      </Preload>
     </Suspense>
   );
 }
 
 async function Admin() {
+  'use cache: private';
+  cacheLife('screen');
   const counts = await getStructureCounts();
   return (
     <>

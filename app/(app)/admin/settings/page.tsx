@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -28,12 +30,16 @@ const ICON: Record<SettingsKey, PageIconName> = {
 export default function SettingsPage() {
   return (
     <Suspense fallback={<Loading />}>
-      <Settings />
+      <Preload>
+        <Settings />
+      </Preload>
     </Suspense>
   );
 }
 
 async function Settings() {
+  'use cache: private';
+  cacheLife('screen');
   const cards = await listSettings();
   return (
     <>

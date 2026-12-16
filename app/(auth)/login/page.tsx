@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ActionForm, Field } from '@/components/action-form';
@@ -12,6 +13,7 @@ export const metadata: Metadata = { title: 'Sign in' };
 
 // M03c T14: the page that sent here, to return to (the action checks it is one of ours).
 async function NextField({ searchParams }: { searchParams: PageProps<'/login'>['searchParams'] }) {
+  await connection();
   const { next } = await searchParams;
   return typeof next === 'string' ? <input type="hidden" name="next" value={next} /> : null;
 }

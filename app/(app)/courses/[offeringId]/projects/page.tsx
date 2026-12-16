@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -25,7 +27,9 @@ const Search = z.object({
 export default function ProjectsPage({ params, searchParams }: PageProps<'/courses/[offeringId]/projects'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Projects params={params} searchParams={searchParams} />
+      <Preload>
+        <Projects params={params} searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
@@ -40,6 +44,8 @@ async function Projects({
   params: PageProps<'/courses/[offeringId]/projects'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/projects'>['searchParams'];
 }) {
+  'use cache: private';
+  cacheLife('screen');
   const { offeringId } = await params;
   const { page, new: open } = Search.parse(await searchParams);
   const view = await listProjects(offeringId, page);

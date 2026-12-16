@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react';
+import { connection } from 'next/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowClockwiseIcon, ArrowLeftIcon, FilePdfIcon, FileXlsIcon } from '@phosphor-icons/react/ssr';
@@ -30,6 +31,7 @@ export async function TestResultsView({
   params: Promise<{ offeringId?: string; aid: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await connection();
   const { offeringId, aid } = await params;
   const { page } = Search.parse(await searchParams);
   const view = await getTestResults(aid);

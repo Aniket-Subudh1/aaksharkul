@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
@@ -98,6 +99,7 @@ async function ContentView({
   params: PageProps<'/courses/[offeringId]/content'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/content'>['searchParams'];
 }) {
+  await connection();
   const { offeringId } = await params;
   const search = Search.parse(await searchParams);
   // M18: a student's progress is asked for beside the content (it is null for anyone else, at no extra read).

@@ -1,7 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
+import { cacheLife } from 'next/cache';
 import { cookies, headers } from 'next/headers';
-import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import { getIronSession, type SessionOptions } from 'iron-session';
 import { db } from '@/lib/db';
@@ -50,9 +50,13 @@ export async function signOut(): Promise<void> {
   (await session()).destroy();
 }
 
-export const getViewer = cache(async (): Promise<Viewer | null> => {
-  // Without this, Next's runtime prerender evaluates the session read (which checks expiry against the clock).
-  await connection();
+// M18 (02 §5.5, 09 §9): the session read has a lifetime in the browser only, as the bundled guide to authentication
+// with Cache Components sets out. The server stores nothing and reads the cookie and the user again on every request,
+// so a disabled user or a raised session version is refused at once; what the lifetime allows is for a browser to load
+// a page ahead of a click and to show again, for five minutes, a screen it already has.
+async function readViewer(): Promise<Viewer | null> {
+  'use cache: private';
+  cacheLife({ stale: 300 });
   const s = await session();
   if (s.uid && s.sv !== undefined) return loadViewer(s.uid, s.sv);
   // M16 (MOB-04, approved by Swagat on 26 Nov 2026): no cookie, but the student app's bearer token, so its routes run
@@ -61,7 +65,9 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
   if (!authorization) return null;
   const { readMobileToken } = await import('@/lib/mobile/session');
   return (await readMobileToken(authorization))?.viewer ?? null;
-});
+}
+
+export const getViewer = cache(readViewer);
 
 // The check every session passes, a browser's cookie or (M16, MOB-01) the mobile app's token: an active account whose
 // sessionVersion still matches, so signing out everywhere and changing the password end both.

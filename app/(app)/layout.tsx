@@ -27,6 +27,7 @@ const PILL =
   'border-input bg-card text-foreground hover:bg-accent focus-visible:ring-ring/50 shrink-0 rounded-full border transition-colors outline-none focus-visible:ring-[3px]';
 
 async function Account() {
+  await connection();
   const viewer = await getViewer();
   if (!viewer) return null;
   const role = ROLES.find((r) => viewer.roles.includes(r));
@@ -42,6 +43,7 @@ async function Account() {
 
 // COM-03: the unread count on a small red badge over the bell.
 async function Bell() {
+  await connection();
   const unread = await unreadCount();
   return (
     <Link
@@ -60,11 +62,13 @@ async function Bell() {
 }
 
 async function Nav() {
+  await connection();
   const viewer = await getViewer();
   return <AppNav roles={viewer?.roles ?? []} />;
 }
 
 async function Crumbs() {
+  await connection();
   const viewer = await getViewer();
   return <AppBreadcrumb roles={viewer?.roles ?? []} />;
 }

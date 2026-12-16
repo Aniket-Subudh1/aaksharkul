@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -49,6 +50,7 @@ async function Rubric({
   params: PageProps<'/courses/[offeringId]/marks/[component]'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/marks/[component]'>['searchParams'];
 }) {
+  await connection();
   const { offeringId, component: raw } = await params;
   const component = z.enum(RUBRIC_COMPONENTS).safeParse(raw);
   if (!component.success) notFound();

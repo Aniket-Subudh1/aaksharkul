@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { CaretUpDownIcon, SignOutIcon, UserCircleIcon } from '@phosphor-icons/react';
 import { logout } from '@/app/(auth)/actions';
+import { IntentLink } from '@/components/intent-link';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -129,7 +130,7 @@ export function AppNav({ roles }: { roles: Role[] }) {
             return (
               <SidebarMenuItem key={item.href}>
                 <SidebarMenuButton asChild isActive={active} tooltip={item.label} className={BUTTON}>
-                  <Link
+                  <IntentLink
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
                     onClick={() => setOpenMobile(false)}
@@ -137,7 +138,7 @@ export function AppNav({ roles }: { roles: Role[] }) {
                     <PageIcon name={item.icon} className="size-5" />
                     <span className="flex-1 truncate group-data-[collapsible=icon]:hidden">{item.label}</span>
                     <LinkSpinner className="group-data-[collapsible=icon]:hidden" />
-                  </Link>
+                  </IntentLink>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             );

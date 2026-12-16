@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { ArrowSquareOutIcon, PaperPlaneTiltIcon, PencilSimpleIcon, XIcon } from '@phosphor-icons/react/ssr';
@@ -60,6 +61,7 @@ function People({ people, empty, share }: { people: Person[]; empty: string; sha
 
 // M03c T4: one meeting — when, who, and for its hosts the guests and where each stands; the room opens in a new tab.
 async function Meeting({ params }: { params: PageProps<'/meetings/[meetingId]'>['params'] }) {
+  await connection();
   const { meetingId } = await params;
   const meeting = await getMeeting(meetingId);
   const { session } = meeting;

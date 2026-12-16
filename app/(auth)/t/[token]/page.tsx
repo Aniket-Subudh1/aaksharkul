@@ -48,6 +48,7 @@ async function Landing({
   params: PageProps<'/t/[token]'>['params'];
   searchParams: PageProps<'/t/[token]'>['searchParams'];
 }) {
+  await connection();
   const { token } = await params;
   // The link's state depends on the clock (open, closed, expired), so it is read at request time.
   await connection();

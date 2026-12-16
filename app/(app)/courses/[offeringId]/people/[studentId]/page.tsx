@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, ArrowRightIcon, SparkleIcon } from '@phosphor-icons/react/ssr';
@@ -54,6 +55,7 @@ async function StudentEngagement({
   params: PageProps<'/courses/[offeringId]/people/[studentId]'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/people/[studentId]'>['searchParams'];
 }) {
+  await connection();
   const { offeringId, studentId } = await params;
   const { explain } = Search.parse(await searchParams);
   const view = await getStudentEngagement(offeringId, studentId);

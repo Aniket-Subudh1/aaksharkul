@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -28,7 +30,9 @@ export const metadata: Metadata = { title: 'Settings' };
 export default function SettingPage({ params }: PageProps<'/admin/settings/[key]'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Setting params={params} />
+      <Preload>
+        <Setting params={params} />
+      </Preload>
     </Suspense>
   );
 }
@@ -37,6 +41,8 @@ export default function SettingPage({ params }: PageProps<'/admin/settings/[key]
 // `codeRunner` and `proctoring`, M06's `ceTrend`, M07's `projects`, M08's `grading`, M09's `attainment`, M10's
 // `engagement`.
 async function Setting({ params }: { params: PageProps<'/admin/settings/[key]'>['params'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const key = settingsKey.safeParse((await params).key);
   if (!key.success) notFound();
   switch (key.data) {

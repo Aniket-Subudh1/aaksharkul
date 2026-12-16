@@ -17,6 +17,9 @@ const SECURITY_HEADERS = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  // M18 (02 §5.5): how long a browser may keep a page region it has loaded, and so may load it ahead of a click. Thirty
+  // seconds is the least a prefetch may live; the server keeps nothing under this name (`'use cache: private'`).
+  cacheLife: { screen: { stale: 60 } },
   output: 'standalone',
   // bullmq loads ioredis with a dynamic require that the bundler cannot follow.
   serverExternalPackages: ['bullmq', 'ioredis'],

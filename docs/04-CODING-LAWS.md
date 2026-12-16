@@ -211,8 +211,8 @@ Rules: imports `zod` only. Error messages are written for a student or teacher. 
 // lib/auth/session.ts
 import 'server-only';
 import { cache } from 'react';
+import { cacheLife } from 'next/cache';
 import { cookies } from 'next/headers';
-import { connection } from 'next/server';
 import { redirect } from 'next/navigation';
 import { getIronSession, type SessionOptions } from 'iron-session';
 import { db } from '@/lib/db';
@@ -253,21 +253,16 @@ export async function signOut(): Promise<void> {
   (await session()).destroy();
 }
 
-export const getViewer = cache(async (): Promise<Viewer | null> => {
-  await connection();
+// M18: a browser-only lifetime. The server stores nothing and runs this on every request (02 §5.5, 09 §9).
+async function readViewer(): Promise<Viewer | null> {
+  'use cache: private';
+  cacheLife({ stale: 300 });
   const s = await session();
   if (!s.uid || s.sv === undefined) return null;
-  await db();
-  const user = await User.findById(s.uid, { name: 1, email: 1, roles: 1, departmentId: 1, sessionVersion: 1, status: 1 }).lean();
-  if (!user || user.status !== 'active' || user.sessionVersion !== s.sv) return null;
-  return {
-    id: String(user._id),
-    name: user.name,
-    email: user.email,
-    roles: user.roles,
-    departmentId: user.departmentId ? String(user.departmentId) : null,
-  };
-});
+  return loadViewer(s.uid, s.sv); // an active account whose sessionVersion still matches, or null
+}
+
+export const getViewer = cache(readViewer);
 
 export async function requireViewer(roles?: readonly Role[]): Promise<Viewer> {
   const viewer = await getViewer();
@@ -277,7 +272,7 @@ export async function requireViewer(roles?: readonly Role[]): Promise<Viewer> {
 }
 ```
 
-- **`await connection()` comes first.** Without it, Next 16's runtime prerender evaluates the session read (which checks expiry against the clock) and logs "encountered the unstable value `Date.now()` while prerendering" (verified). With it, the read is request-time.
+- **The read has a browser-only lifetime (M18).** `'use cache: private'` lets the read check the cookie's expiry against the clock, which Next's prerender otherwise refuses, and lets a browser load a page ahead of the click (02 §5.5). No server stores it. The component that calls it, not this function, decides when it runs: `await connection()` for a live region, `<Preload>` for a pre-loadable one (§6.7). Before M18 the function began with `await connection()`, which kept everything signed-in out of every prefetch.
 - `cache()` memoizes the viewer for the request, so pages, layouts and DAL functions can all call `getViewer()` and hit the database once.
 - `signIn` is called by login, password reset and password change (a change bumps `sessionVersion`, so the current browser re-signs to stay signed in); `signOut` by logout.
 
@@ -503,21 +498,38 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
 ```
 
 ```tsx
-// app/(app)/courses/page.tsx — list page with URL pagination
-import Link from 'next/link';
-import { listMyOfferings } from '@/lib/data/offerings';
+// app/(app)/courses/page.tsx — a pre-loadable list page (M18, 02 §5.5)
+import { Suspense } from 'react';
+import { cacheLife } from 'next/cache';
+import { IntentLink } from '@/components/intent-link';
+import { Preload } from '@/components/preload';
+import { listMyOfferings } from '@/lib/data/workspace';
 import { page as pageParam } from '@/lib/schemas/common';
+import Loading from '../loading';
 
-export default async function CoursesPage({ searchParams }: PageProps<'/courses'>) {
+export default function CoursesPage({ searchParams }: PageProps<'/courses'>) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <Preload>
+        <Courses searchParams={searchParams} />
+      </Preload>
+    </Suspense>
+  );
+}
+
+// Shown again by the same browser for the `screen` lifetime, and loaded ahead of a click by a link that asks.
+async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['searchParams'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const page = pageParam.parse((await searchParams).page ?? 1);
-  const { rows, total } = await listMyOfferings(page);
+  const { rows, total } = await listMyOfferings(page, {});
   return (
     <section>
       <h1>My courses ({total})</h1>
       <ul>
         {rows.map((r) => (
           <li key={r.id}>
-            <Link href={`/courses/${r.id}`}>{r.title}</Link> <span className="badge">{r.status}</span>
+            <IntentLink href={`/courses/${r.id}`}>{r.title}</IntentLink> <span className="badge">{r.status}</span>
           </li>
         ))}
       </ul>
@@ -525,6 +537,18 @@ export default async function CoursesPage({ searchParams }: PageProps<'/courses'
   );
 }
 ```
+
+```tsx
+// app/(app)/courses/[offeringId]/marks/page.tsx — a live page: records are read for a real request only
+async function Marks({ params }: { params: PageProps<'/courses/[offeringId]/marks'>['params'] }) {
+  await connection();
+  const sheet = await getMarksSheet((await params).offeringId, {}, 1);
+  // …
+}
+```
+
+Every async component under a `<Suspense>` begins with one of the two stages: `await connection()` (live), or `'use cache: private'; cacheLife('screen')` inside `<Preload>` (pre-loadable). Which pages are which, and the rule for choosing, are in 02 §5.5. A pre-loadable region must not call `connection()`.
+
 
 Rules: `PageProps<'/route'>` and `LayoutProps<'/route'>` are global types generated by Next (`next typegen` / `next dev` / `next build`); `params` and `searchParams` are Promises. Validate every param with Zod (an invalid `page` must not throw a 500 — use `.catch(1)` on the schema if a friendly fallback is wanted). In real pages, lists render through `DataTable` (08 §5). A page that reads the session, `cookies()`, `headers()`, `params`, `searchParams` or `connection()` does so in a child under `<Suspense>` in that page (02 §5). The shell `loading.tsx` does not cover a navigation between two pages under the same layout.
 

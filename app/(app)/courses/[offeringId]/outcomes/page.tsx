@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { ArrowClockwiseIcon, WarningIcon } from '@phosphor-icons/react/ssr';
@@ -26,7 +28,9 @@ const Search = z.object({ new: z.string().max(60).optional().catch(undefined) })
 export default function OutcomesPage({ params, searchParams }: PageProps<'/courses/[offeringId]/outcomes'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Outcomes params={params} searchParams={searchParams} />
+      <Preload>
+        <Outcomes params={params} searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
@@ -38,6 +42,8 @@ async function Outcomes({
   params: PageProps<'/courses/[offeringId]/outcomes'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/outcomes'>['searchParams'];
 }) {
+  'use cache: private';
+  cacheLife('screen');
   const { offeringId } = await params;
   const { new: open } = Search.parse(await searchParams);
   const [course, attainment] = await Promise.all([getOfferingCourse(offeringId), getOfferingAttainment(offeringId)]);

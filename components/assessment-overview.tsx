@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import {
@@ -45,6 +46,7 @@ type StudentPage = Extract<AssessmentPage, { view: 'student' }>;
 // the left; the test, its rules, the countdown and Start on the right — and their marks once results are published.
 // Whoever teaches or owns it works in the builder. Shared by a course's assessments and standalone tests.
 export async function AssessmentOverview({ params }: { params: Promise<{ offeringId?: string; aid: string }> }) {
+  await connection();
   const { offeringId, aid } = await params;
   const page = await getAssessmentPage(aid);
   if (page.path !== assessmentPath(offeringId ?? null, aid)) notFound();

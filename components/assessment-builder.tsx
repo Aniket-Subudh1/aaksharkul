@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import Link from 'next/link';
 import Form from 'next/form';
 import { notFound } from 'next/navigation';
@@ -96,6 +97,7 @@ export async function AssessmentBuilder({
   params: Promise<{ offeringId?: string; aid: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await connection();
   const { offeringId, aid } = await params;
   const { new: open, bq, btopic } = Search.parse(await searchParams);
   const b = await getBuilder(aid);

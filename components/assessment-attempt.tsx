@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { notFound, redirect } from 'next/navigation';
 import { AssessmentRunner } from '@/components/assessment-runner';
 import { RichTextView } from '@/components/rich-text-view';
@@ -8,6 +9,7 @@ import { assessmentPath } from '@/lib/domain/test-links';
 // live room. Without a running attempt the student goes back to the test's page to start one. Shared by a course's
 // assessments and standalone tests (M04b).
 export async function AssessmentAttempt({ params }: { params: Promise<{ offeringId?: string; aid: string }> }) {
+  await connection();
   const { offeringId, aid } = await params;
   const path = assessmentPath(offeringId ?? null, aid);
   const attempt = await getAttemptForStudent(aid);

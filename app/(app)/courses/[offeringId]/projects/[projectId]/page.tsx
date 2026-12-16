@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, ArrowsClockwiseIcon, PencilSimpleIcon, PlusIcon, WarningIcon } from '@phosphor-icons/react/ssr';
@@ -38,6 +39,7 @@ async function Project({
   params: PageProps<'/courses/[offeringId]/projects/[projectId]'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/projects/[projectId]'>['searchParams'];
 }) {
+  await connection();
   const { offeringId, projectId } = await params;
   const { new: open } = Search.parse(await searchParams);
   const view = await getProject(offeringId, projectId);

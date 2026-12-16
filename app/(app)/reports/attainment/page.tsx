@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { z } from 'zod';
@@ -38,6 +39,7 @@ export default function AttainmentReportPage({ searchParams }: PageProps<'/repor
 // M09 T4 (CPP-09, 07 §5, mock-up A5): a programme's batch, from its courses' latest attainment, worked out when opened
 // (M09 decision 4).
 async function AttainmentReport({ searchParams }: { searchParams: PageProps<'/reports/attainment'>['searchParams'] }) {
+  await connection();
   const { program, batch, term } = Search.parse(await searchParams);
   const filters = await getAttainmentFilters({ programId: program, batchId: batch, termId: term });
   const report =

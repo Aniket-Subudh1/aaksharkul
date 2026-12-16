@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, CheckIcon, DownloadSimpleIcon } from '@phosphor-icons/react/ssr';
@@ -61,6 +62,7 @@ async function BatchExams({
   params: PageProps<'/admin/exams/[batchId]'>['params'];
   searchParams: PageProps<'/admin/exams/[batchId]'>['searchParams'];
 }) {
+  await connection();
   const { batchId } = await params;
   const { term, sheets, page } = Search.parse(await searchParams);
   const view = await getExamBatch(batchId, { termId: term, status: sheets, page });

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import Link from 'next/link';
 import { CaretLeftIcon, CaretRightIcon, TrayIcon } from '@phosphor-icons/react/ssr';
+import { IntentLink } from '@/components/intent-link';
 import { buttonVariants } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Pagination, PaginationContent, PaginationItem } from '@/components/ui/pagination';
@@ -183,9 +183,9 @@ function PageLink({ href, label, children }: { href: string | null; label: strin
     'rounded-md text-xs font-medium tabular-nums',
   );
   return href ? (
-    <Link href={href} aria-label={label} className={className}>
+    <IntentLink href={href} aria-label={label} className={className}>
       {children}
-    </Link>
+    </IntentLink>
   ) : (
     <span aria-disabled="true" aria-label={label} className={cn(className, 'pointer-events-none opacity-40')}>
       {children}

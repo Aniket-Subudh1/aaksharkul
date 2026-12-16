@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -31,12 +33,16 @@ const Search = z.object({
 export default function ProgramsPage({ searchParams }: PageProps<'/admin/programs'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Programs searchParams={searchParams} />
+      <Preload>
+        <Programs searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
 
 async function Programs({ searchParams }: { searchParams: PageProps<'/admin/programs'>['searchParams'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const { page, q, department, status } = Search.parse(await searchParams);
   const [{ rows, total }, departments, counts] = await Promise.all([
     listPrograms(page, { q, departmentId: department, status }),

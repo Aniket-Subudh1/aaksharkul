@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { z } from 'zod';
@@ -27,6 +28,7 @@ export default function ExamsPage({ searchParams }: PageProps<'/admin/exams'>) {
 
 // M08 (mock-up E1): a term's batches with credit courses, each with how far it has got; a batch's page does the work.
 async function Exams({ searchParams }: { searchParams: PageProps<'/admin/exams'>['searchParams'] }) {
+  await connection();
   const { page, term } = Search.parse(await searchParams);
   const view = await getExamsTerm(term, page);
   const query: Record<string, string> = view.termId ? { term: view.termId } : {};

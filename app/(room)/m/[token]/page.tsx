@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -30,6 +31,7 @@ export default function MeetingLinkPage({ params }: PageProps<'/m/[token]'>) {
 }
 
 async function Join({ params }: { params: PageProps<'/m/[token]'>['params'] }) {
+  await connection();
   const { token } = await params;
   if (!meetingLink.safeParse(token).success) notFound();
   const link = await getMeetingLink(token);

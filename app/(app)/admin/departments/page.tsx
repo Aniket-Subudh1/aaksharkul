@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { PencilSimpleIcon, PlusIcon } from '@phosphor-icons/react/ssr';
@@ -24,12 +26,16 @@ const Search = z.object({ page: pageParam.catch(1) });
 export default function DepartmentsPage({ searchParams }: PageProps<'/admin/departments'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Departments searchParams={searchParams} />
+      <Preload>
+        <Departments searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
 
 async function Departments({ searchParams }: { searchParams: PageProps<'/admin/departments'>['searchParams'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const { page } = Search.parse(await searchParams);
   const [{ rows, total }, schools] = await Promise.all([listDepartments(page), listSchools()]);
   const choices = schools.filter((sc) => sc.status === 'active');

@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import { z } from 'zod';
 import Loading from '../../loading';
@@ -34,6 +35,7 @@ export default function AuditPage({ searchParams }: PageProps<'/admin/audit'>) {
 }
 
 async function Audit({ searchParams }: { searchParams: PageProps<'/admin/audit'>['searchParams'] }) {
+  await connection();
   const { page, ...filters } = Search.parse(await searchParams);
   const [{ rows, total }, stats, entities] = await Promise.all([
     listAudit(page, filters),

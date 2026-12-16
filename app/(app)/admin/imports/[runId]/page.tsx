@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowClockwiseIcon, ArrowLeftIcon } from '@phosphor-icons/react/ssr';
@@ -33,6 +34,7 @@ export default function RunPage({ params }: PageProps<'/admin/imports/[runId]'>)
 }
 
 async function Run({ params }: { params: PageProps<'/admin/imports/[runId]'>['params'] }) {
+  await connection();
   const run = await getCoursewareRun((await params).runId);
   const done = run.stats.applied + run.stats.skipped + run.stats.failed;
   const rows = run.stats.rows ?? 0;

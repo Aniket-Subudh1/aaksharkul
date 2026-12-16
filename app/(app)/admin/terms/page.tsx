@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { PencilSimpleIcon, PlusIcon } from '@phosphor-icons/react/ssr';
@@ -27,12 +29,16 @@ const Search = z.object({ page: pageParam.catch(1) });
 export default function TermsPage({ searchParams }: PageProps<'/admin/terms'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Terms searchParams={searchParams} />
+      <Preload>
+        <Terms searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
 
 async function Terms({ searchParams }: { searchParams: PageProps<'/admin/terms'>['searchParams'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const { page } = Search.parse(await searchParams);
   const { rows, total } = await listTerms(page);
   return (

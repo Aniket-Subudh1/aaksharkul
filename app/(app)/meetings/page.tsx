@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowSquareOutIcon, PlusIcon } from '@phosphor-icons/react/ssr';
@@ -38,6 +39,7 @@ const STATE: Record<MeetingRow['state'], string> = {
 
 // M03c T4, mock-up R2-A: the meetings the viewer hosts or is invited to; staff schedule new ones.
 async function Meetings({ searchParams }: { searchParams: PageProps<'/meetings'>['searchParams'] }) {
+  await connection();
   const { page, up } = Search.parse(await searchParams);
   const list = await listMeetings(up, page);
   const columns = (past: boolean) => [

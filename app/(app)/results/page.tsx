@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Loading from '../loading';
 import { EmptyState } from '@/components/data-table';
@@ -19,6 +20,7 @@ export default function ResultsPage() {
 
 // DSH-07 (mock-up E5 B): a student's published grade sheets, newest term first.
 async function Results() {
+  await connection();
   const sheets = await getMyResults();
   return (
     <>

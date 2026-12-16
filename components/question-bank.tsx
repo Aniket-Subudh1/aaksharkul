@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import Link from 'next/link';
 import {
   ChecksIcon,
@@ -58,6 +59,7 @@ export async function QuestionBank({
   base: string;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await connection();
   const { page, new: open, ...filter } = Search.parse(await searchParams);
   const bank = await getBank(offeringId ?? undefined, filter, page);
   const query = Object.fromEntries(Object.entries(filter).flatMap(([k, v]) => (v ? [[k, v]] : [])));

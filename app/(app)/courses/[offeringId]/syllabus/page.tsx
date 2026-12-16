@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { z } from 'zod';
@@ -16,7 +18,9 @@ const Search = z.object({ new: z.string().max(60).optional().catch(undefined) })
 export default function SyllabusPage({ params, searchParams }: PageProps<'/courses/[offeringId]/syllabus'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Syllabus params={params} searchParams={searchParams} />
+      <Preload>
+        <Syllabus params={params} searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
@@ -28,6 +32,8 @@ async function Syllabus({
   params: PageProps<'/courses/[offeringId]/syllabus'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/syllabus'>['searchParams'];
 }) {
+  'use cache: private';
+  cacheLife('screen');
   const { offeringId } = await params;
   const { new: open } = Search.parse(await searchParams);
   const course = await getOfferingCourse(offeringId);

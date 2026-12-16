@@ -1,4 +1,5 @@
 import { Suspense } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import Loading from '../../loading';
@@ -26,6 +27,7 @@ export default function IntegrationsPage() {
 
 // M07 T9 (P5): whether GitHub is set up, the projects whose sync failed, and every queue's jobs that ran out of tries.
 async function Integrations() {
+  await connection();
   const view = await getIntegrations();
   const { github, runs } = view;
   return (

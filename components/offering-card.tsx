@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { IntentLink } from '@/components/intent-link';
 import { CourseCover, coverTone } from '@/components/course-cover';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageIcon } from '@/components/page-icon';
@@ -22,7 +22,7 @@ export function OfferingCard({ offering: o }: { offering: MyOfferingRow }) {
   const pct = view.as === 'learner' && view.published > 0 ? (100 * view.completed) / view.published : 0;
   return (
     // Named by the offering's full title, so a screen reader announces the course rather than the whole card.
-    <Link href={`/courses/${o.id}`} aria-label={o.title} className="surface-interactive flex h-full flex-col p-2">
+    <IntentLink href={`/courses/${o.id}`} aria-label={o.title} className="surface-interactive flex h-full flex-col p-2">
       <CourseCover code={o.code} coverKey={o.coverKey} className="h-32 rounded-md px-4 py-3.5">
         <LinkSpinner className="absolute top-3 right-3" />
         <span className="relative text-xl font-bold tracking-tight">{o.code}</span>
@@ -100,6 +100,6 @@ export function OfferingCard({ offering: o }: { offering: MyOfferingRow }) {
           </span>
         </span>
       </span>
-    </Link>
+    </IntentLink>
   );
 }

@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -35,12 +37,16 @@ const Search = z.object({
 export default function UsersPage({ searchParams }: PageProps<'/admin/users'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Users searchParams={searchParams} />
+      <Preload>
+        <Users searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
 
 async function Users({ searchParams }: { searchParams: PageProps<'/admin/users'>['searchParams'] }) {
+  'use cache: private';
+  cacheLife('screen');
   const viewer = await requireViewer(['admin', 'support']);
   const { page, q, role, status } = Search.parse(await searchParams);
   const [{ rows, total }, stats] = await Promise.all([listUsers(page, { q, role, status }), getUserStats()]);

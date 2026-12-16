@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { IntentLink } from '@/components/intent-link';
 import { LinkSpinner } from '@/components/link-spinner';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -69,11 +69,11 @@ export function TabNav({ tabs }: { tabs: Tab[] }) {
               asChild
               className="text-muted-foreground hover:text-foreground data-[state=active]:border-foreground data-[state=active]:text-foreground -mb-px h-10 flex-none rounded-none border-0 border-b-2 border-transparent px-0 text-[0.8125rem] font-medium after:hidden data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:shadow-none [&_svg]:size-4"
             >
-              <Link href={tab.href} aria-current={tab === current ? 'page' : undefined}>
+              <IntentLink href={tab.href} aria-current={tab === current ? 'page' : undefined}>
                 {tab.icon}
                 {tab.label}
                 <LinkSpinner className="-mr-1 size-3.5" />
-              </Link>
+              </IntentLink>
             </TabsTrigger>
           ))}
         </TabsList>

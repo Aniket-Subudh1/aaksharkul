@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, PlayIcon } from '@phosphor-icons/react/ssr';
@@ -30,6 +31,7 @@ export default function RoomPage({ params }: PageProps<'/courses/[offeringId]/li
 }
 
 async function Room({ params }: { params: PageProps<'/courses/[offeringId]/live/[sessionId]/room'>['params'] }) {
+  await connection();
   const { offeringId, sessionId } = await params;
   const detail = await getSession(offeringId, sessionId);
   const { session } = detail;

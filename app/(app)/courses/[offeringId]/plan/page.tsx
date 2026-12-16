@@ -1,3 +1,5 @@
+import { cacheLife } from 'next/cache';
+import { Preload } from '@/components/preload';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -54,7 +56,9 @@ const Search = z.object({ new: z.string().max(60).optional().catch(undefined) })
 export default function PlanPage({ params, searchParams }: PageProps<'/courses/[offeringId]/plan'>) {
   return (
     <Suspense fallback={<Loading />}>
-      <Plan params={params} searchParams={searchParams} />
+      <Preload>
+        <Plan params={params} searchParams={searchParams} />
+      </Preload>
     </Suspense>
   );
 }
@@ -68,6 +72,8 @@ async function Plan({
   params: PageProps<'/courses/[offeringId]/plan'>['params'];
   searchParams: PageProps<'/courses/[offeringId]/plan'>['searchParams'];
 }) {
+  'use cache: private';
+  cacheLife('screen');
   const { offeringId } = await params;
   const open = Search.parse(await searchParams).new;
   const { plan, canTeach } = await getPlanView(offeringId);

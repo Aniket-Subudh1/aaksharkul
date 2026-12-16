@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from 'react';
+import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { z } from 'zod';
@@ -34,6 +35,7 @@ export default function CeReportPage({ searchParams }: PageProps<'/reports/ce'>)
 // M06 T4 (DSH-02, mock-up M5): internal marks across a term's credit courses — a head of department's own department,
 // any department for an admin — each linking to its Marks tab.
 async function CeReport({ searchParams }: { searchParams: PageProps<'/reports/ce'>['searchParams'] }) {
+  await connection();
   const { page, term, department } = Search.parse(await searchParams);
   const report = await getCeReport({ termId: term, departmentId: department }, page);
   // The page links keep the term, and an admin's department.
