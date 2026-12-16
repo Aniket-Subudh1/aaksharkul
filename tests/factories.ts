@@ -8,6 +8,7 @@ import { Program, type ProgramDoc } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { User, type UserDoc } from '@/lib/models/user';
 import { loadViewer, signIn, signInAt, type Viewer } from '@/lib/auth/session';
+import { giveIds } from '@/lib/data/student-ids';
 import type { PresetKey } from '@/lib/schemas/permissions';
 import { MAIN_HOST, switchBrowser } from './next-request';
 
@@ -38,13 +39,15 @@ export type PersonFields = Partial<UserDoc> & {
 export async function makeUser(fields: PersonFields = {}) {
   const i = next();
   const { presets = ['student'], candidate = false, rollNo, employeeId, departmentId, schoolId, ...rest } = fields;
-  const { programId, batchId, section, ...account } = rest;
-  const user = await User.create({ name: `User ${i}`, email: `user${i}@example.test`, status: 'active', ...account });
+  const { programId, batchId, section, email: given, ...account } = rest;
+  // Every person made here has an e-mail; a student with an ID and no e-mail is made by `makeIdStudent`.
+  const email = given ?? `user${i}@example.test`;
+  const user = await User.create({ name: `User ${i}`, email, status: 'active', ...account });
   const roles = candidate ? [] : await Role.find({ preset: { $in: presets } }, { _id: 1 }).lean();
   await Membership.create({
     userId: user._id,
     name: user.name,
-    email: user.email,
+    email,
     candidate,
     roleIds: roles.map((role) => role._id),
     scope: {
@@ -61,7 +64,19 @@ export async function makeUser(fields: PersonFields = {}) {
     addedBy: user._id,
   });
   // The roll number the membership keeps, for the tests that type it into a form or a file.
-  return Object.assign(user, { rollNo });
+  return Object.assign(user, { rollNo, email });
+}
+
+// T7b (LRN-07): a student of the workspace in scope with no e-mail, who signs in with an ID and a PIN; the slip is
+// answered once, as the teacher's sheet shows it.
+export async function makeIdStudent(name = `Student ${next()}`) {
+  const user = await User.create({ name, status: 'active' });
+  const student = await Role.findOne({ preset: 'student' }, { _id: 1 }).lean();
+  if (!student) throw new Error('this workspace has no Student role');
+  await Membership.create({ userId: user._id, name, roleIds: [student._id], addedBy: user._id });
+  const [slip] = await giveIds([{ userId: String(user._id) }]);
+  if (!slip) throw new Error(`no ID was given to ${name}`);
+  return { user, loginId: slip.loginId, pin: slip.pin };
 }
 
 // The viewer lib/auth/session reads for this person: their workspace, membership and permissions.

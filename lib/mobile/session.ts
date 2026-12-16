@@ -36,7 +36,9 @@ const revokedKey = (jti: string) => `mobile-revoked:${jti}`;
 export type Me = {
   id: string;
   name: string;
-  email: string;
+  // T7b (LRN-07): a student who signs in with an ID and a PIN has no e-mail, and has `loginId`.
+  email: string | null;
+  loginId: string | null;
   rollNo: string | null;
   program: string | null;
   batch: string | null;
@@ -71,6 +73,7 @@ export async function getMe(viewer: Viewer): Promise<Me> {
       id: viewer.id,
       name: viewer.name,
       email: viewer.email,
+      loginId: viewer.membership?.loginId ?? null,
       rollNo: member?.rollNo ?? null,
       program: program ? `${program.code} · ${program.name}` : null,
       batch: batch?.name ?? null,

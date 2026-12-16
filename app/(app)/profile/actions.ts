@@ -16,6 +16,8 @@ import { ChangePasswordInput } from '@/lib/schemas/auth';
 export const changePassword = action(
   { input: ChangePasswordInput, can: 'account' },
   async ({ current, password }, viewer) => {
+    // T7b (§11): a session made at a workspace's address never reaches the account's password.
+    if (viewer.learner) throw new AppError('FORBIDDEN', 'Change your password on the main site.');
     const sessionVersion = await changeOwnPassword(viewer, current, password);
     // The bump signs out every other browser; re-sign this one with the new version.
     await signIn({ id: viewer.id, sessionVersion });

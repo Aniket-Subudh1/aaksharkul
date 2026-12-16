@@ -62,13 +62,15 @@ describe('mail worker', () => {
   // job's) and who added them.
   it('turns an invitation fan-out into an invitation or an added note per person, naming the workspace', async () => {
     sendMail.mockClear();
-    const [waiting, other, active, asha] = await m.User.create([
+    const [waiting, other, active, asha, noMail] = await m.User.create([
       { name: 'Waiting', email: 'waiting@example.test', status: 'invited' },
       { name: 'Other', email: 'other@example.test', status: 'invited' },
       { name: 'Active', email: 'active@example.test', status: 'active' },
       { name: 'Asha', email: 'asha.inviter@example.test', status: 'active' },
+      // T7b: a student with an ID and no e-mail is left out.
+      { name: 'Ritika', status: 'active' },
     ]);
-    const userIds = [waiting, other, active].map((u) => String(u._id));
+    const userIds = [waiting, other, active, noMail].map((u) => String(u._id));
 
     const job = await m.mailQueue().add('fanout', { kind: 'invitation', userIds, invitedBy: String(asha._id) });
     await job.waitUntilFinished(events);

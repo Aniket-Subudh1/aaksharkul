@@ -31,7 +31,8 @@ export type SessionData = { uid: string; sv: number; ws?: string; h?: string; at
 export type Viewer = {
   id: string;
   name: string;
-  email: string;
+  // T7b (LRN-07): null for a student who signs in with an ID and a PIN.
+  email: string | null;
   // T7b (02 §8.5): signed in on a workspace's address, or through the student app. Such a viewer holds no permission,
   // and `staffId`, the id every check looks for among a record's teachers, assistants, owners and hosts, is one no
   // account has: whoever they are elsewhere, here they are a learner.
@@ -46,6 +47,8 @@ export type Viewer = {
     roleNames: string[];
     // The presets among the roles, for what follows the kind of person rather than a permission (the mobile app).
     presets: PresetKey[];
+    // T7b: the ID the person signs in with here, if they have one.
+    loginId: string | null;
   } | null;
   permissions: ReadonlySet<Permission>;
 };
@@ -164,7 +167,7 @@ async function readViewer(): Promise<Viewer | null> {
 
 export const getViewer = cache(readViewer);
 
-const MEMBER_FIELDS = { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1 } as const;
+const MEMBER_FIELDS = { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1, loginId: 1 } as const;
 const WORKSPACE_FIELDS = { slug: 1, name: 1, kind: 1, modules: 1, status: 1 } as const;
 
 const rolesOf = (workspaceId: string, roleIds: readonly Types.ObjectId[]) =>
@@ -216,7 +219,7 @@ export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {
   const account = {
     id: String(user._id),
     name: user.name,
-    email: user.email,
+    email: user.email ?? null,
     learner,
     staffId: learner ? NOBODY : String(user._id),
   };
@@ -242,6 +245,7 @@ export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {
       },
       roleNames: roles.map((r) => r.name),
       presets: roles.flatMap((r) => (r.preset ? [r.preset] : [])),
+      loginId: membership.loginId ?? null,
     },
     permissions: learner ? new Set<Permission>() : permissionsOf(roles, workspace.modules),
   };

@@ -365,5 +365,6 @@ export const sendResetLink = action({ input: UserIdInput, can: 'members.reset' }
   ]);
   if (!member || !user) throw new AppError('NOT_FOUND', 'User not found.');
   if (user.status === 'disabled') throw new AppError('CONFLICT', 'This account is disabled.');
+  if (!user.email) throw new AppError('CONFLICT', 'This person signs in with an ID and a PIN, and has no e-mail.');
   await queueResetLink({ id: userId, name: user.name, email: user.email, sessionVersion: user.sessionVersion });
 });

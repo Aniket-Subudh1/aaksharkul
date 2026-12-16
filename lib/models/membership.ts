@@ -18,9 +18,10 @@ const membershipSchema = new Schema(
   {
     workspaceId: workspaceKey,
     userId: { type: Schema.Types.ObjectId, required: true },
-    // denorm: the account's name and e-mail, so People searches and sorts without reading accounts.
+    // denorm: the account's name and e-mail, so People searches and sorts without reading accounts. No e-mail for a
+    // student who signs in with an ID.
     name: { type: String, required: true, trim: true, maxlength: 120 },
-    email: { type: String, required: true, lowercase: true, trim: true },
+    email: { type: String, lowercase: true, trim: true },
     roleIds: {
       type: [Schema.Types.ObjectId],
       default: [],
@@ -46,6 +47,10 @@ const membershipSchema = new Schema(
     programId: { type: Schema.Types.ObjectId },
     batchId: { type: Schema.Types.ObjectId },
     section: { type: String, trim: true, maxlength: 10 },
+    // T7b (LRN-07): what a student types at the address instead of an e-mail (cleanLoginId), with a 6-digit PIN the
+    // server drew, kept only as its argon2id hash.
+    loginId: { type: String, maxlength: 30 },
+    pinHash: { type: String, select: false },
     // When the person last switched to this workspace; the switcher lists the most recent first.
     lastUsedAt: { type: Date, required: true, default: () => new Date() },
     addedBy: { type: Schema.Types.ObjectId, required: true },
@@ -66,13 +71,18 @@ membershipSchema.index(
   { workspaceId: 1, employeeId: 1 },
   { unique: true, partialFilterExpression: { employeeId: { $type: 'string' } } },
 );
+// Signing in with an ID.
+membershipSchema.index(
+  { workspaceId: 1, loginId: 1 },
+  { unique: true, partialFilterExpression: { loginId: { $type: 'string' } } },
+);
 // People, newest first; the people holding a role.
 membershipSchema.index({ workspaceId: 1, _id: -1 });
 membershipSchema.index({ workspaceId: 1, roleIds: 1 });
 membershipSchema.index({ workspaceId: 1, departmentId: 1 });
 membershipSchema.index({ workspaceId: 1, batchId: 1, section: 1 });
 // People search. A text index with an equality prefix needs the workspace in every search.
-membershipSchema.index({ workspaceId: 1, name: 'text', email: 'text', rollNo: 'text' });
+membershipSchema.index({ workspaceId: 1, name: 'text', email: 'text', rollNo: 'text', loginId: 'text' });
 
 export type MembershipDoc = InferSchemaType<typeof membershipSchema>;
 export const Membership: Model<MembershipDoc> =

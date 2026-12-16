@@ -24,6 +24,7 @@ import { getViewerFacts } from '@/lib/data/classroom';
 import { learnsAnywhere } from '@/lib/data/learning';
 import { unreadCount } from '@/lib/data/notifications';
 import { workspacesOf } from '@/lib/data/workspaces';
+import { contactOf } from '@/lib/domain/student-id';
 import { formatLongDate, initials } from '@/lib/format';
 import { BRAND } from '@/lib/schemas/common';
 import type { Permission } from '@/lib/schemas/permissions';
@@ -65,7 +66,7 @@ async function Account() {
   return (
     <AppAccount
       name={viewer.name}
-      email={viewer.email}
+      contact={contactOf({ email: viewer.email, loginId: viewer.membership?.loginId })}
       role={roleOf(viewer.membership)}
       initials={initials(viewer.name)}
     />

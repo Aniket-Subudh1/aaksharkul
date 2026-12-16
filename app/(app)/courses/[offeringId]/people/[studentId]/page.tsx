@@ -77,7 +77,7 @@ async function StudentEngagement({
           <div className="grid min-w-0 gap-1">
             <h2 className="text-[1.0625rem] font-semibold tracking-tight">{student.name}</h2>
             <p className="text-muted-foreground text-[0.8125rem]">
-              {student.rollNo} · {student.email}
+              {student.rollNo} · {student.contact}
             </p>
           </div>
           {live ? (

@@ -32,6 +32,8 @@ const workspaceSchema = new Schema(
     suspendedReason: { type: String, trim: true, maxlength: WORKSPACE_LIMITS.suspendedReason },
     // T7b (LRN-05): a University adds its students (createWorkspaceFor); the others let anyone in.
     joining: { type: String, enum: JOINING, required: true, default: 'anyone' },
+    // T7b (LRN-07): the last number given to a student who had no ID of their own (S001, S002 …).
+    lastStudentNo: { type: Number, required: true, default: 0, min: 0 },
     ownerId: { type: Schema.Types.ObjectId, required: true },
     // The owner, or the superadmin who made it for a customer.
     createdBy: { type: Schema.Types.ObjectId, required: true },

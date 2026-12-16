@@ -48,12 +48,7 @@ export async function requestResetLink(email: string): Promise<void> {
     { name: 1, email: 1, sessionVersion: 1 },
   ).lean();
   if (!user) return;
-  await queueResetLink({
-    id: String(user._id),
-    name: user.name,
-    email: user.email,
-    sessionVersion: user.sessionVersion,
-  });
+  await queueResetLink({ id: String(user._id), name: user.name, email, sessionVersion: user.sessionVersion });
 }
 
 // The workspaces keep a copy of the name for their lists (M19 §5.2); an account's own are its memberships everywhere.

@@ -74,3 +74,15 @@ export const LearnerConfirmInput = z.object({
   next: NextPath.optional().catch(undefined),
 });
 export const LearnerResendInput = z.object({ otpId: objectId, next: NextPath.optional().catch(undefined) });
+
+// T7b (LRN-07, J10): the ID and PIN printed on the teacher's sheet. The ID is cleaned where it is checked, so a
+// mistyped one gets the same answer as a wrong PIN.
+export const PinSignInInput = z.object({
+  loginId: z.string().trim().min(1, 'Enter your ID.').max(40, 'Use at most 40 characters.'),
+  pin: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Type the 6 digits of your PIN.'),
+  shared: z.stringbool().default(false),
+  next: NextPath.optional().catch(undefined),
+});

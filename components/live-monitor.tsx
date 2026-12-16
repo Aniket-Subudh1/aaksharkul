@@ -140,7 +140,7 @@ export async function LiveMonitor({
               cell: (row) => (
                 <span className="grid min-w-44">
                   <span className="truncate font-semibold">{row.student.name}</span>
-                  <span className="text-muted-foreground truncate text-xs">{row.student.email}</span>
+                  <span className="text-muted-foreground truncate text-xs">{row.student.contact}</span>
                 </span>
               ),
             },

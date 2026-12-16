@@ -12,7 +12,8 @@ const githubSchema = new Schema(
 const userSchema = new Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 120 },
-    email: { type: String, required: true, lowercase: true, trim: true },
+    // T7b (LRN-07): none for a student who signs in with an ID and a PIN.
+    email: { type: String, lowercase: true, trim: true },
     status: { type: String, enum: ['invited', 'active', 'disabled'], required: true, default: 'invited' },
     passwordHash: { type: String, select: false },
     sessionVersion: { type: Number, required: true, default: 1 },
@@ -22,7 +23,11 @@ const userSchema = new Schema(
   { timestamps: true },
 );
 
-userSchema.index({ email: 1 }, { unique: true });
+// Named apart from the old `email_1`, which was unique over every account and so allowed only one with no e-mail.
+userSchema.index(
+  { email: 1 },
+  { unique: true, partialFilterExpression: { email: { $type: 'string' } }, name: 'email_1_present' },
+);
 userSchema.index({ 'github.id': 1 }, { unique: true, partialFilterExpression: { 'github.id': { $type: 'number' } } });
 
 export type UserDoc = InferSchemaType<typeof userSchema>;

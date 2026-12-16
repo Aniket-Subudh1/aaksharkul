@@ -42,6 +42,7 @@ import { docOf } from '@/lib/domain/rich-text';
 import { GAP_MS, proctorPenalty } from '@/lib/domain/proctoring';
 import { roundHalfUp } from '@/lib/domain/round';
 import { seededShuffle } from '@/lib/domain/shuffle';
+import { contactOf } from '@/lib/domain/student-id';
 import { earnsCertificate } from '@/lib/domain/test-files';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
@@ -619,7 +620,8 @@ export type Builder = {
   // What the bank cannot supply for the sections' draws, and how many different papers it can make (null: no draws);
   // its topics, suggested when a section is limited to some.
   bank: { shortfalls: string[]; papers: number | null; topics: { topic: string; questions: number }[] };
-  extraTime: { userId: string; name: string; email: string; minutes: number }[];
+  // `contact` is shown; `who` is what the form sends back to take the time away (the e-mail, or a student's ID).
+  extraTime: { userId: string; name: string; contact: string; who: string; minutes: number }[];
   // TP-08
   proctoring: Proctoring;
   // TP-09: the languages a code question may offer (the codeRunner setting).
@@ -649,7 +651,12 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
       { $group: { _id: '$status', n: { $sum: 1 } } },
     ]),
     sectionPools(doc),
-    User.find({ _id: { $in: doc.extraTime.map((e) => e.userId) } }, { name: 1, email: 1 }).lean(),
+    Membership.find(
+      { userId: { $in: doc.extraTime.map((e) => e.userId) } },
+      { userId: 1, name: 1, email: 1, loginId: 1 },
+    )
+      .lean()
+      .then((members) => members.map(asPerson)),
     getSettings('codeRunner'),
     bankTopics(doc),
   ]);
@@ -717,7 +724,8 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
       return {
         userId: String(entry.userId),
         name: person?.name ?? 'Unknown',
-        email: person?.email ?? '',
+        contact: contactOf(person ?? {}),
+        who: person?.email ?? person?.loginId ?? '',
         minutes: entry.minutes,
       };
     }),
@@ -973,7 +981,8 @@ export type AttemptDTO = {
   offeringTitle: string | null;
   // Whose attempt it is, on the runner's top bar (M04b "Runner A") and its watermark (TP-08).
   takerName: string;
-  takerEmail: string;
+  // The e-mail, or a student's ID: printed faintly across the test (TP-05's watermark).
+  takerContact: string;
   proctoring: Proctoring;
   // Serious warnings so far (TP-08).
   warnings: number;
@@ -1034,7 +1043,7 @@ export async function getAttemptForStudent(assessmentId: string): Promise<Attemp
     title: doc.title,
     offeringTitle: offering?.title ?? null,
     takerName: viewer.name,
-    takerEmail: viewer.email,
+    takerContact: contactOf({ email: viewer.email, loginId: viewer.membership?.loginId }),
     proctoring: proctoringOf(doc),
     warnings: attempt.proctor?.hard ?? 0,
     timed: doc.durationMin !== null && doc.durationMin !== undefined,
@@ -1066,7 +1075,7 @@ export type HandIns = {
   };
   rows: {
     id: string;
-    student: { name: string; email: string; rollNo: string };
+    student: { name: string; contact: string; rollNo: string };
     attemptNo: number;
     status: 'in_progress' | 'submitted' | 'graded';
     submittedAt: Date | null;
@@ -1174,7 +1183,10 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
       : TestGrant.countDocuments({ assessmentId }),
   ]);
   const [users, warned] = await Promise.all([
-    Membership.find({ userId: { $in: docs.map((d) => d.studentId) } }, { userId: 1, name: 1, email: 1, rollNo: 1 })
+    Membership.find(
+      { userId: { $in: docs.map((d) => d.studentId) } },
+      { userId: 1, name: 1, email: 1, rollNo: 1, loginId: 1 },
+    )
       .lean()
       .then((members) => members.map(asPerson)),
     Submission.aggregate<{ _id: Types.ObjectId; hard: number }>([
@@ -1207,7 +1219,7 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
       const user = userOf.get(String(d.studentId));
       return {
         id: String(d._id),
-        student: { name: user?.name ?? 'Unknown student', email: user?.email ?? '', rollNo: user?.rollNo ?? '—' },
+        student: { name: user?.name ?? 'Unknown student', contact: contactOf(user ?? {}), rollNo: user?.rollNo ?? '—' },
         attemptNo: d.attemptNo,
         status: d.status,
         submittedAt: d.submittedAt ?? null,
@@ -1251,7 +1263,7 @@ export type GradingView = {
     late: boolean;
     autoSubmitted: boolean;
     total: number | null;
-    student: { name: string; email: string; rollNo: string };
+    student: { name: string; contact: string; rollNo: string };
     answers: Record<string, AnswerValue>;
     scores: Record<string, { marks: number; by: string; comment: string | null; criteria: Record<string, number> }>;
     // TP-07: seconds spent on each question.
@@ -1309,7 +1321,7 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
     $or: [{ submittedAt: { $lt: order.submittedAt } }, { submittedAt: order.submittedAt, _id: { $lt: order._id } }],
   };
   const [user, previous, nextAfter, firstToGrade] = await Promise.all([
-    Membership.findOne({ userId: attempt.studentId }, { name: 1, email: 1, rollNo: 1 }).lean(),
+    Membership.findOne({ userId: attempt.studentId }, { name: 1, email: 1, rollNo: 1, loginId: 1 }).lean(),
     Submission.findOne({ assessmentId, status: { $in: ['submitted', 'graded'] }, ...before }, { _id: 1 })
       .sort({ submittedAt: -1, _id: -1 })
       .lean(),
@@ -1355,7 +1367,7 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
       late: attempt.late,
       autoSubmitted: attempt.autoSubmitted,
       total: attempt.total ?? null,
-      student: { name: user?.name ?? 'Unknown student', email: user?.email ?? '', rollNo: user?.rollNo ?? '—' },
+      student: { name: user?.name ?? 'Unknown student', contact: contactOf(user ?? {}), rollNo: user?.rollNo ?? '—' },
       answers: Object.fromEntries(items.map((item) => [item.id, answerOf(item.type, attempt.answers?.[item.id])])),
       scores: Object.fromEntries(
         Object.entries(attempt.scores ?? {}).map(([itemId, score]) => [
@@ -1525,7 +1537,7 @@ export async function getTestResults(assessmentId: string): Promise<TestResults>
 
 export type MonitorRow = {
   id: string;
-  student: { name: string; email: string };
+  student: { name: string; contact: string };
   answered: number;
   questions: number;
   deadlineAt: Date;
@@ -1620,7 +1632,12 @@ export async function getMonitor(assessmentId: string, page: number): Promise<Mo
       },
     ]),
   ]);
-  const users = await User.find({ _id: { $in: raw.map((r) => r.studentId) } }, { name: 1, email: 1 }).lean();
+  const users = await Membership.find(
+    { userId: { $in: raw.map((r) => r.studentId) } },
+    { userId: 1, name: 1, email: 1, loginId: 1 },
+  )
+    .lean()
+    .then((members) => members.map(asPerson));
   const userOf = new Map(users.map((u) => [String(u._id), u]));
   const extraOf = new Map(doc.extraTime.map((entry) => [String(entry.userId), entry.minutes]));
   return {
@@ -1632,7 +1649,7 @@ export async function getMonitor(assessmentId: string, page: number): Promise<Mo
       const user = userOf.get(String(r.studentId));
       return {
         id: String(r._id),
-        student: { name: user?.name ?? 'Unknown', email: user?.email ?? '' },
+        student: { name: user?.name ?? 'Unknown', contact: contactOf(user ?? {}) },
         answered: r.answered,
         questions: r.questions,
         deadlineAt: r.deadlineAt,

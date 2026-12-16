@@ -1337,7 +1337,7 @@ function ExtraTime({ b }: { b: Builder }) {
             <li key={entry.userId} className="flex items-center gap-2 text-[0.8125rem]">
               <span className="grid min-w-0 flex-1">
                 <b className="truncate font-medium">{entry.name}</b>
-                <span className="text-muted-foreground truncate text-xs">{entry.email}</span>
+                <span className="text-muted-foreground truncate text-xs">{entry.contact}</span>
               </span>
               <span className="tabular-nums">+{entry.minutes} min</span>
               <ActionForm
@@ -1348,7 +1348,7 @@ function ExtraTime({ b }: { b: Builder }) {
                 iconOnly
               >
                 <input type="hidden" name="assessmentId" value={b.assessment.id} />
-                <input type="hidden" name="who" value={entry.email} />
+                <input type="hidden" name="who" value={entry.who} />
                 <input type="hidden" name="minutes" value="0" />
               </ActionForm>
             </li>

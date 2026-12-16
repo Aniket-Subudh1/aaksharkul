@@ -292,9 +292,9 @@ Invariants: a workspace has the preset documents of its kind (created with it, a
 **`users`** (platform-wide), `lib/models/user.ts`:
 - Removed: `roles`, `rollNo`, `employeeId`, `departmentId`, `schoolId`, `programId`, `batchId`, `section`, and the indexes on them (`:36-37`, `:39-45`).
 - Added: `platformRoles: [String]` (T9; default none; `superadmin` is the only value; set only by `scripts/create-superadmin.ts`, never by a screen; a list, so support or finance staff can be added, WSP-18); `phone: String` (M21: optional; digits with country code, for example `+919812345678`; asked at checkout).
-- Changed in T7b: `email` is optional (LRN-07). A student who signs in with an ID has an account with none, `active` from the start, with no password. Every screen and file that shows an e-mail shows the ID in its place (`Contact`, §8.9); mail and exports that need an address leave such a person out and say so.
+- Changed in T7b: `email` is optional (LRN-07). A student who signs in with an ID has an account with none, `active` from the start, with no password. Every screen and file that shows an e-mail shows the ID in its place (`contactOf`, §10.5; a results sheet's column is "Email or ID", a PDF's line is "ID"); mail leaves such a person out (the mail job's `withEmail`), and a reset link for them is refused: they get a new PIN instead.
 - Kept: `name`, `email` (unique on the platform), `status` (`invited` · `active` · `disabled`; `disabled` is set only by the superadmin and ends every membership's access), `passwordHash`, `sessionVersion`, `github`, `lastLoginAt`.
-- Indexes: `{ email: 1 }` unique, partial on string from T7b; `{ 'github.id': 1 }` unique partial; `{ platformRoles: 1 }`.
+- Indexes: `{ email: 1 }` unique, partial on string from T7b, named `email_1_present` so the index script can drop the old `email_1`; `{ 'github.id': 1 }` unique partial; `{ platformRoles: 1 }`.
 
 **`auditlogs`** (platform-wide, built in T4): gains `workspaceId` (the workspace the entry happened in, or null for the account's own events, such as a password set or a GitHub account linked) and, from T9, `entryId` (the audit row of the superadmin's entry, on every row written during that visit). `writeAudit` stamps the workspace in scope; the activity log reads only its workspace's entries. Indexes lead with `workspaceId` (`{ workspaceId, at }`, `{ workspaceId, entity, entityId, at }`, `{ workspaceId, entity, at }`, `{ workspaceId, actorId, at }`), plus `{ offeringId, at }`. Still append-only.
 
@@ -661,7 +661,7 @@ Cache tags expired: the actor's `screens` tag always (02 §6.2); none server-sid
 - `POST /api/mobile/v1/auth/sign-in`: the token's `ws` is the most recently used membership where the person learns.
 - `GET /api/mobile/v1/me`: adds `workspace: { slug, name }` and `workspaces: [{ slug, name }]` (where they learn).
 - `POST /api/mobile/v1/me/workspace` `{ slug }`: checks the membership, revokes the old `jti`, answers a new token for that workspace.
-- **T7b:** `POST …/auth/code` `{ school, email }` → `{ otpId }`, `POST …/auth/confirm` `{ school, otpId, code, name? }` and `POST …/auth/pin` `{ school, loginId, pin }` run the functions of §8.9 and answer with a token (or `needsName: true`). `school` is the workspace's slug. `POST …/auth/sign-in` with a password stays for students who have one. The token's lifetime stays 12 hours until the app's maintainer asks for more (§19 Q4).
+- **T7b:** `POST …/auth/code` `{ school, email }` → `{ otpId }`, `POST …/auth/confirm` `{ school, otpId, code, name? }` and `POST …/auth/pin` `{ school, loginId, pin }` run the functions of §8.9 and answer with a token (or `needsName: true`). `school` is the workspace's slug. `POST …/auth/sign-in` with a password stays for students who have one. The token's lifetime stays 12 hours until the app's maintainer asks for more (§19 Q4). The account (`me` and every sign-in's `user`) has `email: string | null` and gains `loginId: string | null`: the app's contract changes with it, and its maintainer is told.
 - Notifications and the unread count are those of the token's workspace; a test link of another workspace is `404`, as the app could not open its test.
 
 ### 8.7 Jobs (T4)
@@ -713,7 +713,7 @@ Cache tags expired: the actor's `screens` tag always (02 §6.2); none server-sid
   A refusal in steps 1 to 3 deletes the row too, and makes nothing.
 - **`checkPin(workspace, loginId, pin)`:** one read by `{ workspaceId, loginId }`, then argon2. An ID that does not exist is checked against a fixed hash, so it takes as long. The same answer for both.
 - **The session** is `signIn` with the host, `shared` and `at`. `lastUsedAt` and `lastLoginAt` are set.
-- **IDs** (`lib/data/student-ids.ts`): `giveIds(people)` takes `lastStudentNo` forward by as many as have no ID of their own, draws the PINs with `randomInt`, hashes them, and answers them once. An ID already taken is refused by name.
+- **IDs** (`lib/data/student-ids.ts`): `giveIds(people)` takes `lastStudentNo` forward by as many as have no ID of their own (typed, or one they already have), passing over numbers already used by a typed ID, draws the PINs with `randomInt`, hashes them, and answers them once. An ID already taken is refused by name; one that cannot be an ID (§10.5) is refused too.
 - **Signing out** ends this address's session and shows `/login` there. **Sign out everywhere** raises `sessionVersion`: every address, the main site and the app.
 - **Handing in on a shared computer:** `submitAttempt` signs the browser out and answers `{ next: '/login?handed=<time>' }`, opened as a page load.
 
@@ -850,6 +850,8 @@ False for a candidate, and when every role is the Student preset; true otherwise
 | `-S1`, `S`, `S_1`, 31 letters | null |
 
 `loginIdAt(n)`: `S001` for 1, `S999` for 999, `S1000` for 1000.
+
+`contactOf({ email, loginId })`: the e-mail, else `ID <loginId>`; what a list shows to reach a person.
 
 `sessionAge(at, now, shared)` answers `over`, `renew` or `fresh`:
 

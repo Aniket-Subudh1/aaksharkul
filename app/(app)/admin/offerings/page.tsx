@@ -34,6 +34,7 @@ import {
 import { can } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { listDepartmentsForSelect } from '@/lib/data/structure';
+import { contactOf } from '@/lib/domain/student-id';
 import { NEED_LABEL, statusTone } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 import { OFFERING_NEEDS, OFFERING_STATUSES, PROJECT_MODES } from '@/lib/schemas/structure';
@@ -362,7 +363,7 @@ function FacultyCell({ offering }: { offering: OfferingRow }) {
           <span className="text-sm font-medium">Faculty</span>
           <PeoplePicker
             name="faculty[]"
-            initial={offering.faculty.map((f) => ({ id: f.id, name: f.name, detail: f.email, staff: true }))}
+            initial={offering.faculty.map((f) => ({ id: f.id, name: f.name, detail: contactOf(f), staff: true }))}
             max={5}
             scope="faculty"
             placeholder="Search faculty by name or email"

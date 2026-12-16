@@ -25,6 +25,10 @@ import { inJobWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 const MINUTE = 60_000;
 
+// T7b (LRN-07): a student who signs in with an ID and a PIN has no e-mail, and is left out of every mailing.
+const withEmail = <P extends { email?: string | null }>(people: P[]) =>
+  people.flatMap((p) => (p.email ? [{ ...p, email: p.email }] : []));
+
 // M19 (J3): one `mail/send` per person added to the job's workspace: an invitation to choose a name and a password for
 // an account still waiting for one, a note that they were added for an account in use. The job ids make a re-run a
 // no-op within the minute.
@@ -46,7 +50,7 @@ async function invite(userIds: string[], invitedBy: string | undefined): Promise
   const from = { workspace: workspace.name, inviter: inviter?.name ?? null };
   const bucket = Math.floor(Date.now() / MINUTE);
   const jobs = await Promise.all(
-    users.map(async (u) => ({
+    withEmail(users).map(async (u) => ({
       name: 'send' as const,
       data:
         u.status === 'invited'
@@ -120,7 +124,7 @@ async function coursePlanPublished(offeringId: string, version: number): Promise
       { name: 1, email: 1 },
     ).lean();
     await mailQueue().addBulk(
-      students.map((student) => ({
+      withEmail(students).map((student) => ({
         name: 'send' as const,
         data: coursePlanEmail({ ...plan, to: student.email, name: student.name }),
         opts: { jobId: `mail-plan-${offeringId}-${version}-${student._id}` },
@@ -159,7 +163,7 @@ async function meetingInvites(job: Extract<MailJob, { kind: 'meetingInvites' }>)
     organizer: { name: hosts[0] ?? BRAND.product, email: /<([^>]+)>/.exec(MAIL_FROM)?.[1] ?? MAIL_FROM },
   };
   const recipients = [
-    ...users.map((u) => ({
+    ...withEmail(users).map((u) => ({
       key: String(u._id),
       email: u.email,
       name: u.name,

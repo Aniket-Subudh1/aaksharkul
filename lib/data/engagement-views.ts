@@ -12,6 +12,7 @@ import {
 } from '@/lib/data/engagement';
 import { engagementWindows, signalWeights } from '@/lib/domain/engagement';
 import { roundHalfUp } from '@/lib/domain/round';
+import { contactOf } from '@/lib/domain/student-id';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
 import { aiConfigured, explainEngagement } from '@/lib/integrations/ai';
@@ -38,7 +39,7 @@ import type { Trend } from '@/lib/schemas/marks';
 const DAY_MS = 86_400_000;
 
 export type StudentEngagementView = {
-  student: { id: string; name: string; rollNo: string; email: string; status: 'active' | 'dropped' };
+  student: { id: string; name: string; rollNo: string; contact: string; status: 'active' | 'dropped' };
   category: 'ugc' | 'skill';
   window: { firstDay: string; lastDay: string; days: number };
   // Worked out now from the records (AC-M10-01); null for a dropped student, who is not counted.
@@ -64,7 +65,7 @@ export async function getStudentEngagement(offeringId: string, studentId: string
   const [offering, enrolment, user] = await Promise.all([
     Offering.findById(offeringId, { category: 1 }).lean(),
     Enrollment.findOne({ offeringId, studentId }, { status: 1, engagement: 1 }).lean(),
-    Membership.findOne({ userId: studentId }, { name: 1, rollNo: 1, email: 1 }).lean(),
+    Membership.findOne({ userId: studentId }, { name: 1, rollNo: 1, email: 1, loginId: 1 }).lean(),
   ]);
   if (!offering || !enrolment || !user) notFound();
   const now = new Date();
@@ -132,7 +133,7 @@ export async function getStudentEngagement(offeringId: string, studentId: string
       id: studentId,
       name: user.name,
       rollNo: user.rollNo ?? '—',
-      email: user.email,
+      contact: contactOf(user),
       status: enrolment.status,
     },
     category: offering.category,

@@ -28,7 +28,16 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { mailQueue, redis } from '@/lib/queue';
-import { enroll, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
+import {
+  enroll,
+  makeAssessment,
+  makeCourse,
+  makeIdStudent,
+  makeOffering,
+  makeUser,
+  newId,
+  signInAs,
+} from '../factories';
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 const MIN = 60_000;
@@ -626,10 +635,24 @@ describe('the runner rules on the server (TP-06, TP-07)', () => {
     });
     const after = (await Submission.findOne({ assessmentId: w.aid, studentId: w.student._id }).lean())?.deadlineAt;
     expect((after?.getTime() ?? 0) - (before?.getTime() ?? 0)).toBe(15 * MIN);
-    expect((await getBuilder(w.aid)).extraTime).toMatchObject([{ email: w.student.email, minutes: 15 }]);
+    expect((await getBuilder(w.aid)).extraTime).toMatchObject([
+      { contact: w.student.email, who: w.student.email, minutes: 15 },
+    ]);
     expect(await AuditLog.findOne({ action: 'assessment.extra_time', entityId: w.aid }).lean()).toMatchObject({
       before: { minutes: 0 },
       after: { minutes: 15 },
+    });
+    // T7b: a student without an e-mail is found by their ID, and shown by it.
+    const { user, loginId } = await makeIdStudent('Pooja Pradhan');
+    expect(await setExtraTime({ assessmentId: w.aid, who: loginId.toLowerCase(), minutes: '5' })).toMatchObject({
+      ok: true,
+    });
+    expect((await getBuilder(w.aid)).extraTime).toContainEqual({
+      userId: String(user._id),
+      name: 'Pooja Pradhan',
+      contact: `ID ${loginId}`,
+      who: loginId,
+      minutes: 5,
     });
   });
 

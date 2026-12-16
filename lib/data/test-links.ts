@@ -5,6 +5,7 @@ import { requireManage } from '@/lib/auth/access';
 import { getViewer, requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { windowState } from '@/lib/domain/attempts';
+import { contactOf } from '@/lib/domain/student-id';
 import { assessmentPath, linkState, maskEmail, type LinkState } from '@/lib/domain/test-links';
 import { env } from '@/lib/env';
 import { Assessment } from '@/lib/models/assessment';
@@ -75,7 +76,7 @@ export type LinkLanding = {
     // The course it belongs to, or who set it.
     by: string;
   };
-  viewer: { name: string; email: string } | null;
+  viewer: { name: string; contact: string } | null;
   // Where the signed-in viewer goes when a link already let them in (they need no open link to come back).
   entered: string | null;
   // TP-03: a code was sent and is waiting to be confirmed (the page's `?otp=`).
@@ -163,7 +164,10 @@ async function landing(token: string, otpId: string | undefined): Promise<LinkLa
       maxMarks: test.maxMarks,
       by,
     },
-    viewer: viewer && { name: viewer.name, email: viewer.email },
+    viewer: viewer && {
+      name: viewer.name,
+      contact: contactOf({ email: viewer.email, loginId: viewer.membership?.loginId }),
+    },
     entered:
       viewer && (await TestGrant.exists({ assessmentId: test._id, userId: viewer.id }))
         ? assessmentPath(null, String(test._id))

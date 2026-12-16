@@ -3,10 +3,12 @@ import type { Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import type { School } from '@/lib/auth/host';
 import { codeHash, codeMatches, newCode, OTP_TRIES, OTP_TTL_MS, RESEND_AFTER_MS, SIGNUP_ROW_MS } from '@/lib/auth/otp';
+import { hashPassword, verifyPassword } from '@/lib/auth/password';
 import { renameEverywhere } from '@/lib/auth/sign-in';
 import { db, isDuplicateKey } from '@/lib/db';
 import { learnerCodeEmail } from '@/lib/domain/email-templates';
 import { addressUrl } from '@/lib/domain/hosts';
+import { cleanLoginId } from '@/lib/domain/student-id';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
@@ -18,12 +20,14 @@ import { clientIp, limit, tally } from '@/lib/rate-limit';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { withWorkspace } from '@/lib/tenancy';
 
-// M19 T7b (LRN-02, LRN-05, LRN-08; §8.9): a student signs in at a workspace's address with an e-mail and the code sent to
-// it. Until the code is right, every e-mail gets the same answer, known, unknown or turned off, so the page never says who
-// studies where. Used by the address's sign-in page and the student app; each signs in in its own way.
+// M19 T7b (LRN-02, LRN-05, LRN-07, LRN-08; §8.9): a student signs in at a workspace's address with an e-mail and the
+// code sent to it, or with the ID and PIN the teacher gave. Until the code is right, every e-mail gets the same answer,
+// known, unknown or turned off, so the page never says who studies where. Used by the address's sign-in page and the
+// student app; each signs in in its own way.
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 // A class shares one network: it may ask for this many codes a quarter-hour, and get this many wrong.
 const CODES_PER_NETWORK = 300;
 const WRONG_PER_NETWORK = 60;
@@ -234,4 +238,64 @@ async function join(userId: string): Promise<void> {
     entityId: userId,
     after: { roleIds: [String(student._id)], joinedBy: 'code' },
   });
+}
+
+// An ID nobody has is checked against this hash, so the answer takes as long as for one that exists.
+let decoy: Promise<string> | undefined;
+const decoyHash = () => (decoy ??= hashPassword(newCode()));
+
+// Past its tries an ID is locked (§11: 5 wrong a quarter-hour, 20 a day), and the person is told what lifts it: time,
+// or a new PIN from the school.
+async function idTries(school: School, key: string, day: boolean) {
+  try {
+    return await (day ? limit('pin-day', key, 20, DAY) : limit('pin', key, 5, 15 * MINUTE));
+  } catch (error) {
+    if (!(error instanceof AppError) || error.code !== 'RATE_LIMITED') throw error;
+    const minutes = Math.ceil((error.retryAfterSec ?? 900) / 60);
+    const wait = day ? 'Try again tomorrow' : `Wait ${minutes} minute${minutes === 1 ? '' : 's'}`;
+    throw new AppError(
+      'RATE_LIMITED',
+      `Too many tries for this ID. ${wait}, or ask ${school.name} for a new PIN.`,
+      undefined,
+      error.retryAfterSec,
+    );
+  }
+}
+
+// J10: the ID and PIN from the teacher's sheet. A wrong PIN and an ID nobody has get the same answer, after the same
+// work. Only wrong tries count: a right one gives its slots back. An invited account becomes active, as the slip came
+// from the school.
+export async function checkPin(
+  school: School,
+  typedId: string,
+  pin: string,
+): Promise<{ id: string; sessionVersion: number }> {
+  const loginId = cleanLoginId(typedId);
+  const network = `${await clientIp()}:${school.id}`;
+  const idKey = `${school.id}:${loginId ?? typedId.trim().toUpperCase().slice(0, 40)}`;
+  const counted = [
+    await limit('pin-ip', network, 100, 15 * MINUTE),
+    await limit('pin-ip-day', network, 300, DAY),
+    await idTries(school, idKey, false),
+    await idTries(school, idKey, true),
+  ];
+  await db();
+  const member = loginId
+    ? await withWorkspace(school.id, () => Membership.findOne({ loginId }, { userId: 1, status: 1, pinHash: 1 }).lean())
+    : null;
+  const matches = await verifyPassword(member?.pinHash ?? (await decoyHash()), pin);
+  if (!member?.pinHash || !matches) {
+    throw new AppError('UNAUTHENTICATED', 'That ID and PIN do not match. Check the slip you were given.');
+  }
+  await Promise.all(counted.map((c) => c.refund()));
+  const account = await User.findById(member.userId, { status: 1, sessionVersion: 1 }).lean();
+  if (!account || account.status === 'disabled') throw new AppError('FORBIDDEN', 'This account has been turned off.');
+  if (member.status !== 'active')
+    throw new AppError('FORBIDDEN', `${school.name} has paused your access. Ask them about it.`);
+  const now = new Date();
+  await Promise.all([
+    User.updateOne({ _id: account._id }, { $set: { status: 'active', lastLoginAt: now } }),
+    withWorkspace(school.id, () => Membership.updateOne({ _id: member._id }, { $set: { lastUsedAt: now } })),
+  ]);
+  return { id: String(account._id), sessionVersion: account.sessionVersion };
 }

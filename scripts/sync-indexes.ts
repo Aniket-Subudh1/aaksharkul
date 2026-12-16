@@ -42,14 +42,17 @@ import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 
-// Creates collections and declared indexes. Drops only the indexes named below, which no model declares any more; never
-// any other (no syncIndexes()).
-const retired = [
+// Creates collections and declared indexes. Drops only the indexes named below, which no model declares any more, before
+// creating the rest; never any other (no syncIndexes()).
+const retired: Readonly<Record<string, readonly string[]>> = {
   // T7b: `otps.linkId` became `contextId`. Left in place, these unique indexes would see every new row's linkId as
   // empty and refuse a second code to one e-mail for another link or workspace.
-  { model: Otp, name: 'email_1_linkId_1' },
-  { model: Otp, name: 'email_1_purpose_1_linkId_1' },
-];
+  Otp: ['email_1_linkId_1', 'email_1_purpose_1_linkId_1'],
+  // T7b: an account may have no e-mail, so its unique index counts only accounts that have one.
+  User: ['email_1'],
+  // T7b: People's search also finds an ID; a collection has one text index.
+  Membership: ['workspaceId_1_name_text_email_text_rollNo_text'],
+};
 const models = [
   Workspace,
   User,
@@ -96,12 +99,12 @@ const models = [
 await db();
 for (const m of models) {
   await m.createCollection();
+  for (const name of retired[m.modelName] ?? []) {
+    if (!(await m.collection.indexExists(name))) continue;
+    await m.collection.dropIndex(name);
+    log.info('index dropped', { collection: m.collection.collectionName, index: name });
+  }
   await m.createIndexes();
   log.info('indexes ensured', { collection: m.collection.collectionName });
-}
-for (const { model, name } of retired) {
-  if (!(await model.collection.indexExists(name))) continue;
-  await model.collection.dropIndex(name);
-  log.info('index dropped', { collection: model.collection.collectionName, index: name });
 }
 await mongoose.disconnect();

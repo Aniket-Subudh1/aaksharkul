@@ -303,7 +303,7 @@ export async function getOfferingCourse(offeringId: string): Promise<OfferingCou
   };
 }
 
-export type FacultyMatch = { id: string; name: string; email: string };
+export type FacultyMatch = { id: string; name: string; email: string | null };
 
 // The coordinator picker: the workspace's teachers whose name or e-mail matches what was typed (20 at most).
 export async function listFacultyMatches(q: string): Promise<FacultyMatch[]> {
@@ -322,5 +322,5 @@ export async function listFacultyMatches(q: string): Promise<FacultyMatch[]> {
     .sort({ name: 1 })
     .limit(20)
     .lean();
-  return docs.map((m) => ({ id: String(m.userId), name: m.name, email: m.email }));
+  return docs.map((m) => ({ id: String(m.userId), name: m.name, email: m.email ?? null }));
 }

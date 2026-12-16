@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getCatalogCourse, listFacultyMatches, type CatalogCourse } from '@/lib/data/courses';
 import { creditTotal, formatCredits, type ReadinessKey } from '@/lib/domain/catalog';
+import { contactOf } from '@/lib/domain/student-id';
 import type { ActionResult } from '@/lib/errors';
 import { statusTone } from '@/lib/format';
 import { CATALOG_LIMITS, OUTCOME_CODES } from '@/lib/schemas/structure';
@@ -380,7 +381,7 @@ async function CoordinatorDialog({ course, search }: { course: CatalogCourse; se
           <Choice value={current.id} checked label={current.name} detail="Current coordinator" />
         )}
         {matches.map((m) => (
-          <Choice key={m.id} value={m.id} checked={m.id === current?.id} label={m.name} detail={m.email} />
+          <Choice key={m.id} value={m.id} checked={m.id === current?.id} label={m.name} detail={contactOf(m)} />
         ))}
         {search && matches.length === 0 && (
           <p className="text-muted-foreground text-sm">No faculty member matches “{search}”.</p>

@@ -125,8 +125,8 @@ async function requireCode(link: LinkRead, accessCode: string | undefined) {
   await tries.refund();
 }
 
-function requireDomain(link: LinkRead, email: string) {
-  if (!emailAllowed(email, link.allowedDomains)) {
+function requireDomain(link: LinkRead, email: string | null) {
+  if (link.allowedDomains.length > 0 && !(email && emailAllowed(email, link.allowedDomains))) {
     throw new AppError('FORBIDDEN', `This link is for addresses at ${link.allowedDomains.join(', ')}.`);
   }
 }

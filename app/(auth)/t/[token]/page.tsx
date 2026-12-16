@@ -158,11 +158,11 @@ function Hidden({ landing, askCode }: { landing: LinkLanding; askCode: boolean }
 const domainHint = (landing: LinkLanding) =>
   landing.domains.length > 0 ? `Use an address at ${landing.domains.join(' or ')}.` : undefined;
 
-function NotYou({ token, viewer }: { token: string; viewer: { name: string; email: string } }) {
+function NotYou({ token, viewer }: { token: string; viewer: { name: string; contact: string } }) {
   return (
     <form action={leaveLink} className="text-muted-foreground text-center text-sm">
       <input type="hidden" name="token" value={token} />
-      Signed in as <b className="text-foreground font-semibold">{viewer.name}</b> ({viewer.email}). Not you?{' '}
+      Signed in as <b className="text-foreground font-semibold">{viewer.name}</b> ({viewer.contact}). Not you?{' '}
       <button type="submit" className="text-foreground font-medium underline underline-offset-4">
         Sign out
       </button>

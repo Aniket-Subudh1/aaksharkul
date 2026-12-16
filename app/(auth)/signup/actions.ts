@@ -175,7 +175,9 @@ export const resendSignupCode = publicAction(ResendSignupInput, async ({ otpId, 
 // becomes the one this browser works in through `/switch`, opened as a page load (a redirect from here would render Home
 // in this request, which read the viewer before the workspace existed).
 export const createWorkspace = action({ input: CreateWorkspaceInput, can: 'account' }, async ({ name }, viewer) => {
+  // T7b: never from a workspace's address, where a person is only a student, nor for an account with no e-mail.
+  if (viewer.learner || !viewer.email) throw new AppError('FORBIDDEN', 'Create a workspace on the main site.');
   await limit('workspace-create', viewer.id, 5, DAY);
-  const { slug } = await createWorkspaceFor(viewer, name);
+  const { slug } = await createWorkspaceFor({ id: viewer.id, name: viewer.name, email: viewer.email }, name);
   return { next: `/switch?w=${slug}&next=%2Fhome` };
 });

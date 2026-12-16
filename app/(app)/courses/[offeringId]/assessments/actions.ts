@@ -20,6 +20,7 @@ import { rubricTotal } from '@/lib/domain/grading';
 import { isPermutation } from '@/lib/domain/order';
 import { plainText } from '@/lib/domain/rich-text';
 import { roundHalfUp } from '@/lib/domain/round';
+import { cleanLoginId } from '@/lib/domain/student-id';
 import { earnsCertificate } from '@/lib/domain/test-files';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { parseIstLocal } from '@/lib/domain/time';
@@ -477,14 +478,15 @@ export const reorderSections = action({ input: ReorderSections, can: 'member' },
   refresh();
 });
 
-// TP-07: extra minutes for one person, found by email or roll number; a running attempt gets them at once. Audited,
-// as the time a person had bears on their marks.
+// TP-07: extra minutes for one person, found by email, roll number or (T7b) the ID they sign in with; a running attempt
+// gets them at once. Audited, as the time a person had bears on their marks.
 export const setExtraTime = action({ input: SetExtraTime, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   const who = input.who.trim();
-  // M19: someone in this workspace, by the e-mail or roll number it keeps for them.
+  // M19: someone in this workspace, by the e-mail, roll number or ID it keeps for them.
+  const loginId = cleanLoginId(who);
   const member = await Membership.findOne(
-    { $or: [{ email: who.toLowerCase() }, { rollNo: who.toUpperCase() }] },
+    { $or: [{ email: who.toLowerCase() }, { rollNo: who.toUpperCase() }, ...(loginId ? [{ loginId }] : [])] },
     { userId: 1 },
   ).lean();
   const person = member && { _id: member.userId };

@@ -911,7 +911,7 @@ describe('Home and the skill roster', () => {
     await attempt(running._id, 1, null, 'in_progress');
     await signInAs(w.faculty);
     const roster = await listRoster(w.offeringId, 1);
-    const skill = Object.fromEntries(roster.rows.map((r) => [r.email, r.skill]));
+    const skill = Object.fromEntries(roster.rows.map((r) => [r.contact, r.skill]));
     expect(skill[w.student.email]).toMatchObject({ quizzesAttempted: 2, quizAvgPct: 80 });
     expect(skill[w.second.email]).toMatchObject({ quizzesAttempted: 0, quizAvgPct: 0 });
   });

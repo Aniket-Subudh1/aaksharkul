@@ -24,6 +24,7 @@ import { lessonCounts } from '@/lib/data/learning';
 import { getSettings } from '@/lib/data/settings';
 import { countedScore } from '@/lib/domain/attempts';
 import { attendancePct, shortOfAttendance } from '@/lib/domain/attendance';
+import { contactOf } from '@/lib/domain/student-id';
 import { quizAveragePct } from '@/lib/domain/grading';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { formatDate } from '@/lib/format';
@@ -398,9 +399,9 @@ export type Classroom = {
   credits: { theory: number; practice: number; project: number };
   coverKey: string | null;
   // The offering's teachers; `coordinator` marks the one who keeps the catalogue course (the People tab's staff card).
-  faculty: { id: string; name: string; email: string; coordinator: boolean }[];
+  faculty: { id: string; name: string; email: string | null; coordinator: boolean }[];
   // M14 (ROL-04): the offering's teaching assistants.
-  assistants: { id: string; name: string; email: string }[];
+  assistants: { id: string; name: string; email: string | null }[];
   access: OfferingAccess;
   // Whoever teaches or runs the offering changes enrolment, the plan, the cover and its teaching assistants; whoever
   // oversees it only looks, and a teaching assistant (`access` assist) does the day-to-day work but not these.
@@ -463,10 +464,10 @@ async function classroomFacts(
     ]),
     Enrollment.countDocuments({ offeringId, status: 'active' }),
   ]);
-  const person = (u: { _id: Types.ObjectId; name: string; email: string }) => ({
+  const person = (u: { _id: Types.ObjectId; name: string; email?: string | null }) => ({
     id: String(u._id),
     name: u.name,
-    email: u.email,
+    email: u.email ?? null,
   });
   const totals = lessonTotals[0];
   return {
@@ -655,7 +656,8 @@ export type RosterRow = {
   id: string;
   rollNo: string;
   name: string;
-  email: string;
+  // The e-mail, or the ID of a student without one (contactOf).
+  contact: string;
   status: 'active' | 'dropped';
   // Skill offerings only (SKL-02, T9); null for UGC offerings.
   skill: {
@@ -736,7 +738,7 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
         }
       : {}),
   };
-  const projection = { userId: 1, name: 1, email: 1, rollNo: 1 };
+  const projection = { userId: 1, name: 1, email: 1, rollNo: 1, loginId: 1 };
   const [students, total] =
     filter.sort === 'engagement'
       ? // M10 T4: the lowest score first, those without one last; the matching students are a bounded set (A-83).
@@ -878,7 +880,7 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
           id: String(enrolment._id),
           rollNo: student.rollNo ?? '—',
           name: student.name,
-          email: student.email,
+          contact: contactOf(student),
           status: enrolment.status,
           skill: skill
             ? {

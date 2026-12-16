@@ -30,7 +30,8 @@ type Status = 'invited' | 'active' | 'suspended';
 export type UserRow = {
   id: string;
   name: string;
-  email: string;
+  // T7b: null for a student who signs in with an ID, which is then their identifier.
+  email: string | null;
   roleNames: string[];
   status: Status;
   identifier: string | null;
@@ -77,7 +78,16 @@ export async function listUsers(
     ...(filters.status ? { status: filters.status } : {}),
   };
   const [docs, total, roles] = await Promise.all([
-    Membership.find(filter, { userId: 1, name: 1, email: 1, roleIds: 1, status: 1, rollNo: 1, employeeId: 1 })
+    Membership.find(filter, {
+      userId: 1,
+      name: 1,
+      email: 1,
+      roleIds: 1,
+      status: 1,
+      rollNo: 1,
+      employeeId: 1,
+      loginId: 1,
+    })
       // A word search lists the closest matches first (text score); otherwise the usual order.
       .sort('$text' in filter ? { score: { $meta: 'textScore' }, _id: -1 } : { _id: -1 })
       .skip((page - 1) * pageSize)
@@ -96,10 +106,10 @@ export async function listUsers(
     rows: docs.map((m) => ({
       id: String(m.userId),
       name: m.name,
-      email: m.email,
+      email: m.email ?? null,
       roleNames: m.roleIds.flatMap((id) => nameOf.get(String(id)) ?? []),
       status: m.status === 'suspended' ? 'suspended' : invited.has(String(m.userId)) ? 'invited' : 'active',
-      identifier: m.rollNo ?? m.employeeId ?? null,
+      identifier: m.rollNo ?? m.employeeId ?? m.loginId ?? null,
     })),
     total,
     roles,
@@ -148,12 +158,12 @@ export async function getUserDetail(id: string): Promise<UserDetail> {
   return {
     id: String(member.userId),
     name: member.name,
-    email: member.email,
+    email: member.email ?? null,
     roleNames: held.map((r) => r.name),
     roleIds: held.map((r) => r.id),
     presets: held.flatMap((r) => (r.preset ? [r.preset] : [])),
     status: member.status === 'suspended' ? 'suspended' : user.status === 'invited' ? 'invited' : 'active',
-    identifier: member.rollNo ?? member.employeeId ?? null,
+    identifier: member.rollNo ?? member.employeeId ?? member.loginId ?? null,
     rollNo: member.rollNo ?? null,
     employeeId: member.employeeId ?? null,
     department: department?.name ?? null,

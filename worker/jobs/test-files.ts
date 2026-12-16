@@ -12,6 +12,7 @@ import { correctText, figuresOf, givenText, rulesOf, type ResultFigures } from '
 import { countedAttempt } from '@/lib/domain/attempts';
 import { difficultyLabel, rankAll } from '@/lib/domain/results';
 import { docOf, plainText } from '@/lib/domain/rich-text';
+import { contactOf } from '@/lib/domain/student-id';
 import { codeFromBytes, earnsCertificate, pdfSafe } from '@/lib/domain/test-files';
 import { buildKey, sanitizeFileName } from '@/lib/domain/uploads';
 import { env } from '@/lib/env';
@@ -52,7 +53,10 @@ const HANDED_IN = ['submitted', 'graded'] as const;
 
 type Test = NonNullable<Awaited<ReturnType<typeof readTest>>>;
 type Paper = NonNullable<Awaited<ReturnType<typeof readPaper>>>;
-type Person = { name: string; email: string; rollNo?: string | null };
+// T7b (LRN-07): a student who signs in with an ID has no e-mail; the ID is printed in its place.
+type Person = { name: string; email?: string | null; rollNo?: string | null; loginId?: string | null };
+const reachedBy = (person: Person): [string, string] =>
+  person.email ? ['Email', person.email] : ['ID', person.loginId ?? '—'];
 type Context = {
   line: string;
   takers: 'students' | 'candidates';
@@ -80,7 +84,7 @@ async function peopleOf(ids: Types.ObjectId[]): Promise<Map<string, Person>> {
   for (let at = 0; at < ids.length; at += 1000) {
     const found = await Membership.find(
       { userId: { $in: ids.slice(at, at + 1000) } },
-      { userId: 1, name: 1, email: 1, rollNo: 1 },
+      { userId: 1, name: 1, email: 1, rollNo: 1, loginId: 1 },
     ).lean();
     for (const person of found) people.set(String(person.userId), person);
   }
@@ -283,7 +287,7 @@ function drawScorecard(
   heading(doc, 'Scorecard', test, context);
   facts(doc, [
     ['Name', person.name],
-    ['Email', person.email],
+    reachedBy(person),
     ...(person.rollNo ? [['Roll no.', person.rollNo] satisfies [string, string]] : []),
     ['Handed in', paper.submittedAt ? formatDateTime(paper.submittedAt) : '—'],
   ]);
@@ -467,7 +471,7 @@ async function drawReports(doc: PDFKit.PDFDocument, test: Test, context: Context
       ];
       facts(doc, [
         ['Name', person.name],
-        ['Email', person.email],
+        reachedBy(person),
         ...(person.rollNo ? [['Roll no.', person.rollNo] satisfies [string, string]] : []),
         ['Attempt', `${paper.attemptNo} of ${tries}${counted.has(String(paper._id)) ? ', the one that counts' : ''}`],
         ['Handed in', when.join(' · ')],
@@ -528,7 +532,19 @@ async function writeResults(path: string, test: Test, context: Context): Promise
 
   const bold = (value: string) => ({ value, fontWeight: 'bold' as const });
   const header: Row = [
-    ...['Rank', 'Name', 'Email', 'Roll no.', 'Attempts', 'Attempt', 'Handed in', 'Late', 'Status', 'Marks', 'Out of'],
+    ...[
+      'Rank',
+      'Name',
+      'Email or ID',
+      'Roll no.',
+      'Attempts',
+      'Attempt',
+      'Handed in',
+      'Late',
+      'Status',
+      'Marks',
+      'Out of',
+    ],
     ...['Percentage', 'Rating', 'Percentile', 'Serious warnings', 'Marks off'],
     ...test.sections.map((section) => section.title),
     ...test.items.map((item, i) => `Q${i + 1} (${item.maxMarks})`),
@@ -551,7 +567,7 @@ async function writeResults(path: string, test: Test, context: Context): Promise
       data.push([
         rank?.rank ?? null,
         person?.name ?? 'Unknown',
-        person?.email ?? null,
+        (person && contactOf(person)) || null,
         person?.rollNo ?? null,
         tries,
         shown.attemptNo,
@@ -650,7 +666,10 @@ async function build(
 
   const paper = file.submissionId ? await readPaper(file.submissionId) : null;
   if (!paper || paper.status !== 'graded' || typeof paper.total !== 'number') return null;
-  const person = await Membership.findOne({ userId: paper.studentId }, { name: 1, email: 1, rollNo: 1 }).lean();
+  const person = await Membership.findOne(
+    { userId: paper.studentId },
+    { name: 1, email: 1, rollNo: 1, loginId: 1 },
+  ).lean();
   if (!person) return null;
   const stats = test.status === 'results_published' ? await TestStats.findById(test._id, { takers: 1 }).lean() : null;
   const figures = figuresOf(test, paper, paper.total, { takers: stats?.takers ?? null, cos: context.cos });

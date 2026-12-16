@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import mongoose, { Types } from 'mongoose';
 import { hashPassword } from '@/lib/auth/password';
+import { giveIds } from '@/lib/data/student-ids';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { addEngagement, snapshotEngagement } from '@/lib/data/engagement';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
@@ -100,6 +101,8 @@ const workspace = found(
         name: 'Demo University',
         slug: 'demo-university',
         kind: 'university',
+        // T7b: a University adds its students; nobody joins by signing in at its address.
+        joining: 'added',
         modules: [
           ...KIND_MODULES.university,
           'evaluation',
@@ -290,6 +293,35 @@ await withWorkspace(String(workspace._id), async () => {
       };
     }),
   );
+
+  // T7b (LRN-07): three students in section B have no e-mail and sign in with an ID and a PIN; every student gets an ID.
+  // The PINs are shown once, here, as the teacher's sheet would show them.
+  const studentRole = found(roleIds.get('student'), 'the Student role');
+  for (const [i, name] of ['Ritika Behera', 'Sanjay Nayak', 'Pooja Pradhan'].entries()) {
+    const rollNo = `2501CSE0${21 + i}`;
+    if (await Membership.exists({ rollNo })) continue;
+    const account = await User.create({ name, status: 'active' });
+    await Membership.create({
+      userId: account._id,
+      name,
+      roleIds: [studentRole],
+      addedBy: owner._id,
+      rollNo,
+      programId: program._id,
+      batchId: batch._id,
+      section: 'B',
+      departmentId: department._id,
+    });
+  }
+  const withoutId = await Membership.find(
+    { roleIds: studentRole, loginId: { $exists: false } },
+    { userId: 1, email: 1 },
+  ).lean();
+  const noEmail = new Set(withoutId.flatMap((m) => (m.email ? [] : [String(m.userId)])));
+  const sheet = withoutId.length > 0 ? await giveIds(withoutId.map((m) => ({ userId: String(m.userId) }))) : [];
+  for (const slip of sheet.filter((s) => noEmail.has(s.userId))) {
+    console.log(`Student without an e-mail: ${slip.name}, ID ${slip.loginId}, PIN ${slip.pin}`);
+  }
 
   const faculty1 = found(await User.findOne({ email: 'faculty1@seed.example.test' }, { _id: 1 }).lean(), 'faculty1');
   const faculty2 = found(await User.findOne({ email: 'faculty2@seed.example.test' }, { _id: 1 }).lean(), 'faculty2');
@@ -781,7 +813,7 @@ const clubPerson = (name: string) =>
 const runner = clubPerson('faculty2');
 if (!(await Workspace.exists({ slug: CLUB }))) {
   await createWorkspaceFor(
-    { id: String(runner._id), name: runner.name, email: runner.email },
+    { id: String(runner._id), name: runner.name, email: 'faculty2@seed.example.test' },
     'Evening Coding Club',
     'institute',
   );

@@ -372,16 +372,16 @@ export function WorkspaceTab({ id, slug, name }: TabWorkspace) {
 }
 
 // FleetYo's account panel at the foot of the sidebar: the initials, name and role over an up-and-down caret, opening
-// the menu with the email, Profile and Sign out. Folded to the rail, only the initials show. Profile closes the phone's
+// the menu with the email (or a student's ID), Profile and Sign out. Folded to the rail, only the initials show. Profile closes the phone's
 // sheet, as the menu's links do.
 export function AppAccount({
   name,
-  email,
+  contact,
   role,
   initials,
 }: {
   name: string;
-  email: string;
+  contact: string;
   role: string;
   initials: string;
 }) {
@@ -403,7 +403,7 @@ export function AppAccount({
       <DropdownMenuContent side="top" align="start" className="w-(--radix-dropdown-menu-trigger-width) min-w-60">
         <DropdownMenuLabel className="grid font-normal">
           <span className="truncate font-medium">{name}</span>
-          <span className="text-muted-foreground truncate text-xs">{email}</span>
+          <span className="text-muted-foreground truncate text-xs">{contact}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>

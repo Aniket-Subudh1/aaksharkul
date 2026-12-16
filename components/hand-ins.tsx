@@ -158,7 +158,7 @@ export async function HandInsView({
                   </Avatar>
                   <span className="grid min-w-0">
                     <span className="truncate font-semibold">{row.student.name}</span>
-                    <span className="text-muted-foreground truncate text-xs">{row.student.email}</span>
+                    <span className="text-muted-foreground truncate text-xs">{row.student.contact}</span>
                   </span>
                 </span>
               ),

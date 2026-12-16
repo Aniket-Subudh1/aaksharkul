@@ -20,7 +20,7 @@ export const POST = publicRoute(Input, async ({ passcode, name }, { token = '' }
   const join = await joinToken({
     roomName: doc.roomName,
     userId: person.id,
-    name: person.name ?? person.email,
+    name: person.kind === 'member' ? person.name : (person.name ?? person.email),
     role: 'guest',
     rights: { ...ALL_RIGHTS, ...doc.studentsMay },
   });

@@ -827,7 +827,7 @@ export function AssessmentRunner({
   // TP-08: the taker's email and the time across the page, so a photo of the screen says whose it was.
   const watermark = p
     ? `url("data:image/svg+xml,${encodeURIComponent(
-        `<svg xmlns='http://www.w3.org/2000/svg' width='340' height='180'><text x='20' y='100' transform='rotate(-20 170 90)' font-family='sans-serif' font-size='13' fill='rgba(128,128,128,0.16)'>${escapeXml(attempt.takerEmail)} · ${now === 0 ? '' : formatTime(new Date(Math.floor(now / 60) * 60_000))}</text></svg>`,
+        `<svg xmlns='http://www.w3.org/2000/svg' width='340' height='180'><text x='20' y='100' transform='rotate(-20 170 90)' font-family='sans-serif' font-size='13' fill='rgba(128,128,128,0.16)'>${escapeXml(attempt.takerContact)} · ${now === 0 ? '' : formatTime(new Date(Math.floor(now / 60) * 60_000))}</text></svg>`,
       )}")`
     : null;
   const limit = p?.hardLimit ?? 0;

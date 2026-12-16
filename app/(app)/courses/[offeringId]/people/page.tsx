@@ -31,6 +31,7 @@ import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/cn';
 import { getClassroom, listRoster, type Roster, type RosterRow, type Classroom } from '@/lib/data/classroom';
 import type { EngagementSignals } from '@/lib/domain/engagement';
+import { contactOf } from '@/lib/domain/student-id';
 import { istDateToDate } from '@/lib/domain/time';
 import {
   BAND_LABEL,
@@ -411,7 +412,7 @@ function columns(roster: Roster, classroom: Classroom) {
           </Avatar>
           <span className="grid min-w-0">
             <span className="truncate font-semibold group-hover:underline">{s.name}</span>
-            <span className="text-muted-foreground truncate text-xs">{s.email}</span>
+            <span className="text-muted-foreground truncate text-xs">{s.contact}</span>
           </span>
         </Link>
       ),
@@ -544,7 +545,7 @@ function AssistantsDialog({ classroom }: { classroom: Classroom }) {
       <div className="grid gap-2">
         <PeoplePicker
           name="assistants[]"
-          initial={classroom.assistants.map((a) => ({ id: a.id, name: a.name, detail: a.email, staff: true }))}
+          initial={classroom.assistants.map((a) => ({ id: a.id, name: a.name, detail: contactOf(a), staff: true }))}
           max={10}
           scope="faculty"
           placeholder="Search faculty by name or email"

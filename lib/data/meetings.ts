@@ -20,6 +20,7 @@ import {
   type RoomPoll,
 } from '@/lib/data/live';
 import { rolesGranting } from '@/lib/data/members';
+import { contactOf } from '@/lib/domain/student-id';
 import { db } from '@/lib/db';
 import { joinToken, recordingEnabled } from '@/lib/integrations/live';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -43,11 +44,12 @@ export type Person = { id: string; name: string; detail: string; staff: boolean 
 type Candidate = {
   userId: Types.ObjectId;
   name: string;
-  email: string;
+  email?: string | null;
   rollNo?: string | null;
+  loginId?: string | null;
   roleIds: Types.ObjectId[];
 };
-const CANDIDATE_FIELDS = { userId: 1, name: 1, email: 1, rollNo: 1, roleIds: 1 } as const;
+const CANDIDATE_FIELDS = { userId: 1, name: 1, email: 1, rollNo: 1, loginId: 1, roleIds: 1 } as const;
 
 const holds = (p: Candidate, granting: Types.ObjectId[]) => p.roleIds.some((id) => granting.some((r) => r.equals(id)));
 
@@ -83,7 +85,7 @@ async function invitable(viewer: Viewer, people: Candidate[], hosts: Types.Objec
 const personOf = (p: Candidate, hosts: Types.ObjectId[]): Person => ({
   id: String(p.userId),
   name: p.name,
-  detail: p.rollNo ?? p.email,
+  detail: p.rollNo ?? contactOf(p),
   staff: holds(p, hosts),
 });
 
@@ -448,7 +450,7 @@ export async function findLinkedMeeting(token: string) {
     User.findOne({ _id: userId, status: { $ne: 'disabled' } }, { name: 1, email: 1 }).lean(),
   ]);
   if (!doc?.meeting || !user) return null;
-  const person = { kind: 'member' as const, id: holder.userId, name: user.name, email: user.email };
+  const person = { kind: 'member' as const, id: holder.userId, name: user.name, email: user.email ?? null };
   return { doc: { ...doc, meeting: doc.meeting }, person };
 }
 
@@ -456,7 +458,9 @@ export type MeetingLink = {
   sessionId: string;
   session: LiveSessionRow;
   hosts: string;
-  person: { kind: 'guest' | 'member'; name: string | null; email: string };
+  // A guest may have given no name; a member may have no e-mail (T7b, a student with an ID).
+  person:
+    { kind: 'guest'; name: string | null; email: string } | { kind: 'member'; name: string; email: string | null };
   // Signed in as the person the link names: their own room opens instead.
   signedIn: boolean;
   removed: boolean;
@@ -493,7 +497,7 @@ async function meetingLink(token: string): Promise<MeetingLink> {
     sessionId,
     session: toRow(doc, new Date()),
     hosts: doc.meeting.hostIds.map((id) => hosts.find((u) => u._id.equals(id))?.name ?? 'Someone').join(', '),
-    person: { kind: person.kind, name: person.name, email: person.email },
+    person,
     signedIn: person.kind === 'member' && viewer?.id === person.id,
     removed,
     asksPasscode: Boolean(doc.meeting.passcode),
@@ -503,7 +507,7 @@ async function meetingLink(token: string): Promise<MeetingLink> {
       ? await joinToken({
           roomName: doc.roomName,
           userId: person.id,
-          name: person.name ?? person.email,
+          name: person.kind === 'member' ? person.name : (person.name ?? person.email),
           role: 'guest',
           rights: { ...ALL_RIGHTS, ...doc.studentsMay },
         })
