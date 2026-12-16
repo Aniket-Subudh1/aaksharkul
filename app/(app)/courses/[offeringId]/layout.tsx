@@ -1,6 +1,5 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import { EyeIcon, ImageIcon } from '@phosphor-icons/react/ssr';
 import { clearOfferingCover, setOfferingCover } from '../actions';
 import { ActionForm, FieldErrors } from '@/components/action-form';
@@ -12,7 +11,6 @@ import { TabNav } from '@/components/tab-nav';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { getWorkspace, type Workspace } from '@/lib/data/workspace';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
 import { formatDuration, initials, statusTone } from '@/lib/format';
@@ -186,18 +184,9 @@ function CoverDialog({ workspace }: { workspace: Workspace }) {
 export default function WorkspaceLayout({ children, params }: LayoutProps<'/courses/[offeringId]'>) {
   return (
     <>
-      <Suspense
-        fallback={
-          <>
-            <Skeleton className="mb-4 h-36 w-full rounded-lg" />
-            <Skeleton className="mb-6 h-12 w-96 max-w-full rounded-md lg:mb-8" />
-          </>
-        }
-      >
-        <Preload>
-          <WorkspaceHeader params={params} />
-        </Preload>
-      </Suspense>
+      <Preload>
+        <WorkspaceHeader params={params} />
+      </Preload>
       {children}
     </>
   );

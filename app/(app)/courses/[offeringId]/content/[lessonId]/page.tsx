@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -25,7 +25,6 @@ import {
   VideoCameraIcon,
 } from '@phosphor-icons/react/ssr';
 import type { Icon } from '@phosphor-icons/react';
-import Loading from '../../../../loading';
 import {
   addLessonNotes,
   clearLessonThumb,
@@ -76,11 +75,7 @@ const KIND: Record<LessonKind, { label: string; icon: PageIconName; glyph: Icon 
 };
 
 export default function LessonPage({ params }: PageProps<'/courses/[offeringId]/content/[lessonId]'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <LessonView params={params} />
-    </Suspense>
-  );
+  return <LessonView params={params} />;
 }
 
 async function LessonView({ params }: { params: PageProps<'/courses/[offeringId]/content/[lessonId]'>['params'] }) {

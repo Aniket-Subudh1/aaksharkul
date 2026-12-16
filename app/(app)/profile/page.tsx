@@ -1,10 +1,8 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { LockKeyIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../loading';
 import { changePassword, signOutEverywhere, startGithubLink, unlinkGithub } from './actions';
 import { ActionForm, Field } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
@@ -33,11 +31,9 @@ const GITHUB_RESULT = {
 
 export default function ProfilePage({ searchParams }: PageProps<'/profile'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Profile searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Profile searchParams={searchParams} />
+    </Preload>
   );
 }
 

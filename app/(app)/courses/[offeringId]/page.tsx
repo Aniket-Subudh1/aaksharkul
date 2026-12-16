@@ -1,9 +1,7 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRightIcon, PlayIcon, VideoCameraIcon } from '@phosphor-icons/react/ssr';
-import Loading from '../../loading';
 import { Checklist } from '@/components/checklist';
 import { BloomChip } from '@/components/bloom-chip';
 import { DateTile } from '@/components/date-tile';
@@ -32,11 +30,7 @@ import { formatPct, formatTime } from '@/lib/format';
 export const metadata: Metadata = { title: 'Course overview' };
 
 export default function OverviewPage({ params }: PageProps<'/courses/[offeringId]'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Overview params={params} />
-    </Suspense>
-  );
+  return <Overview params={params} />;
 }
 
 // Design "Frame A" Overview (17 Oct 2026): a few cards that each lead somewhere, instead of one long page. The full

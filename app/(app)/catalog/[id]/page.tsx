@@ -1,11 +1,10 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowSquareOutIcon, PencilSimpleIcon, SealCheckIcon, WarningIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../loading';
 import { markReviewed, reimportCourse, saveCourse, saveSessionPlan, setCoordinator } from '../actions';
 import { CourseFields } from '../course-fields';
 import { ActionForm } from '@/components/action-form';
@@ -62,11 +61,9 @@ const EDITOR: Record<ReadinessKey, string> = {
 
 export default function CoursePage({ params, searchParams }: PageProps<'/catalog/[id]'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Course params={params} searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Course params={params} searchParams={searchParams} />
+    </Preload>
   );
 }
 

@@ -1,4 +1,3 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -20,7 +19,6 @@ import {
   UploadSimpleIcon,
 } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../loading';
 import {
   createLesson,
   deleteLesson,
@@ -85,11 +83,7 @@ const Search = z.object({
 });
 
 export default function ContentPage({ params, searchParams }: PageProps<'/courses/[offeringId]/content'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <ContentView params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <ContentView params={params} searchParams={searchParams} />;
 }
 
 async function ContentView({

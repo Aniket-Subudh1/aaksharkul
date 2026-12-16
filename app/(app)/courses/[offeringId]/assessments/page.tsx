@@ -1,10 +1,8 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../loading';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { NewAssessmentDialog } from '@/components/new-assessment-dialog';
@@ -32,11 +30,7 @@ const Search = z.object({
 });
 
 export default function AssessmentsPage({ params, searchParams }: PageProps<'/courses/[offeringId]/assessments'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Assessments params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Assessments params={params} searchParams={searchParams} />;
 }
 
 async function Assessments({

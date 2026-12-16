@@ -1,10 +1,9 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { ArrowsClockwiseIcon, PlusIcon, TrashIcon, UserSwitchIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../loading';
 import {
   createOfferings,
   deleteOffering,
@@ -54,11 +53,9 @@ const Search = z.object({
 
 export default function OfferingsPage({ searchParams }: PageProps<'/admin/offerings'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Offerings searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Offerings searchParams={searchParams} />
+    </Preload>
   );
 }
 

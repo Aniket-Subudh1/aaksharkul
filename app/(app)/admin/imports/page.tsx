@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CloudArrowDownIcon, DownloadSimpleIcon, FileArrowUpIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../loading';
+import { PageSkeleton } from '@/components/page-skeleton';
 import { importCourseList, startCoursewareImport } from './actions';
 import { Field } from '@/components/action-form';
 import { DataTable, EmptyState } from '@/components/data-table';
@@ -42,7 +42,7 @@ const MODES = [
 
 export default function ImportsPage({ searchParams }: PageProps<'/admin/imports'>) {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton />}>
       <Imports searchParams={searchParams} />
     </Suspense>
   );

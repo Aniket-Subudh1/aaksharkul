@@ -1,11 +1,9 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../loading';
 import { saveProgram } from '../actions';
 import { Field } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
@@ -32,11 +30,9 @@ const Search = z.object({
 
 export default function ProgramsPage({ searchParams }: PageProps<'/admin/programs'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Programs searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Programs searchParams={searchParams} />
+    </Preload>
   );
 }
 

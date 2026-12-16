@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import { z } from 'zod';
-import Loading from '../../loading';
+import { PageSkeleton } from '@/components/page-skeleton';
 import { SlidersHorizontalIcon } from '@phosphor-icons/react/ssr';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
@@ -28,7 +28,7 @@ const Search = z.object({
 
 export default function AuditPage({ searchParams }: PageProps<'/admin/audit'>) {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton />}>
       <Audit searchParams={searchParams} />
     </Suspense>
   );

@@ -4,6 +4,8 @@ import { connection } from 'next/server';
 import { BellIcon, CalendarBlankIcon } from '@phosphor-icons/react/ssr';
 import { AppAccount, AppBreadcrumb, AppNav } from '@/components/app-nav';
 import { BrandMark } from '@/components/brand-mark';
+import { NavProgress } from '@/components/nav-progress';
+import { PageSkeleton } from '@/components/page-skeleton';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Sidebar,
@@ -92,6 +94,10 @@ async function Today() {
 export default function AppLayout({ children }: LayoutProps<'/'>) {
   return (
     <SidebarProvider className="[--sidebar-width-icon:5.375rem]! [--sidebar-width:17.125rem]!">
+      {/* It reads the address, which is not known when the shell is prerendered, so it has a boundary of its own. */}
+      <Suspense>
+        <NavProgress />
+      </Suspense>
       <Sidebar collapsible="icon" className="py-[1.125rem] pl-[1.125rem] group-data-[side=left]:border-r-0">
         <SidebarHeader className="surface h-15 shrink-0 flex-row items-center gap-2 py-0 pr-3 pl-4.5 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 in-data-[mobile=true]:mx-3 in-data-[mobile=true]:mt-3">
           <Link
@@ -147,7 +153,9 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
           </header>
         </div>
         <div className="motion-safe:animate-in motion-safe:fade-in-0 min-w-0 flex-1 motion-safe:duration-500">
-          {children}
+          {/* M18: this boundary belongs to the layout, so it shows on a full page load only; a click between pages keeps
+              the current one until the next is ready (a skeleton, once shown, stays 300 ms). */}
+          <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
         </div>
       </SidebarInset>
     </SidebarProvider>

@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../../loading';
+import { PageSkeleton } from '@/components/page-skeleton';
 import { GradeSheetCard } from '@/components/grade-sheet';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
@@ -18,7 +18,7 @@ const Search = z.object({ term: objectId.optional().catch(undefined) });
 
 export default function BatchSheetPage({ params, searchParams }: PageProps<'/admin/exams/[batchId]/[studentId]'>) {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton />}>
       <BatchSheet params={params} searchParams={searchParams} />
     </Suspense>
   );

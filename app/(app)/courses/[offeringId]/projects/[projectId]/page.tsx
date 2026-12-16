@@ -1,10 +1,8 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, ArrowsClockwiseIcon, PencilSimpleIcon, PlusIcon, WarningIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../../loading';
 import { deleteReview, deleteTask, moveTask, requestGithubSync } from '../actions';
 import { ProjectDialog } from '../project-dialog';
 import { LinkRepositoryForm, ReviewDialog, TaskDialog } from './project-forms';
@@ -24,11 +22,7 @@ export const metadata: Metadata = { title: 'Project' };
 const Search = z.object({ new: z.string().max(40).optional().catch(undefined) });
 
 export default function ProjectPage({ params, searchParams }: PageProps<'/courses/[offeringId]/projects/[projectId]'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Project params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Project params={params} searchParams={searchParams} />;
 }
 
 // M07 T6–T8 (P2 A, P3 A): one project — its GitHub activity or its board — and its reviews.

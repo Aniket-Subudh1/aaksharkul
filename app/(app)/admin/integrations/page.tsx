@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import Loading from '../../loading';
+import { PageSkeleton } from '@/components/page-skeleton';
 import { requestGithubSync } from '../../courses/[offeringId]/projects/actions';
 import { retryJob } from './actions';
 import { ActionForm } from '@/components/action-form';
@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: 'Integrations' };
 
 export default function IntegrationsPage() {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton />}>
       <Integrations />
     </Suspense>
   );

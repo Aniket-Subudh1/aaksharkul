@@ -1,9 +1,7 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { z } from 'zod';
-import Loading from '../../../loading';
 import { CourseSyllabus } from '@/components/course-syllabus';
 import { Fact } from '@/components/section';
 import { getOfferingCourse } from '@/lib/data/courses';
@@ -17,11 +15,9 @@ const Search = z.object({ new: z.string().max(60).optional().catch(undefined) })
 
 export default function SyllabusPage({ params, searchParams }: PageProps<'/courses/[offeringId]/syllabus'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Syllabus params={params} searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Syllabus params={params} searchParams={searchParams} />
+    </Preload>
   );
 }
 

@@ -1,9 +1,7 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, LockSimpleIcon } from '@phosphor-icons/react/ssr';
-import Loading from '../../../../../../loading';
 import { saveReviewMarks } from '../../../actions';
 import { ActionForm } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
@@ -20,11 +18,7 @@ export const metadata: Metadata = { title: 'Review' };
 export default function ReviewPage({
   params,
 }: PageProps<'/courses/[offeringId]/projects/[projectId]/reviews/[reviewId]'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Review params={params} />
-    </Suspense>
-  );
+  return <Review params={params} />;
 }
 
 // M07 T8 (P4): one review's marks — the policy's project rubric per member, saved together. Each member's project

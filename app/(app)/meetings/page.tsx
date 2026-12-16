@@ -1,10 +1,8 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowSquareOutIcon, PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../loading';
 import { DataTable } from '@/components/data-table';
 import { MeetingDialog } from '@/components/meeting-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -22,11 +20,7 @@ export const metadata: Metadata = { title: 'Meetings' };
 const Search = z.object({ page: pageParam.catch(1), up: pageParam.catch(1) });
 
 export default function MeetingsPage({ searchParams }: PageProps<'/meetings'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Meetings searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Meetings searchParams={searchParams} />;
 }
 
 const STATE: Record<MeetingRow['state'], string> = {

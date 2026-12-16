@@ -1,9 +1,7 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { z } from 'zod';
-import Loading from '../loading';
 import { EmptyState, PageNav } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { OfferingCard } from '@/components/offering-card';
@@ -27,11 +25,9 @@ const Search = z.object({
 
 export default function CoursesPage({ searchParams }: PageProps<'/courses'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Courses searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Courses searchParams={searchParams} />
+    </Preload>
   );
 }
 

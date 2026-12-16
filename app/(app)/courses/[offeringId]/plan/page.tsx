@@ -1,6 +1,5 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
@@ -12,7 +11,6 @@ import {
   WarningCircleIcon,
 } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../loading';
 import {
   addPlanSession,
   deletePlanSession,
@@ -55,11 +53,9 @@ const Search = z.object({ new: z.string().max(60).optional().catch(undefined) })
 
 export default function PlanPage({ params, searchParams }: PageProps<'/courses/[offeringId]/plan'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Plan params={params} searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Plan params={params} searchParams={searchParams} />
+    </Preload>
   );
 }
 

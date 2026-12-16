@@ -1,10 +1,8 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { PencilSimpleIcon, PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../loading';
 import { saveTerm } from '../actions';
 import { Field } from '@/components/action-form';
 import { EmptyState, PageNav } from '@/components/data-table';
@@ -28,11 +26,9 @@ const Search = z.object({ page: pageParam.catch(1) });
 
 export default function TermsPage({ searchParams }: PageProps<'/admin/terms'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Terms searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Terms searchParams={searchParams} />
+    </Preload>
   );
 }
 

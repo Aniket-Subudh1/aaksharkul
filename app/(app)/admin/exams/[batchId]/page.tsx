@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, CheckIcon, DownloadSimpleIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../loading';
+import { PageSkeleton } from '@/components/page-skeleton';
 import {
   computeGradeSheets,
   importEndSem,
@@ -44,7 +44,7 @@ const Search = z.object({
 
 export default function BatchExamsPage({ params, searchParams }: PageProps<'/admin/exams/[batchId]'>) {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton />}>
       <BatchExams params={params} searchParams={searchParams} />
     </Suspense>
   );

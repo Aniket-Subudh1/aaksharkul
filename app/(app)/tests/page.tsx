@@ -1,10 +1,8 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../loading';
 import { AssessmentMenu, ModeChip, STATE_LABEL, StudentList } from '@/components/assessment-lists';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
@@ -31,11 +29,7 @@ const Search = z.object({
 });
 
 export default function TestsPage({ searchParams }: PageProps<'/tests'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Tests searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Tests searchParams={searchParams} />;
 }
 
 // TP-02: tests outside any course. Staff make and run their own; everyone sees the tests a share link let them into.

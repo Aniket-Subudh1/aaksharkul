@@ -1,10 +1,8 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRightIcon } from '@phosphor-icons/react/ssr';
-import Loading from '../loading';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
@@ -38,11 +36,9 @@ const SECTIONS = [
 
 export default function AdminPage() {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Admin />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Admin />
+    </Preload>
   );
 }
 

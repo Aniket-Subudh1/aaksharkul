@@ -1,10 +1,8 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../loading';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { NewAssessmentDialog } from '@/components/new-assessment-dialog';
@@ -28,11 +26,7 @@ const Search = z.object({
 });
 
 export default function RecordsPage({ params, searchParams }: PageProps<'/courses/[offeringId]/records'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Records params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Records params={params} searchParams={searchParams} />;
 }
 
 // T7 (REC-01–REC-04): learning and lab records are assessments of those two modes, built in the same builder. Staff see

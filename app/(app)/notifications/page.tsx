@@ -1,10 +1,8 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { CaretRightIcon, ChecksIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../loading';
 import { markAllRead, openNotification } from './actions';
 import { ActionForm } from '@/components/action-form';
 import { EmptyState, PageNav } from '@/components/data-table';
@@ -41,11 +39,9 @@ const KIND: Record<NotificationKind, { label: string; icon: PageIconName }> = {
 
 export default function NotificationsPage({ searchParams }: PageProps<'/notifications'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Notifications searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Notifications searchParams={searchParams} />
+    </Preload>
   );
 }
 

@@ -3,7 +3,7 @@ import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowClockwiseIcon, ArrowLeftIcon } from '@phosphor-icons/react/ssr';
-import Loading from '../../../loading';
+import { PageSkeleton } from '@/components/page-skeleton';
 import { EmptyState } from '@/components/data-table';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageHeader } from '@/components/page-header';
@@ -27,7 +27,7 @@ const STATUS_TEXT = {
 
 export default function RunPage({ params }: PageProps<'/admin/imports/[runId]'>) {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton />}>
       <Run params={params} />
     </Suspense>
   );

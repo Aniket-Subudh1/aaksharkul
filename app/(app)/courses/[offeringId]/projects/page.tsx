@@ -1,11 +1,10 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../loading';
 import { ProjectDialog } from './project-dialog';
 import { DataTable } from '@/components/data-table';
 import { PageIcon } from '@/components/page-icon';
@@ -26,11 +25,9 @@ const Search = z.object({
 
 export default function ProjectsPage({ params, searchParams }: PageProps<'/courses/[offeringId]/projects'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Projects params={params} searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Projects params={params} searchParams={searchParams} />
+    </Preload>
   );
 }
 

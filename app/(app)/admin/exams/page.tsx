@@ -3,7 +3,7 @@ import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { z } from 'zod';
-import Loading from '../../loading';
+import { PageSkeleton } from '@/components/page-skeleton';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { PageHeader } from '@/components/page-header';
@@ -20,7 +20,7 @@ const Search = z.object({ page: pageParam.catch(1), term: objectId.optional().ca
 
 export default function ExamsPage({ searchParams }: PageProps<'/admin/exams'>) {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton />}>
       <Exams searchParams={searchParams} />
     </Suspense>
   );

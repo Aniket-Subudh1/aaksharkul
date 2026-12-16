@@ -1,11 +1,9 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../../loading';
 import { saveRubricMarks } from '../actions';
 import { ActionForm } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
@@ -28,11 +26,7 @@ const Search = z.object({
 });
 
 export default function RubricPage({ params, searchParams }: PageProps<'/courses/[offeringId]/marks/[component]'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Rubric params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Rubric params={params} searchParams={searchParams} />;
 }
 
 const TITLE = { practice: 'Practice rubric', project: 'Project rubric' } as const;

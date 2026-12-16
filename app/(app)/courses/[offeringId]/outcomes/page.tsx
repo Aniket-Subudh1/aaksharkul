@@ -1,9 +1,8 @@
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import { ArrowClockwiseIcon, WarningIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../loading';
 import { requestAttainment } from './actions';
 import { ActionForm } from '@/components/action-form';
 import { BloomChip } from '@/components/bloom-chip';
@@ -25,11 +24,7 @@ export const metadata: Metadata = { title: 'Outcomes' };
 const Search = z.object({ new: z.string().max(60).optional().catch(undefined) });
 
 export default function OutcomesPage({ params, searchParams }: PageProps<'/courses/[offeringId]/outcomes'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Outcomes params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Outcomes params={params} searchParams={searchParams} />;
 }
 
 async function Outcomes({

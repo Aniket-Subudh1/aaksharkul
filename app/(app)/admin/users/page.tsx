@@ -1,11 +1,9 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { DownloadSimpleIcon, FileArrowUpIcon, UserPlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../loading';
 import { createUser, importUsers } from './actions';
 import { Field, FieldErrors } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
@@ -36,11 +34,9 @@ const Search = z.object({
 
 export default function UsersPage({ searchParams }: PageProps<'/admin/users'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Users searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Users searchParams={searchParams} />
+    </Preload>
   );
 }
 

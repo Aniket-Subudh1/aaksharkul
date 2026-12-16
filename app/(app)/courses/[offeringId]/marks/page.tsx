@@ -1,10 +1,9 @@
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowsClockwiseIcon, WarningIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../loading';
 import { requestRecompute } from './actions';
 import { ActionForm } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
@@ -31,11 +30,7 @@ const Search = z.object({
 });
 
 export default function MarksPage({ params, searchParams }: PageProps<'/courses/[offeringId]/marks'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Marks params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Marks params={params} searchParams={searchParams} />;
 }
 
 // M06 T4 (CE-09, DSH-02): the class's internal marks for its teachers and the head of department (mock-up M1 A), or a

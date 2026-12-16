@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -13,7 +13,6 @@ import {
   XIcon,
 } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../loading';
 import { cancelSession, deleteSession, restoreSession } from './actions';
 import { SessionDialog } from './session-dialog';
 import { BarChart } from '@/components/bar-chart';
@@ -41,11 +40,7 @@ const dayMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', da
 const DAY_MS = 86_400_000;
 
 export default function LivePage({ params, searchParams }: PageProps<'/courses/[offeringId]/live'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Live params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <Live params={params} searchParams={searchParams} />;
 }
 
 async function Live({

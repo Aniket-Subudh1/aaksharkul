@@ -3,7 +3,7 @@ import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { z } from 'zod';
-import Loading from '../../loading';
+import { PageSkeleton } from '@/components/page-skeleton';
 import { FilterForm } from '@/components/filter-form';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
@@ -30,7 +30,7 @@ const Search = z.object({
 
 export default function AttainmentReportPage({ searchParams }: PageProps<'/reports/attainment'>) {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton />}>
       <AttainmentReport searchParams={searchParams} />
     </Suspense>
   );

@@ -25,7 +25,14 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['bullmq', 'ioredis'],
   // CSV imports (06 §8: 5,000 rows) post the file inside the action request; files themselves never do (04 §3 S6).
   // The icon package is a barrel of every icon; Next rewrites its imports to per-icon modules (lucide was on Next's default list, Phosphor is not).
-  experimental: { serverActions: { bodySizeLimit: '2mb' }, optimizePackageImports: ['@phosphor-icons/react'] },
+  // M18 (02 §5.1): pages hold the current screen until the next one is ready and show no skeleton of their own, which
+  // Next's development checks would report on every page as a navigation that blocks. Only a segment that exports
+  // `instant` is checked.
+  experimental: {
+    serverActions: { bodySizeLimit: '2mb' },
+    optimizePackageImports: ['@phosphor-icons/react'],
+    instantInsights: { validationLevel: 'manual-warning' },
+  },
   turbopack: {
     rules: {
       '*.css': {

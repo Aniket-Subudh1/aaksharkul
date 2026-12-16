@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, ArrowRightIcon, SparkleIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../../loading';
+import { PageSkeleton } from '@/components/page-skeleton';
 import { BarChart } from '@/components/bar-chart';
 import { EngagementMark } from '@/components/engagement-mark';
 import { PageIcon } from '@/components/page-icon';
@@ -41,7 +41,7 @@ export default function StudentEngagementPage({
   searchParams,
 }: PageProps<'/courses/[offeringId]/people/[studentId]'>) {
   return (
-    <Suspense fallback={<Loading />}>
+    <Suspense fallback={<PageSkeleton />}>
       <StudentEngagement params={params} searchParams={searchParams} />
     </Suspense>
   );

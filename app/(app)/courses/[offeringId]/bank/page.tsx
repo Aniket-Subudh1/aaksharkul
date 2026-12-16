@@ -1,17 +1,11 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
-import Loading from '../../../loading';
 import { QuestionBank } from '@/components/question-bank';
 
 export const metadata: Metadata = { title: 'Question bank' };
 
 export default function CourseBankPage({ params, searchParams }: PageProps<'/courses/[offeringId]/bank'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <CourseBank params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <CourseBank params={params} searchParams={searchParams} />;
 }
 
 async function CourseBank({

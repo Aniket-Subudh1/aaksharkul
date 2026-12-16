@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -26,7 +26,6 @@ import {
   WarningCircleIcon,
 } from '@phosphor-icons/react/ssr';
 import type { Icon } from '@phosphor-icons/react';
-import Loading from './loading';
 import { LinkSpinner } from '@/components/link-spinner';
 import { OfferingCard } from '@/components/offering-card';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
@@ -97,11 +96,7 @@ type Attention = {
 };
 
 export default function HomePage() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Home />
-    </Suspense>
-  );
+  return <Home />;
 }
 
 // Home redesign (Swaraloka's dashboard in the FleetYo shell, Aniket's pick of 15 Dec 2026, 08 §6): a student sees their

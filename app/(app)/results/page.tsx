@@ -1,7 +1,5 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
-import Loading from '../loading';
 import { EmptyState } from '@/components/data-table';
 import { GradeSheetCard } from '@/components/grade-sheet';
 import { PageHeader } from '@/components/page-header';
@@ -11,11 +9,7 @@ import { getMyResults } from '@/lib/data/exams';
 export const metadata: Metadata = { title: 'Results' };
 
 export default function ResultsPage() {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Results />
-    </Suspense>
-  );
+  return <Results />;
 }
 
 // DSH-07 (mock-up E5 B): a student's published grade sheets, newest term first.

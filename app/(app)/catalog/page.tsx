@@ -1,11 +1,9 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PlusIcon, UploadSimpleIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../loading';
 import { saveCourse } from './actions';
 import { CourseFields } from './course-fields';
 import { DataTable } from '@/components/data-table';
@@ -44,11 +42,9 @@ const Search = z.object({
 
 export default function CatalogPage({ searchParams }: PageProps<'/catalog'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Catalog searchParams={searchParams} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Catalog searchParams={searchParams} />
+    </Preload>
   );
 }
 

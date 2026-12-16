@@ -1,11 +1,10 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ssr';
-import Loading from '../../../loading';
 import { saveSettings } from '../actions';
 import { ChipInput } from '@/components/chip-input';
 import { ActionForm, Field } from '@/components/action-form';
@@ -29,11 +28,9 @@ export const metadata: Metadata = { title: 'Settings' };
 
 export default function SettingPage({ params }: PageProps<'/admin/settings/[key]'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <Setting params={params} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <Setting params={params} />
+    </Preload>
   );
 }
 

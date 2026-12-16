@@ -1,9 +1,7 @@
-import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { ArrowSquareOutIcon, PaperPlaneTiltIcon, PencilSimpleIcon, XIcon } from '@phosphor-icons/react/ssr';
-import Loading from '../../loading';
 import { cancelMeeting, resendInvitation } from '../actions';
 import { ActionForm } from '@/components/action-form';
 import { CopyButton } from '@/components/copy-button';
@@ -21,11 +19,7 @@ import { BRAND } from '@/lib/schemas/common';
 export const metadata: Metadata = { title: 'Meeting' };
 
 export default function MeetingPage({ params }: PageProps<'/meetings/[meetingId]'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <Meeting params={params} />
-    </Suspense>
-  );
+  return <Meeting params={params} />;
 }
 
 const GUEST: Record<GuestState, { label: string; variant: 'outline' | 'success' | 'danger' }> = {

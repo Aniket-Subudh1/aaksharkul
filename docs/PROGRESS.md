@@ -5101,3 +5101,44 @@ Pages that are in the browser before the click. Done ahead of T2 and T3 because 
 **Verification**
 - `npm run check`: exit 0, 690 tests. `npm run test:integration`: 33 files, 417 passed. `npm run build`: exit 0.
 - Rebuilt server behind the 44 ms proxy: 58 pages opened as an admin and a student, none unclean; no error in the server log; the eight safety checks of the T4 entry passed again.
+
+### 2026-12-16 · M18/T3 · Claude Code
+
+Aniket asked for the rest of the plan. T3 was "frame first on every page"; it was built the other way round, because the measurement says a skeleton is what makes a click slow.
+
+**Created** (*changed* unless marked new)
+- 51 pages under `app/(app)` and `courses/[offeringId]/layout.tsx`: the page's own `<Suspense>` is gone. `app/(app)/loading.tsx` and `app/(app)/home/loading.tsx` are deleted.
+- `app/(app)/layout.tsx`: one `<Suspense fallback={<PageSkeleton />}>` round `{children}`, and `NavProgress`.
+- `components/page-skeleton.tsx` (new): the skeleton that was `loading.tsx`, for a full page load and for the eleven slow pages that keep a boundary (the reports, the exam pages, the audit log, the imports, Integrations, a student's engagement page).
+- `components/nav-progress.tsx` (new): a 2 px bar at the top once a click on an in-app link has waited 150 ms.
+- `next.config.ts`: `experimental.instantInsights.validationLevel: 'manual-warning'`.
+- Docs: 02 §3, §4.1, §5.1, §5.5; 04 §6.7; 08 §1 rule 4, §5.2 (`PageSkeleton`, `NavProgress`), §6.
+
+**Found** (production build, first visit, clicked at once with no rest on the link)
+| Journey | Before M18 (44 ms database) | Now, 44 ms database | Now, database local |
+|---|---|---|---|
+| Home → My courses (admin / student) | 348 / 347 ms | 254 / 294 ms | 80 / 89 ms |
+| My courses → open a course (student) | 646 ms | 291 ms | 85 ms |
+| Course → Lessons tab (student) | 513 ms | 228 ms | 67 ms |
+| Course → Assessments tab (admin / student) | 348 / 348 ms | 200 / 238 ms | 56 / 55 ms |
+| Course → People tab | 480 ms | 359 ms | 78 ms |
+| → Users | 348 ms | 244 ms | 65 ms |
+| → Dashboard (admin / student) | 347 / 347 ms | 252 / 285 ms | 74 / 45 ms |
+
+- With a skeleton, every one of these ended at ~346 ms even with the database local. Without one, a click takes what the server takes: 40–89 ms with the database beside it. No page showed a grey block at the click.
+- A segment's `loading.tsx` is a boundary keyed to that segment and shows on every click into it; a `<Suspense>` written in the layout does not. That is why `loading.tsx` had to go.
+- A pre-loaded page (rested on the link, 44 ms database) is still 42–60 ms.
+- The bar: on an 84 ms click it never became visible; on a 216 ms click it showed for about 80 ms and was gone at the end.
+
+**Not done**
+- A full page load of Home now shows the list-shaped skeleton for a moment, not the Home-shaped one that was deleted.
+- `(attempt)`, `(room)` and `(auth)` were not touched: they have no layout boundary and keep a boundary per page.
+
+**Assumptions**
+- Which pages are slow enough to keep a skeleton was chosen by what they read (whole-term aggregates, a batch of courses, an AI call), not timed at volume.
+
+**Open questions** — none.
+
+**Verification**
+- `npm run check`: exit 0, 690 tests. `npm run test:integration`: 33 files, 417 passed. `npm run build`: exit 0.
+- Production server on port 3200: 58 pages opened as an admin and a student, all rendered, no console error, no server error; the eight safety checks of the T4 entry passed.

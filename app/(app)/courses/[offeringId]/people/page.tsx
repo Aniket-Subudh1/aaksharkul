@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -11,7 +11,6 @@ import {
   UserPlusIcon,
 } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../loading';
 import { addStudent, changeEnrollments, setEnrollmentStatus, setOfferingAssistants } from '../../actions';
 import { requestEngagement } from './actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
@@ -67,11 +66,7 @@ const Search = z.object({
 });
 
 export default function PeoplePage({ params, searchParams }: PageProps<'/courses/[offeringId]/people'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <People params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <People params={params} searchParams={searchParams} />;
 }
 
 // Round 4 (M03b T7): the students with number tiles, a search and status filter, and a ⋮ per row to drop or add again;

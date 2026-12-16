@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -15,7 +15,6 @@ import {
   XIcon,
 } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import Loading from '../../../../loading';
 import { cancelSession, endSession, markAttendance, startSession } from '../actions';
 import { SessionDialog } from '../session-dialog';
 import { ActionForm } from '@/components/action-form';
@@ -55,11 +54,7 @@ const STATE_LABEL: Record<SessionState, string> = {
 };
 
 export default function LiveSessionPage({ params, searchParams }: PageProps<'/courses/[offeringId]/live/[sessionId]'>) {
-  return (
-    <Suspense fallback={<Loading />}>
-      <LiveSessionView params={params} searchParams={searchParams} />
-    </Suspense>
-  );
+  return <LiveSessionView params={params} searchParams={searchParams} />;
 }
 
 async function LiveSessionView({

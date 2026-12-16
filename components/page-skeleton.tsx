@@ -1,7 +1,9 @@
 import { Skeleton } from '@/components/ui/skeleton';
 
-// Shaped like a list page (PageHeader, filter bar, table) so content does not jump when it arrives.
-export default function Loading() {
+// M18 (02 §5.1): shaped like a list page (PageHeader, filter bar, table). Seen on a full page load, where the app
+// layout shows it until the page arrives, and on the few pages that are slow enough to keep a skeleton of their own.
+// A click between pages shows none: it holds the current screen until the next is ready.
+export function PageSkeleton() {
   return (
     <div className="grid gap-6" aria-busy="true" aria-label="Loading">
       <div className="flex flex-wrap items-center justify-between gap-4 lg:mb-2">

@@ -1,9 +1,8 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { Suspense, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { PencilSimpleIcon, ProhibitIcon, SignOutIcon } from '@phosphor-icons/react/ssr';
-import Loading from '../../../loading';
 import { revokeUserSessions, sendResetLink, setUserStatus, updateUserRoles } from '../actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
@@ -22,11 +21,9 @@ export const metadata: Metadata = { title: 'User' };
 
 export default function UserPage({ params }: PageProps<'/admin/users/[id]'>) {
   return (
-    <Suspense fallback={<Loading />}>
-      <Preload>
-        <User params={params} />
-      </Preload>
-    </Suspense>
+    <Preload>
+      <User params={params} />
+    </Preload>
   );
 }
 
