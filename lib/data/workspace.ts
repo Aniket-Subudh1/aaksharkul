@@ -1,5 +1,6 @@
 import 'server-only';
 import { cache } from 'react';
+import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
 import {
@@ -11,6 +12,7 @@ import {
   overseenDepartments,
 } from '@/lib/auth/access';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
+import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { escapeRegex } from '@/lib/data/courses';
 import { offeringNeeds, type OfferingNeeds } from '@/lib/data/offerings';
@@ -416,22 +418,37 @@ export type Workspace = {
   stats: { modules: number; lessons: number; videoSec: number; students: number };
 };
 
-// M18: two trips deep. The viewer and the offering are read side by side; then the access check runs beside the
-// header's reads, none of which depends on it, and a refused viewer gets none of them (the check rejects the lot).
-export const getWorkspace = cache(async (offeringId: string): Promise<Workspace> => {
-  const [viewer, offering] = await Promise.all([requireViewer(), offeringFacts(offeringId)]);
-  if (!offering) notFound();
-  const [access, term, course, faculty, assistants, lessonTotals, students] = await Promise.all([
-    offeringAccess(viewer, offeringId),
-    Term.findById(offering.termId, { name: 1 }).lean(),
-    Course.findById(offering.courseId, { code: 1, title: 1, coordinatorId: 1 }).lean(),
-    User.find({ _id: { $in: offering.facultyIds } }, { name: 1, email: 1 }).lean(),
-    User.find({ _id: { $in: offering.assistantIds ?? [] } }, { name: 1, email: 1 })
+// M18 T2 (02 §5.3): what the header shows beside the offering's own fields, the same for whoever asks, so it is cached.
+// The ids come from the offering, which is read for every request, so a change of teachers asks under a new key. The
+// tags expire the rest: the count of students (`workspace`), the lesson totals (`content`), the course's code and title
+// (`course`) and the term's name (`structure`). A person's name changes only by an import, and shows after the entry's
+// life.
+async function readWorkspaceFacts(
+  offeringId: string,
+  termId: string,
+  courseId: string,
+  facultyIds: string[],
+  assistantIds: string[],
+) {
+  'use cache';
+  cacheLife('facts');
+  cacheTag(
+    cacheTags.workspace(offeringId),
+    cacheTags.content(offeringId),
+    cacheTags.course(courseId),
+    cacheTags.structure,
+  );
+  await db();
+  const [term, course, faculty, assistants, lessonTotals, students] = await Promise.all([
+    Term.findById(termId, { name: 1 }).lean(),
+    Course.findById(courseId, { code: 1, title: 1, coordinatorId: 1 }).lean(),
+    User.find({ _id: { $in: facultyIds } }, { name: 1, email: 1 }).lean(),
+    User.find({ _id: { $in: assistantIds } }, { name: 1, email: 1 })
       .sort({ name: 1 })
       .lean(),
-    // Both counts in one pass: which one the header shows depends on the access check running beside this.
+    // Both counts in one pass: which one the header shows depends on the viewer's access.
     Lesson.aggregate<{ count: number; videoSec: number; published: number; publishedVideoSec: number }>([
-      { $match: { offeringId: offering._id } },
+      { $match: { offeringId: new Types.ObjectId(offeringId) } },
       {
         $group: {
           _id: null,
@@ -444,19 +461,49 @@ export const getWorkspace = cache(async (offeringId: string): Promise<Workspace>
     ]),
     Enrollment.countDocuments({ offeringId, status: 'active' }),
   ]);
+  const person = (u: { _id: Types.ObjectId; name: string; email: string }) => ({
+    id: String(u._id),
+    name: u.name,
+    email: u.email,
+  });
   const totals = lessonTotals[0];
-  const lessons =
-    access === 'learn'
-      ? { count: totals?.published ?? 0, videoSec: totals?.publishedVideoSec ?? 0 }
-      : { count: totals?.count ?? 0, videoSec: totals?.videoSec ?? 0 };
+  return {
+    termName: term?.name ?? null,
+    code: course?.code ?? null,
+    courseTitle: course?.title ?? null,
+    coordinatorId: course?.coordinatorId ? String(course.coordinatorId) : null,
+    faculty: faculty.map(person),
+    assistants: assistants.map(person),
+    lessons: { count: totals?.count ?? 0, videoSec: totals?.videoSec ?? 0 },
+    publishedLessons: { count: totals?.published ?? 0, videoSec: totals?.publishedVideoSec ?? 0 },
+    students,
+  };
+}
+
+// M18: two trips deep. The viewer and the offering are read side by side; then the access check runs beside the
+// header's facts, which do not depend on it, and a refused viewer gets none of them (the check rejects the lot).
+export const getWorkspace = cache(async (offeringId: string): Promise<Workspace> => {
+  const [viewer, offering] = await Promise.all([requireViewer(), offeringFacts(offeringId)]);
+  if (!offering) notFound();
+  const [access, facts] = await Promise.all([
+    offeringAccess(viewer, offeringId),
+    readWorkspaceFacts(
+      String(offering._id),
+      String(offering.termId),
+      String(offering.courseId),
+      offering.facultyIds.map(String),
+      (offering.assistantIds ?? []).map(String),
+    ),
+  ]);
+  const lessons = access === 'learn' ? facts.publishedLessons : facts.lessons;
   return {
     id: String(offering._id),
     title: offering.title,
     status: offering.status,
     category: offering.category,
-    termName: term?.name ?? '—',
-    code: course?.code ?? '',
-    courseTitle: course?.title ?? offering.title,
+    termName: facts.termName ?? '—',
+    code: facts.code ?? '',
+    courseTitle: facts.courseTitle ?? offering.title,
     section: offering.section ?? null,
     credits: {
       theory: offering.credits.theory,
@@ -464,13 +511,8 @@ export const getWorkspace = cache(async (offeringId: string): Promise<Workspace>
       project: offering.credits.project,
     },
     coverKey: offering.coverKey ?? null,
-    faculty: faculty.map((f) => ({
-      id: String(f._id),
-      name: f.name,
-      email: f.email,
-      coordinator: Boolean(course?.coordinatorId?.equals(f._id)),
-    })),
-    assistants: assistants.map((a) => ({ id: String(a._id), name: a.name, email: a.email })),
+    faculty: facts.faculty.map((f) => ({ ...f, coordinator: f.id === facts.coordinatorId })),
+    assistants: facts.assistants,
     access,
     canTeach: access === 'teach' || viewer.roles.includes('admin'),
     canStaff: access === 'teach' || managesDepartment(viewer, offering.departmentId),
@@ -478,7 +520,7 @@ export const getWorkspace = cache(async (offeringId: string): Promise<Workspace>
       modules: offering.modules.length,
       lessons: lessons.count,
       videoSec: lessons.videoSec,
-      students,
+      students: facts.students,
     },
   };
 });

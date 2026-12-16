@@ -2,6 +2,7 @@ import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { requireViewer } from '@/lib/auth/session';
+import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { formatCredits } from '@/lib/domain/catalog';
@@ -70,6 +71,14 @@ export type BatchOption = Option & {
 // Active batches of every programme, for the first step of the New offering dialog.
 export async function listBatchesForSelect(): Promise<BatchOption[]> {
   const department = await managedDepartment();
+  return readBatchOptions(department ? String(department) : null);
+}
+
+// M18 T2 (02 §5.3): a department's batches, or every batch; expired by the batch and programme actions.
+async function readBatchOptions(department: string | null): Promise<BatchOption[]> {
+  'use cache';
+  cacheLife('facts');
+  cacheTag(cacheTags.structure, 'catalog');
   await db();
   const own = department ? await Program.find({ departmentId: department }, { _id: 1 }).limit(200).lean() : null;
   const docs = await Batch.find(
@@ -99,6 +108,14 @@ export async function listBatchesForSelect(): Promise<BatchOption[]> {
 
 export async function listTermsForSelect(): Promise<(Option & { current: boolean })[]> {
   await managedDepartment();
+  return readTermOptions();
+}
+
+// M18 T2 (02 §5.3): expired by the term action.
+async function readTermOptions(): Promise<(Option & { current: boolean })[]> {
+  'use cache';
+  cacheLife('facts');
+  cacheTag(cacheTags.structure);
   await db();
   const docs = await Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean();
   return docs.map((t) => ({

@@ -5142,3 +5142,33 @@ Aniket asked for the rest of the plan. T3 was "frame first on every page"; it wa
 **Verification**
 - `npm run check`: exit 0, 690 tests. `npm run test:integration`: 33 files, 417 passed. `npm run build`: exit 0.
 - Production server on port 3200: 58 pages opened as an admin and a student, all rendered, no console error, no server error; the eight safety checks of the T4 entry passed.
+
+### 2026-12-16 · M18/T2 · Claude Code
+
+The server-side cache, with its expiry shared by every web process. Deferred earlier on the evidence; built now because Aniket asked for it.
+
+**Created** (*changed* unless marked new)
+- `cache-handler.mjs` (new) and `next.config.ts` (`cacheHandlers.default`, the `facts` lifetime): `'use cache'` entries in each process's memory (64 MB, least recently used out first); every tag expiry published on a Redis channel and written as a two-hour key that a reconnecting process reads.
+- `lib/cache-tags.ts` (new): the tag names, and `expireTags` for code that is not a Server Action. `lib/cache-tags.test.ts` (new) holds its channel and key names to the handler's.
+- `lib/data/content.ts`: `readLessonTree` (cached) behind `getContent`; a learner's progress is read beside the access check.
+- `lib/data/workspace.ts`: `readWorkspaceFacts` (cached) behind `getWorkspace`.
+- `lib/data/structure.ts`, `lib/data/offerings.ts`: the structure counts and the department, term and batch options are cached.
+- Expiry: `app/(app)/courses/[offeringId]/content/actions.ts` (15 places), `app/(app)/courses/actions.ts` (3), `app/(app)/admin/actions.ts` (4), `app/(app)/catalog/actions.ts` (2), `worker/jobs/media.ts` (2).
+- Docs: 02 §5.3 and ADR-24; 04 S8; 11 §4.3; the tag table in `docs/milestones/M18-performance.md`.
+
+**Found**
+- Two production web processes sharing one Redis and one database, all passed: both cache a course's header and lesson list; a change made straight in the database is not shown (the reads are cached); a term renamed through process A's Terms page shows on A and on B at the next request; a lesson renamed in the database shows on both once its tag is expired the way the worker does it.
+- Server time with the database 44 ms away: the Content tab for a teacher 216 → 161 ms, Marks 161 → 101 ms. A student's pages change little: what is left is the session and access check and their own progress, which are read for every request.
+
+**Not done**
+- A courseware re-import and a user import do not expire `course:<id>` or a person's name; a course header shows those after the entry's life (five minutes to an hour). Written in 02 §5.3.
+- No per-user data is cached on the server (My courses, Home, notifications), by decision (ADR-23).
+- Not tried: a web process losing Redis and reconnecting (the catch-up from the keys is written, not exercised).
+
+**Assumptions**
+- The cache handler logs and carries on if Redis cannot be reached when a tag is expired: the write has already happened and the process has forgotten its own entry.
+
+**Open questions** — none.
+
+**Verification**
+- `npm run check`: exit 0, 691 tests. `npm run test:integration`: 33 files, 417 passed. `npm run build`: exit 0; `.next/standalone/cache-handler.mjs` is in the output and the built config points at it.

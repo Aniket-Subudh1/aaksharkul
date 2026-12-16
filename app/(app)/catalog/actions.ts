@@ -1,5 +1,6 @@
 'use server';
 
+import { cacheTags } from '@/lib/cache-tags';
 import { isDeepStrictEqual } from 'node:util';
 import { refresh, updateTag } from 'next/cache';
 import mongoose, { Types, type ClientSession } from 'mongoose';
@@ -604,6 +605,8 @@ export const saveCourse = action(
       throw error;
     }
     updateTag('catalog');
+    // M18 T2: the code and title show in the header of each of the course's offerings.
+    if (id) updateTag(cacheTags.course(id));
     if (!id) return { next: `/catalog/${courseId}` };
     refresh();
   },
@@ -633,6 +636,7 @@ export const setCoordinator = action(
         session,
       );
     });
+    updateTag(cacheTags.course(courseId));
     refresh();
   },
 );

@@ -1,0 +1,32 @@
+import 'server-only';
+import { redis } from '@/lib/queue';
+
+// M18 T2 (02 §5.3): the tags of the server-side cached reads, and how code outside a Server Action expires one.
+// An action calls `updateTag(tag)` from `next/cache`; the cache handler (`cache-handler.mjs`) then tells every web
+// process. The worker and the route handlers cannot call that, so they call `expireTags`, which says the same thing on
+// the same channel.
+export const cacheTags = {
+  // Terms, departments, batches and schools: the lists in filters and forms, and their counts.
+  structure: 'structure',
+  // An offering's modules and lessons: the lesson tree, and the lesson totals in the workspace header.
+  content: (offeringId: string) => `content:${offeringId}`,
+  // The rest of the workspace header: the count of students.
+  workspace: (offeringId: string) => `workspace:${offeringId}`,
+  // A catalogue course's code, title and coordinator, shown on each of its offerings.
+  course: (courseId: string) => `course:${courseId}`,
+};
+
+// The same three values as in `cache-handler.mjs`, which cannot import from the app (`lib/cache-tags.test.ts` holds
+// them together).
+export const CHANNEL = 'lms:cache:expired';
+export const TAG_KEY = 'lms:cache:tag:';
+export const TAG_TTL_SECONDS = 2 * 60 * 60;
+
+export async function expireTags(tags: string[]): Promise<void> {
+  if (tags.length === 0) return;
+  const at = Date.now();
+  const batch = redis().multi();
+  for (const tag of tags) batch.set(`${TAG_KEY}${tag}`, String(at), 'EX', TAG_TTL_SECONDS);
+  batch.publish(CHANNEL, JSON.stringify({ tags, at }));
+  await batch.exec();
+}

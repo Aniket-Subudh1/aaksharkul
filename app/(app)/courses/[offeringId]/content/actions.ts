@@ -1,6 +1,7 @@
 'use server';
 
-import { refresh } from 'next/cache';
+import { cacheTags } from '@/lib/cache-tags';
+import { refresh, updateTag } from 'next/cache';
 import mongoose from 'mongoose';
 import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
@@ -120,6 +121,7 @@ export const saveModule = action(
       );
       if (added.matchedCount === 0) throw new AppError('VALIDATION', `A course has at most ${MAX_MODULES} modules.`);
     }
+    updateTag(cacheTags.content(offeringId));
     refresh();
   },
 );
@@ -137,6 +139,7 @@ export const deleteModule = action({ input: ModuleRef, roles: TEACH }, async ({ 
   }
   const removed = await Offering.updateOne({ _id: offeringId }, { $pull: { modules: { _id: moduleId } } });
   if (removed.modifiedCount === 0) throw new AppError('NOT_FOUND', 'Module not found.');
+  updateTag(cacheTags.content(offeringId));
   refresh();
 });
 
@@ -162,6 +165,7 @@ export const reorderModules = action({ input: ReorderModules, roles: TEACH }, as
       },
     })),
   );
+  updateTag(cacheTags.content(input.offeringId));
   refresh();
 });
 
@@ -181,6 +185,7 @@ export const reorderLessons = action({ input: ReorderLessons, roles: TEACH }, as
   await Lesson.bulkWrite(
     ids.map((id, i) => ({ updateOne: { filter: { _id: id }, update: { $set: { order: i + 1 } } } })),
   );
+  updateTag(cacheTags.content(input.offeringId));
   refresh();
 });
 
@@ -192,6 +197,7 @@ export const moveLessonToModule = action({ input: MoveLessonToModule, roles: TEA
     { _id: input.lessonId },
     { $set: { moduleId: input.moduleId, order: await nextLessonOrder(input.offeringId, input.moduleId) } },
   );
+  updateTag(cacheTags.content(input.offeringId));
   refresh();
 });
 
@@ -206,6 +212,7 @@ export const setModulePublished = action(
       { offeringId, moduleId, published: !published },
       published ? { $set: { published: true, publishedAt: new Date() } } : { $set: { published: false } },
     );
+    updateTag(cacheTags.content(offeringId));
     refresh();
   },
 );
@@ -250,6 +257,7 @@ export const createLesson = action({ input: CreateLesson, roles: TEACH }, async 
     });
     await queueMedia(String(lesson._id), lesson.fileKey ?? '');
   }
+  updateTag(cacheTags.content(input.offeringId));
   refresh();
 });
 
@@ -279,6 +287,7 @@ export const updateLesson = action({ input: UpdateLesson, roles: TEACH }, async 
       ...(input.description ? {} : { $unset: { description: 1 } }),
     },
   );
+  updateTag(cacheTags.content(input.offeringId));
   refresh();
 });
 
@@ -314,6 +323,7 @@ export const replaceLessonFile = action({ input: ReplaceLessonFile, roles: TEACH
     await queueMedia(String(lesson._id), next.fileKey);
   }
   await deleteObjects(old);
+  updateTag(cacheTags.content(input.offeringId));
   refresh();
 });
 
@@ -322,6 +332,7 @@ export const setLessonThumb = action({ input: SetLessonThumb, roles: TEACH }, as
   const thumbKey = ownUpload(input['thumb[]'][0], 'lesson-thumb', input.offeringId, viewer.id).fileKey;
   await Lesson.updateOne({ _id: lesson._id }, { $set: { thumbKey } });
   if (lesson.thumbKey) await deleteObjects([lesson.thumbKey]);
+  updateTag(cacheTags.content(input.offeringId));
   refresh();
 });
 
@@ -331,6 +342,7 @@ export const clearLessonThumb = action({ input: LessonRef, roles: TEACH }, async
   if (!lesson.thumbKey) return;
   await Lesson.updateOne({ _id: lesson._id }, { $unset: { thumbKey: 1 } });
   await deleteObjects([lesson.thumbKey]);
+  updateTag(cacheTags.content(input.offeringId));
   refresh();
 });
 
@@ -347,6 +359,7 @@ export const addLessonNotes = action({ input: AddLessonNotes, roles: TEACH }, as
       'notes[]': [`At most ${MAX_NOTES} notes.`],
     });
   }
+  updateTag(cacheTags.content(input.offeringId));
   refresh();
 });
 
@@ -357,6 +370,7 @@ export const removeLessonNote = action({ input: LessonNoteRef, roles: TEACH }, a
   if (!note) throw new AppError('NOT_FOUND', 'That note is already gone.');
   await Lesson.updateOne({ _id: lesson._id }, { $pull: { attachments: { _id: input.noteId } } });
   await deleteObjects([note.key]);
+  updateTag(cacheTags.content(input.offeringId));
   refresh();
 });
 
@@ -370,6 +384,7 @@ export const setLessonPublished = action(
       published ? { $set: { published: true, publishedAt: new Date() } } : { $set: { published: false } },
     );
     if (updated.matchedCount === 0) throw new AppError('NOT_FOUND', 'Lesson not found.');
+    updateTag(cacheTags.content(offeringId));
     refresh();
   },
 );
@@ -408,6 +423,7 @@ export const deleteLesson = action({ input: LessonRef, roles: TEACH }, async ({ 
     ...[lesson.fileKey, lesson.lowKey, lesson.frameKey, lesson.thumbKey].flatMap((key) => (key ? [key] : [])),
     ...(lesson.attachments ?? []).map((a) => a.key),
   ]);
+  updateTag(cacheTags.content(offeringId));
   refresh();
 });
 

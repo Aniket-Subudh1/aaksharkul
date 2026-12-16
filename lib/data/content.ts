@@ -1,9 +1,11 @@
 import 'server-only';
 import { cache } from 'react';
+import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
 import { enrolledOfferingIds, instructs, type OfferingAccess, offeringAccess } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
+import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { attendancePct } from '@/lib/domain/attendance';
 import { Lesson } from '@/lib/models/lesson';
@@ -39,76 +41,107 @@ export type Content = {
   modules: ContentModule[];
 };
 
+// M18 T2 (02 §5.3): an offering's modules and every lesson in them, the same for whoever asks, so it is cached. A
+// lesson or module action expires it (`cacheTags.content`), and so does the worker when a video is ready.
+async function readLessonTree(offeringId: string) {
+  'use cache';
+  cacheLife('facts');
+  cacheTag(cacheTags.content(offeringId));
+  await db();
+  const [offering, lessons] = await Promise.all([
+    Offering.findById(offeringId, { modules: 1, category: 1 }).lean(),
+    Lesson.find(
+      { offeringId },
+      {
+        moduleId: 1,
+        order: 1,
+        kind: 1,
+        title: 1,
+        published: 1,
+        durationSec: 1,
+        thumbKey: 1,
+        frameKey: 1,
+        transcode: 1,
+        attachments: 1,
+      },
+    )
+      .sort({ moduleId: 1, order: 1 })
+      .limit(MAX_LESSONS)
+      .lean(),
+  ]);
+  if (!offering) return null;
+  return {
+    category: offering.category,
+    modules: offering.modules
+      .toSorted((x, y) => x.order - y.order)
+      .map((m) => ({ id: String(m._id), title: m.title, summary: m.summary ?? null })),
+    lessons: lessons.map((lesson) => ({
+      id: String(lesson._id),
+      moduleId: String(lesson.moduleId),
+      kind: lesson.kind,
+      title: lesson.title,
+      published: lesson.published,
+      durationSec: lesson.durationSec ?? null,
+      thumb: lesson.thumbKey ?? lesson.frameKey ?? null,
+      // Lessons saved before M03b have no `attachments` (a lean read applies no default).
+      notes: lesson.attachments?.length ?? 0,
+      transcode: lesson.transcode ?? null,
+    })),
+  };
+}
+
 // Modules in order with their lessons. A student sees published lessons only, with their own progress (T8).
-// M18: once per request (a student's Lessons tab and their progress both read it), and three trips deep: the viewer,
-// then the access check beside the modules, then the lessons beside the viewer's progress.
+// M18: once per request (a student's Lessons tab and their progress both read it). The access check and the viewer's
+// own progress are read for every request; the tree they are laid over is the cached one above.
 export const getContent = cache(async (offeringId: string): Promise<Content> => {
   const viewer = await requireViewer();
   await db();
-  const [access, offering] = await Promise.all([
+  const known = isValidObjectId(offeringId);
+  const readProgress = () =>
+    LessonProgress.find({ offeringId, studentId: viewer.id }, { lessonId: 1, progressPct: 1, completedAt: 1 })
+      .limit(MAX_LESSONS)
+      .lean();
+  // Someone with no staff role can only be a learner here, so their progress is asked for beside the access check
+  // (and thrown away if the check refuses them).
+  const onlyLearns = viewer.roles.every((role) => role === 'student' || role === 'candidate');
+  const [access, tree, early] = await Promise.all([
     offeringAccess(viewer, offeringId),
-    // An id that is not one fails the access check; it must not reach the read, which would throw on it.
-    isValidObjectId(offeringId) ? Offering.findById(offeringId, { modules: 1, category: 1 }).lean() : null,
+    // An id that is not one fails the access check; it must not reach the reads, which would throw on it.
+    known ? readLessonTree(offeringId) : null,
+    known && onlyLearns ? readProgress() : null,
   ]);
-  if (!offering) notFound();
+  if (!tree) notFound();
   const learn = access === 'learn';
-  const lessonsQuery = Lesson.find(
-    { offeringId, ...(learn ? { published: true } : {}) },
-    {
-      moduleId: 1,
-      order: 1,
-      kind: 1,
-      title: 1,
-      published: 1,
-      durationSec: 1,
-      thumbKey: 1,
-      frameKey: 1,
-      transcode: 1,
-      attachments: 1,
-    },
-  )
-    .sort({ moduleId: 1, order: 1 })
-    .limit(MAX_LESSONS)
-    .lean();
-  const [lessons, progress] = await Promise.all([
-    lessonsQuery,
-    learn
-      ? LessonProgress.find({ offeringId, studentId: viewer.id }, { lessonId: 1, progressPct: 1, completedAt: 1 })
-          .limit(MAX_LESSONS)
-          .lean()
-      : [],
-  ]);
+  const progress = learn ? (early ?? (await readProgress())) : [];
   const mine = new Map(progress.map((p) => [String(p.lessonId), p]));
-  const byModule = Map.groupBy(lessons, (lesson) => String(lesson.moduleId));
-  const modules = offering.modules
-    .toSorted((a, b) => a.order - b.order)
-    .map((m) => ({
-      id: String(m._id),
-      title: m.title,
-      summary: m.summary ?? null,
-      lessons: (byModule.get(String(m._id)) ?? []).map((lesson) => {
-        const own = mine.get(String(lesson._id));
-        return {
-          id: String(lesson._id),
-          kind: lesson.kind,
-          title: lesson.title,
-          published: lesson.published,
-          durationSec: lesson.durationSec ?? null,
-          thumb: lesson.thumbKey ?? lesson.frameKey ?? null,
-          // Lessons saved before M03b have no `attachments` (a lean read applies no default).
-          notes: lesson.attachments?.length ?? 0,
-          transcode: lesson.transcode ?? null,
-          progressPct: own?.progressPct ?? 0,
-          completed: Boolean(own?.completedAt),
-        };
-      }),
-    }));
+  const byModule = Map.groupBy(
+    tree.lessons.filter((lesson) => !learn || lesson.published),
+    (lesson) => lesson.moduleId,
+  );
+  const modules = tree.modules.map((m) => ({
+    ...m,
+    lessons: (byModule.get(m.id) ?? []).map((lesson) => {
+      const own = mine.get(lesson.id);
+      return {
+        id: lesson.id,
+        kind: lesson.kind,
+        title: lesson.title,
+        published: lesson.published,
+        durationSec: lesson.durationSec,
+        thumb: lesson.thumb,
+        notes: lesson.notes,
+        transcode: lesson.transcode,
+        progressPct: own?.progressPct ?? 0,
+        completed: Boolean(own?.completedAt),
+      };
+    }),
+  }));
   // A student does not see a module until it has a lesson for them.
   return {
     offeringId,
     access,
     canTeach: instructs(viewer, access),
-    category: offering.category,
+    category: tree.category,
     modules: learn ? modules.filter((m) => m.lessons.length > 0) : modules,
   };
 });

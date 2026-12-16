@@ -1,7 +1,9 @@
 import 'server-only';
+import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId } from 'mongoose';
 import { requireViewer } from '@/lib/auth/session';
+import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { istDayKey } from '@/lib/domain/time';
 import { creditTotal, type Credits } from '@/lib/domain/catalog';
@@ -27,6 +29,14 @@ export async function getStructureCounts(): Promise<{
   noDepartment: number;
 }> {
   await requireViewer(['admin']);
+  return readStructureCounts();
+}
+
+// M18 T2 (02 §5.3): expired by the structure and programme actions.
+async function readStructureCounts() {
+  'use cache';
+  cacheLife('facts');
+  cacheTag(cacheTags.structure, 'catalog');
   await db();
   const [departments, programs, terms, batches, noDepartment] = await Promise.all([
     Department.estimatedDocumentCount(),
@@ -101,6 +111,14 @@ export async function listSchools(): Promise<SchoolRow[]> {
 // Departments are few (dozens); the cap keeps a select bounded all the same.
 export async function listDepartmentsForSelect(): Promise<{ id: string; label: string }[]> {
   await requireViewer(['admin']);
+  return readDepartmentOptions();
+}
+
+// M18 T2 (02 §5.3): expired by the structure actions.
+async function readDepartmentOptions(): Promise<{ id: string; label: string }[]> {
+  'use cache';
+  cacheLife('facts');
+  cacheTag(cacheTags.structure);
   await db();
   const docs = await Department.find({ status: 'active' }, { code: 1, name: 1 }).sort({ code: 1 }).limit(200).lean();
   return docs.map((d) => ({ id: String(d._id), label: `${d.code} · ${d.name}` }));

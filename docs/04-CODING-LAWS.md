@@ -49,7 +49,7 @@ These laws are enforced in review. A change that breaks one is rejected regardle
 | S5 | Read only the fields you render: always pass a projection to `find`/`findOne`; always `.lean()` for reads | Review |
 | S6 | No file bytes through Next.js. Presigned PUT for upload, `/api/files/<key>` → presigned GET for download | Review |
 | S7 | Work that touches more than one offering's worth of students, sends more than one email, calls an external API that can be slow, or takes > ~1 s goes to the worker | Review |
-| S8 | The web process holds no state between requests (no in-memory maps of users, rooms, progress). Only module-level singletons for clients (DB, Redis, S3) | Review |
+| S8 | The web process holds no state between requests (no in-memory maps of users, rooms, progress). Only module-level singletons for clients (DB, Redis, S3). The framework's `use cache` store is not app state: it holds copies of listed reads (02 §5.3), any process may lose it at any time, and its expiry is shared (M18). | Review |
 | S9 | Counters are written as single atomic upserts (`$inc`, `$max`, `$addToSet`) — never read-modify-write | Review |
 | S10 | Rate-limit anything a user can trigger in a loop: login, password reset, code runs, uploads, AI suggestions (09 §4) | Integration test |
 | S11 | Aggregations that run on every page view must use an index-backed `$match` first and return ≤ 1 document per row displayed | Review |

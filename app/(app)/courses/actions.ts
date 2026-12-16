@@ -1,6 +1,7 @@
 'use server';
 
-import { refresh } from 'next/cache';
+import { cacheTags } from '@/lib/cache-tags';
+import { refresh, updateTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import mongoose from 'mongoose';
 import { action } from '@/lib/action';
@@ -112,6 +113,7 @@ export const changeEnrollments = action(
       // M06: the class's internal marks follow who is in it.
       await queueInternalMarks(offeringId);
     }
+    updateTag(cacheTags.workspace(offeringId));
     refresh();
     return { added, dropped };
   },
@@ -201,6 +203,7 @@ export const addStudent = action({ input: AddStudent, roles: TEACH }, async ({ o
     );
   });
   await queueInternalMarks(offeringId);
+  updateTag(cacheTags.workspace(offeringId));
   refresh();
 });
 
@@ -235,6 +238,7 @@ export const setEnrollmentStatus = action(
       );
     });
     await queueInternalMarks(offeringId);
+    updateTag(cacheTags.workspace(offeringId));
     refresh();
   },
 );

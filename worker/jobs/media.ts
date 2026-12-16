@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Worker, type Job } from 'bullmq';
 import ffmpegPath from 'ffmpeg-static';
 import { Redis } from 'ioredis';
+import { cacheTags, expireTags } from '@/lib/cache-tags';
 import { derivedKey, frameAtSec } from '@/lib/domain/uploads';
 import { deleteObjects, downloadToFile, uploadFromFile } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
@@ -44,9 +45,15 @@ function ffmpeg(args: string[]): Promise<void> {
 // Every write names the file the job was made for. If the teacher replaced the video meanwhile, nothing is written
 // and what this job uploaded is deleted, so the new video keeps its own frame and copy.
 async function keep(lessonId: string, fileKey: string, fields: Record<string, string>, uploaded: string) {
-  const { matchedCount } = await Lesson.updateOne({ _id: lessonId, fileKey }, { $set: fields });
-  if (matchedCount === 0) await deleteObjects([uploaded]);
-  return matchedCount > 0;
+  const lesson = await Lesson.findOneAndUpdate(
+    { _id: lessonId, fileKey },
+    { $set: fields },
+    { projection: { offeringId: 1 } },
+  ).lean();
+  if (!lesson) await deleteObjects([uploaded]);
+  // M18 T2: the lesson tree is cached, and this changes what it shows of the lesson (its frame, its copy, its state).
+  else await expireTags([cacheTags.content(String(lesson.offeringId))]);
+  return Boolean(lesson);
 }
 
 async function transcodeLesson({ lessonId, fileKey }: MediaJob): Promise<void> {
@@ -85,9 +92,14 @@ export function startMediaWorker(redisUrl: string): Worker<MediaJob, void, 'tran
     // After the last retry the lesson records that it has no data-saver copy; the original still plays.
     if (!job || !payload.success || job.attemptsMade < (job.opts.attempts ?? 1)) return;
     const { lessonId, fileKey } = payload.data;
-    Lesson.updateOne({ _id: lessonId, fileKey }, { $set: { transcode: 'failed' } }).catch((cause: unknown) =>
-      log.error('transcode failure not recorded', { lessonId, error: cause }),
-    );
+    Lesson.findOneAndUpdate(
+      { _id: lessonId, fileKey },
+      { $set: { transcode: 'failed' } },
+      { projection: { offeringId: 1 } },
+    )
+      .lean()
+      .then((lesson) => (lesson ? expireTags([cacheTags.content(String(lesson.offeringId))]) : undefined))
+      .catch((cause: unknown) => log.error('transcode failure not recorded', { lessonId, error: cause }));
   });
   return worker;
 }

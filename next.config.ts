@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { NextConfig } from 'next';
 
 const SECURITY_HEADERS = [
@@ -19,7 +20,14 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // M18 (02 §5.5): how long a browser may keep a page region it has loaded, and so may load it ahead of a click. Thirty
   // seconds is the least a prefetch may live; the server keeps nothing under this name (`'use cache: private'`).
-  cacheLife: { screen: { stale: 60 } },
+  cacheLife: {
+    screen: { stale: 60 },
+    // M18 T2 (02 §5.3): the server-side cached reads. A tag expires an entry the moment its data changes; if that is
+    // ever missed, an entry is refreshed in the background after five minutes and is gone after an hour.
+    facts: { stale: 300, revalidate: 300, expire: 3600 },
+  },
+  // M18 T2: `'use cache'` entries stay in each process's memory, and a tag's expiry reaches every process through Redis.
+  cacheHandlers: { default: path.join(process.cwd(), 'cache-handler.mjs') },
   output: 'standalone',
   // bullmq loads ioredis with a dynamic require that the bundler cannot follow.
   serverExternalPackages: ['bullmq', 'ioredis'],

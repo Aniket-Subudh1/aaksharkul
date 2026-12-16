@@ -1,5 +1,6 @@
 'use server';
 
+import { cacheTags } from '@/lib/cache-tags';
 import { refresh, updateTag } from 'next/cache';
 import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
@@ -47,6 +48,7 @@ export const saveSchool = action({ input: SaveSchool, roles: ['admin'] }, async 
     if (isDuplicateKey(error)) throw taken('A school with code', fields.code);
     throw error;
   }
+  updateTag(cacheTags.structure);
   refresh();
 });
 
@@ -68,6 +70,7 @@ export const saveDepartment = action({ input: SaveDepartment, roles: ['admin'] }
     if (isDuplicateKey(error)) throw taken('A department with code', fields.code);
     throw error;
   }
+  updateTag(cacheTags.structure);
   refresh();
 });
 
@@ -275,6 +278,7 @@ export const saveBatch = action({ input: SaveBatch, roles: ['admin'] }, async ({
     if (isDuplicateKey(error)) throw taken('A batch starting in', String(fields.startYear));
     throw error;
   }
+  updateTag(cacheTags.structure);
   refresh();
 });
 
@@ -302,5 +306,6 @@ export const saveTerm = action({ input: SaveTerm, roles: ['admin'] }, async ({ i
     if (isDuplicateKey(error)) throw taken('A term with code', fields.code);
     throw error;
   }
+  updateTag(cacheTags.structure);
   refresh();
 });

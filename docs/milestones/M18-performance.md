@@ -62,6 +62,19 @@ Read 02 §5 and §6, 04 §3, §6.4 and §6.7, 09 §9, and in `node_modules/next/
 | T5 | Heavy editors and charts loaded on demand; the one timer that ignores a hidden tab | M18(bundle) |
 | T6 | k6 load tests (`tests/load/`), query plans, the multi-server checklist and the sizing table in 11 | M18(load) |
 
+## Server-side cache: each tag and who expires it (T2)
+
+| Tag | Cached read | Expired by |
+|---|---|---|
+| `settings:<key>` | a settings value | `saveSettings` |
+| `catalog` | programme and curriculum options; batch options; structure counts | the catalogue, programme and course-list actions |
+| `structure` | department, term and batch options; structure counts; the term name in a workspace header | `saveSchool`, `saveDepartment`, `saveBatch`, `saveTerm` |
+| `content:<offeringId>` | the offering's lesson tree; the lesson totals in its header | every lesson and module action in `courses/[offeringId]/content/actions.ts`; the media worker (`expireTags`) |
+| `workspace:<offeringId>` | the count of students in the header | `changeEnrollments`, `addStudent`, `setEnrollmentStatus` |
+| `course:<courseId>` | the course's code, title and coordinator in the headers of its offerings | `saveCourse`, `setCoordinator` |
+
+Not expired per record, so they show after the entry's life (five minutes to an hour): a course's title after a courseware re-import, and a person's name after a user import.
+
 ## Validation checklist (human)
 
 - [ ] On the test server, `/api/health` (asked twice) reports `mongoMs`; if it is above ~5 ms the database is not beside the app and should move.
