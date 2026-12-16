@@ -489,7 +489,7 @@ From M19: every tenant-owned record carries `workspaceId`; a query outside `with
 |---|---|---|---|
 | `login`, `login-ip` | email; IP | 5 and 30 per 15 min; a success refunds `login` | Sign-in on the web, on test links and in the app |
 | `reset`, `reset-ip` | email; IP | 3 and 20 per hour | Forgot password, web and app |
-| `guest-ip`, `guest-email`; `guest-verify-ip` | IP; email; IP | 20 and 5 per 15 min; 30 per 15 min (and 5 tries a code) | Guest registration and codes; code checks |
+| `guest-link`, `guest-email`; `guest-access`, `guest-verify-ip` | IP and link, email; IP and link, IP | 300 and 5 per 15 min; 60 **wrong** per 15 min each (and 5 tries a code) | Guest registration and codes; access codes and code checks. A class shares one network, so a right answer gives its slot back |
 | `meeting-passcode`, `meeting-passcode-ip` | link; IP | 10 and 30 per 15 min; a right passcode refunds | Joining a meeting by link |
 | `meeting-resend` | meeting and person | 3 per hour | Sending an invitation again |
 | `test-invite` | user | 20 per day, ≤ 500 addresses each | Test invitations |

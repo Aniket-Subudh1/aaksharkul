@@ -361,6 +361,37 @@ describe('guests (TP-03)', () => {
     expect((await TestLink.findById(shared._id).lean())?.uses).toBe(1);
   });
 
+  // A computer lab or an exam hall is one network: 20 people a quarter-hour was the limit, and the 21st was refused.
+  it('let a whole class in from one network, and stop whoever guesses', async () => {
+    const { aid } = await standalone();
+    const shared = await link(aid, { audience: 'guests', accessCode: 'HALL' });
+    const person = (i: number, accessCode: string) => ({
+      token: shared.token,
+      name: `Student ${i}`,
+      email: `hall${i}.${newId().toHexString()}@gmail.com`,
+      consent: 'true' as const,
+      accessCode,
+    });
+    for (let i = 1; i <= 65; i++) {
+      switchBrowser(new Map(), '198.51.100.77');
+      const fields = person(i, 'HALL');
+      await expect(registerGuest(fields)).rejects.toMatchObject({ digest: expect.stringContaining('?otp=') });
+      const otp = await Otp.findOne({ email: fields.email }).lean();
+      const [mail] = await queuedMail(fields.email);
+      const code = mail && 'subject' in mail ? mail.subject.slice(0, 6) : '';
+      await expect(verifyGuestCode({ token: shared.token, otpId: String(otp?._id), code })).rejects.toMatchObject(
+        redirectsTo(`/tests/${aid}`),
+      );
+    }
+    expect(await TestGrant.countDocuments({ assessmentId: aid })).toBe(65);
+
+    switchBrowser(new Map(), '198.51.100.78');
+    for (let i = 1; i <= 60; i++) {
+      expect(await registerGuest(person(i, `guess-${i}`))).toMatchObject({ code: 'VALIDATION' });
+    }
+    expect(await registerGuest(person(61, 'HALL'))).toMatchObject({ code: 'RATE_LIMITED' });
+  });
+
   // M19: an account with a password signs in with it, never with a code.
   it('never sign in an account that has a password, and stop after five wrong codes', async () => {
     const { aid } = await standalone();

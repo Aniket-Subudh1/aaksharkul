@@ -314,3 +314,13 @@ Asked: "start next t7"; then, on seeing the first mock-up, Awwwards-style design
 - Browser suite on a recreated `lms_e2e`: 30 passed, 5 failed: four need file storage, LiveKit or an AI key on this machine (§5), one new test assumed which workspace the teacher starts in. Corrected, then `workspaces`, `signup`, `auth`, `home`, `navigation`: 15 of 15.
 - `scripts/art/school.py` rendered again: the scene differs from `public/art` by 0.17 of 255 on average, the tiles by about a pixel's shift.
 - A person still has to look at: the switcher and login on a phone, and the two-tab banner.
+
+### 2026-12-17 · M19/limits · Claude Code
+
+Found while looking for missing cases: a test link let 20 people a quarter-hour in from one network, so the 21st student in a computer lab was refused.
+
+**Created** — `app/(auth)/t/[token]/actions.ts`: a network may ask for 300 codes a quarter-hour for each link; wrong access codes and wrong e-mailed codes are limited to 60 each, and a right one gives its slot back. 5 codes an e-mail and 5 tries a code stay. 03 §5.3's table. A test: 65 people from one address, and a guesser stopped after 60.
+**Not done** — a cap per workspace on codes sent (M19 T7b).
+**Assumptions** — none.
+**Open questions** — none.
+**Verification** — `tests/integration/tests.test.ts`: 14 of 14. The meeting passcode and sign-in limits were read: both already count only failures.

@@ -106,12 +106,23 @@ async function usableLink(link: LinkRead) {
 }
 type Usable = Awaited<ReturnType<typeof usableLink>>;
 
-function requireCode(link: LinkRead, accessCode: string | undefined) {
-  if (link.accessCode && !(accessCode && sameSecret(link.accessCode, accessCode))) {
+// A class or an exam hall shares one network. So a network is limited for each link, and only by what it gets wrong:
+// people typing the right codes never use up one another's tries.
+const CODES_PER_NETWORK = 300;
+const WRONG_PER_NETWORK = 60;
+
+const limitCodes = async (link: LinkRead) =>
+  limit('guest-link', `${await clientIp()}:${String(link._id)}`, CODES_PER_NETWORK, 15 * MINUTE);
+
+async function requireCode(link: LinkRead, accessCode: string | undefined) {
+  if (!link.accessCode) return;
+  const tries = await limit('guest-access', `${await clientIp()}:${String(link._id)}`, WRONG_PER_NETWORK, 15 * MINUTE);
+  if (!accessCode || !sameSecret(link.accessCode, accessCode)) {
     throw new AppError('VALIDATION', 'The access code is not right.', {
       accessCode: ['Check the code you were given.'],
     });
   }
+  await tries.refund();
 }
 
 function requireDomain(link: LinkRead, email: string) {
@@ -177,7 +188,7 @@ export const openLink = action({ input: OpenLink, can: 'account' }, async ({ tok
       return openAs(viewer, back);
     }
     const usable = await usableLink(link);
-    requireCode(link, accessCode);
+    await requireCode(link, accessCode);
     requireDomain(link, viewer.email);
     return openAs(viewer, await enter(usable, viewer.id));
   }),
@@ -194,7 +205,7 @@ export const signInToTest = publicAction(SignInToTest, async ({ token, email, pa
       redirect(back);
     }
     const usable = await usableLink(link);
-    requireCode(link, accessCode);
+    await requireCode(link, accessCode);
     requireDomain(link, email);
     await passwordSignIn(email, password);
     if (!known) throw new AppError('UNAUTHENTICATED', 'Please sign in again.');
@@ -205,9 +216,11 @@ export const signInToTest = publicAction(SignInToTest, async ({ token, email, pa
 // TP-03: a guest gives a name and email, and a code goes to that email. An LMS account's email signs in with its
 // password instead, so a guest link is never a way into a staff or student account.
 export const registerGuest = publicAction(RegisterGuest, async ({ token, name, email, accessCode }) => {
-  await limit('guest-ip', await clientIp(), 20, 15 * MINUTE);
   await limit('guest-email', email, 5, 15 * MINUTE);
-  return inLinkWorkspace(token, (link) => registerWith(link, name, email, accessCode));
+  return inLinkWorkspace(token, async (link) => {
+    await limitCodes(link);
+    return registerWith(link, name, email, accessCode);
+  });
 });
 
 async function registerWith(link: LinkRead, name: string, email: string, accessCode: string | undefined) {
@@ -229,7 +242,7 @@ async function registerWith(link: LinkRead, name: string, email: string, accessC
     return sendCode(link, test?.title ?? 'your test', email, existing.name);
   }
   const { test } = await usableLink(link);
-  requireCode(link, accessCode);
+  await requireCode(link, accessCode);
   requireDomain(link, email);
   return sendCode(link, test.title, email, name);
 }
@@ -237,9 +250,11 @@ async function registerWith(link: LinkRead, name: string, email: string, accessC
 // TP-03: someone who joined through this link before asks for a code to sign in again (to finish, or to read their
 // results once the link or the test has closed).
 export const returnAsGuest = publicAction(ReturnAsGuest, async ({ token, email }) => {
-  await limit('guest-ip', await clientIp(), 20, 15 * MINUTE);
   await limit('guest-email', email, 5, 15 * MINUTE);
-  return inLinkWorkspace(token, (link) => returnWith(link, email));
+  return inLinkWorkspace(token, async (link) => {
+    await limitCodes(link);
+    return returnWith(link, email);
+  });
 });
 
 async function returnWith(link: LinkRead, email: string) {
@@ -256,11 +271,11 @@ async function returnWith(link: LinkRead, email: string) {
 // TP-03: the code confirms the email. The guest's candidate account is made (or found) and signed in; someone new is
 // let in, someone returning goes straight back to the test.
 export const verifyGuestCode = publicAction(VerifyGuestCode, async ({ token, otpId, code }) => {
-  await limit('guest-verify-ip', await clientIp(), 30, 15 * MINUTE);
-  return inLinkWorkspace(token, (link) => verifyWith(link, otpId, code));
+  const tries = await limit('guest-verify-ip', await clientIp(), WRONG_PER_NETWORK, 15 * MINUTE);
+  return inLinkWorkspace(token, (link) => verifyWith(link, otpId, code, tries.refund));
 });
 
-async function verifyWith(link: LinkRead, otpId: string, code: string) {
+async function verifyWith(link: LinkRead, otpId: string, code: string, right: () => Promise<unknown>) {
   // Each try is counted before the check, so parallel guesses share the five.
   const otp = await Otp.findOneAndUpdate(
     { _id: otpId, purpose: 'guest', linkId: link._id, expiresAt: { $gt: new Date() }, attempts: { $lt: OTP_TRIES } },
@@ -274,6 +289,7 @@ async function verifyWith(link: LinkRead, otpId: string, code: string) {
       code: [left > 0 ? `${left} ${left === 1 ? 'try' : 'tries'} left.` : 'No tries left. Ask for a new code.'],
     });
   }
+  await right();
   await Otp.deleteOne({ _id: otp._id });
   const existing = await User.findOne({ email: otp.email }, { passwordHash: 1, status: 1, sessionVersion: 1 }).lean();
   if (existing && (!codeOnly(existing) || existing.status !== 'active')) {
