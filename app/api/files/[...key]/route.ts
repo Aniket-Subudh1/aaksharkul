@@ -21,8 +21,8 @@ async function reach(viewer: Viewer, filter: { _id: string } | { courseId: Types
   const scopes = await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')]);
   if (scopes.some((scope) => scope && !scope.$or)) return 'staff';
   const staff = [
-    { facultyIds: viewer.id },
-    { assistantIds: viewer.id },
+    { facultyIds: viewer.staffId },
+    { assistantIds: viewer.staffId },
     ...scopes.flatMap((scope) => scope?.$or ?? []),
   ];
   if (await Offering.exists({ ...filter, $or: staff })) return 'staff';
@@ -44,7 +44,7 @@ async function assessmentStaff(viewer: Viewer, assessmentId: Types.ObjectId | st
   if (!assessment) return null;
   return assessment.offeringId
     ? (await reach(viewer, { _id: String(assessment.offeringId) })) === 'staff'
-    : assessment.ownerIds.some((id) => id.equals(viewer.id));
+    : assessment.ownerIds.some((id) => id.equals(viewer.staffId));
 }
 
 // "who may download", re-checked on every request; then a 10-minute presigned GET (S6: no bytes through Next).
@@ -148,7 +148,8 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
     ).lean();
     if (!session) return missing();
     const allowed = session.meeting
-      ? [...session.meeting.hostIds, ...session.meeting.memberIds].some((id) => id.equals(viewer.id))
+      ? session.meeting.hostIds.some((id) => id.equals(viewer.staffId)) ||
+        session.meeting.memberIds.some((id) => id.equals(viewer.id))
       : Boolean(session.offeringId && (await reach(viewer, { _id: String(session.offeringId) })));
     if (!allowed) return missing();
     return redirect(await presignDownload(key, 'recording.mp4'));

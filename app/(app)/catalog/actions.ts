@@ -518,7 +518,7 @@ export const saveCourse = action(
     try {
       await mongoose.connection.transaction(async (session) => {
         if (!id) {
-          const coordinatorId = can(viewer, 'courses.manage', {}) ? null : viewer.id;
+          const coordinatorId = can(viewer, 'courses.manage', {}) ? null : viewer.staffId;
           const [created] = await Course.create([{ ...after, coordinatorId }], { session });
           courseId = String(created._id);
           await writeAudit(

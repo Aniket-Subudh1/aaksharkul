@@ -117,7 +117,7 @@ export async function readMobileToken(header: string): Promise<{ viewer: Viewer;
   if (!parsed.success || parsed.data.exp <= Date.now()) return null;
   const token = parsed.data;
   if (await redis().exists(revokedKey(token.jti))) return null;
-  const viewer = await loadViewer(token.uid, token.sv, token.ws);
+  const viewer = await loadViewer(token.uid, token.sv, { ws: token.ws, learner: true });
   if (viewer?.workspace?.id !== token.ws || !viewer.membership?.presets.includes('student')) return null;
   return { viewer, token };
 }

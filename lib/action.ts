@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { refresh, updateTag } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import { z } from 'zod';
-import { getViewer, type Gate, type Viewer } from '@/lib/auth/session';
+import { getViewer, renewAddressSession, type Gate, type Viewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { AppError, TAB_WORKSPACE, type ActionResult } from '@/lib/errors';
 import { log } from '@/lib/log';
@@ -81,7 +81,11 @@ export function action<S extends z.ZodType, R>(
       // M18: a browser keeps the pre-loadable regions it has loaded for up to a minute, and `refresh()` does
       // not replace them. Expiring a tag from a Server Action makes the browser drop everything it holds, so whoever
       // acts sees the result at once on every page. Before the work, because an action may end in a redirect.
-      if (!fromMobileApi.getStore()) updateTag(cacheTags.screens(viewer.id));
+      if (!fromMobileApi.getStore()) {
+        updateTag(cacheTags.screens(viewer.id));
+        // T7b: a session on a workspace's address lasts from the last action, renewed at most once a day.
+        if (viewer.learner) await renewAddressSession(Date.now());
+      }
       return validated(config.input, raw, (input) =>
         workspace ? withWorkspace(workspace.id, () => run(input, viewer), { userId: viewer.id }) : run(input, viewer),
       );

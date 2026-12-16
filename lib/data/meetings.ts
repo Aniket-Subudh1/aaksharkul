@@ -58,9 +58,9 @@ async function invitable(viewer: Viewer, people: Candidate[], hosts: Types.Objec
   if (can(viewer, 'members.view', {})) return people;
   const others = people.filter((p) => !holds(p, hosts)).map((p) => p.userId);
   if (others.length === 0) return people;
-  const me = new Types.ObjectId(viewer.id);
+  const staff = new Types.ObjectId(viewer.staffId);
   const [teaches, ...reach] = await Promise.all([
-    Offering.find({ $or: [{ facultyIds: me }, { assistantIds: me }] }, { _id: 1 }).lean(),
+    Offering.find({ $or: [{ facultyIds: staff }, { assistantIds: staff }] }, { _id: 1 }).lean(),
     scopeFilter(viewer, 'courses.view'),
     scopeFilter(viewer, 'courses.manage'),
   ]);
@@ -200,7 +200,7 @@ async function rows(docs: MeetingDoc[], viewer: Viewer, now: Date): Promise<Meet
   return docs.map((doc) => ({
     ...toRow(doc, now),
     hosts: (doc.meeting?.hostIds ?? []).map(nameOf).join(', '),
-    hosting: doc.meeting?.hostIds.some((id) => id.equals(viewer.id)) === true,
+    hosting: doc.meeting?.hostIds.some((id) => id.equals(viewer.staffId)) === true,
     people: doc.meeting?.memberIds.length ?? 0,
     guests: doc.meeting?.guests.length ?? 0,
   }));
@@ -212,8 +212,13 @@ export async function listMeetings(upcomingPage: number, pastPage: number): Prom
   const viewer = await requireViewer('member');
   await db();
   const now = new Date();
-  const me = new Types.ObjectId(viewer.id);
-  const mine = { kind: 'meeting' as const, $or: [{ 'meeting.hostIds': me }, { 'meeting.memberIds': me }] };
+  const mine = {
+    kind: 'meeting' as const,
+    $or: [
+      { 'meeting.hostIds': new Types.ObjectId(viewer.staffId) },
+      { 'meeting.memberIds': new Types.ObjectId(viewer.id) },
+    ],
+  };
   const ahead = { $or: [{ status: 'live' as const }, { status: 'scheduled' as const, scheduledEnd: { $gte: now } }] };
   const over = {
     $or: [

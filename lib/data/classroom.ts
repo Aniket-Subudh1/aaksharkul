@@ -74,7 +74,11 @@ export type MyOfferingRow = {
 // Offerings the viewer teaches, assists in (M14, ROL-04), or oversees or runs within their scope (M19).
 async function teachingScope(viewer: Viewer) {
   const reach = await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')]);
-  return [{ facultyIds: viewer.id }, { assistantIds: viewer.id }, ...reach.flatMap((filter) => filter?.$or ?? [])];
+  return [
+    { facultyIds: viewer.staffId },
+    { assistantIds: viewer.staffId },
+    ...reach.flatMap((filter) => filter?.$or ?? []),
+  ];
 }
 
 // Whoever oversees or runs every course sees every offering; anyone else those they teach, assist in or oversee within
@@ -134,8 +138,8 @@ export async function listMyOfferings(
   ]);
   // The same rule as offeringAccess: an offering the viewer neither oversees nor teaches is one they are enrolled in.
   const learns = (o: (typeof docs)[number]) =>
-    !o.facultyIds.some((id) => id.equals(viewer.id)) &&
-    !(o.assistantIds ?? []).some((id) => id.equals(viewer.id)) &&
+    !o.facultyIds.some((id) => id.equals(viewer.staffId)) &&
+    !(o.assistantIds ?? []).some((id) => id.equals(viewer.staffId)) &&
     !oversees(o);
   const learnIds = docs.filter(learns).map((o) => o._id);
   const teachIds = docs.filter((o) => !learns(o)).map((o) => o._id);
@@ -226,8 +230,9 @@ export const getViewerFacts = cache(async (): Promise<{ teaches: boolean; learns
   const viewer = await requireViewer('member');
   await db();
   const me = new Types.ObjectId(viewer.id);
+  const staff = new Types.ObjectId(viewer.staffId);
   const [teaches, learns, takesTests] = await Promise.all([
-    Offering.exists({ $or: [{ facultyIds: me }, { assistantIds: me }] }),
+    Offering.exists({ $or: [{ facultyIds: staff }, { assistantIds: staff }] }),
     Enrollment.exists({ studentId: me, status: 'active' }),
     TestGrant.exists({ userId: me }),
   ]);
@@ -528,7 +533,10 @@ export type PlanRequestRow = { id: string; title: string };
 export async function listPlanRequests(): Promise<PlanRequestRow[]> {
   const viewer = await requireViewer('member');
   await db();
-  const docs = await Offering.find({ facultyIds: viewer.id, status: 'active', 'plan.publishedAt': null }, { title: 1 })
+  const docs = await Offering.find(
+    { facultyIds: viewer.staffId, status: 'active', 'plan.publishedAt': null },
+    { title: 1 },
+  )
     .sort({ _id: -1 })
     .limit(6)
     .lean();

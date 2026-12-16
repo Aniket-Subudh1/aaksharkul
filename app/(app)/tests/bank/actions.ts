@@ -185,7 +185,7 @@ export const copyToBank = action({ input: CopyToBank, can: 'member' }, async (in
   const assessment = await Assessment.findById(input.assessmentId, { items: 1 }).lean();
   if (!assessment) throw new AppError('NOT_FOUND', 'Assessment not found.');
   const offering = offeringId ? await Offering.findById(offeringId, { courseId: 1 }).lean() : null;
-  const filter = offering ? { courseId: offering.courseId } : { ownerId: new Types.ObjectId(viewer.id) };
+  const filter = offering ? { courseId: offering.courseId } : { ownerId: new Types.ObjectId(viewer.staffId) };
   const wanted = new Set(input['itemIds[]']);
   const items = assessment.items.filter((item) => wanted.has(String(item._id)));
   if (items.length === 0) throw new AppError('NOT_FOUND', 'Those questions were deleted. Reload the page.');

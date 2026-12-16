@@ -14,7 +14,7 @@ const Input = z.object({ email: Email, password: z.string().min(1, 'Enter your p
 export const POST = publicRoute(Input, async ({ email, password }) => {
   const user = await checkPassword(email, password);
   const [workspace] = await learningWorkspaces(user.id);
-  const viewer = workspace && (await loadViewer(user.id, user.sessionVersion, workspace.id));
+  const viewer = workspace && (await loadViewer(user.id, user.sessionVersion, { ws: workspace.id, learner: true }));
   if (!viewer) throw new AppError('FORBIDDEN', 'Use the web LMS.');
   return Response.json(await startMobileSession(user, viewer));
 });

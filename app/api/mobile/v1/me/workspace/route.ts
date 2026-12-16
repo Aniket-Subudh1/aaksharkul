@@ -10,7 +10,8 @@ import { learningWorkspaces, revokeMobileToken, startMobileSession } from '@/lib
 export const POST = studentRouteWith(z.object({ slug: z.string().max(80) }), async ({ viewer, token }, { slug }) => {
   const learns = (await learningWorkspaces(viewer.id)).some((w) => w.slug === slug);
   const entered = learns ? await enterWorkspace(viewer.id, slug) : null;
-  const moved = entered && 'id' in entered ? await loadViewer(viewer.id, token.sv, entered.id) : null;
+  const moved =
+    entered && 'id' in entered ? await loadViewer(viewer.id, token.sv, { ws: entered.id, learner: true }) : null;
   if (!moved) throw new AppError('NOT_FOUND', 'You do not learn in that workspace.');
   await revokeMobileToken(token);
   return Response.json(await startMobileSession({ id: viewer.id, sessionVersion: token.sv }, moved));

@@ -1,0 +1,33 @@
+// M19 T7b (02 §8.5): the main site, where people who teach work, and every workspace's own address,
+// `<slug>.<site domain>`, where its students sign in.
+
+export type HostKind = { at: 'main' } | { at: 'address'; slug: string };
+
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+// A host as a request names it, lower case, without its port or a final dot; null when it is not a host name.
+export function normalizeHost(raw: string | null | undefined): string | null {
+  const host = (raw ?? '').trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+  if (host.length === 0 || host.length > 253) return null;
+  return host.split('.').every((label) => LABEL.test(label)) ? host : null;
+}
+
+// The main site, a workspace's address one level under the site domain, or neither (null).
+export function classifyHost(host: string, mainHost: string, siteDomain: string): HostKind | null {
+  if (host === mainHost) return { at: 'main' };
+  const tail = `.${siteDomain}`;
+  if (!host.endsWith(tail)) return null;
+  const slug = host.slice(0, -tail.length);
+  return slug.length > 0 && !slug.includes('.') ? { at: 'address', slug } : null;
+}
+
+// A page on a workspace's address, with the scheme and port the main site uses.
+export function addressUrl(slug: string, path: string, appUrl: string, siteDomain: string): string {
+  const main = new URL(appUrl);
+  return `${main.protocol}//${slug}.${siteDomain}${main.port ? `:${main.port}` : ''}${path}`;
+}
+
+// The session cookie. On https it is a `__Host-` cookie, which a browser takes only from this very host, secure,
+// for the whole path: a page of another host under the same domain cannot set or replace it.
+export const sessionCookie = (appUrl: string): string =>
+  new URL(appUrl).protocol === 'https:' ? '__Host-lms_session' : 'lms_session';

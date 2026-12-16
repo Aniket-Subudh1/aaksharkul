@@ -85,7 +85,7 @@ export const saveMeeting = action({ input: SaveMeeting, can: 'meetings.host' }, 
     throw new AppError('VALIDATION', 'A meeting lasts at most 6 hours.', { endTime: ['End within 6 hours.'] });
   }
   const existing = input.meetingId ? await hostedMeeting(viewer, input.meetingId) : null;
-  const owner = existing ? String(existing.meeting.hostIds[0]) : viewer.id;
+  const owner = existing ? String(existing.meeting.hostIds[0]) : viewer.staffId;
   // T14: what was typed in the people box but not yet added is added as Enter adds it — people from the LMS where
   // they match, guests by email — so nobody typed is left uninvited.
   const keys = [...new Set(input.typed.split(/[\s,;]+/).filter(Boolean))].slice(0, 100);
@@ -261,7 +261,7 @@ export const cancelMeeting = action({ input: MeetingRef, can: 'meetings.host' },
       await queueLiveControl({ op: 'settleRecordings', sessionId: meetingId }, 60_000);
     }
   }
-  const people = [...doc.meeting.hostIds, ...doc.meeting.memberIds].map(String).filter((uid) => uid !== viewer.id);
+  const people = [...doc.meeting.hostIds, ...doc.meeting.memberIds].map(String).filter((uid) => uid !== viewer.staffId);
   const users = await User.find({ _id: { $in: people } }, { email: 1, name: 1 }).lean();
   await sendInvites({
     sessionId: meetingId,
@@ -323,7 +323,7 @@ export const startMeeting = action({ input: MeetingRef, can: 'member' }, async (
   );
   if (written.matchedCount === 1) {
     await tellMembers(
-      [...doc.meeting.hostIds, ...doc.meeting.memberIds].map(String).filter((uid) => uid !== viewer.id),
+      [...doc.meeting.hostIds, ...doc.meeting.memberIds].map(String).filter((uid) => uid !== viewer.staffId),
       'meeting.started',
       `${doc.title} has started — join now`,
       meetingId,

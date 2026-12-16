@@ -794,6 +794,7 @@ One schema, `lib/env.ts`, for the web process, the worker and scripts. A new var
 |---|---|---|---|
 | `NODE_ENV` | no | `development` | `production` makes cookies secure and turns `autoIndex` off |
 | `APP_URL` | yes | | Absolute: links in emails, OAuth redirects, bucket CORS, invitation ids |
+| `SITE_DOMAIN` | no | `APP_URL`'s host | M19 T7b: every workspace's address is `<slug>.<SITE_DOMAIN>`; it needs a wildcard DNS record and certificate where the site is reached by others |
 | `MONGODB_URI`, `REDIS_URL` | yes | | A replica set; Redis holds queues, rate limits, cache-tag expiry and app sign-outs |
 | `SESSION_PASSWORD` | yes | | At least 32 characters (§5.6) |
 | `S3_ENDPOINT`, `S3_REGION` | no | AWS; `us-east-1` | R2's or RustFS's endpoint; `auto` for R2 |

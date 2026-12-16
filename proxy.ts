@@ -1,20 +1,26 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { classifyHost, normalizeHost, sessionCookie } from '@/lib/domain/hosts';
+import { env } from '@/lib/env';
 
 // They read `w` themselves.
 const OWN_W = new Set(['/switch', '/not-a-member']);
 
 // M03c T14: sign-in comes back to the page that asked for it.
 export function proxy(request: NextRequest) {
-  if (!request.cookies.has('lms_session')) {
+  const { APP_URL, SITE_DOMAIN } = env();
+  if (!request.cookies.has(sessionCookie(APP_URL))) {
     const login = new URL('/login', request.url);
     const { pathname, search } = request.nextUrl;
     if (pathname !== '/') login.searchParams.set('next', `${pathname}${search}`);
     return NextResponse.redirect(login);
   }
-  // M19 (J6): a link to a page of one workspace (`?w=<address>`) enters it first, then opens the page.
+  // M19 (J6): a link to a page of one workspace (`?w=<address>`) enters it first, then opens the page. On the main site
+  // only: a workspace's own address (T7b) already names its workspace.
   const { pathname, searchParams } = request.nextUrl;
   const workspace = searchParams.get('w');
-  if (workspace !== null && request.method === 'GET' && !OWN_W.has(pathname)) {
+  const host = normalizeHost(request.headers.get('x-forwarded-host')?.split(',')[0] ?? request.headers.get('host'));
+  const onMain = host !== null && classifyHost(host, new URL(APP_URL).hostname, SITE_DOMAIN)?.at === 'main';
+  if (onMain && workspace !== null && request.method === 'GET' && !OWN_W.has(pathname)) {
     const rest = new URLSearchParams(searchParams);
     rest.delete('w');
     const enter = new URL('/switch', request.url);

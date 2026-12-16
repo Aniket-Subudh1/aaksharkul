@@ -258,7 +258,7 @@ export const setOfferingAssistants = action(
       batchId: 1,
     }).lean();
     if (!offering) throw new AppError('NOT_FOUND', 'Offering not found.');
-    const teaches = offering.facultyIds.some((id) => id.equals(viewer.id));
+    const teaches = offering.facultyIds.some((id) => id.equals(viewer.staffId));
     if (!teaches && !(await canAtRun(viewer, 'courses.manage', offering))) notFound();
     const wanted = [...new Set(ids)];
     const found = await Membership.find(

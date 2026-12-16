@@ -363,9 +363,9 @@ export async function getHomeEngagement(): Promise<{ teaching: EngagementCourse[
     await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')])
   ).flatMap((filter) => filter?.$or ?? []);
   await db();
-  const me = new Types.ObjectId(viewer.id);
+  const staff = new Types.ObjectId(viewer.staffId);
   const [taught, overseen] = await Promise.all([
-    Offering.find({ $or: [{ facultyIds: me }, { assistantIds: me }], status: 'active' }, { title: 1 })
+    Offering.find({ $or: [{ facultyIds: staff }, { assistantIds: staff }], status: 'active' }, { title: 1 })
       .sort({ _id: -1 })
       .limit(20)
       .lean(),

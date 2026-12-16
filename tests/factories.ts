@@ -7,9 +7,9 @@ import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Program, type ProgramDoc } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { User, type UserDoc } from '@/lib/models/user';
-import { loadViewer, signIn, type Viewer } from '@/lib/auth/session';
+import { loadViewer, signIn, signInAt, type Viewer } from '@/lib/auth/session';
 import type { PresetKey } from '@/lib/schemas/permissions';
-import { switchBrowser } from './next-request';
+import { MAIN_HOST, switchBrowser } from './next-request';
 
 let counter = 0;
 const next = () => ++counter;
@@ -135,6 +135,22 @@ export async function signInAs(user: { _id: Types.ObjectId; sessionVersion: numb
   switchBrowser(new Map());
   await signIn({ id: String(user._id), sessionVersion: user.sessionVersion });
 }
+
+// M19 T7b: a fresh browser on a workspace's address, `<slug>.localhost:3000`, signed in there; `at` moves its age.
+export async function signInAtAddress(
+  user: { _id: Types.ObjectId; sessionVersion: number },
+  slug: string,
+  { shared = false, at = Date.now() }: { shared?: boolean; at?: number } = {},
+): Promise<void> {
+  switchBrowser(new Map(), undefined, addressHost(slug));
+  await signInAt(
+    { id: String(user._id), sessionVersion: user.sessionVersion },
+    { host: `${slug}.localhost`, shared },
+    at,
+  );
+}
+
+export const addressHost = (slug: string) => `${slug}.${MAIN_HOST}`;
 
 export function form(fields: Record<string, string | string[] | File>): FormData {
   const fd = new FormData();

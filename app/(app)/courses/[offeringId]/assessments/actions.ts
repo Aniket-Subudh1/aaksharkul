@@ -321,7 +321,7 @@ export const addFromBank = action({ input: AddFromBank, can: 'member' }, async (
     : null;
   const docs = await BankItem.find({
     _id: { $in: input['bankItemIds[]'] },
-    ...(offering ? { courseId: offering.courseId } : { ownerId: viewer.id }),
+    ...(offering ? { courseId: offering.courseId } : { ownerId: viewer.staffId }),
     // TP-10: an AI draft waits for its review.
     aiDraft: { $ne: true },
   }).lean();

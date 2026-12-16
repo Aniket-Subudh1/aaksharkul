@@ -675,8 +675,8 @@ export async function listTodaysLiveSessions(): Promise<TodayClass[]> {
   const overseen = reach.flatMap((filter) => (filter ? (filter.$or ?? [{}]) : []));
   const scope = [
     ...(enrolledIn.length > 0 ? [{ _id: { $in: enrolledIn } }] : []),
-    { facultyIds: new Types.ObjectId(viewer.id) },
-    { assistantIds: new Types.ObjectId(viewer.id) },
+    { facultyIds: new Types.ObjectId(viewer.staffId) },
+    { assistantIds: new Types.ObjectId(viewer.staffId) },
     ...overseen,
   ];
   // Students see classes of active courses only; nobody schedules on any other.
@@ -693,7 +693,7 @@ export async function listTodaysLiveSessions(): Promise<TodayClass[]> {
   const joinable = new Set([
     ...enrolledIn.map(String),
     ...offerings
-      .filter((o, i) => runs[i] || [...o.facultyIds, ...(o.assistantIds ?? [])].some((f) => f.equals(viewer.id)))
+      .filter((o, i) => runs[i] || [...o.facultyIds, ...(o.assistantIds ?? [])].some((f) => f.equals(viewer.staffId)))
       .map((o) => String(o._id)),
   ]);
   const now = new Date();
@@ -747,7 +747,7 @@ export async function listRecentClassAttendance(): Promise<RecentClass[]> {
   const viewer = await requireViewer('member');
   await db();
   const offerings = await Offering.find(
-    { $or: [{ facultyIds: viewer.id }, { assistantIds: viewer.id }], status: 'active' },
+    { $or: [{ facultyIds: viewer.staffId }, { assistantIds: viewer.staffId }], status: 'active' },
     { title: 1 },
   )
     .limit(100)

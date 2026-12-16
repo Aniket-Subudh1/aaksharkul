@@ -312,7 +312,7 @@ export async function listTests(view: TestListView, filter: AssessmentListFilter
     const q = filter.q?.trim();
     const query: QueryFilter<AssessmentDoc> = {
       offeringId: null,
-      ownerIds: new Types.ObjectId(viewer.id),
+      ownerIds: new Types.ObjectId(viewer.staffId),
       ...(filter.mode ? { mode: filter.mode } : {}),
       ...(q ? { title: { $regex: escapeRegex(q), $options: 'i' } } : {}),
       ...stateFilter(filter.state, now),
@@ -1820,7 +1820,7 @@ export async function listToGrade(): Promise<ToGradeRow[]> {
   const viewer = await requireViewer('member');
   await db();
   const offerings = await Offering.find(
-    { $or: [{ facultyIds: viewer.id }, { assistantIds: viewer.id }], status: { $ne: 'completed' } },
+    { $or: [{ facultyIds: viewer.staffId }, { assistantIds: viewer.staffId }], status: { $ne: 'completed' } },
     { title: 1 },
   )
     .limit(100)

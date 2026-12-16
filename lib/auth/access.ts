@@ -171,7 +171,7 @@ export const enrolledOfferingIds = cache(async (studentId: string): Promise<Type
 export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess> => {
   const offering = await offeringFacts(offeringId);
   if (!offering) notFound();
-  if (offering.facultyIds.some((id) => id.equals(viewer.id))) return 'teach';
+  if (offering.facultyIds.some((id) => id.equals(viewer.staffId))) return 'teach';
   // M18: the scope checks and the viewer's enrolment are asked for together.
   // Students see only active or completed offerings, though they are enrolled while it is still a draft.
   const [manages, views, enrolled] = await Promise.all([
@@ -181,7 +181,7 @@ export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): 
   ]);
   if (manages) return 'manage';
   // Offerings created before M14 have no assistantIds (a lean read applies no default).
-  if ((offering.assistantIds ?? []).some((id) => id.equals(viewer.id))) return 'assist';
+  if ((offering.assistantIds ?? []).some((id) => id.equals(viewer.staffId))) return 'assist';
   if (views) return 'oversee';
   if (enrolled) return 'learn';
   notFound();
@@ -215,9 +215,10 @@ export const roomAccess = cache(async (viewer: Viewer, sessionId: string): Promi
   const session = await LiveSession.findById(sessionId, { kind: 1, offeringId: 1, meeting: 1 }).lean();
   if (!session) notFound();
   if (session.kind === 'meeting') {
-    const is = (ids: Types.ObjectId[] | undefined) => ids?.some((id) => id.equals(viewer.id)) === true;
-    if (is(session.meeting?.hostIds)) return { role: 'host', kind: 'meeting', offeringId: null };
-    if (is(session.meeting?.memberIds)) return { role: 'participant', kind: 'meeting', offeringId: null };
+    // Hosts are staff (T7b: `staffId`); members may be students.
+    const holds = (ids: Types.ObjectId[] | undefined, who: string) => ids?.some((id) => id.equals(who)) === true;
+    if (holds(session.meeting?.hostIds, viewer.staffId)) return { role: 'host', kind: 'meeting', offeringId: null };
+    if (holds(session.meeting?.memberIds, viewer.id)) return { role: 'participant', kind: 'meeting', offeringId: null };
     notFound();
   }
   const offeringId = String(session.offeringId);
@@ -239,8 +240,8 @@ export async function canEditCourse(viewer: Viewer, courseId: string): Promise<b
   if (!isValidObjectId(courseId)) return false;
   await db();
   const [coordinates, teaches] = await Promise.all([
-    Course.exists({ _id: courseId, coordinatorId: viewer.id }),
-    Offering.exists({ courseId, facultyIds: viewer.id }),
+    Course.exists({ _id: courseId, coordinatorId: viewer.staffId }),
+    Offering.exists({ courseId, facultyIds: viewer.staffId }),
   ]);
   return Boolean(coordinates ?? teaches);
 }
@@ -267,7 +268,7 @@ export const assessmentAccess = cache(
     if (offeringId) {
       const via = await offeringAccess(viewer, offeringId);
       access = instructs(via) ? 'manage' : via === 'oversee' ? 'oversee' : 'take';
-    } else if (assessment.ownerIds.some((id) => id.equals(viewer.id))) {
+    } else if (assessment.ownerIds.some((id) => id.equals(viewer.staffId))) {
       access = 'manage';
     } else if (await TestGrant.exists({ assessmentId, userId: viewer.id })) {
       access = 'take';
@@ -297,7 +298,7 @@ export type BankAccess = {
 export async function bankAccess(viewer: Viewer, offeringId: string | undefined): Promise<BankAccess> {
   if (!offeringId) {
     if (!can(viewer, 'tests.create')) notFound();
-    return { filter: { ownerId: new Types.ObjectId(viewer.id) }, courseId: null, canEdit: true };
+    return { filter: { ownerId: new Types.ObjectId(viewer.staffId) }, courseId: null, canEdit: true };
   }
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') notFound();

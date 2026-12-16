@@ -124,7 +124,7 @@ export async function listCatalog(
     ...search,
     ...inProgramme,
     ...(filters.status ? { status: filters.status } : {}),
-    ...(filters.mine ? { coordinatorId: viewer.id } : {}),
+    ...(filters.mine ? { coordinatorId: viewer.staffId } : {}),
   };
   const [docs, total] = await Promise.all([
     Course.find(filter, { code: 1, title: 1, credits: 1, coordinatorId: 1, status: 1 })

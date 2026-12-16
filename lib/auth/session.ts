@@ -4,9 +4,12 @@ import { cacheLife } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getIronSession, type SessionOptions } from 'iron-session';
-import { isValidObjectId } from 'mongoose';
+import { isValidObjectId, type Types } from 'mongoose';
+import { requestHost } from '@/lib/auth/host';
 import { db } from '@/lib/db';
+import { sessionCookie } from '@/lib/domain/hosts';
 import { permissionsOf, type Scope } from '@/lib/domain/permissions';
+import { ADDRESS_SESSION_SEC, sessionAge } from '@/lib/domain/session-age';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
 import { Membership } from '@/lib/models/membership';
@@ -18,8 +21,10 @@ import type { Permission, PresetKey } from '@/lib/schemas/permissions';
 import { acrossWorkspaces, onRequestScope, withWorkspace, workspaceInScope, type TenantScope } from '@/lib/tenancy';
 
 // M19 (§8.2): `ws` is the workspace the person works in; without it, or once its membership is gone, the one they
-// used last.
-export type SessionData = { uid: string; sv: number; ws?: string };
+// used last. T7b: a session made on a workspace's address names the host it was made for (`h`), when it was made or last
+// renewed (`at`, ms) and whether the person said the computer is shared; it holds no `ws`, as the host names the
+// workspace.
+export type SessionData = { uid: string; sv: number; ws?: string; h?: string; at?: number; shared?: true };
 
 // M19 (WSP-05, WSP-06): who is signed in, the workspace they are working in, and what they may do there. What a
 // person may do inside one course comes from the course (lib/auth/access), not from these permissions.
@@ -27,6 +32,11 @@ export type Viewer = {
   id: string;
   name: string;
   email: string;
+  // T7b (02 §8.5): signed in on a workspace's address, or through the student app. Such a viewer holds no permission,
+  // and `staffId`, the id every check looks for among a record's teachers, assistants, owners and hosts, is one no
+  // account has: whoever they are elsewhere, here they are a learner.
+  learner: boolean;
+  staffId: string;
   workspace: { id: string; slug: string; name: string; kind: WorkspaceKind; modules: ModuleKey[] } | null;
   membership: {
     id: string;
@@ -44,14 +54,24 @@ export type Viewer = {
 // inside decide the rest), or only an account (the profile).
 export type Gate = Permission | 'member' | 'account';
 
-export const SESSION_COOKIE = 'lms_session';
+// No account has this id (02 §8.5).
+const NOBODY = '000000000000000000000000';
 
-function options(): SessionOptions {
+// The main site's session lives 12 hours. One on a workspace's address lives as long as `sessionAge` allows, and on a
+// shared computer it ends when the browser closes. Each seal carries its own expiry, so one reader reads them all.
+function options(kind: 'main' | 'address' | 'shared' = 'main'): SessionOptions {
+  const { APP_URL, SESSION_PASSWORD } = env();
+  const cookie = {
+    secure: new URL(APP_URL).protocol === 'https:',
+    sameSite: 'lax',
+    httpOnly: true,
+    path: '/',
+  } as const;
   return {
-    cookieName: SESSION_COOKIE,
-    password: env().SESSION_PASSWORD,
-    ttl: 60 * 60 * 12,
-    cookieOptions: { secure: env().NODE_ENV === 'production', sameSite: 'lax', httpOnly: true, path: '/' },
+    cookieName: sessionCookie(APP_URL),
+    password: SESSION_PASSWORD,
+    ttl: kind === 'address' ? ADDRESS_SESSION_SEC : 60 * 60 * 12,
+    cookieOptions: kind === 'shared' ? { ...cookie, maxAge: undefined } : cookie,
     onUnsealError: (reason, error) => {
       if (reason !== 'expired') log.warn('session cookie rejected', { reason, error });
     },
@@ -79,6 +99,33 @@ export async function signIn(user: { id: string; sessionVersion: number }): Prom
   await s.save();
 }
 
+// T7b: signs someone in on a workspace's address. The session is for that host alone and names no workspace.
+export async function signInAt(
+  user: { id: string; sessionVersion: number },
+  place: { host: string; shared: boolean },
+  now = Date.now(),
+): Promise<void> {
+  const s = await session();
+  s.updateConfig(options(place.shared ? 'shared' : 'address'));
+  delete s.ws;
+  s.uid = user.id;
+  s.sv = user.sessionVersion;
+  s.h = place.host;
+  s.at = now;
+  if (place.shared) s.shared = true;
+  else delete s.shared;
+  await s.save();
+}
+
+// T7b: an action on a workspace's address keeps its session going once it is old enough (`sessionAge`).
+export async function renewAddressSession(now: number): Promise<void> {
+  const s = await session();
+  if (!s.h || s.at === undefined || sessionAge(s.at, now, s.shared === true) !== 'renew') return;
+  s.updateConfig(options(s.shared ? 'shared' : 'address'));
+  s.at = now;
+  await s.save();
+}
+
 // M19: the workspace this browser works in from now on.
 export async function setWorkspace(workspaceId: string): Promise<void> {
   const s = await session();
@@ -97,8 +144,16 @@ export async function signOut(): Promise<void> {
 async function readViewer(): Promise<Viewer | null> {
   'use cache: private';
   cacheLife({ stale: 300 });
-  const s = await session();
-  if (s.uid && s.sv !== undefined) return loadViewer(s.uid, s.sv, s.ws);
+  const [s, place] = await Promise.all([session(), requestHost()]);
+  if (s.uid && s.sv !== undefined) {
+    // T7b: a session counts only on the host it was made for, and one of an address only while young enough.
+    if (!place) return null;
+    if (place.kind.at === 'main') return s.h ? null : loadViewer(s.uid, s.sv, { ws: s.ws });
+    if (s.h !== place.host || s.at === undefined || sessionAge(s.at, Date.now(), s.shared === true) === 'over') {
+      return null;
+    }
+    return loadViewer(s.uid, s.sv, { slug: place.kind.slug });
+  }
   // M16 (MOB-04): no cookie, but the student app's bearer token, so its routes run
   // the same DAL reads and actions as the pages. A browser never sends this header on its own.
   const authorization = (await headers()).get('authorization');
@@ -109,37 +164,69 @@ async function readViewer(): Promise<Viewer | null> {
 
 export const getViewer = cache(readViewer);
 
-// The check every session passes, a browser's cookie or (M16, MOB-01) the mobile app's token: an active account whose
-// sessionVersion still matches, so signing out everywhere and changing the password end both. M19: with it, the
-// workspace `ws` names (else the one used last), the membership there and the permissions of its roles.
-export async function loadViewer(uid: string, sv: number, ws?: string): Promise<Viewer | null> {
-  await db();
+const MEMBER_FIELDS = { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1 } as const;
+const WORKSPACE_FIELDS = { slug: 1, name: 1, kind: 1, modules: 1, status: 1 } as const;
+
+const rolesOf = (workspaceId: string, roleIds: readonly Types.ObjectId[]) =>
+  withWorkspace(workspaceId, () => Role.find({ _id: { $in: roleIds } }, { preset: 1, name: 1, permissions: 1 }).lean());
+
+// On the main site: the membership `ws` names, else the one used last; nothing in a suspended workspace.
+async function mainPlace(uid: string, ws: string | undefined) {
   const own = { userId: uid, status: 'active' as const };
   const pick = (filter: typeof own & { workspaceId?: string }) =>
-    Membership.findOne(filter, { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1 }).sort({ lastUsedAt: -1 }).lean();
-  const [user, membership] = await Promise.all([
+    Membership.findOne(filter, MEMBER_FIELDS).sort({ lastUsedAt: -1 }).lean();
+  const membership = await acrossWorkspaces(
+    async () => (ws && isValidObjectId(ws) ? await pick({ ...own, workspaceId: ws }) : null) ?? pick(own),
+  );
+  if (!membership) return null;
+  const id = String(membership.workspaceId);
+  const [workspace, roles] = await Promise.all([
+    Workspace.findById(id, WORKSPACE_FIELDS).lean(),
+    rolesOf(id, membership.roleIds),
+  ]);
+  return workspace?.status === 'active' ? { workspace, membership, roles } : null;
+}
+
+// T7b: on a workspace's address, that workspace, and only while it is active and the person is an active member of it.
+async function addressPlace(uid: string, slug: string) {
+  const workspace = await Workspace.findOne({ slug, status: 'active' }, WORKSPACE_FIELDS).lean();
+  if (!workspace) return null;
+  const id = String(workspace._id);
+  const membership = await withWorkspace(id, () =>
+    Membership.findOne({ userId: uid, status: 'active' }, MEMBER_FIELDS).lean(),
+  );
+  return membership && { workspace, membership, roles: await rolesOf(id, membership.roleIds) };
+}
+
+// Where a session counts: the main site (`ws`, and `learner` for the student app's token) or a workspace's address.
+export type ViewerPlace = { ws?: string; learner?: true } | { slug: string };
+
+// The check every session passes, a browser's cookie or (M16, MOB-01) the mobile app's token: an active account whose
+// sessionVersion still matches, so signing out everywhere and changing the password end both. M19: with it, the
+// workspace, the membership there and the permissions of its roles. T7b: on an address, no membership means no viewer.
+export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {}): Promise<Viewer | null> {
+  await db();
+  const onAddress = 'slug' in where;
+  const [user, place] = await Promise.all([
     User.findById(uid, { name: 1, email: 1, sessionVersion: 1, status: 1 }).lean(),
-    acrossWorkspaces(
-      async () => (ws && isValidObjectId(ws) ? await pick({ ...own, workspaceId: ws }) : null) ?? pick(own),
-    ),
+    onAddress ? addressPlace(uid, where.slug) : mainPlace(uid, where.ws),
   ]);
   if (!user || user.status !== 'active' || user.sessionVersion !== sv) return null;
-  const account = { id: String(user._id), name: user.name, email: user.email };
-  const none = { ...account, workspace: null, membership: null, permissions: new Set<Permission>() };
-  if (!membership) return none;
-  const workspaceId = String(membership.workspaceId);
-  const [workspace, roles] = await Promise.all([
-    Workspace.findById(workspaceId, { slug: 1, name: 1, kind: 1, modules: 1, status: 1 }).lean(),
-    withWorkspace(workspaceId, () =>
-      Role.find({ _id: { $in: membership.roleIds } }, { preset: 1, name: 1, permissions: 1 }).lean(),
-    ),
-  ]);
-  // A suspended workspace lets nobody in.
-  if (!workspace || workspace.status !== 'active') return none;
+  const learner = onAddress || where.learner === true;
+  const account = {
+    id: String(user._id),
+    name: user.name,
+    email: user.email,
+    learner,
+    staffId: learner ? NOBODY : String(user._id),
+  };
+  if (!place)
+    return onAddress ? null : { ...account, workspace: null, membership: null, permissions: new Set<Permission>() };
+  const { workspace, membership, roles } = place;
   return {
     ...account,
     workspace: {
-      id: workspaceId,
+      id: String(workspace._id),
       slug: workspace.slug,
       name: workspace.name,
       kind: workspace.kind,
@@ -156,7 +243,7 @@ export async function loadViewer(uid: string, sv: number, ws?: string): Promise<
       roleNames: roles.map((r) => r.name),
       presets: roles.flatMap((r) => (r.preset ? [r.preset] : [])),
     },
-    permissions: permissionsOf(roles, workspace.modules),
+    permissions: learner ? new Set<Permission>() : permissionsOf(roles, workspace.modules),
   };
 }
 

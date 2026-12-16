@@ -25,7 +25,7 @@ export const createTest = action({ input: CreateTest, can: 'tests.create' }, asy
   const [created] = await Assessment.create([
     {
       offeringId: null,
-      ownerIds: [viewer.id],
+      ownerIds: [viewer.staffId],
       mode: input.mode,
       title: input.title,
       opensAt: parseIstLocal(input.opensAt),
