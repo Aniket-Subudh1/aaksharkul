@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { BLOOM_LEVELS, CATALOG_LIMITS, OUTCOME_CODES, SESSION_KINDS } from '@/lib/schemas/structure';
 
 const creditPart = { type: Number, required: true, min: 0, max: 30 };
@@ -43,6 +44,7 @@ const text = (max: number) => ({ type: String, trim: true, maxlength: max });
 
 const courseSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     code: { type: String, required: true, uppercase: true, trim: true, maxlength: 20 },
     title: { type: String, required: true, trim: true, maxlength: 160 },
     credits: { type: creditsSchema, required: true },
@@ -63,10 +65,12 @@ const courseSchema = new Schema(
   { timestamps: true },
 );
 
-courseSchema.index({ code: 1 }, { unique: true });
-courseSchema.index({ status: 1, code: 1 });
-courseSchema.index({ coordinatorId: 1, code: 1 });
-courseSchema.index({ code: 'text', title: 'text' });
+tenantScoped(courseSchema);
+// M19: codes are unique within a workspace (WSP-08); the catalogue's lists and search stay inside one.
+courseSchema.index({ workspaceId: 1, code: 1 }, { unique: true });
+courseSchema.index({ workspaceId: 1, status: 1, code: 1 });
+courseSchema.index({ workspaceId: 1, coordinatorId: 1, code: 1 });
+courseSchema.index({ workspaceId: 1, code: 'text', title: 'text' });
 
 export type CourseDoc = InferSchemaType<typeof courseSchema>;
 export const Course: Model<CourseDoc> = mongoose.models.Course ?? mongoose.model('Course', courseSchema);

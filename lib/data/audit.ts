@@ -5,6 +5,7 @@ import { istDayKey } from '@/lib/domain/time';
 import { AuditLog } from '@/lib/models/audit-log';
 import { User } from '@/lib/models/user';
 import { pageSize } from '@/lib/schemas/common';
+import { workspaceInScope } from '@/lib/tenancy';
 
 export type AuditRow = {
   id: string;
@@ -33,26 +34,30 @@ const istStart = (day: string) => new Date(`${day}T00:00:00+05:30`);
 
 export type AuditStats = { total: number; today: number; week: number; people: number };
 
+// The log is platform-wide (lib/models/audit-log.ts): every read here names the viewer's workspace.
+const own = async () => ({ workspaceId: await workspaceInScope() });
+
 // The tiles above the audit log: entries in all, today and in the last seven IST days, and who made the week's.
 export async function getAuditStats(): Promise<AuditStats> {
   await requireViewer(['admin']);
   await db();
   const today = istStart(istDayKey(new Date()));
   const week = new Date(today.getTime() - 6 * DAY);
+  const workspace = await own();
   const [total, todayCount, weekCount, people] = await Promise.all([
-    AuditLog.estimatedDocumentCount(),
-    AuditLog.countDocuments({ at: { $gte: today } }),
-    AuditLog.countDocuments({ at: { $gte: week } }),
-    AuditLog.distinct('actorId', { at: { $gte: week } }),
+    AuditLog.countDocuments(workspace),
+    AuditLog.countDocuments({ ...workspace, at: { $gte: today } }),
+    AuditLog.countDocuments({ ...workspace, at: { $gte: week } }),
+    AuditLog.distinct('actorId', { ...workspace, at: { $gte: week } }),
   ]);
   return { total, today: todayCount, week: weekCount, people: people.length };
 }
 
-// The kinds of record the log holds, for its filter. The { entity, at } index serves a distinct scan.
+// The kinds of record the log holds, for its filter. The { workspaceId, entity, at } index serves a distinct scan.
 export async function listAuditEntities(): Promise<string[]> {
   await requireViewer(['admin']);
   await db();
-  const entities: string[] = await AuditLog.distinct('entity');
+  const entities: string[] = await AuditLog.distinct('entity', await own());
   return entities.toSorted();
 }
 
@@ -67,6 +72,7 @@ export async function listAudit(page: number, filters: AuditFilters): Promise<{ 
     ...(filters.to ? { $lt: new Date(istStart(filters.to).getTime() + DAY) } : {}),
   };
   const filter = {
+    ...(await own()),
     ...(filters.entity ? { entity: filters.entity } : {}),
     ...(filters.entityId ? { entityId: filters.entityId } : {}),
     ...(filters.offeringId ? { offeringId: filters.offeringId } : {}),
@@ -80,7 +86,7 @@ export async function listAudit(page: number, filters: AuditFilters): Promise<{ 
       .skip((page - 1) * pageSize)
       .limit(pageSize)
       .lean(),
-    Object.keys(filter).length > 0 ? AuditLog.countDocuments(filter) : AuditLog.estimatedDocumentCount(),
+    AuditLog.countDocuments(filter),
   ]);
   const actors = await User.find({ _id: { $in: docs.map((d) => d.actorId) } }, { name: 1, email: 1 }).lean();
   const names = new Map(actors.map((u) => [String(u._id), `${u.name} (${u.email})`]));

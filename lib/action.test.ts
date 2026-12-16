@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 const viewer = vi.fn();
-vi.mock('@/lib/auth/session', () => ({ getViewer: () => viewer() }));
+const inWorkspace = vi.fn((fn: () => Promise<unknown>) => fn());
+vi.mock('@/lib/auth/session', () => ({ getViewer: () => viewer(), inViewerWorkspace: inWorkspace }));
 const logError = vi.fn();
 vi.mock('@/lib/log', () => ({ log: { error: logError } }));
 const updateTag = vi.fn();
@@ -30,6 +31,8 @@ describe('action()', () => {
     expect(run).not.toHaveBeenCalled();
     viewer.mockResolvedValueOnce({ id: '1', name: 'F', email: 'u@x.in', roles: ['faculty'] });
     expect(await act({ title: 'abcd' })).toEqual({ ok: true, data: 'ran' });
+    // M19: the work runs in the viewer's workspace, never before the checks.
+    expect(inWorkspace).toHaveBeenCalledOnce();
   });
 
   it('tells the browser of whoever acts to drop the screens it holds, except from the mobile API', async () => {

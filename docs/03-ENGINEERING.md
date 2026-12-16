@@ -133,7 +133,7 @@ Prefer, in this order: not writing it (is it in scope, is it already done?); the
 | S10 | Rate-limit anything a user can trigger in a loop (§5.3) | Integration test |
 | S11 | An aggregation that runs on every page view starts with an index-backed `$match` and returns at most one document per row shown | Review |
 
-From M19: unique indexes start with `workspaceId` unless listed in `GLOBAL_UNIQUE` (`lib/models/tenant.ts`). The tenant plugin cannot scope `estimatedDocumentCount` or an aggregation's `$lookup`; M19 replaces those call sites, and new code must not add them.
+Unique indexes start with `workspaceId`, or with a reference to a record whose id is unique on the platform (`offeringId`), or are listed in `GLOBAL_UNIQUE` (`lib/models/tenant.ts`); `lib/models/tenant.test.ts` checks every model. The tenant plugin refuses `estimatedDocumentCount` inside a workspace (use `countDocuments`), and a `$lookup` matches `workspaceId` itself (`let` and `$expr`, as in `lib/data/offerings.ts`).
 
 ### 2.4 TypeScript
 
@@ -216,7 +216,7 @@ Each entry names a real file and function. Open it and copy its shape; do not "i
 - `export type UserDoc = InferSchemaType<typeof userSchema>` and `export const User: Model<UserDoc> = mongoose.models.User ?? mongoose.model('User', userSchema)`. Annotate the export; a cast gives a union whose methods are not callable.
 - Import `mongoose` by default for `models` and `connection` (under plain Node ESM, as `tsx` runs, they are not named exports); `Schema`, `Types`, `isValidObjectId` are fine as named imports.
 - Indexes in the model with `schema.index(...)`; an optional unique field gets a partial unique index (`rollNo`, `employeeId`, `github.id`). A pre hook is an `async function` with no `next`. No business logic, statics, methods or virtuals.
-- From M19: every tenant-owned model applies `tenantScoped(schema)` from `lib/models/tenant.ts`, which adds `workspaceId` to every query and write and throws `NoWorkspace` when no workspace is in scope.
+- Every tenant-owned model declares `workspaceId: workspaceKey` first and applies `tenantScoped(schema)` (`lib/models/tenant.ts`), which adds the workspace to every query, aggregation and write and throws `NoWorkspace` when none is in scope. Platform-wide: `User`, `Workspace`, `Otp`, `Device`, `AuditLog` (which names its workspace, or none for an account's own events).
 
 ### 3.2 Environment and connections — `lib/env.ts` `env`; `lib/db.ts` `db`, `isDuplicateKey`; `lib/queue.ts` `redis`
 
@@ -264,7 +264,7 @@ Imports `zod` only. Messages are written for the person on screen. Form strings 
 
 - The action checks access and its rate limit, calls the producer, then `refresh()`. The consumer parses the payload with its schema first. Rules and ids: §4.5.
 - Run the worker and every script with `tsx --conditions=react-server`, so `import 'server-only'` resolves to an empty module. `worker/` imports `lib/` through `@/` and never `next/*` or a module that does (`lib/auth/session.ts`, `lib/auth/access.ts`, `lib/action.ts`).
-- From M19: every payload carries `workspaceId` and `worker/index.ts` runs each processor inside `withWorkspace`; a scheduler run reads workspace ids inside `acrossWorkspaces` and adds one job per workspace (`02-ARCHITECTURE.md` §11).
+- A job added inside a workspace carries it (`lib/queue.ts` stamps `workspaceId` on every job); each processor runs inside it (`inJobWorkspace`). A scheduler's run carries none and adds one job per active workspace (`forEachWorkspace`; `02-ARCHITECTURE.md` §11).
 
 ### 3.10 Pure domain function — `lib/domain/round.ts` `roundHalfUp`, tested in `lib/domain/round.test.ts`
 
@@ -346,7 +346,7 @@ From M19: the mobile token carries its workspace, and each callback finds its wo
 
 ### 4.4 Upload purposes and limits — `lib/schemas/uploads.ts`, `createUpload` in `app/(app)/actions.ts`
 
-The server builds the key, `<purpose>/<contextId>/<userId>/<uuid>.<ext>`, with the extension from the content type, never the file name; `createUpload` answers `{ key, url }` (a presigned PUT).
+The server builds the key, `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.<ext>`, with the extension from the content type, never the file name; `createUpload` answers `{ key, url }` (a presigned PUT).
 
 | Purpose | Who may upload | Types | Max | Who may download (`/api/files`) |
 |---|---|---|---|---|
@@ -360,7 +360,7 @@ The server builds the key, `<purpose>/<contextId>/<userId>/<uuid>.<ext>`, with t
 | `test-file` | Nobody: the `makeTestFile` job | PDF, XLSX | 200 MB | Current key only: the staff; a scorecard or certificate also its person |
 | `live-recording` | Nobody: LiveKit Egress | MP4 | 20 GB | A saved recording: whoever reaches the class; a meeting's hosts and members |
 
-"Staff of a class" are admins, its teachers and assistants, and whoever oversees its department. An action that consumes an upload accepts the key only if it starts `<purpose>/<contextId>/<viewer.id>/`. A display name passes through `sanitizeFileName` (`lib/domain/uploads.ts`: no separators or control characters, ≤ 120). From M19: keys begin with the workspace id (`02-ARCHITECTURE.md` §12.1).
+"Staff of a class" are admins, its teachers and assistants, and whoever oversees its department. An action that consumes an upload accepts the key only if its purpose, context and user (`parseKey`) are its own; `/api/files` refuses a key of another workspace. A display name passes through `sanitizeFileName` (`lib/domain/uploads.ts`: no separators or control characters, ≤ 120).
 
 ### 4.5 Jobs — `lib/queue.ts`, `lib/schemas/jobs.ts`, `worker/`
 
@@ -386,7 +386,7 @@ Queues, their jobs and the six schedulers: `02-ARCHITECTURE.md` §11. Concurrenc
 | `compute/lockOffering`, `compute/gradeSheets` | `lock-<runId>-<offeringId>`, `gs-<runId>` |
 | `compute/liveControl` | none, each control its own job; 3 tries, 2 s apart |
 
-From M19: every payload carries `workspaceId` and every id includes it (`milestones/M19-workspaces.md` §8.7). Its example ids use `:`, which BullMQ 6 rejects: build them with `-`.
+Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.ts`). Ids are built from record ids, which are unique on the platform, joined with `-`: BullMQ 6 rejects `:`. A sweep's per-workspace job is `<name>-<workspaceId>-<run>`.
 
 ### 4.6 Notification kinds — `lib/models/notification.ts`, `notify` in `lib/data/notify.ts`
 
@@ -405,7 +405,7 @@ From M19: every payload carries `workspaceId` and every id includes it (`milesto
 
 ### 4.7 Settings registry — `lib/schemas/settings.ts`, `lib/data/settings.ts`
 
-Every key has a Zod schema with defaults; `getSettings(key)` returns `Schema.parse(stored ?? {})` from a cached read tagged `settings:<key>`. Admins edit a key on `/admin/settings/<key>`, a plain form with a labelled field per value, its help and the recommended value, never raw JSON. `saveSettings` parses with the key's schema, saves and audits `settings.updated` in one transaction, then expires the tag. Secrets are never settings. `04-UX.md` UX-11 makes Settings one page of read-only sections, each with Edit (M20). From M19: settings belong to a workspace.
+Every key has a Zod schema with defaults; `getSettings(key)` returns `Schema.parse(stored ?? {})` from a cached read tagged `settings:<workspaceId>:<key>` (`cacheTags.settings`); one document per workspace and key (`{ workspaceId, key }`). Admins edit a key on `/admin/settings/<key>`, a plain form with a labelled field per value, its help and the recommended value, never raw JSON. `saveSettings` parses with the key's schema, saves and audits `settings.updated` in one transaction, then expires the tag. Secrets are never settings. `04-UX.md` UX-11 makes Settings one page of read-only sections, each with Edit (M20).
 
 | Key | Fields (default; range) |
 |---|---|

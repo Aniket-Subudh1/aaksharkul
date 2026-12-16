@@ -1,19 +1,21 @@
 import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
 import { requireViewer } from '@/lib/auth/session';
+import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { listLanguages } from '@/lib/integrations/code-runner';
 import { Setting } from '@/lib/models/setting';
 import { User } from '@/lib/models/user';
 import { SETTINGS, settingsKey, type SettingsKey, type SettingsValue } from '@/lib/schemas/settings';
+import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
-// The only cached read of settings; `saveSettings` invalidates the tag.
-async function readStored(key: SettingsKey): Promise<unknown> {
+// The only cached read of settings, one entry per workspace and key; `saveSettings` invalidates the tag.
+async function readStored(workspaceId: string, key: SettingsKey): Promise<unknown> {
   'use cache';
   cacheLife('minutes');
-  cacheTag(`settings:${key}`);
+  cacheTag(cacheTags.settings(workspaceId, key));
   await db();
-  const doc = await Setting.findById(key, { value: 1 }).lean();
+  const doc = await withWorkspace(workspaceId, () => Setting.findOne({ key }, { value: 1 }).lean());
   return doc?.value ?? null;
 }
 
@@ -32,7 +34,7 @@ const PARSE: { [K in SettingsKey]: (stored: unknown) => SettingsValue<K> } = {
 };
 
 export async function getSettings<K extends SettingsKey>(key: K): Promise<SettingsValue<K>> {
-  return PARSE[key](await readStored(key));
+  return PARSE[key](await readStored(await workspaceInScope(), key));
 }
 
 export type SettingsCard = { key: SettingsKey; label: string; description: string; updatedAt: Date | null };
@@ -40,8 +42,8 @@ export type SettingsCard = { key: SettingsKey; label: string; description: strin
 export async function listSettings(): Promise<SettingsCard[]> {
   await requireViewer(['admin']);
   await db();
-  const docs = await Setting.find({}, { updatedAt: 1 }).limit(settingsKey.options.length).lean();
-  const updated = new Map(docs.map((doc) => [doc._id, doc.updatedAt]));
+  const docs = await Setting.find({}, { key: 1, updatedAt: 1 }).limit(settingsKey.options.length).lean();
+  const updated = new Map(docs.map((doc) => [doc.key, doc.updatedAt]));
   return settingsKey.options.map((key) => ({
     key,
     label: SETTINGS[key].label,
@@ -73,7 +75,7 @@ export type SettingsPage<K extends SettingsKey> = {
 export async function getSettingsPage<K extends SettingsKey>(key: K): Promise<SettingsPage<K>> {
   await requireViewer(['admin']);
   await db();
-  const doc = await Setting.findById(key, { value: 1, updatedBy: 1, updatedAt: 1 }).lean();
+  const doc = await Setting.findOne({ key }, { value: 1, updatedBy: 1, updatedAt: 1 }).lean();
   const by = doc ? await User.findById(doc.updatedBy, { name: 1 }).lean() : null;
   const entry = SETTINGS[key];
   return {

@@ -32,7 +32,16 @@ import { Submission } from '@/lib/models/submission';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
 import type { ReportedEvent } from '@/lib/schemas/assessment';
 import { startComputeWorker } from '@/worker/jobs/compute';
-import { enroll, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
+import {
+  enroll,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeUser,
+  newId,
+  signInAs,
+  TEST_WORKSPACE_ID,
+} from '../factories';
 
 const { presignUpload, presignDownload, deleteObjects } = vi.hoisted(() => ({
   presignUpload: vi.fn(async (key: string) => `https://storage.test/put/${key}`),
@@ -404,7 +413,7 @@ describe('camera snapshots (TP-08)', () => {
     const sid = await start(w, w.student);
     const ticket = await upload(sid);
     if (!ticket.ok) throw new Error(ticket.message);
-    expect(ticket.data.key).toMatch(new RegExp(`^proctor-snapshot/${sid}/${w.student._id}/`));
+    expect(ticket.data.key).toMatch(new RegExp(`^${TEST_WORKSPACE_ID}/proctor-snapshot/${sid}/${w.student._id}/`));
     expect(
       await addSnapshot({ submissionId: sid, key: `proctor-snapshot/${quiet}/${w.student._id}/x.jpg` }),
     ).toMatchObject({ code: 'VALIDATION' });

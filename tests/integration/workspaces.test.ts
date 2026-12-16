@@ -5,6 +5,7 @@ import { Membership, type MembershipDoc } from '@/lib/models/membership';
 import { Role, type RoleDoc } from '@/lib/models/role';
 import { Workspace, type WorkspaceDoc } from '@/lib/models/workspace';
 import { KIND_MODULES } from '@/lib/schemas/modules';
+import { withWorkspace } from '@/lib/tenancy';
 import { newId } from '../factories';
 
 // M19 T3: the rules the three new collections keep on their own (WSP-08: codes and names unique within a workspace).
@@ -24,14 +25,15 @@ const workspace = (over: AnyKeys<WorkspaceDoc> = {}) =>
     ...over,
   });
 const member = (workspaceId: unknown, over: AnyKeys<MembershipDoc> = {}) =>
-  Membership.create({
-    workspaceId,
-    userId: newId(),
-    name: 'Ravi',
-    email: `ravi${++n}@example.test`,
-    addedBy: newId(),
-    ...over,
-  });
+  withWorkspace(String(workspaceId), () =>
+    Membership.create({
+      userId: newId(),
+      name: 'Ravi',
+      email: `ravi${++n}@example.test`,
+      addedBy: newId(),
+      ...over,
+    }),
+  );
 
 describe('workspaces', () => {
   it('start as an active Individual workspace', async () => {
@@ -79,7 +81,9 @@ describe('memberships', () => {
 
 describe('roles', () => {
   const role = (workspaceId: unknown, over: AnyKeys<RoleDoc> = {}) =>
-    Role.create({ workspaceId, name: 'Accounts', description: 'Sees sales', createdBy: newId(), ...over });
+    withWorkspace(String(workspaceId), () =>
+      Role.create({ name: 'Accounts', description: 'Sees sales', createdBy: newId(), ...over }),
+    );
 
   it('have names unique in a workspace whatever their case, and one document per preset', async () => {
     const [a, b] = await Promise.all([workspace(), workspace()]);

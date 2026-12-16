@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { OUTCOME_CODES } from '@/lib/schemas/structure';
 
 // M09: a credit offering's latest attainment, written whole by `recomputeAttainment`, never edited by
@@ -6,6 +7,7 @@ import { OUTCOME_CODES } from '@/lib/schemas/structure';
 // (A-181). The programme report reads these and stores nothing (M09 decision 4).
 const attainmentSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     courseId: { type: Schema.Types.ObjectId, required: true },
     programId: { type: Schema.Types.ObjectId, required: true },
@@ -95,6 +97,7 @@ const attainmentSchema = new Schema(
   { versionKey: false },
 );
 
+tenantScoped(attainmentSchema);
 attainmentSchema.index({ offeringId: 1 }, { unique: true });
 
 export type AttainmentDoc = InferSchemaType<typeof attainmentSchema>;

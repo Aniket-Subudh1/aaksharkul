@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { MEMBERSHIP_STATUSES, WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
 
 const scopeIds = {
@@ -15,7 +16,7 @@ const scopeIds = {
 // these. One per account and workspace.
 const membershipSchema = new Schema(
   {
-    workspaceId: { type: Schema.Types.ObjectId, required: true },
+    workspaceId: workspaceKey,
     userId: { type: Schema.Types.ObjectId, required: true },
     // denorm: the account's name and e-mail, so People searches and sorts without reading accounts.
     name: { type: String, required: true, trim: true, maxlength: 120 },
@@ -53,6 +54,7 @@ const membershipSchema = new Schema(
 );
 
 // The viewer read on every request.
+tenantScoped(membershipSchema);
 membershipSchema.index({ workspaceId: 1, userId: 1 }, { unique: true });
 // An account's own workspaces: the switcher, My learning, sign-in.
 membershipSchema.index({ userId: 1, lastUsedAt: -1 });

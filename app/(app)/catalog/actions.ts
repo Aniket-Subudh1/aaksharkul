@@ -43,6 +43,7 @@ import {
   SetSyllabusFile,
   UpdateCo,
 } from '@/lib/schemas/structure';
+import { workspaceInScope } from '@/lib/tenancy';
 
 // The coordinator and the admins edit a course's content (CRS-07). Every edit is audited.
 const EDITORS = ['admin', 'faculty'] as const;
@@ -558,7 +559,7 @@ export const saveCourse = action(
       }
       throw error;
     }
-    updateTag('catalog');
+    updateTag(cacheTags.catalog(await workspaceInScope()));
     // M18 T2: the code and title show in the header of each of the course's offerings.
     if (id) updateTag(cacheTags.course(id));
     if (!id) return { next: `/catalog/${courseId}` };

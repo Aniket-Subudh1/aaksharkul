@@ -1,7 +1,9 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 const engagementDailySchema = new Schema(
   {
+    workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
     day: { type: String, required: true, trim: true, maxlength: 10 },
@@ -18,6 +20,7 @@ const engagementDailySchema = new Schema(
   { versionKey: false },
 );
 
+tenantScoped(engagementDailySchema);
 engagementDailySchema.index({ offeringId: 1, studentId: 1, day: 1 }, { unique: true });
 engagementDailySchema.index({ offeringId: 1, day: 1 });
 engagementDailySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });

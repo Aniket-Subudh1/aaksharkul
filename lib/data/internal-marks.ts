@@ -19,7 +19,7 @@ import { SETTINGS, type SettingsKey, type SettingsValue } from '@/lib/schemas/se
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 
 // The worker reads settings without Next's cache (that cache exists in the web process only).
-const stored = async (key: SettingsKey) => (await Setting.findById(key, { value: 1 }).lean())?.value ?? {};
+const stored = async (key: SettingsKey) => (await Setting.findOne({ key }, { value: 1 }).lean())?.value ?? {};
 
 // The offering's own copy of the evaluation policy decides; one made before it had the field uses today's.
 export async function policyOf(evaluation: unknown): Promise<SettingsValue<'evaluation'>> {

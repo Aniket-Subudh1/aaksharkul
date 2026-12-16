@@ -1,4 +1,5 @@
 import mongoose, { Schema, type FlattenMaps, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { itemDefinition } from '@/lib/models/assessment';
 import {
   ASSESSMENT_LIMITS,
@@ -136,6 +137,7 @@ const proctorSchema = new Schema(
 // One document per attempt. Answers and scores are maps keyed by item id, so each save is one $set.
 const submissionSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     assessmentId: { type: Schema.Types.ObjectId, required: true },
     // Null for an attempt at a standalone test (M04b).
     offeringId: { type: Schema.Types.ObjectId, default: null },
@@ -226,6 +228,7 @@ const submissionSchema = new Schema(
 );
 
 // Two tabs starting at once compute the same attemptNo; the second insert fails here and resumes the first.
+tenantScoped(submissionSchema);
 submissionSchema.index({ assessmentId: 1, studentId: 1, attemptNo: 1 }, { unique: true });
 submissionSchema.index({ offeringId: 1, studentId: 1 });
 // Counts per status, and the hand-ins list in the order they came in.

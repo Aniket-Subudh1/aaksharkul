@@ -5,9 +5,14 @@ import { redis } from '@/lib/queue';
 // An action calls `updateTag(tag)` from `next/cache`; the cache handler (`cache-handler.mjs`) then tells every web
 // process. The worker and the route handlers cannot call that, so they call `expireTags`, which says the same thing on
 // the same channel.
+// M19: a tag names its workspace unless it names a record whose id is unique on the whole platform.
 export const cacheTags = {
   // Terms, departments, batches and schools: the lists in filters and forms, and their counts.
-  structure: 'structure',
+  structure: (workspaceId: string) => `structure:${workspaceId}`,
+  // Programmes and the courses they list, as forms and filters offer them.
+  catalog: (workspaceId: string) => `catalog:${workspaceId}`,
+  // A workspace's settings of one key.
+  settings: (workspaceId: string, key: string) => `settings:${workspaceId}:${key}`,
   // An offering's modules and lessons: the lesson tree, and the lesson totals in the classroom header.
   content: (offeringId: string) => `content:${offeringId}`,
   // The rest of the classroom header: the count of students.

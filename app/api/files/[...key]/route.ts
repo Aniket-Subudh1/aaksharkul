@@ -1,8 +1,9 @@
 import type { Types } from 'mongoose';
 import { enrolledOfferingIds, overseenDepartments } from '@/lib/auth/access';
-import { getViewer, type Viewer } from '@/lib/auth/session';
+import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
-import { parseKey } from '@/lib/domain/uploads';
+import { parseKey, type KeyOwner } from '@/lib/domain/uploads';
+import { workspaceInScope } from '@/lib/tenancy';
 import { presignDownload } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
 import { Lesson } from '@/lib/models/lesson';
@@ -54,7 +55,12 @@ export async function GET(_request: Request, context: RouteContext<'/api/files/[
   const owner = parseKey(key);
   if (!owner) return missing();
   await db();
+  // M19: a key of another workspace is not found, whatever else it names.
+  if (owner.workspaceId !== (await workspaceInScope())) return missing();
+  return inViewerWorkspace(() => serve(viewer, key, owner));
+}
 
+async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Response> {
   if (owner.purpose === 'syllabus') {
     const course = await Course.findOne({ _id: owner.contextId, syllabusFileKey: key }, { code: 1 }).lean();
     // Q-53: every staff member opens the catalogue course page, so its PDF too; a student only for a course they study.

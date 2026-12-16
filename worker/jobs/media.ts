@@ -11,6 +11,7 @@ import { deleteObjects, downloadToFile, uploadFromFile } from '@/lib/integration
 import { log } from '@/lib/log';
 import { Lesson } from '@/lib/models/lesson';
 import { MediaJob } from '@/lib/schemas/jobs';
+import { inJobWorkspace } from '@/lib/tenancy';
 
 // NFR-07, ADR-19: H.264 Main, yuv420p, ~0.7 Mbps cap, moov atom first, so phones on mobile data start quickly.
 const ARGS = (input: string, output: string) => [
@@ -82,7 +83,8 @@ async function transcodeLesson({ lessonId, fileKey }: MediaJob): Promise<void> {
 export function startMediaWorker(redisUrl: string): Worker<MediaJob, void, 'transcodeLesson'> {
   const worker = new Worker<MediaJob, void, 'transcodeLesson'>(
     'media',
-    (job: Job<MediaJob, void, 'transcodeLesson'>) => transcodeLesson(MediaJob.parse(job.data)),
+    (job: Job<MediaJob, void, 'transcodeLesson'>) =>
+      inJobWorkspace(job.data, () => transcodeLesson(MediaJob.parse(job.data))),
     // CPU-bound: one transcode at a time per worker instance.
     { connection: new Redis(redisUrl, { maxRetriesPerRequest: null }), concurrency: 1 },
   );
@@ -92,12 +94,13 @@ export function startMediaWorker(redisUrl: string): Worker<MediaJob, void, 'tran
     // After the last retry the lesson records that it has no data-saver copy; the original still plays.
     if (!job || !payload.success || job.attemptsMade < (job.opts.attempts ?? 1)) return;
     const { lessonId, fileKey } = payload.data;
-    Lesson.findOneAndUpdate(
-      { _id: lessonId, fileKey },
-      { $set: { transcode: 'failed' } },
-      { projection: { offeringId: 1 } },
+    inJobWorkspace(job.data, () =>
+      Lesson.findOneAndUpdate(
+        { _id: lessonId, fileKey },
+        { $set: { transcode: 'failed' } },
+        { projection: { offeringId: 1 } },
+      ).lean(),
     )
-      .lean()
       .then((lesson) => (lesson ? expireTags([cacheTags.content(String(lesson.offeringId))]) : undefined))
       .catch((cause: unknown) => log.error('transcode failure not recorded', { lessonId, error: cause }));
   });

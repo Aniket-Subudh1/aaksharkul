@@ -38,6 +38,8 @@ import { TestGrant } from '@/lib/models/test-grant';
 import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
 import {
+  computeQueue,
+  forEachWorkspace,
   queueAttainment,
   queueEngagementSnapshot,
   queueInternalMarks,
@@ -68,6 +70,7 @@ import {
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { makeTestFile } from '@/worker/jobs/test-files';
+import { inJobWorkspace, jobWorkspace } from '@/lib/tenancy';
 
 type ComputeName =
   | 'finalizeLiveSession'
@@ -111,7 +114,7 @@ const MINUTE_MS = 60_000;
 // redoes the work, and a second run finds nothing to claim.
 async function finalizeLiveSession({ sessionId }: FinalizeLiveJob): Promise<void> {
   // getSettings is cached for the web process; the worker reads the key itself.
-  const stored = await Setting.findById('attendance', { value: 1 }).lean();
+  const stored = await Setting.findOne({ key: 'attendance' }, { value: 1 }).lean();
   const { liveThresholdPct } = SETTINGS.attendance.schema.parse(stored?.value ?? {});
   const { students, offeringId } = await mongoose.connection.transaction(async (session) => {
     const live = await LiveSession.findOneAndUpdate(
@@ -329,7 +332,7 @@ async function assessmentSweep(now: Date): Promise<void> {
 // more than `snapshotRetentionDays` ago are deleted from storage, then from their attempts, and the test is marked
 // done. Storage goes first, so a crash between the two only repeats a deletion.
 async function proctorRetention(now: Date): Promise<void> {
-  const stored = await Setting.findById('proctoring', { value: 1 }).lean();
+  const stored = await Setting.findOne({ key: 'proctoring' }, { value: 1 }).lean();
   const { snapshotRetentionDays } = SETTINGS.proctoring.schema.parse(stored?.value ?? {});
   const tests = await Assessment.find(
     {
@@ -371,7 +374,7 @@ async function proctorRetention(now: Date): Promise<void> {
 // last run's, so a repeat changes nothing; the write is guarded by the attempt's `updatedAt`, so a grader saving at the
 // same moment makes this read again. A runner failure throws, and BullMQ retries.
 async function gradeCode({ submissionId }: GradeCodeJob): Promise<void> {
-  const stored = await Setting.findById('codeRunner', { value: 1 }).lean();
+  const stored = await Setting.findOne({ key: 'codeRunner' }, { value: 1 }).lean();
   const { languages } = SETTINGS.codeRunner.schema.parse(stored?.value ?? {});
   const attempt = await Submission.findById(submissionId, { status: 1, paper: 1, answers: 1 }).lean();
   if (!attempt || attempt.status === 'in_progress') return;
@@ -853,7 +856,25 @@ async function engagementNightly(now: Date): Promise<void> {
   log.info('engagement snapshots queued', { offerings: queued });
 }
 
+// M19: the scheduled sweeps run once per active workspace; a scheduler's own run (no workspace) adds those jobs.
+const SWEEPS: ReadonlySet<ComputeName> = new Set([
+  'liveSweep',
+  'assessmentSweep',
+  'proctorRetention',
+  'internalMarksNightly',
+  'engagementNightly',
+]);
+
 async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
+  if (SWEEPS.has(job.name) && !jobWorkspace(job.data)) {
+    return forEachWorkspace((workspaceId) =>
+      computeQueue().add(job.name, {}, { jobId: `${job.name}-${workspaceId}-${job.timestamp}` }),
+    );
+  }
+  return inJobWorkspace(job.data, () => runIn(job));
+}
+
+async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'finalizeLiveSession') return finalizeLiveSession(FinalizeLiveJob.parse(job.data));
   if (job.name === 'liveControl') return liveControl(LiveControlJob.parse(job.data));
   if (job.name === 'assessmentSweep') {

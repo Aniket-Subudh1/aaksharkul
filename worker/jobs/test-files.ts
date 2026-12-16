@@ -29,6 +29,7 @@ import { User } from '@/lib/models/user';
 import { XLSX_TYPE } from '@/lib/schemas/assessment';
 import type { MakeTestFileJob } from '@/lib/schemas/jobs';
 import { BRAND } from '@/lib/schemas/common';
+import { workspaceInScope } from '@/lib/tenancy';
 
 // M04b (TP-12): the files made from a test's results — a taker's scorecard and certificate (mock-up C7), the staff's
 // reports PDF (a page or more per hand-in) and Excel export. Built on disk, put in storage under `test-file/…`, then the
@@ -698,7 +699,14 @@ export async function makeTestFile({ fileId }: MakeTestFileJob, lastTry: boolean
       await TestFile.updateOne(mine, { $set: { status: 'failed' } });
       return;
     }
-    const key = buildKey('test-file', String(file.assessmentId), made.ownerId, crypto.randomUUID(), made.contentType);
+    const key = buildKey(
+      await workspaceInScope(),
+      'test-file',
+      String(file.assessmentId),
+      made.ownerId,
+      crypto.randomUUID(),
+      made.contentType,
+    );
     await uploadFromFile(key, path, made.contentType);
     const before = await TestFile.findOneAndUpdate(mine, {
       $set: { status: 'ready', key, fileName: made.fileName, madeAt: new Date() },

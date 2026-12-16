@@ -244,8 +244,9 @@ Built in M19 (WSP-07, WSP-08). Research: `research/2026-12-notes/multi-tenant-ar
 | `workspaces` | The tenants themselves |
 | `otps` | Codes sent before an account or workspace exists |
 | `devices` | The student app's push tokens belong to the person |
+| `auditlogs` | An entry names the workspace it happened in, or none for the account's own events (a password set, a GitHub account linked); the activity log reads only its workspace's entries (`lib/data/audit.ts`) |
 
-Everything else is tenant-owned, including the new `memberships` and `roles` (M19), the audit log, settings, and M21's `listings`, orders and earnings; the marketplace reads published listings across workspaces through the allow-listed DAL (§7.4). M21 adds one more platform-wide collection, the platform's own selling settings, which keeps its own change history because the audit log belongs to workspaces.
+Everything else is tenant-owned, including the new `memberships` and `roles` (M19), settings, and M21's `listings`, orders and earnings; the marketplace reads published listings across workspaces through the allow-listed DAL (§7.4). M21 adds one more platform-wide collection, the platform's own selling settings.
 
 A platform-wide collection is read only through DAL functions that filter by the account or by public status. The superadmin console reads them freely.
 
@@ -260,7 +261,10 @@ A platform-wide collection is read only through DAL functions that filter by the
 | A cached read | `withWorkspace(workspaceId, fn)`, from its argument (§6.3) |
 | A worker job | `withWorkspace(payload.workspaceId, fn)`, in the job wrapper (§11) |
 | A webhook | the workspace named by its signed reference, then `withWorkspace` (§5.5) |
-| A script | `withWorkspace(id, fn)`, given on its command line |
+| A script | `withWorkspace(id, fn)` (`scripts/seed.ts` writes its demo workspace this way) |
+| A test | the workspace `tests/setup.ts` makes and sets as the fallback (`setFallbackWorkspace`, used nowhere else) |
+
+Until M19 T7 adds switching, a person's active workspace is the membership they used most recently.
 
 With no workspace in scope, a query on a tenant-owned collection **throws**. Nothing falls back to "all workspaces".
 
@@ -271,31 +275,34 @@ With no workspace in scope, a query on a tenant-owned collection **throws**. Not
 - the superadmin console (`app/(platform)/**` and its DAL), where every entry into a workspace is written to that workspace's audit log;
 - "My learning", the notification list and the workspace switcher, which read the signed-in person's own memberships, enrolments and notices in every workspace, always filtered by their account id;
 - the marketplace and public pages (M21), which read only published listings of active workspaces;
-- the sweeps that enqueue one job per workspace (§11), which read only workspace ids;
+- the session, which finds the signed-in person's own memberships to know their workspace (`lib/auth/session.ts`);
 - a webhook that must find a record's workspace by an id the vendor gave, and a public link that must find its workspace by its token (a test's share link `t/[token]`, a meeting guest's link `m/[token]`, a certificate check `v/[code]`), each reading only that workspace id.
 
 Tokens and codes that are looked up before the workspace is known stay unique on the whole platform: they are random, and their unique index does not lead with `workspaceId`.
 
-A unit test lists the files that call `acrossWorkspaces` and fails when a new one appears without being added here.
+The sweeps need no escape: they read the platform-wide list of active workspaces (§11).
+
+`lib/tenancy.test.ts` lists the files that call `acrossWorkspaces` and fails when a new one appears without being added there and here.
 
 ### 7.5 The plugin
 
 `lib/models/tenant.ts` exports `tenantScoped`, applied in each tenant-owned model file. It:
 
-1. adds `workspaceId: { type: ObjectId, required: true, immutable: true }`;
-2. puts `workspaceId` first in every unique index (about 33), so codes, names and roll numbers are unique within a workspace (WSP-08), and leads every list index with it;
+1. checks that the schema declares `workspaceId: workspaceKey` (required, immutable), which each model writes first so its type knows the field;
+2. leaves the indexes to each model: a unique index starts with `workspaceId`, or with a reference to a record whose id is unique on the platform, or is listed in `GLOBAL_UNIQUE`; workspace-wide lists lead with `workspaceId` (`lib/models/tenant.test.ts` checks every model);
 3. adds `{ workspaceId }` to the filter of every query operation the installed Mongoose 9.11 fires query middleware for: `countDocuments`, `deleteMany`, `deleteOne`, `distinct`, `find`, `findOne`, `findOneAndDelete`, `findOneAndReplace`, `findOneAndUpdate`, `replaceOne`, `updateMany`, `updateOne` (`findById` and `exists` go through `findOne`);
 4. prepends `{ $match: { workspaceId } }` to every `aggregate`;
 5. stamps `workspaceId` on `insertMany` documents and on every insert in `bulkWrite`, and adds it to every filter in `bulkWrite`;
-6. stamps it on a new document at `validate` and refuses to save a document whose `workspaceId` differs from the scope.
+6. stamps it on a new document at `validate`, and refuses to save or delete (`doc.deleteOne()`) a document whose `workspaceId` differs from the scope;
+7. refuses `estimatedDocumentCount` inside a workspace, because it takes no filter.
 
-Fixed by hand, because the hooks cannot see them: the 16 `estimatedDocumentCount` calls (no filter; they become `countDocuments`), the two `$lookup` stages (`lib/data/classroom.ts:171`, `lib/data/offerings.ts:163`), which read a second collection the `$match` does not cover, and `doc.deleteOne()`, which fires no query hook. The scope survives the 54 `connection.transaction` callbacks because they run inside the same async context.
+Fixed by hand, because the hooks cannot see them: the `estimatedDocumentCount` calls on tenant-owned collections (they became `countDocuments`), and the two `$lookup` stages (`lib/data/classroom.ts`, `lib/data/offerings.ts`), which match `workspaceId` themselves. `withWorkspace` awaits its work inside the scope, so a query returned unexecuted still runs there; the scope survives `connection.transaction` callbacks because they run in the same async context. Tested by `tests/integration/tenancy.test.ts`.
 
 ### 7.6 What leaves a request carries the workspace
 
 - **Storage keys** begin with the workspace id; the file route refuses a key of another workspace.
 - **Cache keys and tags**: §6.3.
-- **Queue payloads** carry `workspaceId`; job ids contain it.
+- **Queue payloads** carry `workspaceId`: `lib/queue.ts` stamps it on every job added inside a workspace.
 - **The six nightly and hourly sweeps** enqueue one job per active workspace with the module on (§11).
 - **Rate-limit keys** name the account and, where the limit protects other customers, the workspace (M26).
 - **External references** (LiveKit room names, payment orders, GitHub installations) name the workspace or are mapped to it.
@@ -408,10 +415,10 @@ Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/K
 
 Rules:
 
-- Every payload has a Zod schema in `lib/schemas/jobs.ts` and carries `workspaceId`; the processor parses it first.
-- Every job is idempotent and has a deterministic `jobId` that includes the workspace id.
-- The job wrapper skips a job whose module is off in its workspace and runs the processor inside `withWorkspace`.
-- A sweep reads only workspace ids across workspaces (§7.4) and enqueues one job per workspace; the work runs in that job.
+- Every payload has a Zod schema in `lib/schemas/jobs.ts`; the processor parses it first. A job added inside a workspace also carries `workspaceId`, stamped by `lib/queue.ts`, and each worker runs it there (`inJobWorkspace`).
+- Every job is idempotent and has a deterministic `jobId`, built from record ids (unique on the platform) and joined with `-`, which BullMQ allows where `:` it refuses.
+- From M20 the worker skips a job whose module is off in its workspace.
+- A scheduler's own run carries no workspace: it reads the platform-wide list of active workspaces and adds one job per workspace, `<name>-<workspaceId>-<run>` (`forEachWorkspace`); the work runs in that job.
 - Each `Queue`, `Worker` and `QueueEvents` has its own Redis connection, with `maxRetriesPerRequest: null`.
 - Retries: exponential backoff, five attempts; failures stay in the failed set, shown to the superadmin (01 §7.5).
 - The worker closes its workers, then the database connection, on `SIGTERM`.

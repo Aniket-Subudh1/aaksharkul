@@ -1,10 +1,12 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { itemDefinition } from '@/lib/models/assessment';
 
 // A question in a bank (M04b, TP-05): a catalogue course's, shared by every offering of it in any term, or one member
 // of staff's, for their standalone tests. Exactly one of `courseId` and `ownerId` is set. Papers copy what they draw.
 const bankItemSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     courseId: { type: Schema.Types.ObjectId, default: null },
     ownerId: { type: Schema.Types.ObjectId, default: null },
     ...itemDefinition,
@@ -19,6 +21,7 @@ const bankItemSchema = new Schema(
 );
 
 // The bank page, newest first; and a draw's candidates by type and level (bounded by BANK_LIMITS.perBank).
+tenantScoped(bankItemSchema);
 bankItemSchema.index({ courseId: 1, createdAt: -1 }, { partialFilterExpression: { courseId: { $type: 'objectId' } } });
 bankItemSchema.index({ ownerId: 1, createdAt: -1 }, { partialFilterExpression: { ownerId: { $type: 'objectId' } } });
 bankItemSchema.index({ courseId: 1, type: 1, difficulty: 1 });

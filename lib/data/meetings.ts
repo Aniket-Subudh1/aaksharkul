@@ -27,6 +27,7 @@ import { Offering } from '@/lib/models/offering';
 import { User } from '@/lib/models/user';
 import { pageSize } from '@/lib/schemas/common';
 import { ALL_RIGHTS, type PEOPLE_SCOPES } from '@/lib/schemas/live';
+import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 // M03c T4: a meeting is a live session without a course; the Meetings page lists the ones the viewer hosts
 // or is invited to, and its own page and room follow its people (roomAccess).
@@ -387,6 +388,25 @@ export async function getMeetingRoom(meetingId: string): Promise<MeetingRoom> {
 
 // T14 (decision 9): whom a personal link names, in which meeting, while they are still invited to it — a guest by their
 // guest id, a member or co-host by their account.
+// M19: a meeting's personal link, and a guest's pass, work signed out; the meeting says which workspace it is in.
+// Its ids are unique on the platform, so the look-up across workspaces reads that alone.
+export async function meetingWorkspaceOf(ref: { token: string } | { sessionId: string }): Promise<string | null> {
+  const holder = 'token' in ref ? linkHolderOf(ref.token) : null;
+  const filter =
+    'sessionId' in ref
+      ? { _id: ref.sessionId }
+      : holder?.kind === 'guest'
+        ? { 'meeting.guests._id': holder.guestId }
+        : holder
+          ? { _id: holder.sessionId }
+          : null;
+  const id = 'sessionId' in ref ? ref.sessionId : holder?.kind === 'guest' ? holder.guestId : holder?.sessionId;
+  if (!filter || !id || !isValidObjectId(id)) return null;
+  await db();
+  const doc = await acrossWorkspaces(() => LiveSession.findOne(filter, { workspaceId: 1 }).lean());
+  return doc ? String(doc.workspaceId) : null;
+}
+
 export async function findLinkedMeeting(token: string) {
   const holder = linkHolderOf(token);
   if (!holder) return null;
@@ -434,6 +454,12 @@ export type MeetingLink = {
 
 // The page a personal link opens, signed out. Not found when the link is altered or its person was taken off.
 export async function getMeetingLink(token: string): Promise<MeetingLink> {
+  const workspaceId = await meetingWorkspaceOf({ token });
+  if (!workspaceId) notFound();
+  return withWorkspace(workspaceId, () => meetingLink(token));
+}
+
+async function meetingLink(token: string): Promise<MeetingLink> {
   const linked = await findLinkedMeeting(token);
   if (!linked) notFound();
   const { doc, person } = linked;

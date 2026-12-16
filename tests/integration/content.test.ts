@@ -41,7 +41,7 @@ import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Setting } from '@/lib/models/setting';
 import { mailQueue, mediaQueue, redis } from '@/lib/queue';
-import { enroll, form, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
+import { enroll, form, makeCourse, makeOffering, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
 
 const { presignUpload, presignDownload, deleteObjects } = vi.hoisted(() => ({
   presignUpload: vi.fn(async (key: string) => `https://storage.test/put/${key}`),
@@ -93,7 +93,14 @@ async function lesson(w: Awaited<ReturnType<typeof world>>, over: AnyKeys<Lesson
     order: 1,
     kind: 'video',
     title: 'Lecture',
-    fileKey: buildKey('lesson-video', w.offeringId, String(w.faculty._id), crypto.randomUUID(), 'video/mp4'),
+    fileKey: buildKey(
+      TEST_WORKSPACE_ID,
+      'lesson-video',
+      w.offeringId,
+      String(w.faculty._id),
+      crypto.randomUUID(),
+      'video/mp4',
+    ),
     fileName: 'lecture.mp4',
     contentType: 'video/mp4',
     size: 1_000,
@@ -127,7 +134,9 @@ describe('createUpload', () => {
     const result = await upload(w.offeringId);
     expect(result).toMatchObject({ ok: true });
     if (!result.ok) return;
-    expect(result.data.key).toMatch(new RegExp(`^lesson-video/${w.offeringId}/${w.faculty._id}/[\\w-]+\\.mp4$`));
+    expect(result.data.key).toMatch(
+      new RegExp(`^${TEST_WORKSPACE_ID}/lesson-video/${w.offeringId}/${w.faculty._id}/[\\w-]+\\.mp4$`),
+    );
     expect(presignUpload).toHaveBeenLastCalledWith(result.data.key, 'video/mp4', 1_000);
   });
 
@@ -186,7 +195,7 @@ describe('/api/files', () => {
   it('serves a syllabus PDF to staff and to students of the course, and to no other student (Q-53)', async () => {
     const w = await world();
     const course = await makeCourse();
-    const key = buildKey('syllabus', String(course._id), String(newId()), 'syl', 'application/pdf');
+    const key = buildKey(TEST_WORKSPACE_ID, 'syllabus', String(course._id), String(newId()), 'syl', 'application/pdf');
     await Course.updateOne({ _id: course._id }, { $set: { syllabusFileKey: key } });
     await Offering.updateOne({ _id: w.offering._id }, { $set: { courseId: course._id } });
 
@@ -204,9 +213,23 @@ describe('createLesson', () => {
   it('stores a draft video with its uploaded key and queues one data-saver copy', async () => {
     const w = await world();
     await signInAs(w.faculty);
-    const key = buildKey('lesson-video', w.offeringId, String(w.faculty._id), crypto.randomUUID(), 'video/mp4');
+    const key = buildKey(
+      TEST_WORKSPACE_ID,
+      'lesson-video',
+      w.offeringId,
+      String(w.faculty._id),
+      crypto.randomUUID(),
+      'video/mp4',
+    );
     const file = { key, fileName: '../Week 1: intro.mp4', contentType: 'video/mp4', size: 2_048, durationSec: 754 };
-    const note = buildKey('lesson-doc', w.offeringId, String(w.faculty._id), crypto.randomUUID(), 'application/pdf');
+    const note = buildKey(
+      TEST_WORKSPACE_ID,
+      'lesson-doc',
+      w.offeringId,
+      String(w.faculty._id),
+      crypto.randomUUID(),
+      'application/pdf',
+    );
     const result = await createLesson(
       form({
         offeringId: w.offeringId,
@@ -238,7 +261,14 @@ describe('createLesson', () => {
   it('rejects a key from another offering and a link that is not https', async () => {
     const w = await world();
     await signInAs(w.faculty);
-    const foreign = buildKey('lesson-doc', String(newId()), String(w.faculty._id), 'x', 'application/pdf');
+    const foreign = buildKey(
+      TEST_WORKSPACE_ID,
+      'lesson-doc',
+      String(newId()),
+      String(w.faculty._id),
+      'x',
+      'application/pdf',
+    );
     const base = {
       offeringId: w.offeringId,
       moduleId: String(w.moduleId),
@@ -443,7 +473,7 @@ describe('saveSettings', () => {
       code: 'VALIDATION',
       fieldErrors: { completePct: ['Use a percentage from 1 to 100.'] },
     });
-    expect(await Setting.exists({ _id: 'lessons' })).toBeNull();
+    expect(await Setting.exists({ key: 'lessons' })).toBeNull();
 
     expect(await saveSettings(form({ key: 'lessons', completePct: '80' }))).toMatchObject({ ok: true });
     expect(await getSettings('lessons')).toEqual({ completePct: 80 });
@@ -452,7 +482,7 @@ describe('saveSettings', () => {
       before: { completePct: 90 },
       after: { completePct: 80 },
     });
-    await Setting.deleteOne({ _id: 'lessons' });
+    await Setting.deleteOne({ key: 'lessons' });
   });
 });
 
@@ -564,7 +594,7 @@ describe('lesson media (M03b)', () => {
     const type = { 'lesson-video': 'video/mp4', 'lesson-doc': 'application/pdf', 'lesson-thumb': 'image/jpeg' }[
       purpose
     ];
-    const key = buildKey(purpose, w.offeringId, String(w.faculty._id), crypto.randomUUID(), type);
+    const key = buildKey(TEST_WORKSPACE_ID, purpose, w.offeringId, String(w.faculty._id), crypto.randomUUID(), type);
     return JSON.stringify({ key, fileName: `file.${type.split('/')[1]}`, contentType: type, size: 10, ...over });
   };
 
@@ -644,9 +674,12 @@ describe('lesson media (M03b)', () => {
   it('serves the frame, the thumbnail and the notes by the lesson rule, cached for five minutes', async () => {
     const w = await world();
     const user = String(w.faculty._id);
-    const frame = buildKey('lesson-video', w.offeringId, user, 'v1', 'video/mp4').replace('.mp4', '-frame.jpg');
-    const thumb = buildKey('lesson-thumb', w.offeringId, user, 't1', 'image/jpeg');
-    const note = buildKey('lesson-doc', w.offeringId, user, 'n1', 'application/pdf');
+    const frame = buildKey(TEST_WORKSPACE_ID, 'lesson-video', w.offeringId, user, 'v1', 'video/mp4').replace(
+      '.mp4',
+      '-frame.jpg',
+    );
+    const thumb = buildKey(TEST_WORKSPACE_ID, 'lesson-thumb', w.offeringId, user, 't1', 'image/jpeg');
+    const note = buildKey(TEST_WORKSPACE_ID, 'lesson-doc', w.offeringId, user, 'n1', 'application/pdf');
     const draft = await lesson(w, {
       published: false,
       fileKey: frame.replace('-frame.jpg', '.mp4'),

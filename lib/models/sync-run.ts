@@ -1,9 +1,11 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 // One import or export run (M07, M08). M08's `marks_lock` (locking several offerings) and `grade_sheets` (a batch's
 // grade sheets) are runs of the same shape, kept per batch and term.
 const syncRunSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     kind: {
       type: String,
       enum: [
@@ -57,6 +59,7 @@ const syncRunSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(syncRunSchema);
 syncRunSchema.index({ kind: 1, startedAt: -1 });
 syncRunSchema.index({ offeringId: 1, startedAt: -1 });
 syncRunSchema.index({ batchId: 1, termId: 1, startedAt: -1 });

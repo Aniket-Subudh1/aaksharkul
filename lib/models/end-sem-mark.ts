@@ -1,10 +1,12 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { COMPONENTS } from '@/lib/schemas/exams';
 
 // M08 (decision 1): one student's external marks in a credit offering, from the exam section's file — one
 // entry per component the offering has. `marks` is null exactly when the student was absent.
 const endSemMarkSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
     externals: {
@@ -26,6 +28,7 @@ const endSemMarkSchema = new Schema(
   { versionKey: false },
 );
 
+tenantScoped(endSemMarkSchema);
 endSemMarkSchema.index({ offeringId: 1, studentId: 1 }, { unique: true });
 
 export type EndSemMarkDoc = InferSchemaType<typeof endSemMarkSchema>;

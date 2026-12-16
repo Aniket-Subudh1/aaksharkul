@@ -158,12 +158,12 @@ describe('createOfferings (AC-M01b-06)', () => {
     const s = await setup();
     expect(await createOfferings(s.fields())).toMatchObject({ ok: true });
     const policy = { ...SETTINGS.evaluation.schema.parse({}), theoryMidTerm1: 10, theoryEndSem: 65 };
-    await Setting.updateOne({ _id: 'evaluation' }, { $set: { value: policy, updatedBy: newId() } }, { upsert: true });
+    await Setting.updateOne({ key: 'evaluation' }, { $set: { value: policy, updatedBy: newId() } }, { upsert: true });
     expect(await createOfferings(s.fields({ 'sections[]': ['B'] }))).toMatchObject({ ok: true });
     const [first, second] = await Offering.find({ courseId: s.course._id }).sort({ section: 1 }).lean();
     expect(first.evaluation).toMatchObject({ theoryMidTerm1: 15, theoryEndSem: 60 });
     expect(second.evaluation).toMatchObject({ theoryMidTerm1: 10, theoryEndSem: 65 });
-    await Setting.deleteOne({ _id: 'evaluation' });
+    await Setting.deleteOne({ key: 'evaluation' });
   });
 
   it('offers to the whole batch, and refuses a section already offered without writing anything', async () => {

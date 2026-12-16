@@ -45,6 +45,7 @@ import {
   RoomRight,
   RoomTokenRef,
 } from '@/lib/schemas/live';
+import { workspaceInScope } from '@/lib/tenancy';
 
 // M03c T4: the room's actions, for a class and a meeting alike. Each takes the session; roomAccess works out from it who
 // the viewer is there (a class through its course, a meeting through its people). Anyone with an LMS account may be in
@@ -238,7 +239,14 @@ export const startRecording = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }
     if ((await activeRecordings(roomName)).length > 0) throw new AppError('CONFLICT', 'It is already being recorded.');
     await settleRecordings(sessionId, new Date());
   }
-  const key = buildKey('live-recording', sessionId, viewer.id, crypto.randomUUID(), 'video/mp4');
+  const key = buildKey(
+    await workspaceInScope(),
+    'live-recording',
+    sessionId,
+    viewer.id,
+    crypto.randomUUID(),
+    'video/mp4',
+  );
   // Claimed first, so two hosts pressing at once start one recording.
   const claimed = await LiveSession.updateOne(
     {

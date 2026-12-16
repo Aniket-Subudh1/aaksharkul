@@ -1,7 +1,9 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 const departmentSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     code: { type: String, required: true, uppercase: true, trim: true, maxlength: 10 },
     name: { type: String, required: true, trim: true, maxlength: 120 },
     status: { type: String, enum: ['active', 'archived'], required: true, default: 'active' },
@@ -11,7 +13,8 @@ const departmentSchema = new Schema(
   { timestamps: true },
 );
 
-departmentSchema.index({ code: 1 }, { unique: true });
+tenantScoped(departmentSchema);
+departmentSchema.index({ workspaceId: 1, code: 1 }, { unique: true });
 // A dean's departments (overseenDepartments).
 departmentSchema.index({ schoolId: 1 });
 

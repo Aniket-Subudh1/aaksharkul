@@ -20,6 +20,7 @@ import { mailQueue, type MailData, type MailName } from '@/lib/queue';
 import { MailJob, MailSend, PushJob, PushSend } from '@/lib/schemas/jobs';
 import { OUTCOME_CODES } from '@/lib/schemas/structure';
 import { BRAND } from '@/lib/schemas/common';
+import { inJobWorkspace } from '@/lib/tenancy';
 
 const MINUTE = 60_000;
 
@@ -220,7 +221,10 @@ async function pushSend({ tokens, notice }: PushSend): Promise<void> {
   if (gone.length > 0) await Device.deleteMany({ token: { $in: gone } });
 }
 
-async function run(job: Job<MailData, void, MailName>): Promise<void> {
+// M19: a job runs in the workspace it was added in; a message rendered before (a sign-in code) needs none.
+const run = (job: Job<MailData, void, MailName>): Promise<void> => inJobWorkspace(job.data, () => runIn(job));
+
+async function runIn(job: Job<MailData, void, MailName>): Promise<void> {
   if (job.name === 'send') return sendMail(MailSend.parse(job.data));
   if (job.name === 'push') return push(job.id ?? String(job.timestamp), PushJob.parse(job.data));
   if (job.name === 'pushSend') return pushSend(PushSend.parse(job.data));

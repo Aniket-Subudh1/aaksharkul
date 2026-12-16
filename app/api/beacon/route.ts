@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { getViewer, type Viewer } from '@/lib/auth/session';
+import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { addEngagement } from '@/lib/data/engagement';
 import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
@@ -162,5 +162,6 @@ export async function POST(request: Request): Promise<Response> {
     throw error;
   }
   await db();
-  return parsed.data.kind === 'video' ? video(viewer, parsed.data) : live(viewer, parsed.data);
+  const beacon = parsed.data;
+  return inViewerWorkspace(() => (beacon.kind === 'video' ? video(viewer, beacon) : live(viewer, beacon)));
 }

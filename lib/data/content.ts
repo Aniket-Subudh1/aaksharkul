@@ -13,6 +13,7 @@ import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Offering } from '@/lib/models/offering';
 import { RichTextDoc } from '@/lib/schemas/common';
 import type { LessonKind } from '@/lib/schemas/content';
+import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 // An offering holds at most this many lessons, so its content index is one bounded read.
 export const MAX_LESSONS = 300;
@@ -43,51 +44,53 @@ export type Content = {
 
 // M18 T2: an offering's modules and every lesson in them, the same for whoever asks, so it is cached. A
 // lesson or module action expires it (`cacheTags.content`), and so does the worker when a video is ready.
-async function readLessonTree(offeringId: string) {
+async function readLessonTree(workspaceId: string, offeringId: string) {
   'use cache';
   cacheLife('facts');
   cacheTag(cacheTags.content(offeringId));
   await db();
-  const [offering, lessons] = await Promise.all([
-    Offering.findById(offeringId, { modules: 1, category: 1 }).lean(),
-    Lesson.find(
-      { offeringId },
-      {
-        moduleId: 1,
-        order: 1,
-        kind: 1,
-        title: 1,
-        published: 1,
-        durationSec: 1,
-        thumbKey: 1,
-        frameKey: 1,
-        transcode: 1,
-        attachments: 1,
-      },
-    )
-      .sort({ moduleId: 1, order: 1 })
-      .limit(MAX_LESSONS)
-      .lean(),
-  ]);
-  if (!offering) return null;
-  return {
-    category: offering.category,
-    modules: offering.modules
-      .toSorted((x, y) => x.order - y.order)
-      .map((m) => ({ id: String(m._id), title: m.title, summary: m.summary ?? null })),
-    lessons: lessons.map((lesson) => ({
-      id: String(lesson._id),
-      moduleId: String(lesson.moduleId),
-      kind: lesson.kind,
-      title: lesson.title,
-      published: lesson.published,
-      durationSec: lesson.durationSec ?? null,
-      thumb: lesson.thumbKey ?? lesson.frameKey ?? null,
-      // Lessons saved before M03b have no `attachments` (a lean read applies no default).
-      notes: lesson.attachments?.length ?? 0,
-      transcode: lesson.transcode ?? null,
-    })),
-  };
+  return withWorkspace(workspaceId, async () => {
+    const [offering, lessons] = await Promise.all([
+      Offering.findById(offeringId, { modules: 1, category: 1 }).lean(),
+      Lesson.find(
+        { offeringId },
+        {
+          moduleId: 1,
+          order: 1,
+          kind: 1,
+          title: 1,
+          published: 1,
+          durationSec: 1,
+          thumbKey: 1,
+          frameKey: 1,
+          transcode: 1,
+          attachments: 1,
+        },
+      )
+        .sort({ moduleId: 1, order: 1 })
+        .limit(MAX_LESSONS)
+        .lean(),
+    ]);
+    if (!offering) return null;
+    return {
+      category: offering.category,
+      modules: offering.modules
+        .toSorted((x, y) => x.order - y.order)
+        .map((m) => ({ id: String(m._id), title: m.title, summary: m.summary ?? null })),
+      lessons: lessons.map((lesson) => ({
+        id: String(lesson._id),
+        moduleId: String(lesson.moduleId),
+        kind: lesson.kind,
+        title: lesson.title,
+        published: lesson.published,
+        durationSec: lesson.durationSec ?? null,
+        thumb: lesson.thumbKey ?? lesson.frameKey ?? null,
+        // Lessons saved before M03b have no `attachments` (a lean read applies no default).
+        notes: lesson.attachments?.length ?? 0,
+        transcode: lesson.transcode ?? null,
+      })),
+    };
+  });
 }
 
 // Modules in order with their lessons. A student sees published lessons only, with their own progress (T8).
@@ -107,7 +110,7 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
   const [access, tree, early] = await Promise.all([
     offeringAccess(viewer, offeringId),
     // An id that is not one fails the access check; it must not reach the reads, which would throw on it.
-    known ? readLessonTree(offeringId) : null,
+    known ? readLessonTree(await workspaceInScope(), offeringId) : null,
     known && onlyLearns ? readProgress() : null,
   ]);
   if (!tree) notFound();

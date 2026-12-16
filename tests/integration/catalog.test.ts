@@ -23,7 +23,16 @@ import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Offering } from '@/lib/models/offering';
 import { User } from '@/lib/models/user';
-import { form, makeCourse, makeOffering, makeProgram, makeUser, newId, signInAs } from '../factories';
+import {
+  form,
+  makeCourse,
+  makeOffering,
+  makeProgram,
+  makeUser,
+  newId,
+  signInAs,
+  TEST_WORKSPACE_ID,
+} from '../factories';
 
 const { presignUpload, deleteObjects } = vi.hoisted(() => ({
   presignUpload: vi.fn(async (key: string) => `https://storage.test/put/${key}`),
@@ -274,12 +283,14 @@ describe('content edits', () => {
     await signInAs(coordinator);
     const pdf = (key: string) =>
       JSON.stringify({ key, fileName: 'syllabus.pdf', contentType: 'application/pdf', size: 1000 });
-    const mine = (name: string) => `syllabus/${courseId}/${coordinator._id}/${name}.pdf`;
+    const mine = (name: string) => `${TEST_WORKSPACE_ID}/syllabus/${courseId}/${coordinator._id}/${name}.pdf`;
     expect(await setSyllabusFile(form({ courseId, 'syllabusFile[]': pdf(mine('a')) }))).toMatchObject({ ok: true });
     expect(await setSyllabusFile(form({ courseId, 'syllabusFile[]': pdf(mine('b')) }))).toMatchObject({ ok: true });
     expect(deleteObjects).toHaveBeenLastCalledWith([mine('a')]);
     expect(
-      await setSyllabusFile(form({ courseId, 'syllabusFile[]': pdf(`syllabus/${courseId}/${newId()}/c.pdf`) })),
+      await setSyllabusFile(
+        form({ courseId, 'syllabusFile[]': pdf(`${TEST_WORKSPACE_ID}/syllabus/${courseId}/${newId()}/c.pdf`) }),
+      ),
     ).toMatchObject({ ok: false, code: 'VALIDATION' });
     expect(await clearSyllabusFile(form({ courseId }))).toMatchObject({ ok: true });
     expect(deleteObjects).toHaveBeenLastCalledWith([mine('b')]);
@@ -358,7 +369,10 @@ describe('syllabus PDF upload', () => {
         fileName: 's.pdf',
       });
     await signInAs(coordinator);
-    expect(await upload()).toMatchObject({ ok: true, data: { key: expect.stringMatching(/^syllabus\//) } });
+    expect(await upload()).toMatchObject({
+      ok: true,
+      data: { key: expect.stringMatching(new RegExp(`^${TEST_WORKSPACE_ID}/syllabus/`)) },
+    });
     await signInAs(await makeUser({ roles: ['faculty'] }));
     expect(await upload()).toMatchObject(FORBIDDEN);
   });

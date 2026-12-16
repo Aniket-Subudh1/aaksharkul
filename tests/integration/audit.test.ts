@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { db } from '@/lib/db';
 import { getAuditStats, listAudit, listAuditEntities } from '@/lib/data/audit';
 import { AuditLog } from '@/lib/models/audit-log';
-import { makeUser, newId, signInAs } from '../factories';
+import { makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
 import { switchBrowser } from '../next-request';
 
 const redirectsTo = (path: string) => ({ digest: expect.stringMatching(new RegExp(`;${path};`)) });
@@ -27,6 +27,7 @@ describe('listAudit', () => {
     const entityId = newId();
     const offeringId = newId();
     const entry = (at: string, over: Record<string, unknown> = {}) => ({
+      workspaceId: TEST_WORKSPACE_ID,
       at: new Date(at),
       actorId: admin._id,
       action: 'x.changed',
@@ -66,6 +67,7 @@ describe('listAudit', () => {
     const entityId = newId();
     await AuditLog.insertMany(
       Array.from({ length: 13 }, (_, i) => ({
+        workspaceId: TEST_WORKSPACE_ID,
         at: new Date(Date.UTC(2026, 0, 1, 0, i)),
         actorId: newId(),
         action: 'bulk.row',
@@ -84,6 +86,7 @@ describe('getAuditStats and listAuditEntities', () => {
     await signInAs(await makeUser({ roles: ['admin'] }));
     const [one, two] = [newId(), newId()];
     const entry = (actorId: typeof one, daysAgo: number, entity: string) => ({
+      workspaceId: TEST_WORKSPACE_ID,
       at: new Date(Date.now() - daysAgo * 86_400_000),
       actorId,
       action: 'stats.row',

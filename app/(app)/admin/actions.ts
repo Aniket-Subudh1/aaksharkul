@@ -28,6 +28,7 @@ import {
   SaveSchool,
   SaveTerm,
 } from '@/lib/schemas/structure';
+import { workspaceInScope } from '@/lib/tenancy';
 
 // A programme lists at most this many courses.
 const MAX_CURRICULUM = 1000;
@@ -48,7 +49,7 @@ export const saveSchool = action({ input: SaveSchool, roles: ['admin'] }, async 
     if (isDuplicateKey(error)) throw taken('A school with code', fields.code);
     throw error;
   }
-  updateTag(cacheTags.structure);
+  updateTag(cacheTags.structure(await workspaceInScope()));
   refresh();
 });
 
@@ -70,7 +71,7 @@ export const saveDepartment = action({ input: SaveDepartment, roles: ['admin'] }
     if (isDuplicateKey(error)) throw taken('A department with code', fields.code);
     throw error;
   }
-  updateTag(cacheTags.structure);
+  updateTag(cacheTags.structure(await workspaceInScope()));
   refresh();
 });
 
@@ -98,7 +99,7 @@ export const saveProgram = action({ input: SaveProgram, roles: ['admin'] }, asyn
     if (isDuplicateKey(error)) throw taken('A programme with code', fields.code);
     throw error;
   }
-  updateTag('catalog');
+  updateTag(cacheTags.catalog(await workspaceInScope()));
   if (created) return { next: `/admin/programs/${created}` };
   refresh();
 });
@@ -185,7 +186,7 @@ export const saveBaskets = action(
         session,
       );
     });
-    updateTag('catalog');
+    updateTag(cacheTags.catalog(await workspaceInScope()));
     refresh();
   },
 );
@@ -231,7 +232,7 @@ export const addProgrammeCourse = action(
         session,
       );
     });
-    updateTag('catalog');
+    updateTag(cacheTags.catalog(await workspaceInScope()));
     refresh();
   },
 );
@@ -255,7 +256,7 @@ export const removeProgrammeCourse = action(
         session,
       );
     });
-    updateTag('catalog');
+    updateTag(cacheTags.catalog(await workspaceInScope()));
     refresh();
   },
 );
@@ -278,7 +279,7 @@ export const saveBatch = action({ input: SaveBatch, roles: ['admin'] }, async ({
     if (isDuplicateKey(error)) throw taken('A batch starting in', String(fields.startYear));
     throw error;
   }
-  updateTag(cacheTags.structure);
+  updateTag(cacheTags.structure(await workspaceInScope()));
   refresh();
 });
 
@@ -306,6 +307,6 @@ export const saveTerm = action({ input: SaveTerm, roles: ['admin'] }, async ({ i
     if (isDuplicateKey(error)) throw taken('A term with code', fields.code);
     throw error;
   }
-  updateTag(cacheTags.structure);
+  updateTag(cacheTags.structure(await workspaceInScope()));
   refresh();
 });

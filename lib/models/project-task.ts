@@ -1,9 +1,11 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { PROJECT_LIMITS, TASK_STATUSES } from '@/lib/schemas/projects';
 
 // M07: a task on a tracker project's board. Only faculty move a task to Done or back from Review.
 const projectTaskSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     projectId: { type: Schema.Types.ObjectId, required: true },
     offeringId: { type: Schema.Types.ObjectId, required: true },
     title: { type: String, required: true, trim: true, maxlength: 160 },
@@ -30,6 +32,7 @@ const projectTaskSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(projectTaskSchema);
 projectTaskSchema.index({ projectId: 1, status: 1 });
 projectTaskSchema.index({ assigneeId: 1, status: 1 });
 projectTaskSchema.index({ offeringId: 1, dueAt: 1 });

@@ -212,7 +212,7 @@ Invariants: a workspace has the preset documents of its kind (created with it, a
 - Kept: `name`, `email` (unique on the platform), `status` (`invited` · `active` · `disabled`; `disabled` is set only by the superadmin and ends every membership's access), `passwordHash`, `sessionVersion`, `github`, `lastLoginAt`.
 - Indexes: `{ email: 1 }` unique; `{ 'github.id': 1 }` unique partial; `{ superadmin: 1 }` partial on `true`.
 
-**`auditlogs`** (plugin): gains `entryId: ObjectId` (the audit row of the superadmin's entry, on every row written during that visit). Indexes become `{ workspaceId: 1, at: -1 }`, `{ workspaceId: 1, entity: 1, entityId: 1, at: -1 }`, `{ workspaceId: 1, entity: 1, at: -1 }`, `{ workspaceId: 1, actorId: 1, at: -1 }`, `{ offeringId: 1, at: -1 }`, `{ entryId: 1, at: 1 }`. Still append-only.
+**`auditlogs`** (platform-wide, built in T4): gains `workspaceId` (the workspace the entry happened in, or null for the account's own events, such as a password set or a GitHub account linked) and, from T9, `entryId` (the audit row of the superadmin's entry, on every row written during that visit). `writeAudit` stamps the workspace in scope; the activity log reads only its workspace's entries. Indexes lead with `workspaceId` (`{ workspaceId, at }`, `{ workspaceId, entity, entityId, at }`, `{ workspaceId, entity, at }`, `{ workspaceId, actorId, at }`), plus `{ offeringId, at }`. Still append-only.
 
 **`settings`** (plugin): `_id` becomes an ObjectId; `key` (the old `_id`, same enum) is a field; `{ workspaceId: 1, key: 1 }` unique. A workspace without a document for a key reads the code's defaults, as today.
 
@@ -526,10 +526,11 @@ Cache tags expired: the actor's `screens` tag always (02 §6.2); none server-sid
 
 ### 8.7 Jobs (T4)
 
-- Every payload in `lib/schemas/jobs.ts` gains `workspaceId` (an id string). It is required, except on a scheduler's fan-out run, on `mail/send` (a rendered message needs no workspace), and on platform jobs such as M21's weekly payout batch, which run from allow-listed files (02 §7.4) with no workspace in scope.
-- Every `jobId` includes the workspace id, joined with `-` (BullMQ refuses `:` in a custom id: `node_modules/bullmq/dist/cjs/classes/job.js:912`): `internalMarks-<ws>-<offeringId>-<bucket>`.
-- `worker/index.ts` wraps each processor: parse → `withWorkspace(payload.workspaceId, …)`.
-- A scheduler run (empty data) reads `Workspace.find({ status: 'active' }, { _id: 1 })` in pages of 500 inside `acrossWorkspaces` and enqueues one job per workspace (jobId `<name>-<ws>-<period>`); the existing per-run fan-out happens inside that job.
+- `lib/queue.ts` stamps `workspaceId` on every job added inside a workspace (its queues are a `Queue` subclass whose `add` and `addBulk` read the scope); the payload schemas in `lib/schemas/jobs.ts` stay as they are. A job added outside one (a sign-in code's e-mail, a scheduler's run) carries none.
+- Each worker runs a job in the workspace it carries (`inJobWorkspace`, `lib/tenancy.ts`).
+- Job ids stay built from record ids, which are unique on the platform, joined with `-` (BullMQ refuses `:` in a custom id: `node_modules/bullmq/dist/cjs/classes/job.js:912`).
+- A scheduler's run carries no workspace: it reads the platform-wide `workspaces` (no escape needed) and adds one job per active workspace, `<name>-<workspaceId>-<timestamp>` (`forEachWorkspace`); the existing per-run work happens inside that job.
+- Platform jobs, such as M21's weekly payout batch, run with no workspace from files allow-listed in 02 §7.4.
 
 ## 9. Integrations
 
@@ -633,7 +634,7 @@ False for a candidate, and when every role is the Student preset; true otherwise
 | T1 | Course-level "workspace" renamed "classroom" | `lib/data/classroom.ts` and callers | done in `e70b4ed` | `M19(rename)` |
 | T2 | Remove what was the old customer's | §T2 below | done: the grep in §T2 finds nothing; checks green | `M19(remove)` |
 | T3 | Workspace, membership and role models; permissions; modules | `lib/models/{workspace,membership,role}.ts`, `lib/schemas/{workspace,permissions,modules}.ts`, `lib/domain/{workspace,permissions}.ts` + tests, `tests/integration/workspaces.test.ts`, `scripts/sync-indexes.ts` | done: models and vectors pass; nothing else changed | `M19(models)` |
-| T4 | Every query in a workspace | `lib/tenancy.ts`, `lib/models/tenant.ts`, every tenant model, hand fixes, cached readers, cache tags, queue payloads, worker wrapper and sweeps, storage keys, webhooks, public token routes, `tests/factories.ts`, `tests/setup.ts`, `scripts/seed.ts` | §T4 checks pass; integration green inside workspaces | `M19(tenancy)` |
+| T4 | Every query in a workspace (done) | `lib/tenancy.ts`, `lib/models/tenant.ts`, every tenant model, hand fixes, cached readers, cache tags, queue payloads, worker wrapper and sweeps, storage keys, webhooks, public token routes, `tests/factories.ts`, `tests/setup.ts`, `scripts/seed.ts` | §T4 checks pass; integration green inside workspaces | `M19(tenancy)` |
 | T5 | Roles become permissions | `lib/auth/{session,access}.ts`, `lib/action.ts`, `components/action-form.tsx`, `lib/models/user.ts`, `lib/mobile/session.ts`, every action and page with a role check, `components/app-nav.tsx`, `app/(app)/home/page.tsx` | no `roles` field or list remains (`git grep -n "roles: \[\|roles\.includes\|roles\.some"` empty); permission tests pass | `M19(roles)` |
 | T6 | Sign-up and the first workspace | `app/(auth)/signup/**`, `lib/models/otp.ts`, `lib/domain/email-templates.ts`, `app/(auth)/reset-password` (name field for invitations) | J1 and J3 pass in the browser suite | `M19(signup)` |
 | T7 | Switching, links, My learning, notifications, the app | `proxy.ts`, `app/(auth)/switch/route.ts`, `app/(auth)/not-a-member`, `app/(app)/learning`, `lib/data/{workspaces,learning,notifications}.ts`, `components/app-nav.tsx` (switcher, after Q1), `app/api/mobile/v1/me/**` | J6, J7 pass; mobile tests pass | `M19(switch)` |
@@ -659,17 +660,19 @@ Done when `git grep -il "cutm\|courseware\|examination policy\|swagat" -- app li
 
 ### T4 · Tenancy
 
-1. Read `node_modules/mongoose/lib/constants.js` and `node_modules/mongoose/types/middlewares.d.ts` for the exact hook names and the signatures of `insertMany` and `bulkWrite` middleware in 9.11.1 before writing the plugin.
-2. `lib/tenancy.ts` and `lib/models/tenant.ts`; apply to the 36 models, replacing the plain `workspaceId` field memberships and roles have from T3; write the indexes of §5.6.
-3. Hand fixes: 16 `estimatedDocumentCount` → `countDocuments({})`; `$match: { workspaceId }` inside the two `$lookup` pipelines; every `doc.deleteOne()` (find them with `git grep -n "\.deleteOne()"`) → `Model.deleteOne({ _id })`.
-4. Cached readers take `workspaceId` first: `getSettings`, `listProgramsForSelect`, `listCurriculumForSelect`, `getStructureCounts`, `listDepartmentsForSelect`, `listTermsForSelect`, `listBatchesForSelect`, `readLessonTree`, `readClassroomFacts`; `cacheTags.structure(ws)`, `settings:<ws>:<key>`, `catalog:<ws>`; every `updateTag` and `expireTags` caller passes the workspace.
-5. Storage keys: `lib/domain/uploads.ts` prefixes the workspace; `app/api/files/[...key]/route.ts` refuses another workspace's key.
-6. Queue payloads, job ids, the worker wrapper and the six sweeps (§8.7).
-7. Webhooks and public token routes (§9).
-8. `lib/auth/session.ts` registers the resolver reading the session's `ws` (with the most-recent-membership fallback), so the app runs through T4 while roles are still on the account.
-9. `tests/factories.ts` makes a workspace and runs each test in it; `scripts/seed.ts` creates workspaces and memberships.
+Done (`PROGRESS.md`). As built:
 
-Checks: a test that lists `lib/models/*.ts` and fails if a model is neither scoped nor in the platform-wide list; the unique-index test of §5.6; the `acrossWorkspaces` allow-list test; `npm run test:integration` green.
+1. `lib/tenancy.ts` (scope, `withWorkspace`, `acrossWorkspaces`, `inJobWorkspace`, the request resolver hook, the tests' fallback) and `lib/models/tenant.ts` (the plugin, `workspaceKey`, `GLOBAL_UNIQUE`); the 36 tenant models declare `workspaceId: workspaceKey` and apply the plugin; the unique and list indexes of §5.6; settings keyed by `{ workspaceId, key }`.
+2. `doc.deleteOne()` and `doc.save()` are checked by document middleware, so their call sites stay as they are; `estimatedDocumentCount` on tenant collections became `countDocuments`; the two `$lookup` stages match `workspaceId` through `let` and `$expr`.
+3. The cached readers take the workspace first and run in it; tags `structure:<ws>`, `catalog:<ws>`, `settings:<ws>:<key>`.
+4. Storage keys begin with the workspace; `/api/files` refuses another workspace's key.
+5. Jobs as §8.7; the six sweeps fan out per active workspace.
+6. The live and GitHub webhooks, the test link (whose visitor becomes a member of the link's workspace, a candidate when new), the meeting link and the certificate check find their workspace from their record.
+7. `lib/auth/session.ts` resolves a request's workspace (the most recently used membership; T7 adds switching) and `inViewerWorkspace` runs an action, a mobile route, the beacon, the file route and the marks export in it.
+8. The activity log is platform-wide with a `workspaceId` (§5.4).
+9. Tests run in a workspace `tests/setup.ts` makes; `scripts/seed.ts` builds a Demo University workspace with its presets and memberships.
+
+Checks: `lib/models/tenant.test.ts` (every model scoped or platform-wide; unique keys), `lib/tenancy.test.ts` (scope rules; the allow-list of `acrossWorkspaces` and `setFallbackWorkspace`), `tests/integration/tenancy.test.ts` (the plugin against two workspaces).
 
 ### T5 · Roles become permissions
 

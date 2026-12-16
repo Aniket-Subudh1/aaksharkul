@@ -1,7 +1,7 @@
 import 'server-only';
 import { unstable_rethrow } from 'next/navigation';
 import { z } from 'zod';
-import type { Viewer } from '@/lib/auth/session';
+import { inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { fromMobileApi } from '@/lib/action';
 import { AppError, type ActionResult, type ErrorCode } from '@/lib/errors';
 import { log } from '@/lib/log';
@@ -148,7 +148,8 @@ export function studentRoute(run: (session: Session, request: Request, params: P
   return (request: Request, context?: Context) =>
     settle(async () => {
       const session = await requireStudent(request);
-      return run(session, request, await paramsOf(context));
+      const params = await paramsOf(context);
+      return inViewerWorkspace(() => run(session, request, params));
     });
 }
 
@@ -161,7 +162,8 @@ export function studentRouteWith<S extends z.ZodType>(
     settle(async () => {
       const session = await requireStudent(request);
       const params = await paramsOf(context);
-      return run(session, await parse(input, await body(request)), params);
+      const parsed = await parse(input, await body(request));
+      return inViewerWorkspace(() => run(session, parsed, params));
     });
 }
 

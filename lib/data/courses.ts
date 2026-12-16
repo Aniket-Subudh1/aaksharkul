@@ -23,31 +23,35 @@ import { Program } from '@/lib/models/program';
 import { User } from '@/lib/models/user';
 import { pageSize } from '@/lib/schemas/common';
 import { OUTCOME_CODES } from '@/lib/schemas/structure';
+import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
+import { cacheTags } from '@/lib/cache-tags';
 
 type OutcomeCode = (typeof OUTCOME_CODES)[number];
 type Status = 'draft' | 'active' | 'archived';
 // The catalogue is for staff; students see a course through their offering's Overview.
 const STAFF = ['admin', 'dean', 'hod', 'faculty'] as const;
 
-async function readProgramOptions() {
+async function readProgramOptions(workspaceId: string) {
   'use cache';
   cacheLife('minutes');
-  cacheTag('catalog');
+  cacheTag(cacheTags.catalog(workspaceId));
   await db();
-  const docs = await Program.find({ status: 'active' }, { code: 1, name: 1, baskets: 1 })
-    .sort({ code: 1 })
-    .limit(500)
-    .lean();
-  return docs.map((p) => ({
-    id: String(p._id),
-    label: `${p.code} · ${p.name}`,
-    baskets: p.baskets.map((b) => b.name),
-  }));
+  return withWorkspace(workspaceId, async () => {
+    const docs = await Program.find({ status: 'active' }, { code: 1, name: 1, baskets: 1 })
+      .sort({ code: 1 })
+      .limit(500)
+      .lean();
+    return docs.map((p) => ({
+      id: String(p._id),
+      label: `${p.code} · ${p.name}`,
+      baskets: p.baskets.map((b) => b.name),
+    }));
+  });
 }
 
 export async function listProgramsForSelect(): Promise<{ id: string; label: string; baskets: string[] }[]> {
   await requireViewer(STAFF);
-  return readProgramOptions();
+  return readProgramOptions(await workspaceInScope());
 }
 
 export type CatalogRow = {
@@ -77,7 +81,7 @@ export async function getCatalogStats(): Promise<CatalogStats> {
   await requireViewer(STAFF);
   await db();
   const [total, active, unassigned] = await Promise.all([
-    Course.estimatedDocumentCount(),
+    Course.countDocuments(),
     Course.countDocuments({ status: 'active' }),
     Course.countDocuments({ coordinatorId: null }),
   ]);
@@ -121,7 +125,7 @@ export async function listCatalog(
       .skip((page - 1) * pageSize)
       .limit(pageSize)
       .lean(),
-    Object.keys(filter).length > 0 ? Course.countDocuments(filter) : Course.estimatedDocumentCount(),
+    Course.countDocuments(filter),
   ]);
   const coordinators = await User.find(
     { _id: { $in: docs.flatMap((c) => c.coordinatorId ?? []) } },

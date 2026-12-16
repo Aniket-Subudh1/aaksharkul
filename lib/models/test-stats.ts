@@ -1,10 +1,12 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { ITEM_TYPES, RESULT_LIMITS } from '@/lib/schemas/assessment';
 
 // M04b (TP-11): one test's results as the testStats job last worked them out, over each taker's
 // counted attempt. `_id` is the assessment's. Rebuilt whole by each run; nothing else writes it.
 const testStatsSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     _id: { type: Schema.Types.ObjectId, required: true },
     computedAt: { type: Date, required: true },
     takers: { type: Number, required: true, min: 0 },
@@ -50,6 +52,7 @@ const testStatsSchema = new Schema(
   { versionKey: false },
 );
 
+tenantScoped(testStatsSchema);
 export type TestStatsDoc = InferSchemaType<typeof testStatsSchema>;
 export const TestStats: Model<TestStatsDoc> =
   mongoose.models.TestStats ?? mongoose.model('TestStats', testStatsSchema, 'testStats');

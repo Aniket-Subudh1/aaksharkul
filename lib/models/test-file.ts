@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { TEST_FILE_KINDS, TEST_FILE_STATUSES } from '@/lib/schemas/assessment';
 
 // M04b (TP-12): a PDF or Excel file the worker made from a test's results — the staff's Excel export and
@@ -6,6 +7,7 @@ import { TEST_FILE_KINDS, TEST_FILE_STATUSES } from '@/lib/schemas/assessment';
 // counted attempt). Asking again makes it anew under a new key; the old object is deleted once the new one is up.
 const testFileSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     assessmentId: { type: Schema.Types.ObjectId, required: true },
     kind: { type: String, enum: TEST_FILE_KINDS, required: true },
     submissionId: { type: Schema.Types.ObjectId, default: null },
@@ -20,6 +22,7 @@ const testFileSchema = new Schema(
   { versionKey: false },
 );
 
+tenantScoped(testFileSchema);
 testFileSchema.index({ assessmentId: 1, kind: 1, submissionId: 1 }, { unique: true });
 // /api/files finds a file by its key.
 testFileSchema.index({ key: 1 }, { partialFilterExpression: { key: { $type: 'string' } } });

@@ -31,7 +31,17 @@ import { TestStats } from '@/lib/models/test-stats';
 import type { TestFileKind } from '@/lib/schemas/assessment';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
 import { startComputeWorker } from '@/worker/jobs/compute';
-import { enroll, form, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
+import {
+  enroll,
+  form,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeUser,
+  newId,
+  signInAs,
+  TEST_WORKSPACE_ID,
+} from '../factories';
 
 // TP-12: the worker's files land here instead of storage.
 const { objects, deleted } = vi.hoisted(() => ({ objects: new Map<string, Buffer>(), deleted: [] as string[] }));
@@ -418,7 +428,7 @@ describe('files made from the results (TP-12)', () => {
     expect(await requestTestFile(form(scorecard))).toMatchObject({ ok: true });
     const cert = await madeFile({ ...certificate, submissionId: sid });
     const card = await madeFile({ ...scorecard, submissionId: sid });
-    expect(cert.key).toMatch(new RegExp(`^test-file/${w.aid}/${a._id}/[\\w-]+\\.pdf$`));
+    expect(cert.key).toMatch(new RegExp(`^${TEST_WORKSPACE_ID}/test-file/${w.aid}/${a._id}/[\\w-]+\\.pdf$`));
     const code = (await Submission.findById(sid).lean())?.certificateCode ?? '';
     expect(code).toMatch(/^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/);
     expect(cert.bytes.subarray(0, 5).toString()).toBe('%PDF-');

@@ -62,7 +62,7 @@ type Config = SettingsValue<'engagement'>;
 // The worker reads settings without Next's cache; a stored value a tightened rule refuses counts as the
 // defaults, as `saveSettings` treats it.
 export async function engagementSettings(): Promise<Config> {
-  const stored = await Setting.findById('engagement', { value: 1 }).lean();
+  const stored = await Setting.findOne({ key: 'engagement' }, { value: 1 }).lean();
   const parsed = SETTINGS.engagement.schema.safeParse(stored?.value ?? {});
   return parsed.success ? parsed.data : SETTINGS.engagement.schema.parse({});
 }

@@ -3,6 +3,8 @@ import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { istDayKey } from '@/lib/domain/time';
 import { env } from '@/lib/env';
+import { Workspace } from '@/lib/models/workspace';
+import { scopeOrNull, withWorkspace } from '@/lib/tenancy';
 import type {
   AssessmentSweepJob,
   AttainmentJob,
@@ -32,11 +34,37 @@ import type {
 // MOB-08: the mail queue carries every message that leaves the LMS, push to the student app included.
 export type MailData = MailSend | MailJob | PushJob | PushSend;
 export type MailName = 'send' | 'fanout' | 'push' | 'pushSend';
-type MailQueue = Queue<MailData, void, MailName>;
-type MediaQueue = Queue<MediaJob, void, 'transcodeLesson'>;
+// M19 (02 §11): a job added inside a workspace carries it as `workspaceId`, and the worker runs it there
+// (inJobWorkspace). A job added outside one (a sign-in code, a scheduler's run) carries none. Job ids are built from
+// record ids, which are unique on the platform, so they need no workspace of their own.
+async function stamped<D>(data: D): Promise<D> {
+  const scope = await scopeOrNull();
+  return scope && scope !== 'across' ? { ...data, workspaceId: scope.workspaceId } : data;
+}
+
+// M19: a scheduler's run carries no workspace; it becomes one job per active workspace, added (and so run) there.
+export async function forEachWorkspace(add: (workspaceId: string) => Promise<unknown>): Promise<void> {
+  for await (const workspace of Workspace.find({ status: 'active' }, { _id: 1 }).lean().cursor()) {
+    const workspaceId = String(workspace._id);
+    await withWorkspace(workspaceId, () => add(workspaceId));
+  }
+}
+
+class TenantQueue<D, N extends string> extends Queue<D, void, N> {
+  override async add(...[name, data, opts]: Parameters<Queue<D, void, N>['add']>) {
+    return super.add(name, await stamped(data), opts);
+  }
+
+  override async addBulk(...[jobs]: Parameters<Queue<D, void, N>['addBulk']>) {
+    return super.addBulk(await Promise.all(jobs.map(async (job) => ({ ...job, data: await stamped(job.data) }))));
+  }
+}
+
+type MailQueue = TenantQueue<MailData, MailName>;
+type MediaQueue = TenantQueue<MediaJob, 'transcodeLesson'>;
 type SyncData = GithubProjectJob | GithubNightlyJob;
 type SyncName = 'githubProject' | 'githubNightly';
-type SyncQueue = Queue<SyncData, void, SyncName>;
+type SyncQueue = TenantQueue<SyncData, SyncName>;
 type ComputeData =
   | FinalizeLiveJob
   | LiveSweepJob
@@ -71,7 +99,7 @@ type ComputeName =
   | 'attainment'
   | 'engagementSnapshot'
   | 'engagementNightly';
-type ComputeQueue = Queue<ComputeData, void, ComputeName>;
+type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {
   redis?: Redis;
   mail?: MailQueue;
@@ -86,7 +114,7 @@ export function redis(): Redis {
 }
 
 export function mailQueue(): MailQueue {
-  globalForQueue.mail ??= new Queue<MailData, void, MailName>('mail', {
+  globalForQueue.mail ??= new TenantQueue<MailData, MailName>('mail', {
     connection: redis(),
     defaultJobOptions: {
       attempts: 5,
@@ -99,7 +127,7 @@ export function mailQueue(): MailQueue {
 }
 
 export function mediaQueue(): MediaQueue {
-  globalForQueue.media ??= new Queue<MediaJob, void, 'transcodeLesson'>('media', {
+  globalForQueue.media ??= new TenantQueue<MediaJob, 'transcodeLesson'>('media', {
     connection: redis(),
     defaultJobOptions: {
       attempts: 5,
@@ -113,7 +141,7 @@ export function mediaQueue(): MediaQueue {
 
 // Reads from other systems: GitHub (M07).
 export function syncQueue(): SyncQueue {
-  globalForQueue.sync ??= new Queue<SyncData, void, SyncName>('sync', {
+  globalForQueue.sync ??= new TenantQueue<SyncData, SyncName>('sync', {
     connection: redis(),
     defaultJobOptions: {
       attempts: 5,
@@ -128,7 +156,7 @@ export function syncQueue(): SyncQueue {
 // Recomputations over a class's records: live-class attendance now; internal marks and attainment later. Also
 // the live-room controls that reach every student (M03c).
 export function computeQueue(): ComputeQueue {
-  globalForQueue.compute ??= new Queue<ComputeData, void, ComputeName>('compute', {
+  globalForQueue.compute ??= new TenantQueue<ComputeData, ComputeName>('compute', {
     connection: redis(),
     defaultJobOptions: {
       attempts: 5,

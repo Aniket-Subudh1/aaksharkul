@@ -3,6 +3,7 @@ import { buildKey, derivedKey, extFor, fileUuid, frameAtSec, parseKey, sanitizeF
 
 const ctx = '507f1f77bcf86cd799439011';
 const uid = '507f191e810c19729de860ea';
+const ws = '6b22cfebb9ae413251542c9a';
 
 describe('uploads', () => {
   it('takes the extension from the content type', () => {
@@ -11,16 +12,18 @@ describe('uploads', () => {
     expect(() => extFor('text/html')).toThrow();
   });
 
-  it('builds <purpose>/<context>/<user>/<uuid>.<ext>', () => {
-    expect(buildKey('lesson-video', ctx, uid, 'abc-123', 'video/mp4')).toBe(`lesson-video/${ctx}/${uid}/abc-123.mp4`);
+  it('builds <workspace>/<purpose>/<context>/<user>/<uuid>.<ext>', () => {
+    expect(buildKey(ws, 'lesson-video', ctx, uid, 'abc-123', 'video/mp4')).toBe(
+      `${ws}/lesson-video/${ctx}/${uid}/abc-123.mp4`,
+    );
   });
 
-  it('parses a key and its data-saver copy back into purpose, context and user', () => {
-    const owner = { purpose: 'lesson-video', contextId: ctx, userId: uid };
-    expect(parseKey(`lesson-video/${ctx}/${uid}/abc-123.mp4`)).toEqual(owner);
-    expect(parseKey(`lesson-video/${ctx}/${uid}/abc-123-480p.mp4`)).toEqual(owner);
-    expect(parseKey(`lesson-video/${ctx}/${uid}/abc-123-frame.jpg`)).toEqual(owner);
-    expect(parseKey(`lesson-thumb/${ctx}/${uid}/abc-123.jpg`)).toEqual({ ...owner, purpose: 'lesson-thumb' });
+  it('parses a key and its data-saver copy back into workspace, purpose, context and user', () => {
+    const owner = { workspaceId: ws, purpose: 'lesson-video', contextId: ctx, userId: uid };
+    expect(parseKey(`${ws}/lesson-video/${ctx}/${uid}/abc-123.mp4`)).toEqual(owner);
+    expect(parseKey(`${ws}/lesson-video/${ctx}/${uid}/abc-123-480p.mp4`)).toEqual(owner);
+    expect(parseKey(`${ws}/lesson-video/${ctx}/${uid}/abc-123-frame.jpg`)).toEqual(owner);
+    expect(parseKey(`${ws}/lesson-thumb/${ctx}/${uid}/abc-123.jpg`)).toEqual({ ...owner, purpose: 'lesson-thumb' });
   });
 
   it('names the worker files beside the original and finds the upload id', () => {
@@ -43,10 +46,11 @@ describe('uploads', () => {
 
   it.each([
     'not-a-key',
-    `unknown/${ctx}/${uid}/a.pdf`,
-    `lesson-doc/${ctx}/${uid}/../a.pdf`,
-    `lesson-doc/${ctx}/${uid}/a/b.pdf`,
-    `lesson-doc/${ctx}/${uid}`,
+    `lesson-doc/${ctx}/${uid}/a.pdf`,
+    `${ws}/unknown/${ctx}/${uid}/a.pdf`,
+    `${ws}/lesson-doc/${ctx}/${uid}/../a.pdf`,
+    `${ws}/lesson-doc/${ctx}/${uid}/a/b.pdf`,
+    `${ws}/lesson-doc/${ctx}/${uid}`,
   ])('rejects %s', (key) => {
     expect(parseKey(key)).toBeNull();
   });

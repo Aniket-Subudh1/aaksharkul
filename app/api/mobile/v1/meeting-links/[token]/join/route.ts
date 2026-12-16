@@ -1,10 +1,11 @@
 import { z } from 'zod';
 import { joinMeeting } from '@/app/(room)/m/[token]/actions';
-import { findLinkedMeeting } from '@/lib/data/meetings';
+import { findLinkedMeeting, meetingWorkspaceOf } from '@/lib/data/meetings';
 import { AppError } from '@/lib/errors';
 import { joinToken } from '@/lib/integrations/live';
 import { publicRoute, unwrap } from '@/lib/mobile/route';
 import { ALL_RIGHTS } from '@/lib/schemas/live';
+import { withWorkspace } from '@/lib/tenancy';
 
 // M16c (MOB-05): the web's joinMeeting (passcode, its limits, the guest's name),
 // then the guest room token the web's link page would give, so the app needs no cookie.
@@ -12,7 +13,8 @@ const Input = z.object({ passcode: z.string().max(20).default(''), name: z.strin
 
 export const POST = publicRoute(Input, async ({ passcode, name }, { token = '' }) => {
   unwrap(await joinMeeting({ token, passcode, name }));
-  const linked = await findLinkedMeeting(token);
+  const workspaceId = await meetingWorkspaceOf({ token });
+  const linked = workspaceId ? await withWorkspace(workspaceId, () => findLinkedMeeting(token)) : null;
   if (!linked) throw new AppError('NOT_FOUND', 'This link is no longer valid. Ask a host for a new invitation.');
   const { doc, person } = linked;
   const join = await joinToken({

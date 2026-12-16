@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import {
   ASSESSMENT_LIMITS,
   ASSESSMENT_MODES,
@@ -142,6 +143,7 @@ const sectionSchema = new Schema({
 
 const assessmentSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     // Null for a standalone test (M04b, TP-02): it belongs to `ownerIds` and never feeds CE or attainment.
     offeringId: { type: Schema.Types.ObjectId, default: null },
     ownerIds: { type: [Schema.Types.ObjectId], default: [] },
@@ -233,6 +235,7 @@ const assessmentSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(assessmentSchema);
 assessmentSchema.index({ offeringId: 1, status: 1, closesAt: 1 });
 assessmentSchema.index({ offeringId: 1, mode: 1 });
 assessmentSchema.index({ status: 1, closesAt: 1 });

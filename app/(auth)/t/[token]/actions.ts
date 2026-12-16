@@ -21,6 +21,8 @@ import { mailQueue } from '@/lib/queue';
 import { clientIp, limit } from '@/lib/rate-limit';
 import { BRAND, ROLES } from '@/lib/schemas/common';
 import { linkToken, OpenLink, RegisterGuest, ReturnAsGuest, SignInToTest, VerifyGuestCode } from '@/lib/schemas/tests';
+import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
+import { Membership } from '@/lib/models/membership';
 
 const MINUTE = 60_000;
 
@@ -39,6 +41,29 @@ async function findLink(token: string) {
   return link;
 }
 type LinkRead = Awaited<ReturnType<typeof findLink>>;
+
+// M19: a link's token is unique on the platform; everything a link does happens in the workspace of its test.
+async function inLinkWorkspace<T>(token: string, work: (link: LinkRead) => Promise<T>): Promise<T> {
+  await db();
+  const found = await acrossWorkspaces(() => TestLink.findOne({ token }, { workspaceId: 1 }).lean());
+  if (!found) throw new AppError('NOT_FOUND', 'This link is not valid.');
+  return withWorkspace(String(found.workspaceId), async () => work(await findLink(token)));
+}
+
+// Whoever a link lets in is a member of its workspace (a candidate, when new there), and it becomes their current
+// workspace, so the test's pages open in it.
+async function admit(userId: string): Promise<void> {
+  const user = await User.findById(userId, { name: 1, email: 1 }).lean();
+  if (!user) return;
+  await Membership.updateOne(
+    { userId },
+    {
+      $set: { lastUsedAt: new Date() },
+      $setOnInsert: { name: user.name, email: user.email, candidate: true, roleIds: [], addedBy: userId },
+    },
+    { upsert: true },
+  );
+}
 
 // Someone a link already let into a standalone test goes straight to it, whatever the link's state now: the grant,
 // not the link, is their access, and how they come back for their results.
@@ -87,6 +112,7 @@ function requireDomain(link: LinkRead, email: string) {
 // Lets the signed-in person in and sends them to the test. A standalone test records a grant once (counting one use
 // of the link, under its limit, in one transaction); a course's assessment needs none, as enrolment decides.
 async function enter({ link, test }: Usable, userId: string): Promise<never> {
+  await admit(userId);
   if (!test.offeringId) {
     await mongoose.connection.transaction(async (session) => {
       if (await TestGrant.exists({ assessmentId: test._id, userId }).session(session)) return;
@@ -132,39 +158,48 @@ async function sendCode(link: LinkRead, test: string, email: string, name: strin
 }
 
 // TP-01: someone already signed in continues to the test.
-export const openLink = action({ input: OpenLink, roles: ROLES }, async ({ token, accessCode }, viewer) => {
-  const link = await findLink(token);
-  const back = await alreadyIn(link, viewer.id);
-  if (back) redirect(back);
-  const usable = await usableLink(link);
-  requireCode(link, accessCode);
-  requireDomain(link, viewer.email);
-  return enter(usable, viewer.id);
-});
+export const openLink = action({ input: OpenLink, roles: ROLES }, async ({ token, accessCode }, viewer) =>
+  inLinkWorkspace(token, async (link) => {
+    const back = await alreadyIn(link, viewer.id);
+    if (back) {
+      await admit(viewer.id);
+      redirect(back);
+    }
+    const usable = await usableLink(link);
+    requireCode(link, accessCode);
+    requireDomain(link, viewer.email);
+    return enter(usable, viewer.id);
+  }),
+);
 
 // TP-01: an LMS user signs in with their password on the link's page and goes straight on.
-export const signInToTest = publicAction(SignInToTest, async ({ token, email, password, accessCode }) => {
-  const link = await findLink(token);
-  const known = await User.findOne({ email }, { _id: 1 }).lean();
-  const back = known ? await alreadyIn(link, String(known._id)) : null;
-  if (back) {
+export const signInToTest = publicAction(SignInToTest, async ({ token, email, password, accessCode }) =>
+  inLinkWorkspace(token, async (link) => {
+    const known = await User.findOne({ email }, { _id: 1 }).lean();
+    const back = known ? await alreadyIn(link, String(known._id)) : null;
+    if (back && known) {
+      await passwordSignIn(email, password);
+      await admit(String(known._id));
+      redirect(back);
+    }
+    const usable = await usableLink(link);
+    requireCode(link, accessCode);
+    requireDomain(link, email);
     await passwordSignIn(email, password);
-    redirect(back);
-  }
-  const usable = await usableLink(link);
-  requireCode(link, accessCode);
-  requireDomain(link, email);
-  await passwordSignIn(email, password);
-  if (!known) throw new AppError('UNAUTHENTICATED', 'Please sign in again.');
-  return enter(usable, String(known._id));
-});
+    if (!known) throw new AppError('UNAUTHENTICATED', 'Please sign in again.');
+    return enter(usable, String(known._id));
+  }),
+);
 
 // TP-03: a guest gives a name and email, and a code goes to that email. An LMS account's email signs in with its
 // password instead, so a guest link is never a way into a staff or student account.
 export const registerGuest = publicAction(RegisterGuest, async ({ token, name, email, accessCode }) => {
   await limit('guest-ip', await clientIp(), 20, 15 * MINUTE);
   await limit('guest-email', email, 5, 15 * MINUTE);
-  const link = await findLink(token);
+  return inLinkWorkspace(token, (link) => registerWith(link, name, email, accessCode));
+});
+
+async function registerWith(link: LinkRead, name: string, email: string, accessCode: string | undefined) {
   if (link.audience !== 'guests')
     throw new AppError('FORBIDDEN', `This link is for ${BRAND.product} users. Sign in instead.`);
   const existing = await User.findOne({ email }, { roles: 1, status: 1, name: 1 }).lean();
@@ -186,14 +221,17 @@ export const registerGuest = publicAction(RegisterGuest, async ({ token, name, e
   requireCode(link, accessCode);
   requireDomain(link, email);
   return sendCode(link, test.title, email, name);
-});
+}
 
 // TP-03: someone who joined through this link before asks for a code to sign in again (to finish, or to read their
 // results once the link or the test has closed).
 export const returnAsGuest = publicAction(ReturnAsGuest, async ({ token, email }) => {
   await limit('guest-ip', await clientIp(), 20, 15 * MINUTE);
   await limit('guest-email', email, 5, 15 * MINUTE);
-  const link = await findLink(token);
+  return inLinkWorkspace(token, (link) => returnWith(link, email));
+});
+
+async function returnWith(link: LinkRead, email: string) {
   const user = await User.findOne({ email, status: 'active' }, { roles: 1, name: 1 }).lean();
   if (!user || !onlyCandidate(user) || !(await alreadyIn(link, String(user._id)))) {
     throw new AppError('NOT_FOUND', 'No one has joined this test through this link with that email.', {
@@ -202,13 +240,16 @@ export const returnAsGuest = publicAction(ReturnAsGuest, async ({ token, email }
   }
   const test = await Assessment.findById(link.assessmentId, { title: 1 }).lean();
   return sendCode(link, test?.title ?? 'your test', email, user.name);
-});
+}
 
 // TP-03: the code confirms the email. The guest's candidate account is made (or found) and signed in; someone new is
 // let in, someone returning goes straight back to the test.
 export const verifyGuestCode = publicAction(VerifyGuestCode, async ({ token, otpId, code }) => {
   await limit('guest-verify-ip', await clientIp(), 30, 15 * MINUTE);
-  const link = await findLink(token);
+  return inLinkWorkspace(token, (link) => verifyWith(link, otpId, code));
+});
+
+async function verifyWith(link: LinkRead, otpId: string, code: string) {
   // Each try is counted before the check, so parallel guesses share the five.
   const otp = await Otp.findOneAndUpdate(
     { _id: otpId, linkId: link._id, expiresAt: { $gt: new Date() }, attempts: { $lt: OTP_TRIES } },
@@ -240,8 +281,10 @@ export const verifyGuestCode = publicAction(VerifyGuestCode, async ({ token, otp
   if (!user) throw new AppError('INTERNAL', 'The account could not be made. Try again.');
   await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
   await signIn({ id: String(user._id), sessionVersion: user.sessionVersion });
-  return usable ? enter(usable, String(user._id)) : redirect(back ?? '/tests');
-});
+  if (usable) return enter(usable, String(user._id));
+  await admit(String(user._id));
+  return redirect(back ?? '/tests');
+}
 
 // "Not you?": signs out and comes back to the same link.
 export async function leaveLink(form: FormData): Promise<void> {

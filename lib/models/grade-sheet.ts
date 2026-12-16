@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { creditsSchema } from '@/lib/models/course';
 import { COMPONENTS, EXAM_LIMITS, GRADE_SHEET_STATUSES } from '@/lib/schemas/exams';
 
@@ -6,6 +7,7 @@ import { COMPONENTS, EXAM_LIMITS, GRADE_SHEET_STATUSES } from '@/lib/schemas/exa
 // published one; an `incomplete` sheet has no rows and says in `missing` what keeps it from being worked out.
 const gradeSheetSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     termId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
     programId: { type: Schema.Types.ObjectId, required: true },
@@ -57,6 +59,7 @@ const gradeSheetSchema = new Schema(
   { versionKey: false },
 );
 
+tenantScoped(gradeSheetSchema);
 gradeSheetSchema.index({ termId: 1, studentId: 1 }, { unique: true });
 gradeSheetSchema.index({ termId: 1, batchId: 1, status: 1 });
 gradeSheetSchema.index({ 'rows.offeringId': 1, status: 1 });

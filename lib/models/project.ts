@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { PROJECT_LIMITS, PROJECT_STATUSES } from '@/lib/schemas/projects';
 import { PROJECT_MODES } from '@/lib/schemas/structure';
 
@@ -18,6 +19,7 @@ const repoSchema = new Schema(
 
 const projectSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     title: { type: String, required: true, trim: true, maxlength: 160 },
     description: { type: Schema.Types.Mixed, default: null },
@@ -36,13 +38,14 @@ const projectSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(projectSchema);
 projectSchema.index({ offeringId: 1 });
 projectSchema.index({ memberIds: 1 });
 projectSchema.index(
-  { 'repo.owner': 1, 'repo.name': 1 },
+  { workspaceId: 1, 'repo.owner': 1, 'repo.name': 1 },
   { unique: true, partialFilterExpression: { 'repo.owner': { $type: 'string' } } },
 );
-projectSchema.index({ mode: 1, status: 1 });
+projectSchema.index({ workspaceId: 1, mode: 1, status: 1 });
 
 export type ProjectDoc = InferSchemaType<typeof projectSchema>;
 export const Project: Model<ProjectDoc> = mongoose.models.Project ?? mongoose.model('Project', projectSchema);

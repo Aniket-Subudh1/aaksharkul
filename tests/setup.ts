@@ -3,6 +3,11 @@ import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { Redis } from 'ioredis';
 import './next-request';
+import { db } from '@/lib/db';
+import { Workspace } from '@/lib/models/workspace';
+import { KIND_MODULES } from '@/lib/schemas/modules';
+import { setFallbackWorkspace } from '@/lib/tenancy';
+import { TEST_WORKSPACE_ID } from './factories';
 
 let memory: MongoMemoryReplSet | undefined;
 
@@ -41,6 +46,27 @@ beforeAll(async () => {
   const redis = new Redis(process.env.REDIS_URL ?? '');
   await redis.flushdb();
   await redis.quit();
+  // M19: one workspace for the tests, which every query runs in unless a test names another.
+  await db();
+  await Workspace.create({
+    _id: TEST_WORKSPACE_ID,
+    name: 'Test workspace',
+    slug: `test-${TEST_WORKSPACE_ID}`,
+    kind: 'university',
+    modules: [
+      ...KIND_MODULES.university,
+      'evaluation',
+      'outcomes',
+      'lab',
+      'proctoring',
+      'projects',
+      'engagement',
+      'ai',
+    ],
+    ownerId: TEST_WORKSPACE_ID,
+    createdBy: TEST_WORKSPACE_ID,
+  });
+  setFallbackWorkspace(TEST_WORKSPACE_ID);
 });
 
 afterAll(async () => {

@@ -1,8 +1,10 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 // A course listed by a programme (M01b). A programme lists at most 1,000 courses.
 const curriculumEntrySchema = new Schema(
   {
+    workspaceId: workspaceKey,
     programId: { type: Schema.Types.ObjectId, required: true },
     courseId: { type: Schema.Types.ObjectId, required: true },
     // denorm: the course's code, so a programme's list sorts by code with one index.
@@ -13,6 +15,7 @@ const curriculumEntrySchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(curriculumEntrySchema);
 curriculumEntrySchema.index({ programId: 1, courseId: 1 }, { unique: true });
 curriculumEntrySchema.index({ programId: 1, basket: 1, courseCode: 1 });
 curriculumEntrySchema.index({ courseId: 1 });

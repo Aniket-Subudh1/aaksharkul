@@ -1,10 +1,12 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { THEORY_PARTS, TRENDS } from '@/lib/schemas/marks';
 
 // M06: one active student's internal marks in a credit offering, as `recomputeInternalMarks` last worked them
 // out. Written whole for the class at once; never edited by hand. Values are unrounded.
 const internalMarkSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
     // The theory parts in order (none without theory credits); `count` is the assessments, or classes held, behind one.
@@ -37,6 +39,7 @@ const internalMarkSchema = new Schema(
   { versionKey: false },
 );
 
+tenantScoped(internalMarkSchema);
 internalMarkSchema.index({ offeringId: 1, studentId: 1 }, { unique: true });
 
 export type InternalMarkDoc = InferSchemaType<typeof internalMarkSchema>;

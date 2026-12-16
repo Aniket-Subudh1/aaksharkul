@@ -4,6 +4,7 @@ import { AppError } from '@/lib/errors';
 import { githubConfigured, verifyWebhook } from '@/lib/integrations/github';
 import { Project } from '@/lib/models/project';
 import { queueGithubSync } from '@/lib/queue';
+import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 // M07 T5: GitHub's webhooks. A push to a linked repository queues its project's sync (debounced); every other
 // event is acknowledged, so GitHub does not resend it. A body whose signature does not match is refused.
@@ -22,10 +23,17 @@ export async function POST(request: Request): Promise<Response> {
   const push = Push.safeParse(JSON.parse(rawBody));
   if (!push.success) return new Response(null, { status: 200 });
   await db();
-  const project = await Project.findOne(
-    { 'repo.owner': push.data.repository.owner.login, 'repo.name': push.data.repository.name, status: 'active' },
-    { _id: 1 },
-  ).lean();
-  if (project) await queueGithubSync(String(project._id));
+  // M19: a repository may be linked in more than one workspace; each linked project syncs in its own.
+  const projects = await acrossWorkspaces(() =>
+    Project.find(
+      { 'repo.owner': push.data.repository.owner.login, 'repo.name': push.data.repository.name, status: 'active' },
+      { _id: 1, workspaceId: 1 },
+    )
+      .limit(20)
+      .lean(),
+  );
+  for (const project of projects) {
+    await withWorkspace(String(project.workspaceId), () => queueGithubSync(String(project._id)));
+  }
   return new Response(null, { status: 200 });
 }

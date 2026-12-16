@@ -1,16 +1,26 @@
 import { Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { log } from '@/lib/log';
+import { forEachWorkspace, syncQueue } from '@/lib/queue';
 import { GithubNightlyJob, GithubProjectJob } from '@/lib/schemas/jobs';
+import { inJobWorkspace, jobWorkspace } from '@/lib/tenancy';
 import { githubNightly, githubProject } from './github';
 
 type SyncData = GithubProjectJob | GithubNightlyJob;
 type SyncJob = Job<SyncData, void, 'githubProject' | 'githubNightly'>;
 
 async function run(job: SyncJob): Promise<void> {
-  if (job.name === 'githubProject') return githubProject(GithubProjectJob.parse(job.data));
-  GithubNightlyJob.parse(job.data);
-  return githubNightly();
+  // M19: the nightly run is per workspace; the scheduler's own run (no workspace) adds one for each active one.
+  if (job.name === 'githubNightly' && !jobWorkspace(job.data)) {
+    return forEachWorkspace((workspaceId) =>
+      syncQueue().add('githubNightly', {}, { jobId: `githubNightly-${workspaceId}-${job.timestamp}` }),
+    );
+  }
+  return inJobWorkspace(job.data, async () => {
+    if (job.name === 'githubProject') return githubProject(GithubProjectJob.parse(job.data));
+    GithubNightlyJob.parse(job.data);
+    return githubNightly();
+  });
 }
 
 // Two jobs at a time and at most one new job a second: the nightly run queues a job for every project, and each job

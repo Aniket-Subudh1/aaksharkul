@@ -17,31 +17,34 @@ import { User } from '@/lib/models/user';
 import { pageSize } from '@/lib/schemas/common';
 import { OFFERING_NEEDS, type OFFERING_STATUSES, type OfferingNeed } from '@/lib/schemas/structure';
 import { isValidObjectId, Types, type PipelineStage } from 'mongoose';
+import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 type Option = { id: string; label: string };
 
 export type CourseOption = Option & { basket: string | null; project: boolean };
 
 // The courses a programme lists, for the New offering dialog (grouped by basket there).
-async function readCurriculumOptions(programId: string): Promise<CourseOption[]> {
+async function readCurriculumOptions(workspaceId: string, programId: string): Promise<CourseOption[]> {
   'use cache';
   cacheLife('minutes');
-  cacheTag('catalog');
+  cacheTag(cacheTags.catalog(workspaceId));
   await db();
-  const entries = await CurriculumEntry.find({ programId }, { courseId: 1, basket: 1 }).limit(1000).lean();
-  const basketOf = new Map(entries.map((e) => [String(e.courseId), e.basket ?? null]));
-  const courses = await Course.find(
-    { _id: { $in: entries.map((e) => e.courseId) }, status: { $ne: 'archived' } },
-    { code: 1, title: 1, credits: 1 },
-  )
-    .sort({ code: 1 })
-    .lean();
-  return courses.map((c) => ({
-    id: String(c._id),
-    label: `${c.code} · ${c.title} · ${formatCredits(c.credits)}`,
-    basket: basketOf.get(String(c._id)) ?? null,
-    project: c.credits.project > 0,
-  }));
+  return withWorkspace(workspaceId, async () => {
+    const entries = await CurriculumEntry.find({ programId }, { courseId: 1, basket: 1 }).limit(1000).lean();
+    const basketOf = new Map(entries.map((e) => [String(e.courseId), e.basket ?? null]));
+    const courses = await Course.find(
+      { _id: { $in: entries.map((e) => e.courseId) }, status: { $ne: 'archived' } },
+      { code: 1, title: 1, credits: 1 },
+    )
+      .sort({ code: 1 })
+      .lean();
+    return courses.map((c) => ({
+      id: String(c._id),
+      label: `${c.code} · ${c.title} · ${formatCredits(c.credits)}`,
+      basket: basketOf.get(String(c._id)) ?? null,
+      project: c.credits.project > 0,
+    }));
+  });
 }
 
 // M14 (ROL-02): the department whose offerings the viewer sets up — null for an admin (every department).
@@ -58,7 +61,7 @@ export async function listCurriculumForSelect(programId: string): Promise<Course
     await db();
     if (!isValidObjectId(programId) || !(await Program.exists({ _id: programId, departmentId: department }))) return [];
   }
-  return readCurriculumOptions(programId);
+  return readCurriculumOptions(await workspaceInScope(), programId);
 }
 
 export type BatchOption = Option & {
@@ -71,58 +74,62 @@ export type BatchOption = Option & {
 // Active batches of every programme, for the first step of the New offering dialog.
 export async function listBatchesForSelect(): Promise<BatchOption[]> {
   const department = await managedDepartment();
-  return readBatchOptions(department ? String(department) : null);
+  return readBatchOptions(await workspaceInScope(), department ? String(department) : null);
 }
 
 // M18 T2: a department's batches, or every batch; expired by the batch and programme actions.
-async function readBatchOptions(department: string | null): Promise<BatchOption[]> {
+async function readBatchOptions(workspaceId: string, department: string | null): Promise<BatchOption[]> {
   'use cache';
   cacheLife('facts');
-  cacheTag(cacheTags.structure, 'catalog');
+  cacheTag(cacheTags.structure(workspaceId), cacheTags.catalog(workspaceId));
   await db();
-  const own = department ? await Program.find({ departmentId: department }, { _id: 1 }).limit(200).lean() : null;
-  const docs = await Batch.find(
-    { status: 'active', ...(own ? { programId: { $in: own.map((p) => p._id) } } : {}) },
-    { programId: 1, name: 1, startYear: 1, sections: 1 },
-  )
-    .sort({ programId: 1, startYear: -1 })
-    .limit(500)
-    .lean();
-  const programs = await Program.find(
-    { _id: { $in: docs.map((b) => b.programId) } },
-    { code: 1, name: 1, departmentId: 1 },
-  ).lean();
-  const byId = new Map(programs.map((p) => [String(p._id), p]));
-  return docs.map((b) => {
-    const program = byId.get(String(b.programId));
-    return {
-      id: String(b._id),
-      label: b.name.includes(String(b.startYear)) ? `${b.name} intake` : `${b.name} (${b.startYear} intake)`,
-      programId: String(b.programId),
-      programme: program ? `${program.code} · ${program.name}` : '—',
-      departmentId: program?.departmentId ? String(program.departmentId) : null,
-      sections: b.sections,
-    };
+  return withWorkspace(workspaceId, async () => {
+    const own = department ? await Program.find({ departmentId: department }, { _id: 1 }).limit(200).lean() : null;
+    const docs = await Batch.find(
+      { status: 'active', ...(own ? { programId: { $in: own.map((p) => p._id) } } : {}) },
+      { programId: 1, name: 1, startYear: 1, sections: 1 },
+    )
+      .sort({ programId: 1, startYear: -1 })
+      .limit(500)
+      .lean();
+    const programs = await Program.find(
+      { _id: { $in: docs.map((b) => b.programId) } },
+      { code: 1, name: 1, departmentId: 1 },
+    ).lean();
+    const byId = new Map(programs.map((p) => [String(p._id), p]));
+    return docs.map((b) => {
+      const program = byId.get(String(b.programId));
+      return {
+        id: String(b._id),
+        label: b.name.includes(String(b.startYear)) ? `${b.name} intake` : `${b.name} (${b.startYear} intake)`,
+        programId: String(b.programId),
+        programme: program ? `${program.code} · ${program.name}` : '—',
+        departmentId: program?.departmentId ? String(program.departmentId) : null,
+        sections: b.sections,
+      };
+    });
   });
 }
 
 export async function listTermsForSelect(): Promise<(Option & { current: boolean })[]> {
   await managedDepartment();
-  return readTermOptions();
+  return readTermOptions(await workspaceInScope());
 }
 
 // M18 T2: expired by the term action.
-async function readTermOptions(): Promise<(Option & { current: boolean })[]> {
+async function readTermOptions(workspaceId: string): Promise<(Option & { current: boolean })[]> {
   'use cache';
   cacheLife('facts');
-  cacheTag(cacheTags.structure);
+  cacheTag(cacheTags.structure(workspaceId));
   await db();
-  const docs = await Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean();
-  return docs.map((t) => ({
-    id: String(t._id),
-    label: `${t.code} · ${t.name}${t.status === 'current' ? ' (current)' : ''}`,
-    current: t.status === 'current',
-  }));
+  return withWorkspace(workspaceId, async () => {
+    const docs = await Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean();
+    return docs.map((t) => ({
+      id: String(t._id),
+      label: `${t.code} · ${t.name}${t.status === 'current' ? ' (current)' : ''}`,
+      current: t.status === 'current',
+    }));
+  });
 }
 
 // The faculty of a department, ticked by name in the offering dialogs (A department has at most a few hundred).
@@ -164,7 +171,13 @@ const needStages = (): PipelineStage[] => [
       from: Enrollment.collection.name,
       localField: '_id',
       foreignField: 'offeringId',
-      pipeline: [{ $match: { status: 'active' } }, { $limit: 1 }, { $project: { _id: 1 } }],
+      // M19: a lookup reads a second collection the tenant plugin does not filter; keep it in this workspace.
+      let: { workspaceId: '$workspaceId' },
+      pipeline: [
+        { $match: { status: 'active', $expr: { $eq: ['$workspaceId', '$$workspaceId'] } } },
+        { $limit: 1 },
+        { $project: { _id: 1 } },
+      ],
       as: 'anyStudent',
     },
   },
@@ -239,7 +252,7 @@ export async function getOfferingStats(): Promise<OfferingStats> {
   await db();
   const own = department ? { departmentId: department } : {};
   const [total, active, draft, completed] = await Promise.all([
-    department ? Offering.countDocuments(own) : Offering.estimatedDocumentCount(),
+    Offering.countDocuments(own),
     Offering.countDocuments({ ...own, status: 'active' }),
     Offering.countDocuments({ ...own, status: 'draft' }),
     Offering.countDocuments({ ...own, status: 'completed' }),

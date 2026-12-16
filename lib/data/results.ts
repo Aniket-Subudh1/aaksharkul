@@ -17,6 +17,7 @@ import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
 import { queueAttainment, queueInternalMarks, queueTestStats } from '@/lib/queue';
 import type { ReleaseRule } from '@/lib/schemas/assessment';
+import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 export type PaperItem = SubmissionDoc['paper'][number];
 type StoredAnswer = NonNullable<SubmissionDoc['answers']>[string];
@@ -226,6 +227,12 @@ export type CertificateCheck = {
 // certificate states, read from the record as it is now.
 export async function getCertificate(code: string): Promise<CertificateCheck | null> {
   await db();
+  // M19: a certificate code is unique on the platform and checked signed out; its paper names the workspace.
+  const found = await acrossWorkspaces(() => Submission.findOne({ certificateCode: code }, { workspaceId: 1 }).lean());
+  return found ? withWorkspace(String(found.workspaceId), () => certificateIn(code)) : null;
+}
+
+async function certificateIn(code: string): Promise<CertificateCheck | null> {
   const paper = await Submission.findOne(
     { certificateCode: code },
     { assessmentId: 1, studentId: 1, status: 1, total: 1, rank: 1, submittedAt: 1, startedAt: 1 },

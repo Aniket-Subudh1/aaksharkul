@@ -15,6 +15,7 @@ import { TestLink } from '@/lib/models/test-link';
 import { User } from '@/lib/models/user';
 import type { AssessmentMode } from '@/lib/schemas/assessment';
 import { TEST_LIMITS, type LinkAudience } from '@/lib/schemas/tests';
+import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 // The address people open (TP-01); the token is the link's only secret.
 export function linkUrl(token: string): string {
@@ -84,6 +85,13 @@ export type LinkLanding = {
 // TP-01, TP-03: what anyone holding the link sees before signing in or registering. No questions, no answers.
 export async function getLinkLanding(token: string, otpId: string | undefined): Promise<LinkLanding> {
   await db();
+  // M19: a link's token is unique on the platform; the link says which workspace its test is in.
+  const found = await acrossWorkspaces(() => TestLink.findOne({ token }, { workspaceId: 1 }).lean());
+  if (!found) notFound();
+  return withWorkspace(String(found.workspaceId), () => landing(token, otpId));
+}
+
+async function landing(token: string, otpId: string | undefined): Promise<LinkLanding> {
   const link = await TestLink.findOne({ token }).lean();
   if (!link) notFound();
   const [test, viewer, otp] = await Promise.all([

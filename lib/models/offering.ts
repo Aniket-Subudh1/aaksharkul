@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { creditsSchema } from '@/lib/models/course';
 import { CATEGORIES, OFFERING_STATUSES, PROJECT_MODES, SESSION_KINDS } from '@/lib/schemas/structure';
 
@@ -31,6 +32,7 @@ const planSchema = new Schema(
 
 const offeringSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     courseId: { type: Schema.Types.ObjectId, required: true },
     termId: { type: Schema.Types.ObjectId, required: true },
     batchId: { type: Schema.Types.ObjectId, required: true },
@@ -63,6 +65,7 @@ const offeringSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(offeringSchema);
 offeringSchema.index({ courseId: 1, termId: 1, batchId: 1, section: 1 }, { unique: true });
 offeringSchema.index({ facultyIds: 1, status: 1 });
 // A teaching assistant's courses (M14).

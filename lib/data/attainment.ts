@@ -27,7 +27,7 @@ type Config = SettingsValue<'attainment'>;
 // settings without Next's cache; a stored value a tightened rule refuses counts as the
 // defaults, as `saveSettings` treats it.
 export async function attainmentSettings(): Promise<Config> {
-  const stored = await Setting.findById('attainment', { value: 1 }).lean();
+  const stored = await Setting.findOne({ key: 'attainment' }, { value: 1 }).lean();
   const parsed = SETTINGS.attainment.schema.safeParse(stored?.value ?? {});
   return parsed.success ? parsed.data : SETTINGS.attainment.schema.parse({});
 }

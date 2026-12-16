@@ -14,6 +14,7 @@ import { limit } from '@/lib/rate-limit';
 import { PROCTOR_LIMITS } from '@/lib/schemas/assessment';
 import { ROLES } from '@/lib/schemas/common';
 import { CreateUpload, UPLOAD_PURPOSES } from '@/lib/schemas/uploads';
+import { workspaceInScope } from '@/lib/tenancy';
 
 // The server decides the key and returns a 5-minute presigned PUT; the browser sends the bytes to storage.
 export const createUpload = action({ input: CreateUpload, roles: ROLES }, async (input, viewer) => {
@@ -70,6 +71,13 @@ export const createUpload = action({ input: CreateUpload, roles: ROLES }, async 
       throw new AppError('FORBIDDEN', 'You do not have access to this action.');
   }
   if (input.purpose !== 'proctor-snapshot') await limit('upload', viewer.id, 60, 60 * 60_000);
-  const key = buildKey(input.purpose, input.contextId, viewer.id, crypto.randomUUID(), input.contentType);
+  const key = buildKey(
+    await workspaceInScope(),
+    input.purpose,
+    input.contextId,
+    viewer.id,
+    crypto.randomUUID(),
+    input.contentType,
+  );
   return { key, url: await presignUpload(key, input.contentType, input.size) };
 });

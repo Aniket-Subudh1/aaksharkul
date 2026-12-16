@@ -11,8 +11,9 @@ const EXTENSIONS: Record<string, string> = {
   'video/webm': 'webm',
 };
 
-// <purpose>/<contextId>/<userId>/<file>; the file part never contains a slash.
-const KEY = /^([a-z-]+)\/([a-f\d]{24})\/([a-f\d]{24})\/[\w-]+\.[a-z\d]+$/i;
+// <workspaceId>/<purpose>/<contextId>/<userId>/<file>; the file part never contains a slash. The workspace comes first
+// (M19), so a workspace's files share a prefix and the file route refuses another workspace's key.
+const KEY = /^([a-f\d]{24})\/([a-z-]+)\/([a-f\d]{24})\/([a-f\d]{24})\/[\w-]+\.[a-z\d]+$/i;
 
 // The extension comes from the content type, never from the person's file name.
 export function extFor(contentType: string): string {
@@ -22,20 +23,23 @@ export function extFor(contentType: string): string {
 }
 
 export function buildKey(
+  workspaceId: string,
   purpose: UploadPurpose,
   contextId: string,
   userId: string,
   uuid: string,
   contentType: string,
 ): string {
-  return `${purpose}/${contextId}/${userId}/${uuid}.${extFor(contentType)}`;
+  return `${workspaceId}/${purpose}/${contextId}/${userId}/${uuid}.${extFor(contentType)}`;
 }
 
-export function parseKey(key: string): { purpose: UploadPurpose; contextId: string; userId: string } | null {
+export type KeyOwner = { workspaceId: string; purpose: UploadPurpose; contextId: string; userId: string };
+
+export function parseKey(key: string): KeyOwner | null {
   const match = KEY.exec(key);
-  const purpose = uploadPurpose.safeParse(match?.[1]);
+  const purpose = uploadPurpose.safeParse(match?.[2]);
   if (!match || !purpose.success) return null;
-  return { purpose: purpose.data, contextId: match[2], userId: match[3] };
+  return { workspaceId: match[1], purpose: purpose.data, contextId: match[3], userId: match[4] };
 }
 
 // The worker's files sit beside the original under its prefix, so /api/files authorizes them by its rule.

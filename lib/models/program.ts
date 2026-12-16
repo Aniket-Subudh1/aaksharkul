@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { BASKET_SCOPES, OUTCOME_CODES } from '@/lib/schemas/structure';
 
 // CPP-02 since M01b: the codes PO1–PO12 and PSO1–PSO3 are fixed; a programme only titles them.
@@ -20,6 +21,7 @@ const basketSchema = new Schema({
 
 const programSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     code: { type: String, required: true, uppercase: true, trim: true, maxlength: 20 },
     name: { type: String, required: true, trim: true, maxlength: 160 },
     // Null for a programme created by the course-list upload until an admin sets it (A-61); offerings need it.
@@ -32,10 +34,11 @@ const programSchema = new Schema(
   { timestamps: true },
 );
 
-programSchema.index({ code: 1 }, { unique: true });
+tenantScoped(programSchema);
+programSchema.index({ workspaceId: 1, code: 1 }, { unique: true });
 programSchema.index({ departmentId: 1, status: 1 });
 // The programme list's search box (17 Oct 2026).
-programSchema.index({ code: 'text', name: 'text' });
+programSchema.index({ workspaceId: 1, code: 'text', name: 'text' });
 
 export type ProgramDoc = InferSchemaType<typeof programSchema>;
 export const Program: Model<ProgramDoc> = mongoose.models.Program ?? mongoose.model('Program', programSchema);

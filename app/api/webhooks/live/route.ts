@@ -9,6 +9,7 @@ import { LiveSession } from '@/lib/models/live-session';
 import { queueLiveControl, queueLiveFinalize } from '@/lib/queue';
 import { objectId } from '@/lib/schemas/common';
 import { ALL_RIGHTS } from '@/lib/schemas/live';
+import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 // The engine retries anything but a 2xx, so every event it should not resend is answered 200, ignored or not.
 const ok = () => new Response(null, { status: 200 });
@@ -109,9 +110,16 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (event.type === 'ignored') return ok();
   await db();
-  if (event.type === 'room_finished') await roomFinished(event);
-  // M03c T5: a recording's file is saved, or the recording failed; a start event changes nothing.
-  else if (event.type === 'recording') await recordingEnded(event.roomName, event, event.at);
-  else if (objectId.safeParse(event.userId).success) await (event.type === 'joined' ? joined(event) : left(event));
+  // M19: room names are unique on the platform; the room's session says which workspace the event belongs to.
+  const room = await acrossWorkspaces(() =>
+    LiveSession.findOne({ roomName: sessionRoom(event.roomName) }, { workspaceId: 1 }).lean(),
+  );
+  if (!room) return ok();
+  await withWorkspace(String(room.workspaceId), async () => {
+    if (event.type === 'room_finished') await roomFinished(event);
+    // M03c T5: a recording's file is saved, or the recording failed; a start event changes nothing.
+    else if (event.type === 'recording') await recordingEnded(event.roomName, event, event.at);
+    else if (objectId.safeParse(event.userId).success) await (event.type === 'joined' ? joined(event) : left(event));
+  });
   return ok();
 }

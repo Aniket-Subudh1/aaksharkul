@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 // Nightly snapshot written by M10.
 const engagementSchema = new Schema(
@@ -20,6 +21,7 @@ const engagementSchema = new Schema(
 
 const enrollmentSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
     status: { type: String, enum: ['active', 'dropped'], required: true, default: 'active' },
@@ -28,6 +30,7 @@ const enrollmentSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(enrollmentSchema);
 enrollmentSchema.index({ offeringId: 1, studentId: 1 }, { unique: true });
 enrollmentSchema.index({ studentId: 1, status: 1 });
 enrollmentSchema.index({ offeringId: 1, status: 1 });

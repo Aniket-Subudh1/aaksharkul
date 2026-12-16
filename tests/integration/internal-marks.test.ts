@@ -301,7 +301,7 @@ describe('the evaluation policy copy (AC-M06-04)', () => {
   it('changes no offering’s marks until an admin refreshes it, audited', async () => {
     const w = await world();
     await Setting.create({
-      _id: 'evaluation',
+      key: 'evaluation',
       value: { ...POLICY, theoryMidTerm1: 20, theoryEndSem: 55 },
       updatedBy: newId(),
     });
@@ -317,7 +317,7 @@ describe('the evaluation policy copy (AC-M06-04)', () => {
     await recomputeInternalMarks(String(w.offering._id), new Date());
     const part = (await marksOf(w, w.student))?.parts[0];
     expect([part?.max, roundHalfUp(part?.marks ?? Number.NaN, 2)]).toEqual([20, 13.6]);
-    await Setting.deleteOne({ _id: 'evaluation' });
+    await Setting.deleteOne({ key: 'evaluation' });
   });
 });
 

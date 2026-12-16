@@ -23,8 +23,15 @@ import { Submission } from '@/lib/models/submission';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
+import { Membership } from '@/lib/models/membership';
+import { Role } from '@/lib/models/role';
+import { Workspace } from '@/lib/models/workspace';
+import { presetsOf } from '@/lib/domain/permissions';
 import { Password } from '@/lib/schemas/auth';
+import { KIND_MODULES } from '@/lib/schemas/modules';
+import { PRESETS, type PresetKey } from '@/lib/schemas/permissions';
 import { SETTINGS } from '@/lib/schemas/settings';
+import { withWorkspace } from '@/lib/tenancy';
 
 // Development data. Safe to run again: every record is inserted only if it is missing.
 // With --e2e the fixture users also get a password (E2E_PASSWORD, set in .env.e2e) and an active account, and an
@@ -79,581 +86,671 @@ const person = (
 const upsert = <T>(model: mongoose.Model<T>, filter: object, doc: object) =>
   model.findOneAndUpdate(filter, { $setOnInsert: doc }, { upsert: true, returnDocument: 'after' }).lean();
 
-const [cse, math] = await Promise.all([
-  upsert(Department, { code: 'CSE' }, { code: 'CSE', name: 'Computer Science and Engineering' }),
-  upsert(Department, { code: 'MATH' }, { code: 'MATH', name: 'Mathematics' }),
-]);
-const department = found(cse, 'department CSE');
-const mathematics = found(math, 'department MATH');
-// M14 (ROL-01): both departments sit in one school, whose dean oversees them.
-const engineering = found(
-  await upsert(School, { code: 'SOET' }, { code: 'SOET', name: 'School of Engineering and Technology' }),
-  'school SOET',
+// M19: the demo data is one University workspace, with every module its records use. Its owner is set below, once
+// the accounts exist.
+const workspace = found(
+  await Workspace.findOneAndUpdate(
+    { slug: 'demo-university' },
+    {
+      $setOnInsert: {
+        name: 'Demo University',
+        slug: 'demo-university',
+        kind: 'university',
+        modules: [
+          ...KIND_MODULES.university,
+          'evaluation',
+          'outcomes',
+          'lab',
+          'proctoring',
+          'projects',
+          'engagement',
+          'ai',
+        ],
+        ownerId: new Types.ObjectId(),
+        createdBy: new Types.ObjectId(),
+      },
+    },
+    { upsert: true, returnDocument: 'after' },
+  ).lean(),
+  'workspace demo-university',
 );
-await Department.updateMany(
-  { _id: { $in: [department._id, mathematics._id] } },
-  { $set: { schoolId: engineering._id } },
-);
-
-// NBA's twelve programme outcomes for B.Tech, and CPP-02's PSO titles.
-const BTECH_POS = [
-  'Engineering knowledge',
-  'Problem analysis',
-  'Design/development of solutions',
-  'Conduct investigations of complex problems',
-  'Modern tool usage',
-  'The engineer and society',
-  'Environment and sustainability',
-  'Ethics',
-  'Individual and team work',
-  'Communication',
-  'Project management and finance',
-  'Life-long learning',
-].map((title, i) => ({ code: `PO${i + 1}`, title }));
-const psos = DEFAULT_OUTCOME_TITLES.map((o) => ({ ...o }));
-
-const [btech, msc] = await Promise.all([
-  upsert(
-    Program,
-    { code: 'BTECH-CSE' },
-    {
-      code: 'BTECH-CSE',
-      name: 'B.Tech Computer Science and Engineering',
-      departmentId: department._id,
-      durationSemesters: 8,
-      outcomeTitles: [...BTECH_POS, ...psos],
-      // Basket names only; their scope and minimum credits are left unset.
-      baskets: ['Basket I', 'Basket II', 'Basket IV'].map((name) => ({ name })),
-    },
-  ),
-  upsert(
-    Program,
-    { code: 'MSC-MATH' },
-    {
-      code: 'MSC-MATH',
-      name: 'M.Sc Mathematics',
-      departmentId: mathematics._id,
-      durationSemesters: 4,
-      outcomeTitles: psos,
-      baskets: [{ name: 'Basket I' }],
-    },
-  ),
-]);
-const program = found(btech, 'programme BTECH-CSE');
-const mscMath = found(msc, 'programme MSC-MATH');
-
-const batch = found(
-  await upsert(
-    Batch,
-    { programId: program._id, startYear: 2025 },
-    { programId: program._id, name: '2025', startYear: 2025, sections: ['A', 'B'] },
-  ),
-  'batch 2025',
-);
-const term = found(
-  await upsert(
-    Term,
-    { code: '2026-ODD' },
-    {
-      code: '2026-ODD',
-      name: 'Odd semester 2026',
-      academicYear: '2026-27',
-      startsOn: new Date('2026-07-01T00:00:00+05:30'),
-      endsOn: new Date('2026-12-31T00:00:00+05:30'),
-      status: 'current',
-    },
-  ),
-  'term 2026-ODD',
-);
-
-const staff = [
-  person('hod@seed.example.test', 'Hema Mishra', ['hod', 'faculty'], {
-    employeeId: 'E001',
-    departmentId: department._id,
-  }),
-  person('faculty1@seed.example.test', 'Pradeep Sahoo', ['faculty'], {
-    employeeId: 'E002',
-    departmentId: department._id,
-  }),
-  person('faculty2@seed.example.test', 'Lipika Das', ['faculty'], { employeeId: 'E003', departmentId: department._id }),
-  person('dean@seed.example.test', 'Debasis Rath', ['dean', 'faculty'], {
-    employeeId: 'E004',
-    departmentId: department._id,
-    schoolId: engineering._id,
-  }),
-  ...(passwordHash ? [person('admin@seed.example.test', 'Anil Admin', ['admin'])] : []),
-];
-const students = Array.from({ length: 20 }, (_, i) => {
-  const n = String(i + 1).padStart(2, '0');
-  return person(`student${n}@seed.example.test`, `Student ${n}`, ['student'], {
-    rollNo: `2501CSE0${n}`,
-    programId: program._id,
-    batchId: batch._id,
-    section: 'A',
-    departmentId: department._id,
-  });
-});
-await User.bulkWrite([...staff, ...students]);
-
-const faculty1 = found(await User.findOne({ email: 'faculty1@seed.example.test' }, { _id: 1 }).lean(), 'faculty1');
-const faculty2 = found(await User.findOne({ email: 'faculty2@seed.example.test' }, { _id: 1 }).lean(), 'faculty2');
-
-const co = ['CO1', 'CO2', 'CO3'].map((code) => ({ _id: new Types.ObjectId(), code }));
-const [demo1602, , demo1014, , sk01] = await Promise.all([
-  upsert(
-    Course,
-    { code: 'DEMO1602' },
-    {
-      code: 'DEMO1602',
-      title: 'Programming in C',
-      credits: { theory: 1, practice: 2, project: 1 },
-      status: 'active',
-      coordinatorId: faculty1._id,
-      objectives: ['Write structured programs in C.', 'Use pointers, arrays and files correctly.'],
-      cos: [
-        { _id: co[0]._id, code: 'CO1', statement: 'Explain the basic constructs of C.', bloomLevels: ['understand'] },
-        {
-          _id: co[1]._id,
-          code: 'CO2',
-          statement: 'Write programs with functions and arrays.',
-          bloomLevels: ['apply'],
-        },
-        {
-          _id: co[2]._id,
-          code: 'CO3',
-          statement: 'Design programs that use pointers and files.',
-          bloomLevels: ['apply', 'create'],
-        },
-      ],
-      coMap: [
-        { coId: co[0]._id, outcome: 'PO1', level: 3 },
-        { coId: co[1]._id, outcome: 'PO2', level: 2 },
-        { coId: co[1]._id, outcome: 'PO3', level: 2 },
-        { coId: co[2]._id, outcome: 'PO3', level: 3 },
-        { coId: co[2]._id, outcome: 'PSO3', level: 1 },
-      ],
-      modules: [
-        {
-          title: 'Basics of C',
-          hours: '2+4+2',
-          topics: 'Data types, operators and expressions; control flow.',
-          practicals: ['Swap two numbers.', 'Print a multiplication table.'],
-        },
-        {
-          title: 'Pointers and files',
-          hours: '2+4+2',
-          topics: 'Pointers, arrays and strings; reading and writing files.',
-          practicals: ['Reverse an array with pointers.'],
-        },
-      ],
-      projects: ['A student records manager in C.'],
-      textbooks: ['B. W. Kernighan and D. M. Ritchie, The C Programming Language, 2nd edition, Prentice Hall.'],
-      sessionPlan: [
-        { topic: 'Structure of a C program', kind: 'theory' },
-        { topic: 'Operators and expressions', kind: 'practice' },
-        { topic: 'Control flow', kind: 'theory' },
-        { topic: 'Arrays and functions', kind: 'practice' },
-        { topic: 'Pointers', kind: 'theory' },
-        { topic: 'Student records manager', kind: 'project' },
-      ],
-    },
-  ),
-  upsert(
-    Course,
-    { code: 'DEMO1001' },
-    {
-      code: 'DEMO1001',
-      title: 'Differential Equations and Linear Algebra',
-      credits: { theory: 2, practice: 0, project: 1 },
-      status: 'active',
-    },
-  ),
-  upsert(
-    Course,
-    { code: 'DEMO1014' },
-    {
-      code: 'DEMO1014',
-      title: 'Gender, Human Rights and Ethics',
-      credits: { theory: 1.5, practice: 0, project: 1.5 },
-      status: 'active',
-    },
-  ),
-  upsert(
-    Course,
-    { code: 'DEMO1535' },
-    {
-      code: 'DEMO1535',
-      title: 'Advanced complex analysis',
-      credits: { theory: 3, practice: 0, project: 1 },
-      status: 'active',
-      objectives: [
-        'Extend the calculus of one real variable to functions of a complex variable.',
-        'Use contour integration and residues to evaluate integrals.',
-      ],
-      cos: [
-        {
-          code: 'CO1',
-          statement: 'Explain analytic functions and the Cauchy–Riemann equations.',
-          bloomLevels: ['understand'],
-        },
-        {
-          code: 'CO2',
-          statement: 'Apply Cauchy’s theorem and integral formula to contour integrals.',
-          bloomLevels: ['apply'],
-        },
-        { code: 'CO3', statement: 'Classify singularities and compute residues.', bloomLevels: [] },
-      ],
-      coSeq: 3,
-      modules: [
-        {
-          title: 'Analytic functions',
-          hours: '8+0+2',
-          topics: 'The complex plane; limits and continuity; the Cauchy–Riemann equations; harmonic functions.',
-        },
-        {
-          title: 'Complex integration',
-          hours: '10+0+3',
-          topics:
-            'Contours; Cauchy’s theorem and integral formula; Liouville’s theorem; the maximum modulus principle.',
-        },
-        {
-          title: 'Series and residues',
-          hours: '10+0+3',
-          topics: 'Taylor and Laurent series; zeros and poles; the residue theorem; real integrals by residues.',
-        },
-      ],
-      projects: ['A study of conformal maps of the unit disc.'],
-      textbooks: ['L. V. Ahlfors, Complex Analysis, 3rd edition, McGraw-Hill.'],
-      references: ['J. B. Conway, Functions of One Complex Variable, 2nd edition, Springer.'],
-      sessionPlan: [
-        { topic: 'The complex plane and analytic functions', kind: 'theory' },
-        { topic: 'The Cauchy–Riemann equations', kind: 'theory' },
-        { topic: 'Cauchy’s theorem', kind: 'theory' },
-        { topic: 'Residue calculations', kind: 'project' },
-      ],
-    },
-  ),
-  upsert(
-    Course,
-    { code: 'SK01' },
-    {
-      code: 'SK01',
-      title: 'Excel Basics',
-      credits: { theory: 0, practice: 0, project: 0 },
-      status: 'active',
-    },
-  ),
-]);
-const programming = found(demo1602, 'course DEMO1602');
-const ethics = found(demo1014, 'course DEMO1014');
-const excel = found(sk01, 'course SK01');
-if (e2e) {
-  await upsert(
-    Course,
-    { code: 'DEMO2101' },
-    {
-      code: 'DEMO2101',
-      title: 'Data Structures with C',
-      credits: { theory: 2, practice: 1, project: 1 },
-      status: 'active',
-    },
+await withWorkspace(String(workspace._id), async () => {
+  const [cse, math] = await Promise.all([
+    upsert(Department, { code: 'CSE' }, { code: 'CSE', name: 'Computer Science and Engineering' }),
+    upsert(Department, { code: 'MATH' }, { code: 'MATH', name: 'Mathematics' }),
+  ]);
+  const department = found(cse, 'department CSE');
+  const mathematics = found(math, 'department MATH');
+  // M14 (ROL-01): both departments sit in one school, whose dean oversees them.
+  const engineering = found(
+    await upsert(School, { code: 'SOET' }, { code: 'SOET', name: 'School of Engineering and Technology' }),
+    'school SOET',
   );
-}
-const byCode = new Map(
-  (
-    await Course.find(
-      { code: { $in: ['DEMO1602', 'DEMO1001', 'DEMO1014', 'DEMO1535', 'SK01', 'DEMO2101'] } },
-      { code: 1 },
-    ).lean()
-  ).map((c) => [c.code, c._id]),
-);
-const curriculum: [Types.ObjectId, string, string | null][] = [
-  [program._id, 'DEMO1602', null],
-  [program._id, 'DEMO1001', 'Basket I'],
-  [program._id, 'DEMO1014', 'Basket II'],
-  [program._id, 'SK01', null],
-  [mscMath._id, 'DEMO1535', 'Basket I'],
-  ...(e2e
-    ? ([
-        [program._id, 'DEMO2101', 'Basket IV'],
-        [mscMath._id, 'DEMO2101', 'Basket I'],
-      ] satisfies [Types.ObjectId, string, string][])
-    : []),
-];
-await CurriculumEntry.bulkWrite(
-  curriculum.map(([programId, code, basket]) => ({
-    updateOne: {
-      filter: { programId, courseId: byCode.get(code) },
-      update: { $setOnInsert: { programId, courseId: byCode.get(code), courseCode: code, basket } },
-      upsert: true,
-    },
-  })),
-);
+  await Department.updateMany(
+    { _id: { $in: [department._id, mathematics._id] } },
+    { $set: { schoolId: engineering._id } },
+  );
 
-const offering = found(
-  await upsert(
-    Offering,
-    { courseId: programming._id, termId: term._id, batchId: batch._id, section: 'A' },
-    {
-      courseId: programming._id,
-      termId: term._id,
+  // NBA's twelve programme outcomes for B.Tech, and CPP-02's PSO titles.
+  const BTECH_POS = [
+    'Engineering knowledge',
+    'Problem analysis',
+    'Design/development of solutions',
+    'Conduct investigations of complex problems',
+    'Modern tool usage',
+    'The engineer and society',
+    'Environment and sustainability',
+    'Ethics',
+    'Individual and team work',
+    'Communication',
+    'Project management and finance',
+    'Life-long learning',
+  ].map((title, i) => ({ code: `PO${i + 1}`, title }));
+  const psos = DEFAULT_OUTCOME_TITLES.map((o) => ({ ...o }));
+
+  const [btech, msc] = await Promise.all([
+    upsert(
+      Program,
+      { code: 'BTECH-CSE' },
+      {
+        code: 'BTECH-CSE',
+        name: 'B.Tech Computer Science and Engineering',
+        departmentId: department._id,
+        durationSemesters: 8,
+        outcomeTitles: [...BTECH_POS, ...psos],
+        // Basket names only; their scope and minimum credits are left unset.
+        baskets: ['Basket I', 'Basket II', 'Basket IV'].map((name) => ({ name })),
+      },
+    ),
+    upsert(
+      Program,
+      { code: 'MSC-MATH' },
+      {
+        code: 'MSC-MATH',
+        name: 'M.Sc Mathematics',
+        departmentId: mathematics._id,
+        durationSemesters: 4,
+        outcomeTitles: psos,
+        baskets: [{ name: 'Basket I' }],
+      },
+    ),
+  ]);
+  const program = found(btech, 'programme BTECH-CSE');
+  const mscMath = found(msc, 'programme MSC-MATH');
+
+  const batch = found(
+    await upsert(
+      Batch,
+      { programId: program._id, startYear: 2025 },
+      { programId: program._id, name: '2025', startYear: 2025, sections: ['A', 'B'] },
+    ),
+    'batch 2025',
+  );
+  const term = found(
+    await upsert(
+      Term,
+      { code: '2026-ODD' },
+      {
+        code: '2026-ODD',
+        name: 'Odd semester 2026',
+        academicYear: '2026-27',
+        startsOn: new Date('2026-07-01T00:00:00+05:30'),
+        endsOn: new Date('2026-12-31T00:00:00+05:30'),
+        status: 'current',
+      },
+    ),
+    'term 2026-ODD',
+  );
+
+  const staff = [
+    person('hod@seed.example.test', 'Hema Mishra', ['hod', 'faculty'], {
+      employeeId: 'E001',
+      departmentId: department._id,
+    }),
+    person('faculty1@seed.example.test', 'Pradeep Sahoo', ['faculty'], {
+      employeeId: 'E002',
+      departmentId: department._id,
+    }),
+    person('faculty2@seed.example.test', 'Lipika Das', ['faculty'], {
+      employeeId: 'E003',
+      departmentId: department._id,
+    }),
+    person('dean@seed.example.test', 'Debasis Rath', ['dean', 'faculty'], {
+      employeeId: 'E004',
+      departmentId: department._id,
+      schoolId: engineering._id,
+    }),
+    ...(passwordHash ? [person('admin@seed.example.test', 'Anil Admin', ['admin'])] : []),
+  ];
+  const students = Array.from({ length: 20 }, (_, i) => {
+    const n = String(i + 1).padStart(2, '0');
+    return person(`student${n}@seed.example.test`, `Student ${n}`, ['student'], {
+      rollNo: `2501CSE0${n}`,
+      programId: program._id,
       batchId: batch._id,
       section: 'A',
-      programId: program._id,
       departmentId: department._id,
-      category: 'ugc',
-      credits: programming.credits,
-      evaluation: SETTINGS.evaluation.schema.parse({}),
-      title: 'DEMO1602 · Programming in C · 2026-ODD · A',
-      facultyIds: [faculty1._id],
-      projectMode: 'github',
-      modules: programming.modules.map((m, order) => ({ title: m.title, order })),
-      status: 'active',
-    },
-  ),
-  'offering DEMO1602 A',
-);
-await upsert(
-  Offering,
-  { courseId: excel._id, termId: term._id, batchId: batch._id, section: 'B' },
-  {
-    courseId: excel._id,
-    termId: term._id,
-    batchId: batch._id,
-    section: 'B',
-    programId: program._id,
-    departmentId: department._id,
-    category: 'skill',
-    credits: excel.credits,
-    evaluation: null,
-    title: 'SK01 · Excel Basics · 2026-ODD · B',
-    facultyIds: [faculty2._id],
-    status: 'active',
-  },
-);
+    });
+  });
+  await User.bulkWrite([...staff, ...students]);
 
-// M07: a project course on the task tracker (projects.spec.ts), to section A as well.
-const tracker = found(
-  await upsert(
-    Offering,
-    { courseId: ethics._id, termId: term._id, batchId: batch._id, section: 'A' },
-    {
-      courseId: ethics._id,
-      termId: term._id,
-      batchId: batch._id,
-      section: 'A',
-      programId: program._id,
-      departmentId: department._id,
-      category: 'ugc',
-      credits: ethics.credits,
-      evaluation: SETTINGS.evaluation.schema.parse({}),
-      title: 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A',
-      facultyIds: [faculty2._id],
-      projectMode: 'tracker',
-      modules: [],
-      status: 'active',
-    },
-  ),
-  'offering DEMO1014 A',
-);
-
-const enrolled = await User.find({ batchId: batch._id, section: 'A', roles: 'student' }, { _id: 1 }).lean();
-await Enrollment.bulkWrite(
-  [offering, tracker].flatMap(({ _id: offeringId }) =>
-    enrolled.map((s) => ({
+  // Each account is a member of the workspace with the presets its roles match (roles move to memberships in M19 T5).
+  const PRESET_OF: Record<string, PresetKey> = {
+    admin: 'admin',
+    dean: 'dean',
+    hod: 'hod',
+    faculty: 'teacher',
+    student: 'student',
+    support: 'support',
+  };
+  const accounts = await User.find(
+    { email: { $in: [...staff, ...students].map((p) => p.updateOne.filter.email) } },
+    { name: 1, email: 1, roles: 1 },
+  ).lean();
+  const owner = accounts.find((a) => a.roles.includes('admin')) ?? accounts.find((a) => a.roles.includes('hod'));
+  if (!owner) throw new Error('seed: no account to own the workspace');
+  await Workspace.updateOne({ _id: workspace._id }, { $set: { ownerId: owner._id, createdBy: owner._id } });
+  const roleIds = new Map<PresetKey, Types.ObjectId>();
+  for (const key of presetsOf('university')) {
+    const role = found(
+      await upsert(
+        Role,
+        { preset: key },
+        { preset: key, name: PRESETS[key].name, description: PRESETS[key].line, permissions: [], createdBy: owner._id },
+      ),
+      `preset ${key}`,
+    );
+    roleIds.set(key, role._id);
+  }
+  await Membership.bulkWrite(
+    accounts.map((account) => ({
       updateOne: {
-        filter: { offeringId, studentId: s._id },
-        update: { $setOnInsert: { offeringId, studentId: s._id, status: 'active' } },
+        filter: { userId: account._id },
+        update: {
+          $setOnInsert: {
+            name: account.name,
+            email: account.email,
+            addedBy: owner._id,
+            roleIds: [
+              ...(account._id.equals(owner._id) ? ['owner' as const] : []),
+              ...account.roles.flatMap((r) => PRESET_OF[r] ?? []),
+            ].flatMap((key) => roleIds.get(key) ?? []),
+          },
+          $set: { lastUsedAt: new Date() },
+        },
         upsert: true,
       },
     })),
-  ),
-);
+  );
 
-// M08 (tests/e2e/exams.spec.ts): a closed term with one practice-only course, so its grade sheets hold nothing else;
-// every student's practice rubric is filled. Each e2e seed starts this term's lock, marks and sheets over.
-if (e2e) {
-  const past = found(
-    await upsert(
-      Term,
-      { code: '2025-EVEN' },
+  const faculty1 = found(await User.findOne({ email: 'faculty1@seed.example.test' }, { _id: 1 }).lean(), 'faculty1');
+  const faculty2 = found(await User.findOne({ email: 'faculty2@seed.example.test' }, { _id: 1 }).lean(), 'faculty2');
+
+  const co = ['CO1', 'CO2', 'CO3'].map((code) => ({ _id: new Types.ObjectId(), code }));
+  const [demo1602, , demo1014, , sk01] = await Promise.all([
+    upsert(
+      Course,
+      { code: 'DEMO1602' },
       {
-        code: '2025-EVEN',
-        name: 'Even semester 2025-26',
-        academicYear: '2025-26',
-        startsOn: new Date('2026-01-05T00:00:00+05:30'),
-        endsOn: new Date('2026-05-30T00:00:00+05:30'),
-        status: 'closed',
+        code: 'DEMO1602',
+        title: 'Programming in C',
+        credits: { theory: 1, practice: 2, project: 1 },
+        status: 'active',
+        coordinatorId: faculty1._id,
+        objectives: ['Write structured programs in C.', 'Use pointers, arrays and files correctly.'],
+        cos: [
+          { _id: co[0]._id, code: 'CO1', statement: 'Explain the basic constructs of C.', bloomLevels: ['understand'] },
+          {
+            _id: co[1]._id,
+            code: 'CO2',
+            statement: 'Write programs with functions and arrays.',
+            bloomLevels: ['apply'],
+          },
+          {
+            _id: co[2]._id,
+            code: 'CO3',
+            statement: 'Design programs that use pointers and files.',
+            bloomLevels: ['apply', 'create'],
+          },
+        ],
+        coMap: [
+          { coId: co[0]._id, outcome: 'PO1', level: 3 },
+          { coId: co[1]._id, outcome: 'PO2', level: 2 },
+          { coId: co[1]._id, outcome: 'PO3', level: 2 },
+          { coId: co[2]._id, outcome: 'PO3', level: 3 },
+          { coId: co[2]._id, outcome: 'PSO3', level: 1 },
+        ],
+        modules: [
+          {
+            title: 'Basics of C',
+            hours: '2+4+2',
+            topics: 'Data types, operators and expressions; control flow.',
+            practicals: ['Swap two numbers.', 'Print a multiplication table.'],
+          },
+          {
+            title: 'Pointers and files',
+            hours: '2+4+2',
+            topics: 'Pointers, arrays and strings; reading and writing files.',
+            practicals: ['Reverse an array with pointers.'],
+          },
+        ],
+        projects: ['A student records manager in C.'],
+        textbooks: ['B. W. Kernighan and D. M. Ritchie, The C Programming Language, 2nd edition, Prentice Hall.'],
+        sessionPlan: [
+          { topic: 'Structure of a C program', kind: 'theory' },
+          { topic: 'Operators and expressions', kind: 'practice' },
+          { topic: 'Control flow', kind: 'theory' },
+          { topic: 'Arrays and functions', kind: 'practice' },
+          { topic: 'Pointers', kind: 'theory' },
+          { topic: 'Student records manager', kind: 'project' },
+        ],
       },
     ),
-    'term 2025-EVEN',
-  );
-  const lab = found(
+    upsert(
+      Course,
+      { code: 'DEMO1001' },
+      {
+        code: 'DEMO1001',
+        title: 'Differential Equations and Linear Algebra',
+        credits: { theory: 2, practice: 0, project: 1 },
+        status: 'active',
+      },
+    ),
+    upsert(
+      Course,
+      { code: 'DEMO1014' },
+      {
+        code: 'DEMO1014',
+        title: 'Gender, Human Rights and Ethics',
+        credits: { theory: 1.5, practice: 0, project: 1.5 },
+        status: 'active',
+      },
+    ),
+    upsert(
+      Course,
+      { code: 'DEMO1535' },
+      {
+        code: 'DEMO1535',
+        title: 'Advanced complex analysis',
+        credits: { theory: 3, practice: 0, project: 1 },
+        status: 'active',
+        objectives: [
+          'Extend the calculus of one real variable to functions of a complex variable.',
+          'Use contour integration and residues to evaluate integrals.',
+        ],
+        cos: [
+          {
+            code: 'CO1',
+            statement: 'Explain analytic functions and the Cauchy–Riemann equations.',
+            bloomLevels: ['understand'],
+          },
+          {
+            code: 'CO2',
+            statement: 'Apply Cauchy’s theorem and integral formula to contour integrals.',
+            bloomLevels: ['apply'],
+          },
+          { code: 'CO3', statement: 'Classify singularities and compute residues.', bloomLevels: [] },
+        ],
+        coSeq: 3,
+        modules: [
+          {
+            title: 'Analytic functions',
+            hours: '8+0+2',
+            topics: 'The complex plane; limits and continuity; the Cauchy–Riemann equations; harmonic functions.',
+          },
+          {
+            title: 'Complex integration',
+            hours: '10+0+3',
+            topics:
+              'Contours; Cauchy’s theorem and integral formula; Liouville’s theorem; the maximum modulus principle.',
+          },
+          {
+            title: 'Series and residues',
+            hours: '10+0+3',
+            topics: 'Taylor and Laurent series; zeros and poles; the residue theorem; real integrals by residues.',
+          },
+        ],
+        projects: ['A study of conformal maps of the unit disc.'],
+        textbooks: ['L. V. Ahlfors, Complex Analysis, 3rd edition, McGraw-Hill.'],
+        references: ['J. B. Conway, Functions of One Complex Variable, 2nd edition, Springer.'],
+        sessionPlan: [
+          { topic: 'The complex plane and analytic functions', kind: 'theory' },
+          { topic: 'The Cauchy–Riemann equations', kind: 'theory' },
+          { topic: 'Cauchy’s theorem', kind: 'theory' },
+          { topic: 'Residue calculations', kind: 'project' },
+        ],
+      },
+    ),
+    upsert(
+      Course,
+      { code: 'SK01' },
+      {
+        code: 'SK01',
+        title: 'Excel Basics',
+        credits: { theory: 0, practice: 0, project: 0 },
+        status: 'active',
+      },
+    ),
+  ]);
+  const programming = found(demo1602, 'course DEMO1602');
+  const ethics = found(demo1014, 'course DEMO1014');
+  const excel = found(sk01, 'course SK01');
+  if (e2e) {
     await upsert(
       Course,
-      { code: 'LAB0201' },
-      { code: 'LAB0201', title: 'Programming Lab', credits: { theory: 0, practice: 2, project: 0 }, status: 'active' },
-    ),
-    'course LAB0201',
+      { code: 'DEMO2101' },
+      {
+        code: 'DEMO2101',
+        title: 'Data Structures with C',
+        credits: { theory: 2, practice: 1, project: 1 },
+        status: 'active',
+      },
+    );
+  }
+  const byCode = new Map(
+    (
+      await Course.find(
+        { code: { $in: ['DEMO1602', 'DEMO1001', 'DEMO1014', 'DEMO1535', 'SK01', 'DEMO2101'] } },
+        { code: 1 },
+      ).lean()
+    ).map((c) => [c.code, c._id]),
   );
-  const labOffering = found(
+  const curriculum: [Types.ObjectId, string, string | null][] = [
+    [program._id, 'DEMO1602', null],
+    [program._id, 'DEMO1001', 'Basket I'],
+    [program._id, 'DEMO1014', 'Basket II'],
+    [program._id, 'SK01', null],
+    [mscMath._id, 'DEMO1535', 'Basket I'],
+    ...(e2e
+      ? ([
+          [program._id, 'DEMO2101', 'Basket IV'],
+          [mscMath._id, 'DEMO2101', 'Basket I'],
+        ] satisfies [Types.ObjectId, string, string][])
+      : []),
+  ];
+  await CurriculumEntry.bulkWrite(
+    curriculum.map(([programId, code, basket]) => ({
+      updateOne: {
+        filter: { programId, courseId: byCode.get(code) },
+        update: { $setOnInsert: { programId, courseId: byCode.get(code), courseCode: code, basket } },
+        upsert: true,
+      },
+    })),
+  );
+
+  const offering = found(
     await upsert(
       Offering,
-      { courseId: lab._id, termId: past._id, batchId: batch._id, section: 'A' },
+      { courseId: programming._id, termId: term._id, batchId: batch._id, section: 'A' },
       {
-        courseId: lab._id,
-        termId: past._id,
+        courseId: programming._id,
+        termId: term._id,
         batchId: batch._id,
         section: 'A',
         programId: program._id,
         departmentId: department._id,
         category: 'ugc',
-        credits: lab.credits,
+        credits: programming.credits,
         evaluation: SETTINGS.evaluation.schema.parse({}),
-        title: 'LAB0201 · Programming Lab · 2025-EVEN · A',
+        title: 'DEMO1602 · Programming in C · 2026-ODD · A',
         facultyIds: [faculty1._id],
-        modules: [],
-        status: 'completed',
+        projectMode: 'github',
+        modules: programming.modules.map((m, order) => ({ title: m.title, order })),
+        status: 'active',
       },
     ),
-    'offering LAB0201 A',
+    'offering DEMO1602 A',
   );
-  await Promise.all([
-    Offering.updateOne({ _id: labOffering._id }, { $unset: { lockedAt: 1, lockedBy: 1, lastPushedAt: 1 } }),
-    EndSemMark.deleteMany({ offeringId: labOffering._id }),
-    GradeSheet.deleteMany({ termId: past._id }),
-    SyncRun.deleteMany({ termId: past._id }),
-  ]);
-  const criteria = {
-    practiceConcept: 4,
-    practicePlanning: 8,
-    practiceResult: 7.5,
-    practiceRecord: 9,
-    practiceConduct: 4,
-    practiceViva: 8,
-  };
-  await Enrollment.bulkWrite(
-    enrolled.map((s) => ({
-      updateOne: {
-        filter: { offeringId: labOffering._id, studentId: s._id },
-        update: { $setOnInsert: { offeringId: labOffering._id, studentId: s._id, status: 'active' } },
-        upsert: true,
-      },
-    })),
+  await upsert(
+    Offering,
+    { courseId: excel._id, termId: term._id, batchId: batch._id, section: 'B' },
+    {
+      courseId: excel._id,
+      termId: term._id,
+      batchId: batch._id,
+      section: 'B',
+      programId: program._id,
+      departmentId: department._id,
+      category: 'skill',
+      credits: excel.credits,
+      evaluation: null,
+      title: 'SK01 · Excel Basics · 2026-ODD · B',
+      facultyIds: [faculty2._id],
+      status: 'active',
+    },
   );
-  await RubricMark.bulkWrite(
-    enrolled.map((s) => ({
-      updateOne: {
-        filter: { offeringId: labOffering._id, studentId: s._id, component: 'practice' },
-        update: { $set: { criteria, updatedBy: faculty1._id } },
-        upsert: true,
-      },
-    })),
-  );
-  // As saving the rubric would, so the batch page reads complete marks.
-  await recomputeInternalMarks(String(labOffering._id), new Date());
-}
 
-// M09 (tests/e2e/outcomes.spec.ts): DEMO1602 A gets a published quiz with one question per outcome, a marked attempt
-// for every student, and end-semester marks for all but the last, so its teacher has attainment to work out. Each e2e
-// seed starts the attempts, the marks and the attainment record over. 15, 12 and 9 of 20 reach 60 % on CO1–CO3, and
-// 13 of 19 on the end-semester marks (credits 1-2-1).
-if (e2e) {
-  const now = new Date();
-  const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
-  const quiz = found(
+  // M07: a project course on the task tracker (projects.spec.ts), to section A as well.
+  const tracker = found(
     await upsert(
-      Assessment,
-      { offeringId: offering._id, title: 'Outcomes quiz (seeded)' },
+      Offering,
+      { courseId: ethics._id, termId: term._id, batchId: batch._id, section: 'A' },
       {
-        offeringId: offering._id,
-        mode: 'quiz',
-        title: 'Outcomes quiz (seeded)',
-        opensAt: new Date(now.getTime() - 7 * 86_400_000),
-        closesAt: new Date(now.getTime() - 6 * 86_400_000),
-        status: 'results_published',
-        createdBy: faculty1._id,
-        maxMarks: 15,
-        items: programming.cos.map((c) => ({
-          _id: new Types.ObjectId(),
-          type: 'text',
-          prompt: doc(`Answer on ${c.code}: ${c.statement}`),
-          maxMarks: 5,
-          coIds: [c._id],
-        })),
+        courseId: ethics._id,
+        termId: term._id,
+        batchId: batch._id,
+        section: 'A',
+        programId: program._id,
+        departmentId: department._id,
+        category: 'ugc',
+        credits: ethics.credits,
+        evaluation: SETTINGS.evaluation.schema.parse({}),
+        title: 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A',
+        facultyIds: [faculty2._id],
+        projectMode: 'tracker',
+        modules: [],
+        status: 'active',
       },
     ),
-    'the seeded outcomes quiz',
+    'offering DEMO1014 A',
   );
-  const reached = [15, 12, 9];
-  await Promise.all([
-    Submission.deleteMany({ assessmentId: quiz._id }),
-    EndSemMark.deleteMany({ offeringId: offering._id }),
-    Attainment.deleteMany({ offeringId: offering._id }),
-  ]);
-  await Submission.insertMany(
-    enrolled.map((s, i) => {
-      const marks = quiz.items.map((_, q) => (i < reached[q] ? 4 : 2));
-      return {
-        assessmentId: quiz._id,
-        offeringId: offering._id,
-        studentId: s._id,
-        attemptNo: 1,
-        status: 'graded',
-        startedAt: quiz.opensAt,
-        deadlineAt: quiz.closesAt,
-        submittedAt: quiz.opensAt,
-        paper: quiz.items,
-        scores: Object.fromEntries(quiz.items.map((item, q) => [String(item._id), { marks: marks[q], by: 'auto' }])),
-        total: marks.reduce((sum, m) => sum + m, 0),
-      };
-    }),
-  );
-  const syncRunId = new Types.ObjectId();
-  await EndSemMark.insertMany(
-    enrolled.slice(0, -1).map((s, i) => ({
-      offeringId: offering._id,
-      studentId: s._id,
-      externals: [
-        { component: 'theory', marks: i < 13 ? 45 : 25, max: 60, absent: false },
-        { component: 'practice', marks: i < 13 ? 35 : 20, max: 50, absent: false },
-        { component: 'project', marks: i < 13 ? 35 : 25, max: 50, absent: false },
-      ],
-      source: 'csv',
-      syncRunId,
-      importedAt: now,
-    })),
-  );
-}
 
-// M10 (tests/e2e/people.spec.ts, home.spec.ts): DEMO1014 A has no classes, assessments or videos, so its engagement is
-// its study counters alone. Student 01–10 make five quiz attempts on each of the last five days and Student 11–20 one,
-// on one day, and the snapshot is written: half the class is high (100) and half low (10). Each e2e seed starts the
-// counters over.
-if (e2e) {
-  const now = new Date();
-  const trackerId = String(tracker._id);
-  const roll = await User.find({ _id: { $in: enrolled.map((s) => s._id) } }, { rollNo: 1 })
-    .sort({ rollNo: 1 })
-    .lean();
-  await EngagementDaily.deleteMany({ offeringId: tracker._id });
-  await addEngagement(
-    roll.flatMap((s, i) =>
-      Array.from({ length: i < 10 ? 5 : 1 }, (_, day) => ({
-        offeringId: trackerId,
-        studentId: String(s._id),
-        at: new Date(now.getTime() - (day + 1) * 86_400_000),
-        inc: { quizAttempts: i < 10 ? 5 : 1 },
+  const enrolled = await User.find({ batchId: batch._id, section: 'A', roles: 'student' }, { _id: 1 }).lean();
+  await Enrollment.bulkWrite(
+    [offering, tracker].flatMap(({ _id: offeringId }) =>
+      enrolled.map((s) => ({
+        updateOne: {
+          filter: { offeringId, studentId: s._id },
+          update: { $setOnInsert: { offeringId, studentId: s._id, status: 'active' } },
+          upsert: true,
+        },
       })),
     ),
   );
-  await snapshotEngagement(trackerId, now);
-}
 
-console.log(
-  `Seeded ${e2e ? 'e2e fixtures' : 'development data'}: 2 departments, 2 programmes, ${e2e ? 6 : 5} courses, ` +
-    `3 offerings, ${enrolled.length} students enrolled in DEMO1602, DEMO1014` +
-    `${e2e ? '; the exams term 2025-EVEN with LAB0201; a published outcomes quiz and end-semester marks on DEMO1602; engagement on DEMO1014' : ''}` +
-    `${passwordHash ? '; every account signs in with the seed password' : ''}.`,
-);
+  // M08 (tests/e2e/exams.spec.ts): a closed term with one practice-only course, so its grade sheets hold nothing else;
+  // every student's practice rubric is filled. Each e2e seed starts this term's lock, marks and sheets over.
+  if (e2e) {
+    const past = found(
+      await upsert(
+        Term,
+        { code: '2025-EVEN' },
+        {
+          code: '2025-EVEN',
+          name: 'Even semester 2025-26',
+          academicYear: '2025-26',
+          startsOn: new Date('2026-01-05T00:00:00+05:30'),
+          endsOn: new Date('2026-05-30T00:00:00+05:30'),
+          status: 'closed',
+        },
+      ),
+      'term 2025-EVEN',
+    );
+    const lab = found(
+      await upsert(
+        Course,
+        { code: 'LAB0201' },
+        {
+          code: 'LAB0201',
+          title: 'Programming Lab',
+          credits: { theory: 0, practice: 2, project: 0 },
+          status: 'active',
+        },
+      ),
+      'course LAB0201',
+    );
+    const labOffering = found(
+      await upsert(
+        Offering,
+        { courseId: lab._id, termId: past._id, batchId: batch._id, section: 'A' },
+        {
+          courseId: lab._id,
+          termId: past._id,
+          batchId: batch._id,
+          section: 'A',
+          programId: program._id,
+          departmentId: department._id,
+          category: 'ugc',
+          credits: lab.credits,
+          evaluation: SETTINGS.evaluation.schema.parse({}),
+          title: 'LAB0201 · Programming Lab · 2025-EVEN · A',
+          facultyIds: [faculty1._id],
+          modules: [],
+          status: 'completed',
+        },
+      ),
+      'offering LAB0201 A',
+    );
+    await Promise.all([
+      Offering.updateOne({ _id: labOffering._id }, { $unset: { lockedAt: 1, lockedBy: 1, lastPushedAt: 1 } }),
+      EndSemMark.deleteMany({ offeringId: labOffering._id }),
+      GradeSheet.deleteMany({ termId: past._id }),
+      SyncRun.deleteMany({ termId: past._id }),
+    ]);
+    const criteria = {
+      practiceConcept: 4,
+      practicePlanning: 8,
+      practiceResult: 7.5,
+      practiceRecord: 9,
+      practiceConduct: 4,
+      practiceViva: 8,
+    };
+    await Enrollment.bulkWrite(
+      enrolled.map((s) => ({
+        updateOne: {
+          filter: { offeringId: labOffering._id, studentId: s._id },
+          update: { $setOnInsert: { offeringId: labOffering._id, studentId: s._id, status: 'active' } },
+          upsert: true,
+        },
+      })),
+    );
+    await RubricMark.bulkWrite(
+      enrolled.map((s) => ({
+        updateOne: {
+          filter: { offeringId: labOffering._id, studentId: s._id, component: 'practice' },
+          update: { $set: { criteria, updatedBy: faculty1._id } },
+          upsert: true,
+        },
+      })),
+    );
+    // As saving the rubric would, so the batch page reads complete marks.
+    await recomputeInternalMarks(String(labOffering._id), new Date());
+  }
+
+  // M09 (tests/e2e/outcomes.spec.ts): DEMO1602 A gets a published quiz with one question per outcome, a marked attempt
+  // for every student, and end-semester marks for all but the last, so its teacher has attainment to work out. Each e2e
+  // seed starts the attempts, the marks and the attainment record over. 15, 12 and 9 of 20 reach 60 % on CO1–CO3, and
+  // 13 of 19 on the end-semester marks (credits 1-2-1).
+  if (e2e) {
+    const now = new Date();
+    const doc = (text: string) => ({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+    });
+    const quiz = found(
+      await upsert(
+        Assessment,
+        { offeringId: offering._id, title: 'Outcomes quiz (seeded)' },
+        {
+          offeringId: offering._id,
+          mode: 'quiz',
+          title: 'Outcomes quiz (seeded)',
+          opensAt: new Date(now.getTime() - 7 * 86_400_000),
+          closesAt: new Date(now.getTime() - 6 * 86_400_000),
+          status: 'results_published',
+          createdBy: faculty1._id,
+          maxMarks: 15,
+          items: programming.cos.map((c) => ({
+            _id: new Types.ObjectId(),
+            type: 'text',
+            prompt: doc(`Answer on ${c.code}: ${c.statement}`),
+            maxMarks: 5,
+            coIds: [c._id],
+          })),
+        },
+      ),
+      'the seeded outcomes quiz',
+    );
+    const reached = [15, 12, 9];
+    await Promise.all([
+      Submission.deleteMany({ assessmentId: quiz._id }),
+      EndSemMark.deleteMany({ offeringId: offering._id }),
+      Attainment.deleteMany({ offeringId: offering._id }),
+    ]);
+    await Submission.insertMany(
+      enrolled.map((s, i) => {
+        const marks = quiz.items.map((_, q) => (i < reached[q] ? 4 : 2));
+        return {
+          assessmentId: quiz._id,
+          offeringId: offering._id,
+          studentId: s._id,
+          attemptNo: 1,
+          status: 'graded',
+          startedAt: quiz.opensAt,
+          deadlineAt: quiz.closesAt,
+          submittedAt: quiz.opensAt,
+          paper: quiz.items,
+          scores: Object.fromEntries(quiz.items.map((item, q) => [String(item._id), { marks: marks[q], by: 'auto' }])),
+          total: marks.reduce((sum, m) => sum + m, 0),
+        };
+      }),
+    );
+    const syncRunId = new Types.ObjectId();
+    await EndSemMark.insertMany(
+      enrolled.slice(0, -1).map((s, i) => ({
+        offeringId: offering._id,
+        studentId: s._id,
+        externals: [
+          { component: 'theory', marks: i < 13 ? 45 : 25, max: 60, absent: false },
+          { component: 'practice', marks: i < 13 ? 35 : 20, max: 50, absent: false },
+          { component: 'project', marks: i < 13 ? 35 : 25, max: 50, absent: false },
+        ],
+        source: 'csv',
+        syncRunId,
+        importedAt: now,
+      })),
+    );
+  }
+
+  // M10 (tests/e2e/people.spec.ts, home.spec.ts): DEMO1014 A has no classes, assessments or videos, so its engagement is
+  // its study counters alone. Student 01–10 make five quiz attempts on each of the last five days and Student 11–20 one,
+  // on one day, and the snapshot is written: half the class is high (100) and half low (10). Each e2e seed starts the
+  // counters over.
+  if (e2e) {
+    const now = new Date();
+    const trackerId = String(tracker._id);
+    const roll = await User.find({ _id: { $in: enrolled.map((s) => s._id) } }, { rollNo: 1 })
+      .sort({ rollNo: 1 })
+      .lean();
+    await EngagementDaily.deleteMany({ offeringId: tracker._id });
+    await addEngagement(
+      roll.flatMap((s, i) =>
+        Array.from({ length: i < 10 ? 5 : 1 }, (_, day) => ({
+          offeringId: trackerId,
+          studentId: String(s._id),
+          at: new Date(now.getTime() - (day + 1) * 86_400_000),
+          inc: { quizAttempts: i < 10 ? 5 : 1 },
+        })),
+      ),
+    );
+    await snapshotEngagement(trackerId, now);
+  }
+
+  console.log(
+    `Seeded ${e2e ? 'e2e fixtures' : 'development data'}: 2 departments, 2 programmes, ${e2e ? 6 : 5} courses, ` +
+      `3 offerings, ${enrolled.length} students enrolled in DEMO1602, DEMO1014` +
+      `${e2e ? '; the exams term 2025-EVEN with LAB0201; a published outcomes quiz and end-semester marks on DEMO1602; engagement on DEMO1014' : ''}` +
+      `${passwordHash ? '; every account signs in with the seed password' : ''}.`,
+  );
+});
 await mongoose.disconnect();

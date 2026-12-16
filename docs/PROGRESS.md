@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T3 committed |
+| M19 Workspaces and roles | In progress | T0 to T4 committed |
 | M20 Simple course and modules | Not started | |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -76,6 +76,9 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A3 | Notifications from every workspace show in one list, each opening in its workspace, like My learning (01 §7.6) | M19 §7.6 | — |
 | M19-A4 | A role's name is unique per workspace by a case-insensitive collation, not a stored `nameKey` | M19 T3 | — |
 | M19-A5 | A long name's address is cut at a hyphen only in its second half | M19 T3 | — |
+| M19-A6 | The activity log stays one platform-wide collection: each entry carries its workspace (none for an account's own sign-in events) and every read filters by it | M19 T4 | — |
+| M19-A7 | A job's workspace is stamped by the queue when it is added, not declared in each job's payload schema | M19 T4 | — |
+| M19-A8 | Until the switcher (T7), a request runs in the workspace the viewer used last | M19 T4 | T7 |
 
 ## 5. Carried over from the first build
 
@@ -153,3 +156,34 @@ Milestone files written: M19 784 lines, M20 886, M21 984, M22 869, M23 844, M24 
 - `npm run check`: lint 0 errors (the 2 existing warnings), typecheck clean, 45 files and 624 tests passed (18 new).
 - `npx vitest run --project integration tests/integration/workspaces.test.ts`: 7 of 7 passed.
 - `npm run test:integration` at 23:37 IST: 412 of 413 passed; the one failure is the meetings test that fails between about 22:50 and 23:50 IST (§5).
+
+### 2026-12-17 · M19/T4 · Claude Code
+
+**Created**
+- `lib/tenancy.ts` (new): the workspace in scope for the current call (`withWorkspace`, `acrossWorkspaces`, `currentScope`, `workspaceInScope`, `scopeOrNull`, `jobWorkspace`, `inJobWorkspace`); a request finds its workspace through a resolver the session registers; tests set a fallback.
+- `lib/models/tenant.ts` (new): the `tenantScoped` plugin. Every query, count, distinct, update, delete and replace gets the workspace added to its filter; `aggregate` gets a first `$match`; new documents, `insertMany` and `bulkWrite` are stamped; a document of another workspace cannot be saved or deleted; with no workspace in scope the call fails with `NoWorkspace`; `estimatedDocumentCount` is refused in a workspace. `workspaceKey` (required, cannot change) and `GLOBAL_UNIQUE`.
+- The 36 tenant models carry `workspaceId` and the plugin; their unique and sort indexes lead with `workspaceId` (course code, department, programme, school and term names, project repository, settings). `Setting` keys by `{ workspaceId, key }` instead of `_id`.
+- The activity log (`lib/models/audit-log.ts`, `lib/audit.ts`, `lib/data/audit.ts`) records the workspace in scope and reads only it.
+- Requests: `lib/auth/session.ts` resolves the viewer's workspace (`requestScope`, `inViewerWorkspace`); `lib/action.ts`, `lib/mobile/route.ts`, the beacon, files and marks-export routes run inside it. The files route refuses a key of another workspace.
+- Storage keys start with the workspace (`lib/domain/uploads.ts`, its callers in `app/(app)/actions.ts`, `app/(room)/actions.ts`, `worker/jobs/test-files.ts`).
+- Cache tags and cached readers take the workspace (`lib/cache-tags.ts`; structure, catalogue, settings, lesson tree and classroom readers).
+- The two `$lookup` stages (`lib/data/classroom.ts`, `lib/data/offerings.ts`) match on the workspace; tenant counts that used `estimatedDocumentCount` now count in the workspace.
+- Queues (`lib/queue.ts`): every job added in a workspace carries it; workers run each job in its workspace (`worker/jobs/*`); the nightly and scheduled sweeps run once per active workspace.
+- Public entries find their workspace first, then run in it: test links (and the candidate's membership), meeting links (web and mobile), the certificate check, the LiveKit and GitHub webhooks.
+- `scripts/seed.ts` creates the "Demo University" workspace, its preset roles and a membership for every seeded account; `scripts/create-admin.ts` makes the admin a member of the only workspace, or of `--workspace <address>` (`README.md`).
+- Tests: `lib/tenancy.test.ts` (scope behaviour; `acrossWorkspaces` and the fallback used only in their allowed files), `lib/models/tenant.test.ts` (every model scoped or listed as platform-wide; the unique-index rule), `tests/integration/tenancy.test.ts` (eight plugin cases over two workspaces); `tests/setup.ts` and `tests/factories.ts` create the test workspace; existing tests follow the new keys, settings and audit fields.
+- Docs: 02 §7.2–§7.6 and §11, 03 (models, indexes, jobs, storage keys, settings), M19 §5.4, §8.7 and §T4.
+
+**Not done**
+- Account lists and counts (`lib/data/users.ts`, the admin count in `lib/data/classroom.ts`) still read every account on the platform: T5 moves people's roles onto memberships and these lists with them.
+- `scripts/seed-load.ts` writes with the driver, without a workspace; it is rewritten with the isolation suite in T10.
+- The sweeps do not yet skip a workspace whose module is off (M20).
+
+**Assumptions** — M19-A6 to M19-A8 (§4).
+**Open questions** — none new.
+**Verification**
+- `npm run check`: lint 0 errors (the 2 existing warnings), typecheck clean, 47 files and 632 tests passed.
+- `npm run test:integration` at 00:04 IST: 33 files, 421 of 421 passed. An earlier run had one failure in `attainment.test.ts` ("Work it out again…") that did not repeat in two reruns of the file or the full run.
+- `npm run build`: exit 0. `npm run check:bundle`: 362 files scanned, clean.
+- Browser suite on a recreated `lms_e2e` (`npm run build:e2e`, `npm run db:indexes:e2e`, `npm run db:seed:e2e`: 1 workspace, 25 memberships, 8 roles, no course without a workspace): 21 passed, 9 failed. Seven are the known failures of §5. The other two, `auth.spec.ts:139` and `:171`, signed in as an admin made by `scripts/create-admin.ts` with no membership; after the script was fixed, `tests/e2e/auth.spec.ts` passed except the known `:90`.
+

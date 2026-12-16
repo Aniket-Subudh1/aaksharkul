@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { LESSON_KINDS } from '@/lib/schemas/content';
 
 // A PDF of notes beside the lesson (a lesson-doc upload); at most five per lesson (M03b).
@@ -10,6 +11,7 @@ const attachmentSchema = new Schema({
 
 const lessonSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     moduleId: { type: Schema.Types.ObjectId, required: true },
     order: { type: Number, required: true },
@@ -36,6 +38,7 @@ const lessonSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(lessonSchema);
 lessonSchema.index({ offeringId: 1, moduleId: 1, order: 1 });
 lessonSchema.index({ offeringId: 1, published: 1 });
 

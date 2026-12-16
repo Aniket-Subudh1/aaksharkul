@@ -7,8 +7,10 @@ import { getIronSession, type SessionOptions } from 'iron-session';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
+import { Membership } from '@/lib/models/membership';
 import { User } from '@/lib/models/user';
 import type { Role } from '@/lib/schemas/common';
+import { acrossWorkspaces, onRequestScope, withWorkspace, workspaceInScope, type TenantScope } from '@/lib/tenancy';
 
 export type SessionData = { uid: string; sv: number };
 export type Viewer = {
@@ -91,6 +93,25 @@ export async function loadViewer(uid: string, sv: number): Promise<Viewer | null
     departmentId: user.departmentId ? String(user.departmentId) : null,
     schoolId: user.schoolId ? String(user.schoolId) : null,
   };
+}
+
+// M19 T4 (02 §7.3): a request runs in the signed-in person's most recently used workspace. Read once per request
+// (React cache) and registered with lib/tenancy, so a page's queries stay in it; switching between workspaces comes
+// in T7.
+const requestScope = cache(async (): Promise<TenantScope | null> => {
+  const viewer = await getViewer();
+  if (!viewer) return null;
+  const membership = await acrossWorkspaces(() =>
+    Membership.findOne({ userId: viewer.id, status: 'active' }, { workspaceId: 1 }).sort({ lastUsedAt: -1 }).lean(),
+  );
+  return membership ? { workspaceId: String(membership.workspaceId), userId: viewer.id } : null;
+});
+onRequestScope(requestScope);
+
+// For an action or a route handler: everything `fn` reads and writes stays in the viewer's workspace, without
+// finding it again for each query.
+export async function inViewerWorkspace<T>(fn: () => Promise<T>): Promise<T> {
+  return withWorkspace(await workspaceInScope(), fn);
 }
 
 export async function requireViewer(roles?: readonly Role[]): Promise<Viewer> {

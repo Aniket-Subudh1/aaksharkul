@@ -16,6 +16,7 @@ import { School } from '@/lib/models/school';
 import { Term } from '@/lib/models/term';
 import { pageSize } from '@/lib/schemas/common';
 import { OUTCOME_CODES, type BASKET_SCOPES } from '@/lib/schemas/structure';
+import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 const skip = (page: number) => (page - 1) * pageSize;
 
@@ -29,23 +30,25 @@ export async function getStructureCounts(): Promise<{
   noDepartment: number;
 }> {
   await requireViewer(['admin']);
-  return readStructureCounts();
+  return readStructureCounts(await workspaceInScope());
 }
 
 // M18 T2: expired by the structure and programme actions.
-async function readStructureCounts() {
+async function readStructureCounts(workspaceId: string) {
   'use cache';
   cacheLife('facts');
-  cacheTag(cacheTags.structure, 'catalog');
+  cacheTag(cacheTags.structure(workspaceId), cacheTags.catalog(workspaceId));
   await db();
-  const [departments, programs, terms, batches, noDepartment] = await Promise.all([
-    Department.estimatedDocumentCount(),
-    Program.estimatedDocumentCount(),
-    Term.estimatedDocumentCount(),
-    Batch.estimatedDocumentCount(),
-    Program.countDocuments({ departmentId: null }),
-  ]);
-  return { departments, programs, terms, batches, noDepartment };
+  return withWorkspace(workspaceId, async () => {
+    const [departments, programs, terms, batches, noDepartment] = await Promise.all([
+      Department.countDocuments(),
+      Program.countDocuments(),
+      Term.countDocuments(),
+      Batch.countDocuments(),
+      Program.countDocuments({ departmentId: null }),
+    ]);
+    return { departments, programs, terms, batches, noDepartment };
+  });
 }
 
 export type DepartmentRow = {
@@ -67,7 +70,7 @@ export async function listDepartments(page: number): Promise<{ rows: DepartmentR
       .skip(skip(page))
       .limit(pageSize)
       .lean(),
-    Department.estimatedDocumentCount(),
+    Department.countDocuments(),
   ]);
   const schools = await School.find(
     { _id: { $in: docs.flatMap((d) => (d.schoolId ? [d.schoolId] : [])) } },
@@ -111,17 +114,19 @@ export async function listSchools(): Promise<SchoolRow[]> {
 // Departments are few (dozens); the cap keeps a select bounded all the same.
 export async function listDepartmentsForSelect(): Promise<{ id: string; label: string }[]> {
   await requireViewer(['admin']);
-  return readDepartmentOptions();
+  return readDepartmentOptions(await workspaceInScope());
 }
 
 // M18 T2: expired by the structure actions.
-async function readDepartmentOptions(): Promise<{ id: string; label: string }[]> {
+async function readDepartmentOptions(workspaceId: string): Promise<{ id: string; label: string }[]> {
   'use cache';
   cacheLife('facts');
-  cacheTag(cacheTags.structure);
+  cacheTag(cacheTags.structure(workspaceId));
   await db();
-  const docs = await Department.find({ status: 'active' }, { code: 1, name: 1 }).sort({ code: 1 }).limit(200).lean();
-  return docs.map((d) => ({ id: String(d._id), label: `${d.code} · ${d.name}` }));
+  return withWorkspace(workspaceId, async () => {
+    const docs = await Department.find({ status: 'active' }, { code: 1, name: 1 }).sort({ code: 1 }).limit(200).lean();
+    return docs.map((d) => ({ id: String(d._id), label: `${d.code} · ${d.name}` }));
+  });
 }
 
 export type ProgramRow = {
@@ -155,7 +160,7 @@ export async function listPrograms(
       .skip(skip(page))
       .limit(pageSize)
       .lean(),
-    Object.keys(filter).length > 0 ? Program.countDocuments(filter) : Program.estimatedDocumentCount(),
+    Program.countDocuments(filter),
   ]);
   const departments = await Department.find(
     { _id: { $in: docs.flatMap((p) => p.departmentId ?? []) } },
@@ -350,7 +355,7 @@ export async function listTerms(page: number): Promise<{ rows: TermRow[]; total:
   await db();
   const [docs, total] = await Promise.all([
     Term.find({}, termFields).sort({ code: -1 }).skip(skip(page)).limit(pageSize).lean(),
-    Term.estimatedDocumentCount(),
+    Term.countDocuments(),
   ]);
   return { rows: docs.map(termRow), total };
 }

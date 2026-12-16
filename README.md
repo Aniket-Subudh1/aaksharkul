@@ -33,7 +33,7 @@ cp .env.example .env.local      # set SESSION_PASSWORD: openssl rand -base64 32
 npm run db:indexes
 npm run dev                     # web on http://localhost:3000
 npm run worker:dev              # background jobs (second terminal)
-npm run admin:create -- --email you@example.com --name "Your Name"   # prints a set-password link
+npm run admin:create -- --email you@example.com --name "Your Name"   # an admin of the only workspace (or --workspace <address>); prints a set-password link
 ```
 
 Open the printed link (the same invitation arrives in Mailpit) to set your password. `/api/health` reports MongoDB and Redis.

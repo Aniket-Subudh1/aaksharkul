@@ -12,6 +12,10 @@ let counter = 0;
 const next = () => ++counter;
 export const newId = () => new Types.ObjectId();
 
+// M19: every test runs in this workspace unless it names another (tests/setup.ts makes it and sets it as the
+// fallback of lib/tenancy).
+export const TEST_WORKSPACE_ID = String(new Types.ObjectId());
+
 export async function makeUser(over: Partial<UserDoc> = {}) {
   const i = next();
   return User.create({

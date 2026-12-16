@@ -45,7 +45,16 @@ import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
 import { startComputeWorker } from '@/worker/jobs/compute';
-import { enroll, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
+import {
+  enroll,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeUser,
+  newId,
+  signInAs,
+  TEST_WORKSPACE_ID,
+} from '../factories';
 
 const { presignUpload, presignDownload } = vi.hoisted(() => ({
   presignUpload: vi.fn(async (key: string) => `https://storage.test/put/${key}`),
@@ -557,7 +566,7 @@ describe('attempting (T5)', () => {
     const submissionId = await started(w, aid);
     const ticket = await createUpload(upload);
     if (!ticket.ok) throw new Error(ticket.message);
-    expect(ticket.data.key).toMatch(new RegExp(`^submission/${aid}/${w.student._id}/`));
+    expect(ticket.data.key).toMatch(new RegExp(`^${TEST_WORKSPACE_ID}/submission/${aid}/${w.student._id}/`));
     expect(await createUpload({ ...upload, contentType: 'image/heic', fileName: 'photo.heic' })).toMatchObject({
       ok: true,
     });

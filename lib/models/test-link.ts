@@ -1,10 +1,12 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { LINK_AUDIENCES, TEST_LIMITS } from '@/lib/schemas/tests';
 
 // A share link of a test (M04b, TP-01). `class` lets LMS users in after they sign in; `guests` lets outside people
 // register. The token is the link's only secret; the access code, expiry, use limit and domains narrow who may use it.
 const testLinkSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     assessmentId: { type: Schema.Types.ObjectId, required: true },
     token: { type: String, required: true },
     label: { type: String, required: true, trim: true, maxlength: TEST_LIMITS.label },
@@ -21,6 +23,7 @@ const testLinkSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(testLinkSchema);
 testLinkSchema.index({ token: 1 }, { unique: true });
 testLinkSchema.index({ assessmentId: 1, createdAt: -1 });
 

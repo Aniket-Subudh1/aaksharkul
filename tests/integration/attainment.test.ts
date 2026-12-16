@@ -293,14 +293,14 @@ describe('working attainment out', () => {
   it('follows the settings, and the record states the ones it used (AC-M09-05)', async () => {
     const w = await world();
     await example(w);
-    await Setting.create({ _id: 'attainment', value: { cieWeight: 0.4, seeWeight: 0.6 }, updatedBy: w.admin._id });
+    await Setting.create({ key: 'attainment', value: { cieWeight: 0.4, seeWeight: 0.6 }, updatedBy: w.admin._id });
     try {
       await recomputeAttainment(w.id, new Date());
       const r = await record(w);
       expect(r?.cos.map((co) => co.value)).toEqual([2.4, 2, 2]);
       expect(r?.config).toMatchObject({ cieWeight: 0.4, seeWeight: 0.6 });
     } finally {
-      await Setting.deleteOne({ _id: 'attainment' });
+      await Setting.deleteOne({ key: 'attainment' });
     }
   });
 

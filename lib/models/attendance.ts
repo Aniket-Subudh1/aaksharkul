@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { ATTENDANCE_SOURCES, ATTENDANCE_STATUSES } from '@/lib/schemas/live';
 
 // One connection to the room, from the engine's webhooks; `sid` names the connection.
@@ -13,6 +14,7 @@ const presenceSchema = new Schema(
 
 const attendanceSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     sessionId: { type: Schema.Types.ObjectId, required: true },
     offeringId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
@@ -29,6 +31,7 @@ const attendanceSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(attendanceSchema);
 attendanceSchema.index({ sessionId: 1, studentId: 1 }, { unique: true });
 attendanceSchema.index({ offeringId: 1, studentId: 1 });
 

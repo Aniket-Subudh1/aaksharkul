@@ -5,18 +5,20 @@ import { timingSafeEqual } from 'node:crypto';
 import { publicAction, refreshPage } from '@/lib/action';
 import { grantMeetingPass, meetingPassHolder } from '@/lib/auth/meeting-pass';
 import { answerPollAs } from '@/lib/data/live';
-import { findLinkedMeeting } from '@/lib/data/meetings';
+import { findLinkedMeeting, meetingWorkspaceOf } from '@/lib/data/meetings';
 import { AppError } from '@/lib/errors';
 import { setHand } from '@/lib/integrations/live';
 import { LiveSession } from '@/lib/models/live-session';
 import { clientIp, limit } from '@/lib/rate-limit';
 import { AnswerPoll, JoinMeeting, RoomRef } from '@/lib/schemas/live';
+import { withWorkspace } from '@/lib/tenancy';
 
 // M03c T14 (decision 9): joining by a personal link without signing in. The link names the person; the passcode in
 // their invitation lets this browser in as them (a sealed cookie, A-223). Wrong passcodes are limited per link and per
 // address (A-222); a right one gives its tries back.
 
 const MINUTE = 60_000;
+const GONE = 'This link is no longer valid. Ask a host for a new invitation.';
 
 const same = (given: string, passcode: string) =>
   given.length === passcode.length && timingSafeEqual(Buffer.from(given), Buffer.from(passcode));
@@ -24,8 +26,16 @@ const same = (given: string, passcode: string) =>
 export const joinMeeting = publicAction(JoinMeeting, async ({ token, name, passcode }) => {
   const byAddress = await limit('meeting-passcode-ip', await clientIp(), 30, 15 * MINUTE);
   const byLink = await limit('meeting-passcode', token, 10, 15 * MINUTE);
+  const workspaceId = await meetingWorkspaceOf({ token });
+  if (!workspaceId) throw new AppError('NOT_FOUND', GONE);
+  return withWorkspace(workspaceId, () => join(token, name, passcode, [byAddress, byLink]));
+});
+
+type Limit = Awaited<ReturnType<typeof limit>>;
+
+async function join(token: string, name: string, passcode: string, limits: Limit[]) {
   const linked = await findLinkedMeeting(token);
-  if (!linked) throw new AppError('NOT_FOUND', 'This link is no longer valid. Ask a host for a new invitation.');
+  if (!linked) throw new AppError('NOT_FOUND', GONE);
   const { doc, person } = linked;
   if (doc.status !== 'live') {
     throw new AppError(
@@ -46,7 +56,7 @@ export const joinMeeting = publicAction(JoinMeeting, async ({ token, name, passc
       passcode: ['Not right. It is the six digits in your invitation email.'],
     });
   }
-  await Promise.all([byAddress.refund(), byLink.refund()]);
+  await Promise.all(limits.map((l) => l.refund()));
   if (person.kind === 'guest') {
     await LiveSession.updateOne(
       { _id: doc._id, 'meeting.guests._id': person.id },
@@ -55,16 +65,22 @@ export const joinMeeting = publicAction(JoinMeeting, async ({ token, name, passc
   }
   await grantMeetingPass(String(doc._id), person.id);
   refreshPage();
-});
+}
 
 // T15 (A-225): someone in by their link raises or lowers their own hand and answers polls, as the person their pass
 // names, while they are still invited and not removed.
 async function passHolder(sessionId: string) {
+  const workspaceId = await meetingWorkspaceOf({ sessionId });
+  if (!workspaceId) throw new AppError('NOT_FOUND', 'This link is no longer valid.');
+  return withWorkspace(workspaceId, () => holderIn(sessionId));
+}
+
+async function holderIn(sessionId: string) {
   const personId = await meetingPassHolder(sessionId);
   if (!personId) throw new AppError('UNAUTHENTICATED', 'Open your link again to carry on.');
   const doc = await LiveSession.findOne(
     { _id: sessionId, kind: 'meeting' },
-    { status: 1, roomName: 1, meeting: 1, removed: 1 },
+    { status: 1, roomName: 1, meeting: 1, removed: 1, workspaceId: 1 },
   ).lean();
   const invited =
     doc?.meeting?.guests.some((g) => g._id.equals(personId)) ||
@@ -74,7 +90,7 @@ async function passHolder(sessionId: string) {
   if (doc.removed?.some((r) => r.userId.equals(personId))) {
     throw new AppError('FORBIDDEN', 'A host removed you from this meeting.');
   }
-  return { roomName: doc.roomName, personId };
+  return { roomName: doc.roomName, personId, workspaceId: String(doc.workspaceId) };
 }
 
 export const raiseHandByLink = publicAction(RoomRef, async ({ sessionId }) => {
@@ -88,7 +104,7 @@ export const lowerHandByLink = publicAction(RoomRef, async ({ sessionId }) => {
 });
 
 export const answerPollByLink = publicAction(AnswerPoll, async ({ sessionId, pollId, optionId }) => {
-  const { personId } = await passHolder(sessionId);
-  await answerPollAs(sessionId, pollId, optionId, personId);
+  const { personId, workspaceId } = await passHolder(sessionId);
+  await withWorkspace(workspaceId, () => answerPollAs(sessionId, pollId, optionId, personId));
   refresh();
 });

@@ -41,6 +41,7 @@ import type { EngagementBand, EngagementTrend } from '@/lib/schemas/engagement';
 import { pageSize, RichTextDoc, ROLES, type Role } from '@/lib/schemas/common';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { MAX_ENROLLMENTS, type OFFERING_STATUSES, type SESSION_KINDS } from '@/lib/schemas/structure';
+import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 type Status = (typeof OFFERING_STATUSES)[number];
 
@@ -165,7 +166,12 @@ export async function listMyOfferings(
           from: Lesson.collection.name,
           localField: 'lessonId',
           foreignField: '_id',
-          pipeline: [{ $match: { published: true } }, { $project: { _id: 1 } }],
+          // M19: a lookup reads a second collection the tenant plugin does not filter; keep it in this workspace.
+          let: { workspaceId: '$workspaceId' },
+          pipeline: [
+            { $match: { published: true, $expr: { $eq: ['$workspaceId', '$$workspaceId'] } } },
+            { $project: { _id: 1 } },
+          ],
           as: 'lesson',
         },
       },
@@ -360,7 +366,7 @@ async function handIns(facultyId: string): Promise<{ toGrade: number; graded: nu
 async function adminSummary(): Promise<NonNullable<HomeSummary['admin']>> {
   const [programs, courses, activeOfferings, users, invited, term] = await Promise.all([
     Program.countDocuments({ status: 'active' }),
-    Course.estimatedDocumentCount(),
+    Course.countDocuments(),
     Offering.countDocuments({ status: 'active' }),
     User.estimatedDocumentCount(),
     // Every user has a role, so matching all of them lets the { roles, status } index serve a count by status.
@@ -416,6 +422,7 @@ export type Classroom = {
 // (`course`) and the term's name (`structure`). A person's name changes only by an import, and shows after the entry's
 // life.
 async function readClassroomFacts(
+  workspaceId: string,
   offeringId: string,
   termId: string,
   courseId: string,
@@ -428,9 +435,19 @@ async function readClassroomFacts(
     cacheTags.classroom(offeringId),
     cacheTags.content(offeringId),
     cacheTags.course(courseId),
-    cacheTags.structure,
+    cacheTags.structure(workspaceId),
   );
   await db();
+  return withWorkspace(workspaceId, () => classroomFacts(offeringId, termId, courseId, facultyIds, assistantIds));
+}
+
+async function classroomFacts(
+  offeringId: string,
+  termId: string,
+  courseId: string,
+  facultyIds: string[],
+  assistantIds: string[],
+) {
   const [term, course, faculty, assistants, lessonTotals, students] = await Promise.all([
     Term.findById(termId, { name: 1 }).lean(),
     Course.findById(courseId, { code: 1, title: 1, coordinatorId: 1 }).lean(),
@@ -480,6 +497,7 @@ export const getClassroom = cache(async (offeringId: string): Promise<Classroom>
   const [access, facts] = await Promise.all([
     offeringAccess(viewer, offeringId),
     readClassroomFacts(
+      await workspaceInScope(),
       String(offering._id),
       String(offering.termId),
       String(offering.courseId),

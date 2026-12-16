@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import {
   ATTENDANCE_MODES,
   POLL_STATUSES,
@@ -16,6 +17,7 @@ const guestSchema = new Schema({
 
 const liveSessionSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     // A class's course; a meeting has none (M03c T4).
     offeringId: {
       type: Schema.Types.ObjectId,
@@ -131,6 +133,7 @@ const liveSessionSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(liveSessionSchema);
 liveSessionSchema.index({ offeringId: 1, scheduledStart: -1 });
 liveSessionSchema.index({ status: 1, scheduledEnd: 1 });
 // The hourly sweep's "ended but not finalized".

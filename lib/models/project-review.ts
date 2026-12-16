@@ -1,9 +1,11 @@
 import mongoose, { Schema, type FlattenMaps, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 // M07 decision 2: one review of a project, marked on the evaluation policy's six internal project criteria for
 // each member. A student's project internal is the reviews' average per criterion.
 const projectReviewSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     projectId: { type: Schema.Types.ObjectId, required: true },
     title: { type: String, required: true, trim: true, maxlength: 120 },
@@ -22,6 +24,7 @@ const projectReviewSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(projectReviewSchema);
 projectReviewSchema.index({ projectId: 1, heldOn: 1 });
 projectReviewSchema.index({ offeringId: 1 });
 

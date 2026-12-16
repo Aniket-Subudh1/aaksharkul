@@ -1,6 +1,6 @@
 import mongoose, { Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
-import { getViewer } from '@/lib/auth/session';
+import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { buildInternalMarksCsv, type InternalMarksRow } from '@/lib/domain/csv';
 import { Batch } from '@/lib/models/batch';
@@ -22,6 +22,10 @@ const text = (status: number, body: string) =>
 export async function GET(request: Request): Promise<Response> {
   const viewer = await getViewer();
   if (!viewer?.roles.includes('admin')) return new Response(null, { status: 404 });
+  return inViewerWorkspace(() => exportMarks(request, viewer));
+}
+
+async function exportMarks(request: Request, viewer: Viewer): Promise<Response> {
   const query = BatchTerm.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!query.success) return text(400, 'Choose a batch and a term.');
   const { termId, batchId } = query.data;

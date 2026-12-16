@@ -1,8 +1,10 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 // M07: a commit of a linked repository, as the sync found it. `studentId` is the member whose linked GitHub
 // account (by id, then login) made it; null when nobody's is.
 const commitSchema = new Schema({
+  workspaceId: workspaceKey,
   projectId: { type: Schema.Types.ObjectId, required: true },
   sha: { type: String, required: true },
   authorLogin: { type: String, default: null },
@@ -15,6 +17,7 @@ const commitSchema = new Schema({
   isMerge: { type: Boolean, required: true },
 });
 
+tenantScoped(commitSchema);
 commitSchema.index({ projectId: 1, sha: 1 }, { unique: true });
 commitSchema.index({ projectId: 1, committedAt: 1 });
 commitSchema.index({ projectId: 1, studentId: 1 });

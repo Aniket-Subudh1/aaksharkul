@@ -10,6 +10,8 @@ import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { Setting } from '@/lib/models/setting';
 import { SETTINGS, settingsKey } from '@/lib/schemas/settings';
+import { workspaceInScope } from '@/lib/tenancy';
+import { cacheTags } from '@/lib/cache-tags';
 
 // The key picks the schema; the other fields are that key's form fields, checked by it below.
 const SaveSettings = z.looseObject({ key: settingsKey });
@@ -27,14 +29,14 @@ export const saveSettings = action({ input: SaveSettings, roles: ['admin'] }, as
   }
   await db();
   // A stored value that no longer passes (a rule tightened since) counts as the defaults.
-  const stored = schema.safeParse((await Setting.findById(key, { value: 1 }).lean())?.value ?? {});
+  const stored = schema.safeParse((await Setting.findOne({ key }, { value: 1 }).lean())?.value ?? {});
   const before = stored.success ? stored.data : schema.parse({});
   const after = parsed.data;
   const changed = Object.keys(after).filter((field) => !isDeepStrictEqual(before[field], after[field]));
   if (changed.length === 0) return;
 
   await mongoose.connection.transaction(async (session) => {
-    await Setting.updateOne({ _id: key }, { $set: { value: after, updatedBy: viewer.id } }, { upsert: true, session });
+    await Setting.updateOne({ key }, { $set: { value: after, updatedBy: viewer.id } }, { upsert: true, session });
     // A settings key is not an ObjectId; like an import, the entry gets its own id and names the key in `entity`.
     await writeAudit(
       {
@@ -48,6 +50,6 @@ export const saveSettings = action({ input: SaveSettings, roles: ['admin'] }, as
       session,
     );
   });
-  updateTag(`settings:${key}`);
+  updateTag(cacheTags.settings(await workspaceInScope(), key));
   refresh();
 });

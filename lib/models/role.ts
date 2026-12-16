@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { PERMISSION_KEYS, PRESET_KEYS } from '@/lib/schemas/permissions';
 import { WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
 
@@ -7,7 +8,7 @@ import { WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
 // from. A workspace has one of each preset of its kind and at most 20 custom roles.
 const roleSchema = new Schema(
   {
-    workspaceId: { type: Schema.Types.ObjectId, required: true },
+    workspaceId: workspaceKey,
     preset: { type: String, enum: PRESET_KEYS },
     name: {
       type: String,
@@ -26,6 +27,7 @@ const roleSchema = new Schema(
 );
 
 // Names are unique in a workspace whatever their case: "Accounts" and "accounts" are one role.
+tenantScoped(roleSchema);
 roleSchema.index({ workspaceId: 1, name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
 roleSchema.index(
   { workspaceId: 1, preset: 1 },

@@ -1,9 +1,11 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 // M03c T6: one answer per person and poll; a change replaces it while the poll is open. `userId` is the
 // person in the room (a student, or a meeting's member).
 const pollAnswerSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     sessionId: { type: Schema.Types.ObjectId, required: true },
     pollId: { type: Schema.Types.ObjectId, required: true },
     userId: { type: Schema.Types.ObjectId, required: true },
@@ -12,6 +14,7 @@ const pollAnswerSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(pollAnswerSchema);
 pollAnswerSchema.index({ pollId: 1, userId: 1 }, { unique: true });
 // A poll's counts, one group per option.
 pollAnswerSchema.index({ pollId: 1, optionId: 1 });

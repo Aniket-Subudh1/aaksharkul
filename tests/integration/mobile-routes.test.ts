@@ -40,7 +40,16 @@ import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { mailQueue, redis } from '@/lib/queue';
-import { enroll, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
+import {
+  enroll,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeUser,
+  newId,
+  signInAs,
+  TEST_WORKSPACE_ID,
+} from '../factories';
 import { browser, switchBrowser } from '../next-request';
 
 const { presignUpload, presignDownload } = vi.hoisted(() => ({
@@ -125,7 +134,14 @@ beforeAll(async () => {
     { $push: { modules: { _id: w.moduleId, title: 'Unit 1', order: 1 } } },
   );
   await enroll(offering._id, student._id);
-  w.videoKey = buildKey('lesson-video', w.offeringId, String(faculty._id), crypto.randomUUID(), 'video/mp4');
+  w.videoKey = buildKey(
+    TEST_WORKSPACE_ID,
+    'lesson-video',
+    w.offeringId,
+    String(faculty._id),
+    crypto.randomUUID(),
+    'video/mp4',
+  );
   const [video, reading] = await Lesson.create([
     {
       offeringId: offering._id,

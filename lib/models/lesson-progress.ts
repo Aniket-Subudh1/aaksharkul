@@ -1,7 +1,9 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 const lessonProgressSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     lessonId: { type: Schema.Types.ObjectId, required: true },
     offeringId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
@@ -16,6 +18,7 @@ const lessonProgressSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(lessonProgressSchema);
 lessonProgressSchema.index({ lessonId: 1, studentId: 1 }, { unique: true });
 lessonProgressSchema.index({ offeringId: 1, studentId: 1 });
 // Home's "Continue learning": a student's most recently watched videos.

@@ -47,7 +47,7 @@ import { PollAnswer } from '@/lib/models/poll-answer';
 import { computeQueue, mailQueue, queueLiveControl, redis } from '@/lib/queue';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import { startMailWorker } from '@/worker/jobs/mail';
-import { enroll, makeOffering, makeUser, newId, signInAs } from '../factories';
+import { enroll, makeOffering, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
 import { switchBrowser } from '../next-request';
 
 type Sent = { to: string; subject: string; text: string; calendar?: { method: string; content: string } };
@@ -676,7 +676,9 @@ describe('recording (M03c T5)', () => {
     expect(await startRecording(ref)).toMatchObject({ code: 'CONFLICT' });
     const [recording] = (await LiveSession.findById(id).lean())?.recordings ?? [];
     expect(recording).toMatchObject({ status: 'recording', egressId: expect.stringMatching(/^EG_/) });
-    expect(recording.key).toMatch(new RegExp(`^live-recording/${id}/${w.faculty._id}/[\\w-]+\\.mp4$`));
+    expect(recording.key).toMatch(
+      new RegExp(`^${TEST_WORKSPACE_ID}/live-recording/${id}/${w.faculty._id}/[\\w-]+\\.mp4$`),
+    );
     expect(tell).toHaveBeenCalledWith(
       `ls-${id}`,
       'notice',

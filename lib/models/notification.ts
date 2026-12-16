@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 
 // Each milestone adds the kinds it creates.
 export const NOTIFICATION_KINDS = [
@@ -24,6 +25,7 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 const notificationSchema = new Schema(
   {
+    workspaceId: workspaceKey,
     userId: { type: Schema.Types.ObjectId, required: true },
     kind: { type: String, enum: NOTIFICATION_KINDS, required: true },
     title: { type: String, required: true, trim: true, maxlength: 160 },
@@ -34,6 +36,7 @@ const notificationSchema = new Schema(
   { timestamps: true },
 );
 
+tenantScoped(notificationSchema);
 notificationSchema.index({ userId: 1, readAt: 1, createdAt: -1 });
 notificationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 

@@ -1,8 +1,11 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-// Append-only: never updated or deleted by application code.
+// Append-only: never updated or deleted by application code. Platform-wide (M19): an entry names the workspace it
+// happened in, or none for something that belongs to the account itself (a password set, a GitHub account linked).
+// The activity log reads one workspace's entries (lib/data/audit.ts).
 const auditLogSchema = new Schema(
   {
+    workspaceId: { type: Schema.Types.ObjectId, default: null },
     at: { type: Date, required: true },
     actorId: { type: Schema.Types.ObjectId, required: true },
     action: { type: String, required: true },
@@ -16,11 +19,11 @@ const auditLogSchema = new Schema(
   { versionKey: false },
 );
 
-auditLogSchema.index({ entity: 1, entityId: 1, at: -1 });
-auditLogSchema.index({ at: -1 });
-auditLogSchema.index({ entity: 1, at: -1 });
+auditLogSchema.index({ workspaceId: 1, entity: 1, entityId: 1, at: -1 });
+auditLogSchema.index({ workspaceId: 1, at: -1 });
+auditLogSchema.index({ workspaceId: 1, entity: 1, at: -1 });
 auditLogSchema.index({ offeringId: 1, at: -1 });
-auditLogSchema.index({ actorId: 1, at: -1 });
+auditLogSchema.index({ workspaceId: 1, actorId: 1, at: -1 });
 
 export type AuditLogDoc = InferSchemaType<typeof auditLogSchema>;
 export const AuditLog: Model<AuditLogDoc> = mongoose.models.AuditLog ?? mongoose.model('AuditLog', auditLogSchema);

@@ -36,7 +36,7 @@ export async function workOutGradeSheets(job: GradeSheetsJob, now: Date, lastTry
     const batch = await Batch.findById(job.batchId, { programId: 1 }).lean();
     if (!batch) throw new Error(`Batch ${job.batchId} not found.`);
     const grading = SETTINGS.grading.schema.parse(
-      (await Setting.findById('grading', { value: 1 }).lean())?.value ?? {},
+      (await Setting.findOne({ key: 'grading' }, { value: 1 }).lean())?.value ?? {},
     );
     const students = await User.find(
       { batchId: batch._id, roles: 'student', status: { $ne: 'disabled' } },
