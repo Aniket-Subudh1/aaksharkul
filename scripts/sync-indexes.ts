@@ -42,7 +42,14 @@ import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 
-// Creates collections and declared indexes; never drops anything (no syncIndexes()).
+// Creates collections and declared indexes. Drops only the indexes named below, which no model declares any more; never
+// any other (no syncIndexes()).
+const retired = [
+  // T7b: `otps.linkId` became `contextId`. Left in place, these unique indexes would see every new row's linkId as
+  // empty and refuse a second code to one e-mail for another link or workspace.
+  { model: Otp, name: 'email_1_linkId_1' },
+  { model: Otp, name: 'email_1_purpose_1_linkId_1' },
+];
 const models = [
   Workspace,
   User,
@@ -91,5 +98,10 @@ for (const m of models) {
   await m.createCollection();
   await m.createIndexes();
   log.info('indexes ensured', { collection: m.collection.collectionName });
+}
+for (const { model, name } of retired) {
+  if (!(await model.collection.indexExists(name))) continue;
+  await model.collection.dropIndex(name);
+  log.info('index dropped', { collection: model.collection.collectionName, index: name });
 }
 await mongoose.disconnect();

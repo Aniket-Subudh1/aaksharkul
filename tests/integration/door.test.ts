@@ -1,14 +1,25 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { confirmLearnerCode, resendLearnerCode, sendLearnerCode } from '@/app/(auth)/sign-in/actions';
+import { POST as appCode } from '@/app/api/mobile/v1/auth/code/route';
+import { POST as appConfirm } from '@/app/api/mobile/v1/auth/confirm/route';
 import { assessmentAccess, offeringAccess } from '@/lib/auth/access';
+import { schoolOf } from '@/lib/auth/host';
+import { codesBusy, NEW_PEOPLE_AN_HOUR } from '@/lib/auth/learner-sign-in';
 import { getViewer, renewAddressSession, session } from '@/lib/auth/session';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
+import { AuditLog } from '@/lib/models/audit-log';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
+import { Otp } from '@/lib/models/otp';
+import { Role } from '@/lib/models/role';
+import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
+import { mailQueue } from '@/lib/queue';
 import { withWorkspace } from '@/lib/tenancy';
 import {
   addressHost,
+  form,
   makeAssessment,
   makeOffering,
   makeUser,
@@ -16,7 +27,7 @@ import {
   signInAtAddress,
   TEST_WORKSPACE_ID,
 } from '../factories';
-import { browser, MAIN_HOST } from '../next-request';
+import { browser, MAIN_HOST, switchBrowser } from '../next-request';
 
 // M19 T7b (02 §8.5): a workspace's address names its workspace, and a session made there is a learner's, for that
 // host alone.
@@ -33,7 +44,12 @@ let slug = '';
 
 beforeAll(async () => {
   await db();
+  await Otp.syncIndexes();
   slug = (await Workspace.findById(TEST_WORKSPACE_ID, { slug: 1 }).lean())?.slug ?? '';
+});
+
+afterAll(async () => {
+  await mailQueue().close();
 });
 
 describe('a session made on a workspace address', () => {
@@ -130,5 +146,301 @@ describe('on their own students’ address, a teacher is a student', () => {
     expect((await assessmentAccess(await signedIn(), String(test._id))).access).toBe('manage');
     await signInAtAddress(teacher, slug);
     await expect(assessmentAccess(await signedIn(), String(test._id))).rejects.toMatchObject(NOT_FOUND);
+  });
+});
+
+// T7b step 2 (LRN-02, J9, §8.9): a code by e-mail, asked for and typed at the address.
+
+let network = 0;
+// A new browser at a workspace's address, from a network of its own unless one is named.
+const atAddress = (at: string, ip = `198.51.100.${++network}`) => switchBrowser(new Map(), ip, addressHost(at));
+let seq = 0;
+const nextEmail = () => `learner${++seq}.${Date.now()}@example.test`;
+
+// The step after the e-mail: the page moves to the code, whose address names the row.
+async function ask(email: string, fields: Record<string, string> = {}): Promise<string> {
+  const step = await sendLearnerCode(form({ email, ...fields })).catch((error: unknown) => error);
+  const digest = String((step as { digest?: string }).digest);
+  const otpId = digest.match(/;\/login\?otp=([a-f\d]{24})/)?.[1];
+  if (!otpId) throw new Error(`no code step: ${digest}`);
+  return otpId;
+}
+
+// The last code e-mail queued to an address.
+async function codeMail(to: string) {
+  const jobs = await mailQueue().getJobs(['waiting', 'prioritized']);
+  return jobs
+    .filter((j) => j.name === 'send' && 'to' in j.data && j.data.to === to)
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .at(0);
+}
+const codeOf = async (email: string) => {
+  const mail = await codeMail(email);
+  const subject = mail && 'subject' in mail.data ? mail.data.subject : '';
+  return subject.match(/^(\d{6}) is your code for /)?.[1] ?? '';
+};
+const wrong = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0');
+
+async function newSchool(name: string) {
+  const owner = await makeUser({ presets: ['owner'] });
+  const made = await createWorkspaceFor({ id: String(owner._id), name: owner.name, email: owner.email }, name);
+  return { ...made, owner };
+}
+
+describe('a student signs in with a code (J9)', () => {
+  it('answers alike for a known, an unknown and a turned-off e-mail, and mails only who may sign in', async () => {
+    const known = await makeUser();
+    const off = await makeUser({ status: 'disabled' });
+    const stranger = nextEmail();
+    atAddress(slug);
+    for (const email of [known.email, stranger, off.email]) {
+      expect(await ask(email)).toMatch(/^[a-f\d]{24}$/);
+    }
+    expect(await codeOf(known.email)).toMatch(/^\d{6}$/);
+    expect(await codeOf(stranger)).toMatch(/^\d{6}$/);
+    expect(await codeMail(off.email)).toBeUndefined();
+  });
+
+  it('is refused on the main site and at an address nobody has', async () => {
+    switchBrowser(new Map(), '198.51.100.250', MAIN_HOST);
+    expect(await sendLearnerCode(form({ email: nextEmail() }))).toMatchObject({ code: 'NOT_FOUND' });
+    atAddress('nobody-here');
+    expect(await sendLearnerCode(form({ email: nextEmail() }))).toMatchObject({
+      code: 'NOT_FOUND',
+      message: 'This address is not in use.',
+    });
+  });
+
+  it('makes someone new a student, with the name they give together with the code, and the code works once', async () => {
+    const email = nextEmail();
+    atAddress(slug);
+    const otpId = await ask(email, { shared: 'true' });
+    const code = await codeOf(email);
+
+    expect(await confirmLearnerCode(form({ otpId, code: wrong(code) }))).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { code: ['You have 4 tries left.'] },
+    });
+    expect(await confirmLearnerCode(form({ otpId, code }))).toEqual({ ok: true, data: { needsName: true } });
+    expect((await Otp.findById(otpId).lean())?.attempts).toBe(1);
+    expect(await User.exists({ email })).toBeNull();
+
+    expect(await confirmLearnerCode(form({ otpId, code, name: 'Meera Das', next: '/courses' }))).toEqual({
+      ok: true,
+      data: { next: '/courses' },
+    });
+    const user = await User.findOne({ email }).select('+passwordHash').lean();
+    expect(user).toMatchObject({ name: 'Meera Das', status: 'active' });
+    expect(user?.passwordHash).toBeUndefined();
+    const student = await Role.findOne({ preset: 'student' }, { _id: 1 }).lean();
+    const member = await Membership.findOne({ userId: user?._id }).lean();
+    expect(member).toMatchObject({ name: 'Meera Das', email, roleIds: [student?._id], addedBy: user?._id });
+    expect(
+      await AuditLog.exists({ action: 'member.add', entityId: String(user?._id), actorId: String(user?._id) }),
+    ).not.toBeNull();
+
+    const viewer = await signedIn();
+    expect(viewer).toMatchObject({ id: String(user?._id), learner: true });
+    expect((await session()).shared).toBe(true);
+    expect(await confirmLearnerCode(form({ otpId, code, name: 'Meera Das' }))).toMatchObject({ code: 'CLOSED' });
+  });
+
+  it('does nothing at another address with a code asked for at this one', async () => {
+    const other = await newSchool('Ravi Coding Club');
+    const email = nextEmail();
+    atAddress(slug);
+    const otpId = await ask(email);
+    const code = await codeOf(email);
+    atAddress(other.slug);
+    expect(await confirmLearnerCode(form({ otpId, code, name: 'Ravi' }))).toMatchObject({ code: 'CLOSED' });
+    expect(await User.exists({ email })).toBeNull();
+  });
+
+  it('tells a stranger, only after the right code, that only people added may join, and makes nothing', async () => {
+    const closed = await newSchool('Asha Physics Classes');
+    await Workspace.updateOne({ _id: closed.id }, { $set: { joining: 'added' } });
+    const email = nextEmail();
+    atAddress(closed.slug);
+    const otpId = await ask(email);
+    const code = await codeOf(email);
+    expect(await confirmLearnerCode(form({ otpId, code: wrong(code) }))).toMatchObject({ code: 'VALIDATION' });
+    expect(await confirmLearnerCode(form({ otpId, code }))).toMatchObject({
+      code: 'FORBIDDEN',
+      message: `You have not been added to Asha Physics Classes yet. Ask them to add ${email}.`,
+    });
+    expect(await User.exists({ email })).toBeNull();
+    expect(await Otp.exists({ _id: otpId })).toBeNull();
+  });
+
+  it('lets in someone added where only people added may join', async () => {
+    const closed = await newSchool('Closed but known');
+    await Workspace.updateOne({ _id: closed.id }, { $set: { joining: 'added' } });
+    const added = await withWorkspace(closed.id, () => makeUser());
+    atAddress(closed.slug);
+    const otpId = await ask(added.email);
+    expect(await confirmLearnerCode(form({ otpId, code: await codeOf(added.email) }))).toEqual({
+      ok: true,
+      data: { next: '/home' },
+    });
+    expect((await signedIn()).workspace?.id).toBe(closed.id);
+  });
+
+  it('finishes an invited account without a password, under the name the person types', async () => {
+    const invited = await makeUser({ status: 'invited', name: 'M. Das' });
+    atAddress(slug);
+    const otpId = await ask(invited.email);
+    const code = await codeOf(invited.email);
+    expect(await confirmLearnerCode(form({ otpId, code }))).toEqual({ ok: true, data: { needsName: true } });
+    expect(await confirmLearnerCode(form({ otpId, code, name: 'Meera Das' }))).toMatchObject({ ok: true });
+    expect(await User.findById(invited._id, { name: 1, status: 1 }).lean()).toMatchObject({
+      name: 'Meera Das',
+      status: 'active',
+    });
+    expect(await Membership.findOne({ userId: invited._id }, { name: 1 }).lean()).toMatchObject({ name: 'Meera Das' });
+  });
+
+  it('refuses, after the right code, someone suspended there and an account turned off', async () => {
+    const paused = await makeUser();
+    await Membership.updateOne({ userId: paused._id }, { $set: { status: 'suspended' } });
+    const school = await Workspace.findById(TEST_WORKSPACE_ID, { name: 1 }).lean();
+    atAddress(slug);
+    let otpId = await ask(paused.email);
+    expect(await confirmLearnerCode(form({ otpId, code: await codeOf(paused.email) }))).toMatchObject({
+      code: 'FORBIDDEN',
+      message: `${school?.name} has paused your access. Ask them about it.`,
+    });
+
+    const leaving = await makeUser();
+    otpId = await ask(leaving.email);
+    const code = await codeOf(leaving.email);
+    await User.updateOne({ _id: leaving._id }, { $set: { status: 'disabled' } });
+    expect(await confirmLearnerCode(form({ otpId, code }))).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'This account has been turned off.',
+    });
+    expect(await getViewer()).toBeNull();
+  });
+
+  it('sends a new code a minute after the last, and the old one stops working', async () => {
+    const person = await makeUser();
+    atAddress(slug);
+    const otpId = await ask(person.email);
+    const first = await codeOf(person.email);
+    expect(await resendLearnerCode(form({ otpId }))).toMatchObject({ code: 'RATE_LIMITED' });
+    await Otp.updateOne({ _id: otpId }, { $set: { sentAt: new Date(Date.now() - 61_000) } });
+    expect(await resendLearnerCode(form({ otpId }))).toEqual({ ok: true, data: undefined });
+    const second = await codeOf(person.email);
+    expect(second).not.toBe(first);
+    expect(await confirmLearnerCode(form({ otpId, code: first }))).toMatchObject({ code: 'VALIDATION' });
+    expect(await confirmLearnerCode(form({ otpId, code: second }))).toMatchObject({ ok: true });
+  });
+
+  it('mails the code from the school’s name, ahead of every other e-mail', async () => {
+    const email = nextEmail();
+    atAddress(slug);
+    await ask(email);
+    const mail = await codeMail(email);
+    const school = await Workspace.findById(TEST_WORKSPACE_ID, { name: 1 }).lean();
+    expect(mail?.data).toMatchObject({ fromName: school?.name });
+    expect(mail?.opts.priority).toBe(0);
+    // A job with no priority leaves before every prioritized one, and every other e-mail is prioritized.
+    expect(await mail?.getState()).toBe('waiting');
+    expect(mailQueue().defaultJobOptions.priority).toBe(10);
+  });
+});
+
+describe('a whole class on one network', () => {
+  it('signs in 200 new students, each with a code; past the hour’s limit no code leaves, and the page says so', async () => {
+    const school = await newSchool('A big first day');
+    const room = '198.51.100.200';
+    atAddress(school.slug, room);
+    const signIn = async () => {
+      const email = nextEmail();
+      const otpId = await ask(email);
+      const done = await confirmLearnerCode(form({ otpId, code: await codeOf(email), name: 'A student' }));
+      expect(done).toMatchObject({ ok: true });
+    };
+    expect(NEW_PEOPLE_AN_HOUR.individual).toBe(200);
+    for (let i = 0; i < 200; i += 20) await Promise.all(Array.from({ length: 20 }, signIn));
+    expect(await withWorkspace(school.id, () => Membership.countDocuments())).toBe(201);
+
+    const found = await schoolOf(school.slug);
+    if (!found) throw new Error('the school is gone');
+    expect(await codesBusy(found)).toBe(false);
+    const late = nextEmail();
+    expect(await ask(late)).toMatch(/^[a-f\d]{24}$/);
+    expect(await codeMail(late)).toBeUndefined();
+    expect(await codesBusy(found)).toBe(true);
+    // Someone the school knows still gets theirs.
+    const known = await withWorkspace(school.id, () => makeUser());
+    await ask(known.email);
+    expect(await codeOf(known.email)).toMatch(/^\d{6}$/);
+  });
+
+  it('allows 60 wrong codes a quarter-hour, then refuses the network', async () => {
+    const room = '198.51.100.201';
+    atAddress(slug, room);
+    const rows = [];
+    for (let i = 0; i < 13; i++) {
+      const email = nextEmail();
+      rows.push({ otpId: await ask(email), code: await codeOf(email) });
+    }
+    for (const { otpId, code } of rows.slice(0, 12)) {
+      for (let t = 0; t < 5; t++) {
+        expect(await confirmLearnerCode(form({ otpId, code: wrong(code) }))).toMatchObject({ code: 'VALIDATION' });
+      }
+    }
+    const last = rows[12];
+    expect(
+      await confirmLearnerCode(form({ otpId: last?.otpId ?? '', code: last?.code ?? '', name: 'Late' })),
+    ).toMatchObject({
+      code: 'RATE_LIMITED',
+    });
+    atAddress(slug);
+    expect(
+      await confirmLearnerCode(form({ otpId: last?.otpId ?? '', code: last?.code ?? '', name: 'Late' })),
+    ).toMatchObject({
+      ok: true,
+    });
+  });
+});
+
+describe('the student app signs in with a code', () => {
+  const post = (body: unknown) =>
+    new Request('http://localhost/api/mobile/v1', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it('asks a new person their name, then answers with a token for the workspace', async () => {
+    switchBrowser(new Map(), '198.51.100.202');
+    const email = nextEmail();
+    const asked = await appCode(post({ school: slug, email }));
+    expect(asked.status).toBe(200);
+    const { otpId } = (await asked.json()) as { otpId: string };
+    const code = await codeOf(email);
+    expect(await (await appConfirm(post({ school: slug, otpId, code }))).json()).toEqual({ needsName: true });
+    const signed = await appConfirm(post({ school: slug, otpId, code, name: 'Kiran' }));
+    expect(signed.status).toBe(200);
+    expect(await signed.json()).toMatchObject({
+      token: expect.any(String),
+      user: { name: 'Kiran', email, workspace: { slug } },
+    });
+  });
+
+  it('sends someone who only teaches there to the web', async () => {
+    switchBrowser(new Map(), '198.51.100.203');
+    const teacher = await makeUser({ presets: ['teacher'] });
+    const { otpId } = (await (await appCode(post({ school: slug, email: teacher.email }))).json()) as {
+      otpId: string;
+    };
+    const refused = await appConfirm(post({ school: slug, otpId, code: await codeOf(teacher.email) }));
+    expect(refused.status).toBe(403);
+  });
+
+  it('knows no school by a slug nobody has', async () => {
+    switchBrowser(new Map(), '198.51.100.204');
+    expect((await appCode(post({ school: 'nobody-here', email: nextEmail() }))).status).toBe(404);
   });
 });

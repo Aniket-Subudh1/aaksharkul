@@ -22,6 +22,16 @@ export async function limit(name: string, subject: string, max: number, windowMs
   return { refund: () => redis().multi().decr(key).pexpire(key, windowMs).exec() };
 }
 
+// Counts in the same windows as `limit` without refusing: the caller decides what a count over its limit means. With
+// `add` false it only reads.
+export async function tally(name: string, subject: string, windowMs: number, add = true): Promise<number> {
+  const key = `rl:${name}:${subject}:${Math.floor(Date.now() / windowMs)}`;
+  if (!add) return Number((await redis().get(key)) ?? 0);
+  const count = await redis().incr(key);
+  if (count === 1) await redis().pexpire(key, windowMs);
+  return count;
+}
+
 // The load balancer overwrites X-Forwarded-For; Next fills it from the socket when it is absent.
 export async function clientIp(): Promise<string> {
   return (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';

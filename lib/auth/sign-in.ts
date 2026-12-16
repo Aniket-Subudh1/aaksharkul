@@ -56,6 +56,11 @@ export async function requestResetLink(email: string): Promise<void> {
   });
 }
 
+// The workspaces keep a copy of the name for their lists (M19 §5.2); an account's own are its memberships everywhere.
+export async function renameEverywhere(userId: string, name: string): Promise<void> {
+  await acrossWorkspaces(() => Membership.updateMany({ userId }, { $set: { name } }));
+}
+
 // Sets a password from a reset or invitation link (the page and, M16 MOB-02, the mobile app) and activates an invited
 // account. M19 (J3): the invitation's page also asks the person's name, which replaces the one whoever invited them
 // typed, on the account and on each of its memberships; without one (the mobile app) the name stays. Null when the link
@@ -83,8 +88,7 @@ export async function setPasswordWithToken(
     { projection: { sessionVersion: 1 }, returnDocument: 'after' },
   ).lean();
   if (!updated) return null;
-  // The workspaces keep a copy of the name for their lists (M19 §5.2); an account's own are its memberships everywhere.
-  if (name) await acrossWorkspaces(() => Membership.updateMany({ userId: data.uid }, { $set: { name } }));
+  if (name) await renameEverywhere(data.uid, name);
   await writeAudit({
     actorId: data.uid,
     action: 'user.password_changed',

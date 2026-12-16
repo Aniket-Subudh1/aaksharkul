@@ -16,6 +16,15 @@ describe('slugFromName', () => {
     expect(slugFromName('गणित कक्षा')).toBeNull();
     expect(slugFromName('AB')).toBeNull();
     expect(slugFromName('Admin')).toBeNull();
+    // T7b: the address is a web address; a body's name alone is the platform's, a name with it is free.
+    expect(slugFromName('NEET')).toBeNull();
+    expect(slugFromName('Sign in')).toBeNull();
+    expect(slugFromName('NEET Physics')).toBe('neet-physics');
+  });
+
+  it('never makes an address with two hyphens together, kept for names in other scripts', () => {
+    expect(slugFromName('xn -- abc')).toBe('xn-abc');
+    expect(SLUG_PATTERN.test('xn--abc')).toBe(false);
   });
 
   it('falls back on w-<suffix> for such names, and adds the suffix to a usable one', () => {

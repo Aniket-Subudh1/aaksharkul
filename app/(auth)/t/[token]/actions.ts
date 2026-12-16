@@ -17,7 +17,7 @@ import { Otp } from '@/lib/models/otp';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestLink } from '@/lib/models/test-link';
 import { User } from '@/lib/models/user';
-import { mailQueue } from '@/lib/queue';
+import { CODE_FIRST, mailQueue } from '@/lib/queue';
 import { clientIp, limit } from '@/lib/rate-limit';
 import { BRAND } from '@/lib/schemas/common';
 import { linkToken, OpenLink, RegisterGuest, ReturnAsGuest, SignInToTest, VerifyGuestCode } from '@/lib/schemas/tests';
@@ -156,7 +156,7 @@ async function enter({ link, test }: Usable, userId: string): Promise<string> {
 async function sendCode(link: LinkRead, test: string, email: string, name: string): Promise<never> {
   const code = newCode();
   const otp = await Otp.findOneAndUpdate(
-    { email, purpose: 'guest', linkId: link._id },
+    { email, purpose: 'guest', contextId: link._id },
     {
       $set: {
         codeHash: codeHash(email, String(link._id), code),
@@ -174,6 +174,7 @@ async function sendCode(link: LinkRead, test: string, email: string, name: strin
     guestCodeEmail({ to: email, name, code, test, link: `${linkUrl(link.token)}?otp=${String(otp._id)}` }),
     {
       jobId: `mail-otp-${String(otp._id)}-${Date.now()}`,
+      ...CODE_FIRST,
     },
   );
   redirect(page);
@@ -278,7 +279,7 @@ export const verifyGuestCode = publicAction(VerifyGuestCode, async ({ token, otp
 async function verifyWith(link: LinkRead, otpId: string, code: string, right: () => Promise<unknown>) {
   // Each try is counted before the check, so parallel guesses share the five.
   const otp = await Otp.findOneAndUpdate(
-    { _id: otpId, purpose: 'guest', linkId: link._id, expiresAt: { $gt: new Date() }, attempts: { $lt: OTP_TRIES } },
+    { _id: otpId, purpose: 'guest', contextId: link._id, expiresAt: { $gt: new Date() }, attempts: { $lt: OTP_TRIES } },
     { $inc: { attempts: 1 } },
     { returnDocument: 'after' },
   ).lean();

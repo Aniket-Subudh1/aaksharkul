@@ -7,6 +7,7 @@ import {
   invitationEmail,
   meetingEmail,
   resetEmail,
+  learnerCodeEmail,
   signupCodeEmail,
 } from '@/lib/domain/email-templates';
 
@@ -61,6 +62,23 @@ describe('email templates', () => {
       inviter: 'I'.repeat(120),
     });
     expect(long.subject.length).toBeLessThanOrEqual(200);
+  });
+
+  it("sends a student's code from their workspace, showing it, with our name only at the foot (M19 T7b)", () => {
+    const mail = learnerCodeEmail({
+      to: 'riya@example.com',
+      code: '482913',
+      school: { name: "Asha's <Physics> Classes", kind: 'individual' },
+      link: 'http://asha.localhost:3000/login?otp=1',
+    });
+    expect(mail.fromName).toBe("Asha's <Physics> Classes");
+    expect(mail.subject).toBe("482913 is your code for Asha's <Physics> Classes");
+    expect(mail.html).toContain('Asha&#39;s &#60;Physics&#62; Classes');
+    expect(mail.html).toContain('http://asha.localhost:3000/art/tile-individual.webp');
+    expect(mail.html).not.toContain('logo-email.png');
+    expect(mail.html).toContain('Powered by Aaksharkul');
+    expect(mail.html).toMatch(/user-select:all">482913</);
+    expect(mail.text).toContain('Back to sign-in: http://asha.localhost:3000/login?otp=1');
   });
 
   it('confirms a sign-up with the code in the subject and the box, and says no account is made without it (M19, J1)', () => {

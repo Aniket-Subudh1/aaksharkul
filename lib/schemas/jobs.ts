@@ -8,6 +8,8 @@ export const MailSend = z.object({
   html: z.string().min(1),
   // M03c T4: a meeting invitation's calendar file, sent as the message's calendar part.
   calendar: z.object({ method: z.enum(['REQUEST', 'CANCEL']), content: z.string().min(1).max(20_000) }).optional(),
+  // M19 T7b: the name a student's e-mail comes from: their workspace's, at our own address.
+  fromName: z.string().min(1).max(120).optional(),
 });
 export type MailSend = z.infer<typeof MailSend>;
 

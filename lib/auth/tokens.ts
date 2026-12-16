@@ -6,7 +6,7 @@ import { resetEmail } from '@/lib/domain/email-templates';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
 import { User } from '@/lib/models/user';
-import { mailQueue } from '@/lib/queue';
+import { CODE_FIRST, mailQueue } from '@/lib/queue';
 
 // M07: `github` is the 10-minute state of linking a GitHub account (T4). M16 (MOB-03 on
 // 26 Nov 2026): `github-app` is the same state started from the mobile app, whose browser has no LMS cookie.
@@ -36,6 +36,7 @@ export async function queueResetLink(user: { id: string; name: string; email: st
   const link = await passwordLink({ uid: user.id, sv: user.sessionVersion, purpose: 'reset' });
   await mailQueue().add('send', resetEmail({ to: user.email, name: user.name, link }), {
     jobId: `mail-reset-${user.id}-${Math.floor(Date.now() / 60_000)}`,
+    ...CODE_FIRST,
   });
 }
 

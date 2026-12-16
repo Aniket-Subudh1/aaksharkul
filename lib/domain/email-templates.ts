@@ -1,5 +1,6 @@
 import { BRAND } from '@/lib/schemas/common';
 import type { MailSend } from '@/lib/schemas/jobs';
+import type { WorkspaceKind } from '@/lib/schemas/modules';
 
 type Recipient = { to: string; name: string; link: string };
 
@@ -21,9 +22,21 @@ const LABEL = 'font-size:13px;font-weight:400';
 const TABLE = 'role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"';
 const SIGN_OFF = `\n\n—\n${BRAND.product} · ${BRAND.legal}\n`;
 
+// The workspace an e-mail to its students comes from (M19 T7b): its name and its kind's building at the top.
+export type School = { name: string; kind: WorkspaceKind };
+
 // `origin` is the LMS's address, taken from the email's own link, for the mark beside the wordmark (as on the
-// sign-in screens); a client that blocks images still shows the wordmark.
-function layout(mail: { origin: string; preview: string; label: string; heading: string; body: string }): string {
+// sign-in screens); a client that blocks images still shows the wordmark. T7b: an e-mail to a workspace's students shows
+// that workspace instead, and our name only at the foot.
+function layout(mail: {
+  origin: string;
+  preview: string;
+  label: string;
+  heading: string;
+  body: string;
+  school?: School;
+}): string {
+  const { school } = mail;
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light">' +
@@ -34,18 +47,22 @@ function layout(mail: { origin: string; preview: string; label: string; heading:
     `<table ${TABLE} style="background:${PAGE}"><tr><td align="center" style="padding:28px 12px 36px">` +
     `<table ${TABLE} style="max-width:560px">` +
     '<tr><td style="padding:0 2px 16px"><table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>' +
-    `<td style="padding-right:10px;vertical-align:middle"><img src="${escapeHtml(mail.origin)}/brand/logo-email.png" width="28" height="28" alt="" style="display:block;border:0"></td>` +
-    '<td style="vertical-align:middle;line-height:1.3">' +
-    `<div style="font-family:Eczar,Georgia,'Times New Roman',serif;font-size:20px;font-weight:600;line-height:1.1;color:${INK}">${BRAND.product}</div>` +
-    `<div style="${LABEL};font-size:11px;${MUTED}">Learning Management System</div>` +
-    '</td></tr></table></td></tr>' +
+    (school
+      ? `<td style="padding-right:10px;vertical-align:middle"><img src="${escapeHtml(mail.origin)}/art/tile-${school.kind}.webp" width="32" height="32" alt="" style="display:block;border:0"></td>` +
+        `<td style="vertical-align:middle;font-size:17px;font-weight:600;line-height:1.2;color:${INK}">${escapeHtml(school.name)}</td>`
+      : `<td style="padding-right:10px;vertical-align:middle"><img src="${escapeHtml(mail.origin)}/brand/logo-email.png" width="28" height="28" alt="" style="display:block;border:0"></td>` +
+        '<td style="vertical-align:middle;line-height:1.3">' +
+        `<div style="font-family:Eczar,Georgia,'Times New Roman',serif;font-size:20px;font-weight:600;line-height:1.1;color:${INK}">${BRAND.product}</div>` +
+        `<div style="${LABEL};font-size:11px;${MUTED}">Learning Management System</div></td>`) +
+    '</tr></table></td></tr>' +
     `<tr><td style="background:${CARD};border:1px solid ${HAIRLINE};border-radius:20px;padding:28px 28px 26px;font-size:14px;line-height:1.6">` +
     `<p style="margin:0 0 6px;${LABEL};${MUTED}">${escapeHtml(mail.label)}</p>` +
     `<h1 style="margin:0 0 18px;font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-0.01em;color:${INK}">${escapeHtml(mail.heading)}</h1>` +
     mail.body +
     '</td></tr>' +
     `<tr><td style="padding:18px 12px 0;font-size:12px;line-height:1.6;${MUTED};text-align:center">` +
-    `${BRAND.legal}<br>Sent by ${BRAND.product}</td></tr>` +
+    (school ? `Powered by ${BRAND.product} · ${BRAND.legal}` : `${BRAND.legal}<br>Sent by ${BRAND.product}`) +
+    '</td></tr>' +
     '</table></td></tr></table></body></html>'
   );
 }
@@ -239,6 +256,36 @@ const dateTimeFormat = new Intl.DateTimeFormat('en-IN', {
   hour: 'numeric',
   minute: '2-digit',
 });
+
+// M19 T7b (LRN-02): the code a student signs in with at their workspace's address. It comes from the workspace's name
+// and shows its building; the code is in the subject too, so a phone's notification shows it. Nobody's name is in it:
+// someone new gives theirs only after the code.
+export function learnerCodeEmail(mail: { to: string; code: string; school: School; link: string }): MailSend {
+  const { name } = mail.school;
+  return {
+    to: mail.to,
+    fromName: name,
+    subject: subjectOf(`${mail.code} is your code for ${name}`),
+    text:
+      `Hello,\n\nYour code to sign in to ${name} is:\n\n    ${mail.code}\n\n` +
+      `Type it on the sign-in page. It works for 10 minutes.\n\nBack to sign-in: ${mail.link}\n\n` +
+      `If you didn't ask for it, ignore this e-mail: nobody can sign in without the code.\n\n—\n${name} · Powered by ${BRAND.product}\n`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: `Your code is ${mail.code}. It works for 10 minutes.`,
+      label: 'Sign-in code',
+      heading: `Sign in to ${name}`,
+      school: mail.school,
+      body:
+        paragraph('Hello,') +
+        paragraph('Here is your code. Type it on the sign-in page.') +
+        codeBox('Your code', mail.code, 'It works for 10 minutes.') +
+        button('Back to sign-in', mail.link) +
+        note("If you didn't ask for it, ignore this e-mail: nobody can sign in without the code.") +
+        fallbackLink(mail.link),
+    }),
+  };
+}
 
 // TP-03: the one-time code a guest confirms. It is in the subject too, so a phone's notification shows it.
 export function guestCodeEmail(mail: { to: string; name: string; code: string; test: string; link: string }): MailSend {

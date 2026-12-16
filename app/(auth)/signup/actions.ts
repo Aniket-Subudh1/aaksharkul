@@ -23,7 +23,7 @@ import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { Otp } from '@/lib/models/otp';
 import { User } from '@/lib/models/user';
-import { mailQueue } from '@/lib/queue';
+import { CODE_FIRST, mailQueue } from '@/lib/queue';
 import { clientIp, limit } from '@/lib/rate-limit';
 import { ConfirmSignupInput, ResendSignupInput, SignupInput } from '@/lib/schemas/auth';
 import { CreateWorkspaceInput } from '@/lib/schemas/workspace';
@@ -48,7 +48,7 @@ async function mailCode(otpId: string, email: string, name: string, code: string
     account && account.status !== 'invited'
       ? accountExistsEmail({ to: email, name: account.name, link: `${app}/login`, resetLink: `${app}/forgot-password` })
       : signupCodeEmail({ to: email, name, code, link: `${app}${codeStep(otpId, next)}` });
-  await mailQueue().add('send', mail, { jobId: `mail-signup-${otpId}-${Date.now()}` });
+  await mailQueue().add('send', mail, { jobId: `mail-signup-${otpId}-${Date.now()}`, ...CODE_FIRST });
 }
 
 // Step 1. The password is kept only as a hash until the code confirms the address.
@@ -97,7 +97,7 @@ export const confirmSignup = publicAction(ConfirmSignupInput, async ({ otpId, co
     { $inc: { attempts: 1 } },
     { returnDocument: 'after' },
   ).lean();
-  if (!otp?.passwordHash) {
+  if (!otp?.passwordHash || !otp.name) {
     const spent = await Otp.exists({ _id: otpId, purpose: 'signup', attempts: { $gte: OTP_TRIES } });
     throw new AppError('CLOSED', spent ? 'There are no tries left for that code. Send a new one.' : EXPIRED);
   }
@@ -150,7 +150,7 @@ export const confirmSignup = publicAction(ConfirmSignupInput, async ({ otpId, co
 export const resendSignupCode = publicAction(ResendSignupInput, async ({ otpId, next }) => {
   await db();
   const otp = await Otp.findOne({ _id: otpId, purpose: 'signup' }, { email: 1, name: 1, sentAt: 1 }).lean();
-  if (!otp) throw new AppError('CLOSED', 'This sign-up has expired. Start again.');
+  if (!otp?.name) throw new AppError('CLOSED', 'This sign-up has expired. Start again.');
   await limit('signup-email', otp.email, 5, 15 * MINUTE);
   if (otp.sentAt && Date.now() - otp.sentAt.getTime() < RESEND_AFTER_MS) {
     throw new AppError('RATE_LIMITED', 'Wait a minute after the last code before asking for another.');

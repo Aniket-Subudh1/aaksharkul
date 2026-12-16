@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { MODULE_KEYS, WORKSPACE_KINDS } from '@/lib/schemas/modules';
-import { RESERVED_SLUGS, SLUG_PATTERN, WORKSPACE_LIMITS, WORKSPACE_STATUSES } from '@/lib/schemas/workspace';
+import { JOINING, RESERVED_SLUGS, SLUG_PATTERN, WORKSPACE_LIMITS, WORKSPACE_STATUSES } from '@/lib/schemas/workspace';
 
 // M19 (WSP-02, WSP-09): a customer's own space, platform-wide. Every tenant-owned record names one by `workspaceId`.
 const workspaceSchema = new Schema(
@@ -30,6 +30,8 @@ const workspaceSchema = new Schema(
     },
     status: { type: String, enum: WORKSPACE_STATUSES, required: true, default: 'active' },
     suspendedReason: { type: String, trim: true, maxlength: WORKSPACE_LIMITS.suspendedReason },
+    // T7b (LRN-05): a University adds its students (createWorkspaceFor); the others let anyone in.
+    joining: { type: String, enum: JOINING, required: true, default: 'anyone' },
     ownerId: { type: Schema.Types.ObjectId, required: true },
     // The owner, or the superadmin who made it for a customer.
     createdBy: { type: Schema.Types.ObjectId, required: true },

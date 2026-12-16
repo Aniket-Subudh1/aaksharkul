@@ -1,8 +1,12 @@
 import 'server-only';
 import { cache } from 'react';
 import { headers } from 'next/headers';
+import { db } from '@/lib/db';
 import { classifyHost, normalizeHost, type HostKind } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
+import { Workspace } from '@/lib/models/workspace';
+import type { WorkspaceKind } from '@/lib/schemas/modules';
+import type { Joining } from '@/lib/schemas/workspace';
 
 export type RequestHost = { host: string; kind: HostKind };
 
@@ -16,4 +20,24 @@ export const requestHost = cache(async (): Promise<RequestHost | null> => {
   const { APP_URL, SITE_DOMAIN } = env();
   const kind = classifyHost(host, new URL(APP_URL).hostname, SITE_DOMAIN);
   return kind && { host, kind };
+});
+
+// A workspace as its address shows it to students.
+export type School = { id: string; slug: string; name: string; kind: WorkspaceKind; joining: Joining };
+
+// Read live, so a suspended workspace answers nothing at once.
+export async function schoolOf(slug: string): Promise<School | null> {
+  await db();
+  const found = await Workspace.findOne({ slug, status: 'active' }, { slug: 1, name: 1, kind: 1, joining: 1 }).lean();
+  return (
+    found && { id: String(found._id), slug: found.slug, name: found.name, kind: found.kind, joining: found.joining }
+  );
+}
+
+// The workspace this address names, with the host as typed: null on the main site and for an address nobody has.
+export const hostSchool = cache(async (): Promise<{ school: School; host: string } | null> => {
+  const place = await requestHost();
+  if (place?.kind.at !== 'address') return null;
+  const school = await schoolOf(place.kind.slug);
+  return school && { school, host: place.host };
 });

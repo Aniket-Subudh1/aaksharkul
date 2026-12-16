@@ -113,10 +113,15 @@ export function redis(): Redis {
   return globalForQueue.redis;
 }
 
+// M19 T7b (02 §11): every mail job waits behind the codes and password links, which are added with `CODE_FIRST`:
+// BullMQ runs a job with no priority before any that has one, so a code never waits behind a notice to 10,000 people.
+export const CODE_FIRST = { priority: 0 } as const;
+
 export function mailQueue(): MailQueue {
   globalForQueue.mail ??= new TenantQueue<MailData, MailName>('mail', {
     connection: redis(),
     defaultJobOptions: {
+      priority: 10,
       attempts: 5,
       backoff: { type: 'exponential', delay: 30_000 },
       removeOnComplete: 1000,

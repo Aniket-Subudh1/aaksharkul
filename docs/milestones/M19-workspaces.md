@@ -661,7 +661,7 @@ Cache tags expired: the actor's `screens` tag always (02 §6.2); none server-sid
 - `POST /api/mobile/v1/auth/sign-in`: the token's `ws` is the most recently used membership where the person learns.
 - `GET /api/mobile/v1/me`: adds `workspace: { slug, name }` and `workspaces: [{ slug, name }]` (where they learn).
 - `POST /api/mobile/v1/me/workspace` `{ slug }`: checks the membership, revokes the old `jti`, answers a new token for that workspace.
-- **T7b:** `POST …/auth/code` `{ school, email }` → `{ otpId }`, `POST …/auth/confirm` `{ otpId, code, name? }` and `POST …/auth/pin` `{ school, loginId, pin }` run the functions of §8.9 and answer with a token (or `needsName: true`). `school` is the workspace's slug. `POST …/auth/sign-in` with a password stays for students who have one. The token's lifetime stays 12 hours until the app's maintainer asks for more (§19 Q4).
+- **T7b:** `POST …/auth/code` `{ school, email }` → `{ otpId }`, `POST …/auth/confirm` `{ school, otpId, code, name? }` and `POST …/auth/pin` `{ school, loginId, pin }` run the functions of §8.9 and answer with a token (or `needsName: true`). `school` is the workspace's slug. `POST …/auth/sign-in` with a password stays for students who have one. The token's lifetime stays 12 hours until the app's maintainer asks for more (§19 Q4).
 - Notifications and the unread count are those of the token's workspace; a test link of another workspace is `404`, as the app could not open its test.
 
 ### 8.7 Jobs (T4)
@@ -705,10 +705,12 @@ Cache tags expired: the actor's `screens` tag always (02 §6.2); none server-sid
   - An hourly limit counts only codes to people the workspace does not know (S13). Past it no code leaves, and the code step, for everyone while it lasts, adds "Many people are asking for codes right now. If yours has not come in five minutes, send a new one." So the page is never false and never says who is known.
 - **`confirmCode(workspace, otpId, code, name?)`:** as a sign-up's: five tries, ten minutes from `sentAt`. Then, in order:
   1. the account is `disabled` → "This account has been turned off.";
-  2. no account, or one whose owner never gave a name, and no `name` → the form asks for it; the try is given back and the code still counts, so the name arrives together with the code and nothing is remembered between the two;
-  3. a membership that is suspended or past its last day → J11's words;
-  4. no membership: `joining` is `added` → "You have not been added to … yet."; `anyone` → a membership with the Student role, `addedBy` the person themselves;
-  5. the account is made, or an `invited` one becomes `active`, without a password; the row is deleted; the session is made.
+  2. a membership that is suspended or past its last day → J11's words;
+  3. no membership and `joining` is `added` → "You have not been added to … yet.", in place of the name (J9);
+  4. no account, or one whose owner never gave a name (`invited`), and no `name` → the form asks for it; the try is given back and the code still counts, so the name arrives together with the code and nothing is remembered between the two;
+  5. the row is deleted, so the code works once; the account is made, or an `invited` one becomes `active` with the name typed, without a password; with no membership and `joining` `anyone`, a membership with the Student role, `addedBy` the person themselves; the session is made.
+
+  A refusal in steps 1 to 3 deletes the row too, and makes nothing.
 - **`checkPin(workspace, loginId, pin)`:** one read by `{ workspaceId, loginId }`, then argon2. An ID that does not exist is checked against a fixed hash, so it takes as long. The same answer for both.
 - **The session** is `signIn` with the host, `shared` and `at`. `lastUsedAt` and `lastLoginAt` are set.
 - **IDs** (`lib/data/student-ids.ts`): `giveIds(people)` takes `lastStudentNo` forward by as many as have no ID of their own, draws the PINs with `randomInt`, hashes them, and answers them once. An ID already taken is refused by name.

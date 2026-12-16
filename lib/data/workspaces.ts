@@ -41,6 +41,7 @@ export async function createWorkspaceFor(
               slug,
               kind,
               modules: [...KIND_MODULES[kind]],
+              joining: kind === 'university' ? 'added' : 'anyone',
               ownerId: owner.id,
               createdBy: owner.id,
             },
