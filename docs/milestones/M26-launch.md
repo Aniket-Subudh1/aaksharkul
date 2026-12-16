@@ -2,12 +2,13 @@
 
 | | |
 |---|---|
-| Depends on | **M19:** the tenant plugin and `withWorkspace`/`acrossWorkspaces` (02 §7), `tests/integration/isolation.test.ts` with its guard over every `lib/data` export, `scripts/seed-load.ts` spread over 221 workspaces (M19 §15.4), the superadmin console `/platform` with its workspace side panel (`/platform?workspace=<id>`) and `/platform/health` (M19 §7.7), the cookie `{ uid, sv, ws }`. **M20:** the module registry and the worker's module gate (02 §10), `tests/e2e/ux.spec.ts` (04-UX §5 item 3), the profile and sign-up screens in the read-first pattern. **M21:** the legal pages (STO-13), orders and invoices, earnings with a payable date and payouts with a paid date, the checkout's account step, the platform settings the superadmin edits (refund window, payout schedule), the `(public)` route group. **M22:** the HLS ladder and its segment length, the player's progress beacon kept at `app/api/beacon`, originals in Infrequent Access storage (VID-08). **M23:** broadcast viewers report watched seconds like recorded video; bulk invites and test series enqueue through `lib/queue.ts`. **M24:** locks on marks in the `evaluation` module (which records erasure keeps). **M25:** how sub-addresses and own domains reach the servers (through Cloudflare or not), because the client-IP rule (§11) depends on it |
-| Requirements | LCH-01, LCH-02, LCH-03, LCH-04, LCH-05, LCH-06, LCH-07 (01 §12.8) |
-| Decisions | D1, D2, D3, D5, D6, D12, D13, D15, D17 (01 §3) |
+| Depends on | **M19:** the tenant plugin and `withWorkspace`/`acrossWorkspaces` (02 §7), `tests/integration/isolation.test.ts` with its guard over every `lib/data` export, `scripts/seed-load.ts` spread over 221 workspaces (M19 §15.4), the superadmin console `/platform` with its workspace side panel (`/platform?workspace=<id>`) and `/platform/health` (M19 §7.7), the cookie `{ uid, sv, ws }`. **M20:** the module registry and the worker's module gate (02 §10), `tests/e2e/ux.spec.ts` (04-UX §5 item 3), the profile and sign-up screens in the read-first pattern. **M21:** the legal pages (STO-13), orders and invoices, earnings with a payable date and payouts with a paid date, the checkout's account step, the platform settings the superadmin edits (refund window, payout schedule), the `(public)` route group. **M22:** the HLS ladder and its segment length, the player's progress beacon kept at `app/api/beacon`, originals in Infrequent Access storage (VID-08). **M23:** broadcast viewers report watched seconds like recorded video; bulk invites enqueue through `lib/queue.ts`. **M24:** locks on marks in the `evaluation` module (which records erasure keeps). **M19 T7b:** every workspace's address, sign-in by code or by ID and PIN, the `X-Forwarded-Host` rule. **M20b:** the exam-start load script. **M25:** how own domains reach the servers (through Cloudflare or not), because the client-IP rule (§11) depends on it |
+| Requirements | LCH-01, LCH-02, LCH-03, LCH-04, LCH-05, LCH-06, LCH-07, LCH-08, LCH-09 (01 §12.8) |
+| Decisions | D1, D2, D3, D5, D6, D12, D13, D15, D17, D19 (01 §3) |
+| Cases | `05-CASES.md` S18, S19, W1, W5, W6, G6, T12 |
 | Modules | none added; `engagement`, `proctoring` and `live` (focus time) change for learners under 18 (§10.6) |
 | Permissions | none added; every new screen except the learner's own is superadmin-only (01 §7.5) |
-| Collections | New: `consents`, `supportrequests`, `erasures`, `workspaceusages`, `backupruns`, `breachnotices`, `trashedobjects`. Changed: `users` (age and guardian), `workspaces` (education flag, limit overrides, storage counter), the platform settings of M21 (four groups) |
+| Collections | New: `consents`, `supportrequests`, `erasures`, `workspaceusages`, `backupruns`, `breachnotices`, `trashedobjects`, `workspaceexports`, `suppressions`. Changed: `users` (age and guardian), `workspaces` (education flag, limit overrides, storage counter, `closing`, `senderId`), `memberships` (`bouncedAt`), the platform settings of M21 (four groups) |
 | Routes | New: `(public)/support`, `(platform)/platform/support`, `api/health/platform`. Changed: `(auth)/signup`, the invitation and reset password page, `(auth)/t/[token]` (guest sign-up), `(app)/profile`, `(platform)/platform` (workspace panel sections), `(platform)/platform/health`, `api/files/[...key]`, `api/beacon`, `api/webhooks/live`. Removed: — |
 | Packages | — (k6, `lk`, MongoDB Database Tools and Caddy are tools on hosts, not dependencies) |
 | Env vars | Added: `HEALTH_KEY`, `BACKUP_MONGODB_URI`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` (build time), `DEPLOYMENT_VERSION` (build time). Removed: — |
@@ -92,6 +93,8 @@ What exists at the end: the gate of §3.3 walked and signed; the isolation suite
 - **LCH-05** Published reply, complaint, privacy and payout commitments, and the measurement of each.
 - **LCH-06** Per-workspace ceilings on changes and uploads, fair queues, storage thresholds; the client IP made trustworthy behind Cloudflare.
 - **LCH-07** (Should, built) Usage counters per workspace and day; the estimated cost of each workspace and of each learner on the superadmin's screens.
+- **LCH-08** The Owner exports everything in the workspace, and closes it with 30 days to change their mind (§8.7). Refused while paid access runs or money is owed.
+- **LCH-09** Bounces and complaints from the mail service stop mail to that address and show on People; every workspace has its own sender record at the mail service, so one bad list never stops another's mail, sign-in codes above all (§8.8).
 
 ### 3.2 Out
 
@@ -99,7 +102,7 @@ What exists at the end: the gate of §3.3 walked and signed; the isolation suite
 |---|---|
 | Choosing and buying hosting | An owner decision (§19 Q1, Q2); the tasks run on whatever is chosen |
 | DigiLocker or any identity token for a parent | Not researched; needed only if counsel says self-declaration is not "verifiable" (§19 Q4) |
-| Exporting or closing a whole workspace | W5 promises it; no requirement id covers it (01 §12; §19 Q11) |
+
 | A per-workspace page-render limit | A render cannot answer 429 cleanly and `proxy.ts` must stay free of I/O (02 §5.1); covered by edge limits and suspension (§10.3, §18) |
 | Paid DRM, SMS, WhatsApp, abandoned-checkout messages | 01 §10.2 |
 | Changing M21's legal page texts or M22–M25 features | Their milestones; M26 checks them in the gate |
@@ -125,6 +128,9 @@ Each item has an owner and a check. Gate A is walked before the first paid sale;
 | A11 | Secrets: production values unique and random; `SESSION_PASSWORD` not shared with any other environment; R2 tokens scoped one bucket each | @dev | Walk 03 §5.6 on the servers |
 | A12 | UX audit of every screen against `04-UX.md`, the automated check included (04-UX §5 item 5) | @dev, @owner | AC-M26-25 |
 | A13 | `npm audit --omit=dev`: no high or critical finding without a recorded decision | @dev | Command output |
+| A14 | The exam-start bar of M20b §12 met on the production servers: 5,000 students start a test in a minute | @dev | k6 summary in `PROGRESS.md` |
+| A15 | The mail service's sender record for each workspace in place, bounces wired to LCH-09, SPF, DKIM and DMARC published | @dev | AC-M26-27 |
+| A16 | The student app signs in by code or by ID and PIN and lists the person's schools (M19 Q14) | @owner (the app's maintainer) | The app's release |
 
 **Gate B — before 13 May 2027 (DPDP Rules 3, 5–16)**
 
@@ -140,6 +146,7 @@ Each item has an owner and a check. Gate A is walked before the first paid sale;
 | B8 | Export and erasure work end to end; requests answered within 30 days (law: 90) | @dev | AC-M26-18, -19 |
 | B9 | Privacy contact published (Rule 9) and requests possible through the support form (Rule 14) | @owner | Open the notice and `/support` |
 | B10 | Processor terms for workspaces in M21's terms, if counsel says the platform processes for them (§19 Q4) | @owner | The terms page |
+| B11 | Consent asked on the students' door too: the code step's name screen (M19 J9) and the ID sheet (a workspace that makes IDs for children records that their parents agreed, §19 Q15) | @dev | AC-M26-26 |
 
 ## 4. Journeys
 
@@ -168,6 +175,10 @@ Words in quotes are on screen. "Typed" counts entries a person types.
 **J11 · Something breaks at night.** The worker stops. Within 2 minutes `/api/health/platform` answers 503 `worker: no worker on mail, compute`; the outside monitor alerts the owner's phone. `/platform/health` → "Alerts now" shows the same line.
 
 **J12 · A breach.** `/platform/health` → "Report a data breach" → step 1 "What happened": "When did you become aware?" (date and time), "What happened", "What it means for people", "What we are doing", "What people can do" → "Next" → step 2 "Who to tell": radio "Everyone", "People in some workspaces" (search with checkboxes), "A list of e-mail addresses" (text area, one per line) → "Send notice to 1,240 people". The breach row then shows "CERT-In report due 14:20 today" and "Board report due 11 Mar 08:20", each with "Mark as sent".
+
+**J13 · The Owner exports and closes the workspace (LCH-08).** Settings → **Workspace** → **Export everything**: "We'll e-mail you a link when the file is ready." The file is a workbook per area (people, courses and lessons with their file names, tests with questions and answers, marks, attendance, sales) and the files themselves in one archive, both kept 7 days. **Close workspace** (the Owner, with the password): refused while a student's paid access runs ("12 students paid for courses that are still open. Refund them or wait until their access ends.") or a payout is due. Otherwise: "Asha's Physics Classes closes on 16 Jan 2027. Until then you can open it again from Settings. Its students are told today." On that day the address shows M19 J14's page; data is erased 30 days later by §10.7, invoices kept.
+
+**J14 · A student's e-mail bounces (LCH-09).** The mail service reports a hard bounce: that address gets no more mail from anyone; the person's row on People shows "E-mails to this address bounce" with **Change e-mail** (M19 WSP-17). The student can still sign in with an ID and a PIN, or after a teacher moves them to a working e-mail.
 
 ## 5. Data model
 
@@ -353,6 +364,18 @@ Every function below runs its queries in a scope: a viewer's (`action()`), `with
 | `tests/load/autosave.js` | new | 600 takers saving every 2 s (300 a second, `components/assessment-runner.tsx:91`) for 10 minutes, same thresholds |
 | `tests/load/step.js` | new | `ramping-arrival-rate` over `pages.js`'s mix from 150 to 900 a second in steps of 150, 3 minutes each; reports the last step under the thresholds (the knee) |
 
+### 8.7 Export and closing (LCH-08)
+
+- `exportWorkspace` (the Owner) queues `worker/jobs/privacy.ts` `workspaceExport`: one `withWorkspace` pass, each collection in pages of 1,000, written as M24's Excel files (`write-excel-file`) and the stored files listed; the archive of files is made by the storage adapter's copy into `<ws>/workspace-export/…`; a `workspaceexports` row with its keys, 7 days.
+- `closeWorkspace` sets `closing: { at, by, until }`; `cancelClosing` clears it; the nightly sweep suspends at `until` and schedules the erasure of §10.7 for 30 days later. Audit `workspace.closing`, `workspace.closed`.
+- Settles §19 Q11 and W5.
+
+### 8.8 Bounces and one sender record per workspace (LCH-09)
+
+- **The service.** Amazon SES is the model's (`video-live-and-hosting-cost.md` §5): it reviews a sender at a 5 % bounce rate and may pause it at 10 %, and 0.1 % and 0.5 % for complaints. It offers **tenants**: a configuration set and a tenant for each workspace, at $0.005 a tenant a month and $0.005 per 1,000 e-mails, chosen by the SMTP header `X-SES-TENANT` ([SES tenants](https://docs.aws.amazon.com/ses/latest/dg/tenants.html), [prices](https://aws.amazon.com/ses/pricing/), read 17 Dec 2026). `lib/integrations/mail.ts` gains `createSender(workspaceId)` and adds the header from `MailSend.senderId`; the platform's own mail (sign-up, staff resets) has its own tenant.
+- **Bounces and complaints** come by the service's notifications to `POST /api/webhooks/mail` (signed by the service; the adapter checks it), which writes a `suppressions` row `{ email, kind, at }` (platform-wide) and `bouncedAt` on that e-mail's memberships. The mail job skips a suppressed address and says so in the log; People shows it.
+- **Paused tenant.** When the service pauses one workspace's tenant, that workspace's mail stops and the superadmin and the Owner are told; codes for its students go out through the platform's tenant, so nobody is locked out by a teacher's list.
+
 ## 9. Integrations
 
 - **R2 (storage adapter):** adds `headSize(key)` (`HeadObjectCommand`, `ContentLength`), `sumPrefix(prefix)` (`ListObjectsV2Command` with `ContinuationToken`, summing `Size`), and the `backup` target; all three commands are in the installed `@aws-sdk/client-s3` 3.1149.0 (verify their input types in `node_modules/@aws-sdk/client-s3/dist-types/commands/` as T4's first step). `uploadFromFile` returns the size it already reads. R2 implements `ListObjectsV2` and lifecycle, not versioning (checked, §2).
@@ -471,6 +494,9 @@ For each collection holding a person's data: `delete`, `anonymise` or `keep(reas
 | T14 | Load and cost on the real servers | `scripts/seed-load.ts`, `tests/load/{autosave,step}.js`, `lk load-test` record | AC-M26-04, -05 | `M26(load): the bar, the knee and the cost per learner on the real servers` |
 | T15 | UX audit | every screen; fixes in the files the audit names | AC-M26-25 | `M26(ux): every screen checked against 04-UX` |
 | T16 | Walk the gate | `PROGRESS.md` | §3.3 ticked with evidence | `M26(launch): the launch gate, walked` |
+| T17 | Export and close a workspace | `worker/jobs/privacy.ts`, `app/(app)/settings/actions.ts`, the sweep, `lib/models/workspace-export.ts` | J13; AC-M26-28 | `M26(leave): export everything and close a workspace` |
+| T18 | Bounces and senders | `lib/integrations/mail.ts`, `app/api/webhooks/mail/route.ts`, `lib/models/suppression.ts`, `worker/jobs/mail.ts`, People's row | J14; AC-M26-27 | `M26(mail): one sender record per workspace, and bounces that stop` |
+| T19 | The exam start on the real servers | `tests/load/exam-start.js` (M20b) against production | Gate A14 | `M26(exam-load): five thousand starts on the real servers` |
 
 **T0.** No code. If a fact differs from this file, change the file before the task that uses it.
 **T2.** The list of attempt actions is checked by a test that every action in `app/(attempt)/**/actions.ts` is declared `{ attempt: true }` and nothing else is.
@@ -539,6 +565,9 @@ For each collection holding a person's data: `delete`, `anonymise` or `keep(reas
 | AC-M26-23 | `recountStorage` agrees with the counter within 1 % after uploads, replacements and deletions | Staging run |
 | AC-M26-24 | No page served has a script from another origin | Probe assertion |
 | AC-M26-25 | `tests/e2e/ux.spec.ts` passes on every listed page at 1366×768 and 360×800, and the hand audit has no open finding without the owner's recorded approval | Test output; `PROGRESS.md` |
+| AC-M26-26 | A student who signs in for the first time at an address, by code or by ID, is asked the notice and the age step before anything else | `privacy.spec.ts` |
+| AC-M26-27 | A hard bounce stops mail to that address and shows on People; one workspace's paused sender record stops no other's mail, and its students still get codes | Integration with the adapter mocked; a staging run |
+| AC-M26-28 | An export holds every collection of the workspace and nothing of another; closing is refused while paid access runs, and can be undone for 30 days | Integration; open the file |
 
 ## 17. Validation checklist
 
@@ -555,6 +584,8 @@ For each collection holding a person's data: `delete`, `anonymise` or `keep(reas
 - [ ] Read last night's backup run; restore it on the scratch server and note the time.
 - [ ] Run a breach drill to your own two addresses; read both e-mails; mark the deadlines sent.
 - [ ] Every screen of M26 at 1366×768 and 360×800: main information and main button without scrolling (UX-21), one main button (UX-25), no pill used as a control (UX-16), read-only first (UX-01).
+- [ ] Export a workspace and open the file; close it, open it again the next day.
+- [ ] Make an address bounce (the service's simulator): People shows it, and no more mail goes there.
 
 ## 18. Risks
 
@@ -586,7 +617,10 @@ For each collection holding a person's data: `delete`, `anonymise` or `keep(reas
 | Q8 | Dumps kept 36 days (erased data gone from backups in that time), or longer? A second copy of video originals ($0.01/GB-month in Infrequent Access: about $75 a month for 7.5 TB)? | @owner | 36 days; no copy of originals until files pass 1 TB | T11 |
 | Q9 | Recovery targets? | @owner | Data lost at most 24 hours with dumps alone (minutes with the managed service's point-in-time restore); back within 4 hours | T11's drill pass mark |
 | Q10 | CERT-In's 180 days of logs "within the Indian jurisdiction": does an R2 copy abroad suffice? | @dev (with counsel) | Keep 180 days on the India-hosted backup server's disk as well (journald and Caddy retention), which Q1's answer makes free | T8, T12 |
-| Q11 | W5 promises a workspace's own export (and a way to leave); no requirement id builds it | @owner | Add LCH-08 "A workspace owner exports all of the workspace's data and can close it" (Should) to this milestone | — |
+| Q11 | W5 promises a workspace's own export (and a way to leave); no requirement id builds it | @owner | Settled 17 Dec 2026: LCH-08, built here | — |
 | Q12 | M21's platform settings: if M21 names them differently, M26's four groups follow M21's names | @dev | Follow M21 | T1 |
 | Q13 | The notice modal of J4 cannot be closed with Esc (exception to UX-08) | @owner | Approve: it is a gate, with "Delete my account instead" as the way out | T5 |
 | Q14 | 01 §7.5 has the console list storage per workspace from M19; nothing counts it before M26 | @owner | M19 shows "—" until M26's first recount | — |
+| Q15 | A school that makes IDs for children: is the school's own consent from parents enough, recorded as a tick when it makes IDs, or must each parent agree with us? | @owner (counsel) | The school's, recorded with the date and who ticked; a school is the "educational institution" of the Fourth Schedule | B11 |
+| Q16 | Which mail service: Amazon SES with tenants, or another with the same separation? | @owner | SES: the cheapest, and tenants answer LCH-09 | T18 |
+| Q17 | Close a workspace whose Owner cannot be reached? | @owner | Only after M19's transfer (WSP-18), never by the superadmin alone | — |

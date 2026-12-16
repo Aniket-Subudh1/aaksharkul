@@ -549,6 +549,7 @@ On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'
 - **Student app:** only student accounts sign in. The bearer token seals `{ purpose: 'mobile', uid, sv, ws, jti, exp }` (12 hours; `ws` is the one workspace it works in, another needs another token from `POST me/workspace`) and is checked like the cookie; signing one device out stores `mobile-revoked:<jti>` in Redis until it expires.
 - **Cross-site:** Server Actions are POST-only and Next checks `Origin`; `/api/beacon` relies on the `sameSite=lax` cookie; webhooks on signatures; a browser never sends the app's bearer header on its own.
 - From M19: the cookie becomes `{ uid, sv, ws, entry? }`, sign-up needs an emailed code, and the app's token carries `ws` (`02-ARCHITECTURE.md` §8).
+- From M19 T7b: students sign in on their workspace's address with an e-mailed code or an ID and a PIN, never a password; that session holds the host it was made for, lives 30 days (3 hours on a shared computer) and carries no permission, and staff are looked for by `viewer.staffId` (`02-ARCHITECTURE.md` §8.5).
 
 ### 5.9 Assessment secrecy
 

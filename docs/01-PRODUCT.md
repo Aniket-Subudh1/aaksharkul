@@ -14,7 +14,7 @@ What Aaksharkul is, who it is for, what its owner decided, and what is in and ou
 
 ## 2. What the owner asked for
 
-Each request is quoted from the owner's messages of 16 Dec 2026, unchanged except for the omissions marked "…".
+Each request is quoted from the owner's messages of 16 Dec 2026 (R11 and R12: 17 Dec), unchanged except for the omissions marked "…".
 
 | # | Request | In his words |
 |---|---|---|
@@ -28,10 +28,12 @@ Each request is quoted from the owner's messages of 16 Dec 2026, unchanged excep
 | R8 | Research to world standard | "so much research in detail … be the best in the world very best in the world with best architecure follow the best books, system design articles, the new tested tech to make it scalable and extremely cheap for student and the most imp the market reseach which will decide what we need in our product" |
 | R9 | New documents | "delete the existing docs and milestone it has and make really really detailed milestone for the new stuff we are gonna do" |
 | R10 | Build on everything decided | "take reference of each research and all my prompts in detail and all decisions we took to proceed with and all my answers and based on that we need to proceed" |
+| R11 | Students come for a teacher, not for a workspace; some customers only run tests (17 Dec 2026) | "the dashboard suppose to be different for student because he wont be sigining in for workspace it will only for the course or test … the wont be willing be to let them create the a workspace they will want just to login signin or create account where they can sell there course , test series … even if they continue with our domain aakhsarkul how will student from different workspace will login to there respective workspace , and in future there can be a situation where they can only use the platform to conduct tests only not any lms feature" |
+| R12 | Every case planned ahead (17 Dec 2026) | "find out am i missing a edge case or feature scope … multiple roles and persmission … branding stuff and also there can be things for the stundents find all the possible cases , scenario and based on that we need to plan things ahead" |
 
 ## 3. Decisions
 
-All taken by the owner on 16 Dec 2026, in answer to the questions shown. Where he wrote his own answer it is quoted in full. A milestone that implements a decision cites its number.
+Taken by the owner on 16 Dec 2026 (D18 to D24: 17 Dec), in answer to the questions shown. Where he wrote his own answer it is quoted in full. A milestone that implements a decision cites its number.
 
 | # | Question | Decision | What it means |
 |---|---|---|---|
@@ -39,7 +41,7 @@ All taken by the owner on 16 Dec 2026, in answer to the questions shown. Where h
 | D2 | The database was far from the app (M18) | **"Local for dev, measure server"** | Development uses a local database; the server's distance is measured, not assumed |
 | D3 | "Lakhs of users" (M18) | **"Scale-ready code + proof"** | Code that scales by adding servers, proved by load tests; no hosting spend until it is needed |
 | D4 | What happens to the old customer? | "its complete fresh for aquiring multiple types of user so old things go we need new better things and better cheap very scalable tech which cost pennies for very high load" | No obligation to the old customer. Its data, importers, labels and wording go. Technology is chosen by its cost at high load |
-| D5 | CO-PO, attainment, internal marks, grade sheets, exam exchange? | **"Optional modules, off by default"** | A teacher or institute never sees them. A university workspace gets them only when the superadmin turns them on; they can be charged for |
+| D5 | CO-PO, attainment, internal marks, grade sheets, exam exchange? | **"Optional modules, off by default"** | A teacher or institute never sees them. A university workspace gets them only when the superadmin turns them on; they can be charged for. **One exception, D20:** the Owner chooses between courses and tests, and only tests |
 | D6 | How do accounts and roles work? | "workspace could be based on the university or person or etc, lets say a university admin make a workspace and then he can add any email into it as per there required role which will also be very flexible where he can write his role and permission he is assigned with and along with that person can create his own workspace for his team or for his group of student, and i am superadmin who can view all workspaces and manage each and everything" | One account (an e-mail) can belong to many workspaces. A workspace's admin adds people by e-mail with a role, and can write roles of their own: a name and the permissions it gives. Anyone can create a workspace. The superadmin sees and manages every workspace |
 | D7 | Who receives a learner's money? (first answer) | "Platform collects, auto-splits" | **Replaced by D12**: the research found automatic splitting closed to a new company in India |
 | D8 | Rewrite or reshape? | **"Reshape this codebase"** | Keep the stack and the measured speed; change what is needed |
@@ -48,10 +50,17 @@ All taken by the owner on 16 Dec 2026, in answer to the questions shown. Where h
 | D11 | Which customer first? | **"Solo teacher and selling"** | Build order: teachers and selling, then institutes, then universities |
 | D12 | How does selling work at launch? | **"Platform is the seller"** | Aaksharkul sells the course, issues the invoice and pays the workspace its share on a schedule from its own account. 18 % GST applies to every sale; the platform carries refunds; tax is deducted on payouts. Automatic splitting comes once the platform's turnover passes Rs 40 lakh. A chartered accountant confirms the details before the first sale |
 | D13 | What does Aaksharkul charge? | **"No fixed fee; 5% own link, 20% marketplace"** | Free to start. The platform keeps 5 % of a sale when the learner came through the teacher's own link or coupon, 20 % when the marketplace brought them. Payment processing (about 2.2 %) is the platform's cost. The system records where each sale came from |
-| D14 | How is a workspace reached on the web? | "they can have subaddress after paying some amount they will be provide it under there domain and later on we will provide a webbuilder where they can create there own landing page which will have few templates as well they can customize logo and name and everything it will be in react and can be hosted on r2 for cheap" | Free workspaces live on the main site; a person switches workspace from the menu. A sub-address under the platform's domain, or the customer's own domain, is a paid add-on. Later, a site builder: templates, logo, name and more, written in React, published to R2 |
+| D14 | How is a workspace reached on the web? | "they can have subaddress after paying some amount they will be provide it under there domain and later on we will provide a webbuilder where they can create there own landing page which will have few templates as well they can customize logo and name and everything it will be in react and can be hosted on r2 for cheap" | **Changed by D18:** a sub-address is free. The customer's own domain and the site builder (templates, logo, name and more, written in React, published to R2) are the paid add-on. People who teach switch workspace from the menu on the main site |
 | D15 | What protects paid videos? | **"Free deterrents now, DRM later"** | At launch: links that expire, video cut into streaming pieces instead of one downloadable file, a moving watermark with the learner's name and phone number, and a limit on simultaneous sign-ins. Paid DRM later, as an add-on a workspace can buy |
 | D16 | What happens to the old documents? | **"Delete all, write a new set"** | The first build's documents, milestones and progress log are deleted (they remain in git at commit `e70b4ed`). This set replaces them. Code comments that cited old sections lose those citations |
 | D17 | The plan "Aaksharkul as a product" | **Approved** | The roadmap M19–M26 (§11) and the design in `02-ARCHITECTURE.md` |
+| D18 | Should every teacher get their own address free? | "1st one if it doesnt cost us any amount 2nd if we have to pay for it because we dont want to make loss" (the first: **"Free address, paid extras"**) | Every workspace has `<name>.<the platform's domain>`. It costs nothing more: Cloudflare proxies wildcard names on every plan and its free certificate covers them; the one cost is the platform's own domain, needed anyway. "Powered by Aaksharkul" shows on it. Paid: their own domain, the site builder, removing our name |
+| D19 | How does a student sign in on a teacher's address? | **"6-digit code by e-mail"**, and **"Yes, ID and PIN"** for those without an e-mail | No password for students: an e-mail and a code, signed in for 30 days; or an ID and a PIN the teacher gives them. On a shared computer, until the browser closes, the test is handed in, or nothing has been done for three hours. A code costs $0.10 per 1,000 e-mails. Teachers and staff keep their password |
+| D20 | A workspace that only runs tests: who decides? | **"Teacher picks when creating"** | "Courses and tests" or "Only tests", changed later in Settings. With only tests nothing about courses appears, and tests and series can be sold on their own |
+| D21 | Who is the seller on a teacher's own-brand site? | **"Our company for now"** | D12 stands. "Sold by Devsomeware Private Limited" shows where a student pays and on the invoice; the workspace's brand everywhere else. The teacher's own payment account is a later option for paid plans |
+| D22 | Students a teacher adds by hand after taking the money elsewhere? | **"Free up to 100 by hand"** | Students who buy here never count. Above 100 added by hand, a small monthly price per student, set later (Q-P5) |
+| D23 | May a teacher see their students' phone numbers? | **"Yes, if the student agrees"** | A tick when buying or joining shares the number with that workspace only |
+| D24 | Which student features get a place in the plan? | **"Ask a question under a lesson"** | Questions and answers under a lesson (M20). Offered and not chosen: practising mistakes, a report for parents, an Android app of the teacher's own |
 
 ## 4. Who it is for, and what the research says each needs
 
@@ -121,7 +130,7 @@ From the research's list of gaps (`creator-and-coaching-market.md` §6, `univers
 
 ### 6.1 Workspace
 
-A customer's own space: its name, people, courses, settings and sales. Anyone signed in creates one with one field, its name (D9). Free workspaces live on the main site, and a person who belongs to several switches between them from the menu (D14). A sub-address or the customer's own domain is a paid add-on (M25).
+A customer's own space: its name, people, courses, tests, settings and sales. Anyone signed in creates one with its name (D9) and one choice, courses and tests or only tests (D20). Each has an address of its own for its students (§6.5, D18); the people who teach in several switch between them from the menu on the main site. The customer's own domain is a paid add-on (M25).
 
 A workspace is **active** or **suspended**. Only the superadmin suspends one; its members cannot use it and its public pages are hidden until it is restored.
 
@@ -137,16 +146,17 @@ A kind is the starting set of modules and words. The superadmin can change a wor
 
 ### 6.3 Modules
 
-A module is a group of features that can be given to a workspace (R5). With a module off, nothing of it appears anywhere: no menu item, course tab, form field, setting, permission or job. Only the superadmin turns modules on or off (D5).
+A module is a group of features that can be given to a workspace (R5). With a module off, nothing of it appears anywhere: no menu item, course tab, form field, setting, permission or job. Only the superadmin turns modules on or off (D5), with one exception: the Owner turns `courses` on or off (D20).
 
 | Key | Name on screen | What it adds | Individual | Institute | University | Built |
 |---|---|---|---|---|---|---|
-| `core` | Courses | Courses, lessons (video, PDF, link), students, announcements, notifications, the course checklist | always | always | always | yes; reshaped in M20 |
+| `core` | The workspace | People and groups, roles, the brand, settings, notices, notifications, the activity log | always | always | always | yes; split from `courses` in M20 |
+| `courses` | Courses | Courses, lessons (video, PDF, link), students in a course, join links, announcements, questions under a lesson, the course checklist | on, or off with "Only tests" | on | on | yes; reshaped in M20 |
 | `assessments` | Quizzes and assignments | Quizzes, assignments, the question bank, grading with a simple score | on | on | on | yes |
 | `live` | Live classes | Live classes, meetings, attendance from who was present, recordings; broadcast for large classes | on | on | on | yes; broadcast in M23 |
-| `tests` | Tests | Tests shared by link, outside candidates, scorecards and test certificates | on | on | on | yes |
-| `store` | Selling | Price, course page, checkout, coupons, own-link tracking, earnings, reviews, course certificates | on | on | off | M21 |
-| `batches` | Batches | A course run for a group of students, with dates; bulk invites; test series | off | on | on | M23 |
+| `tests` | Tests | Tests for chosen people, groups or anyone with a link; the shared question bank; test series; scorecards and test certificates | on | on | on | yes; reshaped in M20b |
+| `store` | Selling | Price, a page for each course, test or series, checkout, coupons, own-link tracking, earnings, reviews, course certificates | on | on | off | M21 |
+| `batches` | Batches | A course run for a group of students, with dates; bulk invites; a series given to a batch | off | on | on | M23 |
 | `structure` | Academic structure | Schools, departments, programmes and their yearly intakes, terms, sections, course codes and credits | off | off | on | yes; reshaped in M24 |
 | `evaluation` | Internal marks | The marking policy, internal marks, records, locks, grade sheets, marks exchange with the exam section | off | off | on request | yes; reshaped in M24 |
 | `outcomes` | Outcomes (CO-PO) | Course outcomes, programme outcomes, their mapping, attainment | off | off | on request | yes; reshaped in M24 |
@@ -155,9 +165,11 @@ A module is a group of features that can be given to a workspace (R5). With a mo
 | `projects` | Projects | Project groups, a task board, GitHub, reviews | off | on request | on request | yes |
 | `engagement` | Engagement | An engagement score and trend for each student | off | on request | on request | yes |
 | `ai` | AI help | Drafting questions; suggesting outcomes and levels (a person always confirms) | off | on request | on request | yes |
-| `site` | Own address | A sub-address or own domain, and the site builder (paid) | off | off | off | M25 |
+| `site` | Own site | The workspace's own domain, the site builder, and our name removed (paid) | off | off | off | M25 |
 
 "On request" means off until the superadmin turns it on. Paid DRM (D15) becomes a module when it is built.
+
+**What needs `courses`:** `assessments`, `batches`, `structure`, `evaluation`, `outcomes`, `projects` and `engagement` mean nothing without courses, so they are off while `courses` is. `live` (meetings), `tests`, `store`, `lab`, `proctoring`, `ai` and `site` stand on their own. Turning `courses` off hides courses and deletes nothing; it is refused while students have access to one.
 
 ### 6.4 Words by kind
 
@@ -169,12 +181,32 @@ The same thing is named for the person looking at it (R3). The code keeps one na
 | Faculty | Teacher | Teacher | Faculty |
 | Students page | Students | People | People |
 
+### 6.5 Two doors
+
+A student comes for a teacher's course or test, not for a workspace (R11). So there are two doors, with one account behind them:
+
+| | The main site | A workspace's address |
+|---|---|---|
+| For | People who teach and run things; from M21 the marketplace | That workspace's students |
+| Looks like | Aaksharkul | The workspace: its name and its building or logo; "Powered by Aaksharkul" small at the foot (D18) |
+| Signing in | E-mail and password | An e-mail and the code sent to it, or an ID and a PIN from the teacher (D19) |
+| Inside | What their permissions and courses give, and the switcher | Home, courses, tests, live classes and results: only what the workspace has on |
+| Never shows | – | The switcher, "Create a workspace", another workspace, the marketplace |
+
+- **What is separate is the session, not the account.** A session made on a workspace's address works only there, and only as a learner: it carries no permission, even for someone who teaches there. So a student's 30-day session can never reach marks or money.
+- **Nobody learns about another school.** Signing in always answers "We sent a code". Only after the code does the page say anything about the person.
+- **Who may join:** anyone, or only people the workspace added. Universities start with the second, the others with the first; the Owner changes it.
+- **A student who signs in on the main site** (a buyer from the marketplace, say) is taken to their school, or chooses one when they have several, with no second code.
+- **Every link a student gets** (an invitation, a test, a course to join, a notice, a purchase) is on the workspace's address.
+
+Who sees what through which door: `05-CASES.md` §1. Other platforms do the same; the sources are in its §10.
+
 ## 7. People, roles and permissions
 
 ### 7.1 Account, membership, role
 
-- **Account:** one per e-mail address on the whole platform: name, e-mail, password, an optional phone number (asked at checkout, used for the video watermark, D15) and, for the owner only, the superadmin flag.
-- **Membership:** an account in a workspace. It holds the person's roles there, an optional scope (§7.4), and the details that workspace keeps about them: a roll number, an employee id, a batch and section, a department. Each detail is asked for only when the module that needs it is on.
+- **Account:** one per e-mail address on the whole platform: name, e-mail, a password for those who teach, an optional phone number (asked at checkout, used for the video watermark, D15) and, for the platform's own staff, their platform role. A student without an e-mail has an account of the workspace that made it.
+- **Membership:** an account in a workspace. It holds the person's roles there, an optional scope (§7.4), and the details that workspace keeps about them: a roll number, an employee id, a batch and section, a department, the groups they are in, and, for a student without an e-mail, the ID and PIN they sign in with. Each detail is asked for only when the module that needs it is on.
 - **Role:** belongs to a workspace: a name, one line saying who it is for, and a set of permissions.
 
 ### 7.2 Permissions
@@ -186,17 +218,23 @@ Fixed in code (`lib/schemas/permissions.ts`, M19), grouped by module, each with 
 | core | `workspace.settings` | Change the workspace's name, logo and settings |
 | core | `members.view` | See people and their enrolments |
 | core | `members.manage` | Invite, remove and change people |
-| core | `members.reset` | Send someone a password reset link |
+| core | `members.reset` | Send a password reset link; give a new PIN |
 | core | `roles.manage` | Create and change roles |
+| core | `members.contact` | See the phone numbers students agreed to share |
+| core | `notices.send` | Send a notice to everyone or to a group |
 | core | `audit.view` | See the activity log |
-| core | `courses.create` | Create courses and teach them |
-| core | `courses.manage` | Run every course: change it, choose its teachers, enrol students |
-| core | `courses.view` | See every course and its records without changing them |
 | core | `reports.view` | See the workspace's reports |
+| courses | `courses.create` | Create courses and teach them |
+| courses | `courses.build` | Build the lessons of every course, without its students or marks |
+| courses | `courses.manage` | Run every course: change it, choose its teachers, enrol students |
+| courses | `courses.view` | See every course and its records without changing them |
 | live | `meetings.host` | Host meetings |
 | tests | `tests.create` | Create tests and share them |
+| tests | `tests.manage` | Run every test: change it, watch it, mark it, publish its results |
+| tests | `bank.manage` | Add and change questions in the shared question bank |
 | store | `store.manage` | Set prices, coupons and course pages |
 | store | `store.sales` | See sales and earnings |
+| store | `store.refund` | Give a student their money back |
 | store | `store.payouts` | Change the bank account that payouts go to |
 | batches | `batches.manage` | Create batches and add students to them |
 | structure | `structure.manage` | Change schools, departments, programmes and terms |
@@ -206,7 +244,9 @@ Fixed in code (`lib/schemas/permissions.ts`, M19), grouped by module, each with 
 | engagement | `engagement.view` | See engagement scores |
 | site | `site.manage` | Set the workspace's own address and build its site (M25) |
 
-What a person may do **inside one course** comes from the course, not from a role: its teachers teach it, its assistants help in it, and its enrolled students learn in it.
+The six keys `members.contact`, `notices.send`, `courses.build`, `tests.manage`, `bank.manage` and `store.refund` were added on 17 Dec 2026 (WSP-14); each takes effect in the milestone that builds what it opens.
+
+What a person may do **inside one course or test** comes from it, not from a role: a course's teachers teach it, its assistants help in it, its enrolled students learn in it; a test's owner runs it and its helpers watch and mark.
 
 ### 7.3 Presets
 
@@ -220,32 +260,38 @@ Every workspace starts with the presets of its kind. Presets cannot be changed; 
 | Assistant | Helps in the courses they are added to | none beyond the courses they are in | all |
 | Student | Learns | none beyond the courses they are in | all |
 | Support | Answers people's questions | `members.view`, `members.reset` | institute, university |
+| Content editor | Builds lessons and questions, without students or marks | `courses.build`, `bank.manage` | institute, university |
+| Front desk | Adds students and gives new PINs | `members.view`, `members.manage`, `members.reset`, `members.contact`, `batches.manage` | institute, university |
+| Accounts | Looks after the sales | `store.sales`, `store.refund` | institute |
 | Dean | Oversees a school | `courses.view`, `reports.view`, `evaluation.view`, `engagement.view`, within their school | university |
 | Head of department | Runs a department | `courses.manage`, `reports.view`, `evaluation.view`, `engagement.view`, within their department | university |
 
 **Custom roles** (D6): a workspace with `roles.manage` copies a preset, names it, and ticks permissions from a list grouped by module (only modules that are on are listed). Permissions only add; a person with several roles has all their permissions; there are no deny rules; a workspace has at most 20 custom roles. This follows GitHub and Notion and avoids Moodle's hundreds of overridable capabilities. `product-and-usability-evidence.md` §7; `multi-tenant-architecture-and-roles.md` §3.
 
-The Owner preset is held by one person at a time and passes only when the owner transfers it.
+The Owner preset is held by one person at a time. It passes when the owner transfers it, or, when the owner cannot be reached, when the superadmin does so with a reason and seven days' notice (WSP-18).
+
+**Nobody gives more than they have** (WSP-14). A role can be given, changed or taken away, and a person removed or suspended, only by someone who holds every permission involved, over at least the same scope. Nobody changes their own roles. `store.payouts` is given by the Owner alone. So a Front desk can add students, and assistants (who can do nothing until a teacher adds them to a course), but never a teacher or an admin.
 
 ### 7.4 Scope
 
-A membership applies to the whole workspace unless it names schools or departments (University) or batches (Institute). A permission held through a scoped membership applies only to records inside its scope: a Dean sees their school's courses, a Head of department runs their department's courses. `multi-tenant-architecture-and-roles.md` §3.
+A membership applies to the whole workspace unless it names schools or departments (University) or batches (Institute). It may have a last day, for a guest teacher or an examiner (WSP-16). A permission held through a scoped membership applies only to records inside its scope: a Dean sees their school's courses, a Head of department runs their department's courses. `multi-tenant-architecture-and-roles.md` §3.
 
 ### 7.5 Superadmin
 
-A flag on the owner's account, outside every workspace (D6). At `/platform` the superadmin:
+A platform role on the owner's account, outside every workspace (D6). Platform roles are stored as a list, so support or finance staff can be added later; `superadmin` is the only one built. At `/platform` the superadmin:
 
 - lists every workspace with its kind, modules, members, courses, storage and sales;
 - creates a workspace for a customer (name, kind, owner's e-mail);
 - changes a workspace's kind and modules;
-- suspends and restores a workspace;
+- suspends and restores a workspace, saying whether its students keep what they paid for (M21);
+- transfers a workspace whose owner cannot be reached;
 - enters a workspace to act in it, giving a reason; a banner shows while inside, and the entry and every change made are written to that workspace's activity log with the superadmin as the actor (`multi-tenant-architecture-and-roles.md` §4);
 - sees the platform's health: queues, failed jobs, storage;
 - runs payouts (M21) and sets the platform's selling rules (refund window, payout schedule).
 
 ### 7.6 Learners across workspaces
 
-A learner who buys from several teachers has one account. **My learning** lists every course they are enrolled in, in every workspace; opening one opens its workspace. A workspace where someone is only a student does not appear in their workspace switcher. This keeps the Udemy-like experience (R7) without a learner ever having to understand workspaces.
+A learner who studies with several teachers has one account and one session for each address (§6.5). On a workspace's address they see that workspace and nothing else. On the main site, **My learning** lists their schools and the courses in each; opening one takes them to its address. A workspace where someone is only a student does not appear in the switcher, and someone who is only ever a student sees no switcher at all. This keeps the Udemy-like experience for those who come through the marketplace (R7) without a learner ever having to understand workspaces.
 
 ## 8. Selling
 
@@ -272,8 +318,10 @@ The platform is the seller (D12). In short; M21 has the detail and the test vect
 
   Gateway rate: `payments-tax-and-law-india.md` §1. Whether the platform can claim back the GST on the gateway charge is for the accountant.
 - **Proposed numbers, each a superadmin setting:** refund window 7 days; payouts weekly, once the refund window has passed.
-- **Not at launch:** automatic splitting (after Rs 40 lakh of turnover), instalments and EMI, bundles, subscriptions, affiliates. Bundles and instalments have only vendor evidence (`product-and-usability-evidence.md` §5).
-- **Required by law before the first sale:** the seller's legal name and address, a grievance officer, published refund and cancellation terms, complaints acknowledged in 48 hours and resolved in a month (Consumer Protection (E-Commerce) Rules 2020, `payments-tax-and-law-india.md` §5).
+- **What can be sold:** a course, a test or a test series (STO-15), with access always, for a number of days or until a last day (STO-16).
+- **Students added by hand** (D22): up to 100 are free. Those who bought here never count.
+- **Not at launch:** a teacher's own payment account (D21; an option for paid plans later), automatic splitting (after Rs 40 lakh of turnover), instalments and EMI, bundles, subscriptions, affiliates. Bundles and instalments have only vendor evidence (`product-and-usability-evidence.md` §5).
+- **Required by law before the first sale:** the seller's legal name and address, a grievance officer, published refund and cancellation terms, complaints acknowledged in 48 hours and resolved in a month (Consumer Protection (E-Commerce) Rules 2020, `payments-tax-and-law-india.md` §5). For content, the IT Rules as changed on 20 Feb 2026 are stricter: three hours after an order, two for an intimate image, seven days for a complaint (STO-21, `05-CASES.md` §9).
 
 ## 9. Simplicity rules
 
@@ -310,7 +358,10 @@ Nothing here is built without the owner's approval recorded in `PROGRESS.md`.
 | Anything made for one customer only | A customer's need becomes a setting or a module any workspace can have |
 | SSO and student-information-system links; admissions, institutional fees, hostel, library, timetable generation | Not asked for |
 | A user interface in languages other than English | Content may be in any language; the interface is English for now |
-| Native apps beyond the existing student app's API; offline viewing | Not asked for |
+| Native apps beyond the existing student app's API; offline viewing | Not asked for. An Android app under the teacher's own name was offered on 17 Dec 2026 and not chosen (D24) |
+| Practising one's mistakes after a test; a progress report for parents | Offered on 17 Dec 2026 and not chosen (D24) |
+| Signing in with Google; sign-in codes by SMS | E-mail codes, and IDs with PINs, cover every student (D19). Either may come later |
+| Branches as a thing of their own; moving a course between workspaces; paper tests read by machine | Nobody asked; a membership limited to batches covers a branch (`05-CASES.md`) |
 | WhatsApp and SMS sent by the platform | E-mail and in-app notices are the default; one marketing WhatsApp per learner would cost more than all infrastructure (`video-live-and-hosting-cost.md` §5). A workspace's own WhatsApp is its own cost |
 | AI that writes a mark, an attendance record or a grade; AI verdicts of cheating | Marks are sacred (AGENTS.md law 7) |
 
@@ -320,13 +371,14 @@ Built in this order (D11). Each milestone has its own file in `milestones/`.
 
 | # | Milestone | What exists at the end |
 |---|---|---|
-| M19 | **Workspaces and roles** | Sign-up; a workspace in one step; memberships, presets and custom roles; every query scoped to its workspace; the superadmin console; the old customer's code and data gone |
-| M20 | **Simple course and modules** | The module registry gating menus, tabs, forms, settings and jobs; a course from one field and a checklist; announcements; quizzes as steps in a course; plain words by kind |
-| M21 | **Store and marketplace** | Course pages and the marketplace; checkout with the platform as seller; orders and invoices; coupons and own-link tracking; refunds; earnings and payouts; reviews; course certificates; the legal pages |
+| M19 | **Workspaces and roles** | Sign-up; a workspace in one step; memberships, presets and custom roles; every query scoped to its workspace; an address for each workspace where its students sign in; the superadmin console; the old customer's code and data gone |
+| M20 | **Simple course and modules** | The module registry gating menus, tabs, forms, settings and jobs; a course from one field and a checklist; announcements and notices; questions under a lesson; quizzes as steps in a course; the workspace's brand; plain words by kind |
+| M20b | **Tests on their own** | A workspace with only tests; tests for chosen people and groups; helpers and a shared question bank; a wrong answer put right; 200 questions; a second chance; test series |
+| M21 | **Store and marketplace** | Pages for courses, tests and series, and the marketplace; checkout with the platform as seller; orders and invoices; coupons and own-link tracking; refunds; earnings and payouts; reviews; course certificates; the legal pages; reports and takedown |
 | M22 | **Video delivery and protection** | Adaptive streaming from R2; expiring links; the moving watermark; a limit on simultaneous sign-ins |
-| M23 | **Institutes** | Batches with dates; bulk invites; large live classes by broadcast; test series |
+| M23 | **Institutes** | Batches with dates; bulk invites; large live classes by broadcast; a series for a batch; questions in two languages |
 | M24 | **University pack** | Structure, internal marks and outcomes as modules with a short setup; programme outcomes configurable (11 by default); 80/20 attainment; the attendance rule as a setting; the APAAR id; exports that assume no format |
-| M25 | **Own address and site builder** | A paid sub-address or own domain; the workspace found by its address; template pages published to R2 |
+| M25 | **Own domain and site builder** | The paid add-on: the workspace's own domain, template pages published to R2, our name removed |
 | M26 | **Hardening and launch** | Load and isolation proved on the real servers; backups and monitoring; DPDP duties in place before 13 May 2027; support and payout commitments published |
 
 ## 12. Requirement register
@@ -350,12 +402,31 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | WSP-11 | A learner sees all their courses, in every workspace, on one page | Must |
 | WSP-12 | Nothing of the old customer remains: its importers, labels, wording and data | Must |
 | WSP-13 | The student app's sign-in carries the workspace, and its routes are scoped like the web | Must |
+| WSP-14 | Nobody gives, changes or takes away more power than they hold, or changes their own roles; the new permissions and the Content editor, Front desk and Accounts presets | Must |
+| WSP-15 | Removing or suspending someone who teaches asks who takes over their courses, tests, questions and meetings | Must |
+| WSP-16 | A membership can have a last day | Should |
+| WSP-17 | A person changes their own e-mail; a workspace moves a student's records in it to another e-mail, once that address confirms | Must |
+| WSP-18 | The superadmin transfers a workspace whose owner cannot be reached; platform roles are a list | Must |
+| WSP-19 | On a new browser, an Owner, an Admin, the superadmin and anyone who may change the bank account also type an e-mailed code | Must |
+
+**Students' door** (M19 T7b; §6.5)
+
+| ID | Requirement | Priority |
+|---|---|---|
+| LRN-01 | Every workspace has a free address of its own, `<name>.<the platform's domain>`, that looks like the workspace | Must |
+| LRN-02 | A student signs in there with an e-mail and the code sent to it, with no password; someone new gives their name once | Must |
+| LRN-03 | That session works only on that address, carries no permission, and never shows another workspace | Must |
+| LRN-04 | The student's own area: a home, and a menu with only what the workspace has on | Must |
+| LRN-05 | A workspace lets anyone join, or only the people it added | Must |
+| LRN-06 | A student who signs in on the main site reaches their school with no second code, choosing when they have several | Must |
+| LRN-07 | A student without an e-mail signs in with an ID and a PIN from the workspace | Must |
+| LRN-08 | Shared computers, a whole class on one network, and codes that leave before any other mail | Must |
 
 ### 12.2 Simple course and modules (M20)
 
 | ID | Requirement | Priority |
 |---|---|---|
-| SMP-01 | A module registry: a workspace's modules decide its menu, course tabs, form fields, settings, the permissions offered and the jobs that run | Must |
+| SMP-01 | A module registry, with `courses` a module of its own: a workspace's modules decide its menu, course tabs, form fields, settings, the permissions offered and the jobs that run | Must |
 | SMP-02 | "New course" asks for a title only; it creates the course and its open run and lands inside it | Must |
 | SMP-03 | A checklist on the course shows what is left; publishing checks what is required | Must |
 | SMP-04 | Words follow the workspace's kind; academic fields are hidden unless their module is on | Must |
@@ -365,12 +436,30 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | SMP-08 | A course is complete for a learner when every published step is done | Must |
 | SMP-09 | Settings show only the groups of the modules that are on, with plain labels | Must |
 | SMP-10 | A teacher can export their course's students and their progress | Should |
+| SMP-11 | The workspace's brand: its logo, main colour, contact and address, shown wherever a student would see ours; an empty workspace can be deleted | Must |
+| SMP-12 | A student asks a question under a lesson; its teacher or an assistant answers there | Should |
+| SMP-13 | A teacher sees a course or a test as a student does, and nothing is recorded | Must |
+| SMP-14 | A notice to everyone in the workspace, or to a group | Must |
+| SMP-15 | Groups: named lists of students, used to give tests and send notices | Must |
+
+### 12.2b Tests on their own (M20b)
+
+| ID | Requirement | Priority |
+|---|---|---|
+| TST-01 | "Courses and tests" or "Only tests", chosen when a workspace is made and changed in Settings; with only tests, nothing about courses appears | Must |
+| TST-02 | A test is given to chosen people, groups, batches or everyone, besides by link | Must |
+| TST-03 | A test belongs to the workspace: `tests.manage` runs any, helpers watch and mark one; a shared question bank | Must |
+| TST-04 | A wrong answer is put right after the test: another answer, full marks for all, or the question left out; everyone is marked again and every change is in the activity log | Must |
+| TST-05 | A test holds up to 200 questions | Must |
+| TST-06 | One person or a group gets a second chance, with dates of its own | Must |
+| TST-07 | A test series: tests in an order on a timetable, given or sold together, with a results summary | Must |
+| TST-08 | 5,000 students start a test within a minute, under load test | Must |
 
 ### 12.3 Store and marketplace (M21)
 
 | ID | Requirement | Priority |
 |---|---|---|
-| STO-01 | A course can be listed with a price (or free), a short summary, a cover and preview lessons | Must |
+| STO-01 | A course can be listed with a price (or free), a short summary, a cover and preview lessons (a test or a series: STO-15) | Must |
 | STO-02 | A public course page and a public page per workspace, readable without signing in | Must |
 | STO-03 | A marketplace that lists published courses from every workspace, with search | Must |
 | STO-04 | Checkout with UPI and cards through one payment adapter; the learner's account is made or found during checkout | Must |
@@ -384,6 +473,14 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | STO-12 | A course completion certificate with a public check page | Must |
 | STO-13 | The seller's details, terms, refund policy, privacy notice and grievance officer, published | Must |
 | STO-14 | A workspace's sales page: orders, refunds, earnings and payouts | Must |
+| STO-15 | A test or a test series is sold on its own, with or without courses in the workspace | Must |
+| STO-16 | Access to what is sold lasts always, a number of days, or until a last day; results, receipts and certificates stay after it | Must |
+| STO-17 | A student who paid is not removed before a refund; suspending a workspace says whether its students keep what they paid for or are refunded | Must |
+| STO-18 | Someone with `store.refund` gives a student their money back while the payout has not left | Must |
+| STO-19 | Up to 100 students added by hand are free; students who bought here never count | Must |
+| STO-20 | A student may share their phone number with the workspace, when buying or joining | Must |
+| STO-21 | Anyone reports a page; the superadmin hides a lesson, a page or a workspace at once; the IT Rules' times are kept and shown | Must |
+| STO-22 | One person pays for another, who learns | Should |
 
 ### 12.4 Video delivery and protection (M22)
 
@@ -406,8 +503,9 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | INS-02 | A new batch can copy the modules and lessons of another batch of the same course (files are shared, not copied) | Must |
 | INS-03 | Bulk invites from a CSV file, and a join link per batch | Must |
 | INS-04 | Live classes for large audiences: the class is broadcast as streaming video; a learner can be brought on to speak | Must |
-| INS-05 | Test series: a set of tests sold or assigned together, with a schedule and a results summary | Must |
+| INS-05 | A test series (TST-07) given to a batch, with ranks across a batch of 50,000 | Must |
 | INS-06 | Live and test reminders by e-mail and in the app; WhatsApp only through the workspace's own account | Should |
+| INS-07 | A question in two languages, with a switch for the student | Should |
 
 ### 12.6 University pack (M24)
 
@@ -422,15 +520,16 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | UNI-07 | Exports of outcomes, attainment, marks and attendance as CSV and Excel, assuming no accreditation format | Must |
 | UNI-08 | Credits earned through SWAYAM recorded against a programme, within the 40 % cap | Could |
 
-### 12.7 Own address and site builder (M25)
+### 12.7 Own domain and site builder (M25)
 
 | ID | Requirement | Priority |
 |---|---|---|
-| SIT-01 | A paid sub-address under the platform's domain for a workspace | Must |
+| SIT-01 | The paid add-on: asked for by the Owner, turned on by the superadmin, with a last paid day. The sub-address itself is free and built as LRN-01 | Must |
 | SIT-02 | A workspace's own domain, with its certificate issued automatically | Must |
-| SIT-03 | A request to a workspace's address opens that workspace, and one sign-in works across addresses | Must |
+| SIT-03 | The workspace's own domain opens that workspace, with the same sign-in as its sub-address (LRN-02, LRN-06) | Must |
 | SIT-04 | A site builder: a few templates; name, logo, colours, sections and courses chosen by the workspace; published as static pages to R2 | Must |
 | SIT-05 | Search engines can read a workspace's public pages | Should |
+| SIT-06 | With the add-on, "Powered by Aaksharkul" goes and mail is sent from the workspace's own domain | Must |
 
 ### 12.8 Hardening and launch (M26)
 
@@ -443,6 +542,8 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | LCH-05 | Published support and payout commitments | Must |
 | LCH-06 | Per-workspace limits so one customer cannot slow the others | Must |
 | LCH-07 | The cost of each workspace (storage, video, live) visible to the superadmin | Should |
+| LCH-08 | The Owner exports everything in the workspace and can close it, with 30 days to change their mind | Must |
+| LCH-09 | Mail that bounces is shown and stops; each workspace has its own sender record, so one bad list never stops another's mail | Must |
 
 ## 13. The first build's requirement ids
 
@@ -450,8 +551,8 @@ Comments, tests and commits of the first build name requirement ids such as `CE-
 
 | Prefix | Covered | Now in |
 |---|---|---|
-| `CRS`, `SKL` | Courses, content, skill courses | `core` |
-| `COM` | Communication | `core` |
+| `CRS`, `SKL` | Courses, content, skill courses | `courses` (in `core` until M20) |
+| `COM` | Communication | `courses` for a course's, `core` for a workspace's |
 | `ATT`, `LIV` | Attendance, live classes | `live` |
 | `ASG`, `REC` | Assignments, records | `assessments`, `evaluation` |
 | `CE`, `EXM` | Continuous evaluation, exams | `evaluation` |
@@ -480,9 +581,13 @@ Comments, tests and commits of the first build name requirement ids such as `CE-
 | Course | What is taught and sold: its title, description, cover and outcomes |
 | Run | A course taught to a group over a time: one open run for an Individual, a batch for an Institute, a class for a University. `Offering` in the code |
 | Classroom | The code's name for a course page's data (`lib/data/classroom.ts`) |
+| Address, door | `<name>.<the platform's domain>`, where a workspace's students sign in; the main site is the other door (§6.5) |
+| ID and PIN | What a student without an e-mail signs in with, on one workspace's address |
+| Group | A named list of a workspace's students |
+| Test series | Tests in an order on a timetable, given or sold together |
 | Step | A lesson or a quiz in a course's module, in order |
-| Test | An assessment shared by link, possibly with outside candidates |
-| Listing | A course offered for sale: price, summary, cover, preview lessons |
+| Test | An assessment of its own, outside any course: given to chosen people, or shared by a link, possibly with outside candidates |
+| Listing | A course, a test or a test series offered for sale: price, summary, cover, and for a course its preview lessons |
 | Order, earning, payout | A learner's purchase; the workspace's share of it; a payment of due earnings to the workspace |
 | Own-link sale, marketplace sale | A sale through the workspace's own link or coupon (5 % fee), or any other sale (20 % fee) |
 | Candidate | A person outside the workspace let into a test by its link |

@@ -11,8 +11,9 @@ Aaksharkul is a learning platform for teachers who sell courses, coaching instit
 | 3 | `02-ARCHITECTURE.md` | How it works: processes, request flows, rendering, tenancy, identity, permissions, modules, jobs, video, money, hosting and cost, decisions |
 | 4 | `03-ENGINEERING.md` | Stack and versions, the laws in detail, patterns to copy, contracts, security, UI, testing, operations |
 | 5 | `04-UX.md` | The UX rules every screen follows |
-| 6 | `milestones/Mxx-*.md` | Your milestone, and every section it cites |
-| 7 | `PROGRESS.md` | What is done, what is open, what is assumed |
+| 6 | `05-CASES.md` | Every situation to handle, and the requirement that handles it. Read your milestone's rows |
+| 7 | `milestones/Mxx-*.md` | Your milestone, and every section it cites |
+| 8 | `PROGRESS.md` | What is done, what is open, what is assumed |
 
 `research/` holds the research of 16 Dec 2026 behind the product: six notes in `research/2026-12-notes/` and the report `research/2026-12-product-and-architecture.md`. A milestone cites a note when a number or a choice comes from it.
 
@@ -22,13 +23,14 @@ Built in this order (01 §11, decision D11). Each depends on the ones before it.
 
 | # | File | What exists at the end | Status |
 |---|---|---|---|
-| M19 | `milestones/M19-workspaces.md` | Sign-up; workspaces; memberships, presets and custom roles; every query scoped; the superadmin console; the old customer gone | In progress (T0 to T6) |
-| M20 | `milestones/M20-simple-course.md` | Modules gating everything; a course from one field and a checklist; announcements; quizzes as steps; words by kind; screens brought in line with 04-UX | Not started |
-| M21 | `milestones/M21-store.md` | Course pages and the marketplace; checkout with the platform as seller; invoices, coupons, refunds, earnings, payouts, reviews, certificates, legal pages | Not started |
+| M19 | `milestones/M19-workspaces.md` | Sign-up; workspaces; memberships, presets and custom roles; every query scoped; a free address for every workspace, where its students sign in by code or by ID and PIN; the superadmin console; the old customer gone | In progress (T0 to T7) |
+| M20 | `milestones/M20-simple-course.md` | Modules gating everything; a course from one field and a checklist; announcements; quizzes as steps; questions under a lesson; the workspace's brand; words by kind; screens brought in line with 04-UX | Not started |
+| M20b | `milestones/M20b-tests.md` | Tests on their own: a workspace with only tests; a test for chosen people; a team and a shared question bank; a wrong answer put right; test series | Not started |
+| M21 | `milestones/M21-store.md` | Pages for courses, tests and series, and the marketplace; checkout with the platform as seller; invoices, coupons, refunds, earnings, payouts, reviews, certificates, legal pages, reports and takedown | Not started |
 | M22 | `milestones/M22-video.md` | Adaptive streaming from R2, expiring links, the watermark, the device limit | Not started |
-| M23 | `milestones/M23-institutes.md` | Batches with dates, bulk invites, large live classes by broadcast, test series, reminders | Not started |
+| M23 | `milestones/M23-institutes.md` | Batches with dates, bulk invites, large live classes by broadcast, a series for a batch, reminders | Not started |
 | M24 | `milestones/M24-university.md` | Structure, internal marks and outcomes as modules with a short setup; 11 POs; 80/20 attainment; the attendance rule as a setting; APAAR; exports | Not started |
-| M25 | `milestones/M25-sites.md` | A paid sub-address or own domain; the site builder publishing to R2 | Not started |
+| M25 | `milestones/M25-sites.md` | The paid add-on: the workspace's own domain, the site builder publishing to R2, our name removed | Not started |
 | M26 | `milestones/M26-launch.md` | Isolation and load on the real servers; backups and monitoring; DPDP duties before 13 May 2027; the UX audit; published commitments | Not started |
 
 Status words, used here and in `PROGRESS.md`: **Not started** · **In progress** (with the tasks done) · **Done** (every task committed and the validation checklist walked by a person) · **Blocked** (by the open question named).

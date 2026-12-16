@@ -1,0 +1,481 @@
+# M20b · Tests on their own
+
+| | |
+|---|---|
+| Depends on | M19 (every workspace's address, sign-in by code or ID and PIN, `viewer.staffId`, the 28 permissions), M20 (`courses` as a module of its own, groups, notices, the brand, `SidePanel`, seeing a test as a student) |
+| Requirements | TST-01 … TST-08 (01 §12.2b) |
+| Decisions | D20 (the teacher picks courses and tests, or only tests), D24 (what is not planned), D1 (records stay live), D3 (proved by load tests) |
+| Cases | `05-CASES.md` §5 (T1 to T14), P11, S12 |
+| Modules | `tests` (01 §6.3) is reshaped: a test belongs to the workspace, not to one person. `courses` can be off from here on |
+| Permissions | `tests.manage` and `bank.manage` (added in M19 T8) take effect |
+| Collections | New: `papers`, `testseries`, `seriesresults`. Changed: `assessments` (`givenTo`, `helperIds`, `corrections`, `chances`; up to 200 questions), `submissions` (the paper becomes references; `chanceId`), `testgrants` (`seriesId`, `linkId` optional, `by`), `questionBank` (`shared`), `notifications` (three kinds) |
+| Routes | New: `/tests/series`, `/tests/series/[seriesId]`. Changed: `/tests`, `/tests/[aid]` and everything under it, `/tests/bank`, `/home`, `/settings`, `/signup` step 3, the modal "Create a workspace", `/t/[token]`, the attempt pages. Removed: — |
+| Packages | — |
+| Env vars | — |
+| Components | — (the choice of who takes a test is inline in its one page; `PeoplePicker` and `SidePanel` are reused) |
+
+## 1. Goal
+
+Some customers will never teach a course here. They run tests: a coaching centre with mock tests every Sunday, a school with its term papers, a company hiring. After M20b they choose **Only tests** when they make their workspace, and nothing about courses appears anywhere, for them or for their students.
+
+A test stops being one teacher's private thing. It is given by name to everyone, to groups or to chosen students, not only passed round as a link. Colleagues with the right permission run it when its author is away, helpers watch and mark it, and one question bank is shared. When an answer key turns out to be wrong, the teacher puts it right and every answer is marked again, with each change in the activity log. A paper holds 200 questions. A student who was ill gets a second chance on their own date. A **test series** is a thing of its own: tests on a timetable with one summary of results. And 5,000 students can press **Start** in the same minute.
+
+## 2. Grounding
+
+| Source | What it says | What it means here |
+|---|---|---|
+| R11 | "they can only use the platform to conduct tests only not any lms feature" | TST-01 |
+| R12 | "find all the possible cases , scenario" | `05-CASES.md` §5; each row has its place here |
+| D20 | "Teacher picks when creating" | One choice with two answers, courses and tests chosen at first; changed later in Settings |
+| `creator-and-coaching-market.md` §4 | Institutes ask for test series without caps; Learnyst caps mock tests at 50 to 200 by plan; unlimited tests sell for under Rs 1,000 a year | No limit on tests or series by plan |
+| [NEET's pattern](https://www.aakash.ac.in/neet-exam-pattern) | 180 questions, all compulsory, 200 minutes | 200 questions a test (TST-05) |
+| `product-and-usability-evidence.md` §1 | A quiz or a test with a simple score is core; most advanced features are unused | One page for a test, with what is needed on it; corrections and second chances are in its ⋮ menu |
+| 03 §5.9 | "An attempt's questions are its own paper: a later edit … changes no attempt" | A correction is a record of its own, applied when marking; it never rewrites what a student was shown |
+| AGENTS.md law 7 | Every change to a mark is written to the audit log; locked marks do not change | One audit row for every attempt whose marks change; refused while marks are locked |
+
+Facts from the code (17 Dec 2026):
+
+- A standalone test has `offeringId: null` and belongs to `ownerIds` (`lib/models/assessment.ts:147-149`); only its owners manage it and only a `TestGrant` lets anyone take it (`lib/auth/access.ts:259-280`). `listTests` shows a teacher only their own (`lib/data/assessments.ts:305-320`).
+- A grant needs the link it came through (`lib/models/test-grant.ts:9`).
+- Once anyone has started, every change to a question is refused (`questionsFixed`, `app/(app)/courses/[offeringId]/assessments/actions.ts:79`, asked in 7 places).
+- An attempt holds a full copy of its paper, answers included (`lib/models/submission.ts:84-88`, `:154`). Twenty-odd places read it. At 3 KB a question, 200 questions are 600 KB in every attempt and 3 GB for 5,000 students.
+- `ASSESSMENT_LIMITS.items` is 100 (`lib/schemas/assessment.ts:92`). A question's text may be 100 KB, and a MongoDB document at most 16 MB.
+- The order of an attempt's questions and options comes from its id, so the same attempt always gives the same paper (`buildPaper(source, seed)`, `lib/data/papers.ts:136`).
+- Starting an attempt that draws from the bank raises `usedCount` on every drawn question inside the transaction (`attempt/actions.ts:129-130`): when thousands start together they all write the same few hundred documents.
+- A bank question belongs to a course or to one person, "exactly one of `courseId` and `ownerId`" (`lib/models/bank-item.ts:5-11`).
+- Extra minutes for a person and minutes for everyone exist (TP-07); another date for one person does not.
+- `testStats` works out ranks, percentiles and the analysis again from the attempts whenever it is asked (`worker/jobs/compute.ts:519`), so after a correction it only has to be asked.
+
+## 3. Scope
+
+### In
+
+| Id | What is built |
+|---|---|
+| TST-01 | **What will you do here?** when a workspace is made; **Change** in Settings; a Home for a workspace with only tests, for the teacher and for the student |
+| TST-02 | **Who takes it**: everyone, groups, chosen people, or whoever has the link; batches in M23 |
+| TST-03 | `tests.manage`; helpers on a test; the workspace's question bank beside one's own |
+| TST-04 | **Put an answer right**: another answer, full marks for everyone, or the question left out |
+| TST-05 | 200 questions; a paper stored once instead of in every attempt |
+| TST-06 | **Give a second chance**, to people or a group, with dates of its own |
+| TST-07 | Test series: made, given, taken, and summed up |
+| TST-08 | 5,000 starts in a minute, measured; the day before, students are told to sign in early |
+
+### Out
+
+| Out | Why |
+|---|---|
+| Selling a test or a series | M21 (STO-15) |
+| Giving a test or a series to a batch, ranks across 50,000 | M23 (INS-05); `givenTo.batchIds` is in the model from here |
+| A question in two languages | M23 (INS-07) |
+| Practising one's mistakes; a report for parents; paper tests read by machine | Not chosen, or nobody asked (01 §10.2) |
+| Other questions for a second chance | The same test. One that draws from the bank gives other questions by itself |
+| Copying a series with its dates moved | M23 Q8 |
+| A leaderboard across a series | 01 §10.2. A student sees their own place |
+
+## 4. Journeys
+
+### J1 · A workspace only for tests (typed: the name, as before)
+
+1. Step 3 of signing up, and **Create a workspace**: under **Workspace name** two radio cards, **What will you do here?** "Courses and tests" (chosen) · "Only tests". "You can change this later in Settings."
+2. With "Only tests" the Owner lands on a Home that says **Make your first test** with **New test**. The menu: Home, Tests, Meetings, Students, Settings, Activity log.
+3. Later, Settings → **Workspace** → **What you do here: Only tests** · **Change** (the Owner). To courses: at once, "Courses are in the menu now." To only tests: "Courses go out of sight. Nothing is deleted, and they come back when you change this again." Refused while students can open a course: "34 students are in 2 courses. Take them out first."
+
+### J2 · Giving a test (typed: 0 to 1)
+
+1. On a test's page, section **Who takes it** · **Edit** → modal: radio buttons **Everyone in Asha's Physics Classes** · **Groups and people I choose** · **Only people with a link**. The second shows the groups as checkboxes and a search box with checkboxes for people, or **Paste a list** (e-mails or IDs, one per line). Links stay a section of their own, and may be used beside any of the three.
+2. "48 students can take it." **Save changes**.
+3. Publishing tells them, in the app and by e-mail: "Unit Test 3 is on Sunday 10 Jan, 10:00 AM to 1:00 PM." At six in the evening of the day before: "Tomorrow at 10:00 AM: Unit Test 3. Sign in once today on the phone or computer you will use, so you do not wait for a code tomorrow."
+4. Someone put in a group later has its tests from that moment; someone taken out loses those they have not started, and keeps the results of those they took.
+
+### J3 · Running a colleague's test
+
+1. On **Tests**, someone with `tests.manage` sees every test, with **Whose** (dropdown: Everyone's, Mine) and the maker's name on each row. They change, watch, mark and publish any of them.
+2. Section **Helpers** · **Edit**: people picked from those who work here, at most 50. A helper finds the test under **Tests**, watches it live, gives minutes, and marks. They cannot change questions, see who made the links, or publish results.
+
+### J4 · Putting an answer right (typed: 1, the reason)
+
+1. Results are out; a student points out that question 14 is wrong. On the test's questions, question 14's ⋮ → **Put it right**.
+2. Modal, the question shown as text, three radio buttons:
+   - **The right answer is another, or more than one is right**: the answer fields of that kind of question, filled with today's key. For a single choice, several options can be ticked: "Any of these is right."
+   - **Give everyone the marks**: also to those who left it.
+   - **Leave the question out**: "The test is then out of 176 marks instead of 180."
+   Then **Why? (your students see this)**.
+3. **See what changes** → "312 answers are marked again: 148 students gain marks, 9 lose some." **Mark everyone again**.
+4. A minute later: "Marked again at 4:10 PM. 157 totals changed." Each student whose total changed gets a notice: "Unit Test 3: your marks changed from 142 to 146. Question 14 was put right." On everyone's result the question has a line "Put right on 12 Jan: more than one answer was right."
+5. The same menu then offers **Take this back**, which marks everyone again as before.
+6. In a course whose marks are locked: "This course's marks are locked. Unlock them first; a reason is asked."
+
+### J5 · A second chance (typed: 0 to 1)
+
+On the test's page ⋮ → **Give a second chance**: **Who** (groups or people), **Opens** and **Closes**, **Reason (optional)**. "Riya can take it once more, from 12 Jan 4:00 PM to 7:00 PM." If results are out: "The results of this test are out, so its answers may be known." Riya gets a notice; the test stands on her Home. Her attempt counts by the test's own rule, best or last. Results that go out by themselves wait until the last second chance has closed.
+
+### J6 · A test series (typed: the name)
+
+1. **Tests** → tab **Series** → **New series**: **Name** ("NEET 2027 mock tests"). It opens on its page.
+2. **Add tests**: search with checkboxes over the workspace's tests. They stand in the order of their dates. **Who takes it**, as J2, gives every test of it.
+3. **Publish series**. Students see it on **Tests** and on Home: the timetable, the next test, and after each result their own standing: "Overall 71.5 % · Place 312 of 2,130 · 9 of 10 taken · Best 84 %."
+4. The teacher's **Results** tab on the series: the students in order of place, searchable, a row opening a side panel with that student's tests.
+
+### J7 · A student where there are only tests (typed: 0)
+
+Home: the next test, large, with its day and time, the minutes it takes and **Open**; "Open now" when one is; then the tests to come, the series they are in, and the last results. The menu: Home, Tests, and Meetings when there is one. Nothing says "course" anywhere.
+
+### J8 · The question bank of the workspace
+
+**Tests** → **Question bank**: a switch of two radio buttons, **Mine** and **Shared**. Anyone who makes tests can look at and use the shared one; changing it needs `bank.manage`. **Copy to the shared bank** on chosen questions of one's own. A section that draws from a bank says which: "Mine" or "Shared".
+
+## 5. Data model
+
+Every collection is tenant-owned through `tenantScoped` (M19 §5.5).
+
+### 5.1 `assessments` (changed, `lib/models/assessment.ts`)
+
+| Field | Type | Default | Limits and meaning |
+|---|---|---|---|
+| `givenTo` | `{ everyone: Boolean, groupIds: [ObjectId] ≤ 20, batchIds: [ObjectId] ≤ 20 }` | all empty | a standalone test only. Everyone means every active member with the Student role. `batchIds` waits for M23. Chosen people are `testgrants` |
+| `helperIds` | [ObjectId] ≤ 50 | `[]` | TST-03 |
+| `corrections` | [{ `_id`, `itemId`, `kind`: `answer` \| `full` \| `leave_out`, `answer`, `blanks`, `pairs`, `accept`: [ObjectId], `reason` ≤ 300, `by`, `at` }] ≤ 50 | `[]` | `itemId` is the test's question, or the bank's for a drawn one; one for each question. For `answer`, the new key in the same fields a question has; `accept`, the options of a single choice that are right besides `answer.optionId` |
+| `chances` | [{ `_id`, `userIds` ≤ 200, `groupIds` ≤ 10, `opensAt`, `closesAt`, `reason` ≤ 300, `by`, `at` }] ≤ 50 | `[]` | TST-06 |
+| `sections.draw.from` | `'own' \| 'shared'` | `'own'` | `own` is the course's bank, or the owners' for a standalone test |
+| `reminderSentAt` | Date | null | the notice of the day before (TST-08) |
+
+`ASSESSMENT_LIMITS.items` becomes 200, with `ASSESSMENT_LIMITS.bytes` = 12,000,000: adding a question that would take the document past it is refused, "This test has become too long to keep. Shorten a question, or split the test." (measured with `calculateObjectSize` of the `bson` that Mongoose already uses). `maxMarks` leaves out what a correction left out.
+
+Indexes added: `{ workspaceId: 1, 'givenTo.everyone': 1, closesAt: -1 }` partial on `true`; `{ workspaceId: 1, 'givenTo.groupIds': 1, closesAt: -1 }`; `{ workspaceId: 1, helperIds: 1, closesAt: -1 }`; `{ workspaceId: 1, offeringId: 1, closesAt: -1 }` (every standalone test, for `tests.manage`).
+
+### 5.2 `papers` (new, `lib/models/paper.ts`)
+
+What was asked, kept once. A document is never changed.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `assessmentId` | ObjectId | |
+| `bankItemId` | ObjectId, optional | set when this is one drawn question |
+| `hash` | String | SHA-256 of the questions as stored |
+| `items` | [a question as `itemDefinition`, with its `_id` and `sectionId`] | the test's own questions together, or the one drawn |
+
+Index `{ assessmentId: 1, bankItemId: 1, hash: 1 }` unique: two students starting at once make one document. A test whose questions change before anyone starts simply gets another.
+
+**`submissions.paper`** becomes the list of what this attempt was given, in its order: `[{ _id, paperId, sectionId, bankItemId, maxMarks, negativeMarks, options: [ObjectId] }]`, about 110 bytes a question. `paperOf(attempts)` (`lib/data/papers.ts`) gives back exactly what `attempt.paper` was before, the full questions with the options in this attempt's order, so every reader changes one line. `submissions.chanceId` (optional) names the second chance an attempt was started under.
+
+### 5.3 `testgrants` (changed)
+
+A grant is for a test or for a series: exactly one of `assessmentId` and `seriesId`, each with its own unique partial index with `userId`. `linkId` becomes optional; `by` (ObjectId) is who gave it, for a person chosen by name. One row for each thing and person, so a series bought by 50,000 people is never one large document.
+
+### 5.4 `questionBank` (changed)
+
+`shared: Boolean` (default false). Exactly one of `courseId`, `ownerId` and `shared: true`. Index `{ workspaceId: 1, shared: 1, createdAt: -1 }` partial on `true`.
+
+### 5.5 `testseries` (new, `lib/models/test-series.ts`)
+
+| Field | Type | Required | Limits |
+|---|---|---|---|
+| `title` | String | yes | 3–120 |
+| `line` | String | no | ≤ 200; one line for the students |
+| `coverKey` | String | no | as a course's cover |
+| `testIds` | [ObjectId → assessments] | yes | ≤ 200, standalone tests of this workspace; shown by their dates |
+| `givenTo` | as §5.1 | yes | chosen people, and those who buy it (M21), are `testgrants` with `seriesId` (§5.3) |
+| `status` | String | yes | `draft` · `published` |
+| `createdBy` | ObjectId | yes | |
+
+Indexes `{ workspaceId: 1, status: 1, _id: -1 }`; `{ workspaceId: 1, testIds: 1 }` (may this person take this test through a series?); `{ workspaceId: 1, 'givenTo.groupIds': 1 }`. A test can be in several series.
+
+### 5.6 `seriesresults` (new, `lib/models/series-result.ts`)
+
+One student's standing in one series, written only by the `seriesSummary` job.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `seriesId`, `studentId` | ObjectId | unique together |
+| `released`, `taken` | Number | tests with results out; of those, how many the student took |
+| `scored`, `maxMarks`, `overallPct` | Number | §10.4 |
+| `averagePct`, `bestPct`, `averagePercentile` | Number, optional | over the tests taken |
+| `recent` | [Number] ≤ 5 | percentages of the last tests taken, oldest first |
+| `rank`, `of` | Number | §10.4 |
+| `computedAt` | Date | |
+
+Indexes `{ seriesId: 1, studentId: 1 }` unique; `{ seriesId: 1, rank: 1, _id: 1 }`.
+
+### 5.7 `notifications` (changed)
+
+Three kinds: `test.given` (given, or given a second chance), `test.tomorrow`, `test.corrected`.
+
+## 6. Permissions and modules
+
+| Who | What they may do with a standalone test |
+|---|---|
+| its maker (`ownerIds`), and anyone with `tests.manage` | everything: `manage` |
+| a helper (`helperIds`) | `help`: watch, add minutes, mark, read results before they are out. Not change, correct, give, publish or make links |
+| someone it was given to: everyone, a group, by name, through a link, through a published series, or who has an attempt at it | `take` |
+
+`assessmentAccess` (`lib/auth/access.ts`) answers `manage`, `help`, `oversee` or `take`. `requireMark` passes `manage` and `help`; `requireManage` stays for the rest. Tests inside a course keep their rules: its teachers and assistants. Staff are looked for by `viewer.staffId` (M19 §6.5), so on the workspace's address only `take` is ever answered.
+
+`courses` can be off (01 §6.3). `effectiveModules` (M20 §10.1) already takes away what needs it; what is new is who turns it: the Owner (D20), through `setCourses`.
+
+## 7. Screens
+
+Patterns and controls from 04-UX. All are live regions: tests, attempts and results are records (02 §6.2).
+
+| Screen | Pattern | What is on it |
+|---|---|---|
+| `/signup` step 3, **Create a workspace** | as built, with two radio cards | J1. The cards have a picture each, from the same artwork: the school with its lesson board, and the school with desks set for an exam |
+| `/home`, teacher, only tests | page | **New test** (main). Running now (with **Watch**), to mark (a count, **Mark**), coming next, results to publish. Empty: "Make your first test. It takes a name and a time." |
+| `/home`, student, only tests | page | J7 |
+| `/tests` | page, tabs **Tests** and **Series** | rows: title, when, who takes it ("Everyone", "2 groups", "By link"), handed in, status label; dropdowns **Whose** (`tests.manage`) and **State**; a row opens the test |
+| `/tests/[aid]` | page of sections, each read-only with **Edit** (UX-01, UX-02) | **When** · **Who takes it** · **Helpers** · **Links** · **Results**; ⋮: **See it as a student**, **Give a second chance**, **Delete** |
+| the questions of a test | the full-screen builder (UX-06) | once anyone has started, each question is text with ⋮ **Put it right**; corrected ones carry a label "Put right" |
+| **Put it right** | modal, two steps (UX-05) | J4 |
+| **Give a second chance** | modal, small | J5; those given stand in **Who takes it** with **Take back** while unused |
+| `/tests/series/[seriesId]` | page, tabs **Tests** and **Results** | J6. A student sees the timetable and their own line |
+| `/tests/bank` | page | J8: **Mine** and **Shared** as two radio buttons above the filters |
+| `/settings` → **Workspace** | section | **What you do here** · **Change** (Owner) |
+
+A result page shows, for a corrected question, the line of J4 step 4 and the answer as corrected, when the test shows answers at all.
+
+## 8. Server
+
+### 8.1 Reads
+
+| Function | File | Access | Notes |
+|---|---|---|---|
+| `assessmentAccess` (changed) | `lib/auth/access.ts` | — | one read of the test; then, only for someone who does not manage it, their grant, their groups (on the membership the viewer already carries), a published series holding it, and an attempt of theirs, together |
+| `listTests(view, filter, page)` (changed) | `lib/data/assessments.ts` | `'member'` | view `own`: with `tests.manage` every standalone test, `mine` narrows; a helper's are there too. View `take`: one query with `$or` over grants, everyone, groups, series and attempts |
+| `whoTakes(assessmentId)` | `lib/data/test-people.ts` (new) | `manage`, `help` | counts for the page; the list of people, ten a page |
+| `getTestHome()` | `lib/data/test-home.ts` (new) | `'member'` | Home of a workspace with only tests, for either side |
+| `paperOf(attempts)` | `lib/data/papers.ts` | callers check | reads `papers` by id; the test's own questions come from a cached read (`cacheLife('facts')`, tag `paper:<id>`): the document never changes, and 5,000 students share it. It holds answers, so it stays in server memory and is never given to a page (03 §5.9) |
+| `correctionEffect(assessmentId, correction)` | `lib/data/corrections.ts` (new) | `manage` | J4 step 3: marks that one question again for every attempt without writing. Reads only that answer and that score; up to 20,000 attempts in the request, above that it answers the number of attempts alone |
+| `listSeries(view, page)`, `getSeries(id)`, `seriesResults(id, { q, page })`, `mySeriesResult(id)` | `lib/data/series.ts` (new) | staff with `tests.create` or `tests.manage`; or given it | a student gets their own line only |
+
+### 8.2 Actions
+
+Each is `action({ input, can: 'member' }, …)` with the record check named, unless it says otherwise. Errors are in the words of §4.
+
+| Action | File | Check | Does | Audit |
+|---|---|---|---|---|
+| `createWorkspace` (changed) | `app/(auth)/signup/actions.ts` | `'account'` | gains `uses: 'both' \| 'tests'`; with `tests` the kind's modules without `courses` | `workspace.create` |
+| `setCourses` | `app/(app)/settings/actions.ts` | Owner | adds or takes away `courses`; refused while an active enrolment in a course that is not finished exists | `workspace.modules` |
+| `giveTest` | `app/(app)/tests/actions.ts` | `manage` | writes `givenTo` and the grants by name in one transaction; an unused grant that is no longer listed goes; after publishing, tells only those it is new for | `test.given` (counts before and after) |
+| `setHelpers` | same | `manage` | people with a role other than Student | `test.helpers` |
+| `correctItem`, `takeBackCorrection` | `app/(app)/tests/[aid]/actions.ts`, also used by a course's assessment | `manage`; a course's: `requireTeach`, and marks not locked | writes or removes the correction and `maxMarks` in one write, then `remark` | `assessment.corrected`, `assessment.correction_taken_back` (the question, before and after, the reason) |
+| `giveChance`, `takeBackChance` | same | `manage` | §5.1; taking back is refused once used | `assessment.chance`, `…_taken_back` |
+| `copyToShared` | `app/(app)/tests/bank/actions.ts` | `bank.manage` | copies of chosen questions of one's own | — |
+| `saveSeries`, `publishSeries`, `deleteSeries` | `app/(app)/tests/series/actions.ts` | `tests.create` for one's own, `tests.manage` for any | a published series may gain and lose tests; deleting one leaves its tests | `series.saved`, `series.published`, `series.deleted` |
+
+`questionsFixed` stays: after someone has started, a question's words, options and marks never change. A correction is the only way, and it changes the marking, not the question.
+
+### 8.3 Jobs
+
+| Job | Queue · id | Does |
+|---|---|---|
+| `remark` | `compute` · `remark-<assessmentId>` through `queueRecompute` | every attempt handed in, 500 at a time: the corrected question is marked again (§10.1), the total follows (`totalOf`), and the attempt is written only if its marks differ, filtered on the marks it read, so a teacher marking at the same moment is never overwritten and the next run settles it. One audit row for each changed attempt (`submission.corrected`: the question, its marks before and after, the total before and after), written in the same transaction. Then `testStats`, and for a course its internal marks and attainment; then the notices, when results are out. Run again, it changes nothing |
+| `handInAttempts` (changed) | — | marks with the corrections, so an attempt still running when a key is put right needs nothing more |
+| `seriesSummary` | `compute` · `series-<seriesId>` through `queueRecompute` | asked for at the end of `testStats` for every series that holds the test, and when the series or who takes it changes; §10.4; rows in batches of 1,000; rows of people it is no longer given to are deleted |
+| `assessmentSweep` (changed) | hourly | at six in the evening IST the notices for the tests of the next day (`reminderSentAt` makes it once); results that go out by themselves wait for the last chance (§10.2) |
+| `testStats` (changed) | — | also counts how often each bank question was drawn and writes `usedCount`, which starting an attempt no longer does |
+
+### 8.4 Starting and handing in, five thousand at once (TST-08)
+
+- **Starting** writes one small document (22 KB at 200 questions instead of 600 KB) and reads the paper from memory. The transaction that also wrote to the bank is gone: nothing is written by two students at once.
+- **Handing in at the last second:** the answers are already saved, so the page waits between 0 and 20 seconds, by the attempt's id, before it sends the hand-in; the hand-in counts as made at the deadline however late it arrives (`handInAttempts`, today). Whoever closed the page is handed in by the sweep, as today.
+- **Codes:** a student signed in on any day of the last 30 needs none. The notice of the day before asks them to sign in early; on the day, codes go before every other e-mail (M19 LRN-08); in a hall, IDs and PINs need no e-mail.
+
+## 9. Integrations
+
+None, because nothing outside changes.
+
+## 10. Rules and calculations
+
+Pure functions in `lib/domain/`, with these tables as their tests.
+
+### 10.1 Marking with a correction — `lib/domain/corrections.ts`
+
+`withCorrection(item, correction)` answers the question to mark by: for `answer`, the same question with the new key; `autoGrade` gains `accept` for a single choice (right when the option given is the key or one of `accept`). `markWith(item, correction, given, before)`: `full` → `maxMarks`, whatever was given, also nothing, also for a question a person marks; `leave_out` → 0, and the question's marks leave the test's maximum; `answer` → `autoGrade`, or `before` for a question a person marks, for which `answer` is not offered. `leave_out` is not offered for a drawn question: only some students had it, and their maximum would differ.
+
+A single choice worth 4, −1 when wrong, key A:
+
+| Correction | Given | Before | After |
+|---|---|---|---|
+| the answer is B | A | 4 | −1 |
+| the answer is B | B | −1 | 4 |
+| the answer is B | nothing | 0 | 0 |
+| A or B is right | A | 4 | 4 |
+| A or B is right | B | −1 | 4 |
+| A or B is right | C | −1 | −1 |
+| full marks | C | −1 | 4 |
+| full marks | nothing | 0 | 4 |
+| left out | A | 4 | 0 |
+
+A number worth 2, key 9.8 ± 0.1, put right to 9.81 ± 0.05: given 9.9 → 2 becomes 0; given 9.85 → 2 stays 2; given 9.7 → 2 becomes 0. A written answer worth 5 that a teacher gave 3: full marks → 5.
+
+Totals, three questions of 4 marks:
+
+| Marks before | Total | Correction on question 2 | Total after |
+|---|---|---|---|
+| 4, −1, 0 | 3 of 12 | full marks | 8 of 12 |
+| 4, −1, 0 | 3 of 12 | left out | 4 of 8 |
+| −1, −1, 0 | 0 of 12 (never below 0) | full marks | 3 of 12 |
+| 4, 4, 4 with one warning's penalty of 2 | 10 of 12 | left out | 6 of 8 |
+
+### 10.2 Windows with a second chance — `lib/domain/attempts.ts`
+
+`windowsFor(test, person)`: the test's own window and the chances that name the person or one of their groups. `standing(windows, now, attempts)`: the open one; else the next to open; else closed. Attempts allowed: the test's, plus one for each chance.
+
+The test runs on 10 Jan, 10:00 to 13:00, one attempt; Riya has a chance on 12 Jan, 16:00 to 19:00:
+
+| Now | Riya, has not taken it | Riya, took it on the 10th | Anyone else |
+|---|---|---|---|
+| 10 Jan 11:00 | open until 13:00 | used | open until 13:00 |
+| 11 Jan 09:00 | opens 12 Jan 16:00 | opens 12 Jan 16:00 | closed |
+| 12 Jan 17:00 | open until 19:00 | open until 19:00, attempt 2 | closed |
+| 13 Jan 09:00 | closed | closed | closed |
+
+`lastClose(test)`: the latest of `lateUntil` or `closesAt` and every chance's `closesAt`, with the longest extra time: here 12 Jan 19:00.
+
+### 10.3 Spreading the hand-ins — `lib/domain/attempts.ts`
+
+`handInDelay(attemptId)`: the last four hex digits of the id, modulo 20,001, in milliseconds. `…0000` → 0; `…4e20` (20,000) → 20,000; `…4e21` → 0; `…ffff` (65,535) → 5,532.
+
+### 10.4 A student's place in a series — `lib/domain/series.ts`
+
+Over the tests of the series whose results are out (modes `written_test`, `coding_test` and `lab_test`; quizzes and assignments are practice). For each student it is given to: `scored` = the counted totals added up, a test not taken counting 0; `maxMarks` = the maximum marks of the released tests; `overallPct` = `roundHalfUp(100 × scored ÷ maxMarks, 2)`; `averagePct` and `bestPct` over the tests taken; `averagePercentile`, the mean of `testStats`' percentiles; `recent`, the last five taken; `rank`, by `overallPct` among those who took at least one, equal ones sharing a place and the next place skipping (`rankAll`, `lib/domain/results.ts:7`); `of`, how many those are.
+
+A test not taken counts 0 because everyone is measured over the same tests: leaving out a hard one must not raise a place. The student still sees their average over the tests they took.
+
+Released: T1 (100 marks), T2 (50), T3 (50); 200 together.
+
+| Student | T1 | T2 | T3 | scored | overallPct | taken | averagePct | bestPct | place |
+|---|---|---|---|---|---|---|---|---|---|
+| A | 80 | 40 | 25 | 145 | 72.5 | 3 | 70 | 80 | 1 of 4 |
+| D | 70 | 45 | 30 | 145 | 72.5 | 3 | 73.33 | 90 | 1 of 4 |
+| B | 90 | — | 45 | 135 | 67.5 | 2 | 90 | 90 | 3 of 4 |
+| E | 0 | — | — | 0 | 0 | 1 | 0 | 0 | 4 of 4 |
+| C | — | — | — | 0 | 0 | 0 | — | — | — |
+
+(A: 80, 80 and 50 %; D: 70, 90 and 60 %. E took one test and got nothing: a total is never below 0.) One released test of 3 marks, scored 1 → 33.33. Nothing released: no rows, and the tab says "Results appear here once a test's results are out."
+
+## 11. Security, privacy and abuse
+
+- **Answers stay on the server.** `papers` holds keys and hidden test cases; `toStudentItem()` stays the only way to a student, and its test (03 §5.9) runs against `paperOf`.
+- **Marks** (law 7): a correction needs the right to manage the test, gives a reason, is refused while marks are locked, changes no question, and leaves one audit row for each attempt it changed. The AI takes no part.
+- **Nobody is given a test by a page.** `giveTest` takes groups and people of this workspace only, checked in the query; a person's own groups come from their membership, never from the request.
+- **A helper** sees names and answers of that test only. Removing them ends it at the next click.
+- **A shared bank** holds the answers of tests to come: reading it needs `tests.create` or `bank.manage`, and on the address nobody reads it.
+- **A second chance** after results are out may be taken with the answers known. The window says so; the choice is the teacher's and is in the activity log.
+- **Certificates:** one earned before a correction and no longer earned after it is not deleted; its check page `/v/<code>` says "The marks behind this certificate were corrected on 12 Jan; it is no longer valid." One newly earned can be made.
+- **Limits** (03 §5.3 gains): `test-correct` (test, 20 a day), `series` (workspace, 50 new a day).
+
+## 12. Performance and cost
+
+| Path | Work |
+|---|---|
+| Opening a test | 1 read of the test; for a student at most 3 more, together, each on an index of §5 |
+| Starting | 1 read of the test, 1 of their attempts, the paper from memory, 1 insert. No write that two students share |
+| Saving an answer | as today: 1 read, 1 `$set` |
+| A correction for 5,000 attempts | 10 pages of 500; only changed ones are written, each with its audit row; about a minute in the worker |
+| A series of 50 tests for 2,000 students | 100,000 counted totals read once for each release |
+
+**Storage.** At 3 KB a question, a 200-question test taken by 5,000 students: 600 KB of paper once and 22 KB an attempt, 110 MB; as built today it would be 3 GB.
+
+**The bar (TST-08)**, `tests/load/exam-start.js`, on the local stack and then on the real servers (M26): 5,000 students, already signed in, open the test and start within 60 seconds (83 a second), save an answer every 20 seconds for ten minutes (250 a second), and hand in. Starts p95 under 1.5 s, saves p95 under 800 ms, errors under 0.1 %, and every answer sent is there afterwards.
+
+**Cost.** Nothing new runs. The notice of the day before is one e-mail a student: $0.50 for 5,000.
+
+## 13. Migration and rollout
+
+- No customer has data yet. The development and test databases are seeded again; the seed gains a workspace with only tests ("Sunday Mock Tests"), two groups, a series of three, and a corrected question. There is no code that reads the old `paper`.
+- `npm run db:indexes` creates the new indexes.
+- Order: T1 to T8 on the server, T9 the mock-ups, then the screens. M21 sells what this makes, so it comes after.
+- Back out: revert. The new fields are additive except `submissions.paper`, so attempts made in between would have to go with it.
+
+## 14. Tasks
+
+| # | Task | Files | Done when | Commit |
+|---|---|---|---|---|
+| T1 | Models and schemas | `lib/models/{assessment,paper,submission,test-grant,bank-item,test-series,series-result,notification}.ts`, `lib/schemas/{assessment,tests,series,bank,jobs}.ts` | `npm run db:indexes` makes every index of §5; the guard tests on tenant models and on `PERSON_FIELDS` pass | `M20b(models): who takes a test, corrections, second chances and series` |
+| T2 | Pure rules | `lib/domain/{corrections,attempts,grading,series}.ts` with tests | every table of §10 | `M20b(domain): marking with a correction, windows, a place in a series` |
+| T3 | A paper stored once | `lib/data/papers.ts`, `startAttempt`, every reader of `attempt.paper`, `lib/cache-tags.ts` | the suites pass unchanged; an attempt at 200 questions is under 30 KB | `M20b(papers): keep what was asked once, not in every attempt` |
+| T4 | Who takes it, and who runs it | `lib/auth/access.ts`, `lib/data/{assessments,test-people,bank}.ts`, `app/(app)/tests/actions.ts`, `app/(app)/tests/bank/actions.ts` | §15's cases | `M20b(access): a test belongs to the workspace and is given by name` |
+| T5 | Corrections | `lib/data/corrections.ts`, `app/(app)/tests/[aid]/actions.ts`, `lib/data/attempts.ts`, `worker/jobs/compute.ts` | §15's cases; running the job twice changes nothing | `M20b(corrections): put an answer right and mark everyone again` |
+| T6 | Second chances | the same actions, `startAttempt`, the sweep | §10.2 through the actions | `M20b(chances): a second chance with dates of its own` |
+| T7 | Series | `lib/data/series.ts`, `app/(app)/tests/series/actions.ts`, `worker/jobs/compute.ts` | rows equal §10.4 for a seeded series | `M20b(series): tests on a timetable with one summary` |
+| T8 | Only tests | `createWorkspace`, `setCourses`, `lib/data/test-home.ts`, the sweep's notice | a workspace without `courses` answers 404 for every page of one and runs none of its jobs | `M20b(only-tests): a workspace that only runs tests` |
+| T9 | **Mock-ups for the owner** | none | his answer is in `PROGRESS.md`: the choice at creation, both Homes, a test's page with Who takes it, Put it right, a series for the teacher and the student | — |
+| T10 | Screens | `/signup`, `components/app-nav.tsx`, `/home`, `/tests/**`, `/tests/series/**`, `/settings`, result pages | J1 to J8 | `M20b(screens)`, one for each journey |
+| T11 | Proof | `tests/e2e/tests-only.spec.ts`, `tests/e2e/ux.spec.ts`, `tests/load/exam-start.js`, `scripts/seed-load.ts` | §12's bar, recorded with its numbers | `M20b(load): five thousand students start in a minute` |
+
+**T3** first measures: the size of an attempt and the time of `startAttempt` before and after, on 200 questions, into `PROGRESS.md`. **T5**: `remark` must never run beside itself for one test (`queueRecompute` follows a running one with another). **T8** goes through every page and job that says "course" and asks whether it needs `courses`; the list goes into `PROGRESS.md`.
+
+## 15. Tests
+
+**Unit:** the tables of §10; `paperOf` gives the same paper as `buildPaper` did for the same id, shuffled options included; a question past 12 MB is refused.
+
+**Integration** (`tests/integration/tests-own.test.ts`, two workspaces):
+
+| Subject | Cases |
+|---|---|
+| Access | everyone, a group, by name, by link, through a series: each alone lets in; none of them does not; taken out of a group before starting: no; after handing in: their result, nothing else; a candidate is not "everyone"; a group of B on a test of A is refused |
+| Managing | `tests.manage` runs a colleague's; without it 404; a helper marks and adds minutes, and gets FORBIDDEN for changing, correcting, giving, publishing and links; on the address the maker may only take |
+| Corrections | each row of §10.1 through the action and the job; one audit row for each changed attempt and none for the others; a teacher who marks another question at the same moment loses nothing; twice the same job: no change; locked marks refuse; taken back: the marks are as before; ranks follow; only those whose total changed get a notice, and none before results are out |
+| Papers | 50 students starting together make one `papers` document; a hidden test case or an answer appears in nothing a student receives |
+| Second chances | §10.2 through `startAttempt`; a person not named is refused; results that go out by themselves wait |
+| Series | §10.4's rows; a student reads only their own; a test added later is taken by those the series is given to |
+| Only tests | every page and action of the seven modules that need `courses` answers 404; `setCourses` refuses while a student is in a course; back on, all is there |
+| Isolation | a case for every new DAL function (M19 T10's guard) |
+
+**End to end:** J1 to J7 on two hosts (the teacher on the main site, the student on the address), with J4's notice read by the student.
+
+**Load:** §12.
+
+## 16. Acceptance criteria
+
+| Id | Criterion | Checked by |
+|---|---|---|
+| AC-M20b-01 | In a workspace made with "Only tests", the word "course" appears on no page, e-mail or setting, for staff or student | e2e over every page of the menu |
+| AC-M20b-02 | Turning courses off hides them and loses nothing; it is refused while a student can open one | integration |
+| AC-M20b-03 | A test given to a group is taken by its members without a link, by someone who joins the group later, and by nobody else | integration, e2e |
+| AC-M20b-04 | A colleague with `tests.manage` runs a test whose maker is away; a helper marks it and cannot change it | integration, e2e |
+| AC-M20b-05 | After a correction every total equals §10.1 worked by hand, ranks follow, and the activity log has one line for each changed attempt | integration; a person compares five |
+| AC-M20b-06 | No correction changes what a student was shown | integration |
+| AC-M20b-07 | A test holds 200 questions and an attempt at it is under 30 KB | unit, integration |
+| AC-M20b-08 | A second chance opens only for those named, only in its time | integration |
+| AC-M20b-09 | A series shows its timetable and, after each release, a place that equals §10.4 | integration, e2e |
+| AC-M20b-10 | The bar of §12 holds on the local stack | k6, numbers in `PROGRESS.md` |
+| AC-M20b-11 | Every screen of §7 passes the automated UX check at both sizes; one main button each; no pill chooses anything | CI; a person |
+
+## 17. Validation checklist
+
+- [ ] Make a workspace with **Only tests**. Walk every page of its menu: nothing speaks of courses.
+- [ ] Make two groups, a test of ten questions with one wrong key, and give it to one group. Publish it. Sign in as a student of each group on the address: one sees it, the other does not.
+- [ ] Take it as three students. Publish the results. Put the wrong question right: read what will change, confirm, and check the three totals by hand.
+- [ ] Read the activity log: the correction with its reason, and one line for each changed total. Read a student's notice and result.
+- [ ] Take the correction back: the totals are as they were.
+- [ ] Give one student a second chance for today; take it as them; as another student the test is closed.
+- [ ] Add a colleague as a helper: they can mark and watch, and find no way to change or publish.
+- [ ] Give another colleague `tests.manage`: they can.
+- [ ] Make a series of three tests, give it, take two as a student: compare the place and the percentages with §10.4.
+- [ ] Import 200 questions into one test and take it on a phone.
+- [ ] Turn courses on in Settings, make one, put a student in it, and try to turn courses off: refused. Take the student out: allowed.
+- [ ] Read the numbers of the load test in `PROGRESS.md`.
+
+## 18. Risks
+
+| Risk | Mitigation |
+|---|---|
+| A correction marks wrongly and nobody notices | The table of §10.1; the count of who gains and loses before confirming; an audit row for each; taking it back |
+| A reader of `attempt.paper` is missed in T3 and shows nothing, or shows answers | The type of `paper` changes, so the typecheck finds every reader; the secrecy test runs against `paperOf` |
+| A page for "only tests" still speaks of courses | AC-M20b-01 reads every page in a browser |
+| 5,000 starts hold on a Mac and not on the server | M26 runs the same script there (LCH-02) |
+| Two ways to run tests, in a course and on their own, drift apart | One model, one builder, one attempt flow (ADR-14); only who may take it differs |
+| A teacher gives a test to everyone by mistake | The window shows the number; before it opens, **Who takes it** can be changed, and the notice of a change goes only to those it is new for |
+
+## 19. Open questions
+
+| # | Question | For | Recommendation | Blocks |
+|---|---|---|---|---|
+| Q1 | When a question is left out, does everyone's percentage go over the smaller maximum? | @owner | Yes: "out of 176". The other common way is full marks for everyone, which the same window offers | T2 (written as recommended) |
+| Q2 | "Give everyone the marks": also to a student who left the question? | @owner | Yes. The question was faulty for everyone; many leave such a question because it is faulty | T2 (as recommended) |
+| Q3 | Should students always see that a question was put right? | @owner | Yes, with the reason: silence after marks change is what makes people write to support | T10 |
+| Q4 | May a helper publish results? | @owner | No: the maker, or someone with `tests.manage` | T4 |
+| Q5 | Is 5,000 in a minute the right number to promise? | @owner | Yes for launch; an institute that needs more is measured for (M26) | T11 |
+| Q6 | M19 Q9 asked whether staff may run one another's tests | @owner | Settled 17 Dec 2026 by TST-03: `tests.manage`, helpers and the shared bank | — |

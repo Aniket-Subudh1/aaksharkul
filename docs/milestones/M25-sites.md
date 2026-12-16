@@ -1,32 +1,34 @@
-# M25 · Own address and site builder
+# M25 · Own domain and site builder
+
+> **Changed on 17 Dec 2026** (01 D18). Every workspace has a free address from M19 on, so most of what this milestone needed for addresses is built there. **In M19 T7b:** finding the workspace by the host, the session of one address, the hop (§8.1, §8.3 here are now short). **In M20:** choosing the address, with 90 days of the old one leading to it, the logo, the colour and the contact. **In M21:** the public pages and the checkout on the address, and the one payment page on the main site. What is left for the paid add-on: the workspace's **own domain**, the **site builder**, taking "Powered by Aaksharkul" away, and mail from their own domain.
 
 | | |
 |---|---|
-| Depends on | **M18** (speed rules, 02 §6). **M19**: workspaces and their `slug` (M19 §5.1, §10.1), the session `{ uid, sv, ws, entry? }` (M19 §8.2), `lib/tenancy.ts` (M19 §8.1), the switch route `(auth)/switch` and `/not-a-member` (M19 §7.2), the superadmin console (M19 §7.7). **M20**: the module registry `lib/schemas/modules.ts`, the one-page Settings (04-UX UX-11), `tests/e2e/ux.spec.ts` (04-UX §5). **M21**: the public course page and workspace page under `app/(public)/`, the listing fields and review actions, the own-link marker on checkout links (D13), the platform settings screen, the legal pages. Nothing from M22–M24. M26 runs the load and isolation proofs on the real servers |
-| Requirements | SIT-01, SIT-02, SIT-03, SIT-04 (Must); SIT-05 (Should, built) |
-| Decisions | D14 (the add-on, the site builder, React, R2); D12 (the platform sells, so checkout stays on the main site); D13 (a sale from the workspace's own address is an own-link sale); D5 (only the superadmin turns a module on); D1 (records stay live) |
+| Depends on | **M18** (speed rules, 02 §6). **M19**: every workspace's address (M19 §8.8), the session that belongs to one host (M19 §8.2), sign-in there by code (M19 §8.9), the hop (M19 §8.10), `lib/tenancy.ts` (M19 §8.1), the superadmin console (M19 §7.7). **M20**: the module registry `lib/schemas/modules.ts`, the one-page Settings (04-UX UX-11) with **Your brand**, `changeAddress` and `previousSlug`, `brandOf` and `textOn` (M20 §10.7), `tests/e2e/ux.spec.ts` (04-UX §5). **M21**: the public course page and workspace page under `app/(public)/`, the listing fields and review actions, the checkout on the address and `/pay/[ref]`, the platform settings screen, the legal pages. Nothing from M22–M24. M26 runs the load and isolation proofs on the real servers |
+| Requirements | SIT-01, SIT-02, SIT-03, SIT-04, SIT-06 (Must); SIT-05 (Should, built) |
+| Decisions | D14 (the add-on, the site builder, React, R2); D18 (the address itself is free); D12, D21 (the platform sells and is named where the learner pays); D13 (a sale on the workspace's own domain is an own-link sale); D5 (only the superadmin turns a module on); D1 (records stay live) |
 | Modules | `site` (01 §6.3): its registry entry gains its permission, settings section and jobs |
-| Permissions | `site.manage` (new, module `site`): "Change the workspace's address and site" |
-| Collections | new `sitedomains` (platform-wide), `sites` (tenant-owned) · changed `workspaces` (+`previousSlug`, `previousSlugUntil`, `siteRequestedAt`, `sitePaidUntil`) |
-| Routes | new `app/(auth)/hop/route.ts`, `app/(auth)/hop/issue/route.ts`, `app/(auth)/hop/finish/route.ts`, `app/(site-editor)/site/page.tsx`, `app/robots.ts`, `app/sitemap.ts` · changed `proxy.ts`, `app/page.tsx`, `/login`, the Settings page, `(auth)/switch`, `/not-a-member`, the console's workspace page, M21's course and workspace pages (metadata), `/api/beacon` (origin check) · removed none |
+| Permissions | `site.manage` (a key since M19; takes effect here): the own domain and the site |
+| Collections | new `sitedomains` (platform-wide), `sites` (tenant-owned) · changed `workspaces` (+`siteRequestedAt`, `sitePaidUntil`, +`mailDomain`) |
+| Routes | new `app/(site-editor)/site/page.tsx`, `app/robots.ts`, `app/sitemap.ts` · changed `proxy.ts` and `lib/auth/host.ts` (own domains), the Settings page, the console's workspace page, M21's course and workspace pages (metadata), `/api/beacon` (origin check) · removed none |
 | Packages | `wrangler` 4.174.0 in `edge/package.json` only (deploys the Worker; npm registry read 16 Dec 2026, engines Node ≥ 22.19). Nothing added to the app's `package.json` |
-| Env vars | added `SITE_DOMAIN`, `S3_SITES_BUCKET`, `SITES_ASSET_URL` (required once the `site` module is used), `CF_API_TOKEN`, `CF_ZONE_ID` (optional: without them own domains say "not set up") · removed none |
+| Env vars | added `S3_SITES_BUCKET`, `SITES_ASSET_URL` (required once the `site` module is used), `CF_API_TOKEN`, `CF_ZONE_ID` (optional: without them own domains say "not set up") · removed none |
 | Components | `site-editor` (`SiteEditor`, a required client boundary, one call site; 03 §2.2, §6.4) |
 
 ## 1. Goal
 
-A workspace that pays for the **Own address** add-on gets a web address of its own: first a **sub-address** under the platform's site domain (`acme.<SITE_DOMAIN>`), then, if it wants, **its own domain** (`learn.acme.com`) with a certificate issued for it automatically. Whoever opens that address meets that workspace: its landing page, its course pages, and, once signed in, the app with that workspace already chosen. A learner signs in once; the sign-in is carried to each address by a one-time, host-bound hop from the main site.
+A workspace that pays for the **Own domain and site** add-on gets **its own domain** (`learn.acme.com`) beside its free address, with a certificate issued for it automatically. Whoever opens that domain meets that workspace exactly as on its address: the same pages, the same sign-in by code or by ID and PIN, the same session rules (M19 T7b). "Powered by Aaksharkul" goes from both, and its e-mails can come from its own domain.
 
-The workspace builds its landing page in a **site editor**: it picks one of three templates, its colours, the sections it wants and the courses to show, sees the page beside the fields as it types, and presses **Publish site**. The page is rendered with React in the worker and published as static HTML to R2, served at the edge by a small Cloudflare Worker, so no byte of it passes through Next.js and a visit costs a fraction of a paisa. Prices on the page are republished within a minute of any change, and **Buy** always goes to the live checkout on the main site. Search engines can read every public page: title, description, canonical address, share picture, `robots.txt` and a sitemap.
+The workspace builds its landing page in a **site editor**: it picks one of three templates, its colours, the sections it wants and the courses to show, sees the page beside the fields as it types, and presses **Publish site**. The page is rendered with React in the worker and published as static HTML to R2, served at the edge by a small Cloudflare Worker, so no byte of it passes through Next.js and a visit costs a fraction of a paisa. Prices on the page are republished within a minute of any change, and **Buy** always goes to the live checkout. Search engines can read every public page: title, description, canonical address, share picture, `robots.txt` and a sitemap.
 
-At the end: the `site` module works end to end for sub-addresses and own domains; the superadmin turns it on after payment; the hop, sign-out on every address and the host-bound session are tested; three templates publish to R2; the cost per workspace is measured against §12.
+At the end: the `site` module works end to end for own domains; the superadmin turns it on after payment; signing in, the hop and the host-bound session are tested on an own domain; three templates publish to R2; the cost per workspace is measured against §12.
 
 ## 2. Grounding
 
 | Source | What it says | What it means here |
 |---|---|---|
-| D14 (owner, 16 Dec 2026) | "they can have subaddress after paying some amount they will be provide it under there domain and later on we will provide a webbuilder where they can create there own landing page which will have few templates as well they can customize logo and name and everything it will be in react and can be hosted on r2 for cheap" | Paid add-on; sub-address and own domain; a template builder; React; R2 |
-| D12, D13 | The platform is the seller; 5 % when the learner came through the workspace's own link, 20 % from the marketplace | Checkout stays on the main site, where the seller's name and terms are; a sale started on the workspace's address carries M21's own-link marker |
+| D14 (owner, 16 Dec 2026), changed by D18 | "later on we will provide a webbuilder where they can create there own landing page which will have few templates as well they can customize logo and name and everything it will be in react and can be hosted on r2 for cheap" | A template builder in React, on R2. The address itself became free on 17 Dec 2026; the own domain and the site are the paid add-on |
+| D12, D13, D21 | The platform is the seller; 5 % when the learner came through the workspace itself, 20 % from the marketplace | The checkout is on the domain the learner is on; the payment window opens on our main site's `/pay/[ref]`, which names the seller (M21 §9.2) |
 | D5 | Only the superadmin turns modules on | The add-on is the `site` module, turned on by the superadmin after payment |
 | R6, 01 §9 | Fewer forms; creating asks for the name only | A site publishes with **zero** typed entries (defaults); an address is one field |
 | `creator-and-coaching-market.md` §2 | TagMango: custom domain ₹24,999 a year; Exly: white-label ₹20,000 a year | The price ceiling customers know today; our cost is far below it (§12) |
@@ -35,7 +37,7 @@ At the end: the `site` module works end to end for sub-addresses and own domains
 | `video-live-and-hosting-cost.md` §1 | R2: $0.015/GB-month ($0.0185 from 1 Jan 2027 for new pay-as-you-go accounts), Class A $4.50/M, Class B $0.36/M, no egress; free 10 GB, 1 M A, 10 M B | §12 cost arithmetic |
 | `video-live-and-hosting-cost.md` §4 | Workers Paid $5 a month with 10 M requests and 30 M CPU-ms, then $0.30/M and $0.02/M CPU-ms; static-asset requests free | Re-read on 16 Dec 2026 on Cloudflare's page: unchanged |
 | `video-live-and-hosting-cost.md` §4 | CDN terms ask for paid services to serve "video and other large files"; R2 not named | Site pages and pictures are small (≤ 2 MB each) |
-| Research report, "M25 and M26" | "The own domain needs a sign-in design the notes do not cover"; site pages are static, from a CDN | §8.3 designs the hop |
+| Research report, "M25 and M26" | "The own domain needs a sign-in design the notes do not cover"; site pages are static, from a CDN | M19 T7b designs it; an own domain uses the same |
 | 02 §15.1, §12.4, ADR-34 | Cloudflare already in front; sites are static pages from React templates on R2; "customers' own code on our domain" rejected | This milestone builds ADR-34 |
 | 04-UX (binding) | UX-01 read first; UX-04 new/edit in a modal; UX-06 the site editor is a sanctioned full-screen editor; UX-11 Settings is one page; UX-15/16 controls, never pills; UX-21 no scrolling for the main action; UX-25 one main button | §4, §7, AC-M25-20, checklist step 14 |
 
@@ -76,12 +78,12 @@ At the end: the `site` module works end to end for sub-addresses and own domains
 
 **In**
 
-- **SIT-01** A sub-address `<slug>.<SITE_DOMAIN>` for a workspace with the `site` module on; the slug can be changed once the add-on is on; the old one redirects for 90 days.
+- **SIT-01** The add-on: asked for by the Owner, turned on by the superadmin, with a last paid day.
 - **SIT-02** One own domain per workspace (a sub-domain such as `learn.acme.com`), proved by a TXT record, routed by a CNAME, its certificate issued and renewed automatically; refused unless the workspace has the add-on and the proof passes; checked again every night.
-- **SIT-03** A workspace's address opens that workspace (landing page, course pages, the app with the workspace fixed by the host); one sign-in on the main site reaches every address by a hop; signing out on any address ends that browser's session on every address.
+- **SIT-03** The own domain opens the workspace as its address does: `classifyHost` gains `own`, and M19's session, sign-in and hop apply unchanged. The address goes on working and leads to the domain (308), so no link sent before is lost.
 - **SIT-04** A full-screen site editor: three templates; name and logo (from the workspace), two colours, up to seven sections in any order, up to 24 courses; live preview; **Publish site** renders static pages to R2; prices republished within a minute of a change; Buy goes to the live checkout.
 - **SIT-05** Titles, descriptions, canonical address, share previews, `robots.txt` and `sitemap.xml` for every workspace address.
-- The paid add-on at launch: the Owner asks, the superadmin turns the module on after payment with a paid-until date.
+- **SIT-06** With the add-on on: no "Powered by Aaksharkul" on pages, e-mails and files; mail from the workspace's own domain once its records are there (§8.6).
 
 **Out**
 
@@ -92,7 +94,7 @@ At the end: the `site` module works end to end for sub-addresses and own domains
 | More than one own domain per workspace; wildcard own domains | Enterprise-only wildcard; one address is what was asked |
 | Several pages per site (About, Contact as their own pages) | One landing page with sections answers D14 ("their own landing page"); §19 Q7 |
 | Automatic payment for the add-on (subscriptions, e-mandates) | Subscriptions are not at launch (01 §8, §10.2); §19 Q2 |
-| Links in e-mails pointing at the workspace's address | Not in SIT-03; §19 Q8 |
+| Choosing the free address, the logo and the colour | M20 (SMP-11) |
 | A branded mobile app | Not asked for (01 §10.2) |
 | Paid DRM, M22–M24 features | Their own milestones |
 
@@ -102,23 +104,20 @@ At the end: the `site` module works end to end for sub-addresses and own domains
 
 ### J1 · The Owner asks for the add-on (typed: 0, or 1 optional)
 
-1. Settings → section **Workspace** (M20) shows a read-only line: "Own address · Not included" and a link button "Get your own address".
-2. Modal "Get your own address": "A web address of your own, a landing page for your courses, and your own domain if you have one." Price line from the platform settings, for example "Rs 2,999 a year + 18% GST (Rs 3,538.82 in all)" (§19 Q1), or, while the owner has not set a price, "Ask us for the price." One field: "Anything we should know (optional)", a text area. Main button "Send request".
-3. Success in the modal: "Request sent. We will write to you at owner@example.com within two working days." The line now reads "Own address · Requested on 16 Dec 2026".
-4. The superadmin gets an e-mail and sees the workspace under the console filter "Asked for own address".
+1. Settings → section **Workspace** (M20) shows a read-only line: "Own domain and site · Not included" and a link button "Get your own domain".
+2. Modal "Get your own domain": "Your own domain, a landing page you design, and no mention of Aaksharkul on your pages." Price line from the platform settings, for example "Rs 2,999 a year + 18% GST (Rs 3,538.82 in all)" (§19 Q1), or, while the owner has not set a price, "Ask us for the price." One field: "Anything we should know (optional)", a text area. Main button "Send request".
+3. Success in the modal: "Request sent. We will write to you at owner@example.com within two working days." The line now reads "Own domain and site · Requested on 16 Dec 2026".
+4. The superadmin gets an e-mail and sees the workspace under the console filter "Asked for an own domain".
 
 ### J2 · The superadmin turns it on after payment (typed: 1)
 
 1. Payment is collected outside the app at first (§19 Q2); the platform's accounts issue the GST invoice.
-2. Console → the workspace → section **Own address**: "Requested on 16 Dec 2026 · Paid until: not paid". Edit opens modal "Own address add-on": "Paid until" (date picker, typed 1) and "Note (optional)". Main button "Save changes".
-3. The modules modal (M20, UX-11) turns on **Own address**. The workspace's Owner is e-mailed: "Your own address is ready. Open Settings to choose it."
+2. Console → the workspace → section **Own domain**: "Requested on 16 Dec 2026 · Paid until: not paid". Edit opens modal "Own domain add-on": "Paid until" (date picker, typed 1) and "Note (optional)". Main button "Save changes".
+3. The modules modal (M20, UX-11) turns on **Own site**. The workspace's Owner is e-mailed: "Your own domain and site are ready. Open Settings to set them up."
 
-### J3 · The Owner chooses the sub-address (typed: 1)
+### J3 · The Owner sees what the add-on opened (typed: 0)
 
-1. Settings → section **Own address and site** (shown only with the module on): "Your address · asha-s-physics-classes-k3x9.<SITE_DOMAIN>" with **Edit**; "Your domain · None" with **Add domain**; "Site · Not published" with **Open site editor**.
-2. Edit opens modal "Choose your address": a text box with the fixed part shown after it, "**.aaksharkul.in**" (the `SITE_DOMAIN` value), hint "3 to 40 letters, digits or hyphens.", note "Your old address will send visitors here for 90 days." Main button "Save address".
-3. Errors beside the field: "This address is taken. Try another one.", "This word is kept for the platform. Try another one.", "Use 3 to 40 letters, digits or hyphens, not starting or ending with a hyphen."
-4. Success: the section shows the new address with "Copy" and "Open".
+Settings gains the section **Own domain and site**: "Your address · asha.<SITE_DOMAIN> (free; change it in Your brand)"; "Your domain · None" with **Add domain**; "Mail from your domain · Not set up"; "Site · Not published" with **Open site editor**.
 
 ### J4 · The Owner connects their own domain (typed: 1, plus two records at their DNS provider)
 
@@ -143,27 +142,20 @@ At the end: the `site` module works end to end for sub-addresses and own domains
 
 1. `https://acme.aaksharkul.in` shows the landing page from R2. A course card: cover, title, "Rs 499", rating, button "View course".
 2. "View course" opens M21's course page on the same address, live price and button "Buy for Rs 499".
-3. "Buy" goes to the main site's checkout with M21's own-link marker for this workspace (D13: 5 %). The checkout makes or finds the account (M21).
-4. After payment: "Start learning" goes to `https://acme.aaksharkul.in/courses/<id>`; the hop signs the learner in there without asking again (J7 steps 2–4).
+3. "Buy" is M21's checkout on the same domain (D13: 5 %, unless the marketplace brought the learner); they sign in with a code; the payment window opens on our main site's `/pay/[ref]`.
+4. After payment they are back on the domain, signed in: "Start learning".
 
-### J7 · A member already signed in on the main site opens the workspace's address (typed: 0)
+### J7 · A student opens the own domain (typed: 2, once)
 
-1. They open `https://learn.acme.com/home`. No cookie on this host.
-2. The proxy sends them to `/hop?next=/home` on the same host, which notes a one-time state and sends them to the main site.
-3. The main site sees their session and their membership in that workspace, and sends them back with a one-time token.
-4. `learn.acme.com` checks the token, sets its own cookie and opens `/home`, with Acme's workspace in scope. About three redirects, no screen.
-5. Not signed in on the main site: the main sign-in page says "Sign in to continue to **Acme Academy**" with Acme's logo; after sign-in, step 3 follows.
-6. Not a member: the main site shows (M19's `/not-a-member`, extended) "You have no courses at Acme Academy yet." with button "See its courses" back to its site.
+`https://learn.acme.com/home`: the sign-in of M19 J9, in Acme's colours, then Home. Someone who was signed in at `acme.<SITE_DOMAIN>` signs in once more: a browser keeps a session for one domain. Someone signed in on the main site arrives with no code, by M19's hop.
 
-### J8 · Sign out on a workspace's address (typed: 0)
+### J8 · The address after the domain is connected (typed: 0)
 
-1. Account menu → "Sign out" on `learn.acme.com`.
-2. This browser's session ends on **every** address (main site, sub-address, own domain); other devices and the student app stay signed in. The page shows the site's home.
+`acme.<SITE_DOMAIN>/any/path` leads to `learn.acme.com/any/path` for as long as the domain works. When it stops (J9), the address serves again by itself.
 
 ### J9 · The address changes or stops working
 
-1. After J3 with a new slug, `old.aaksharkul.in/any/path` answers a permanent redirect to the same path on the new address for 90 days; nobody else can take the old slug in that time.
-2. An own domain whose records disappear: the nightly check fails; the Owner is e-mailed "learn.acme.com no longer points to your site. Check its records."; after three failed nights the domain is disconnected and shows step 2's records again.
+1. An own domain whose records disappear: the nightly check fails; the Owner is e-mailed "learn.acme.com no longer points to your site. Check its records."; after three failed nights the domain is disconnected and shows step 2's records again.
 
 ## 5. Data model
 
@@ -225,12 +217,9 @@ Indexes: `{ workspaceId: 1 }` unique (the plugin keeps it per workspace; the edi
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `previousSlug` | String | no | the slug before the last change, held 90 days |
-| `previousSlugUntil` | Date | no | when it is released |
 | `siteRequestedAt` | Date | no | J1 |
 | `sitePaidUntil` | Date | no | J2; drives the reminder e-mails |
-
-Index added: `{ previousSlug: 1 }` unique, partial on `{ previousSlug: { $exists: true } }` (old-address redirects; a held slug cannot be taken). The slug check (`checkSlug`, §10.2) refuses a value equal to any other workspace's `slug` or held `previousSlug`.
+| `mailDomain` | `{ name, status: 'waiting' \| 'active' \| 'failed', checkedAt }` | no | §8.6; mail comes from `courses@<name>` while `active` |
 
 ### 5.4 Storage
 
@@ -244,28 +233,28 @@ Index added: `{ previousSlug: 1 }` unique, partial on `{ previousSlug: { $exists
 
 | Key | Gates |
 |---|---|
-| module `site` | the settings section "Own address and site", the editor, `requireModule('site')` in every function of `lib/data/sites.ts` except `readHostSite`; the jobs skip a workspace without it (02 §5.6); **resolution of the workspace's addresses**: with the module off, its sub-address and domain answer "This address is not in use" and its pages are unpublished |
-| `site.manage` | choosing the address, adding or removing the domain, "Check now", the editor, publishing, taking offline |
-| `workspace.settings` | J1 "Get your own address" (asking is a settings matter; the module is still off) |
+| module `site` | the settings section "Own domain and site", the editor, `requireModule('site')` in every function of `lib/data/sites.ts` except `readOwnHost`; the jobs skip a workspace without it (02 §5.6); **the own domain**: with the module off it leads to the free address, its static page is unpublished, and "Powered by Aaksharkul" is back. The free address never depends on this module |
+| `site.manage` | adding or removing the domain, mail from it, "Check now", the editor, publishing, taking offline |
+| `workspace.settings` | J1 "Get your own domain" (asking is a settings matter; the module is still off) |
 | superadmin | `sitePaidUntil`, the module itself (D5), the console filter |
 
-Presets (01 §7.3): **Owner** and **Admin** hold `site.manage` (Admin has all but `store.payouts`). Teacher, Assistant, Student, Support, Dean and Head of department do not; a custom role may tick it ("Own address" group, shown only with the module on). The permission and its words go into `lib/schemas/permissions.ts` and 01 §7.2 in T2 (§19 Q10).
+Presets (01 §7.3): **Owner** and **Admin** hold `site.manage` (Admin has all but `store.payouts`). Teacher, Assistant, Student, Support, Dean and Head of department do not; a custom role may tick it ("Own site" group, shown only with the module on). The key is in `lib/schemas/permissions.ts` since M19.
 
 ## 7. Screens
 
 Patterns from 04-UX §2; controls from 04-UX §3. Every screen: one main button (UX-25), main information and button on the first screen at 1366×768 and 360×800 (UX-21).
 
-### 7.1 Settings → section "Workspace" (M20's page) · line "Own address"
+### 7.1 Settings → section "Workspace" (M20's page) · line "Own domain and site"
 
 - Pattern: a read-only line in an existing section (UX-01). Who: `workspace.settings`. Live region (it shows the request date, set by an action; pre-loadable would also be allowed, but the section around it is M20's decision).
-- Values: "Not included" + link button "Get your own address" · "Requested on <date>" · "Included until <date>".
-- Modal **Get your own address** (medium): price text (read-only); "Anything we should know (optional)": text area, ≤ 500. Main button "Send request". Rate: one request a day per workspace.
+- Values: "Not included" + link button "Get your own domain" · "Requested on <date>" · "Included until <date>".
+- Modal **Get your own domain** (medium): price text (read-only); "Anything we should know (optional)": text area, ≤ 500. Main button "Send request". Rate: one request a day per workspace.
 
-### 7.2 Settings → section "Own address and site" (with the module on)
+### 7.2 Settings → section "Own domain and site" (with the module on)
 
 - Pattern: a section of the one Settings page (UX-11), label and value pairs, each with its button. Who sees: `site.manage` sees buttons; anyone with `workspace.settings` sees values only (UX-03). Region: **live** (`await connection()`), because the domain's status is changed by the worker, not by an action of the viewer.
-- Rows: "Your address" (value with Copy and Open) · Edit · "Your domain" (value, status sentence, and when waiting the two records as label and value with Copy) · Add domain / Check now / Remove domain · "Site" ("Published <time> · Open site", "Not published", "Offline") · Open site editor · "Included until" (read-only).
-- Modal **Choose your address** (small): text box with the fixed suffix shown after it (`.<SITE_DOMAIN>`), `autocapitalize="off"`, `spellcheck="false"`, label "Address", hint as J3. Main button "Save address". Opens at `?edit=address` (UX-14).
+- Rows: "Your address" (the free one, value only) · "Your domain" (value, status sentence, and when waiting the two records as label and value with Copy) · Add domain / Check now / Remove domain · "Site" ("Published <time> · Open site", "Not published", "Offline") · Open site editor · "Included until" (read-only).
+- **Mail from your domain**: "Not set up" with **Set up**, which shows the records of §8.6 as label and value with Copy, and **Check now**; then "courses@acme.com".
 - Modal **Add your domain** (small): text box "Domain", `inputmode="url"`, example placeholder "learn.yourschool.com" (UX-17: the label stays above it). Main button "Add domain". Opens at `?edit=domain`.
 - Confirm **Remove learn.yourschool.com?** (small): words in J4 step 5; button "Remove domain"; nothing preselected.
 - "Check now": a plain button (not a form field); disabled for 60 s after use with the words "Checking… we will update this in a minute."
@@ -297,13 +286,9 @@ Patterns from 04-UX §2; controls from 04-UX §3. Every screen: one main button 
 
 - Publish errors stay in the top bar; the draft is never lost.
 
-### 7.4 Main sign-in during a hop (`/login`, changed)
+### 7.4 and 7.5
 
-- When `next` is a `/hop/issue` path for a known active address: heading "Sign in to continue to <Workspace name>", the workspace's logo above it, the rest unchanged. Unknown hosts get the plain page. Signing in is a UX-01 exception.
-
-### 7.5 `/not-a-member` (M19, extended)
-
-- With `?host=<host>`: "You have no courses at <Workspace name> yet." Main button "See its courses" to `https://<host>/`.
+Built in M19 T7b (the sign-in on an address, `/not-a-member`); an own domain uses them as they are.
 
 ### 7.6 The published landing page (static, R2)
 
@@ -312,36 +297,34 @@ Patterns from 04-UX §2; controls from 04-UX §3. Every screen: one main button 
 - Contact: `mailto:`, `tel:` and `https://wa.me/91<number>` links.
 - Works from 360 px; no scrolling sideways; text 16 px; contrast by §10.5.
 
-### 7.7 "This address is not in use" (app, any unknown or switched-off host)
+### 7.7 A domain nobody has
 
-- `app/page.tsx` and every route on an unknown host: heading "This address is not in use", line "If you were given this link, ask whoever sent it for the right one.", link "Go to Aaksharkul" (the main site). Status 404. A suspended workspace shows the same words (01 §6.1: its public pages are hidden).
+M19 J14's page, also for an own domain that is unknown, removed or whose workspace is suspended.
 
-### 7.8 Console → workspace → section "Own address" (M19's console, extended)
+### 7.8 Console → workspace → section "Own domain" (M19's console, extended)
 
-- Section, read-only: "Requested on", "Paid until", "Sub-address", "Domain and its status", "Site published". Edit opens modal **Own address add-on**: "Paid until" date picker; "Note (optional)" text area. Main button "Save changes". The module itself stays in M20's modules modal.
-- Console list filter (a dropdown, UX-16): "Asked for own address" · "Add-on ends within 30 days".
+- Section, read-only: "Requested on", "Paid until", "Domain and its status", "Mail", "Site published". Edit opens modal **Own domain add-on**: "Paid until" date picker; "Note (optional)" text area. Main button "Save changes". The module itself stays in M20's modules modal.
+- Console list filter (a dropdown, UX-16): "Asked for an own domain" · "Add-on ends within 30 days".
 
 ### 7.9 Settings for the platform (M21's screen, one more row)
 
-- Section "Own address add-on": "Price a year, before GST (rupees)": text box with the decimal keypad and ₹ before it. Empty means "Ask us for the price".
+- Section "Own domain add-on": "Price a year, before GST (rupees)": text box with the decimal keypad and ₹ before it. Empty means "Ask us for the price".
 
 ## 8. Server
 
-### 8.1 Where the public host comes from
+### 8.1 An own domain's host
 
-`publicHost(headers)` in `lib/auth/session.ts`: the first value of `x-forwarded-host`, else `host`, through `normalizeHost` (§10.1). This is the same order Next uses for the Server Action check (`action-handler.js:345-365`), so the workspace in scope and the CSRF check always read the same host. The edge in front of the web processes **overwrites** `X-Forwarded-Host` with the public host and accepts traffic only from Cloudflare (T1); 03 §8.5's topology line gains "overwrites `X-Forwarded-Host`".
-
-`classifyHost(host, mainHost, siteDomain)` (§10.1) gives `main`, `sub` (with its slug) or `own`.
+`publicHost` and `requestHost` are M19 §8.8's. `classifyHost` gains its last case: a host that is neither the main site nor under `SITE_DOMAIN` is `{ at: 'own', host }`. `hostWorkspace` then finds the workspace by `readOwnHost(host)`, a cached read (§8.2), and reads the workspace live by id, module included. While a domain is `active`, the free address answers 308 to it.
 
 ### 8.2 DAL — `lib/data/sites.ts`
 
-Every exported function but `readHostSite` begins with `requireViewer({ can: 'site.manage' })` (or `workspace.settings` where said) and `requireModule('site')`, runs in the viewer's workspace, and has a two-workspace leak test (§15).
+Every exported function but `readOwnHost` begins with `requireViewer({ can: 'site.manage' })` (or `workspace.settings` where said) and `requireModule('site')`, runs in the viewer's workspace, and has a two-workspace leak test (§15).
 
 | Function | Input (Zod) | Output | Errors | Notes |
 |---|---|---|---|---|
-| `readHostSite(host)` (inner, cached) | normalised host | `{ workspaceId } \| { redirectTo: host } \| null` | — | `'use cache'`, `cacheLife('facts')`, `cacheTag(cacheTags.siteHost(host))`. `sub`: `Workspace.findOne({ $or: [{ slug }, { previousSlug: slug, previousSlugUntil: { $gt: now } }] }, { slug: 1 })` inside `acrossWorkspaces` (02 §7.4 gains "host resolution, reading only workspace ids"); `own`: `SiteDomain.findOne({ host, status: 'active' }, { workspaceId: 1 })`. Never caches status or modules: those are read live (02 §6.3) |
-| `hostWorkspace()` | — | `{ id, slug, name, logo, status, modules } \| null` | `notFound()` for an unknown host, a suspended workspace or the module off | Request-time: `readHostSite(publicHost())` then M19's live workspace read. Used by `readViewer`, `app/page.tsx`, M21's public pages, `robots.ts`, `sitemap.ts` |
-| `primaryAddress(workspaceId)` (inner, cached) | id | `{ url, host }` | — | the active own domain, else the sub-address when the module is on, else `${APP_URL}` with `?w=<slug>`; tag `site-urls:<workspaceId>` |
+| `readOwnHost(host)` (inner, cached) | normalised host | `{ workspaceId } \| null` | — | `'use cache'`, `cacheLife('facts')`, `cacheTag(cacheTags.siteHost(host))`: `SiteDomain.findOne({ host, status: 'active' }, { workspaceId: 1 })` (platform-wide). Never caches status or modules: those are read live (02 §6.3) |
+| `hostWorkspace()` (M19, changed) | — | as M19 | — | asks `readOwnHost` for an `own` host |
+| `workspaceUrl(slug, path)` (M19, changed) | — | the own domain while it is `active`, else the free address | — | it takes the workspace's id and reads the cached `site-urls:<workspaceId>`; every link to a student follows |
 | `getSiteSettings()` | — | `{ subHost, domain: { host, status, reason, records } \| null, site: { on, publishedAt, changed }, paidUntil }` | — | Settings section, live |
 | `getSiteEditor()` | — | `{ draft, published, courses: ListedCourse[] ≤ 100, reviews ≤ 6, workspace: { name, logoUrl }, assetBase }` | — | creates the `sites` document with defaults on first open (upsert) |
 
@@ -350,7 +333,7 @@ Server Actions (in `app/(app)/settings/site-actions.ts` and `app/(site-editor)/s
 | Action | Input | Does | Errors | Audit | Tags expired | Jobs |
 |---|---|---|---|---|---|---|
 | `requestSiteAddon` (`can: 'workspace.settings'`) | `{ note ≤ 500? }` | sets `siteRequestedAt`; mails the superadmin | `RATE_LIMITED` (`site-request`, workspace, 1 a day) | `site.requested` | — | `mail/send` `mail-site-request-<wsId>-<day>` |
-| `changeSubAddress` | `{ slug }` | `checkSlug` (§10.2); in one transaction: `previousSlug` ← old, `previousSlugUntil` ← now + 90 days, `slug` ← new | `VALIDATION` with J3's words; `CONFLICT` "This address is taken. Try another one." on a duplicate key | `site.address_changed` (before, after) | `siteHost(old)`, `siteHost(new)`, `site-urls:<ws>` | `compute/publishSite` (re-publishes to the new host, deletes the old host's page) |
+| `setUpMail`, `checkMail`, `stopMail` | `{}` | §8.6 | CONFLICT with no own domain | `site.mail_changed` | — | `sync/checkDomain` |
 | `addDomain` | `{ host }` | `checkOwnDomain` (§10.3); with `domainsConfigured()` false → `CONFLICT` "Own domains are not set up yet."; insert, or take over a `waiting` claim older than 24 h of another workspace (new token) | `VALIDATION`; `CONFLICT` "This domain is already connected to another workspace."; `CONFLICT` "Your workspace already has a domain. Remove it first." | `site.domain_added` | — | `sync/checkDomain` `dom-<domainId>-<minute>` |
 | `checkDomainNow` | `{}` | enqueues a check | `RATE_LIMITED` (`domain-check`, workspace, 1 a minute) | — | — | `sync/checkDomain` |
 | `removeDomain` | `{}` | deletes the record; `removeCustomHostname(edgeId)` after commit (failure logged and retried by the job) | `NOT_FOUND` | `site.domain_removed` | `siteHost(host)`, `site-urls:<ws>` | `compute/unpublishSite` for that host; `sync/removeEdgeHostname` `edge-del-<edgeId>` |
@@ -359,50 +342,15 @@ Server Actions (in `app/(app)/settings/site-actions.ts` and `app/(site-editor)/s
 | `takeSiteOffline` | `{}` | `on` ← false | — | `site.unpublished` | — | `compute/unpublishSite` (all hosts) |
 | `saveSiteAddon` (superadmin, console) | `{ workspaceId, paidUntil, note? }` | sets `sitePaidUntil` | `VALIDATION` | `site.addon_paid` (in that workspace's log) | — | — |
 
-M19's switch route (`(auth)/switch`) also accepts a held `previousSlug` in `?w=` while `previousSlugUntil` has not passed, so links made before an address change keep working. M19 and M20 call `expireSiteHosts(workspaceId)` (T4) when a workspace is suspended, restored, or its `site` module changes, and M20's module change enqueues `unpublishSite` when `site` goes off. M21's listing, price, publish/unpublish and review actions call `queueSitePublish(workspaceId)` (T7), a no-op unless the site is on.
+M19 and M20 call `expireSiteHosts(workspaceId)` (T4) when a workspace is suspended, restored, or its `site` module changes, and M20's module change enqueues `unpublishSite` when `site` goes off. M21's listing, price, publish/unpublish and review actions call `queueSitePublish(workspaceId)` (T7), a no-op unless the site is on.
 
 ### 8.3 Session, hop and sign-out
 
-**Session** (`lib/auth/session.ts`, extends M19 §8.2): `SessionData = { uid, sv, ws?, entry?, sid, h, at }`.
+M19 §8.2, §8.9 and §8.10, unchanged: the session holds `h` and is refused on another host, carries no permission, and ends with that host alone; passwords are typed on the main site only. The hop's way back is built from the domain in our table. What is new is only that the host may be the customer's:
 
-- `sid`: this browser's session id, `crypto.randomUUID()` at sign-in, copied to every address by the hop.
-- `h`: the host the cookie was issued for. `readViewer` refuses a session whose `h` is not `publicHost()`, so a sealed cookie replayed against another address by a script is worthless.
-- `at`: sign-in time in ms. A session on any address ends 12 h after `at` (`hostSessionTtl`, §10.7).
-- Cookie name: `__Host-lms_session` when `APP_URL` is `https:`, else `lms_session` (local http). The prefix makes browsers refuse the cookie unless it is `Secure`, `Path=/` and has no `Domain`, so a customer's other sub-domain (`www.acme.com` beside `learn.acme.com`) cannot plant a session cookie on our address. `proxy.ts`, the k6 scripts (`tests/load/pages.js:46`, `beacon.js:38`) and the tests read `SESSION_COOKIE`.
-- On a `sub` or `own` host `readViewer` uses the **host's** workspace (`hostWorkspace()`), not `ws`; requires an active membership there; sets `superadmin: false` and ignores `entry` (the superadmin works on the main site only).
-- `readViewer` checks `sid` against Redis: `EXISTS sid-out:<sid>` (one round trip, the mobile token's pattern).
-
-**Hop routes** (route handlers; `lib/auth/hop.ts` holds the seal and checks):
-
-1. `GET /hop?next=<path>` on a workspace host (`app/(auth)/hop/route.ts`). Main host → 404. Sets cookie `__Host-lms_hop` = 16 random bytes (base64url), `HttpOnly`, `Secure`, `SameSite=Lax`, 10 minutes; redirects 303 to `${APP_URL}/hop/issue?host=<host>&state=<state>&next=<next>`. `next` must pass `NextPath` (`lib/schemas/auth.ts:11`), else `/home`.
-2. `GET /hop/issue` on the main host only (`app/(auth)/hop/issue/route.ts`).
-   - No session → `/login?next=/hop/issue?…` (a `NextPath`, so the login action returns to it, `app/(auth)/actions.ts:12-15`).
-   - `host` must resolve through `readHostSite` to an active workspace with the module on: the redirect target is built from the **stored** host, never from the request's string (no open redirect).
-   - The viewer must hold an active membership in that workspace; else redirect to `/not-a-member?host=<host>` (J7 step 6). A superadmin account is refused the same way.
-   - Rate limit `hop` per account, 60 an hour.
-   - Seal `HopToken = { purpose: 'hop', uid, sv, sid, at, host, state, next, jti }` with `sealData(…, { password: SESSION_PASSWORD, ttl: 60 })` (`iron-session` 9.0.1, `node_modules/iron-session/dist/index.d.ts:192-200`); redirect 303 to `https://<host>/hop/finish?token=<seal>` (scheme and port from `APP_URL`, so `http://acme.localhost:3000` works locally).
-3. `GET /hop/finish?token=` on a workspace host (`app/(auth)/hop/finish/route.ts`). In order, any failure → 303 to `/` with no cookie set and a `log.warn('hop refused', { reason })`:
-   - unseal with `ttl: 60` and parse `HopToken`;
-   - `token.host === publicHost()`;
-   - `token.state` equals the `__Host-lms_hop` cookie (login CSRF: a token minted for another browser's state is useless here);
-   - `SET hop-used:<jti> 1 NX EX 120` succeeds (one use);
-   - `loadViewer(uid, sv)` is active, `sid-out:<sid>` absent, membership active in the host's workspace;
-   - save the session `{ uid, sv, ws: host's workspace, sid, h: host, at }` with `ttl = hostSessionTtl(at, now)`; delete `__Host-lms_hop`; 303 to `next`.
-   The token is in a URL only for one redirect: `Referrer-Policy: strict-origin-when-cross-origin` (`next.config.ts:10`) sends no path to another site, and a replay fails on `hop-used`.
-
-**Sign-out** (`logout`, `app/(auth)/actions.ts:17-20`, changed): `SET sid-out:<sid> 1 EX <seconds left of the 12 h>`; destroy the cookie; redirect to `/login` on the main host, to `/` on a workspace host. Every other address's cookie of this browser fails its next request. "Sign out everywhere" (profile) still raises `sessionVersion` and is offered on the main site only.
-
-**Proxy** (`proxy.ts`, changed; still no database, 02 §5.1):
-
-- Compute `publicHost` and `classifyHost`. Main host: today's behaviour plus M19's.
-- Workspace host:
-  - `/login`, `/signup`, `/forgot-password`, `/reset-password` → 307 to `${APP_URL}<path>` (passwords are typed on the main site only, §19 Q6); `/login?next=x` becomes `/hop?next=x` on the same host;
-  - `/platform`, `/learning`, `/profile`, `/switch`, M21's marketplace and checkout paths → 307 to the same path on `APP_URL`;
-  - no session cookie on an app path → 307 to `/hop?next=<path>`;
-  - `/`, M21's public paths, `/hop`, `/robots.txt`, `/sitemap.xml` → through.
-- The matcher stays a constant (Next requires static matchers; `proxy.md` "Good to know").
-
-**Other route handlers:** `/api/beacon` (`app/api/beacon/route.ts:146`) answers 403 when an `Origin` header is present and its host is not `publicHost()`.
+- **Cookies** are `__Host-…` (M19), so a page the customer runs at `www.acme.com` cannot set one for `learn.acme.com`.
+- **`/api/beacon`** (`app/api/beacon/route.ts`) answers 403 when an `Origin` is present and is not this host: `www.acme.com` is same-site with `learn.acme.com`, so the cookie would go along.
+- **`proxy.ts`** treats an own host as an address (M19 §8.8's table); `/robots.txt` and `/sitemap.xml` go through.
 
 ### 8.4 Rendering and publishing
 
@@ -427,6 +375,15 @@ M19's switch route (`(auth)/switch`) also accepts a held `previousSlug` in `?w=`
 1. `waiting`: through `lib/integrations/dns.ts`: `hasSoa(host)` true → reason "This is the main name of the domain. Use a name like www.yourschool.com." and stay `waiting`; otherwise `txtValues('_aaksharkul.' + host)` must contain `aaksharkul-verify=<token>`; `cnameTarget(host)` must be `customers.<SITE_DOMAIN>`. Both found → `addCustomHostname(host)` → `edgeId`, `issuing`, mail the Owner. Not found → reason, and a follow-up check in 10 minutes for the first hour, then hourly; 72 h after `createdAt` → `failed`.
 2. `issuing`: `customHostnameStatus(edgeId)`: `active` → `active`, `activeAt`, expire `siteHost(host)` and `site-urls:<ws>` with `expireTags`, enqueue `publishSite`, mail the Owner; still issuing → check again in 2 minutes, up to 24 h; `failed` → `failed` with the plain reason.
 3. `active` (nightly): records and edge status; `nextDomainState` (§10.4) decides; disconnect after three failed nights: `removeCustomHostname`, `waiting`, expire tags, `unpublishSite` for the host, mail.
+
+### 8.6 Mail from the workspace's domain (SIT-06)
+
+1. **Set up** asks the mail service for an identity for the domain of `learn.acme.com`'s parent as the Owner types it ("acme.com"), and shows its three DKIM records and the SPF and DMARC lines to add.
+2. `checkDomain` asks for its state with the domain's own (§8.5); `active` after the service says so.
+3. While active, what students get comes from `"Acme Academy" <courses@acme.com>`, with replies to the brand's contact (M20). Codes too. The workspace's own sender record (M26 LCH-09) takes the bounces.
+4. If it fails three nights running, mail comes from our address again and the Owner is told.
+
+`lib/integrations/mail.ts` gains `createMailDomain`, `mailDomainStatus`, `removeMailDomain`. With Amazon SES these are identity calls of its API, not SMTP: which service and which calls are settled in T1 with M26's choice (§19 Q13).
 
 ## 9. Integrations
 
@@ -477,40 +434,18 @@ Pure functions in `lib/domain/sites.ts` with `lib/domain/sites.test.ts` (`it.eac
 
 ### 10.1 `normalizeHost(raw)` and `classifyHost(host, mainHost, siteDomain)`
 
-`normalizeHost`: trim; lower-case; drop a trailing dot and any `:port`; IDN to punycode with `new URL('http://' + raw).hostname`; null if empty, an IP literal, `localhost` alone, a label over 63 or a name over 253 characters.
+M19 §10.4, with one more answer: a host that is neither the main site nor under the site domain is `own` instead of null. A host typed by a customer is also turned into ASCII (`new URL('http://' + raw).hostname`) and refused when it is an IP address, `localhost`, or has a label over 63 or a name over 253 characters.
 
-| `raw` | Result |
+| Typed or sent | Answer |
 |---|---|
-| `"Learn.Acme.COM."` | `learn.acme.com` |
-| `"acme.aaksharkul.in:3000"` | `acme.aaksharkul.in` |
-| `"शिक्षा.भारत"` | `xn--…` punycode form (as `new URL` gives it) |
+| `"Learn.Acme.COM."` | own, `learn.acme.com` |
+| `"शिक्षा.भारत"` | own, its `xn--…` form |
 | `"192.168.1.4"` | null |
-| `"a..b.com"` | null |
+| `a.b.aaksharkul.in` with site domain `aaksharkul.in` | null |
 
-`classifyHost` with `mainHost = aaksharkul.com`, `siteDomain = aaksharkul.in`:
+### 10.2 The address
 
-| Host | Result |
-|---|---|
-| `aaksharkul.com` | main |
-| `acme.aaksharkul.in` | sub, slug `acme` |
-| `a.b.aaksharkul.in` | none ("This address is not in use") |
-| `aaksharkul.in` | none, and the proxy redirects it to `APP_URL` |
-| `learn.acme.com` | own |
-
-### 10.2 `checkSlug(slug)` (extends M19 §10.1)
-
-Rules of M19's slug (3–40, `[a-z0-9-]`, no hyphen at an end) plus: no `--` at positions 3–4 (reserved for punycode, RFC 5891), and M25's reserved words added to M19's list: `customers origin edge sites site live media files video turn stun livekit smtp imap pop ftp ns1 ns2 mx dev test staging beta demo sandbox secure checkout pay payments billing account accounts sso id hop marketplace`.
-
-| Input | Result |
-|---|---|
-| `acme-classes` | ok |
-| `ac` | "Use 3 to 40 letters, digits or hyphens, not starting or ending with a hyphen." |
-| `-acme` | same message |
-| `xn--acme` | "Use 3 to 40 letters, digits or hyphens…" |
-| `checkout` | "This word is kept for the platform. Try another one." |
-| `Acme` | ok after lower-casing to `acme` |
-
-Taken and held slugs are refused by the action (§8.2), not here.
+M19 §10.1 (reserved words) and M20 §4.8 (changing it).
 
 ### 10.3 `checkOwnDomain(host, mainHost, siteDomain)`
 
@@ -533,26 +468,15 @@ Taken and held slugs are refused by the action (§8.2), not here.
 | `active`, 2 | failed | `waiting`, 0 (disconnect) |
 | `active`, 2 | passed | `active`, 0 |
 
-### 10.5 `textOn(background)` — readable text colour
+### 10.5 Readable text on a colour
 
-Relative luminance by WCAG 2.x (`L = 0.2126 R + 0.7152 G + 0.0722 B`, each channel `c ≤ 0.04045 ? c/12.92 : ((c + 0.055)/1.055)^2.4`); contrast `(L1 + 0.05)/(L2 + 0.05)`; returns ink `#1E1E1E` or white `#FFFFFF`, whichever contrasts more. Worked by hand:
-
-| Background | L | Contrast with white | Contrast with ink (L 0.0130) | Result |
-|---|---|---|---|---|
-| `#FF812E` | 0.3716 | 1.05 / 0.4216 = 2.49 | 0.4216 / 0.0630 = 6.70 | ink |
-| `#1E1E1E` | 0.0130 | 1.05 / 0.0630 = 16.67 | 1.00 | white |
-| `#0F766E` | 0.1418 | 1.05 / 0.1918 = 5.47 | 0.1918 / 0.0630 = 3.05 | white |
-| `#FFFFFF` | 1.0000 | 1.00 | 1.05 / 0.0630 = 16.67 | ink |
-
-(The 03 §6.2 note "white on saffron fails contrast" agrees with row 1.)
+`textOn`, M20 §10.7. `#FF812E` → ink (6.69:1, white only 2.49:1); `#0F766E` → white (5.47:1).
 
 ### 10.6 `defaultSiteConfig` and `sitePageProps`
 
 `defaultSiteConfig(workspace, listedCourses)`: as J5 step 2; `courseIds` = the newest 24 listed. `sitePageProps(published, data, address)` builds what the template gets: absolute picture URLs on `SITES_ASSET_URL`; course links `/c/<slug>`; price text by M21's formatter; rating only with five or more reviews; `title` = `seo.title` or the workspace's name; `description` = `seo.description` or the Welcome line cut to 160 at a word; `canonical` = the primary address; `ogImage` = the share picture, else the Welcome picture, else the logo. Vectors: a workspace with no courses and defaults gives Welcome on and Courses off; a course of price 49900 paise shows "Rs 499"; a 210-character Welcome line gives a 160-character description ending at a space.
 
-### 10.7 `hostSessionTtl(atMs, nowMs)` and `addonTotal(pricePaise)`
-
-`hostSessionTtl = max(0, 43,200 − floor((now − at)/1000))` seconds: `at = now` → 43,200; 11 h 59 min later → 60; 13 h later → 0 (the hop refuses).
+### 10.7 `addonTotal(pricePaise)`
 
 `addonTotal(p) = p + roundHalfUp(p × 0.18)` in paise (GST at 18 % on the platform's own service): 299,900 → 53,982 GST → **353,882** (Rs 3,538.82); 199,900 → 35,982 → 235,882; 50 → 9 → 59; 1 → 0.18 rounds to 0 → 1.
 
@@ -560,8 +484,8 @@ Relative luminance by WCAG 2.x (`L = 0.2126 R + 0.7152 G + 0.0722 B`, each chann
 
 | Threat | Answer |
 |---|---|
-| A workspace's own domain (it controls the DNS) captures hop tokens by pointing the name at its own server | Tokens are issued only to **members** of that workspace, are host-bound, live 60 s, work once and need the browser's state cookie. A captured session is confined to that workspace by tenancy and by `h`; `/profile`, `/learning`, the switcher, `/platform` and every `acrossWorkspaces` page are main-site only; superadmin powers never exist on a workspace address |
-| Open redirect through `/hop/issue?host=` or `next` | The host must be an active address in our tables and the redirect is built from the stored value; `next` passes `NextPath` |
+| A workspace's own domain (it controls the DNS) captures hop tokens by pointing the name at its own server | Tokens are issued only to members of that workspace, or to someone opening a page it has on sale (M21 J3), are host-bound, live 60 s, work once and need the browser's state cookie. A captured session is confined to that workspace by tenancy and by `h`; `/profile`, `/learning`, the switcher, `/platform` and every `acrossWorkspaces` page are main-site only; superadmin powers never exist on a workspace address |
+| Open redirect through `/hop/issue` or `next` | The host must be an active address in our tables and the redirect is built from the stored value; `next` passes `NextPath` |
 | Login CSRF (planting the attacker's session in a victim's browser) | The `state` cookie set on the victim's own address must match the token |
 | Token replay or leak through logs and Referer | `hop-used:<jti>` with `NX`; 60 s TTL; the finish route redirects at once; the referrer policy strips the path |
 | Cookie tossing from the customer's other sub-domains | `__Host-` cookie names; `h` checked on every request |
@@ -569,18 +493,18 @@ Relative luminance by WCAG 2.x (`L = 0.2126 R + 0.7152 G + 0.0722 B`, each chann
 | Customer code on our domain | None allowed (Out). Template fields are text, escaped by React (measured: `<script>` became `&lt;script&gt;`); links are only `mailto:`, `tel:`, `wa.me` and our own paths, built by us |
 | Malicious pictures; location data in photos | JPEG, PNG or WebP only, never SVG (03 §5.4); 2 MB; re-encoded by FFmpeg with metadata removed |
 | Our public bucket used as free hosting | Only the worker writes it; only pictures referenced by a published site; unused ones deleted on the next publish |
-| Phishing or a brand impersonated on a sub-address | The add-on is paid and turned on by a person (D5); reserved words; the superadmin suspends the workspace, which takes every address offline at once (`hostWorkspace` is live, `unpublishSite` follows) |
+| Phishing or a brand impersonated | Own domains are paid and turned on by a person (D5); for free addresses the reserved words and **Report this page** (M19 §10.1, M21 J13); the superadmin suspends the workspace, which takes every address offline at once (`hostWorkspace` is live, `unpublishSite` follows) |
 | Subdomain takeover after a customer leaves | Our TXT token per claim; nightly re-check; disconnect after three failed nights; an unproven claim blocks others for 24 h at most |
 | Certificate quota abuse | A hostname is created at the edge only after our TXT proof; one domain per workspace; `domain-check` rate limit |
 | Framing, script on static pages | Static page headers: `Content-Security-Policy: default-src 'none'; img-src <SITES_ASSET_URL> data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security: max-age=31536000` |
 | Personal data on public pages | Only what the workspace typed into the editor and M21's public review names. Teacher entries are typed, not pulled from memberships. No tracking script on any site (children, `payments-tax-and-law-india.md` §6) |
 | A suspended workspace's pages | Hidden at once for app-rendered pages; the static page is deleted by `unpublishSite` within a minute |
 
-Rate limits (03 §5.3 gains): `hop` (account, 60 an hour), `domain-check` (workspace, 1 a minute), `site-request` (workspace, 1 a day). Audit (03 §5.5 gains an "Address and site" row): `site.requested`, `site.address_changed`, `site.domain_added`, `site.domain_removed`, `site.domain_connected`, `site.domain_disconnected` (worker, actor `system`), `site.published`, `site.unpublished`, `site.addon_paid`. Secrets: `CF_API_TOKEN` server-only, scoped to the site zone; `npm run check:bundle` gains its name and value.
+Rate limits (03 §5.3 gains): `domain-check` (workspace, 1 a minute), `site-request` (workspace, 1 a day). Audit (03 §5.5 gains an "Address and site" row): `site.requested`, `site.mail_changed`, `site.domain_added`, `site.domain_removed`, `site.domain_connected`, `site.domain_disconnected` (worker, actor `system`), `site.published`, `site.unpublished`, `site.addon_paid`. Secrets: `CF_API_TOKEN` server-only, scoped to the site zone; `npm run check:bundle` gains its name and value.
 
 ## 12. Performance and cost
 
-**Request budget.** A request on a workspace address adds: one cached `readHostSite` (memory hit after the first request per process, 02 §6.3); one Redis `EXISTS` for `sid` (about 0.2–0.5 ms on the local network; the mobile token already pays it). No new query on the main site except the `sid` check. The landing page costs the web processes nothing. Load target unchanged: 300 requests a second, p95 < 800 ms (02 §15.2), now with a share of requests carrying workspace hosts (§15).
+**Request budget.** A request on an own domain adds one cached `readOwnHost` (a memory hit after the first request of each process, 02 §6.3). Nothing changes on the main site or on addresses. The landing page costs the web processes nothing. Load target unchanged: 300 requests a second, p95 < 800 ms (02 §15.2), now with a share of requests carrying workspace hosts (§15).
 
 **Worker work.** Publishing renders once per change (63–87 ms measured for a small template; the child process adds Node's start-up), converts only new pictures, writes 1–2 small objects per host. DNS checks and edge calls run only in jobs (03 §2.3 S7).
 
@@ -607,7 +531,7 @@ A year is under Rs 160 even with an own domain. Fixed for the platform: Workers 
 
 - **Existing data:** no workspace has the `site` module, so nothing changes for anyone until the superadmin turns it on. A workspace whose slug is one of the newly reserved words keeps it but cannot save it as an address until it chooses another (a one-off script, `scripts/check-reserved-slugs.ts`, lists them; T2).
 - **The cookie name** changes to `__Host-lms_session` in production: everyone is signed out once at that deploy. Release it outside class hours and say so on the sign-in page for a day. The student app is unaffected (bearer token).
-- **Order of release:** T1 (edge, on a staging zone) → code with the module off everywhere → the owner's own test workspace with a sub-address → an own domain on a domain the owner controls → the first customer.
+- **Order of release:** T1 (edge, on a staging zone) → code with the module off everywhere → the owner's own test workspace with a site → an own domain on a domain the owner controls → the first customer.
 - **Switching back:** turn the module off for a workspace (its addresses answer "This address is not in use", `unpublishSite` deletes its pages). Platform-wide: remove the Worker routes and the wildcard record; the main site never depended on them. The cookie name stays.
 
 ## 14. Tasks
@@ -617,11 +541,11 @@ A year is under Rs 160 even with an own domain. Fixed for the platform: Workers 
 | T1 | Verify and set up the edge | `docs/03-ENGINEERING.md` §8 (a new "Sites edge" part), `edge/wrangler.jsonc` | §2's unverified row settled; a staging custom hostname reaches a test origin with the public host in `X-Forwarded-Host`; prices re-read | `M25(edge): settle custom hostnames, origin TLS and the site zone` |
 | T2 | Models, schemas, permission, module entry | `lib/models/site-domain.ts`, `lib/models/site.ts`, `lib/models/workspace.ts`, `lib/schemas/sites.ts`, `lib/schemas/permissions.ts`, `lib/schemas/modules.ts`, `lib/schemas/uploads.ts`, `lib/schemas/jobs.ts`, `scripts/check-reserved-slugs.ts`, 01 §7.2, 02 §7.2, 03 §4.4 | `npm run db:indexes` creates the indexes; schemas typecheck | `M25(models): addresses, sites and the add-on fields` |
 | T3 | Pure rules | `lib/domain/sites.ts`, `lib/domain/sites.test.ts`, `lib/domain/workspace.ts` (reserved words) | every vector of §10 passes | `M25(domain): hosts, slugs, domains, contrast and add-on price` |
-| T4 | Host resolution and the session | `lib/auth/session.ts`, `lib/data/sites.ts` (`readHostSite`, `hostWorkspace`, `primaryAddress`, `expireSiteHosts`), `lib/cache-tags.ts`, `app/page.tsx`, M21's public pages (metadata, host-aware resolution), 02 §6.3, §7.4, §8 | a request on a sub-address resolves its workspace; a cookie for one host fails on another; superadmin powers absent on workspace hosts | `M25(tenancy): name the workspace by its address` |
-| T5 | Proxy, hop and sign-out | `proxy.ts`, `lib/auth/hop.ts`, `app/(auth)/hop/**`, `app/(auth)/actions.ts`, `app/(auth)/login/page.tsx`, M19's `/not-a-member` and `(auth)/switch`, `app/api/beacon/route.ts`, `tests/load/*.js` | the hop and sign-out tests of §15 pass | `M25(auth): sign in once and carry it to every address` |
+| T4 | Own domains in the host's reading | `lib/domain/hosts.ts`, `lib/auth/{host,address}.ts`, `lib/data/sites.ts` (`readOwnHost`, `expireSiteHosts`), `lib/cache-tags.ts`, `proxy.ts`, 02 §6.3, §8.5 | a request on an own domain resolves its workspace; a cookie of the address fails there; every student link follows the domain | `M25(tenancy): a workspace opens on its own domain` |
+| T5 | The hop and the beacon on an own domain; mail from it | `app/(auth)/hop/**` (the way back), `app/api/beacon/route.ts`, `lib/integrations/mail.ts`, `app/(app)/settings/site-actions.ts`, `worker/jobs/sites.ts` | §15's cases; a code arrives from the customer's domain on staging | `M25(auth): sign-in and mail on the workspace's own domain` |
 | T6 | Adapters | `lib/integrations/domains.ts`, `lib/integrations/dns.ts`, `lib/integrations/storage.ts`, `lib/env.ts`, `.env.example`, `tests/setup.ts`, `scripts/s3-setup.ts`, 02 §14, 03 §8.2 | adapters unit-tested with `fetch` and `node:dns` mocked | `M25(integrations): custom hostnames, DNS checks and the public bucket` |
 | T7 | Jobs | `worker/jobs/sites.ts`, `worker/render-site.tsx`, `worker/index.ts`, `lib/queue.ts`, M21's listing and review actions (`queueSitePublish`), M19/M20's suspend and module actions (`expireSiteHosts`, `unpublishSite`) | integration tests of the jobs pass | `M25(worker): check domains and publish sites` |
-| T8 | Settings section, console and actions | `app/(app)/settings/site-actions.ts` and M20's settings page, `app/(platform)/platform/**` (section and filter), M21's platform settings | J1–J4 work in the browser | `M25(settings): own address, domain and the add-on` |
+| T8 | Settings section, console and actions | `app/(app)/settings/site-actions.ts` and M20's settings page, `app/(platform)/platform/**` (section and filter), M21's platform settings | J1–J4 work in the browser | `M25(settings): own domain, mail and the add-on` |
 | T9 | Templates and editor | `lib/sites/page.tsx`, `lib/sites/templates/*.tsx`, `components/site-editor.tsx`, `app/(site-editor)/**`, 03 §6.4 | J5 works; three templates pass the visual check at 375 and 1280 px | `M25(editor): three templates, a live preview and Publish site` |
 | T10 | Search engines | `app/robots.ts`, `app/sitemap.ts`, M21's `generateMetadata` | §15's SEO checks pass | `M25(seo): robots, sitemap, canonical and share previews` |
 | T11 | Worker | `edge/sites-worker.ts`, `edge/sites-worker.test.ts`, `edge/package.json`, `edge/wrangler.jsonc`, 02 §3, 03 §1.2 | unit tests pass; deployed to staging | `M25(edge): serve published pages from R2` |
@@ -629,9 +553,9 @@ A year is under Rs 160 even with an own domain. Fixed for the platform: Workers 
 
 **T1.** First, before any code: (1) on Cloudflare's current docs and a staging zone, confirm the SaaS prices, the `*/*` route on SaaS traffic, and **which certificate the origin must present** for a custom hostname in "Full (strict)". If an Origin CA certificate for the fallback origin is enough, use it; if not, front the origin with Cloudflare Tunnel as the fallback origin (the reference architecture describes it; Host handling to be checked) and keep the public host in `X-Forwarded-Host`. (2) Make the site zone (`SITE_DOMAIN`, §19 Q3), the proxied wildcard `*` and `customers` records, the fallback origin, the R2 custom domain for `SITES_ASSET_URL`, and a token limited to that zone. (3) Create, read and delete one custom hostname by API and record the real field values. (4) Configure the origin proxy to overwrite `X-Forwarded-Host` and refuse non-Cloudflare traffic. Record everything in 03 §8. If any of it fails, stop and report (law 8).
 
-**T4.** `readHostSite` is the only new server-side cached read; its row goes into 02 §6.3: `cacheLife('facts')`, tags `site-host:<host>`, expired by `changeSubAddress`, `removeDomain`, the domain job (`expireTags`), and `expireSiteHosts` (suspend, restore, module change). `primaryAddress`: `site-urls:<workspaceId>`, same writers.
+**T4.** `readOwnHost` is the only new server-side cached read; its row goes into 02 §6.3: `cacheLife('facts')`, tag `site-host:<host>`, expired by `removeDomain`, the domain job (`expireTags`) and `expireSiteHosts` (suspend, restore, module change); `site-urls:<workspaceId>` by the same.
 
-**T5.** Keep `proxy.ts` free of the database; unit-test it with `unstable_doesMiddlewareMatch` and by calling `proxy()` (`proxy.md`, "Unit testing").
+**T5.** Settle which mail service M26 uses before writing the adapter's three functions (§19 Q13).
 
 **T9.** Step 1: confirm `next build` accepts `react-dom/server` in `components/site-editor.tsx` (`'use client'`) and measure the chunk; if refused, render the preview through a `publishSite`-like `previewSite` job and show its HTML, and say so in PROGRESS. Templates use semantic HTML (one `h1`, `alt` from the course title or "<name> logo").
 
@@ -643,12 +567,12 @@ A year is under Rs 160 even with an own domain. Fixed for the platform: Workers 
 
 **Integration** (`tests/integration/sites.test.ts`, MongoDB and Redis, adapters mocked):
 
-- Two workspaces A and B, both with the module: every function of `lib/data/sites.ts` called as A's Owner returns nothing of B (isolation suite, 02 §7.7); `readHostSite` for B's host never returns A.
-- `changeSubAddress`: taken slug → CONFLICT; reserved → VALIDATION; success sets `previousSlug`, audit row, both tags expired; the old host resolves to `{ redirectTo }` until day 90 and to null on day 91.
+- Two workspaces A and B, both with the module: every function of `lib/data/sites.ts` called as A's Owner returns nothing of B (isolation suite, 02 §7.7); `readOwnHost` for B's domain never returns A.
+- The address of a workspace with an active domain answers 308 to the same path there; with the domain failed, removed or the module off, it serves again.
 - `addDomain`: under `SITE_DOMAIN` → VALIDATION; taken active → CONFLICT; another workspace's `waiting` claim older than 24 h is taken over with a new token; without `CF_*` → "Own domains are not set up yet."
 - `checkDomain`: TXT missing → reason, still `waiting`; both records → `addCustomHostname` called once, `issuing`; edge active → `active`, tags expired, `publishSite` enqueued; SOA at the host → the apex reason; three failed nights → `waiting`, edge removal enqueued.
-- Hop: a valid hop sets a cookie with `h` = the host and `ws` = its workspace; the same token again → refused (`hop-used`); wrong host → refused; state cookie missing or different → refused; non-member → `/not-a-member`; superadmin → refused; `host=evil.example` → 404, no redirect; `next=//evil.example` → `/home`; expired (61 s) → refused.
-- Session: a main-site cookie sent to a workspace host → no viewer; sign-out on a workspace host → the main-site cookie of the same `sid` fails, another `sid` (another device) still works; `entry` ignored on a workspace host.
+- Hop to an own domain: as M19 §15.2, with the domain as the host; a domain that is not `active` is refused.
+- Session: a cookie of the free address sent to the own domain, and the other way round → no viewer.
 - `/api/beacon` with `Origin: https://www.acme.com` on host `learn.acme.com` → 403.
 - `publishSite`: with storage mocked, renders through the child process, PUTs `h/<host>/index.html` for each active host, skips when the hash is unchanged, deletes an unused picture; a price change through M21's action enqueues `site-<wsId>`; with `on` false it writes nothing.
 - Every action: bad input → VALIDATION; a Teacher → FORBIDDEN; module off → not found; audit rows as §11.
@@ -668,15 +592,15 @@ A year is under Rs 160 even with an own domain. Fixed for the platform: Workers 
 
 - **AC-M25-01** `npm run check` passes, including every vector of §10 (`lib/domain/sites.test.ts`).
 - **AC-M25-02** `npm run test:integration -- sites` passes, and the isolation suite covers every function of `lib/data/sites.ts`.
-- **AC-M25-03** With the module off, `http://<slug>.localhost:3100/` shows "This address is not in use" (404); with it on, the workspace's page.
-- **AC-M25-04** Changing the address makes the old one answer 308 to the same path on the new one (`curl -sI` shows `Location`), for 90 days in the test clock.
-- **AC-M25-05** `Choose your address` refuses `checkout`, `ac`, `-acme` and a taken slug with the words of J3.
+- **AC-M25-03** With the module off, the own domain leads to the free address, which works as before.
+- **AC-M25-04** With the domain active, the free address answers 308 to the same path on it (`curl -sI` shows `Location`).
+- **AC-M25-05** With the add-on on, "Aaksharkul" is on no page, e-mail or file a student gets, except as the seller where they pay and on the invoice; with it off, "Powered by Aaksharkul" is back.
 - **AC-M25-06** `addDomain` refuses `x.<SITE_DOMAIN>` and a domain active elsewhere; a seeded TXT and CNAME (mocked DNS) take the record to `issuing` and, with the edge mocked active, to `active`.
 - **AC-M25-07** On staging (T1), a real sub-domain of a domain the owner controls shows a valid certificate in a browser within 15 minutes of adding the two records.
-- **AC-M25-08** The e2e J7 test passes: one sign-in on the main site opens the app on a sub-address and on an own domain without a second sign-in.
+- **AC-M25-08** The e2e J7 test passes: a student signs in with a code on an own domain, and someone signed in on the main site arrives there with none.
 - **AC-M25-09** A replayed, expired, wrong-host or wrong-state hop token sets no cookie (integration test names).
-- **AC-M25-10** `/hop/issue?host=evil.example` answers 404 and `next=//evil.example` ends at `/home`.
-- **AC-M25-11** Signing out on a workspace address ends the same browser's session on the main site and the other address, and not another device's.
+- **AC-M25-10** `/hop/issue` never answers with a host that is not in our tables, and `next=//evil.example` ends at `/home`.
+- **AC-M25-11** Signing out on the own domain ends that session and no other; **Sign out everywhere** ends all.
 - **AC-M25-12** A cookie copied from one address to another by `curl` gives no viewer.
 - **AC-M25-13** A Server Action from another origin is rejected, and `/api/beacon` answers 403 to a foreign `Origin`.
 - **AC-M25-14** Publishing with defaults (zero typed entries) writes `h/<host>/index.html` for each active address; its HTML contains no `<script>` and its response carries the CSP of §11 (Worker unit test and staging `curl -sI`).
@@ -685,21 +609,21 @@ A year is under Rs 160 even with an own domain. Fixed for the platform: Workers 
 - **AC-M25-17** Every public page on a workspace address has a title, a description, a canonical link to the primary address and `og:title`, `og:description`, `og:image`; `robots.txt` and `sitemap.xml` answer on it (`curl`).
 - **AC-M25-18** The k6 variant with workspace hosts passes 300 requests a second at p95 < 800 ms.
 - **AC-M25-19** `npm run check:bundle` fails if `CF_API_TOKEN`'s value appears in `.next/static`.
-- **AC-M25-20** **UX rules on M25's screens:** `tests/e2e/ux.spec.ts` passes for the Settings section, the modals "Get your own address", "Choose your address", "Add your domain", "Own address add-on", and the site editor, at 1366×768 and 360×800: no standing field outside the editor (UX-01), no modal that scrolls (UX-05), the main button on the first screen (UX-21), Esc and focus return (UX-08), targets ≥ 24×24 on the phone (UX-30); no pill or chip is a control anywhere in them (UX-16).
+- **AC-M25-20** **UX rules on M25's screens:** `tests/e2e/ux.spec.ts` passes for the Settings section, the modals "Get your own domain", "Add your domain", "Own domain add-on", and the site editor, at 1366×768 and 360×800: no standing field outside the editor (UX-01), no modal that scrolls (UX-05), the main button on the first screen (UX-21), Esc and focus return (UX-08), targets ≥ 24×24 on the phone (UX-30); no pill or chip is a control anywhere in them (UX-16).
 
 ## 17. Validation checklist
 
-1. [ ] As an Owner without the add-on, Settings shows "Own address · Not included"; "Get your own address" sends a request; the superadmin receives it and sees the workspace under "Asked for own address".
-2. [ ] As the superadmin, set "Paid until" and turn on Own address; the Owner gets the e-mail.
-3. [ ] Choose an address with one typed entry; open it; the old address forwards to it.
-4. [ ] Try `checkout`, `ab` and another workspace's slug: each is refused in plain words beside the field.
+1. [ ] As an Owner without the add-on, Settings shows "Own domain and site · Not included"; "Get your own domain" sends a request; the superadmin receives it and sees the workspace under "Asked for an own domain".
+2. [ ] As the superadmin, set "Paid until" and turn on Own site; the Owner gets the e-mail.
+3. [ ] Connect a domain you control (step 5) and open the free address: it leads to the domain. Remove the domain: the address serves again.
+4. [ ] With mail from the domain set up, ask for a code as a student: it comes from your domain.
 5. [ ] On staging, add a real sub-domain you control; follow the two records shown; see "Getting a secure certificate…" then "Connected"; open it and check the padlock.
 6. [ ] Open the site editor, change nothing, press **Publish site**; open the address on a phone and a laptop; read every word on the page; check the footer names the seller and links the terms.
 7. [ ] Pick each template, change both colours to a dark and a light one; text stays readable; the preview matches the published page.
 8. [ ] Change a course's price; within a minute the site shows it; "View course" then "Buy" shows the same price at checkout on the main site.
 9. [ ] In a fresh browser, open the workspace's `/home`: you are sent to the main sign-in that names the workspace; after signing in you are back on the workspace's address, inside it.
 10. [ ] Signed in on the main site, open the own domain's `/home`: no second sign-in. As an account that is not a member, see "You have no courses at … yet".
-11. [ ] Sign out on the own domain; the main site and the sub-address ask you to sign in; your phone's app is still signed in.
+11. [ ] Sign out on the own domain: the main site is still signed in. **Sign out everywhere** ends all of them.
 12. [ ] Take the site offline, then remove the domain, then (as superadmin) suspend the workspace: each time the address stops showing the page within a minute, with the words of §7.7.
 13. [ ] Share the address in a chat app: the preview shows the title, description and picture. Open `/robots.txt` and `/sitemap.xml` on the address.
 14. [ ] **UX check** (04-UX): on Settings, every value is read-only until Edit; each Edit or Add opens a modal that fits a 1366×768 screen and a 360×800 phone without scrolling; address is a text box with the fixed part shown, colours are colour boxes with their codes, templates are radio cards with pictures, pictures are drop areas; no pill or chip chooses anything; each screen and modal has one main button named by what it does; the certificate wait is said in plain words.
@@ -724,15 +648,16 @@ A year is under Rs 160 even with an own domain. Fixed for the platform: Workers 
 
 | # | Question | For | Recommendation | Blocks until answered |
 |---|---|---|---|---|
-| Q1 | The add-on's price, and whether one price covers both the sub-address and the own domain | @owner | One price for both, shown before GST: **Rs 2,999 a year + 18 % GST (Rs 3,538.82)**. Competitors charge ₹20,000–24,999 a year (`creator-and-coaching-market.md` §2); our cost is under Rs 160 a year (§12) | Only the price line of J1 (it says "Ask us for the price" meanwhile) |
+| Q1 | The add-on's price (own domain, site, our name removed, mail from their domain) | @owner | One price for all, shown before GST: **Rs 2,999 a year + 18 % GST (Rs 3,538.82)**. Competitors charge ₹20,000–24,999 a year (`creator-and-coaching-market.md` §2); our cost is under Rs 160 a year (§12) | Only the price line of J1 (it says "Ask us for the price" meanwhile) |
 | Q2 | How a workspace pays for it at first | @owner | The superadmin turns the module on after payment by bank transfer or a payment link, the platform's accounts issue the GST invoice (18 %, the platform's own service; the buyer's GSTIN on a B2B invoice); automatic yearly billing through the payment adapter later | Nothing in the build |
 | Q3 | Which domain holds the sub-addresses | @owner | A **second domain the platform owns**, not the main one (for example the `.in` beside a `.com`): a bad site on a sub-address then cannot hurt the main domain's reputation or cookies; the main domain itself is still open (the knockout covered only "aksharkul") | T1 and the `SITE_DOMAIN` value |
 | Q4 | Cloudflare for SaaS or Caddy on our servers | @owner | Cloudflare for SaaS (§12) | T1, T6, T11 |
 | Q5 | The canonical address of a course of a workspace that has an address: its own address or the main site's marketplace page | @owner | Its own address (the customer paid for it; one canonical avoids splitting search results) | T10's main-site part |
-| Q6 | Where a learner types their password for a workspace with its own domain | @owner | On the main site only, with the workspace's name and logo shown: one place for passwords, so a customer's domain is never trained as a place to type them | Nothing (the build follows the recommendation; changing it later moves `/login` handling in the proxy) |
+| Q6 | Where a learner types their password for a workspace with its own domain | @owner | Settled 17 Dec 2026 (D19): students have none; passwords are typed on the main site only | Nothing (the build follows the recommendation; changing it later moves `/login` handling in the proxy) |
 | Q7 | One landing page or several pages per site | @owner | One page with sections at launch | Nothing |
-| Q8 | Should e-mails about a workspace's courses link to its own address | @owner | Yes, later, through `primaryAddress()` in the mail jobs | Nothing in M25 |
+| Q8 | Should e-mails about a workspace's courses link to its own address | @owner | Settled 17 Dec 2026: yes, from M19 | — |
 | Q9 | What happens when the add-on lapses | @owner | E-mails 14 days and 1 day before; the superadmin turns the module off; the slug and domain are kept (not served) until the superadmin removes them | Nothing |
-| Q10 | Documents owned by others: 01 §7.2 (`site.manage`), 02 §3 (`edge/`, `lib/sites/`), §4.2 (layer row), §6.3 (`readHostSite`), §7.2 (`sitedomains`), §7.4 (host resolution), 03 §1.2 (`wrangler`), §4.4 (`site-picture`), §5.3, §5.5, §8.2 | @dev | Changed in the tasks that need them (T2, T4, T6, T11), as the contracts rule requires | Each task's commit |
-| Q11 | From M21: the own-link marker for checkout links built on a workspace's address (and how M21's attribution rule treats a learner who first came from the marketplace); a reusable, host-aware course page and workspace page; the after-payment "Start learning" link built with `primaryAddress()`; `queueSitePublish` calls in listing and review actions; the platform settings screen; `robots.ts`/`sitemap.ts` if M21 adds them first | @dev | M21 exposes `checkoutUrl(courseId, { via: workspaceId })` and the page components; M25 adds the calls | T4, T7, T8, T10 |
+| Q10 | Documents owned by others: 01 §7.2 (`site.manage`), 02 §3 (`edge/`, `lib/sites/`), §4.2 (layer row), §6.3 (`readOwnHost`), §7.2 (`sitedomains`), §7.4 (host resolution), 03 §1.2 (`wrangler`), §4.4 (`site-picture`), §5.3, §5.5, §8.2 | @dev | Changed in the tasks that need them (T2, T4, T6, T11), as the contracts rule requires | Each task's commit |
+| Q11 | From M21: the public pages, the checkout and the marketplace's marker work on an address | @dev | Settled in M21: they do; here an own domain is one more address, and payment opens on `/pay/[ref]` | — |
 | Q12 | Should the site domain go on the Public Suffix List, so each sub-address is its own site to browsers | @dev | Not now: `__Host-` cookies and no customer script already cover it; revisit if customer code is ever allowed (its listing rules were not checked) | Nothing |
+| Q13 | Which mail service carries mail from customers' domains, and is the identity call available to us there | @dev | The one M26 chooses for the platform (Amazon SES is the model's); T1 checks it | T5's mail part |

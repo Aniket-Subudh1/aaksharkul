@@ -60,7 +60,8 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   ├── layout.tsx · globals.css · page.tsx · not-found.tsx
 │   ├── (auth)/                  signed-out pages: login, forgot-password, reset-password,
 │   │                            t/[token] (a test's share link), v/[code] (certificate check);
-│   │                            signup and the first workspace (M19)
+│   │                            signup and the first workspace, sign-in (a workspace's address)
+│   │                            and hop/… (from the main site to an address) (M19)
 │   ├── (app)/                   the signed-in shell: one <Suspense> round the page (§6.1)
 │   │   ├── home · courses/[offeringId]/… (a course: content, assessments, live, people, …)
 │   │   ├── catalog · meetings · notifications · profile · reports · results · tests
@@ -95,7 +96,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   ├── integration/             DAL, actions and jobs against MongoDB (isolation.test.ts from M19)
 │   ├── e2e/                     Playwright journeys
 │   └── load/                    k6 scripts
-├── proxy.ts                     optimistic sign-in redirect; workspace links (M19); hosts (M25)
+├── proxy.ts                     optimistic sign-in redirect; workspace links and addresses (M19)
 ├── cache-handler.mjs            server cache entries in memory, tag expiry through Redis (§6.3)
 ├── compose.yaml                 local MongoDB, Redis, RustFS, Mailpit, LiveKit
 └── next.config.ts · vitest.config.ts · playwright.config.ts · eslint.config.mjs · tsconfig.json
@@ -136,10 +137,10 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 
 ### 5.1 A page
 
-1. `proxy.ts`: without a session cookie on an app path, redirect to `/login?next=…`. With `?w=<slug>` on an app path, redirect to the workspace switch (§8.4). It reads only the URL and the cookie's presence, never the database; it is not a security boundary.
+1. `proxy.ts`: tells the main site from a workspace's address by the host (§8.5). Without a session cookie on an app path, redirect to `/login?next=…` on the same host. With `?w=<slug>` on an app path of the main site, redirect to the workspace switch (§8.4). It reads only the URL, the host and the cookie's presence, never the database; it is not a security boundary.
 2. `app/(app)/layout.tsx` renders the shell. Its one `<Suspense>` round `{children}` is the page's boundary (§6.1).
 3. The page awaits `params` and `searchParams`, validates them with Zod and calls DAL functions.
-4. Each DAL function calls `requireViewer()` (memoized for the request with React `cache()`), which reads the cookie and then, live, the account, the membership in the active workspace, the workspace and the membership's roles (§8.3). The workspace in scope for every query of the request is that viewer's active workspace (§7.3).
+4. Each DAL function calls `requireViewer()` (memoized for the request with React `cache()`), which reads the cookie and then, live, the account, the membership in the active workspace, the workspace and the membership's roles (§8.3). The workspace in scope for every query of the request is that viewer's active workspace (§7.3): on an address, the address's own.
 5. The DAL function checks the permission (§9.2) and the record (§9.3), queries with `.lean()` and returns a plain object with string ids.
 
 ### 5.2 A change (Server Action)
@@ -171,11 +172,11 @@ The producer adds `{ workspaceId, … }` with a deterministic `jobId` that conta
 
 ### 5.7 The student app
 
-The app calls `/api/mobile/v1/*` with `Authorization: Bearer <token>`. Each route is built with the helpers in `lib/mobile/route.ts`: unseal the token (`lib/mobile/session.ts`), check the Redis deny list, load the viewer exactly as the web does, parse the JSON body with Zod, call the same DAL function or action the web page uses, and answer JSON or `{ code, message, fieldErrors? }`. No logic lives in a mobile route that the web does not also run. From M19 the token carries the workspace like the cookie does (WSP-13).
+The app calls `/api/mobile/v1/*` with `Authorization: Bearer <token>`. Each route is built with the helpers in `lib/mobile/route.ts`: unseal the token (`lib/mobile/session.ts`), check the Redis deny list, load the viewer exactly as the web does, parse the JSON body with Zod, call the same DAL function or action the web page uses, and answer JSON or `{ code, message, fieldErrors? }`. No logic lives in a mobile route that the web does not also run. From M19 the token carries the workspace like the cookie does (WSP-13), a student signs in with a code or an ID and PIN as on the workspace's address, and the viewer is a learner's there too (§8.5).
 
 ### 5.8 A public page (M21)
 
-Course pages, a workspace's page and the marketplace are read without signing in. They show only published listings of active workspaces, read through the DAL functions allowed to cross workspaces (§7.4), and they are cached on the server and safe for the CDN: they hold no personal data. Checkout is a signed-in or signing-up flow on the app.
+Course pages, a workspace's page and the marketplace are read without signing in. They show only published listings of active workspaces, read through the DAL functions allowed to cross workspaces (§7.4), and they are cached on the server and safe for the CDN: they hold no personal data. A workspace's pages and its checkout are on its own address; the marketplace is on the main site.
 
 ## 6. Rendering and caching
 
@@ -188,6 +189,7 @@ Any read of `cookies()`, `headers()`, `params`, `searchParams`, `connection()` o
 - There is no `loading.tsx` under `(app)`: a segment's `loading.tsx` is a boundary that shows on every click into it.
 - The exceptions keep `<Suspense fallback={<PageSkeleton />}>` in the page because they can take longer than a skeleton lasts: the reports, the exam pages, the audit log, Integrations, and a student's engagement page (which can call the AI).
 - `(attempt)`, `(room)`, `(auth)`, `(platform)` and `(public)` have no such layout boundary and keep one boundary per page.
+- **A static shell is one for every host.** Nothing about a workspace may be written into it: a title inside the app carries no product name, and the name and picture at the top of the menu are a hole filled for each request (§8.5).
 - Layouts never `await` the session at the top level. Next's development checks would report every page as a navigation that blocks, so `experimental.instantInsights.validationLevel` is `'manual-warning'`.
 
 ### 6.2 Live regions and pre-loadable regions
@@ -240,9 +242,9 @@ Built in M19 (WSP-07, WSP-08). Research: `research/2026-12-notes/multi-tenant-ar
 
 | Platform-wide (no `workspaceId` filter) | Why |
 |---|---|
-| `users` (accounts) | One account per e-mail across the platform (WSP-08) |
+| `users` (accounts) | One account per e-mail across the platform (WSP-08). An account with no e-mail (a student with an ID and a PIN) is reached only through the membership of the workspace that made it |
 | `workspaces` | The tenants themselves |
-| `otps` | Codes sent before an account or workspace exists |
+| `otps` | Codes sent before anyone is signed in; each is bound to what it was asked for (a link, a workspace, a browser) |
 | `devices` | The student app's push tokens belong to the person |
 | `auditlogs` | An entry names the workspace it happened in, or none for the account's own events (a password set, a GitHub account linked); the activity log reads only its workspace's entries (`lib/data/audit.ts`) |
 
@@ -264,7 +266,7 @@ A platform-wide collection is read only through DAL functions that filter by the
 | A script | `withWorkspace(id, fn)` (`scripts/seed.ts` writes its demo workspace this way) |
 | A test | the workspace `tests/setup.ts` makes and sets as the fallback (`setFallbackWorkspace`, used nowhere else) |
 
-A person's active workspace is the one the session names (`ws`, §8.4), set at sign-in to the membership they used most recently.
+On a workspace's address the active workspace is the address's. On the main site it is the one the session names (`ws`, §8.4), set at sign-in to the workspace they used last among those where they are more than a student.
 
 With no workspace in scope, a query on a tenant-owned collection **throws**. Nothing falls back to "all workspaces".
 
@@ -324,34 +326,48 @@ Built in M19 (WSP-01–WSP-04, WSP-13).
 
 | Collection | Holds | Scope |
 |---|---|---|
-| `users` (account) | name, e-mail (unique on the platform), password hash, session version, status, optional phone (M21 asks for it at checkout; M22 watermarks with it), `superadmin` flag, GitHub link, last sign-in | platform-wide |
-| `memberships` | account × workspace: role ids, scope (schools, departments or batches), status, and the workspace's details about the person: roll number, employee id, programme, batch and section, department (each only when its module is on); a candidate's membership marks them as let in by a test link | tenant-owned; one per account and workspace |
+| `users` (account) | name, e-mail (unique on the platform; none for a student who signs in with an ID), password hash (people who teach), session version, status, optional phone (M21 asks for it at checkout; M22 watermarks with it), platform roles (a list; `superadmin` is the only one), GitHub link, last sign-in | platform-wide |
+| `memberships` | account × workspace: role ids, scope (schools, departments or batches), status, an optional last day, the ID and the hash of the PIN of a student who signs in with them, and the workspace's details about the person: roll number, employee id, programme, batch and section, department (each only when its module is on), groups (M20); a candidate's membership marks them as let in by a test link | tenant-owned; one per account and workspace |
 | `roles` | name, one line saying who it is for, permissions, whether it is a preset | tenant-owned |
-| `workspaces` | name, slug, kind, modules, status, owner, created by | platform-wide |
-
-The role and structure fields on today's `User` (`lib/models/user.ts`: `roles`, `rollNo`, `employeeId`, `departmentId`, `schoolId`, `programId`, `batchId`, `section`) move to the membership.
+| `workspaces` | name, slug, kind, modules, status, who may join, owner, created by | platform-wide |
 
 ### 8.2 Signing in and signing up
 
+On the **main site**, for people who teach and run things, with a password. Students sign in on their workspace's address (§8.5).
+
 - **Sign-up** (WSP-01): name, e-mail and password; a six-digit code is e-mailed (`lib/auth/otp.ts`: HMAC-checked, ten minutes, five tries); the account becomes active when the code is typed. Then one field, the workspace's name (WSP-02).
-- **Sign-in:** e-mail and password, argon2id through `@node-rs/argon2`, rate-limited per address and per IP (`lib/auth/sign-in.ts`: 5 a quarter-hour per address, 30 per IP).
+- **Sign-in:** e-mail and password, argon2id through `@node-rs/argon2`, rate-limited per e-mail address and per IP (`lib/auth/sign-in.ts`: 5 a quarter-hour per e-mail, 30 per IP). On a browser not seen before, an Owner, an Admin, the superadmin and anyone with `store.payouts` also type an e-mailed code (WSP-19): the browser then keeps a sealed cookie naming the account and its session version, so a changed password asks again.
 - **Invitations and resets** carry no token collection: a token is `sealData({ uid, sv, purpose }, { ttl })` (reset 30 minutes, invitation 7 days), accepted only while the account's `sessionVersion` equals `sv`; setting a password raises `sessionVersion`, so each token works once.
 
 ### 8.3 The session and the viewer
 
-- **Cookie** `lms_session`, sealed with iron-session v9, `httpOnly`, `sameSite=lax`, host-only, twelve hours. It holds `{ uid, sv, ws }`: the account, its session version, and the active workspace (from M19). A superadmin inside a workspace also carries the entry's id (§9.5).
-- **Every request** reads, live and in parallel, the account, the membership in `ws`, the workspace, and the membership's roles. The session is valid only if the account is active with the same `sessionVersion`, the workspace is active, and the membership is active (a superadmin's entry stands in for the membership). Raising `sessionVersion` signs the person out everywhere.
-- **The viewer** is `{ id, name, email, superadmin, workspace: { id, slug, name, kind, modules } | null, membership: { id, candidate, scope, roleIds } | null, permissions, entryId? }`, and `can(viewer, permission, where?)` answers from it (§9.2).
-- **With no workspace yet** (a new account) the person sees only the step that creates one, "My learning" and their profile.
+- **Cookie** `lms_session` (`__Host-lms_session` on https, so no other host can set it), sealed with iron-session v9, `httpOnly`, `sameSite=lax`, host-only. On the main site it lives twelve hours and holds `{ uid, sv, ws }`: the account, its session version, and the active workspace. A superadmin inside a workspace also carries the entry's id (§9.5). On a workspace's address it also holds the host it was made for and lives 30 days (§8.5).
+- **Every request** reads, live and in parallel, the account, the membership in `ws`, the workspace, and the membership's roles. The session is valid only if the account is active with the same `sessionVersion`, the workspace is active, and the membership is active and its last day has not passed (a superadmin's entry stands in for the membership). Raising `sessionVersion` signs the person out everywhere, on every address.
+- **The viewer** is `{ id, name, email, learner, staffId, platformRoles, workspace: { id, slug, name, kind, modules } | null, membership: { id, candidate, scope, roleNames, presets } | null, permissions, entryId? }`, and `can(viewer, permission, where?)` answers from it (§9.2). `learner` and `staffId` are §8.5's.
+- **With no workspace yet** (a new account) the person sees only the step that creates one, "My learning" and their profile. Someone who is only a student sees "My learning" on the main site, which takes them to their school.
 
-### 8.4 Choosing the workspace
+### 8.4 Choosing the workspace on the main site
 
 - **The switcher** in the menu lists the person's workspaces, except those where they are only a student or a candidate (01 §7.6). Choosing one sets `ws`.
-- **A link names its workspace** with `?w=<slug>` (WSP-03). `proxy.ts` sends such a request to the switch route, which checks the membership, sets `ws` and redirects to the same path without `w`. A link to a workspace the person does not belong to shows "You are not a member of this workspace".
+- **A link names its workspace** with `?w=<slug>` (WSP-03). `proxy.ts` sends such a request to the switch route, which checks the membership, sets `ws` and redirects to the same path without `w`. A link to a workspace the person does not belong to shows "You are not a member of this workspace"; one to a workspace where they are only a student goes on to its address.
 - **A tab that is out of date.** The workspace is in the session, so a second tab can be left showing the workspace the person has just left. Two guards: (1) the switch announces itself on a `BroadcastChannel`, and every other open tab of a different workspace shows a banner offering to go to the new workspace or switch back; (2) `ActionForm` sends the workspace its page was rendered for, and `action()` refuses a form from another workspace with "This page belongs to another workspace. Reload it to continue." An action on a record is safe either way: the record is not found in the other workspace.
-- **By address (M25):** a sub-address or own domain names the workspace itself; the same switch logic applies behind `proxy.ts`.
+- **An address** names its workspace itself, so nothing of this section applies there.
 
 Why the session and not a path prefix such as `/w/<slug>/…`: §17, ADR-28.
+
+### 8.5 The students' door
+
+Built in M19 T7b (LRN-01–LRN-08; 01 §6.5). Every workspace has an address of its own, `<slug>.<SITE_DOMAIN>`; `SITE_DOMAIN` is the main site's host unless the environment names another domain. The account is the same one; what is separate is the session.
+
+- **Which host.** `publicHost(headers)` is the first `x-forwarded-host`, else `host`, the order Next uses to check a Server Action's origin, so the workspace and that check always read the same host. `classifyHost` (pure, `lib/domain/hosts.ts`) answers the main site, an address with its slug, or nothing ("This address is not in use"). The proxy in front must overwrite `X-Forwarded-Host` (03 §8.5). The workspace is then one indexed read by slug, in place of the read by id.
+- **The session** holds `h`, the host it was made for, and is refused on any other. It lives 30 days from the last change made in it, renewed at most once a day by an action. On a shared computer it ends with the browser, after three hours without an action, and when a test is handed in.
+- **A learner's session has no power.** `viewer.learner` is true, `viewer.permissions` is empty, and `viewer.staffId`, the id every query and check looks for among teachers, assistants, owners, hosts and coordinators, is one that belongs to nobody. So a teacher who signs in at their own address is refused what a student is refused, by the same code. A test fails when a file compares those lists with `viewer.id`. The student app's token gives the same viewer.
+- **Signing in** (`/login` there, shown by `(auth)/sign-in`): an e-mail and a six-digit code, or an ID and a PIN (`memberships.loginId`, `pinHash`). The page answers "We sent a code" to every address, known or not; only a right code says more. A name is asked once, with the code, from someone new. An account with a password is let in the same way, because the session it gets has no power.
+- **Who may join:** `workspaces.joining`, `anyone` or `added`. With `anyone`, someone new becomes a member with the Student role; with `added`, "You have not been added to … yet."
+- **From the main site** (LRN-06) a student is carried over by a hop, with no second code: the address sets a random state in a cookie and sends them to the main site, which checks their session and membership and answers with a sealed token, bound to the host and the state, good for 60 seconds and one use. The way back ("Open your teaching desk") is a plain link: the main site asks for its own password.
+- **Links.** `workspaceUrl(slug, path)` builds every link a student gets. Links for staff stay on the main site with `?w=`.
+- **What shows** is the workspace: its name and building (its logo from M20) at the top of the menu, in the browser tab and its icon, and on the sign-in page; "Powered by Aaksharkul" at the foot. No switcher, no "Create a workspace", no other workspace.
+- **Own domains** (M25) are a second way to the same thing: `classifyHost` gains "own", and the same session, sign-in and hop apply.
 
 ## 9. Authorization
 
@@ -360,7 +376,7 @@ Built in M19 (WSP-05, WSP-06). Research: `multi-tenant-architecture-and-roles.md
 ### 9.1 Two checks, always both
 
 1. **Permission:** what the person's roles allow in this workspace.
-2. **Record:** whether this course, assessment, submission or file is theirs to see or change (`lib/auth/access.ts`).
+2. **Record:** whether this course, assessment, submission or file is theirs to see or change (`lib/auth/access.ts`). People are looked for among a record's teachers, helpers, owners and hosts by `viewer.staffId`, never `viewer.id` (§8.5).
 
 Every Server Action, route handler and DAL function makes both. Hiding a button is not authorization.
 
@@ -369,6 +385,7 @@ Every Server Action, route handler and DAL function makes both. Hiding a button 
 - Permissions are fixed in code, in `lib/schemas/permissions.ts`, grouped by module, each with the words shown on screen (01 §7.2).
 - A role is a named set of permissions belonging to a workspace. Each workspace starts with the presets of its kind (01 §7.3); presets cannot be changed. A custom role is a copy of a preset with a checklist; at most 20 per workspace.
 - **Grants only add.** A person's permissions are the union of their roles' permissions, limited to the modules the workspace has on (§10). There are no deny rules.
+- **Nobody gives more than they hold** (WSP-14). A role is given, changed or taken away, and a person suspended, removed or given a new PIN, only by someone whose own roles include every permission involved, over at least the same scope. Permissions are compared before the filter by module, so turning a module on later never gives anyone more than was meant. Nobody changes their own roles. `store.payouts` is therefore the Owner's alone to give.
 - Checks: `can(viewer, 'courses.manage')` in code; `action({ input, can: 'courses.manage' }, run)` for actions; `requireViewer('members.view')` for pages and DAL reads. The gate is required and is a permission, `'member'` (any member of the active workspace, candidates included; the record check decides) or `'account'` (signed in, with or without a workspace). A missing permission is FORBIDDEN for an action and a redirect to `/home` for a page; a member refused by the record check gets 404. The superadmin console uses `platformAction` and `requirePlatform()` (M19 T9).
 
 ### 9.3 Inside a course: record-based
@@ -381,7 +398,7 @@ A membership may name schools or departments (University) or batches (Institute)
 
 ### 9.5 The superadmin
 
-A flag on the owner's account, outside every workspace (D6). At `/platform` the superadmin lists, creates, suspends and restores workspaces and sets their kind and modules (WSP-09). To act inside a workspace they **enter** it with a reason (WSP-10): an entry record is written to that workspace's audit log, the session carries the entry for at most an hour, a banner shows on every page, and every audit row written meanwhile names the superadmin as the actor. The superadmin acts as themselves with the Owner's permissions; they never sign in as another person, so nothing they do appears to come from someone else.
+A platform role on the owner's account, outside every workspace (D6); platform roles are a list, so others can be added (WSP-18). At `/platform` the superadmin lists, creates, suspends and restores workspaces and sets their kind and modules (WSP-09). To act inside a workspace they **enter** it with a reason (WSP-10): an entry record is written to that workspace's audit log, the session carries the entry for at most an hour, a banner shows on every page, and every audit row written meanwhile names the superadmin as the actor. The superadmin acts as themselves with the Owner's permissions; they never sign in as another person, so nothing they do appears to come from someone else.
 
 ## 10. Modules
 
@@ -390,14 +407,14 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 - A module is a group of features a workspace has or does not have (01 §6.3). The workspace stores its module keys; a kind is only the starting set (01 §6.2).
 - `lib/schemas/modules.ts` is the registry: each module names its permissions, menu items, course tabs, settings groups and worker jobs.
 - `requireModule(key)` guards the DAL: a function of a module that is off behaves as if the record did not exist. The same key filters the menu (`components/app-nav.tsx`), the course tabs, form fields, settings, the permissions offered when writing a role, and the worker's jobs.
-- **Only the superadmin changes modules** (D5). Turning a module off hides it and keeps its data; turning it on again shows the data as it was.
+- **Only the superadmin changes modules** (D5), with one exception: the Owner turns `courses` on or off (D20). `assessments`, `batches`, `structure`, `evaluation`, `outcomes`, `projects` and `engagement` have no effect while `courses` is off (01 §6.3). Turning a module off hides it and keeps its data; turning it on again shows the data as it was. `courses` is not turned off while students have access to a course.
 - Entitlements (modules), permissions (roles) and release flags are three different things and are never mixed.
 
 ## 11. Background jobs
 
 | Queue | Jobs | Concurrency per process | Producers |
 |---|---|---|---|
-| `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-up, invitations, notices, announcements (M20), receipts (M21) |
+| `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-in and sign-up codes, invitations, notices, announcements (M20), receipts (M21) |
 | `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly` | 4 | actions, schedulers, webhooks |
 | `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
 | `media` | `transcodeLesson` (packaging for streaming in M22) | 1, CPU-bound; scale by adding processes | lesson upload |
@@ -422,6 +439,7 @@ Rules:
 - Each `Queue`, `Worker` and `QueueEvents` has its own Redis connection, with `maxRetriesPerRequest: null`.
 - Retries: exponential backoff, five attempts; failures stay in the failed set, shown to the superadmin (01 §7.5).
 - The worker closes its workers, then the database connection, on `SIGTERM`.
+- **Codes go first** (LRN-08). A sign-in or sign-up code and a password link are added to `mail` with no priority, everything else with priority 10: BullMQ runs a job without a priority before any that has one, so a code never waits behind a notice to 10,000 students.
 - **Fairness between workspaces** (M26, LCH-06): the open-source BullMQ limiter is global and per-group queues are in the paid Pro package (research §6), so fairness comes from per-workspace counters checked when a job is added.
 
 ## 12. Files, video and live
@@ -442,7 +460,7 @@ Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and si
 
 ### 12.4 Sites (M25)
 
-A workspace's sub-address or own domain finds the workspace by host; its public site is static pages rendered from React templates and published to R2 (D14).
+A workspace's address is free and finds it by host (§8.5, D18). With the paid add-on it also has its own domain, and its public site is static pages rendered from React templates and published to R2 (D14).
 
 ## 13. Money
 
@@ -555,10 +573,13 @@ Numbers are kept from the first build so that older references stay true. A deci
 | ADR-25 | **Shared collections with `workspaceId`, enforced by one Mongoose plugin that fails closed, with one allow-listed escape** (M19) | MongoDB's guidance for a growing number of tenants; AWS's "limit developer awareness"; ~1,150 call sites keep working; a missing scope is an error, never a leak | A database per workspace (degrades past about 10,000 collections, about 263 workspaces); filters written by hand at every call site; PostgreSQL RLS (ADR-02) |
 | ADR-26 | **One global account; memberships; roles as named permission sets** with presets per kind, custom roles copied from a preset, additive, at most 20; course access stays record-based (M19) | GitHub, Notion and Linear model it in their own database; Figma found external engines did not fit; Moodle's overridable capabilities are the complexity to avoid | Zanzibar-style engines (OpenFGA: another service and datastore); deny rules; one account per workspace |
 | ADR-27 | **Modules are entitlements stored on the workspace**; kinds are starting sets; only the superadmin changes them (M20) | One key gates data, menu, fields, settings and jobs; data survives a module being turned off | Plans hard-coded per kind; feature flags mixed with permissions |
-| ADR-28 | **The active workspace lives in the session; links carry `?w=<slug>`; hosts name it from M25** (M19) | D14: free workspaces live on the main site and switch from the menu. Every route and link keeps its path; the static shared shell stays one per route (§6.2); a sub-address or own domain later names the workspace by host behind the same switch. The research's worry about a session-held workspace (two tabs, Slack's lesson) is met by the tab guards in §8.4 and by "My learning" reading across workspaces | A path prefix `/w/<slug>/…` (every route and link changes, and the cross-workspace pages still need an escape); one account per workspace |
+| ADR-28 | **On the main site the active workspace lives in the session and links carry `?w=<slug>`** (M19). Amended 17 Dec 2026 by ADR-35: students come through their workspace's address, which names it by host | People who teach in several workspaces switch from the menu (D14). Every route and link keeps its path; the static shared shell stays one per route (§6.2). The research's worry about a session-held workspace (two tabs, Slack's lesson) is met by the tab guards in §8.4 and by "My learning" reading across workspaces | A path prefix `/w/<slug>/…` (every route and link changes, and the cross-workspace pages still need an escape); one account per workspace |
 | ADR-29 | **The platform is the seller; an append-only ledger in paise; manual payouts behind the payment adapter** (M21) | D12, D13: automatic splitting is closed below Rs 40 lakh of turnover; the ledger makes every rupee traceable | Pooling learners' money for teachers (unlicensed aggregation); auto-split from day one |
 | ADR-30 | **Video as an HLS ladder (240p–720p) on R2, reached by expiring links** (M22) | Adapts to weak connections (W9) and makes casual downloading harder (D15), at R2's read price | Managed video services (about 270 times the delivery cost at scale); one MP4 per quality |
 | ADR-31 | **Large live classes broadcast as HLS from R2 through LiveKit egress** (M23) | SFU capacity is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only | Everyone on the SFU; a paid streaming service |
 | ADR-32 | **Free deterrents before DRM** (D15, M22) | DRM costs about $100 a month and still cannot stop screen recording; expiring links, streaming segments, a watermark and a device limit are free and trace leaks | DRM at launch |
 | ADR-33 | **E-mail and in-app notices by default; WhatsApp only through a workspace's own account** | E-mail is almost free; a marketing WhatsApp per learner would cost more than all infrastructure (§15.3) | Platform-paid SMS or WhatsApp |
 | ADR-34 | **Workspace sites as static pages rendered from React templates and published to R2** (D14, M25) | Cheap to serve; no per-site server | A server-rendered page per site; customers' own code on our domain |
+| ADR-35 | **Two doors, one account: students sign in on their workspace's free address, with a session of its own that has no staff power** (M19 T7b) | R11, D18. A student comes for a teacher, not for a workspace. Wildcard names cost nothing: Cloudflare proxies them and its free certificate covers the first level. A long session is safe because it can do only what a student can. Kajabi, Teachable (since March 2021) and Shopify (since May 2025) sign people in on the customer's own address (`05-CASES.md` §10) | One student area on our site for every school (shows our name and other teachers); a cookie shared by all sub-domains (one stolen cookie opens every school, and it cannot reach own domains); one account per workspace (a student of two teachers would be two people) |
+| ADR-36 | **Students have no password: a code by e-mail, or an ID and a PIN from the workspace** (D19, M19 T7b) | Nothing to forget or reset, and nothing for a customer's own domain to collect. A code costs $0.10 per 1,000. An ID works in an exam hall, for a child, and for two children with one parent's e-mail | Passwords for students; codes by SMS (Rs 0.15–0.25 each plus registration with the operators); links that sign in by one click (opened by mail scanners, and forwarded) |
+| ADR-37 | **A separate sender record per workspace at the mail service** (M26, LCH-09) | Amazon SES reviews a sender at 5 % bounces and may pause it at 10 %; one teacher's bad list would stop everyone's sign-in codes. SES tenants cost $0.005 a month each | One sender for all; an e-mail account per customer |

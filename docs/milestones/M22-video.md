@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Depends on | M19 (tenancy, viewer, storage keys with the workspace id, job payloads with `workspaceId`, the account's `phone`, digits with country code such as `+919812345678`, never shown to a workspace); M20 (the one-page Settings with its sections, the module registry, the reshaped lesson pages, its beacon changes `videoDone`/`settleCompletion`, `tests/e2e/ux.spec.ts`); M21 (`lessons.preview`, `previewFor(lessonId)` in `lib/data/store-public.ts`, the course page's preview modal, the phone asked at checkout). M23 builds on this file: it signs broadcast links with `presignMany` and shares one video file between batches (§8.5 handles that) |
+| Depends on | M19 (tenancy, viewer, storage keys with the workspace id, job payloads with `workspaceId`, the account's `phone`, digits with country code such as `+919812345678`, shown to a workspace only when the learner shared it, D23; the learner's session on the workspace's address, T7b, where lessons are watched); M20 (the one-page Settings with its sections, the module registry, the reshaped lesson pages, its beacon changes `videoDone`/`settleCompletion`, `tests/e2e/ux.spec.ts`); M21 (`lessons.preview`, `previewFor(lessonId)` in `lib/data/store-public.ts`, the course page's preview modal, the phone asked at checkout). M23 builds on this file: it signs broadcast links with `presignMany` and shares one video file between batches (§8.5 handles that) |
 | Requirements | VID-01, VID-02, VID-03, VID-04, VID-05, VID-06, VID-07, VID-08 (`01-PRODUCT.md` §12.4) |
 | Decisions | D15 (free deterrents now, DRM later), D4 (cost at high load decides the technology), D1 (records live), D11 (built for the solo teacher who sells); win W9 (`01-PRODUCT.md` §5) |
 | Modules | none added. `core` gates lessons, playback and the new `video` settings group; `store` gates preview playback (M21) |
@@ -579,7 +579,7 @@ Default 2, range 1–5. No research gives a number. 2 lets one learner watch on 
 
 ### 10.5 The watermark (VID-04)
 
-`watermarkText({ name, phone, email })` = the trimmed name (at most 40 characters, then "…"), " · ", then the phone as stored, else the e-mail.
+`watermarkText({ name, phone, email, loginId })` = the trimmed name (at most 40 characters, then "…"), " · ", then the phone as stored, else the e-mail, else the ID the student signs in with (M19 LRN-07: a student may have neither).
 
 | name | phone | email | Text |
 |---|---|---|---|
@@ -587,6 +587,8 @@ Default 2, range 1–5. No research gives a number. 2 lets one learner watch on 
 | `Asha Rao` | null | `asha@example.com` | `Asha Rao · asha@example.com` |
 | `  Ravi  ` | null | `r@example.com` | `Ravi · r@example.com` |
 | 45 × `x` | null | `x@example.com` | 40 × `x` + `… · x@example.com` |
+
+With neither a phone nor an e-mail, the ID: `Ravi Kumar`, `S014` → `Ravi Kumar · S014`.
 
 `watermarkSpot(seed, tick)`: nine places on a 3 × 3 grid, `x` ∈ {12 %, 50 %, 88 %}, `y` ∈ {14 %, 50 %, 86 %}; index = `(seed + 4 × tick) mod 9`, column = index mod 3, row = floor(index / 3). The stride 4 shares no factor with 9, so every place comes once in nine moves. `seed` = the first 8 hex digits of the playback id as a number. The player moves it every 10 s.
 
@@ -646,7 +648,7 @@ Capture blocking needs native apps (Android `FLAG_SECURE` with hardware DRM, iOS
 
 - The watermark shows the learner their own name and phone number (or e-mail). The text is in the live lesson page only (never cached, §7.1) and in the app's stream answer; never in a log, a URL or a ticket.
 - A leaked recording carries the learner's phone number to whoever sees it. That is the deterrent D15 chose. The research lists "the watermark in the privacy notice" as a question for counsel before 13 May 2027 (`2026-12-product-and-architecture.md`, open questions); M22 adds it to Q5 and to the DPDP notice work of LCH-04 (M26).
-- Tracing a leak is done by people. A workspace never sees a learner's phone (M19 §11; M21), so the teacher finds the name among their students, and a phone number alone is matched by the superadmin on request. No automatic matching is built.
+- Tracing a leak is done by people. A workspace sees a learner's phone only when they shared it (D23), so the teacher finds the name among their students, and a phone number alone is matched by the superadmin on request. Devices are counted for each account and workspace, whichever way the student signed in; on a shared computer the playback ends with the session. No automatic matching is built.
 - Playback sessions hold an account id, a random id and times, for at most 12 hours.
 
 ## 12. Performance and cost
@@ -861,7 +863,7 @@ A person signs each line in `PROGRESS.md`.
 | Q4 | How the student app plays HLS | @owner, @dev | **(A)** The app's own player (ExoPlayer on Android, AVPlayer on iOS, both play HLS) with the stream route of §8.6, its own moving watermark and beacons with `playbackId`, and, on Android, `FLAG_SECURE` to block screen capture. (B) Keep MP4 for the app: breaks VID-06. (C) Show the web player in a WebView: works at once, loses native feel and capture blocking. Recommend (A), released with M22's Release B | Release B for app users |
 | Q5 | The watermark shows the full phone number. Mention it in the privacy notice? | @owner (with counsel) | Keep the full number (D15); M21's checkout already says "Shown faintly on the videos you watch, so they cannot be shared"; add the same line to the privacy notice in LCH-04 | Nothing in M22 |
 | Q6 | M21: does `previewFor(lessonId)` return the workspace id with its verdict, so the master playlist can read the preview inside `withWorkspace`; and may M22 remove `/api/previews/[lessonId]` and swap the modal's `<video>` for `VideoPlayer`? | @dev (M21) | Yes to both: `previewFor` returns `{ workspaceId, offeringId } \| null`; the MP4 route goes in M22's T7, and the modal's player in T9 | `getPlayback`'s preview branch (T6) |
-| Q7 | M25: bucket CORS for customers' own domains and sub-addresses (`hls.js` fetches pieces cross-origin; today only `APP_URL`, `scripts/s3-setup.ts:40`) | @dev (M25) | Allow `GET` and `HEAD` from any origin: each piece needs its signature anyway; keep `PUT` per origin | Playback on M25 addresses |
+| Q7 | Bucket CORS for every workspace's address (M19 T7b) and customers' own domains (M25): `hls.js` fetches pieces cross-origin; today only `APP_URL` (`scripts/s3-setup.ts:40`) | @dev | Allow `GET` and `HEAD` from any origin: each piece needs its signature anyway; `PUT` from the main site and `https://*.<SITE_DOMAIN>` if R2 accepts a wildcard (M19 §8.8), from any origin otherwise | Playback on addresses |
 | Q8 | A workspace-wide "default quality" setting | @owner | No: VID-02 gives the choice to the player and the learner; one setting less (`01-PRODUCT.md` §9 rule 7) | Nothing |
 | Q9 | Serve pieces through a Cloudflare custom domain with HMAC tokens and edge caching (option (c), §9.2) | @dev | Later, when R2 reads pass about $1,000 a month (about 770,000 learners at 6 hours), after Cloudflare confirms video from R2 through the CDN is allowed on the chosen plan | Nothing |
 | Q10 | May a teacher download their own original? | @owner | No for now: they have the file they uploaded; it would put the original back behind `/api/files` | Nothing |

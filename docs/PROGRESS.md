@@ -23,29 +23,30 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T7 committed |
+| M19 Workspaces and roles | In progress | T0 to T7 committed. Next: T7b, the students' door; its screens wait for the owner's answer to the mock-ups (M19 Q11) |
 | M20 Simple course and modules | Not started | |
+| M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
 | M24 University pack | Not started | |
-| M25 Own address and site builder | Not started | |
+| M25 Own domain and site builder | Not started | |
 | M26 Hardening and launch | Not started | |
 
 ## 3. Open questions
 
-`@owner`: the owner decides. `@dev`: the developer settles and records. Product-wide questions are `Q-P`. Each milestone file's §19 holds its own questions with a recommendation and what each blocks; those of M19 and the ones that block M20 and M21 are copied here. Count on 16 Dec 2026: M20 14, M21 28, M22 12, M23 12, M24 21, M25 12, M26 14.
+`@owner`: the owner decides. `@dev`: the developer settles and records. Product-wide questions are `Q-P`. Each milestone file's §19 holds its own questions with a recommendation and what each blocks; those of M19 and the ones that block M20, M20b and M21 are copied here. Count on 17 Dec 2026: M19 14, M20 17, M20b 6, M21 33, M22 12, M23 12, M24 22, M25 13, M26 17.
 
 | Id | Question | For | Recommendation | Blocks |
 |---|---|---|---|---|
 | Q-P1 | A chartered accountant confirms before the first paid sale: GST registration and invoicing as seller, the place of supply, the tax deducted on payouts to workspaces, learners abroad, and whether the Rs 40 lakh rule applies the same at every gateway (`research/2026-12-notes/payments-tax-and-law-india.md` §9) | @owner | Book the review during M21 | the first paid sale |
 | Q-P2 | The seller's details for the public pages: legal name and address, GSTIN, a grievance officer (01 §8) | @owner | Supply them before M21's legal pages go live | M21 STO-13 |
 | Q-P3 | The platform's selling numbers: refund window, payout schedule, how long an arrival by a workspace's own link counts as own-link | @owner | 7 days; weekly after the refund window; 7 days | M21 |
-| Q-P4 | The platform's own domain name, for links, e-mail and sub-addresses | @owner | Decide before M21 (public pages) and M25 (sub-addresses) | M21, M25 |
-| Q-P5 | How a workspace that sells nothing pays (an institute or university using the platform for teaching only); the research report finds no price for it yet | @owner | Decide before M23; until then, no charge | M23, M24 pricing |
+| Q-P4 | The platform's own domain, for links, e-mail and every workspace's address (`<name>.<domain>`, free since D18) | @owner | Buy it now: it is the one cost of free addresses, and Cloudflare's free certificate covers its first level only. `lms.devsomeware.com` would put addresses one level too deep (M19 Q12) | Students signing in anywhere but a development machine (M19 T7b); M21 |
+| Q-P5 | How a workspace that sells nothing pays, and the monthly price per student above the 100 added by hand that are free (D22) | @owner | Decide before M23; until then nobody pays, and the limit of 100 applies from M21 | M21's "Write to us", M23, M24 pricing |
 | Q-P6 | Does a university or institute that sells through the platform lose a GST exemption it would have as the seller? (research report, left open) | @owner | Ask the accountant with Q-P1 | selling by universities |
 | Q-P7 | Open to teachers after M22 (video protected), before M23–M26? | @owner | Yes, after M26's "before the first paid sale" gate | launch |
-| Q-P8 | The price of a sub-address and of an own domain | @owner | Decide before M25 | M25 |
+| Q-P8 | The price of the own-domain add-on (own domain, site builder, our name removed, mail from their domain); the address itself is free (D18) | @owner | Rs 2,999 a year + GST (M25 Q1) | M25 |
 | Q-P9 | Ask a learner's age (and a parent's consent under 18) from the first paid sale, rather than in M26? The research report advises it; the DPDP duties start 13 May 2027 | @owner | Yes: build M26's age step before the first paid sale | M21 launch |
 | Q-P10 | Behind Cloudflare a client can forge the address the rate limits key on: `lib/rate-limit.ts` takes the first `X-Forwarded-For` entry, which Cloudflare appends to. Fix before production traffic goes through Cloudflare? | @dev | Yes: the origin proxy sets the address from `CF-Connecting-IP` and accepts only Cloudflare (M26) | production behind Cloudflare |
 | M19 Q1 | The switcher at the top of the menu and the superadmin's banner change the shell. Approve a mock-up first? | @owner | Settled 17 Dec 2026: approved as drawn, with the school artwork | — |
@@ -57,12 +58,20 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q7 | Changes made by the superadmin inside a workspace shown as "Platform support"? | @owner | Yes; the account in the activity log | M19 T9 |
 | M19 Q8 | Rename the GitHub repository and the local folder, which carry the old customer's name? | @owner | Yes, when convenient; point the test server's deploy at the new name | — |
 | M19 Q10 | "Forgot your password?" says whether an e-mail is registered ("This email does not exist in the database."), which undoes sign-up's care never to say it (M19 §11). Answer the same either way, as the app's route already does? | @dev | Settled 17 Dec 2026: yes, done | — |
-| M19 Q9 | A standalone test is its owners' alone (M19 §6.4), so an Admin no longer sees or edits a teacher's standalone tests, as admins could before T5. Keep, or let whoever runs every course manage every standalone test? | @owner | Keep for now; decide with institutes (M23) | — |
+| M19 Q11 | Mock-ups of the students' door: sign-in on an address (code, and ID with PIN), Home with courses and with only tests, "Choose your school", "What will you do here?", the ID sheet, the address in the switcher | @owner | Shown on the canvas before T7b's screens | M19 T7b step 5 |
+| M19 Q12 | Which domain carries the addresses (with Q-P4, and M25 Q3: a second domain for them?) | @owner | The platform's own domain; for the test server until then, a wildcard record `*.lms` with Caddy's certificates | students signing in off this machine |
+| M19 Q13 | The proxy in front of the test server overwrites `X-Forwarded-Host` and sets the client's address from `CF-Connecting-IP` | @dev | With the first deploy of T7b | the limits that count by network |
+| M19 Q14 | How long the student app stays signed in (12 hours today) | @owner | 30 days, as on an address, when the app adds sign-in by code | the app's release |
+| M19 Q9 | A standalone test is its owners' alone, so an Admin no longer sees or edits a teacher's. Keep? | @owner | Settled 17 Dec 2026: `tests.manage`, helpers and a shared question bank, in M20b (TST-03) | — |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
+| M20 Q15–Q17 | Others see a question and its answer without a name; students never see who else is in a group; the brand's colour never changes the buttons | @owner | Yes; yes; yes | M20 T11d, T19b |
+| M20b Q1–Q5 | A question left out lowers the maximum; full marks also to those who left it; students see that a question was put right; a helper cannot publish; 5,000 starts in a minute is the promise | @owner | As written | M20b T2, T4, T10, T11 |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | 7 days; yes; 72 h; to supply; 7 days; Monday; Rs 50,000 | M21 |
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
+| M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
+| M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
 
 ## 4. Assumptions
 
@@ -90,7 +99,12 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A15 | "Send a new code" is always shown and refused within a minute of the last code, instead of appearing after a minute (which needs a timer in the browser) | M19 T6 | — |
 | M19-A16 | An invited account finished by sign-up's code keeps the name it was invited with; the invitation's own page asks the name | M19 T6 | — |
 | M19-A17 | The student app lists and counts only the notifications of its token's workspace, and refuses a test link of another one: it could open neither | M19 T7 | — |
-| M19-A18 | Someone who only learns, wherever they are a member, sees their workspace's name in the menu but no switcher and no "Create a workspace" | M19 T7 | M19 T7b |
+| M19-A18 | Someone who only learns, wherever they are a member, sees their workspace's name in the menu but no switcher and no "Create a workspace" | M19 T7 | Replaced by T7b: students use their workspace's address |
+| A-P6 | `aaksharkul.com` in the documents is an example of the platform's domain until Q-P4 is answered | 01, M19–M26 | Q-P4 |
+| M19-A19 | A student's session on an address renews when an action runs and it is more than a day old (ten minutes on a shared computer), not on every action: a cookie set by an action makes Next draw the page again | M19 §8.3 | T7b |
+| M19-A20 | Staff are found in a record by `viewer.staffId`, an id that belongs to nobody on an address, rather than by a rule each check must remember | M19 §6.5 | T7b |
+| M20b-A1 | A paper is stored once (`papers`) and an attempt keeps references with its own order of options, instead of a copy of every question | M20b §5.2 | T3's measurement |
+| M21-A1 | The gateway's window opens on the main site's `/pay/[ref]` only: the gateway checks the site it was opened from, and addresses appear in an instant | M21 §9.2 | M21 T5 step 1 |
 
 ## 5. Carried over from the first build
 
@@ -334,3 +348,31 @@ Asked: the cream of the artwork "all over the lms instead of the white", then, o
 **Assumptions** — none.
 **Open questions** — none.
 **Verification** — contrast worked out for every text colour on the page, cards, tint and peach: lowest 4.53 : 1 (amber on peach), grey text 5.60 to 6.20 (5.75 before). `npm run check` clean, 645 unit tests. Home, a table, a form and sign-in looked at on the built app.
+
+### 2026-12-17 · M19/docs · Claude Code
+
+Asked: "the dashboard suppose to be different for student because he wont be sigining in for workspace … plan fix the milestone like wise with full research"; then "find out am i missing a edge case or feature scope … find all the possible cases , scenario and based on that we need to plan things ahead". The owner's answers are D18 to D24; the plan was approved twice.
+
+**Created**
+- `docs/05-CASES.md` (new): every situation found, in eight tables (people and roles, students signing in, learning, tests, money, branding, the workspace, the law), each row with what happens and the requirement that builds it, or why nothing does; the sources read.
+- `docs/milestones/M20b-tests.md` (new, between M20 and M21): a workspace with only tests; a test given to people and groups; `tests.manage`, helpers and a shared bank; a wrong answer put right with everyone marked again; 200 questions with the paper stored once; second chances; test series; 5,000 starts in a minute.
+- `docs/01-PRODUCT.md`: R11, R12; D5 and D14 marked as changed; D18 to D24; the `courses` module; §6.5 "Two doors"; six permissions and three presets; who may give what; requirements WSP-14 to WSP-19, LRN-01 to LRN-08, SMP-11 to SMP-15, TST-01 to TST-08, STO-15 to STO-22, INS-07, SIT-06, LCH-08, LCH-09; the roadmap and the glossary.
+- `docs/02-ARCHITECTURE.md`: §8.5 "The students' door" (host, session, no staff power through `staffId`, sign-in by code or ID and PIN, the hop, links); the active workspace on the main site; nobody gives more than they hold; `courses` turned by the Owner; codes ahead of other mail; static shells hold nothing of a workspace; ADR-28 amended; ADR-35 to ADR-37.
+- `docs/04-UX.md`: UX-35 to UX-38 for what students see; the control for a code or a PIN.
+- `docs/03-ENGINEERING.md`: one line in §5.8 for the students' session (the rest changes with T7b's commits).
+- `docs/00-START-HERE.md`: the reading order with 05-CASES; M20b in the milestone table.
+- Milestones: M19 (T7b in full: journeys J9 to J16, data, server §8.8 to §8.12, rules §10.4 and §10.5, limits, tests, acceptance, checklist; T8 and T9 gain handover, last day, IDs, e-mail changes, transfer, codes on new browsers); M20 (brand, address change, groups, notices, questions under a lesson, `courses.build`, seeing as a student, the `courses` key); M21 (the store on the workspace's address, `/pay` on the main site, tests and series for sale, access for a time, refunds by the workspace, 100 by hand, the shared phone, reports with the IT Rules' times, buying for someone else); M22 (watermark with an ID); M23 (the series moved to M20b; tests for a batch; two languages); M24 (students at the university's address); M25 (rewritten around the own domain: the address, session and hop are M19's); M26 (export and close, bounces and one sender per workspace, consent on the students' door, the exam start on the real servers).
+
+**Not done**
+- The mock-ups (step 4 of the plan) are not made yet; T7b's screens wait for them (M19 Q11).
+- 03-ENGINEERING's tables for rate limits, audit actions, environment and components are changed with the code that brings them (T7b to M26), as each milestone's tasks say.
+- `docs/research/` is unchanged: the new facts are cited in 05-CASES §10 and in the milestones where they are used.
+
+**Assumptions** — A-P6, M19-A19, M19-A20, M20b-A1, M21-A1 (§4).
+**Open questions** — M19 Q11 to Q14, M20 Q15 to Q17, M20b Q1 to Q6, M21 Q29 to Q33, M24 Q22, M25 Q13, M26 Q15 to Q17; Q-P4, Q-P5 and Q-P8 changed (§3).
+**Verification**
+- A script read every reference of the form "M19 §8.9", "02 §8.5", "M21 J13" and "UX-38" in `docs/` and found each heading; it was shown to catch a wrong one (`M20b §44`, `M21 J99`, `UX-41`) before being trusted. References inside lists ("03 §1.3, §2.5") were read by eye.
+- Every requirement id cited in any document exists in 01 §12, and every requirement of 01 §12 is named by a milestone.
+- `grep -rn "sub-address" docs` outside the research: only lines that say the address is free, or that describe the site zone in M25.
+- Measured on the development Mac for M19 §12: an argon2 check of a PIN takes 7.5 ms; 300 at the same moment under a second; 200 PINs hashed in 0.7 s.
+- No code changed: `npm run check` was not run for this commit.

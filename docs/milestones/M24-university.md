@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Depends on | M18 (speed rules, 02 §6). M19 (tenancy, memberships with details and scope, `can()` and `scopeFilter()`, People and its CSV import, the marking-policy rewording of T2). M20 (module registry and `requireModule`, the settings page as one page of sections (UX-11), the side panel, words by kind, `tests/e2e/ux.spec.ts`, filters without pills). M23 (the word "batch": its §19 Q7 asks M24 to rename the intake to `Intake`; its partial unique index on runs). M26 (DPDP duties that cover the APAAR id) |
+| Depends on | M18 (speed rules, 02 §6). M19 (tenancy, memberships with details and scope, `can()` and `scopeFilter()`, People and its CSV import, the students' address with sign-in by code or by ID and PIN, `joining: 'added'` for a University (T7b), the marking-policy rewording of T2). M20 (module registry and `requireModule`, the settings page as one page of sections (UX-11), the side panel, words by kind, `tests/e2e/ux.spec.ts`, filters without pills). M23 (the word "batch": its §19 Q7 asks M24 to rename the intake to `Intake`; its partial unique index on runs). M26 (DPDP duties that cover the APAAR id) |
 | Requirements | UNI-01, UNI-02, UNI-03, UNI-04, UNI-05, UNI-06 (Should), UNI-07. UNI-08 (Could) is not built |
 | Decisions | D1, D4, D5, D6, D8, D10, D16, D17; the owner's UX rules of 16 Dec 2026 (`docs/04-UX.md`) |
 | Modules | `structure` (reshaped: guided setup, classes, the attendance rule), `evaluation` (reshaped: the workspace's own marking policy), `outcomes` (reshaped: outcomes per programme, course-exit survey, direct and indirect weights). No new key |
@@ -105,6 +105,7 @@ Typed entries are counted as in 01 §9 rule 8: a field a person types or chooses
    4. Terms · **Add terms**
    5. Courses · **Add courses**
    6. Students · **Import students**
+   (Students sign in at the university's address, `<slug>.<our domain>`, shown under the checklist with **Copy**. Only the people imported can join: a University starts with `joining: 'added'`, M19 LRN-05.)
    7. Classes for this term · **Create classes**
    With `evaluation` on, a step 8 "Marking policy · Not confirmed yet" · **Check the marking policy**.
 3. **Add departments** opens the modal "Add departments" with one text area, **Departments** (1 entry): "One per line: code, name, and the school's code and name if you have schools." Example in the placeholder only: `CSE, Computer Science and Engineering, SOET, School of Engineering and Technology`. Note: "Paste from a spreadsheet or type. A line that has a code already updates its name." Button **Add departments**. Success: "4 departments added, 1 school added." The step shows "4 departments".
@@ -112,7 +113,7 @@ Typed entries are counted as in 01 §9 rule 8: a field a person types or chooses
 5. **Add batches**: text area **Batches** (1): "One per line: programme code, year it starts, sections." (`BTCSE, 2026, A B C`). Each batch is named from its years ("2026–30"). Button **Add batches**.
 6. **Add terms**: text area **Terms** (1): "One per line: code, name, first day, last day." (`2026-ODD, Odd semester 2026, 15-07-2026, 10-12-2026`). Dates as 15-07-2026, 15/07/2026 or 2026-07-15. The term that includes today becomes the current term. Button **Add terms**.
 7. **Add courses**: text area **Courses** (1): "One per line: code, title, credits as theory-practical-project, programme code." (`CSE2101, Data Structures, 3-1-0, BTCSE`). An existing code adds the course to the programme; a new one creates it. Button **Add courses**.
-8. **Import students** opens M19's **Import from a file** modal with this workspace's columns listed: "email, name, role, rollno, programme, batch, section, apaar (optional). Teachers: employeeid, department." (1 file). Errors stay in the modal, one per row: "Row 14: batch 2027 of BTCSE does not exist. Add it under Batches first."
+8. **Import students** opens M19's **Import from a file** modal with this workspace's columns listed: "email, name, role, rollno, programme, batch, section, apaar (optional). Teachers: employeeid, department." (1 file). Errors stay in the modal, one per row: "Row 14: batch 2027 of BTCSE does not exist. Add it under Batches first." A row without an e-mail gets its roll number as the ID it signs in with and a PIN, and the sheet of slips is printed at the end (M19 J10); a row with one signs in with a code.
 9. **Create classes** opens "New classes" (§7, S6): **Batch** (1), then **Term** (2), **Courses** (3, ticked from the batch's programme), **Sections** (4, all ticked). Button **Create classes**. Success: "12 classes created; 720 students enrolled."
 10. **Check the marking policy** opens the full-screen editor (J2). Saving it ticks the step.
 11. When every step is done the checklist folds to one line, "Setup done", with **Show steps**.
@@ -635,6 +636,7 @@ Release order: (1) `mongodump` of the database; (2) stop the worker; (3) deploy 
 - **AC-M24-15** Every M24 screen passes `tests/e2e/ux.spec.ts` at 1366×768 and 360×800: no standing field outside search and filters except the marks grid and the policy editor; no modal scrolls; the main button is on the first screen; nothing is chosen by a pill (UX-01, UX-05, UX-16, UX-21, UX-22, UX-30).
 - **AC-M24-16** Every new DAL function has a two-workspace isolation case, and the suite passes.
 - **AC-M24-17** `tests/load/pages.js` passes at 300 requests a second with p95 under 800 ms.
+- **AC-M24-18** A student imported with a roll number and no e-mail signs in at the university's address with that roll number and the printed PIN; someone not imported is refused after the code.
 
 ## 17. Validation checklist
 
@@ -695,3 +697,4 @@ Release order: (1) `mongodump` of the database; (2) stop the worker; (3) deploy 
 | Q19 | The Courses step (codes, titles, credits, programme) is read as part of UNI-01, because `structure` covers "course codes and credits" (01 §6.3); without it a university adds hundreds of courses one at a time | @owner | Keep it in UNI-01 | T7, T11 |
 | Q20 | Three numbers with no source: survey means shown from 5 answers; export files kept 7 days; at most 100,000 rows a file (until measured, §12) | @owner, @dev | Accept; T10 replaces the row cap with the measured figure | T6, T10 |
 | Q21 | Does the student app read `rubrics` or fixed part keys (`midTerm1`) from `/api/mobile/v1/courses/<id>/marks`? | @dev | Check the app's code before T4; if it does, keep `rubrics` in the response for one release | T4 |
+| Q22 | Should a student's roll number be the ID they sign in with, or a separate ID? | @owner | The roll number: students know it, and it is unique in the workspace (M19 §10.5) | T8 |
