@@ -1,4 +1,4 @@
-import { getPlanView } from '@/lib/data/workspace';
+import { getPlanView } from '@/lib/data/classroom';
 import { AppError } from '@/lib/errors';
 import { studentRoute } from '@/lib/mobile/route';
 import { dayOf } from '@/lib/mobile/shapes';

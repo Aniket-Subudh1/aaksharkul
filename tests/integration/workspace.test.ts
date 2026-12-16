@@ -5,7 +5,7 @@ import { getOfferingCourse } from '@/lib/data/courses';
 import { db } from '@/lib/db';
 import { istDayKey } from '@/lib/domain/time';
 import { listOfferings, offeringNeeds } from '@/lib/data/offerings';
-import { getHomeSummary, getWorkspace, listMyOfferings, listRoster } from '@/lib/data/workspace';
+import { getHomeSummary, getClassroom, listMyOfferings, listRoster } from '@/lib/data/classroom';
 import { Attendance } from '@/lib/models/attendance';
 import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
@@ -343,20 +343,20 @@ describe('offeringNeeds and the need filter', () => {
   });
 });
 
-describe('getWorkspace', () => {
+describe('getClassroom', () => {
   it('describes the offering and what the viewer may do', async () => {
     const w = await world();
     await signInAs(w.facultyA);
-    expect(await getWorkspace(String(w.offA._id))).toMatchObject({
+    expect(await getClassroom(String(w.offA._id))).toMatchObject({
       title: w.offA.title,
       termName: 'Odd 2026',
       access: 'teach',
       canTeach: true,
     });
     await signInAs(w.hodA);
-    expect(await getWorkspace(String(w.offA._id))).toMatchObject({ access: 'oversee', canTeach: false });
+    expect(await getClassroom(String(w.offA._id))).toMatchObject({ access: 'oversee', canTeach: false });
     await signInAs(await makeUser({ roles: ['admin'] }));
-    expect(await getWorkspace(String(w.offB._id))).toMatchObject({ access: 'oversee', canTeach: true });
+    expect(await getClassroom(String(w.offB._id))).toMatchObject({ access: 'oversee', canTeach: true });
   });
 
   it('answers 404 for another department, an unenrolled student, a draft, and a malformed id', async () => {
@@ -364,14 +364,14 @@ describe('getWorkspace', () => {
     const student = await makeUser({ roles: ['student'] });
     await enroll(w.draftA._id, student._id);
     await signInAs(w.hodA);
-    await expect(getWorkspace(String(w.offB._id))).rejects.toMatchObject({ digest: NOT_FOUND });
+    await expect(getClassroom(String(w.offB._id))).rejects.toMatchObject({ digest: NOT_FOUND });
     await signInAs(w.facultyA);
-    await expect(getWorkspace(String(w.offB._id))).rejects.toMatchObject({ digest: NOT_FOUND });
+    await expect(getClassroom(String(w.offB._id))).rejects.toMatchObject({ digest: NOT_FOUND });
     await signInAs(student);
-    await expect(getWorkspace(String(w.offA._id))).rejects.toMatchObject({ digest: NOT_FOUND });
-    await expect(getWorkspace(String(w.draftA._id))).rejects.toMatchObject({ digest: NOT_FOUND });
-    await expect(getWorkspace('nope')).rejects.toMatchObject({ digest: NOT_FOUND });
-    await expect(getWorkspace(String(newId()))).rejects.toMatchObject({ digest: NOT_FOUND });
+    await expect(getClassroom(String(w.offA._id))).rejects.toMatchObject({ digest: NOT_FOUND });
+    await expect(getClassroom(String(w.draftA._id))).rejects.toMatchObject({ digest: NOT_FOUND });
+    await expect(getClassroom('nope')).rejects.toMatchObject({ digest: NOT_FOUND });
+    await expect(getClassroom(String(newId()))).rejects.toMatchObject({ digest: NOT_FOUND });
   });
 });
 
@@ -399,7 +399,7 @@ describe('listRoster', () => {
 });
 
 describe('getOfferingCourse', () => {
-  it('returns the course with its mapping to anyone allowed into the workspace', async () => {
+  it('returns the course with its mapping to anyone allowed into the classroom', async () => {
     const w = await world();
     const coId = newId();
     const program = await makeProgram({ outcomeTitles: [{ code: 'PO1', title: 'First' }] });

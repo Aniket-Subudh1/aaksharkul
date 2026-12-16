@@ -30,7 +30,7 @@ import {
   listSessions,
   listTodaysLiveSessions,
 } from '@/lib/data/live';
-import { listRoster } from '@/lib/data/workspace';
+import { listRoster } from '@/lib/data/classroom';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import type { LiveEvent } from '@/lib/integrations/live';

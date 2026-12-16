@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { getMarksSheet, getMyMarks, type MarksSheet, type MyMarks } from '@/lib/data/marks';
-import { getWorkspace } from '@/lib/data/workspace';
+import { getClassroom } from '@/lib/data/classroom';
 import { cn } from '@/lib/cn';
 import { formatDateTime, formatMarks, formatPct, MODE_LABEL, TREND_LABEL } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -44,8 +44,8 @@ async function Marks({
 }) {
   await connection();
   const { offeringId } = await params;
-  const workspace = await getWorkspace(offeringId);
-  if (workspace.access === 'learn') return <MyMarksView marks={await getMyMarks(offeringId)} />;
+  const classroom = await getClassroom(offeringId);
+  if (classroom.access === 'learn') return <MyMarksView marks={await getMyMarks(offeringId)} />;
   const { page, q, show } = Search.parse(await searchParams);
   const sheet = await getMarksSheet(offeringId, { q, show }, page);
   return <ClassMarks offeringId={offeringId} sheet={sheet} page={page} q={q} show={show} />;

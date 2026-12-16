@@ -54,7 +54,7 @@ const offeringSchema = new Schema(
     plan: { type: planSchema, default: () => ({ version: 0 }) },
     calendar: { type: [calendarSchema], default: [] },
     status: { type: String, enum: OFFERING_STATUSES, required: true, default: 'draft' },
-    // The class's cover picture (offering-cover), on its course card and workspace header; else a tone from the code.
+    // The class's cover picture (offering-cover), on its course card and classroom header; else a tone from the code.
     coverKey: { type: String },
     lockedAt: { type: Date },
     lockedBy: { type: Schema.Types.ObjectId },

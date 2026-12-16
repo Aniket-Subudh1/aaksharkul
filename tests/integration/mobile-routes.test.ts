@@ -26,7 +26,7 @@ import { GET as unread } from '@/app/api/mobile/v1/notifications/unread-count/ro
 import { PUT as saveAnswer } from '@/app/api/mobile/v1/submissions/[submissionId]/answers/[itemId]/route';
 import { POST as submit } from '@/app/api/mobile/v1/submissions/[submissionId]/submit/route';
 import { POST as upload } from '@/app/api/mobile/v1/uploads/route';
-import { listMyOfferings } from '@/lib/data/workspace';
+import { listMyOfferings } from '@/lib/data/classroom';
 import { hashPassword } from '@/lib/auth/password';
 import { db } from '@/lib/db';
 import { buildKey } from '@/lib/domain/uploads';

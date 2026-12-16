@@ -11,7 +11,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { requireViewer } from '@/lib/auth/session';
 import { listTermsForSelect } from '@/lib/data/offerings';
 import { listDepartmentsForSelect } from '@/lib/data/structure';
-import { listMyOfferings } from '@/lib/data/workspace';
+import { listMyOfferings } from '@/lib/data/classroom';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'My courses' };
@@ -52,7 +52,7 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
         title="My courses"
         description={
           isAdmin
-            ? 'Every course offering. Open one to see its workspace.'
+            ? 'Every course offering. Open one to go inside.'
             : 'The course offerings you teach or are enrolled in.'
         }
       >

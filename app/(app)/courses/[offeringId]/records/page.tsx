@@ -12,7 +12,7 @@ import { StudentList } from '@/components/assessment-lists';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { getRecordsGrid, listOfferingAssessments, type RecordCell } from '@/lib/data/assessments';
-import { getWorkspace } from '@/lib/data/workspace';
+import { getClassroom } from '@/lib/data/classroom';
 import { formatDateTime, MODE_LABEL } from '@/lib/format';
 import { RECORD_MODES } from '@/lib/schemas/assessment';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -41,10 +41,10 @@ async function Records({
   await connection();
   const { offeringId } = await params;
   const { page, q, new: open } = Search.parse(await searchParams);
-  const workspace = await getWorkspace(offeringId);
+  const classroom = await getClassroom(offeringId);
   const base = `/courses/${offeringId}/records`;
   const query: Record<string, string> = q ? { q } : {};
-  if (workspace.access === 'learn') {
+  if (classroom.access === 'learn') {
     const list = await listOfferingAssessments(offeringId, { records: true }, page);
     return (
       <Section
@@ -160,7 +160,7 @@ async function Records({
           key={open}
           offeringId={offeringId}
           mode={open}
-          theory={workspace.category === 'ugc' && workspace.credits.theory > 0}
+          theory={classroom.category === 'ugc' && classroom.credits.theory > 0}
         />
       )}
     </>

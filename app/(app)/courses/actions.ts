@@ -113,7 +113,7 @@ export const changeEnrollments = action(
       // M06: the class's internal marks follow who is in it.
       await queueInternalMarks(offeringId);
     }
-    updateTag(cacheTags.workspace(offeringId));
+    updateTag(cacheTags.classroom(offeringId));
     refresh();
     return { added, dropped };
   },
@@ -203,7 +203,7 @@ export const addStudent = action({ input: AddStudent, roles: TEACH }, async ({ o
     );
   });
   await queueInternalMarks(offeringId);
-  updateTag(cacheTags.workspace(offeringId));
+  updateTag(cacheTags.classroom(offeringId));
   refresh();
 });
 
@@ -238,7 +238,7 @@ export const setEnrollmentStatus = action(
       );
     });
     await queueInternalMarks(offeringId);
-    updateTag(cacheTags.workspace(offeringId));
+    updateTag(cacheTags.classroom(offeringId));
     refresh();
   },
 );

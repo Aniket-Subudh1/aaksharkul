@@ -29,7 +29,7 @@ import { CATALOG_LIMITS } from '@/lib/schemas/structure';
 
 type Unit = EditableCourse['modules'][number];
 
-// The workspace's Syllabus tab and the catalogue course page (M03b, round 3): the modules in teaching order, which
+// The classroom's Syllabus tab and the catalogue course page (M03b, round 3): the modules in teaching order, which
 // the coordinator and admins add, edit, delete and drag; then objectives, books, projects and the official PDF as
 // small cards. Everyone else reads. Edit dialogs open from the URL on `base`, the page's own path.
 export function CourseSyllabus({

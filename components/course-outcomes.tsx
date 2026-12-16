@@ -29,7 +29,7 @@ type Co = EditableCourse['cos'][number];
 
 const list = new Intl.ListFormat('en-IN', { type: 'conjunction' });
 
-// The workspace's Outcomes tab and the catalogue course page (M03b, "Outcomes A"): the COs with their Bloom levels,
+// The classroom's Outcomes tab and the catalogue course page (M03b, "Outcomes A"): the COs with their Bloom levels,
 // how strongly each PO and PSO is supported, and the CO × PO/PSO grid. The coordinator and admins edit in place;
 // everyone else reads. Edit dialogs open from the URL (`?new=co`, `?new=co-<id>`) on `base`, the page's own path.
 // `offeringId` (the Outcomes tab) has the AI's mapping suggestion use that class's programme titles (M09 decision 2).

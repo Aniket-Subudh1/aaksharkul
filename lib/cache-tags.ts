@@ -8,10 +8,10 @@ import { redis } from '@/lib/queue';
 export const cacheTags = {
   // Terms, departments, batches and schools: the lists in filters and forms, and their counts.
   structure: 'structure',
-  // An offering's modules and lessons: the lesson tree, and the lesson totals in the workspace header.
+  // An offering's modules and lessons: the lesson tree, and the lesson totals in the classroom header.
   content: (offeringId: string) => `content:${offeringId}`,
-  // The rest of the workspace header: the count of students.
-  workspace: (offeringId: string) => `workspace:${offeringId}`,
+  // The rest of the classroom header: the count of students.
+  classroom: (offeringId: string) => `classroom:${offeringId}`,
   // A catalogue course's code, title and coordinator, shown on each of its offerings.
   course: (courseId: string) => `course:${courseId}`,
   // Nothing on a server carries this one. Every Server Action expires it (`lib/action.ts`) so that the browser of the

@@ -11,7 +11,7 @@ import { publishResults } from '@/app/(app)/courses/[offeringId]/assessments/act
 import { addStudent, changeEnrollments, setEnrollmentStatus, setOfferingAssistants } from '@/app/(app)/courses/actions';
 import { db } from '@/lib/db';
 import { getOfferingStats, listOfferings } from '@/lib/data/offerings';
-import { listMyOfferings, listRoster } from '@/lib/data/workspace';
+import { listMyOfferings, listRoster } from '@/lib/data/classroom';
 import type { Credits } from '@/lib/domain/catalog';
 import { Attendance } from '@/lib/models/attendance';
 import { AuditLog } from '@/lib/models/audit-log';

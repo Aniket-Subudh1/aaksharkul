@@ -19,11 +19,11 @@ import {
   getClassProgress,
   getCourseSetup,
   getNextUp,
-  getWorkspace,
+  getClassroom,
   type ClassProgress,
   type CourseSetup,
   type NextUp,
-} from '@/lib/data/workspace';
+} from '@/lib/data/classroom';
 import type { ReadinessKey } from '@/lib/domain/catalog';
 import { formatPct, formatTime } from '@/lib/format';
 
@@ -38,8 +38,8 @@ export default function OverviewPage({ params }: PageProps<'/courses/[offeringId
 async function Overview({ params }: { params: PageProps<'/courses/[offeringId]'>['params'] }) {
   await connection();
   const { offeringId } = await params;
-  const [workspace, course, setup, progress, nextUp, cls] = await Promise.all([
-    getWorkspace(offeringId),
+  const [classroom, course, setup, progress, nextUp, cls] = await Promise.all([
+    getClassroom(offeringId),
     getOfferingCourse(offeringId),
     getCourseSetup(offeringId),
     getMyProgress(offeringId),
@@ -47,17 +47,17 @@ async function Overview({ params }: { params: PageProps<'/courses/[offeringId]'>
     getClassProgress(offeringId),
   ]);
   const base = `/courses/${offeringId}`;
-  const learner = workspace.access === 'learn';
+  const learner = classroom.access === 'learn';
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
       <div className="grid min-w-0 gap-4">
         {learner && progress && <Resume progress={progress} base={base} />}
         {learner && progress && <MyProgress progress={progress} />}
-        {setup && <Setup setup={setup} base={base} canTeach={workspace.canTeach} course={course} />}
+        {setup && <Setup setup={setup} base={base} canTeach={classroom.canTeach} course={course} />}
         {cls && <ClassCard cls={cls} />}
       </div>
       <div className="grid min-w-0 gap-4">
-        <UpNextCard nextUp={nextUp} base={base} learner={learner} canTeach={workspace.canTeach} />
+        <UpNextCard nextUp={nextUp} base={base} learner={learner} canTeach={classroom.canTeach} />
         {course.mode === 'credit' && <WhatYoullLearn course={course} learner={learner} base={base} />}
       </div>
     </div>

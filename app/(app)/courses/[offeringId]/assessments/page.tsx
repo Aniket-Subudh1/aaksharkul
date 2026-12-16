@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { listOfferingAssessments, type AssessmentList } from '@/lib/data/assessments';
-import { getWorkspace } from '@/lib/data/workspace';
+import { getClassroom } from '@/lib/data/classroom';
 import { formatDateTime, formatDuration, MODE_LABEL, statusTone } from '@/lib/format';
 import { ASSESSMENT_MODES, ASSESSMENT_STATES } from '@/lib/schemas/assessment';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -43,9 +43,9 @@ async function Assessments({
   await connection();
   const { offeringId } = await params;
   const { page, q, mode, state, new: open } = Search.parse(await searchParams);
-  const [list, workspace] = await Promise.all([
+  const [list, classroom] = await Promise.all([
     listOfferingAssessments(offeringId, { q, mode, state }, page),
-    getWorkspace(offeringId),
+    getClassroom(offeringId),
   ]);
   const base = `/courses/${offeringId}/assessments`;
   const query = { ...(q ? { q } : {}), ...(mode ? { mode } : {}), ...(state ? { state } : {}) };
@@ -118,7 +118,7 @@ async function Assessments({
           key={open}
           offeringId={offeringId}
           mode={open}
-          theory={workspace.category === 'ugc' && workspace.credits.theory > 0}
+          theory={classroom.category === 'ugc' && classroom.credits.theory > 0}
         />
       )}
     </>

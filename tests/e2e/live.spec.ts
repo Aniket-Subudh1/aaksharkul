@@ -22,7 +22,7 @@ async function signedIn(browser: Browser, email: string): Promise<Page> {
   await page.getByLabel('Search courses', { exact: true }).press('Enter');
   await expect(page).toHaveURL((url) => url.searchParams.get('q') === COURSE);
   await page.getByRole('link', { name: COURSE }).click();
-  // M03b frame: the workspace header names the course; the code, term and section sit above it.
+  // M03b frame: the classroom header names the course; the code, term and section sit above it.
   await expect(page.getByRole('heading', { name: 'Programming in C', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Live' }).click();
   await expect(page.getByRole('heading', { name: 'Upcoming classes', exact: true })).toBeVisible();

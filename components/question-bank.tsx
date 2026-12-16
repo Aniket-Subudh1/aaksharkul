@@ -49,7 +49,7 @@ const cap = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 // TP-05 (mock-up "Question bank"): a course's bank, shared by every offering of the course in any term, or a member of
 // staff's own for their standalone tests. Questions are tagged so papers can be drawn by outcome, level and topic;
 // they come one by one, from a CSV, from a test ("Save to the bank"), or drafted by the AI (TP-10, mock-up C2: kept as AI
-// drafts until a teacher reviews each or approves them all). Shared by the workspace tab and /tests/bank.
+// drafts until a teacher reviews each or approves them all). Shared by the classroom tab and /tests/bank.
 export async function QuestionBank({
   offeringId,
   base,

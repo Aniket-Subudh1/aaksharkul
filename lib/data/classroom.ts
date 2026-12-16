@@ -82,7 +82,7 @@ async function teachingScope(viewer: Viewer) {
 }
 
 // Admin sees every offering; faculty theirs; a head of department or a dean those they oversee; a student the active or
-// completed offerings they are enrolled in (09 §3). The same rules decide who may open a workspace.
+// completed offerings they are enrolled in (09 §3). The same rules decide who may open a classroom.
 async function offeringScope(viewer: Viewer) {
   if (viewer.roles.includes('admin')) return {};
   return {
@@ -393,7 +393,7 @@ async function adminSummary(): Promise<NonNullable<HomeSummary['admin']>> {
   };
 }
 
-export type Workspace = {
+export type Classroom = {
   id: string;
   title: string;
   status: Status;
@@ -420,10 +420,10 @@ export type Workspace = {
 
 // M18 T2 (02 §5.3): what the header shows beside the offering's own fields, the same for whoever asks, so it is cached.
 // The ids come from the offering, which is read for every request, so a change of teachers asks under a new key. The
-// tags expire the rest: the count of students (`workspace`), the lesson totals (`content`), the course's code and title
+// tags expire the rest: the count of students (`classroom`), the lesson totals (`content`), the course's code and title
 // (`course`) and the term's name (`structure`). A person's name changes only by an import, and shows after the entry's
 // life.
-async function readWorkspaceFacts(
+async function readClassroomFacts(
   offeringId: string,
   termId: string,
   courseId: string,
@@ -433,7 +433,7 @@ async function readWorkspaceFacts(
   'use cache';
   cacheLife('facts');
   cacheTag(
-    cacheTags.workspace(offeringId),
+    cacheTags.classroom(offeringId),
     cacheTags.content(offeringId),
     cacheTags.course(courseId),
     cacheTags.structure,
@@ -482,12 +482,12 @@ async function readWorkspaceFacts(
 
 // M18: two trips deep. The viewer and the offering are read side by side; then the access check runs beside the
 // header's facts, which do not depend on it, and a refused viewer gets none of them (the check rejects the lot).
-export const getWorkspace = cache(async (offeringId: string): Promise<Workspace> => {
+export const getClassroom = cache(async (offeringId: string): Promise<Classroom> => {
   const [viewer, offering] = await Promise.all([requireViewer(), offeringFacts(offeringId)]);
   if (!offering) notFound();
   const [access, facts] = await Promise.all([
     offeringAccess(viewer, offeringId),
-    readWorkspaceFacts(
+    readClassroomFacts(
       String(offering._id),
       String(offering.termId),
       String(offering.courseId),

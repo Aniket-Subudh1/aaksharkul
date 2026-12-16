@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listMyOfferings } from '@/lib/data/workspace';
+import { listMyOfferings } from '@/lib/data/classroom';
 import { db } from '@/lib/db';
 import { query, studentRoute } from '@/lib/mobile/route';
 import { page } from '@/lib/mobile/shapes';

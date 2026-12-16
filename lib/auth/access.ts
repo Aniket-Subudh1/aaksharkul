@@ -74,7 +74,7 @@ export async function departmentScope(viewer: Viewer, picked: string | undefined
   };
 }
 
-// M18: the offering as the access check and the workspace header need it, read once per request. Both use the same
+// M18: the offering as the access check and the classroom header need it, read once per request. Both use the same
 // document, and a caller may ask for it beside the viewer. Null for an id that is not one, or that names nothing.
 export const offeringFacts = cache(async (offeringId: string) => {
   if (!isValidObjectId(offeringId)) return null;

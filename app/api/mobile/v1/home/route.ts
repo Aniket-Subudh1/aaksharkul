@@ -2,7 +2,7 @@ import { listDueSoon } from '@/lib/data/assessments';
 import { listContinueLearning } from '@/lib/data/content';
 import { listTodaysLiveSessions } from '@/lib/data/live';
 import { unreadCount } from '@/lib/data/notifications';
-import { getHomeSummary } from '@/lib/data/workspace';
+import { getHomeSummary } from '@/lib/data/classroom';
 import { studentRoute } from '@/lib/mobile/route';
 
 // M16b (MOB-04, approved by Swagat on 26 Nov 2026): the student's Home, from the same reads as the web's Home.

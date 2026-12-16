@@ -29,7 +29,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/cn';
-import { getWorkspace, listRoster, type Roster, type RosterRow, type Workspace } from '@/lib/data/workspace';
+import { getClassroom, listRoster, type Roster, type RosterRow, type Classroom } from '@/lib/data/classroom';
 import type { EngagementSignals } from '@/lib/domain/engagement';
 import { istDateToDate } from '@/lib/domain/time';
 import {
@@ -81,8 +81,8 @@ async function People({
   await connection();
   const { offeringId } = await params;
   const { page, q, status, band, trend, sort, new: open } = Search.parse(await searchParams);
-  const [workspace, roster] = await Promise.all([
-    getWorkspace(offeringId),
+  const [classroom, roster] = await Promise.all([
+    getClassroom(offeringId),
     listRoster(offeringId, page, { q, status, band, trend, sort }),
   ]);
   const base = `/courses/${offeringId}/people`;
@@ -130,12 +130,12 @@ async function People({
         icon={<PageIcon name="people" className="size-8" />}
         title="Students"
         description={
-          workspace.canTeach
+          classroom.canTeach
             ? 'Everyone enrolled in this class. Add one by roll number or email, or upload a list.'
             : 'Everyone enrolled in this class.'
         }
         action={
-          workspace.canTeach && (
+          classroom.canTeach && (
             <>
               <Button asChild variant="outline" size="sm">
                 <Link href={dialog('csv')} scroll={false}>
@@ -225,7 +225,7 @@ async function People({
               ? `Engagement looks at the last ${roster.engagementDays} days, worked out ${formatDateTime(roster.engagementAt)}. Open a student to see the numbers behind it.`
               : 'Engagement is worked out each night; it shows here after the first run.'}
           </p>
-          {workspace.canTeach && (
+          {classroom.canTeach && (
             <ActionForm
               action={requestEngagement}
               submitLabel="Work it out again"
@@ -239,7 +239,7 @@ async function People({
           )}
         </div>
         <DataTable
-          columns={columns(roster, workspace)}
+          columns={columns(roster, classroom)}
           rows={roster.rows}
           rowKey={(s) => s.id}
           total={roster.total}
@@ -260,18 +260,18 @@ async function People({
         icon={<PageIcon name="faculty" className="size-8" />}
         title="Teaching staff"
         description="Who teaches this class, and its teaching assistants. Teachers change from Offerings."
-        action={workspace.canStaff && <AssistantsDialog workspace={workspace} />}
+        action={classroom.canStaff && <AssistantsDialog classroom={classroom} />}
       >
-        {workspace.faculty.length === 0 && workspace.assistants.length === 0 ? (
+        {classroom.faculty.length === 0 && classroom.assistants.length === 0 ? (
           <p className="text-muted-foreground text-[0.8125rem]">No faculty assigned yet.</p>
         ) : (
           <ul className="grid gap-3 sm:grid-cols-2">
             {[
-              ...workspace.faculty.map((f) => ({
+              ...classroom.faculty.map((f) => ({
                 ...f,
                 role: f.coordinator ? 'Faculty · course coordinator' : 'Faculty',
               })),
-              ...workspace.assistants.map((a) => ({ ...a, role: 'Teaching assistant' })),
+              ...classroom.assistants.map((a) => ({ ...a, role: 'Teaching assistant' })),
             ].map((person) => (
               <li key={person.id} className="flex min-w-0 items-center gap-3">
                 <Avatar className="size-9">
@@ -291,13 +291,13 @@ async function People({
         )}
       </Section>
 
-      {workspace.canTeach && open === 'student' && <AddStudentDialog key={open} offeringId={offeringId} />}
-      {workspace.canTeach && open === 'csv' && <CsvDialog key={open} offeringId={offeringId} />}
+      {classroom.canTeach && open === 'student' && <AddStudentDialog key={open} offeringId={offeringId} />}
+      {classroom.canTeach && open === 'csv' && <CsvDialog key={open} offeringId={offeringId} />}
     </div>
   );
 }
 
-function columns(roster: Roster, workspace: Workspace) {
+function columns(roster: Roster, classroom: Classroom) {
   type Column = { header: string; cell: (s: RosterRow) => ReactNode; className?: string };
   const { publishedLessons } = roster;
   // T9 (SKL-02, SKL-04): on a skill course, attendance is completed lessons over published lessons.
@@ -401,7 +401,7 @@ function columns(roster: Roster, workspace: Workspace) {
       header: 'Student',
       cell: (s) => (
         <Link
-          href={`/courses/${workspace.id}/people/${s.studentId}`}
+          href={`/courses/${classroom.id}/people/${s.studentId}`}
           className={cn('group flex min-w-48 items-center gap-3', s.status === 'dropped' && 'opacity-60')}
         >
           <Avatar className="size-8">
@@ -421,8 +421,8 @@ function columns(roster: Roster, workspace: Workspace) {
     ...live,
     ...skill,
     { header: 'Status', cell: (s) => <Badge variant={statusTone(s.status)}>{s.status}</Badge> },
-    ...(workspace.canTeach
-      ? [{ header: '', className: 'w-10', cell: (s: RosterRow) => <StudentMenu row={s} offeringId={workspace.id} /> }]
+    ...(classroom.canTeach
+      ? [{ header: '', className: 'w-10', cell: (s: RosterRow) => <StudentMenu row={s} offeringId={classroom.id} /> }]
       : []),
   ] satisfies Column[];
 }
@@ -525,7 +525,7 @@ function CsvDialog({ offeringId }: { offeringId: string }) {
 
 // M14 (ROL-04): teaching assistants run lessons, live classes, assessments and projects, but not enrolment, the course
 // plan, rubric marks or publishing results.
-function AssistantsDialog({ workspace }: { workspace: Workspace }) {
+function AssistantsDialog({ classroom }: { classroom: Classroom }) {
   return (
     <FormDialog
       trigger={
@@ -540,11 +540,11 @@ function AssistantsDialog({ workspace }: { workspace: Workspace }) {
       submitLabel="Save assistants"
       successMessage="Teaching assistants saved."
     >
-      <input type="hidden" name="offeringId" value={workspace.id} />
+      <input type="hidden" name="offeringId" value={classroom.id} />
       <div className="grid gap-2">
         <PeoplePicker
           name="assistants[]"
-          initial={workspace.assistants.map((a) => ({ id: a.id, name: a.name, detail: a.email, staff: true }))}
+          initial={classroom.assistants.map((a) => ({ id: a.id, name: a.name, detail: a.email, staff: true }))}
           max={10}
           scope="faculty"
           placeholder="Search faculty by name or email"

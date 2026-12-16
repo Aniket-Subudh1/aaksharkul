@@ -56,7 +56,7 @@ import {
   type HomeSummary,
   type MyOfferingRow,
   type PlanRequestRow,
-} from '@/lib/data/workspace';
+} from '@/lib/data/classroom';
 import { cn } from '@/lib/cn';
 import type { Role } from '@/lib/schemas/common';
 import { OFFERING_NEEDS, type OfferingNeed } from '@/lib/schemas/structure';

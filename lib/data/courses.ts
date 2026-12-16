@@ -72,7 +72,7 @@ export type CatalogFilter = {
   mine?: boolean;
 };
 
-// For a search typed by a person: the text matched as it is (also the roster search, lib/data/workspace.ts).
+// For a search typed by a person: the text matched as it is (also the roster search, lib/data/classroom.ts).
 export const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export type CatalogStats = { total: number; active: number; review: number; unassigned: number };
@@ -283,7 +283,7 @@ export type OfferingCourse = CourseDetail & {
   readiness: { key: ReadinessKey; done: boolean }[];
 };
 
-// The course behind an offering, for anyone who may open that offering's workspace.
+// The course behind an offering, for anyone who may open that offering's classroom.
 export async function getOfferingCourse(offeringId: string): Promise<OfferingCourse> {
   const viewer = await requireViewer();
   await offeringAccess(viewer, offeringId);

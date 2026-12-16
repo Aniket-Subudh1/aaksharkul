@@ -6,7 +6,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/cn';
-import type { MyOfferingRow } from '@/lib/data/workspace';
+import type { MyOfferingRow } from '@/lib/data/classroom';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
 import { COURSE_TYPE_LABEL, formatDuration, formatPct, initials, statusTone } from '@/lib/format';
 
@@ -93,7 +93,7 @@ export function OfferingCard({ offering: o }: { offering: MyOfferingRow }) {
           </span>
           <span className="bg-foreground text-background ml-auto inline-flex h-8 shrink-0 items-center rounded-md px-3 text-[0.8125rem] font-medium">
             {view.as === 'teacher'
-              ? 'Open workspace'
+              ? 'Open course'
               : view.completed > 0 && view.completed < view.published
                 ? 'Continue'
                 : 'Open course'}

@@ -24,7 +24,7 @@ export function coverTone(code: string) {
 }
 
 // A class's cover (M03b): the teacher's picture when there is one (offering-cover, through /api/files), else the
-// code's tone under a dot grid with the code's digits large and faint. Course cards and the workspace header use it.
+// code's tone under a dot grid with the code's digits large and faint. Course cards and the classroom header use it.
 export function CourseCover({
   code,
   coverKey,

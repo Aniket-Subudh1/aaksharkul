@@ -1,6 +1,6 @@
 import { getMyProgress } from '@/lib/data/content';
 import { getOfferingCourse } from '@/lib/data/courses';
-import { getNextUp } from '@/lib/data/workspace';
+import { getNextUp } from '@/lib/data/classroom';
 import { studentRoute } from '@/lib/mobile/route';
 import { dayOf, noProgress, progressOf } from '@/lib/mobile/shapes';
 

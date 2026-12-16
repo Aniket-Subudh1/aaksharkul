@@ -28,7 +28,7 @@ import { openNotification } from '@/app/(app)/notifications/actions';
 import { POST as beacon } from '@/app/api/beacon/route';
 import { GET as download } from '@/app/api/files/[...key]/route';
 import { getSettings } from '@/lib/data/settings';
-import { listRoster } from '@/lib/data/workspace';
+import { listRoster } from '@/lib/data/classroom';
 import { db } from '@/lib/db';
 import { buildKey, fileUuid } from '@/lib/domain/uploads';
 import { AuditLog } from '@/lib/models/audit-log';

@@ -31,7 +31,7 @@ import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { getPlanView, type CalendarRow, type CoursePlan } from '@/lib/data/workspace';
+import { getPlanView, type CalendarRow, type CoursePlan } from '@/lib/data/classroom';
 import { istDateToDate, istWeekStart } from '@/lib/domain/time';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
