@@ -27,7 +27,7 @@ const loose = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
 const sameCredits = (a: Credits, b: Credits) =>
   a.theory === b.theory && a.practice === b.practice && a.project === b.project;
 
-// ADM-06, 06 §8.5: CUTM's Course Repository as a CSV. All or nothing; courses are matched by code and only their
+// ADM-06: CUTM's Course Repository as a CSV. All or nothing; courses are matched by code and only their
 // title and credits change (content is never touched); programmes, baskets and links are matched or created;
 // nothing is ever removed (A-64). One transaction and one audit entry.
 export const importCourseList = action(

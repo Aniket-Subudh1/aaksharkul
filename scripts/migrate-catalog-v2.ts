@@ -6,7 +6,7 @@ import { log } from '@/lib/log';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { OUTCOME_CODES } from '@/lib/schemas/structure';
 
-// M01b (11 §5): moves an M01/M02 database to catalogue v2. Back the database up first, run this, then
+// M01b: moves an M01/M02 database to catalogue v2. Back the database up first, run this, then
 // `npm run db:indexes`. It is idempotent: a second run changes nothing and says so.
 //   - courses: one per code (duplicates merged into the oldest; offerings and calendar CO ids follow), T-P-Pj
 //     credits, Bloom levels as lists, the rich-text syllabus as one module, a curriculum link per old programme;

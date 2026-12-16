@@ -3,11 +3,11 @@ import { check } from 'k6';
 import { SharedArray } from 'k6/data';
 import exec from 'k6/execution';
 
-// M18 T6 / M11 T2 (c), 02 §11: 3,000 students each watching a lesson, whose player reports every 30 seconds. That is
+// M18 T6 / M11 T2 (c): 3,000 students each watching a lesson, whose player reports every 30 seconds. That is
 // 100 beacons a second; it passes if the 95th percentile is under 800 ms and under 0.5 % fail.
 //
 // Needs `npm run db:seed:load -- --sessions 3000` (each student reports at most 20 times in ten minutes, under the
-// limit of 120, 09 §4). Run as tests/load/pages.js is run.
+// limit of 120). Run as tests/load/pages.js is run.
 const sessions = new SharedArray('sessions', () => JSON.parse(open('./.sessions.json')));
 const bases = (__ENV.BASE_URLS || 'http://localhost:3100').split(',');
 const EVERY_SECONDS = 30;

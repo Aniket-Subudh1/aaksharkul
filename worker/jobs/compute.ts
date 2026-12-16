@@ -107,7 +107,7 @@ type Ops = Parameters<typeof Attendance.bulkWrite>[0];
 
 const MINUTE_MS = 60_000;
 
-// 07 §10 (ATT-03, LIV-04). The claim and every write commit together: a crash rolls the claim back so the retry
+// (ATT-03, LIV-04). The claim and every write commit together: a crash rolls the claim back so the retry
 // redoes the work, and a second run finds nothing to claim.
 async function finalizeLiveSession({ sessionId }: FinalizeLiveJob): Promise<void> {
   // getSettings is cached for the web process; the worker reads the key itself.
@@ -171,11 +171,11 @@ async function finalizeLiveSession({ sessionId }: FinalizeLiveJob): Promise<void
     return { students: enrolled.length, offeringId };
   });
   log.info('live session finalized', { sessionId, students });
-  // The theory attendance part follows the finalized classes (07 §2).
+  // The theory attendance part follows the finalized classes.
   if (offeringId) await queueInternalMarks(String(offeringId));
 }
 
-// The hourly scheduler `liveSweep` (02 §8): classes nobody ended, and ended classes whose finalize never ran.
+// The hourly scheduler `liveSweep`: classes nobody ended, and ended classes whose finalize never ran.
 async function liveSweep(now: Date): Promise<void> {
   const overdue = await LiveSession.find(
     { status: 'live', scheduledEnd: { $lt: new Date(now.getTime() - 30 * MINUTE_MS) } },
@@ -236,7 +236,7 @@ async function liveControl(job: LiveControlJob): Promise<void> {
   }
 }
 
-// The hourly scheduler `assessmentSweep` (02 §8, M04 T8): the 24-hour reminder (COM-03) to students who have not
+// The hourly scheduler `assessmentSweep` (M04 T8): the 24-hour reminder (COM-03) to students who have not
 // handed in (for a standalone test, those its links let in, M04b), claimed once per assessment by `dueNotifiedAt`; then every attempt whose deadline passed more than five
 // minutes ago (a closed tab) is handed in, in batches, through the same path as the student's Submit.
 async function assessmentSweep(now: Date): Promise<void> {
@@ -294,7 +294,7 @@ async function assessmentSweep(now: Date): Promise<void> {
   }
   // TP-11: a test whose rule publishes its results does so once it has closed, nobody is writing and every hand-in
   // is marked; the audit log names whoever chose the rule. At most 100 tests are looked at a run. M08: a locked
-  // course's results wait for an unlock (05 §3.8); its tests are passed over and do not count toward the 100.
+  // course's results wait for an unlock; its tests are passed over and do not count toward the 100.
   const closed = Assessment.find(
     { 'results.release': 'on_close', status: 'published', closesAt: { $lte: now } },
     { title: 1, offeringId: 1, opensAt: 1, closesAt: 1, lateUntil: 1, results: 1, createdBy: 1 },
@@ -325,7 +325,7 @@ async function assessmentSweep(now: Date): Promise<void> {
   log.info('assessment sweep', { reminded, handedIn, released });
 }
 
-// The daily scheduler `proctorRetention` (05 §8, M04b TP-08): the camera snapshots of tests whose results went out
+// The daily scheduler `proctorRetention` (M04b TP-08): the camera snapshots of tests whose results went out
 // more than `snapshotRetentionDays` ago are deleted from storage, then from their attempts, and the test is marked
 // done. Storage goes first, so a crash between the two only repeats a deletion.
 async function proctorRetention(now: Date): Promise<void> {
@@ -365,8 +365,8 @@ async function proctorRetention(now: Date): Promise<void> {
   log.info('proctor retention', { tests: tests.length, deleted });
 }
 
-// `compute/gradeCode` (06 §6, TP-09, LAB-05): each answered code question of a handed-in attempt is run on all its
-// tests, hidden ones too, and marked by the weight of the tests it passed (07 §14); an unanswered one scores 0, and one
+// `compute/gradeCode` (TP-09, LAB-05): each answered code question of a handed-in attempt is run on all its
+// tests, hidden ones too, and marked by the weight of the tests it passed; an unanswered one scores 0, and one
 // in a language the setting no longer has fails every test. A mark a grader gave stays. Results and marks replace the
 // last run's, so a repeat changes nothing; the write is guarded by the attempt's `updatedAt`, so a grader saving at the
 // same moment makes this read again. A runner failure throws, and BullMQ retries.
@@ -509,7 +509,7 @@ type StatsRow = {
   picks: { k: string; optionId?: Types.ObjectId; truth?: boolean }[];
 };
 
-// `compute/testStats` (06 §6, TP-11, 07 §19): a test's results over each taker's counted attempt — rank and percentile
+// `compute/testStats` (TP-11): a test's results over each taker's counted attempt — rank and percentile
 // on those attempts (cleared on the others), the histogram, item analysis (a drawn question by its bank id, across
 // papers), alike written and code answers, and the leaderboard — into `testStats`, rebuilt whole, so a repeat writes
 // the same. Attempts are read slim and in batches.
@@ -724,9 +724,9 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
   log.info('test stats', { assessmentId, takers: counted.length, flagged: alike.size });
 }
 
-// `compute/draftQuestions` (06 §6, TP-10): the AI's drafts into a bank, each checked as an imported CSV row is (one that
+// `compute/draftQuestions` (TP-10): the AI's drafts into a bank, each checked as an imported CSV row is (one that
 // fails is dropped) and kept as an AI draft until a teacher reviews it. Only the topic, the chosen outcomes' statements
-// and the level are sent (09 §12). The teacher is told how it went, a failure included.
+// and the level are sent. The teacher is told how it went, a failure included.
 // TP-10: drafts into a bank, or straight into a test that is still a draft (each marked until a teacher accepts it).
 async function draftBankQuestions(job: DraftQuestionsJob): Promise<void> {
   const { into } = job;
@@ -823,10 +823,15 @@ async function draftBankQuestions(job: DraftQuestionsJob): Promise<void> {
         ? `The AI’s drafts on “${job.topic}” were not added: “${test.title}” was published or is full.`
         : `The AI’s drafts on “${job.topic}” could not be used. Try again, perhaps with a narrower topic.`,
   );
-  log.info('ai drafts', { into: test ? 'test' : 'bank', requested: job.count, returned: drafts?.length ?? 0, kept: kept.length });
+  log.info('ai drafts', {
+    into: test ? 'test' : 'bank',
+    requested: job.count,
+    returned: drafts?.length ?? 0,
+    kept: kept.length,
+  });
 }
 
-// The nightly scheduler `internalMarksNightly` (02 §8): a safety net under the recomputes that changes queue.
+// The nightly scheduler `internalMarksNightly`: a safety net under the recomputes that changes queue.
 async function internalMarksNightly(): Promise<void> {
   const offerings = Offering.find({ category: 'ugc', status: 'active', lockedAt: null }, { _id: 1 }).lean().cursor();
   let queued = 0;
@@ -837,7 +842,7 @@ async function internalMarksNightly(): Promise<void> {
   log.info('internal marks queued', { offerings: queued });
 }
 
-// M10 (02 §8): the nightly scheduler `engagementNightly` queues one snapshot a day for every active offering.
+// M10: the nightly scheduler `engagementNightly` queues one snapshot a day for every active offering.
 async function engagementNightly(now: Date): Promise<void> {
   const offerings = Offering.find({ status: 'active' }, { _id: 1 }).lean().cursor();
   let queued = 0;

@@ -88,7 +88,7 @@ async function Today() {
   );
 }
 
-// The shell, copied from Nija Works' FleetYo dashboard (Aniket, 16 Dec 2026; 08 §3): on the grey page, the sidebar is
+// The shell, copied from Nija Works' FleetYo dashboard (Aniket, 16 Dec 2026): on the grey page, the sidebar is
 // three white panels (the lockup, the menu, the account) and the top bar a fourth. The menu panel scrolls on its own,
 // so the lockup and the account stay in view.
 export default function AppLayout({ children }: LayoutProps<'/'>) {

@@ -10,7 +10,7 @@ import {
 } from './engagement';
 import { SETTINGS } from '@/lib/schemas/settings';
 
-// 07 §7, with the defaults: weights 30/20/25/15/10, high from 70, medium from 40, a change of 10.
+// With the defaults: weights 30/20/25/15/10, high from 70, medium from 40, a change of 10.
 const settings = SETTINGS.engagement.schema.parse({});
 
 describe('p90 (nearest rank)', () => {
@@ -61,7 +61,7 @@ describe('engagementSignals', () => {
   });
 });
 
-describe('engagementScore and band (07 §7 table)', () => {
+describe('engagementScore and band', () => {
   const all = { attendance: 0.75, video: 0.6, timeliness: 0.75, practice: 12 / 16, activity: 10 / 20 };
 
   it('69.5 rounds half up to 70, high', () => {
@@ -117,9 +117,9 @@ describe('engagementWindows', () => {
   });
 });
 
-describe('engagement settings (06 §7)', () => {
+describe('engagement settings', () => {
   const schema = SETTINGS.engagement.schema;
-  it('defaults to 07 §7 and reads the form’s strings', () => {
+  it('has its defaults and reads the form’s strings', () => {
     expect(settings).toEqual({
       windowDays: 28,
       attendanceWeight: 30,

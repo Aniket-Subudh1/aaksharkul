@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// M10 (07 §7): a student's engagement band and trend, as stored on `enrollments.engagement` and filtered on the
+// M10: a student's engagement band and trend, as stored on `enrollments.engagement` and filtered on the
 // People tab.
 export const ENGAGEMENT_BANDS = ['high', 'medium', 'low'] as const;
 export const ENGAGEMENT_TRENDS = ['rising', 'steady', 'falling', 'new'] as const;

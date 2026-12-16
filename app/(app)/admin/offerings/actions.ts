@@ -30,7 +30,7 @@ import { queueInternalMarks } from '@/lib/queue';
 import { OfferingRef } from '@/lib/schemas/marks';
 import { CreateOfferings, MAX_ENROLLMENTS, SetOfferingStatus, UpdateOfferingFaculty } from '@/lib/schemas/structure';
 
-// The CSV import limit (06 §8): a section larger than this is enrolled by file, not in one request.
+// The CSV import limit: a section larger than this is enrolled by file, not in one request.
 // A-83 (M03b): an offering holds at most MAX_ENROLLMENTS students; a larger batch is offered by section.
 const MAX_BATCH_ENROLLMENT = MAX_ENROLLMENTS;
 const list = new Intl.ListFormat('en-IN', { type: 'conjunction' });

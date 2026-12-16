@@ -1,7 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// 09 §7. Each milestone adds the secret variables it introduces here.
+// Each milestone adds the secret variables it introduces here.
 const SECRET_VARS = [
   'SESSION_PASSWORD',
   'SMTP_PASSWORD',

@@ -23,7 +23,7 @@ type Outcome = 'applied' | 'skipped';
 
 const MAX_FAILURES = 500;
 
-// A run is finished once the listing is complete and every listed page is counted (05 §7.4).
+// A run is finished once the listing is complete and every listed page is counted.
 async function finishIfDone(runId: string): Promise<void> {
   const run = await SyncRun.findById(runId, { status: 1, stats: 1, listedAt: 1 }).lean();
   if (!run || run.status !== 'running' || !run.listedAt || run.stats.rows === null || run.stats.rows === undefined) {

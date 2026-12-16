@@ -9,7 +9,7 @@ const TONE: Record<Trend, string> = {
   insufficient: 'text-muted-foreground',
 };
 
-// The trend as a line (08 §5.2): the published percentages, oldest first, on 0–100 %, with a sentence for screen
+// The trend as a line: the published percentages, oldest first, on 0–100 %, with a sentence for screen
 // readers.
 export function TrendChart({ points, trend, wide = false }: { points: number[]; trend: Trend; wide?: boolean }) {
   const [w, h, pad] = wide ? [300, 120, 16] : [64, 20, 2];

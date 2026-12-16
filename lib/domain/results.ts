@@ -1,6 +1,6 @@
 import { roundHalfUp } from '@/lib/domain/round';
 
-// 07 §19 (M04b, TP-11): what a test's results say about each taker and each question.
+// (M04b, TP-11): what a test's results say about each taker and each question.
 
 // Competition ranking (equal totals share a rank; 1, 2, 2, 4), and the percentile as the share of takers below plus
 // half of those level, rounded to a whole number.

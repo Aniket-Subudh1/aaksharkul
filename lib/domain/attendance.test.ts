@@ -4,7 +4,7 @@ import { attendancePct, deriveAttendance, shortOfAttendance } from './attendance
 const at = (time: string) => new Date(`2026-10-16T${time}:00+05:30`);
 const stay = (from: string, to: string | null) => ({ joinedAt: at(from), leftAt: to ? at(to) : null });
 
-describe('deriveAttendance (07 §10)', () => {
+describe('deriveAttendance', () => {
   // Session 10:00–11:00 (3600 s), threshold 75 % (2700 s).
   it.each([
     ['09:55–10:50', [stay('09:55', '10:50')], 3000, 'present'],

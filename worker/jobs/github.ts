@@ -8,7 +8,7 @@ import { queueGithubSync } from '@/lib/queue';
 import type { GithubProjectJob } from '@/lib/schemas/jobs';
 import { PROJECT_LIMITS } from '@/lib/schemas/projects';
 
-// T5 (PRJ-02, PRJ-03; 06 §6): a project's new commits since its last sync, at most 500 a run (the rest next run), each
+// T5 (PRJ-02, PRJ-03): a project's new commits since its last sync, at most 500 a run (the rest next run), each
 // with its line counts, attributed to the member whose linked GitHub account made it — by id, then by login. Upserted by
 // sha, so running twice changes nothing. A failure is kept on the project for its page and the Integrations page.
 export async function githubProject({ projectId }: GithubProjectJob): Promise<void> {
@@ -86,7 +86,7 @@ export async function githubProject({ projectId }: GithubProjectJob): Promise<vo
   }
 }
 
-// The nightly scheduler `githubNightly` (02 §8): a safety net under the webhook's syncs.
+// The nightly scheduler `githubNightly`: a safety net under the webhook's syncs.
 export async function githubNightly(): Promise<void> {
   if (!githubConfigured()) return;
   const projects = Project.find({ mode: 'github', status: 'active', repo: { $ne: null } }, { _id: 1 })

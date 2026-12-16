@@ -63,7 +63,7 @@ describe('acceptVideoBeacon', () => {
   });
 });
 
-describe('acceptFocusBeacon (07 §9)', () => {
+describe('acceptFocusBeacon', () => {
   const at = (time: string) => new Date(`2026-10-16T${time}+05:30`);
   it.each([
     [null, at('10:00:30'), 120, true],

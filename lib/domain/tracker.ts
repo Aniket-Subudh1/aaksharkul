@@ -1,6 +1,6 @@
 import type { TaskStatus } from '@/lib/schemas/projects';
 
-// 07 §13 (PRJ-07): each assignee's deadlines. `onTimeRate` is over the tasks done or already due; null when none is.
+// (PRJ-07): each assignee's deadlines. `onTimeRate` is over the tasks done or already due; null when none is.
 export function computeTrackerMetrics(
   tasks: readonly { assigneeId: string; status: TaskStatus; dueAt: Date; doneAt: Date | null }[],
   now: Date,

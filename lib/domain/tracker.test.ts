@@ -4,7 +4,7 @@ import { TASK_STATUSES } from '@/lib/schemas/projects';
 
 const at = (day: number) => new Date(Date.UTC(2026, 9, day));
 
-describe('computeTrackerMetrics (07 §13)', () => {
+describe('computeTrackerMetrics', () => {
   it('counts 2 done on time, 1 done late and 1 overdue as an on-time rate of 0.5', () => {
     const tasks = [
       { assigneeId: 's', status: 'done' as const, dueAt: at(10), doneAt: at(9) },

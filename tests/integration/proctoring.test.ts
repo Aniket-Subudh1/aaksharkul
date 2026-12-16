@@ -185,7 +185,7 @@ describe('proctoring settings (TP-08)', () => {
   });
 });
 
-describe('the beat (07 §15)', () => {
+describe('the beat', () => {
   it('counts serious warnings, merges close ones and hands the attempt in at the limit', async () => {
     const w = await world();
     const sid = await start(w, w.student);
@@ -259,7 +259,7 @@ describe('the beat (07 §15)', () => {
   });
 });
 
-describe('the penalty for serious warnings (07 §15)', () => {
+describe('the penalty for serious warnings', () => {
   it('comes off the total; a grader waives it or puts it back, audited, and the taker sees it', async () => {
     const w = await world({ penaltyEach: 1.5, hardLimit: 0 });
     const sid = await start(w, w.student);
@@ -381,7 +381,7 @@ describe('the live monitor (TP-08)', () => {
   });
 });
 
-describe('camera snapshots (TP-08, 09 §11)', () => {
+describe('camera snapshots (TP-08)', () => {
   const upload = (contextId: string) =>
     createUpload({
       purpose: 'proctor-snapshot',

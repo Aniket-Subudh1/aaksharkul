@@ -4,13 +4,13 @@ import { roundHalfUp } from '@/lib/domain/round';
 import { COMPONENTS, EXAM_LIMITS, type Component } from '@/lib/schemas/exams';
 import type { SettingsValue } from '@/lib/schemas/settings';
 
-// 07 §6 (M08): a student's grade sheet for a term, from the locked internal marks and the exam section's marks.
+// (M08): a student's grade sheet for a term, from the locked internal marks and the exam section's marks.
 
 type Policy = SettingsValue<'evaluation'>;
 type Grading = SettingsValue<'grading'>;
 type Maxima = Record<Component, number>;
 
-// Each component is out of 100 (07 §2): the internal is what the policy's parts or rubric add up to.
+// Each component is out of 100: the internal is what the policy's parts or rubric add up to.
 export function internalMaxima(policy: Policy): Maxima {
   return {
     theory: policy.theoryMidTerm1 + policy.theoryMidTerm2 + policy.theoryAssignment + policy.theoryAttendance,
@@ -117,7 +117,7 @@ export function gradeSheetRow(course: CourseMarks, grading: Grading): RowResult 
   return { ok: true, row: { components, pct, grade, gradePoint: points } };
 }
 
-// 07 §6: credit-weighted grade points over every graded course, absent ones included, at 2 dp.
+// Credit-weighted grade points over every graded course, absent ones included, at 2 dp.
 export function sgpa(rows: readonly { credits: Credits; gradePoint: number }[]): number | null {
   let weighted = 0;
   let credits = 0;

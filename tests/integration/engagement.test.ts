@@ -23,7 +23,7 @@ import { ENGAGEMENT_BANDS, ENGAGEMENT_TRENDS } from '@/lib/schemas/engagement';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import { enroll, makeAssessment, makeOffering, makeUser, newId, signInAs } from '../factories';
 
-// M10 T8 (07 §7, AC-M10-01..03): one class with known records, worked out by hand below; the AI is replaced so the
+// M10 T8 (AC-M10-01..03): one class with known records, worked out by hand below; the AI is replaced so the
 // test sees exactly what it would be told.
 const { explain } = vi.hoisted(() => ({
   explain: vi.fn(async (input: { metrics: Record<string, number>; band: string; trend: string }) =>
@@ -173,7 +173,7 @@ async function world() {
 }
 
 describe('computeOfferingEngagement', () => {
-  it('works out each student’s signals, score, band and trend as 07 §7 does by hand', async () => {
+  it('works out each student’s signals, score, band and trend does by hand', async () => {
     const w = await world();
     const result = await computeOfferingEngagement(w.offeringId, w.now);
     // P90 by nearest rank over [0, 5, 10] and [0, 2, 4].

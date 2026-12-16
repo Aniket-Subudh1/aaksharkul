@@ -1,5 +1,5 @@
-# LiveKit server for local development and the e2e run (11 §3.1). DEVELOPMENT KEYS ONLY: production runs its own key
-# pair and webhook URL (11 §4.1). Start it with `livekit-server --config livekit.yaml` (macOS release binary) or
+# LiveKit server for local development and the e2e run. DEVELOPMENT KEYS ONLY: production runs its own key
+# pair and webhook URL. Start it with `livekit-server --config livekit.yaml` (macOS release binary) or
 # `docker compose --profile live up -d livekit` (Linux; the service uses the host network).
 port: 7880
 rtc:

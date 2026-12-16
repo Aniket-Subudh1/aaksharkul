@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-// A course listed by a programme (M01b, 05 §3.6a). A programme lists at most 1,000 courses.
+// A course listed by a programme (M01b). A programme lists at most 1,000 courses.
 const curriculumEntrySchema = new Schema(
   {
     programId: { type: Schema.Types.ObjectId, required: true },

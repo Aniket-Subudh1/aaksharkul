@@ -377,7 +377,7 @@ describe('building an assessment (T4)', () => {
   });
 });
 
-describe('secrecy (09 §10, AC-M04-02)', () => {
+describe('secrecy (AC-M04-02)', () => {
   it('never puts a key in what a student receives', async () => {
     const w = await world();
     const { a, aid, right } = await quiz(w);
@@ -825,7 +825,7 @@ describe('the hourly sweep (T8)', () => {
   });
 });
 
-describe('outcomes in use (05 §3.6)', () => {
+describe('outcomes in use', () => {
   it('keeps a course outcome that a question is tagged with', async () => {
     const w = await world();
     await quiz(w, { title: 'Quiz 2 · Arrays' });

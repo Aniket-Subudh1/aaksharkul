@@ -1,7 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { PROJECT_LIMITS, TASK_STATUSES } from '@/lib/schemas/projects';
 
-// M07 (05 §6.2): a task on a tracker project's board. Only faculty move a task to Done or back from Review (07 §13).
+// M07: a task on a tracker project's board. Only faculty move a task to Done or back from Review.
 const projectTaskSchema = new Schema(
   {
     projectId: { type: Schema.Types.ObjectId, required: true },

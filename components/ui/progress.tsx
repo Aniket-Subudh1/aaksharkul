@@ -4,7 +4,7 @@ import * as React from 'react';
 import { cn } from '@/lib/cn';
 import { Progress as ProgressPrimitive } from 'radix-ui';
 
-// Local change from shadcn 4.21.4 (16 Dec 2026): Swaraloka's bar, saffron on a peach track (08 §5.1).
+// Local change from shadcn 4.21.4 (16 Dec 2026): Swaraloka's bar, saffron on a peach track.
 
 function Progress({ className, value, ...props }: React.ComponentProps<typeof ProgressPrimitive.Root>) {
   return (

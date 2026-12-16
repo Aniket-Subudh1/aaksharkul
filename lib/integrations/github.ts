@@ -3,7 +3,7 @@ import { App } from 'octokit';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 
-// 06 §4.5 (M07). Only this file talks to GitHub: the App reads repositories it is installed on, links a student's account
+// (M07). Only this file talks to GitHub: the App reads repositories it is installed on, links a student's account
 // through OAuth, and verifies webhooks. Until the App's settings are present, GitHub projects say it is not set up.
 
 type Settings = {

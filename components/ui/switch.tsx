@@ -4,7 +4,7 @@ import * as React from 'react';
 import { cn } from '@/lib/cn';
 import { Switch as SwitchPrimitive } from 'radix-ui';
 
-// Local change from shadcn 4.21.4: no shadow (08 §5.1).
+// Local change from shadcn 4.21.4: no shadow.
 function Switch({
   className,
   size = 'default',

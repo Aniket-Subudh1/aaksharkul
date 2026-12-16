@@ -4,7 +4,7 @@ import type { Difficulty } from '@/lib/schemas/assessment';
 export const DIFFICULTY_ORDER: readonly Difficulty[] = ['easy', 'medium', 'hard'];
 export type Mix = Record<Difficulty, number>;
 
-// M04b (TP-05, 07 §14): how many questions of each level a section draws. The percentages are of `count`; whole
+// M04b (TP-05): how many questions of each level a section draws. The percentages are of `count`; whole
 // questions are handed out by the largest remainder, ties to the easier level. With no mix (all 0) any level will do.
 export function allocate(count: number, mix: Mix): Mix | null {
   const total = DIFFICULTY_ORDER.reduce((sum, level) => sum + mix[level], 0);

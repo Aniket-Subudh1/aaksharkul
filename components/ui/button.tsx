@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn';
 import { Slot } from 'radix-ui';
 
 // Local change from shadcn 4.21.4: a Phosphor duotone icon's 20% layer (`path[opacity]`) is hidden in every
-// button; it reads as a smudge, white on a solid fill and grey on a white one (08 §1). Pills since 12 Nov 2026; since
+// button; it reads as a smudge, white on a solid fill and grey on a white one. Pills since 12 Nov 2026; since
 // 16 Dec 2026 (Swaraloka) the main button is an ink pill and the outline one a white pill on a hairline.
 const buttonVariants = cva(
   "[&_path[opacity]]:hidden inline-flex shrink-0 items-center justify-center gap-2 rounded-full text-[0.8125rem] font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -14,7 +14,7 @@ const buttonVariants = cva(
         default: 'bg-primary text-primary-foreground hover:bg-primary/88',
         destructive:
           'bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40',
-        // Local change from shadcn 4.21.4: no shadow; a white pill on a hairline (08 §5.1).
+        // Local change from shadcn 4.21.4: no shadow; a white pill on a hairline.
         outline: 'border border-input bg-card text-foreground hover:bg-accent',
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         ghost: 'text-foreground/75 hover:bg-foreground/[0.06] hover:text-foreground',

@@ -70,7 +70,7 @@ function isRemote(message: unknown): message is { kind: 'elements'; elements: Re
 }
 const isZoom = (value: number): value is NormalizedZoomValue => value > 0;
 const isSocketId = (id: string): id is SocketId => id.length > 0;
-// A cursor colour per person (no violet, 08 §1).
+// A cursor colour per person (no violet).
 const COLOURS = ['#2563eb', '#059669', '#d97706', '#dc2626', '#0891b2', '#65a30d', '#db2777', '#475569'];
 const colourOf = (identity: string) => {
   const colour = COLOURS[[...identity].reduce((sum, c) => sum + c.charCodeAt(0), 0) % COLOURS.length];

@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { z } from 'zod';
 
-// M02 T11, M03b T2 and T4. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD (10 §3); storage is RustFS and
+// M02 T11, M03b T2 and T4. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD; storage is RustFS and
 // mail is Mailpit from the compose stack, and Playwright starts the worker that transcodes and sends the email.
 const password = process.env.E2E_PASSWORD ?? '';
 const MAILPIT = 'http://localhost:8025';

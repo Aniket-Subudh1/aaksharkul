@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { objectId, richText } from '@/lib/schemas/common';
 import { BLOOM_LEVELS } from '@/lib/schemas/structure';
 
-// M09 (CPP-07, 06 §4.7): what the AI answers and what its two suggestions are asked with. The answers are plain, as
+// M09 (CPP-07): what the AI answers and what its two suggestions are asked with. The answers are plain, as
 // structured output carries no limits or transforms; `lib/integrations/ai.ts` checks them afterwards.
 
 export const ItemTagSuggestion = z.object({

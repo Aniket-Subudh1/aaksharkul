@@ -99,7 +99,7 @@ const UploadCounts = z.object({
 
 export type CourseListUpload = { id: string; at: Date; actor: string; counts: z.infer<typeof UploadCounts> | null };
 
-// The last few course-list uploads, from the audit log (`course.list_imported`, 06 §8.5).
+// The last few course-list uploads, from the audit log (`course.list_imported`).
 export async function listCourseListUploads(): Promise<CourseListUpload[]> {
   await requireViewer(['admin']);
   await db();
@@ -140,5 +140,5 @@ export async function createCoursewareRun(actorId: string, mode: 'new' | 'all' |
   return String(run._id);
 }
 
-// "One page": the courseware page number, or its link on the courseware site (06 §4.8).
+// "One page": the courseware page number, or its link on the courseware site.
 export const coursewarePageFor = (input: string): number | null => coursewarePageId(input, coursewareUrl());

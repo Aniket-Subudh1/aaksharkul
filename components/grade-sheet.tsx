@@ -8,7 +8,7 @@ import { BRAND } from '@/lib/schemas/common';
 
 const PART: Record<Component, string> = { theory: 'Theory', practice: 'Practice', project: 'Project' };
 
-// M08 (mock-up E5 B, picked 23 Oct 2026; 07 §6): one term's grade sheet, a card per course with the grade large and
+// M08 (mock-up E5 B, picked 23 Oct 2026): one term's grade sheet, a card per course with the grade large and
 // each part as a bar, its internal + external out of 100. A student sees their published sheets; an admin sees any
 // state before publishing. Printed, it is the sheet alone with the university's name.
 export function GradeSheetCard({ sheet }: { sheet: SheetView }) {

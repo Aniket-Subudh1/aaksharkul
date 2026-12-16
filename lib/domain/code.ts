@@ -1,7 +1,7 @@
 import { roundHalfUp } from '@/lib/domain/round';
 import type { RunStatus } from '@/lib/schemas/assessment';
 
-// 07 §14: the runner only runs code; we compare. Line endings become \n, each line loses its trailing spaces and the
+// The runner only runs code; we compare. Line endings become \n, each line loses its trailing spaces and the
 // output its trailing newlines; spaces inside a line count.
 export const normalizeOutput = (text: string) =>
   text
@@ -20,7 +20,7 @@ export function testStatus(run: RunStatus, stdout: string, expected: string): Ru
   return outputsMatch(stdout, expected) ? 'accepted' : 'wrong_answer';
 }
 
-// 07 §14: the question's marks in proportion to the weight of the tests passed.
+// The question's marks in proportion to the weight of the tests passed.
 export function codeItemMarks(maxMarks: number, tests: readonly { weight: number; passed: boolean }[]): number {
   const total = tests.reduce((sum, test) => sum + test.weight, 0);
   if (total === 0) return 0;

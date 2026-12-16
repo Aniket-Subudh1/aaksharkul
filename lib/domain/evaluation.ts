@@ -7,7 +7,7 @@ import type { SettingsValue } from '@/lib/schemas/settings';
 
 export type ComponentMarks = { theory?: number | null; practice?: number | null; project?: number | null };
 
-// 07 §2 (CUTM Examination Policy, 15 Jun 2020): each component is marked out of 100 and the course percentage is
+// (CUTM Examination Policy, 15 Jun 2020): each component is marked out of 100 and the course percentage is
 // their credit-weighted average, rounded up once (Q-39). Null when a weighted component has no mark yet, or for a
 // non-credit course.
 export function coursePercentage(credits: Credits, marks: ComponentMarks): number | null {
@@ -29,7 +29,7 @@ export function attendancePoints(pct: number, bands: readonly { minPct: number; 
   return bands.find((band) => pct >= band.minPct)?.marks ?? 0;
 }
 
-// --- Internal marks (M06; Q-41 answered 23 Oct 2026; 07 §2). Every value is kept unrounded and shown at 2 dp. ---
+// --- Internal marks (M06; Q-41 answered 23 Oct 2026). Every value is kept unrounded and shown at 2 dp. ---
 
 type Policy = SettingsValue<'evaluation'>;
 // The internal rubrics the teacher fills on the Marks tab, keyed as in the policy (the project's external rubric comes
@@ -84,7 +84,7 @@ export function rubricMax(policy: Policy, component: RubricComponent): number {
 export type InternalMarksInput = {
   credits: Credits;
   policy: Policy;
-  // The student's counted score on each published assessment that counts toward a theory part (07 §14).
+  // The student's counted score on each published assessment that counts toward a theory part.
   counted: readonly { part: CountsToward; counted: number; maxMarks: number }[];
   // Their finalized live classes (A-72).
   attendance: { attended: number; held: number };
@@ -148,7 +148,7 @@ export function computeInternalMarks(input: InternalMarksInput): InternalMarks {
   };
 }
 
-// M07 decision 2 (07 §2): a student's project criteria from their reviews — per criterion, the mean of the reviews that
+// M07 decision 2: a student's project criteria from their reviews — per criterion, the mean of the reviews that
 // marked it; a criterion no review marked stays out (so the project internal stays open).
 export function reviewAverages(reviews: readonly RubricCriteria[]): RubricCriteria {
   const averages: RubricCriteria = {};

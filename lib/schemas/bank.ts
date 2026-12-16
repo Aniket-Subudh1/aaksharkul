@@ -27,7 +27,7 @@ export const AddFromBank = z.object({
   'bankItemIds[]': z.array(objectId).min(1, 'Pick at least one question.').max(BANK_LIMITS.pick),
 });
 
-// --- AI drafts (M04b, TP-10, 06 §4.7) ---
+// --- AI drafts (M04b, TP-10) ---
 
 // The types a draft can be: the ones a CSV row can carry, so a draft is checked as an imported row is.
 export const DRAFT_TYPES = ['mcq', 'msq', 'true_false', 'numeric', 'text'] as const;
@@ -82,7 +82,7 @@ export const BankFilter = z.object({
 });
 export type BankFilter = z.output<typeof BankFilter>;
 
-// 06 §8.6: one CSV row. The types a CSV can carry are the ones a single line can say.
+// One CSV row. The types a CSV can carry are the ones a single line can say.
 const TYPE_WORDS: Record<string, 'mcq' | 'msq' | 'true_false' | 'numeric' | 'text'> = {
   mcq: 'mcq',
   'one answer': 'mcq',

@@ -99,7 +99,7 @@ const SIZES = [
 const LETTERS = 'ABCDEFGHIJ';
 const BLANK = /_{3,}/;
 
-// TP-09: CodeMirror is loaded only when a code question shows (bundle size on slow connections, 03 §5).
+// TP-09: CodeMirror is loaded only when a code question shows (bundle size on slow connections).
 const CodeEditor = dynamic(() => import('@/components/code-editor').then((m) => m.CodeEditor), {
   ssr: false,
   loading: () => <p className="text-muted-foreground p-4 text-sm">Loading the editor…</p>,
@@ -250,7 +250,7 @@ function blockedKey(event: KeyboardEvent): ReportedEvent | null {
   return null;
 }
 
-// TP-08 (07 §15). Every attempt beats every BEAT_MS: the beat keeps a proctored attempt to one tab or device, brings
+// TP-08. Every attempt beats every BEAT_MS: the beat keeps a proctored attempt to one tab or device, brings
 // the monitor's extra time and messages, and learns when the attempt was ended. A proctored test also watches full
 // screen, leaving the page, copy, paste and right-click, printing and developer tools, and takes camera snapshots.
 // Each event goes at once; the server counts them, merges close ones and decides the end.
@@ -511,7 +511,7 @@ function useProctor(
 // for review; a review page comes before handing in. Each answer saves 2 s after its last change and retries until
 // saved, kept on this device while offline; the seconds spent on each question go with its saves. The countdown runs
 // on the server's clock, and at 0:00 the attempt is handed in. `prompts` and `passages` are rendered on the server;
-// no key is ever in `attempt` (09 §10).
+// no key is ever in `attempt`.
 export function AssessmentRunner({
   attempt,
   prompts,

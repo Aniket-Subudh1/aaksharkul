@@ -601,7 +601,7 @@ function QuestionRow({
 
 function SettingsDialog({ b }: { b: Builder }) {
   const a = b.assessment;
-  // Once students have started only the title and dates change (05 §5.1); the rest is shown, disabled.
+  // Once students have started only the title and dates change; the rest is shown, disabled.
   const fixed = b.locked;
   return (
     <FormDialog

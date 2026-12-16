@@ -20,22 +20,22 @@ const Env = z.object({
   SMTP_PASSWORD: z.string().optional(),
   MAIL_FROM: z.string().min(3),
   COURSEWARE_URL: z.url().default('https://courseware.cutm.ac.in'),
-  // 11 §2: the browser connects to LIVEKIT_URL (ws/wss); the server calls the room service at LIVEKIT_API_URL.
+  // The browser connects to LIVEKIT_URL (ws/wss); the server calls the room service at LIVEKIT_API_URL.
   LIVEKIT_URL: z.url(),
   LIVEKIT_API_URL: z.url(),
   LIVEKIT_API_KEY: z.string().min(1),
   LIVEKIT_API_SECRET: z.string().min(32),
-  // M03c T5 (11 §2): `on` where a LiveKit Egress service runs beside the engine; recording is hidden otherwise.
+  // M03c T5: `on` where a LiveKit Egress service runs beside the engine; recording is hidden otherwise.
   LIVEKIT_EGRESS: z.enum(['on', 'off']).default('off'),
-  // M04b (TP-09, 06 §4.4): a Judge0 CE server. Until the university runs its own (11 §2), Judge0's free public server,
+  // M04b (TP-09): a Judge0 CE server. Until the university runs its own, Judge0's free public server,
   // which needs no token; students' code is sent to it (Q-55).
   CODE_RUNNER_URL: z.url().default('https://ce.judge0.com'),
   CODE_RUNNER_TOKEN: z.string().min(1).optional(),
-  // M04b (TP-10, 06 §4.7): OpenAI's key and model. Without the key the AI helpers say they are not set up; nothing else
+  // M04b (TP-10): OpenAI's key and model. Without the key the AI helpers say they are not set up; nothing else
   // needs it. The default model is a small, inexpensive one.
   OPENAI_API_KEY: z.string().min(1).optional(),
   OPENAI_MODEL: z.string().min(1).default('gpt-5.4-mini'),
-  // M07 (06 §4.5): the GitHub App behind CSE projects. All optional: without them a GitHub project says GitHub is not set
+  // M07: the GitHub App behind CSE projects. All optional: without them a GitHub project says GitHub is not set
   // up. The private key may be pasted with "\n" for its line breaks.
   GITHUB_APP_ID: z.string().min(1).optional(),
   GITHUB_APP_SLUG: z.string().min(1).optional(),

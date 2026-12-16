@@ -189,7 +189,7 @@ export type TaskView = {
   dueAt: Date;
   doneAt: Date | null;
   overdue: boolean;
-  // The moves the viewer may make (07 §13, `canMoveTask`).
+  // The moves the viewer may make (`canMoveTask`).
   moves: TaskStatus[];
 };
 
@@ -233,7 +233,7 @@ async function readProject(viewer: Viewer, offeringId: string, projectId: string
   const project = await Project.findOne({ _id: projectId, offeringId }).lean();
   if (!project) notFound();
   const isMember = project.memberIds.some((m) => m.equals(viewer.id));
-  // 09 §3: a student reads only their own team's project.
+  // A student reads only their own team's project.
   if (context.access === 'learn' && !isMember) notFound();
   return { ...context, project, isMember };
 }

@@ -55,7 +55,7 @@ export type StudentEngagementView = {
 };
 
 // T5 (ENG-02): one student's engagement for whoever teaches or oversees the class, with the records behind each
-// signal. A student never opens it (09 §2: engagement is not shown to students), nor anyone outside the class.
+// signal. A student never opens it (engagement is not shown to students), nor anyone outside the class.
 export async function getStudentEngagement(offeringId: string, studentId: string): Promise<StudentEngagementView> {
   const viewer = await requireViewer();
   if ((await offeringAccess(viewer, offeringId)) === 'learn' || !isValidObjectId(studentId)) notFound();
@@ -401,7 +401,7 @@ export async function getHomeEngagement(): Promise<{ teaching: EngagementCourse[
   return { teaching, department: departmentRows };
 }
 
-// The numbers the AI is told (06 §4.7, 09 §12): counts, percentages and the class's P90s, under plain labels. No name,
+// The numbers the AI is told: counts, percentages and the class's P90s, under plain labels. No name,
 // roll number, email or course is in it.
 export function engagementMetrics(view: StudentEngagementView): Record<string, number> {
   const live = view.live;

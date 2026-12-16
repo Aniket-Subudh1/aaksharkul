@@ -28,7 +28,7 @@ import {
 
 const TEACH = ['admin', 'faculty'] as const;
 
-// Marks locked for the offering freeze its enrolment (05 §3.9).
+// Marks locked for the offering freeze its enrolment.
 async function requireUnlocked(offeringId: string) {
   const offering = await Offering.findById(offeringId, { lockedAt: 1 }).lean();
   if (!offering) throw new AppError('NOT_FOUND', 'Course offering not found.');
@@ -39,7 +39,7 @@ async function requireUnlocked(offeringId: string) {
 const full = () =>
   new AppError('CONFLICT', `A class holds at most ${MAX_ENROLLMENTS} students, dropped ones included.`);
 
-// 06 §8.2. All or nothing: one bad row stops the whole file.
+// All or nothing: one bad row stops the whole file.
 export const changeEnrollments = action(
   { input: ChangeEnrollments, roles: ['admin', 'faculty'] },
   async ({ offeringId, file }, viewer) => {

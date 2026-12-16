@@ -144,7 +144,7 @@ describe('course outcomes, one at a time (M03b)', () => {
     expect(await deleteCo(form({ courseId, coId: String(co2?._id) }))).toMatchObject({ ok: false, code: 'NOT_FOUND' });
   });
 
-  it('never gives a deleted code again, even the highest one (05 §3.6)', async () => {
+  it('never gives a deleted code again, even the highest one', async () => {
     const { coordinator, courseId } = await coordinated();
     await signInAs(coordinator);
     for (const statement of ['One.', 'Two.', 'Three.']) await addCo(form({ courseId, statement }));

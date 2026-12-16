@@ -39,7 +39,7 @@ test('a teacher works attainment out, the head of department reads it and the pr
   await attainment.getByRole('button', { name: /^Work it out (now|again)$/ }).click();
   await expect(attainment.getByText('Queued. The new values show here within a minute.')).toBeVisible();
 
-  // Only "Work it out again" names who asked, so the name shows this run (06 §6).
+  // Only "Work it out again" names who asked, so the name shows this run.
   await expect(async () => {
     await faculty.reload();
     await expect(faculty.getByText(/by Pradeep Sahoo with: target \d+ %/)).toBeVisible({ timeout: 3_000 });
@@ -64,7 +64,7 @@ test('a teacher works attainment out, the head of department reads it and the pr
   await expect(row.getByText('Not worked out yet')).toHaveCount(0);
   await expect(hod.getByRole('row', { name: /^Programme [\d.]+ / })).toBeVisible();
 
-  // A student sees the outcomes as before, without attainment (09 §2).
+  // A student sees the outcomes as before, without attainment.
   const student = await signedIn(browser, 'student01@seed.cutm.test');
   await openCourse(student);
   await student.getByRole('tab', { name: 'Outcomes' }).click();

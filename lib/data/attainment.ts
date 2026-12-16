@@ -24,7 +24,7 @@ import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 type Config = SettingsValue<'attainment'>;
 
 // T2 (M09): working attainment out, in the worker; `attainment-views.ts` reads it for the pages. The worker reads
-// settings without Next's cache (02 §5); a stored value a tightened rule refuses counts as the
+// settings without Next's cache; a stored value a tightened rule refuses counts as the
 // defaults, as `saveSettings` treats it.
 export async function attainmentSettings(): Promise<Config> {
   const stored = await Setting.findById('attainment', { value: 1 }).lean();
@@ -45,7 +45,7 @@ type PaperRow = {
   scores: { k: string; m: number }[];
 };
 
-// Each student's counted attempt at each assessment (07 §14), by `<assessmentId>:<studentId>`.
+// Each student's counted attempt at each assessment, by `<assessmentId>:<studentId>`.
 async function countedAttempts(
   assessments: readonly Published[],
   studentIds: readonly Types.ObjectId[],
@@ -119,7 +119,7 @@ async function papersOf(ids: readonly Types.ObjectId[]): Promise<Map<string, Ass
   return out;
 }
 
-// T2 (07 §4): a credit offering's attainment worked out again from its published results, its end-semester marks and
+// T2: a credit offering's attainment worked out again from its published results, its end-semester marks and
 // its course's map, and its record written whole. Safe in the worker and safe to run twice. Locked offerings are
 // worked out too: nothing here changes a mark.
 export async function recomputeAttainment(

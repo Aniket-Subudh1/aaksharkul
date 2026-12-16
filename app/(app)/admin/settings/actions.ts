@@ -15,7 +15,7 @@ import { SETTINGS, settingsKey } from '@/lib/schemas/settings';
 const SaveSettings = z.looseObject({ key: settingsKey });
 
 export const saveSettings = action({ input: SaveSettings, roles: ['admin'] }, async ({ key, ...fields }, viewer) => {
-  // Every key's schema parses its form fields into a flat record (06 §7).
+  // Every key's schema parses its form fields into a flat record.
   const schema: z.ZodType<Record<string, unknown>> = SETTINGS[key].schema;
   const parsed = schema.safeParse(fields);
   if (!parsed.success) {

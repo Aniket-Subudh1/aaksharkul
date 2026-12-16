@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RunStatus } from '@/lib/schemas/assessment';
 import { codeItemMarks, normalizeOutput, outputsMatch, testStatus } from './code';
 
-describe('outputsMatch (07 §14)', () => {
+describe('outputsMatch', () => {
   it.each([
     ['5\n', '5', true],
     ['1 2 \n3\r\n', '1 2\n3', true],
@@ -18,7 +18,7 @@ describe('outputsMatch (07 §14)', () => {
   });
 });
 
-describe('testStatus (07 §14)', () => {
+describe('testStatus', () => {
   it.each<[RunStatus, string, string, RunStatus]>([
     ['accepted', '5\n', '5', 'accepted'],
     ['accepted', '4\n', '5', 'wrong_answer'],
@@ -30,7 +30,7 @@ describe('testStatus (07 §14)', () => {
   });
 });
 
-describe('codeItemMarks (07 §14)', () => {
+describe('codeItemMarks', () => {
   const tests = (passed: boolean[], weights = [1, 1, 2]) =>
     weights.map((weight, i) => ({ weight, passed: passed[i] ?? false }));
   it.each([

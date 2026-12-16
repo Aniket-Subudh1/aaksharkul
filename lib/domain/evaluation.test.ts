@@ -51,7 +51,7 @@ describe('attendancePoints', () => {
   });
 });
 
-// 07 §2, internal marks (M06, Q-41): values are unrounded and shown at 2 dp.
+// Internal marks (M06, Q-41): values are unrounded and shown at 2 dp.
 const r = (counted: number, maxMarks: number) => ({ counted, maxMarks });
 describe('partMarks', () => {
   it.each([
@@ -146,7 +146,7 @@ describe('computeInternalMarks, the worked example', () => {
   });
 });
 
-// 07 §2, the project internal from the reviews (M07 decision 2).
+// The project internal from the reviews (M07 decision 2).
 const KEYS = [
   'projectRelevance',
   'projectLiterature',

@@ -50,7 +50,7 @@ export async function signOut(): Promise<void> {
   (await session()).destroy();
 }
 
-// M18 (02 §5.5, 09 §9): the session read has a lifetime in the browser only, as the bundled guide to authentication
+// M18: the session read has a lifetime in the browser only, as the bundled guide to authentication
 // with Cache Components sets out. The server stores nothing and reads the cookie and the user again on every request,
 // so a disabled user or a raised session version is refused at once; what the lifetime allows is for a browser to load
 // a page ahead of a click and to show again, for five minutes, a screen it already has.

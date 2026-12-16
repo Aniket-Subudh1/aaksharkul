@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn';
 import { ENGAGEMENT_TREND_LABEL, statusTone } from '@/lib/format';
 import type { EngagementBand, EngagementTrend } from '@/lib/schemas/engagement';
 
-// A student's engagement in one line (08 §5.2): the score, the band as a status badge and the trend as an arrow.
+// A student's engagement in one line: the score, the band as a status badge and the trend as an arrow.
 export function EngagementMark({
   score,
   band,

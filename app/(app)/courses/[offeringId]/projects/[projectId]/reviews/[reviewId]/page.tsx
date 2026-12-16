@@ -22,7 +22,7 @@ export default function ReviewPage({
 }
 
 // M07 T8 (P4): one review's marks — the policy's project rubric per member, saved together. Each member's project
-// internal is the criterion-by-criterion average of their reviews (07 §2).
+// internal is the criterion-by-criterion average of their reviews.
 async function Review({
   params,
 }: {

@@ -1,7 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { ATTENDANCE_SOURCES, ATTENDANCE_STATUSES } from '@/lib/schemas/live';
 
-// One connection to the room, from the engine's webhooks; `sid` names the connection (05 §4.4).
+// One connection to the room, from the engine's webhooks; `sid` names the connection.
 const presenceSchema = new Schema(
   {
     sid: { type: String, required: true, maxlength: 64 },

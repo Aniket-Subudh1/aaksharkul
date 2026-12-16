@@ -55,7 +55,7 @@ async function nextLessonOrder(offeringId: string, moduleId: string) {
 
 const FIELD = { 'lesson-video': 'video[]', 'lesson-doc': 'document[]', 'lesson-thumb': 'thumb[]' } as const;
 
-// 09 §5: a key is accepted only under <purpose>/<this offering>/<this viewer>/.
+// A key is accepted only under <purpose>/<this offering>/<this viewer>/.
 function ownUpload(
   file: UploadedFile,
   purpose: keyof typeof FIELD,
@@ -81,7 +81,7 @@ const notesOf = (files: UploadedFile[], offeringId: string, viewerId: string) =>
     return { key: note.fileKey, fileName: note.fileName, size: note.size };
   });
 
-// One job per file: a replaced video gets a job of its own, never the finished one of the file before (06 §6).
+// One job per file: a replaced video gets a job of its own, never the finished one of the file before.
 function queueMedia(lessonId: string, fileKey: string) {
   return mediaQueue().add(
     'transcodeLesson',
@@ -389,7 +389,7 @@ export const setLessonPublished = action(
   },
 );
 
-// Only a draft nobody has opened can go: progress rows are part of a student's record (05 §4.1).
+// Only a draft nobody has opened can go: progress rows are part of a student's record.
 export const deleteLesson = action({ input: LessonRef, roles: TEACH }, async ({ offeringId, lessonId }, viewer) => {
   await requireInstructor(viewer, offeringId);
   await db();

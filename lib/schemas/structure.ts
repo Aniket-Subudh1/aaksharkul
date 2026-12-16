@@ -28,7 +28,7 @@ export const OUTCOME_CODES = [
 ] as const;
 export const SESSION_KINDS = ['theory', 'practice', 'project'] as const;
 export const BASKET_SCOPES = ['core', 'choice'] as const;
-// Sizes of a catalogue course's content (05 §3.3); the editors' schemas and the courseware import share them.
+// Sizes of a catalogue course's content; the editors' schemas and the courseware import share them.
 export const CATALOG_LIMITS = {
   objectives: 20,
   objective: 500,
@@ -65,7 +65,7 @@ export type CoursewarePage = {
   blocks: CoursewareBlock[];
 };
 export const OFFERING_STATUSES = ['draft', 'active', 'completed'] as const;
-// An offering's first gap, in this order (08 §6): admin Home's bars and the offerings list's filter.
+// An offering's first gap, in this order: admin Home's bars and the offerings list's filter.
 export const OFFERING_NEEDS = ['draft', 'no_teacher', 'no_students', 'no_plan', 'ready'] as const;
 export type OfferingNeed = (typeof OFFERING_NEEDS)[number];
 export const PROJECT_MODES = ['github', 'tracker'] as const;
@@ -284,7 +284,7 @@ export const ReorderCourseModules = z.object({
   'ids[]': z.array(objectId).min(1).max(CATALOG_LIMITS.modules),
 });
 
-// The official syllabus PDF, uploaded for this course by this person (09 §5).
+// The official syllabus PDF, uploaded for this course by this person.
 export const SetSyllabusFile = z.object({
   courseId: objectId,
   'syllabusFile[]': uploadedFiles(1).refine((files) => files.length === 1, 'Upload the PDF first.'),
@@ -301,7 +301,7 @@ export const SaveBooks = z.object({
   references: list(CATALOG_LIMITS.references, CATALOG_LIMITS.book, 'book'),
 });
 
-// One session per line; "Practice:" or "Project:" in front marks those sessions (parseSessionLines, 07 §17).
+// One session per line; "Practice:" or "Project:" in front marks those sessions (parseSessionLines).
 export const SaveSessionPlan = z.object({
   courseId: objectId,
   sessions: list(CATALOG_LIMITS.sessions, CATALOG_LIMITS.sessionTopic + 20, 'session'),
@@ -466,7 +466,7 @@ export const UpdateUserRoles = z.object({ userId: objectId, 'roles[]': userRoles
 export const SetUserStatus = z.object({ userId: objectId, status: z.enum(['active', 'disabled']) });
 export const UserIdInput = z.object({ userId: objectId });
 
-// --- CSV rows (06 §8). Messages are shown to the admin next to "Row N:". ---
+// --- CSV rows. Messages are shown to the admin next to "Row N:". ---
 
 const csvText = (max: number, message: string) => z.string().trim().min(1, message).max(max, message);
 
@@ -516,7 +516,7 @@ const csvOptional = (max: number, message: string) =>
     .max(max, message)
     .transform((v) => v || undefined);
 
-// 06 §8.5, one row per programme × course of CUTM's Course Repository. lib/domain/csv.ts normalises the code
+// One row per programme × course of CUTM's Course Repository. lib/domain/csv.ts normalises the code
 // and reads `tpp` (T+P+Pj), which must add up to `credits`.
 export const CourseListCsvRow = z.object({
   programme: csvText(160, 'Programme is required (up to 160 characters).'),
@@ -534,7 +534,7 @@ export const CourseListCsvRow = z.object({
 });
 export type CourseListCsvRow = z.infer<typeof CourseListCsvRow>;
 
-// --- Imports (M01b, 06 §8.5) ---
+// --- Imports (M01b) ---
 
 export const ImportCourseList = z.object({ file: csvFile, createProgrammes: z.stringbool().default(false) });
 

@@ -215,7 +215,7 @@ describe('parseCourseListCsv', () => {
   });
 });
 
-describe('parseBankCsv (06 §8.6)', () => {
+describe('parseBankCsv', () => {
   const header = 'type,question,options,answer,marks,difficulty,topic,cos,negative';
   it('reads each kind a line can say', () => {
     const parsed = parseBankCsv(
@@ -256,11 +256,11 @@ describe('parseBankCsv (06 §8.6)', () => {
   });
 });
 
-// 06 §8.3–8.4 (M08 decision 1): the export goes out, and comes back with its external columns filled in.
+// (M08 decision 1): the export goes out, and comes back with its external columns filled in.
 const EXAM_HEADER =
   'rollno,name,coursecode,termcode,theoryinternal,practiceinternal,projectinternal,theoryexternal,practiceexternal,projectexternal';
 
-describe('buildInternalMarksCsv (06 §8.4)', () => {
+describe('buildInternalMarksCsv', () => {
   it('writes the shared header, internals at 2 dp and empty external columns', () => {
     const csv = buildInternalMarksCsv([
       {
@@ -293,7 +293,7 @@ describe('buildInternalMarksCsv (06 §8.4)', () => {
   });
 });
 
-describe('parseEndSemCsv (06 §8.3)', () => {
+describe('parseEndSemCsv', () => {
   it('reads the filled-in export: marks, AB in any case, blanks; other columns ignored', () => {
     const result = parseEndSemCsv(
       [

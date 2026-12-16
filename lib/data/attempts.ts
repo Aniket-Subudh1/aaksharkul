@@ -17,7 +17,7 @@ const ids = (values: readonly Types.ObjectId[] | null | undefined) => (values ??
 type PaperItem = SubmissionDoc['paper'][number];
 type StoredAnswer = NonNullable<SubmissionDoc['answers']>[string];
 
-// A paper question as the grading rules read it (07 §14).
+// A paper question as the grading rules read it.
 export function gradableOf(item: PaperItem): GradableItem {
   const key = item.answer;
   return {
@@ -51,7 +51,7 @@ export function givenOf(answer: StoredAnswer | undefined): GivenAnswer | null {
   };
 }
 
-// The attempt's total with the penalty for its serious warnings taken off (07 §15, TP-08), or null while anything is
+// The attempt's total with the penalty for its serious warnings taken off (TP-08), or null while anything is
 // unmarked. Every writer of `total` goes through here: handing in, grading and waiving.
 export function totalOf(
   paper: readonly { _id: Types.ObjectId }[],
@@ -68,7 +68,7 @@ export function totalOf(
 
 // The one way an attempt is handed in (M04 T5, T8): the student's Submit, a save after time ran out, resuming an
 // expired attempt, publishResults and the hourly sweep — and, since M04b, the serious-warning limit and the live
-// monitor's "End attempt" (`endedBy`). Objective questions are marked at once from the attempt's own paper (07 §14);
+// monitor's "End attempt" (`endedBy`). Objective questions are marked at once from the attempt's own paper;
 // when every question is marked the attempt is graded. Code questions are run and marked by the gradeCode job, queued
 // once the hand-in is written (TP-09). An attempt handed in at or after its deadline is the timer's:
 // its time is the deadline, so a sweep that comes later does not make it late (A-104). Late means after the closing
@@ -124,7 +124,7 @@ export async function handInAttempts(
         { session },
       );
       if (written.modifiedCount === 0) return false;
-      // ENG-01 signals (05 §7.1), counted on the day it was handed in; a standalone test has no course to count in.
+      // ENG-01 signals, counted on the day it was handed in; a standalone test has no course to count in.
       if (!attempt.offeringId) return true;
       await addEngagement(
         [

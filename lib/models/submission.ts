@@ -9,7 +9,7 @@ import {
   SUBMISSION_STATUSES,
 } from '@/lib/schemas/assessment';
 
-// A file a student handed in (a `submission` upload, 06 §5); the name is the sanitized one they chose.
+// A file a student handed in (a `submission` upload); the name is the sanitized one they chose.
 const fileSchema = new Schema(
   {
     key: { type: String, required: true },
@@ -58,7 +58,7 @@ const answerSchema = new Schema(
 
 const scoreSchema = new Schema(
   {
-    // Negative only for an objective question answered wrongly with negative marks (07 §14, M04b).
+    // Negative only for an objective question answered wrongly with negative marks (M04b).
     marks: { type: Number, required: true, min: -1000 },
     criteria: {
       type: [
@@ -88,7 +88,7 @@ const paperItemSchema = new Schema({
 
 // M04b (TP-08): the runner's beats and what proctoring noticed, kept for every attempt — the live monitor shows when
 // each was last heard from and passes on extra time and messages to proctored and unproctored tests alike. Counts and
-// the merge of close serious warnings follow 07 §15.
+// the merge of close serious warnings follow the proctoring rules.
 const proctorSchema = new Schema(
   {
     hard: { type: Number, required: true, min: 0, default: 0 },
@@ -107,7 +107,7 @@ const proctorSchema = new Schema(
       ],
       default: [],
     },
-    // `proctor-snapshot` uploads (06 §5); no more are taken once PROCTOR_LIMITS.snapshots are kept.
+    // `proctor-snapshot` uploads; no more are taken once PROCTOR_LIMITS.snapshots are kept.
     snapshots: {
       type: [{ _id: false, key: { type: String, required: true }, at: { type: Date, required: true } }],
       default: [],
@@ -133,7 +133,7 @@ const proctorSchema = new Schema(
   { _id: false },
 );
 
-// One document per attempt (05 §5.2). Answers and scores are maps keyed by item id, so each save is one $set.
+// One document per attempt. Answers and scores are maps keyed by item id, so each save is one $set.
 const submissionSchema = new Schema(
   {
     assessmentId: { type: Schema.Types.ObjectId, required: true },
@@ -202,7 +202,7 @@ const submissionSchema = new Schema(
     codeGradedAt: { type: Date, default: null },
     // TP-12: the certificate's verification code, given the first time one is made for this attempt (/v/<code>).
     certificateCode: { type: String, default: null },
-    // TP-11 (07 §19), set by the testStats job on each taker's counted attempt only.
+    // TP-11: set by the testStats job on each taker's counted attempt only.
     rank: { type: Number, default: null },
     percentile: { type: Number, default: null },
     // Other hand-ins whose written or code answer to a question is alike (a flag, never a verdict).

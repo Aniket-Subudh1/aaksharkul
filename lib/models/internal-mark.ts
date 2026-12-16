@@ -1,8 +1,8 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { THEORY_PARTS, TRENDS } from '@/lib/schemas/marks';
 
-// M06 (05 §5.3): one active student's internal marks in a credit offering, as `recomputeInternalMarks` last worked them
-// out (07 §2–3). Written whole for the class at once; never edited by hand. Values are unrounded.
+// M06: one active student's internal marks in a credit offering, as `recomputeInternalMarks` last worked them
+// out. Written whole for the class at once; never edited by hand. Values are unrounded.
 const internalMarkSchema = new Schema(
   {
     offeringId: { type: Schema.Types.ObjectId, required: true },

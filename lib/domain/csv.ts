@@ -6,7 +6,7 @@ import { BANK_CSV_COLUMNS, BANK_LIMITS, BankCsvRow } from '@/lib/schemas/bank';
 import { COMPONENTS, EndSemCsvRow, EXAM_CSV_COLUMNS, EXAM_LIMITS, type Component } from '@/lib/schemas/exams';
 import { CourseListCsvRow, EnrollmentCsvRow, UserCsvRow } from '@/lib/schemas/structure';
 
-// `row` is 1-based and excludes the header; 0 means the file as a whole (06 §8).
+// `row` is 1-based and excludes the header; 0 means the file as a whole.
 export type CsvError = { row: number; message: string };
 export type CsvResult<T> = { ok: true; rows: T[] } | { ok: false; errors: CsvError[] };
 
@@ -62,7 +62,7 @@ function claim(seen: Map<string, number>, value: string, row: number, what: stri
 
 export type UserRow = UserCsvRow & { row: number };
 
-// 06 §8.1. Pure: department, program and batch codes are resolved by the action.
+// Pure: department, program and batch codes are resolved by the action.
 export function parseUsersCsv(text: string): CsvResult<UserRow> {
   const read = readCsv(text);
   if (!read.ok) return read;
@@ -112,7 +112,7 @@ export function parseUsersCsv(text: string): CsvResult<UserRow> {
 
 export type EnrollmentRow = EnrollmentCsvRow & { row: number };
 
-// 06 §8.2. The action matches roll numbers to students.
+// The action matches roll numbers to students.
 export function parseEnrollmentCsv(text: string): CsvResult<EnrollmentRow> {
   const read = readCsv(text);
   if (!read.ok) return read;
@@ -142,7 +142,7 @@ export function parseEnrollmentCsv(text: string): CsvResult<EnrollmentRow> {
 
 export type CourseListRow = Omit<CourseListCsvRow, 'credits' | 'tpp'> & { row: number; credits: Credits };
 
-// 06 §8.5 (CUTM's Course Repository). A course may appear under several programmes, but always with the same
+// (CUTM's Course Repository). A course may appear under several programmes, but always with the same
 // title and credits; the action matches programmes and baskets.
 export function parseCourseListCsv(text: string): CsvResult<CourseListRow> {
   const read = readCsv(text);
@@ -197,7 +197,7 @@ export function parseCourseListCsv(text: string): CsvResult<CourseListRow> {
 
 export type BankRow = BankCsvRow & { row: number };
 
-// 06 §8.6 (M04b, TP-05): questions for a bank. Every row is checked before any is saved; CO codes are matched by the
+// (M04b, TP-05): questions for a bank. Every row is checked before any is saved; CO codes are matched by the
 // action, against the course's outcomes.
 export function parseBankCsv(text: string): CsvResult<BankRow> {
   const read = readCsv(text);
@@ -235,7 +235,7 @@ export function parseBankCsv(text: string): CsvResult<BankRow> {
 
 export type EndSemRow = EndSemCsvRow & { row: number };
 
-// 06 §8.3 (M08 decision 1): the export with its external columns filled in by the exam section. Only the values are
+// (M08 decision 1): the export with its external columns filled in by the exam section. Only the values are
 // checked here; the action finds each row's enrolment and checks it against that course (`checkEndSemRow`).
 export function parseEndSemCsv(text: string): CsvResult<EndSemRow> {
   const read = readCsv(text, EXAM_LIMITS.endSemRows);
@@ -312,7 +312,7 @@ export type InternalMarksRow = {
   internals: Partial<Record<Component, number | null>>;
 };
 
-// 06 §8.4: the file for the exam section, the same header for every course. Internal marks at 2 dp, blank where the
+// The file for the exam section, the same header for every course. Internal marks at 2 dp, blank where the
 // course has no such component or the mark is missing; the external columns are left for the exam section. A cell
 // that a spreadsheet would read as a formula (a name starting with =) is escaped.
 export function buildInternalMarksCsv(rows: readonly InternalMarksRow[]): string {

@@ -11,10 +11,10 @@ const EXTENSIONS: Record<string, string> = {
   'video/webm': 'webm',
 };
 
-// <purpose>/<contextId>/<userId>/<file> (02 §4.3); the file part never contains a slash.
+// <purpose>/<contextId>/<userId>/<file>; the file part never contains a slash.
 const KEY = /^([a-z-]+)\/([a-f\d]{24})\/([a-f\d]{24})\/[\w-]+\.[a-z\d]+$/i;
 
-// The extension comes from the content type, never from the person's file name (06 §5).
+// The extension comes from the content type, never from the person's file name.
 export function extFor(contentType: string): string {
   const ext = EXTENSIONS[contentType];
   if (!ext) throw new Error(`Unsupported content type: ${contentType}`);
@@ -38,12 +38,12 @@ export function parseKey(key: string): { purpose: UploadPurpose; contextId: stri
   return { purpose: purpose.data, contextId: match[2], userId: match[3] };
 }
 
-// The worker's files sit beside the original under its prefix, so /api/files authorizes them by its rule (06 §6).
+// The worker's files sit beside the original under its prefix, so /api/files authorizes them by its rule.
 export function derivedKey(fileKey: string, suffix: '-480p.mp4' | '-frame.jpg'): string {
   return fileKey.replace(/\.[a-z\d]+$/i, suffix);
 }
 
-// The upload's own id: the last part of its key without the extension. One media job per file (06 §6).
+// The upload's own id: the last part of its key without the extension. One media job per file.
 export function fileUuid(key: string): string {
   return key.slice(key.lastIndexOf('/') + 1).replace(/\.[a-z\d]+$/i, '');
 }

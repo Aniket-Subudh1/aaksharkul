@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { COUNTS_TOWARD } from '@/lib/schemas/assessment';
 import { objectId } from '@/lib/schemas/common';
 
-// M06: continuous evaluation (05 §5.3–5.3a, 07 §2–3).
+// M06: continuous evaluation.
 export const THEORY_PARTS = [...COUNTS_TOWARD, 'attendance'] as const;
 export type TheoryPart = (typeof THEORY_PARTS)[number];
 export const RUBRIC_COMPONENTS = ['practice', 'project'] as const;

@@ -1,4 +1,4 @@
-// M03c T4: a meeting invitation's calendar file (RFC 5545, 06 §8.7). One event per file, naming only the person it is
+// M03c T4: a meeting invitation's calendar file (RFC 5545). One event per file, naming only the person it is
 // sent to, so no attendee's address reaches another. A later file with the same UID and a higher SEQUENCE replaces it;
 // METHOD:CANCEL takes it off the calendar.
 export type IcsEvent = {

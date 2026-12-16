@@ -61,7 +61,7 @@ afterAll(async () => {
   await redis().quit();
 });
 
-// 07 §2's worked example as real records: a 3-1-0 course on the default policy taught by `faculty`; `student` has the
+// The worked example as real records: a 3-1-0 course on the default policy taught by `faculty`; `student` has the
 // example's results, 17 of 20 classes and the practice rubric; `second` handed in nothing and attended no class.
 async function world() {
   const faculty = await makeUser({ roles: ['faculty'] });
@@ -141,7 +141,7 @@ type World = Awaited<ReturnType<typeof world>>;
 const marksOf = (w: World, who: { _id: Types.ObjectId }) =>
   InternalMark.findOne({ offeringId: w.offering._id, studentId: who._id }).lean();
 
-describe('recomputeInternalMarks (07 §2–3)', () => {
+describe('recomputeInternalMarks', () => {
   it('stores the worked example: theory 28.53 of 40, practice 40.5 of 50, 76.7 % (AC-M06-01)', async () => {
     const w = await world();
     expect(await recomputeInternalMarks(String(w.offering._id), new Date())).toEqual({ students: 2 });
@@ -321,7 +321,7 @@ describe('the evaluation policy copy (AC-M06-04)', () => {
   });
 });
 
-describe('who reads the marks (09 §3, AC-M06-05)', () => {
+describe('who reads the marks (AC-M06-05)', () => {
   it('shows the class to its teacher and the department’s head, and a student only their own', async () => {
     const w = await world();
     await recomputeInternalMarks(String(w.offering._id), new Date());

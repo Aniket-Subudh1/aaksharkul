@@ -1,6 +1,6 @@
 import { Skeleton } from '@/components/ui/skeleton';
 
-// M18 (02 §5.1): shaped like a list page (PageHeader, filter bar, table). Seen on a full page load, where the app
+// M18: shaped like a list page (PageHeader, filter bar, table). Seen on a full page load, where the app
 // layout shows it until the page arrives, and on the few pages that are slow enough to keep a skeleton of their own.
 // A click between pages shows none: it holds the current screen until the next is ready.
 export function PageSkeleton() {

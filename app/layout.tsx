@@ -3,7 +3,7 @@ import { Eczar, Geist_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import { BRAND } from '@/lib/schemas/common';
 import './globals.css';
 
-// Saffron and white (08 §4): Plus Jakarta Sans for text and titles, Geist Mono for codes and clocks, Eczar for the
+// Saffron and white: Plus Jakarta Sans for text and titles, Geist Mono for codes and clocks, Eczar for the
 // wordmark alone. Only Latin is preloaded; Eczar's Devanagari loads where अक्षरकुल is shown (the sign-in screens).
 const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], display: 'swap', variable: '--font-jakarta' });
 const geistMono = Geist_Mono({ subsets: ['latin'], display: 'swap', variable: '--font-geist-mono' });

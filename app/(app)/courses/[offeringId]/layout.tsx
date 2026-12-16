@@ -18,7 +18,7 @@ import { formatDuration, initials, statusTone } from '@/lib/format';
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Design "Frame A" (chosen by Aniket from three mock-ups, 17 Oct 2026): a cover strip with the course's title,
-// teachers and stat chips, the same on every tab, then the tabs (08 §3).
+// teachers and stat chips, the same on every tab, then the tabs.
 async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offeringId]'>['params'] }) {
   'use cache: private';
   cacheLife('screen');
@@ -36,7 +36,7 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
     { href: `${base}/plan`, label: 'Course plan', icon: mark('plan') },
     { href: `${base}/live`, label: 'Live', icon: mark('live') },
     { href: `${base}/syllabus`, label: 'Syllabus', icon: mark('books') },
-    // A non-credit course has no outcomes (01 §6).
+    // A non-credit course has no outcomes.
     ...(classroom.category === 'ugc' ? [{ href: `${base}/outcomes`, label: 'Outcomes', icon: mark('outcomes') }] : []),
     { href: `${base}/assessments`, label: 'Assessments', icon: mark('evaluation') },
     // M04b (TP-05): the course's question bank, for whoever teaches or oversees it.

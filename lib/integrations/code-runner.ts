@@ -4,17 +4,18 @@ import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { log } from '@/lib/log';
 
-// 06 §4.4. Judge0 CE (reference 1.13.1; the free public server runs 1.14.0, the same API). Only this file talks to it.
-// It runs code and reports what happened; comparing the output with the expected one is ours (07 §14), so no
+// Judge0 CE (reference 1.13.1; the free public server runs 1.14.0, the same API). Only this file talks to it.
+// It runs code and reports what happened; comparing the output with the expected one is ours, so no
 // expected output is sent.
 export type RunStatus =
-  | 'accepted'
-  | 'wrong_answer'
-  | 'time_limit'
-  | 'compile_error'
-  | 'runtime_error'
-  | 'internal_error';
-export type RunJob = { runnerLanguageId: number; source: string; stdin: string; timeLimitSec: number; memoryKb: number };
+  'accepted' | 'wrong_answer' | 'time_limit' | 'compile_error' | 'runtime_error' | 'internal_error';
+export type RunJob = {
+  runnerLanguageId: number;
+  source: string;
+  stdin: string;
+  timeLimitSec: number;
+  memoryKb: number;
+};
 export type RunResult = {
   status: RunStatus;
   stdout: string;
@@ -125,7 +126,7 @@ export async function runBatch(jobs: readonly RunJob[]): Promise<RunResult[]> {
   return results;
 }
 
-// The runner's languages, so an administrator can check the ids in the codeRunner setting (06 §7).
+// The runner's languages, so an administrator can check the ids in the codeRunner setting.
 export function listLanguages(): Promise<{ id: number; name: string }[]> {
   return call('/languages', Languages);
 }

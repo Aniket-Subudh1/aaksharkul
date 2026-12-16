@@ -99,7 +99,7 @@ export default function HomePage() {
   return <Home />;
 }
 
-// Home redesign (Swaraloka's dashboard in the FleetYo shell, Aniket's pick of 15 Dec 2026, 08 §6): a student sees their
+// Home redesign (Swaraloka's dashboard in the FleetYo shell, Aniket's pick of 15 Dec 2026): a student sees their
 // live or next class, the videos they started, their progress, what is due and their attendance per course; a teacher
 // their next class, the hand-ins to grade, their students, what needs them and attendance in their last classes. The
 // other roles keep their cards in the same look.
@@ -503,7 +503,7 @@ function TeacherHome({
   );
 }
 
-// One row of a role's most common jobs, each to the page or dialog that does it (08 §6). A job inside a course asks
+// One row of a role's most common jobs, each to the page or dialog that does it. A job inside a course asks
 // which course when the viewer teaches several. A student's class and lessons are on the board itself.
 function quickActions(viewer: Viewer, teaching: EngagementCourse[]): QuickAction[] {
   const actions: QuickAction[] = [];
@@ -820,7 +820,7 @@ function Meter({
 type Column = { key: string; href: string; label: string; value: number; of: number; note: string; alert: boolean };
 
 // Swaraloka's column chart, drawn on the server: each column a pale pill of the total with the part filled inside it,
-// lit in saffron with its numbers while pointed at (the `lit` variant, 08 §4). At rest the chart points at the column
+// lit in saffron with its numbers while pointed at (the `lit` variant). At rest the chart points at the column
 // with the lowest share. A screen reader hears each column as its link's name.
 function ColumnChart({
   title,
@@ -1060,7 +1060,7 @@ function OfferingList({ rows, total }: { rows: MyOfferingRow[]; total: number })
 }
 
 // M03 T9 (A-70): today's live classes, the running ones first. Joining opens the room in its own tab, like a video
-// call (M03b); a head of department opens the class's page, as they only look (09 §2).
+// call (M03b); a head of department opens the class's page, as they only look.
 function Today({ rows, hod }: { rows: TodayClass[]; hod: boolean }) {
   const ordered = [...rows.filter((r) => r.status === 'live'), ...rows.filter((r) => r.status !== 'live')];
   return (
@@ -1123,7 +1123,7 @@ const ADMIN_TILES: {
   { href: '/admin/programs', label: 'Programmes', icon: 'programmes', value: (a) => a.programs },
 ];
 
-// An admin's four platform counts (08 §6), each to the page that lists them.
+// An admin's four platform counts, each to the page that lists them.
 function Tiles({ admin }: { admin: NonNullable<HomeSummary['admin']> }) {
   return (
     <ul className="grid grid-cols-2 gap-4.5 sm:grid-cols-4">

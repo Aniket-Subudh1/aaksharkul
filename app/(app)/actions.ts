@@ -15,7 +15,7 @@ import { PROCTOR_LIMITS } from '@/lib/schemas/assessment';
 import { ROLES } from '@/lib/schemas/common';
 import { CreateUpload, UPLOAD_PURPOSES } from '@/lib/schemas/uploads';
 
-// 02 §4.3: the server decides the key and returns a 5-minute presigned PUT; the browser sends the bytes to storage.
+// The server decides the key and returns a 5-minute presigned PUT; the browser sends the bytes to storage.
 export const createUpload = action({ input: CreateUpload, roles: ROLES }, async (input, viewer) => {
   const rule = UPLOAD_PURPOSES[input.purpose];
   if (!rule.contentTypes.some((type) => type === input.contentType)) {
@@ -24,7 +24,7 @@ export const createUpload = action({ input: CreateUpload, roles: ROLES }, async 
   if (input.size > rule.maxBytes) {
     throw new AppError('VALIDATION', `This file is larger than ${formatBytes(rule.maxBytes)}.`);
   }
-  // 06 §5 "who may upload".
+  // "who may upload".
   switch (input.purpose) {
     case 'lesson-video':
     case 'lesson-doc':

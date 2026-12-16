@@ -7,7 +7,7 @@ import type { Person } from '@/lib/data/meetings';
 import type { PEOPLE_SCOPES } from '@/lib/schemas/live';
 
 // M03c T4: people picked from the LMS by name, roll number or email, shown as chips and posted as hidden `name`
-// inputs. The server searches only people the viewer may invite (09 §3), and checks them again on save. The fields round
+// inputs. The server searches only people the viewer may invite, and checks them again on save. The fields round
 // (mock-up F6): an offering's faculty from other departments, found by name instead of typed as emails.
 export function PeoplePicker({
   name,

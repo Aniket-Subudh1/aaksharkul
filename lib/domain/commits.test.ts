@@ -29,7 +29,7 @@ const lastMinute = (studentId: string, message: string, lines: number) =>
   commit(studentId, 0, message, lines, { committedAt: new Date(dueOn.getTime() - 3_600_000) });
 const GOOD = 'Add login form validation';
 
-// 07 §12's two members: totalWeeks 8, a team of 2, 800 team lines.
+// The worked example's two members: totalWeeks 8, a team of 2, 800 team lines.
 const A = [
   ...[0, 1, 2, 3, 4, 5].map((w) => commit('A', w, GOOD, 60)),
   commit('A', 1, GOOD, 60),
@@ -39,7 +39,7 @@ const A = [
 ];
 const B = [commit('B', 2, GOOD, 100), lastMinute('B', 'wip', 50), lastMinute('B', 'fix', 50)];
 
-describe('computeCommitMetrics (07 §12)', () => {
+describe('computeCommitMetrics', () => {
   const result = computeCommitMetrics({
     commits: [...A, ...B, commit('A', 3, 'Merge branch main', 5000, { isMerge: true }), commit(null, 4, GOOD, 10)],
     memberIds: ['A', 'B'],

@@ -1,7 +1,7 @@
 // @ts-check
 import { Redis } from 'ioredis';
 
-// M18 T2 (02 §5.3, ADR-24): the store behind `'use cache'` (`cacheHandlers.default` in next.config.ts).
+// M18 T2 (ADR-24): the store behind `'use cache'` (`cacheHandlers.default` in next.config.ts).
 //
 // Entries stay in this process's memory, so a hit costs no network. What is shared is the fact that a tag was expired:
 // every web process, and the worker through `lib/cache-tags.ts`, publishes it on a Redis channel, and every web process
@@ -69,7 +69,7 @@ function report(error) {
 let publisher = null;
 let linked = false;
 
-// On first use, not at import: the build imports this file with no environment (02 §5.2).
+// On first use, not at import: the build imports this file with no environment.
 function link() {
   if (linked) return;
   linked = true;

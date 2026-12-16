@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Fixture passwords live only in .env.e2e (10 §3); the specs read E2E_PASSWORD from the environment.
+// Fixture passwords live only in .env.e2e; the specs read E2E_PASSWORD from the environment.
 process.loadEnvFile('.env.e2e');
 // M04b (TP-09): the app and the worker run code on tests/e2e/fake-runner.ts, never on a server on the internet. The
 // environment wins over --env-file, so this applies to both.

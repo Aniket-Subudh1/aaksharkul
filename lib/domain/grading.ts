@@ -98,7 +98,7 @@ function judge(item: GradableItem, given: GivenAnswer | null): { right: number; 
   }
 }
 
-// 07 §14: an objective question is worth all its marks when right; with partial credit (TP-06) it earns its share of
+// An objective question is worth all its marks when right; with partial credit (TP-06) it earns its share of
 // what is right; answered wrongly it loses its negative marks; unanswered it scores 0. Written and uploaded answers are
 // marked by a person, so they return null (as does a question without a key).
 export function autoGrade(item: GradableItem, given: GivenAnswer | null): number | null {
@@ -110,7 +110,7 @@ export function autoGrade(item: GradableItem, given: GivenAnswer | null): number
   return verdict.answered && penalty > 0 ? -penalty : 0;
 }
 
-// With a rubric, a question's marks are the total of its criteria (07 §14).
+// With a rubric, a question's marks are the total of its criteria.
 export function rubricTotal(criteriaMarks: readonly number[]): number {
   return roundHalfUp(
     criteriaMarks.reduce((sum, marks) => sum + marks, 0),
@@ -118,7 +118,7 @@ export function rubricTotal(criteriaMarks: readonly number[]): number {
   );
 }
 
-// The attempt's total, or null while any question is unscored (07 §14). Negative marks never take it below 0
+// The attempt's total, or null while any question is unscored. Negative marks never take it below 0
 // (A-117).
 export function attemptTotal(
   itemIds: readonly string[],
@@ -133,7 +133,7 @@ export function attemptTotal(
   return Math.max(0, roundHalfUp(sum, 2));
 }
 
-// SKL-02 (07 §14): the mean of each published quiz's counted percentage; a quiz not attempted counts as 0.
+// SKL-02: the mean of each published quiz's counted percentage; a quiz not attempted counts as 0.
 export function quizAveragePct(quizzes: readonly { counted: number; maxMarks: number }[]): number | null {
   const marked = quizzes.filter((quiz) => quiz.maxMarks > 0);
   if (marked.length === 0) return null;

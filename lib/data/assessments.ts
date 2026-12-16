@@ -96,7 +96,7 @@ async function releases(offeringId: string | null): Promise<boolean> {
   return viewer.roles.includes('admin') || (await offeringAccess(viewer, offeringId)) === 'teach';
 }
 
-// What the lists and pages call an assessment's state: a draft, the derived window of a published one (05 §5.1), or
+// What the lists and pages call an assessment's state: a draft, the derived window of a published one, or
 // published results.
 export type DisplayState = 'draft' | WindowState | 'results';
 const stateOf = (a: Pick<AssessmentDoc, 'status' | 'opensAt' | 'closesAt' | 'lateUntil'>, now: Date): DisplayState =>
@@ -177,7 +177,7 @@ function stateFilter(state: AssessmentState | undefined, now: Date): QueryFilter
 }
 
 export type MyAttempts = {
-  // Before results are published a handed-in attempt is "submitted" whether or not it is marked (no score, 09 §10).
+  // Before results are published a handed-in attempt is "submitted" whether or not it is marked (no score).
   status: 'not_started' | 'in_progress' | 'submitted' | 'graded';
   attemptsUsed: number;
   counted: number | null;
@@ -422,7 +422,7 @@ export type StudentItem = {
   } | null;
 };
 
-// 09 §10: the only way a question reaches whoever takes it. No key, no accepted answers for a blank, nothing that pairs
+// The only way a question reaches whoever takes it. No key, no accepted answers for a blank, nothing that pairs
 // a matching question's sides, no hidden test of a code question, no CO tags, and no rubric until results are published.
 export function toStudentItem(item: AnyItem, seed: string, resultsPublished: boolean): StudentItem {
   return {
@@ -486,7 +486,7 @@ export type StudentAssessment = Omit<AssessmentSummary, 'state'> & {
   instructions: RichTextDoc | null;
   resultsPublished: boolean;
   sections: SectionSummary[];
-  // TP-08 (09 §11): shown in full before anyone starts.
+  // TP-08: shown in full before anyone starts.
   proctoring: Proctoring;
 };
 
@@ -596,7 +596,7 @@ export type Builder = {
   offeringId: string | null;
   path: string;
   canEdit: boolean;
-  // Students have started, so the questions are fixed (05 §5.1).
+  // Students have started, so the questions are fixed.
   locked: boolean;
   credit: boolean;
   // M06: a credit course with theory credits, whose assessments may count toward a theory part.
@@ -1274,7 +1274,7 @@ export type GradingView = {
     penalty: number;
     events: { type: ProctorEvent; at: Date; counted: boolean; detail: string | null }[];
     snapshots: { key: string; at: Date }[];
-    // When the retention job deleted the snapshots (05 §8).
+    // When the retention job deleted the snapshots.
     snapshotsDeletedAt: Date | null;
   } | null;
   previousId: string | null;

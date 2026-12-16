@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-// Nightly snapshot written by M10; declared now because 05 §3.9 lists it.
+// Nightly snapshot written by M10.
 const engagementSchema = new Schema(
   {
     score: { type: Number },

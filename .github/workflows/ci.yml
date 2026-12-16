@@ -20,7 +20,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test
-      # The build must need no environment (02 §5); the scan then checks the client bundle (09 §7).
+      # The build must need no environment; the scan then checks the client bundle.
       - run: npm run build
       - run: npm run check:bundle
 
@@ -92,7 +92,7 @@ jobs:
       # M03: the live engine on the host network, so the webhooks in livekit.yaml reach this build on localhost:3100.
       - name: Start LiveKit
         run: docker run -d --name livekit --network host -v "$PWD/livekit.yaml:/livekit.yaml:ro" livekit/livekit-server:v1.13 --config /livekit.yaml
-      # The e2e environment (10 §3) holds generated values only; nothing here is a real secret.
+      # The e2e environment holds generated values only; nothing here is a real secret.
       - name: Write .env.e2e
         run: |
           cat > .env.e2e <<ENV

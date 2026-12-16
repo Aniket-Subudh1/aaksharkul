@@ -1,4 +1,4 @@
-// 07 §19 (M04b, TP-11): a flag for a teacher to look at, never a verdict (Q-09). Two written or code answers are alike
+// (M04b, TP-11): a flag for a teacher to look at, never a verdict (Q-09). Two written or code answers are alike
 // when the Jaccard similarity of their three-token shingles reaches the threshold; comments, case, spacing and
 // punctuation do not count, and answers shorter than MIN_TOKENS are never compared.
 export const MIN_TOKENS = 20;

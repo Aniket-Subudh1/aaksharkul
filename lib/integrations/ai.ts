@@ -9,9 +9,9 @@ import type { z } from 'zod';
 import { CoMapSuggestion, EngagementExplanation, ItemTagSuggestion, MarkSuggestions } from '@/lib/schemas/ai';
 import { AiDrafts, type AiDraft } from '@/lib/schemas/bank';
 
-// 06 §4.7. Only this file talks to the AI (OpenAI, Aniket's choice of 18 Oct 2026 for cost). It is sent what a teacher
+// Only this file talks to the AI (OpenAI, Aniket's choice of 18 Oct 2026 for cost). It is sent what a teacher
 // types for it, the course's outcome statements, (M10) a student's engagement numbers under plain labels and (Q-56) the
-// text of written and code answers with their questions, never a name, roll number or email (09 §12); what comes back is a suggestion or a summary a person reads, which changes
+// text of written and code answers with their questions, never a name, roll number or email; what comes back is a suggestion or a summary a person reads, which changes
 // nothing by itself. The model is the OPENAI_MODEL setting.
 
 let client: OpenAI | undefined;
@@ -48,7 +48,7 @@ above" or "none of the above". Wrong options are plausible mistakes. Write plain
 question its difficulty, its Bloom level, and the codes of the course outcomes it assesses (only from the list given;
 none when no list is given). A teacher reviews every draft before anyone sees it.`;
 
-// M09 (06 §4.7): the two suggestions' instructions, as the milestone wrote them.
+// M09: the two suggestions' instructions, as the milestone wrote them.
 const ITEM_TAGS = `You help university teachers tag an assessment question with the course outcomes (COs) it assesses and
 its Bloom's taxonomy level (remember, understand, apply, analyse, evaluate, create). Choose only from the CO codes
 provided. Prefer one CO; choose two only when the question clearly assesses both. Base the Bloom level on what the
@@ -189,7 +189,7 @@ export async function explainEngagement(input: {
   return summary ? summary.slice(0, 1_200) : null;
 }
 
-// One structured request (06 §4.7): null when the AI declines or its answer does not fit the format; an AppError when
+// One structured request: null when the AI declines or its answer does not fit the format; an AppError when
 // it is not set up or cannot be reached (logged).
 async function ask<T>(
   operation: string,

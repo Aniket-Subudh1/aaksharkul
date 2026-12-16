@@ -16,7 +16,7 @@ const badgeVariants = cva(
         outline: 'border-input text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
         ghost: '[a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
         link: 'text-primary underline-offset-4 [a&]:hover:underline',
-        // Local change from shadcn 4.21.4: status tones for statusTone() (08 §4) are dark text on a faint tint of the
+        // Local change from shadcn 4.21.4: status tones for statusTone() are dark text on a faint tint of the
         // same colour, as Swaraloka's chips (16 Dec 2026).
         success: 'bg-success/10 text-success',
         warning: 'bg-warning/10 text-warning',

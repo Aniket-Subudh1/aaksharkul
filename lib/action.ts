@@ -61,7 +61,7 @@ export function action<S extends z.ZodType, R>(
       if (!viewer.roles.some((r) => config.roles.includes(r))) {
         return { ok: false, code: 'FORBIDDEN', message: 'You do not have access to this action.' };
       }
-      // M18 (02 §5.5): a browser keeps the pre-loadable regions it has loaded for up to a minute, and `refresh()` does
+      // M18: a browser keeps the pre-loadable regions it has loaded for up to a minute, and `refresh()` does
       // not replace them. Expiring a tag from a Server Action makes the browser drop everything it holds, so whoever
       // acts sees the result at once on every page. Before the work, because an action may end in a redirect.
       if (!fromMobileApi.getStore()) updateTag(cacheTags.screens(viewer.id));

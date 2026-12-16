@@ -1,4 +1,4 @@
-// M04b (TP-12): the pure parts of the files made from a test's results (07 §20).
+// M04b (TP-12): the pure parts of the files made from a test's results.
 
 // A certificate's verification code (/v/<code>): 10 characters from 32 that cannot be misread (no I, O, 0 or 1), in
 // two groups of five — 50 bits, too many to guess. Each random byte's low 5 bits pick one, so each is equally likely.

@@ -73,7 +73,7 @@ export function CountsTowardField({ value }: { value: CountsToward | null }) {
   );
 }
 
-// What datetime-local shows for a time: its IST wall clock (06 §2).
+// What datetime-local shows for a time: its IST wall clock.
 export const istLocal = (date: Date) => `${istDayKey(date)}T${istTimeOfDay(date)}`;
 
 // M04 decision 2 (A-107): the type, a title and the window; the builder changes the rest. Opened from the URL

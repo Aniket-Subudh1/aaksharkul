@@ -25,7 +25,7 @@ describe('level', () => {
   });
 });
 
-describe('externalPct (07 §4, M09 decision 1)', () => {
+describe('externalPct (M09 decision 1)', () => {
   const ext = (component: 'theory' | 'practice' | 'project', marks: number | null, max: number) => ({
     component,
     marks,
@@ -76,7 +76,7 @@ describe('missedItems (A-179)', () => {
 
 const { cos: COS, cells: CELLS, students: STUDENTS } = ATTAINMENT_EXAMPLE;
 
-describe('computeOfferingAttainment (07 §4)', () => {
+describe('computeOfferingAttainment', () => {
   it('works out the documented example (AC-M09-01)', () => {
     const r = computeOfferingAttainment({
       cos: COS,
@@ -151,7 +151,7 @@ describe('computeOfferingAttainment (07 §4)', () => {
     expect(r.warnings).toEqual(['CO4 was not assessed in any published assessment.']);
   });
 
-  it('judges each student on their own drawn paper, and a missed draw at 0 (07 §4 drawn papers)', () => {
+  it('judges each student on their own drawn paper, and a missed draw at 0', () => {
     const r = computeOfferingAttainment({
       cos: [...COS, { id: 'co4', code: 'CO4', statement: 'Use files' }],
       cells: [],
@@ -184,7 +184,7 @@ describe('computeOfferingAttainment (07 §4)', () => {
   });
 });
 
-describe('computeProgramAttainment (07 §5)', () => {
+describe('computeProgramAttainment', () => {
   const record = (courseId: string, po1: number | null) => ({
     courseId,
     outcomes: [{ code: 'PO1' as const, value: po1 }],

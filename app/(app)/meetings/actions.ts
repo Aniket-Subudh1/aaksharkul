@@ -31,7 +31,7 @@ import { FindPeople, MatchPeople, MEETING_LIMITS, MeetingRef, ResendInvitation, 
 
 // M03c T4: meetings outside classes. Staff schedule them; the scheduler stays a host, with up to four co-hosts (staff);
 // members are picked from the LMS and guests are invited by email. Everyone invited gets an email with their own link,
-// the passcode (T14, decision 9) and a calendar file (06 §8.7); people from the LMS also get a notification.
+// the passcode (T14, decision 9) and a calendar file; people from the LMS also get a notification.
 
 const MINUTE_MS = 60_000;
 const when = (start: Date) => `${formatDay(start)} at ${formatTime(start)}`;

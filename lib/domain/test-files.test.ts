@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { codeFromBytes, earnsCertificate, pdfSafe } from './test-files';
 
-describe('codeFromBytes (07 §20)', () => {
+describe('codeFromBytes', () => {
   it.each([
     [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 'ABCDE-FGHJK'],
     [[31, 30, 29, 28, 27, 26, 25, 24, 23, 22], '98765-432ZY'],
@@ -23,7 +23,7 @@ describe('codeFromBytes (07 §20)', () => {
   });
 });
 
-describe('pdfSafe (07 §20)', () => {
+describe('pdfSafe', () => {
   it.each([
     ['Riya Patnaik', 'Riya Patnaik'],
     ['José Müller · 78%', 'José Müller · 78%'],
@@ -38,7 +38,7 @@ describe('pdfSafe (07 §20)', () => {
   });
 });
 
-describe('earnsCertificate (07 §20)', () => {
+describe('earnsCertificate', () => {
   it.each([
     [78, 60, true],
     [60, 60, true],

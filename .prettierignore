@@ -1,5 +1,5 @@
 **/*.md
 .next
 package-lock.json
-# Real courseware pages, kept exactly as captured (10 §3).
+# Real courseware pages, kept exactly as captured.
 tests/fixtures/courseware

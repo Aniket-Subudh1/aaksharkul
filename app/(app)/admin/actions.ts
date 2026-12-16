@@ -29,7 +29,7 @@ import {
   SaveTerm,
 } from '@/lib/schemas/structure';
 
-// A programme lists at most this many courses (05 §3.6a).
+// A programme lists at most this many courses.
 const MAX_CURRICULUM = 1000;
 
 const taken = (what: string, value: string) => new AppError('CONFLICT', `${what} ${value} already exists.`);
@@ -82,7 +82,7 @@ export const saveProgram = action({ input: SaveProgram, roles: ['admin'] }, asyn
   let created: string | null = null;
   try {
     if (id) {
-      // Offerings copy the department (05 §3.8); moving a programme that has them would leave those copies wrong.
+      // Offerings copy the department; moving a programme that has them would leave those copies wrong.
       const current = await Program.findById(id, { departmentId: 1 }).lean();
       if (!current) throw new AppError('NOT_FOUND', 'Programme not found.');
       const moving = Boolean(current.departmentId) && !current.departmentId?.equals(fields.departmentId);

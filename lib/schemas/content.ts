@@ -95,7 +95,7 @@ export const AddPlanSession = z.object(session);
 export const UpdatePlanSession = z.object({ ...session, rowId: objectId });
 export const PlanSessionRef = z.object({ offeringId: objectId, rowId: objectId });
 
-// --- Beacon (06 §3) ---
+// --- Beacon ---
 
 export const Beacon = z.discriminatedUnion('kind', [
   z.object({

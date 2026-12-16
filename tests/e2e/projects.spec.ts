@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// M07 T10, on the task tracker only: there is no GitHub in CI. Fixture users come from `npm run db:seed:e2e` (10 §3);
+// M07 T10, on the task tracker only: there is no GitHub in CI. Fixture users come from `npm run db:seed:e2e`;
 // Playwright starts the worker that works the internal marks out. A student is in one project at a time, so each run
 // teams up the first student still free: a fresh seed has twenty.
 const password = process.env.E2E_PASSWORD ?? '';
@@ -65,7 +65,7 @@ test('a teacher sets a team tasks and marks a review; the student moves a task a
     await expect(faculty.getByRole('region', { name: 'Backlog' }).getByText(task)).toBeVisible();
   }
 
-  // The student starts their task and sends it for review; only the teacher may mark it done (07 §13).
+  // The student starts their task and sends it for review; only the teacher may mark it done.
   const student = await signedIn(browser, `student${name?.slice(-2)}@seed.cutm.test`);
   await openProjects(student);
   await expect(student.getByRole('heading', { name: 'Your project' })).toBeVisible();

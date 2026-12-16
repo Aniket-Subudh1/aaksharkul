@@ -179,9 +179,9 @@ async function runningAttempt(viewer: Viewer, submissionId: string) {
   return { attempt, now, rules, visits, requireOpen };
 }
 
-// T5: one question's answer, an atomic $set on its key (05 §5.2), checked against the question on this attempt's
+// T5: one question's answer, an atomic $set on its key, checked against the question on this attempt's
 // paper. M04b: a section that closed (left for good, or out of time) takes no more answers; the seconds spent on the
-// question add up (TP-07). 60 saves a minute (09 §4).
+// question add up (TP-07). 60 saves a minute.
 export const saveAnswer = action({ input: SaveAnswer, roles: TAKERS }, async (input, viewer) => {
   const { attempt, now, requireOpen } = await runningAttempt(viewer, input.submissionId);
   await limit('autosave', viewer.id, 60, 60_000);
@@ -235,7 +235,7 @@ export const saveAnswer = action({ input: SaveAnswer, roles: TAKERS }, async (in
       if (answer.source.trim() !== '') value = { code: { language: answer.language, source: answer.source } };
       break;
     case 'file': {
-      // 09 §5: only this student's uploads for this assessment.
+      // Only this student's uploads for this assessment.
       const files = answer.files.map((file) => {
         const owner = parseKey(file.key);
         if (
@@ -268,8 +268,8 @@ export const saveAnswer = action({ input: SaveAnswer, roles: TAKERS }, async (in
 });
 
 // TP-09 (LAB-02, LAB-03): "Run sample tests". The code as it stands is saved as the answer, then run on the
-// question's visible tests only, so the reply names no hidden test (09 §10). A question allows `runLimit` runs an
-// attempt; a person one run every `runCooldownSec` and 200 an hour (09 §4). Each run is kept for the grader (`runs`)
+// question's visible tests only, so the reply names no hidden test. A question allows `runLimit` runs an
+// attempt; a person one run every `runCooldownSec` and 200 an hour. Each run is kept for the grader (`runs`)
 // and counted in the course's engagement (ENG-01).
 export const runCode = action({ input: RunCode, roles: TAKERS }, async (input, viewer) => {
   const { attempt, now, requireOpen } = await runningAttempt(viewer, input.submissionId);
@@ -362,11 +362,11 @@ export const enterSection = action({ input: EnterSection, roles: TAKERS }, async
 // A count read as 0 matches an attempt that has none yet.
 const asRead = (count: number) => (count === 0 ? { $in: [0, null] } : count);
 
-// TP-08: the runner's beat (07 §15), every BEAT_MS and at once with what it noticed. A proctored attempt stays on one
+// TP-08: the runner's beat, every BEAT_MS and at once with what it noticed. A proctored attempt stays on one
 // tab or device: another one still beating is refused, and recorded once as a serious warning. It records the events
 // and any lost connection, hands the attempt in at the serious-warning limit, and answers with the deadline (the
 // monitor may have added time), the serious warnings so far and the monitor's messages. Unproctored attempts beat too,
-// for the monitor's "last seen", time and messages. 30 a minute (09 §4).
+// for the monitor's "last seen", time and messages. 30 a minute.
 export const proctorBeat = action({ input: ProctorBeat, roles: TAKERS }, async (input, viewer) => {
   await db();
   const found = await Submission.findOne({ _id: input.submissionId, studentId: viewer.id }, { assessmentId: 1 }).lean();
@@ -448,7 +448,7 @@ export const proctorBeat = action({ input: ProctorBeat, roles: TAKERS }, async (
 });
 
 // TP-08: a camera snapshot the runner uploaded (createUpload checked the attempt, the test's camera rule and the
-// limit), recorded while the attempt runs. Only staff see it (09 §11).
+// limit), recorded while the attempt runs. Only staff see it.
 export const addSnapshot = action({ input: AddSnapshot, roles: TAKERS }, async (input, viewer) => {
   const { attempt, now } = await runningAttempt(viewer, input.submissionId);
   const owner = parseKey(input.key);

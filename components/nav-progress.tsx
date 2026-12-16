@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 
-// M18 (08 §1 rule 6): a click between pages keeps the current screen until the next is ready, so a slow one needs a
+// M18: a click between pages keeps the current screen until the next is ready, so a slow one needs a
 // sign that it was taken. A thin bar at the top appears once a click on an in-app link has waited 150 ms, and goes when
 // the address changes (or after ten seconds, for a click that led back to the same address).
 export function NavProgress() {

@@ -8,7 +8,7 @@ import {
 } from '@/lib/schemas/engagement';
 import type { SettingsValue } from '@/lib/schemas/settings';
 
-// 07 §7 (ENG-01/02): a student's engagement in one offering, from what they did in a window of IST days. Each signal
+// (ENG-01/02): a student's engagement in one offering, from what they did in a window of IST days. Each signal
 // is a value in [0, 1], or null when it does not apply; the score is their weighted mean, out of 100.
 
 type Settings = SettingsValue<'engagement'>;

@@ -219,7 +219,7 @@ function BeforeYouStart({ page }: { page: StudentPage }) {
     ...(page.extraMin > 0
       ? [{ icon: TimerIcon, text: `You have ${page.extraMin} extra minutes, added to your time.` }]
       : []),
-    // TP-08 (09 §11): exactly what is watched, before anyone starts.
+    // TP-08: exactly what is watched, before anyone starts.
     ...(p
       ? [
           {
@@ -317,7 +317,7 @@ function Bar({ label, marks, maxMarks }: { label: string; marks: number; maxMark
 // T5 and TP-11 (mock-up C5): the counted attempt's result — its percentage, band and, once the results are out, its
 // place among the others; marks by section and by outcome; each question with its marks, what was answered and, as the
 // test's rules allow, the right answer and the explanation; and a leaderboard when the test shows one. Nothing else of
-// the key reaches the page (09 §10).
+// the key reaches the page.
 function Results({ page }: { page: StudentPage }) {
   const { result, assessment: a } = page;
   if (!result) return null;

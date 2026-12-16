@@ -319,7 +319,7 @@ describe('the exam section’s file (T4, T5, AC-M08-02, AC-M08-03)', () => {
 });
 
 describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
-  // 07 §6's worked example for student 1; student 2 lacks an attendance part; student 3 is AB in DECT0901's practice.
+  // The worked example for student 1; student 2 lacks an attendance part; student 3 is AB in DECT0901's practice.
   async function sheets(w: World) {
     const dect = await course(w, c(1, 2, 2), `DECT${n}901`);
     const cutm1535 = await course(w, c(3, 0, 1), `CUTM${n}535`);
@@ -368,7 +368,7 @@ describe('grade sheets (T6, AC-M08-04, AC-M08-05)', () => {
     return { dect, cutm1535, cutm1014 };
   }
 
-  it('reproduce 07 §6, list the incomplete student, and give Ab for AB', async () => {
+  it('reproduce the worked example, list the incomplete student, and give Ab for AB', async () => {
     const w = await world();
     const { cutm1014 } = await sheets(w);
     const [a, b, s3] = w.students;

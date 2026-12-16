@@ -1,7 +1,7 @@
 import { roundHalfUp } from '@/lib/domain/round';
 import { HARD_EVENTS, type ProctorEvent } from '@/lib/schemas/assessment';
 
-// 07 §15 (M04b, TP-08). The runner beats every BEAT_MS; a tab not heard from for LIVE_MS has gone, so another may take
+// (M04b, TP-08). The runner beats every BEAT_MS; a tab not heard from for LIVE_MS has gone, so another may take
 // the attempt over; silence longer than GAP_MS is recorded as a lost connection. Leaving full screen also hides the
 // page, so serious warnings closer together than MERGE_MS are one act and count once.
 export const BEAT_MS = 15_000;

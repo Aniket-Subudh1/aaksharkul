@@ -4,7 +4,7 @@ import { AppError } from '@/lib/errors';
 import { query, studentRoute } from '@/lib/mobile/route';
 import { fileNameOf } from '@/lib/mobile/shapes';
 
-// M16b (MOB-04, approved by Swagat on 26 Nov 2026): the web's own download check (06 §5, re-checked every time), but
+// M16b (MOB-04, approved by Swagat on 26 Nov 2026): the web's own download check (re-checked every time), but
 // the presigned URL comes back as JSON for the app's player and viewer instead of a redirect. It lives 600 s.
 const Query = z.object({ key: z.string().trim().min(1).max(500) });
 const TYPES: Record<string, string> = {

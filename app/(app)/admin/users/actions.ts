@@ -19,7 +19,7 @@ import { CreateUser, ImportUsers, SetUserStatus, UpdateUserRoles, UserIdInput } 
 const MINUTE = 60_000;
 const INVITE_CHUNK = 500;
 
-// Invitations go out through the worker, 500 users per job (06 §6).
+// Invitations go out through the worker, 500 users per job.
 async function enqueueInvitations(userIds: string[]): Promise<void> {
   const bucket = Math.floor(Date.now() / MINUTE);
   for (let i = 0; i < userIds.length; i += INVITE_CHUNK) {

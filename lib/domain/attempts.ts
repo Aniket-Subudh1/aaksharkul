@@ -3,7 +3,7 @@ import type { AttemptPolicy } from '@/lib/schemas/assessment';
 type Window = { opensAt: Date; closesAt: Date; lateUntil: Date | null };
 export type WindowState = 'upcoming' | 'open' | 'late' | 'closed';
 
-// Whether an assessment is open is derived, never stored (05 §5.1). `late` is the window after closesAt while
+// Whether an assessment is open is derived, never stored. `late` is the window after closesAt while
 // lateUntil allows hand-ins (ASG-04).
 export function windowState({ now, opensAt, closesAt, lateUntil }: Window & { now: Date }): WindowState {
   if (now < opensAt) return 'upcoming';
@@ -12,7 +12,7 @@ export function windowState({ now, opensAt, closesAt, lateUntil }: Window & { no
   return 'closed';
 }
 
-// 05 §5.2: the attempt ends at the time limit or when hand-ins end, whichever comes first. Extra time for one person
+// The attempt ends at the time limit or when hand-ins end, whichever comes first. Extra time for one person
 // (M04b, TP-07) lengthens both.
 export function deadlineAt({
   startedAt,
@@ -96,7 +96,7 @@ export function isLate(submittedAt: Date, closesAt: Date): boolean {
   return submittedAt > closesAt;
 }
 
-// 07 §14: only graded attempts count; the best of them (the first of equals) or the last. Null when none is graded.
+// Only graded attempts count; the best of them (the first of equals) or the last. Null when none is graded.
 export function countedAttempt<T extends { attemptNo: number; status: string; total?: number | null }>(
   attempts: readonly T[],
   policy: AttemptPolicy,
@@ -116,7 +116,7 @@ export function countedAttempt<T extends { attemptNo: number; status: string; to
   );
 }
 
-// 07 §14: the counted attempt's total; none graded → 0 (a missed assessment counts as zero).
+// The counted attempt's total; none graded → 0 (a missed assessment counts as zero).
 export function countedScore(
   attempts: readonly { attemptNo: number; status: string; total?: number | null }[],
   policy: AttemptPolicy,

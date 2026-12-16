@@ -683,7 +683,7 @@ async function build(
   return { contentType: 'application/pdf', fileName: name('Certificate', 'pdf', person.name), ownerId };
 }
 
-// `compute/makeTestFile` (06 §6, TP-12). Only the request it was queued for may finish it: when the file was asked for
+// `compute/makeTestFile` (TP-12). Only the request it was queued for may finish it: when the file was asked for
 // again meanwhile, the newer job makes it and this one's object is deleted. On its last try a failure marks the file
 // failed, so its page offers to try again.
 export async function makeTestFile({ fileId }: MakeTestFileJob, lastTry: boolean): Promise<void> {

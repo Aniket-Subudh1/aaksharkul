@@ -74,7 +74,7 @@ export async function listBatchesForSelect(): Promise<BatchOption[]> {
   return readBatchOptions(department ? String(department) : null);
 }
 
-// M18 T2 (02 §5.3): a department's batches, or every batch; expired by the batch and programme actions.
+// M18 T2: a department's batches, or every batch; expired by the batch and programme actions.
 async function readBatchOptions(department: string | null): Promise<BatchOption[]> {
   'use cache';
   cacheLife('facts');
@@ -111,7 +111,7 @@ export async function listTermsForSelect(): Promise<(Option & { current: boolean
   return readTermOptions();
 }
 
-// M18 T2 (02 §5.3): expired by the term action.
+// M18 T2: expired by the term action.
 async function readTermOptions(): Promise<(Option & { current: boolean })[]> {
   'use cache';
   cacheLife('facts');
@@ -330,7 +330,7 @@ export async function listOfferings(
   };
 }
 
-// 05 §3.8: while an offering's marks are locked, nothing may change a score, the state of results, an enrolment, the
+// While an offering's marks are locked, nothing may change a score, the state of results, an enrolment, the
 // evaluation copy or what feeds the internal marks. A standalone test has no offering and no lock.
 export async function assertUnlocked(offeringId: Types.ObjectId | string | null | undefined): Promise<void> {
   if (!offeringId) return;

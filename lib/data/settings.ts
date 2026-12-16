@@ -7,7 +7,7 @@ import { Setting } from '@/lib/models/setting';
 import { User } from '@/lib/models/user';
 import { SETTINGS, settingsKey, type SettingsKey, type SettingsValue } from '@/lib/schemas/settings';
 
-// 02 §5: the only cached read of settings; `saveSettings` invalidates the tag.
+// The only cached read of settings; `saveSettings` invalidates the tag.
 async function readStored(key: SettingsKey): Promise<unknown> {
   'use cache';
   cacheLife('minutes');

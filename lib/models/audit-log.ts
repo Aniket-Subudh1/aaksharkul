@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-// Append-only: never updated or deleted by application code (05 §7.5).
+// Append-only: never updated or deleted by application code.
 const auditLogSchema = new Schema(
   {
     at: { type: Date, required: true },

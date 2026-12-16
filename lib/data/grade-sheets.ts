@@ -26,7 +26,7 @@ type TermCourse = Omit<CourseMarks, 'locked' | 'internals' | 'notes' | 'external
   locked: boolean;
 };
 
-// `compute/gradeSheets` (06 §6, 07 §6): every student of the batch with active credit enrolments in the term gets a
+// `compute/gradeSheets`: every student of the batch with active credit enrolments in the term gets a
 // draft sheet, or an incomplete one that says what is missing (M08 decision 2). A published sheet is never touched;
 // a student with no credit course this term keeps no unpublished sheet. Students are read 200 at a time.
 export async function workOutGradeSheets(job: GradeSheetsJob, now: Date, lastTry: boolean): Promise<void> {

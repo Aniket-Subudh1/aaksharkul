@@ -16,7 +16,7 @@ vi.mock('@/lib/env', () => ({
 
 const { joinToken, parseWebhook } = await import('./live');
 
-// The engine signs a webhook with a JWT whose sha256 claim is the body's digest (11 §3.1).
+// The engine signs a webhook with a JWT whose sha256 claim is the body's digest.
 async function signed(event: Record<string, unknown>, secret = SECRET) {
   const body = JSON.stringify(event);
   const token = new AccessToken(KEY, secret);

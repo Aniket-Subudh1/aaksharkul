@@ -14,7 +14,7 @@ import { Offering } from '@/lib/models/offering';
 import { RichTextDoc } from '@/lib/schemas/common';
 import type { LessonKind } from '@/lib/schemas/content';
 
-// 05 §4.1: an offering holds at most this many lessons, so its content index is one bounded read.
+// An offering holds at most this many lessons, so its content index is one bounded read.
 export const MAX_LESSONS = 300;
 
 export type ContentLesson = {
@@ -41,7 +41,7 @@ export type Content = {
   modules: ContentModule[];
 };
 
-// M18 T2 (02 §5.3): an offering's modules and every lesson in them, the same for whoever asks, so it is cached. A
+// M18 T2: an offering's modules and every lesson in them, the same for whoever asks, so it is cached. A
 // lesson or module action expires it (`cacheTags.content`), and so does the worker when a video is ready.
 async function readLessonTree(offeringId: string) {
   'use cache';

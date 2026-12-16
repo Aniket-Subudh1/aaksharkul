@@ -1,7 +1,7 @@
 import mongoose, { Schema, type FlattenMaps, type InferSchemaType, type Model } from 'mongoose';
 
-// M07 decision 2 (05 §6.3a): one review of a project, marked on the evaluation policy's six internal project criteria for
-// each member. A student's project internal is the reviews' average per criterion (07 §2).
+// M07 decision 2: one review of a project, marked on the evaluation policy's six internal project criteria for
+// each member. A student's project internal is the reviews' average per criterion.
 const projectReviewSchema = new Schema(
   {
     offeringId: { type: Schema.Types.ObjectId, required: true },

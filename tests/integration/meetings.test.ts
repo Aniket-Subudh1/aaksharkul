@@ -422,7 +422,7 @@ describe('scheduling a meeting (M03c T4)', () => {
   });
 });
 
-describe('who reaches a meeting (09 §3)', () => {
+describe('who reaches a meeting', () => {
   it('lists it for its hosts and members only; its page and room are not found for anyone else, admins included', async () => {
     const w = await world();
     const id = await schedule(w);

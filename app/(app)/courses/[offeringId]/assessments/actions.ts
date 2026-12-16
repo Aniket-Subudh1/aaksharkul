@@ -172,7 +172,7 @@ export const createAssessment = action({ input: CreateAssessment, roles: TEACH }
   return { next: `${assessmentPath(input.offeringId, String(created._id))}/edit` };
 });
 
-// T4: everything while no student has started; afterwards only the title and the dates (05 §5.1).
+// T4: everything while no student has started; afterwards only the title and the dates.
 export const updateAssessmentSettings = action(
   { input: UpdateAssessmentSettings, roles: TEACH },
   async (input, viewer) => {
@@ -353,10 +353,10 @@ export const addFromBank = action({ input: AddFromBank, roles: TEACH }, async (i
   return { added: docs.length };
 });
 
-// TP-10: the builder's "Create with AI" drafts straight into this test, in the worker (06 §6). Each waits marked as an AI
+// TP-10: the builder's "Create with AI" drafts straight into this test, in the worker. Each waits marked as an AI
 // draft until the teacher saves it in its dialog or approves them all, and publishing is refused meanwhile, so only a
 // draft test takes them.
-// Only the topic, the chosen outcomes' statements and the level are sent (09 §12). Limited as AI suggestions (09 §4).
+// Only the topic, the chosen outcomes' statements and the level are sent. Limited as AI suggestions.
 export const draftIntoTest = action({ input: DraftIntoTest, roles: TEACH }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (assessment.status !== 'draft') {
@@ -546,7 +546,7 @@ export const setExtraTime = action({ input: SetExtraTime, roles: TEACH }, async 
 });
 
 // TP-08: proctoring is set while nobody has started, like the other settings, so every attempt runs under the same
-// rules (07 §15). Unticking "Proctor this test" turns it off.
+// rules. Unticking "Proctor this test" turns it off.
 export const saveProctoring = action({ input: SaveProctoring, roles: TEACH }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (await Submission.exists({ assessmentId: assessment._id })) {
@@ -645,7 +645,7 @@ export const endAttempt = action({ input: SubmissionRef, roles: TEACH }, async (
   refresh();
 });
 
-// 07 §15: a grader waives the penalty for serious warnings, or puts it back, and the total follows. Audited and refused
+// A grader waives the penalty for serious warnings, or puts it back, and the total follows. Audited and refused
 // while marks are locked, like grading.
 export const waivePenalty = action({ input: WaivePenalty, roles: TEACH }, async (input, viewer) => {
   await db();
@@ -763,7 +763,7 @@ export const publishAssessment = action({ input: AssessmentRef, roles: TEACH }, 
   refresh();
 });
 
-// 05 §5.1: only a draft is deleted; nothing refers to it yet.
+// Only a draft is deleted; nothing refers to it yet.
 export const deleteAssessment = action({ input: AssessmentRef, roles: TEACH }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   const removed = await Assessment.deleteOne({ _id: assessment._id, status: 'draft' });
@@ -797,7 +797,7 @@ export const gradeSubmission = action({ input: GradeSubmission, roles: TEACH }, 
     throw new AppError('CONFLICT', 'The questions changed meanwhile. Reload the page and grade again.');
   }
   const errors: Record<string, string[]> = {};
-  // An objective question answered wrongly may keep its negative marks (07 §14, M04b).
+  // An objective question answered wrongly may keep its negative marks (M04b).
   const readMarks = (raw: string, max: number, field: string, min = 0): number | null | undefined => {
     if (raw === '') return null;
     const negative = raw.startsWith('-');
@@ -886,7 +886,7 @@ export const gradeSubmission = action({ input: GradeSubmission, roles: TEACH }, 
         { session },
       );
       if (written.matchedCount === 0) throw new AppError('NOT_FOUND', 'Hand-in not found.');
-      // 09 §6: marks only, never answers or comments.
+      // Marks only, never answers or comments.
       await writeAudit(
         {
           actorId: viewer.id,
@@ -933,7 +933,7 @@ const textOf = (doc: unknown) => {
 // TP-10 (Q-56, Aniket 28 Oct 2026): marks the AI suggests for one hand-in's written and code answers, each with a reason.
 // Nothing is stored and no mark changes: the grader accepts a suggestion into the mark box and saves the form, which
 // `gradeSubmission` checks and audits as always. Sent: the questions, model answers, criteria and the answers' text,
-// never the student's name, roll number or email (09 §12). A suggestion outside the question's marks is dropped.
+// never the student's name, roll number or email. A suggestion outside the question's marks is dropped.
 export const suggestMarks = action({ input: SuggestMarks, roles: TEACH }, async (input, viewer) => {
   await db();
   const attempt = await Submission.findById(input.submissionId, {
@@ -999,7 +999,7 @@ export const suggestMarks = action({ input: SuggestMarks, roles: TEACH }, async 
   });
 });
 
-// TP-11 (07 §19): when the results go out and what they show — answers, explanations, a leaderboard and the
+// TP-11: when the results go out and what they show — answers, explanations, a leaderboard and the
 // recommendation bands. They change no mark, so they may change at any time; whoever saves an automatic release is
 // the one the audit log names when it publishes the results.
 export const saveResultRules = action({ input: SaveResultRules, roles: TEACH }, async (input, viewer) => {

@@ -14,7 +14,7 @@ import { TestFile } from '@/lib/models/test-file';
 
 const missing = () => new Response(null, { status: 404 });
 
-// The offeringAccess rules (02 §7) for "some offering matching `filter`": staff who teach or oversee it, or a student
+// The offeringAccess rules for "some offering matching `filter`": staff who teach or oversee it, or a student
 // enrolled in it once it is no longer a draft. Route handlers answer 404 themselves instead of calling notFound().
 async function reach(viewer: Viewer, filter: { _id: string } | { courseId: Types.ObjectId | string }) {
   if (viewer.roles.includes('admin')) return 'staff';
@@ -31,7 +31,7 @@ async function reach(viewer: Viewer, filter: { _id: string } | { courseId: Types
 }
 
 // The presigned GET lives 600 s; the browser may reuse this answer for 300 s, so a page of thumbnails costs one check
-// each per five minutes rather than one per render (09 §5).
+// each per five minutes rather than one per render.
 function redirect(url: string) {
   return new Response(null, { status: 302, headers: { Location: url, 'Cache-Control': 'private, max-age=300' } });
 }
@@ -46,7 +46,7 @@ async function assessmentStaff(viewer: Viewer, assessmentId: Types.ObjectId | st
     : viewer.roles.includes('admin') || assessment.ownerIds.some((id) => id.equals(viewer.id));
 }
 
-// 06 §5 "who may download", re-checked on every request; then a 10-minute presigned GET (S6: no bytes through Next).
+// "who may download", re-checked on every request; then a 10-minute presigned GET (S6: no bytes through Next).
 export async function GET(_request: Request, context: RouteContext<'/api/files/[...key]'>): Promise<Response> {
   const viewer = await getViewer();
   if (!viewer) return missing();
@@ -95,7 +95,7 @@ export async function GET(_request: Request, context: RouteContext<'/api/files/[
   }
 
   if (owner.purpose === 'submission') {
-    // 06 §5: the student who uploaded it and the assessment's staff. The name is the one kept with the answer (a
+    // The student who uploaded it and the assessment's staff. The name is the one kept with the answer (a
     // student has at most 10 attempts, so the search is bounded).
     const staff = await assessmentStaff(viewer, owner.contextId);
     if (staff === null || (owner.userId !== viewer.id && !staff)) return missing();
@@ -111,7 +111,7 @@ export async function GET(_request: Request, context: RouteContext<'/api/files/[
   }
 
   if (owner.purpose === 'proctor-snapshot') {
-    // M04b (TP-08, 09 §11): the assessment's staff only, never the person in the picture; the context is the attempt.
+    // M04b (TP-08): the assessment's staff only, never the person in the picture; the context is the attempt.
     const attempt = await Submission.findOne(
       { _id: owner.contextId, studentId: owner.userId, 'proctor.snapshots.key': key },
       { assessmentId: 1 },

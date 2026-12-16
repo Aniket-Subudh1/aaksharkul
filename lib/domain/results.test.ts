@@ -10,7 +10,7 @@ import {
   type ItemRow,
 } from './results';
 
-describe('rankAll (07 §19)', () => {
+describe('rankAll', () => {
   it('shares a rank between equal totals and gives a percentile of those below plus half of those level', () => {
     const ranks = rankAll([
       { id: 'a', total: 70 },
@@ -34,7 +34,7 @@ describe('rankAll (07 §19)', () => {
   });
 });
 
-describe('bandOf (07 §19)', () => {
+describe('bandOf', () => {
   const bands = [
     { label: 'Waitlist', minPct: 60 },
     { label: 'Recommended', minPct: 75 },
@@ -52,13 +52,13 @@ describe('bandOf (07 §19)', () => {
   });
 });
 
-describe('histogram (07 §19)', () => {
+describe('histogram', () => {
   it('counts ten bins of 10 points, 100 % in the last', () => {
     expect(histogram([0, 9.9, 10, 55, 99, 100])).toEqual([2, 1, 0, 0, 0, 1, 0, 0, 0, 2]);
   });
 });
 
-describe('itemStats (07 §19)', () => {
+describe('itemStats', () => {
   // Ten takers by percentage; q1 is right for the top seven, q2 for the bottom three only, q3 for nobody.
   const rows: ItemRow[] = Array.from({ length: 10 }, (_, i) => ({
     pct: 100 - i * 10,
@@ -90,7 +90,7 @@ describe('itemStats (07 §19)', () => {
   });
 });
 
-describe('labels (07 §19)', () => {
+describe('labels', () => {
   it.each([
     [18, 'very hard'],
     [35, 'hard'],
@@ -110,7 +110,7 @@ describe('labels (07 §19)', () => {
   });
 });
 
-describe('breakdown (07 §19)', () => {
+describe('breakdown', () => {
   it('adds marks per group, a question with two outcomes counting to each, and negatives as 0', () => {
     const result = breakdown([
       { groups: ['CO1'], maxMarks: 2, marks: 2 },

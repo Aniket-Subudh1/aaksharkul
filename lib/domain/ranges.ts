@@ -2,7 +2,7 @@ import { roundHalfUp } from '@/lib/domain/round';
 
 export type Range = readonly [number, number];
 
-// 07 §8: watched intervals in whole seconds, merged when they touch or sit within one second of each other.
+// Watched intervals in whole seconds, merged when they touch or sit within one second of each other.
 export function mergeRanges(existing: readonly Range[], incoming: readonly Range[], durationSec: number) {
   const cleaned = [...existing, ...incoming]
     .map(([start, end]) => [Math.round(start), Math.round(end)] as const)
@@ -27,7 +27,7 @@ export function mergeRanges(existing: readonly Range[], incoming: readonly Range
   return { ranges, watchedSec, progressPct };
 }
 
-// 07 §9: new unique seconds may grow at most 2× real time plus 30 s of slack; the first beacon may add 120 s.
+// New unique seconds may grow at most 2× real time plus 30 s of slack; the first beacon may add 120 s.
 export function acceptVideoBeacon({
   watchedBefore,
   watchedAfter,
@@ -44,7 +44,7 @@ export function acceptVideoBeacon({
   return { accepted: newSec <= allowedSec, newSec, allowedSec };
 }
 
-// 07 §9 (LIV-03): focused seconds may grow at most with real time plus 5 s of slack, and 120 s per beacon.
+// (LIV-03): focused seconds may grow at most with real time plus 5 s of slack, and 120 s per beacon.
 export function acceptFocusBeacon({
   focusedSec,
   lastFocusAt,

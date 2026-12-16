@@ -2,7 +2,7 @@ import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { PROJECT_LIMITS, PROJECT_STATUSES } from '@/lib/schemas/projects';
 import { PROJECT_MODES } from '@/lib/schemas/structure';
 
-// M07 (05 §6.1): a team's project in an offering with project credits. `mode` is the offering's.
+// M07: a team's project in an offering with project credits. `mode` is the offering's.
 const repoSchema = new Schema(
   {
     owner: { type: String, required: true },

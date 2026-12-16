@@ -1,7 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { OUTCOME_CODES } from '@/lib/schemas/structure';
 
-// M09 (05 §5.6): a credit offering's latest attainment (07 §4), written whole by `recomputeAttainment`, never edited by
+// M09: a credit offering's latest attainment, written whole by `recomputeAttainment`, never edited by
 // hand. It keeps the settings and the CO–PO map it used, so its values always read against the grid they came from
 // (A-181). The programme report reads these and stores nothing (M09 decision 4).
 const attainmentSchema = new Schema(
@@ -78,7 +78,13 @@ const attainmentSchema = new Schema(
       default: [],
     },
     outcomes: {
-      type: [{ _id: false, code: { type: String, enum: OUTCOME_CODES, required: true }, value: { type: Number, default: null } }],
+      type: [
+        {
+          _id: false,
+          code: { type: String, enum: OUTCOME_CODES, required: true },
+          value: { type: Number, default: null },
+        },
+      ],
       default: [],
     },
     warnings: { type: [String], default: [] },

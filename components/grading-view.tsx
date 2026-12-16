@@ -206,8 +206,8 @@ export async function GradingPage({
   );
 }
 
-// TP-08: what proctoring recorded, the penalty for serious warnings (a grader may waive it, 07 §15) and the camera's
-// snapshots, which only staff see (09 §11).
+// TP-08: what proctoring recorded, the penalty for serious warnings (a grader may waive it) and the camera's
+// snapshots, which only staff see.
 function Proctoring({ view, proctor: p }: { view: GradingView; proctor: NonNullable<GradingView['proctor']> }) {
   const s = view.submission;
   return (

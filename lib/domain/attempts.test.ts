@@ -12,7 +12,7 @@ import {
 
 const at = (time: string) => new Date(`2026-10-30T${time}:00+05:30`);
 
-describe('deadlineAt (05 §5.2)', () => {
+describe('deadlineAt', () => {
   it.each([
     ['60 min, closes 10:30, no late window', 60, '10:30', null, '10:30'],
     ['60 min, late until 11:30', 60, '10:30', '11:30', '11:00'],
@@ -73,7 +73,7 @@ describe('isLate', () => {
   });
 });
 
-describe('countedScore (07 §14)', () => {
+describe('countedScore', () => {
   const graded = (attemptNo: number, total: number) => ({ attemptNo, status: 'graded', total });
   const three = [graded(1, 6), graded(2, 8), graded(3, 7)];
   it.each([

@@ -36,7 +36,7 @@ export async function passwordSignIn(email: string, password: string): Promise<v
   await signIn(await checkPassword(email, password));
 }
 
-// "Forgot password" from the sign-in page and from the mobile app (M16, MOB-02), with the limits of 09 §4. Returns
+// "Forgot password" from the sign-in page and from the mobile app (M16, MOB-02), rate-limited. Returns
 // whether an account got a link: the page says so, the app does not.
 export async function requestResetLink(email: string): Promise<boolean> {
   await limit('reset-ip', await clientIp(), 20, 60 * MINUTE);

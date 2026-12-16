@@ -19,7 +19,7 @@ const course = (over: Partial<CourseMarks> & Pick<CourseMarks, 'courseCode' | 'c
   ...over,
 });
 
-// 07 §6's worked table: each component's marks split into internal + external.
+// The worked table: each component's marks split into internal + external.
 const DECT0901 = course({
   courseCode: 'DECT0901',
   credits: c(1, 2, 2),
@@ -61,7 +61,7 @@ describe('gradeFor', () => {
   });
 });
 
-describe('gradeSheet (07 §6)', () => {
+describe('gradeSheet', () => {
   it.each([
     [DECT0901, 90, 'O', 10],
     [CUTM1535, 76, 'A', 8],

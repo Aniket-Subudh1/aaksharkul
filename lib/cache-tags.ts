@@ -1,7 +1,7 @@
 import 'server-only';
 import { redis } from '@/lib/queue';
 
-// M18 T2 (02 §5.3): the tags of the server-side cached reads, and how code outside a Server Action expires one.
+// M18 T2: the tags of the server-side cached reads, and how code outside a Server Action expires one.
 // An action calls `updateTag(tag)` from `next/cache`; the cache handler (`cache-handler.mjs`) then tells every web
 // process. The worker and the route handlers cannot call that, so they call `expireTags`, which says the same thing on
 // the same channel.

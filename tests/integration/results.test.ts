@@ -244,7 +244,7 @@ describe('result rules (TP-11)', () => {
   });
 });
 
-describe('published results (TP-11, 07 §19)', () => {
+describe('published results (TP-11)', () => {
   it('rank everyone, analyse each question, flag alike answers and show the leaderboard', async () => {
     const w = await world();
     await signInAs(w.faculty);

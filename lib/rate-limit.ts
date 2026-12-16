@@ -22,7 +22,7 @@ export async function limit(name: string, subject: string, max: number, windowMs
   return { refund: () => redis().multi().decr(key).pexpire(key, windowMs).exec() };
 }
 
-// The load balancer overwrites X-Forwarded-For (11 §4); Next fills it from the socket when it is absent.
+// The load balancer overwrites X-Forwarded-For; Next fills it from the socket when it is absent.
 export async function clientIp(): Promise<string> {
   return (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
 }

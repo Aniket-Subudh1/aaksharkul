@@ -3,7 +3,7 @@ import type { AttendanceStatus } from '@/lib/schemas/live';
 
 export type Presence = { joinedAt: Date; leftAt: Date | null };
 
-// 07 §10 (ATT-03, LIV-04): time in the class is the union of the student's connections inside [startedAt, endedAt];
+// (ATT-03, LIV-04): time in the class is the union of the student's connections inside [startedAt, endedAt];
 // a connection still open counts until the end. Present from `thresholdPct` of the class's length.
 export function deriveAttendance(
   presence: readonly Presence[],

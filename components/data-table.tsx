@@ -19,7 +19,7 @@ type Paging = {
   param?: string;
 };
 
-// Filters and sorting are GET parameters (04 §1): the links keep `query` and only change `page`. A short list with a
+// Filters and sorting are GET parameters: the links keep `query` and only change `page`. A short list with a
 // fixed cap (a team's members, at most 10) leaves the paging out and has no page links.
 export function DataTable<T>(
   props: {
@@ -35,7 +35,7 @@ export function DataTable<T>(
   if (rows.length === 0) return bare ? <EmptyMessage text={empty} /> : <EmptyState text={empty} />;
   return (
     <div className={cn('grid gap-3', !bare && 'surface p-3 sm:p-4')}>
-      {/* Small muted headings in sentence case over a hairline, rows divided by hairlines (08 §4). */}
+      {/* Small muted headings in sentence case over a hairline, rows divided by hairlines. */}
       <Table className="border-separate border-spacing-0 text-[0.8125rem] [&_td]:px-3 [&_td]:py-2.5 [&_td]:whitespace-normal [&_th]:px-3">
         <TableHeader className="[&_tr]:border-0">
           <TableRow className="hover:bg-transparent">

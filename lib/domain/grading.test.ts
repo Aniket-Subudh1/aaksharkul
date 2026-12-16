@@ -9,7 +9,7 @@ const numeric = (value: number, tolerance: number) => ({
   answer: { value, tolerance },
 });
 
-describe('autoGrade (07 §14)', () => {
+describe('autoGrade', () => {
   it.each([
     ['mcq, the key', mcq, { optionId: 'b' }, 2],
     ['mcq, another option', mcq, { optionId: 'a' }, 0],
@@ -31,7 +31,7 @@ describe('autoGrade (07 §14)', () => {
   });
 });
 
-describe('autoGrade, the M04b types (07 §14, TP-06)', () => {
+describe('autoGrade, the M04b types (TP-06)', () => {
   const tf = { type: 'true_false' as const, maxMarks: 1, answer: { truth: true } };
   const blanks = {
     type: 'fill_blank' as const,
@@ -92,7 +92,7 @@ describe('normalizeBlank', () => {
   });
 });
 
-describe('rubricTotal (07 §14)', () => {
+describe('rubricTotal', () => {
   it.each([
     [[2, 2, 2], 6],
     [[0.1, 0.2], 0.3],
@@ -102,7 +102,7 @@ describe('rubricTotal (07 §14)', () => {
   });
 });
 
-describe('attemptTotal (07 §14)', () => {
+describe('attemptTotal', () => {
   it('adds every question, at 2 decimals', () => {
     expect(attemptTotal(['a', 'b'], { a: { marks: 1.005 }, b: { marks: 2 } })).toBe(3.01);
   });
@@ -115,7 +115,7 @@ describe('attemptTotal (07 §14)', () => {
   });
 });
 
-describe('quizAveragePct (07 §14)', () => {
+describe('quizAveragePct', () => {
   it.each([
     [
       [

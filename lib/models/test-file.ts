@@ -1,7 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { TEST_FILE_KINDS, TEST_FILE_STATUSES } from '@/lib/schemas/assessment';
 
-// M04b (TP-12, 05 §5.2f): a PDF or Excel file the worker made from a test's results — the staff's Excel export and
+// M04b (TP-12): a PDF or Excel file the worker made from a test's results — the staff's Excel export and
 // reports PDF (one of each per test, `submissionId` null) or a taker's scorecard and certificate (one of each per
 // counted attempt). Asking again makes it anew under a new key; the old object is deleted once the new one is up.
 const testFileSchema = new Schema(

@@ -1,11 +1,11 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
-/* Light only since 16 Dec 2026 (08 §4). Nothing sets data-theme="dark"; the variant stays so the stock `dark:` classes
+/* Light only since 16 Dec 2026. Nothing sets data-theme="dark"; the variant stays so the stock `dark:` classes
    in the vendored primitives never follow the OS setting, which is what Tailwind's default `dark` variant does. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* Home's column charts (08 §6), without script: a column (`data-col`) lights up in saffron and shows its numbers while
+/* Home's column charts, without script: a column (`data-col`) lights up in saffron and shows its numbers while
    the pointer or focus is on it, and the one the chart points to (`data-lit`) does while no other column has them. */
 @custom-variant lit (&:where([data-col]:is(:hover, :focus-visible) *, [data-chart]:not(:has([data-col]:is(:hover, :focus-visible))) [data-lit] *));
 
@@ -100,7 +100,7 @@
 /* Saffron and white (Aniket, 15–16 Dec 2026): the Swaraloka dashboard by Nija Works copied as measured, with its orange
    as saffron, the FleetYo sidebar by the same studio, and Creative Mind's lesson player (Shakuro). A grey page, white
    cards on a hairline, ink for text and the main button, and saffron for what is done, current or live. Saffron is a
-   fill: as text on white it is 2.5 : 1, so text in that colour is `brand-ink`. See docs/08-UI-SYSTEM.md §4. */
+   fill: as text on white it is 2.5 : 1, so text in that colour is `brand-ink`. */
 :root {
   --radius: 0.75rem;
   --background: #f3f5f7;
@@ -160,7 +160,7 @@
   }
 }
 
-/* A card: white on a hairline, 20 px corners (Swaraloka). No accent stripes (08 §1). */
+/* A card: white on a hairline, 20 px corners (Swaraloka). No accent stripes. */
 @utility surface {
   @apply bg-card text-card-foreground ring-border rounded-2xl ring-1;
 }
@@ -174,7 +174,7 @@
   &:focus-visible .icon-chip:not(:has(img)) {
     @apply bg-foreground text-background ring-foreground;
   }
-  /* A duotone icon's 20% layer turns white on the filled chip and reads as a smudge (08 §1). */
+  /* A duotone icon's 20% layer turns white on the filled chip and reads as a smudge. */
   &:hover .icon-chip:not(:has(img)) path[opacity],
   &:focus-visible .icon-chip:not(:has(img)) path[opacity] {
     display: none;
@@ -229,7 +229,7 @@
   @apply bg-card text-foreground ring-border inline-grid shrink-0 place-items-center rounded-md ring-1 transition-colors;
 }
 
-/* Rendered rich text (08 §4): the course plan, syllabus and lesson descriptions, and the editor's own surface. */
+/* Rendered rich text: the course plan, syllabus and lesson descriptions, and the editor's own surface. */
 .prose-lms {
   display: grid;
   gap: 0.75rem;
@@ -270,7 +270,7 @@
   text-underline-offset: 0.18em;
 }
 
-/* A quote is a tinted box, not a side stripe (08 §1). */
+/* A quote is a tinted box, not a side stripe. */
 .prose-lms blockquote {
   border-radius: 0.75rem;
   background: var(--muted);

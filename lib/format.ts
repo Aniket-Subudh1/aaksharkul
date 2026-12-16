@@ -16,7 +16,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   candidate: 'Candidate',
 };
 
-// The courseware's six course types (labels only; the credits decide the features, 01 §6).
+// The courseware's six course types (labels only; the credits decide the features).
 export const COURSE_TYPE_LABEL: Record<(typeof COURSE_TYPES)[number], string> = {
   core: 'Core',
   domain: 'Domain',
@@ -86,7 +86,7 @@ export function formatTimeSeconds(date: Date): string {
   return secondFormat.format(date).replace(/\b(am|pm)$/i, (m) => m.toUpperCase());
 }
 
-// `12 Oct 2026, 10:30 AM` (08 §7); en-IN prints the meridiem in lower case.
+// `12 Oct 2026, 10:30 AM`; en-IN prints the meridiem in lower case.
 export function formatDateTime(date: Date): string {
   return dateTimeFormat.format(date).replace(/\b(am|pm)$/i, (m) => m.toUpperCase());
 }
@@ -131,7 +131,7 @@ const TONE: Record<string, Tone> = {
   low: 'danger',
 };
 
-// The one place a status becomes a Badge variant (08 §4).
+// The one place a status becomes a Badge variant.
 export function statusTone(status: string): Tone {
   return TONE[status] ?? 'secondary';
 }
@@ -148,12 +148,12 @@ export function initials(name: string): string {
 
 const pctFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 
-// `74%`, `66.67%` (08 §7): up to two decimals, no trailing zeros.
+// `74%`, `66.67%`: up to two decimals, no trailing zeros.
 export function formatPct(value: number): string {
   return `${pctFormat.format(value)}%`;
 }
 
-// Marks kept unrounded and shown at 2 dp (07 §1), with no trailing zeros: `28.53`, `12`.
+// Marks kept unrounded and shown at 2 dp, with no trailing zeros: `28.53`, `12`.
 export function formatMarks(value: number): string {
   return pctFormat.format(roundHalfUp(value, 2));
 }
@@ -196,7 +196,7 @@ export const keptBy = (coordinator: { name: string } | null) =>
     ? `Kept by ${coordinator.name}, the course coordinator.`
     : 'Kept by the administrators until the course has a coordinator.';
 
-// M06 (07 §2–3): the Examination Policy's theory parts, the internal rubrics' criteria, and a student's trend.
+// M06: the Examination Policy's theory parts, the internal rubrics' criteria, and a student's trend.
 export const PART_LABEL: Record<TheoryPart, string> = {
   midTerm1: 'Mid-term I',
   midTerm2: 'Mid-term II',
@@ -224,7 +224,7 @@ export const TREND_LABEL: Record<Trend, string> = {
   insufficient: 'Too few results',
 };
 
-// M10 (07 §7): engagement's bands, signals and trend.
+// M10: engagement's bands, signals and trend.
 export const BAND_LABEL: Record<EngagementBand, string> = { high: 'High', medium: 'Medium', low: 'Low' };
 export const NEED_LABEL: Record<OfferingNeed, string> = {
   draft: 'Still a draft',
@@ -299,7 +299,7 @@ const ORDINAL_SUFFIX: Record<Intl.LDMLPluralRule, string> = {
 // 1st, 2nd, 3rd, 11th, 22nd.
 export const ordinal = (n: number) => `${n}${ORDINAL_SUFFIX[ORDINAL.select(n)]}`;
 
-// "Due in 2 days" for a deadline badge (08 §7); minutes in the last hour, hours in the last two days.
+// "Due in 2 days" for a deadline badge; minutes in the last hour, hours in the last two days.
 export function formatDue(due: Date, now: Date): string {
   const minutes = (due.getTime() - now.getTime()) / 60_000;
   if (minutes <= 0) return 'Closed';

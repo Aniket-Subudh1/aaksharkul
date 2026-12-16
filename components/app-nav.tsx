@@ -33,7 +33,7 @@ type Group = { label: string; items: Item[] };
 
 const STAFF: Role[] = ['faculty', 'dean', 'hod', 'admin'];
 
-// FleetYo's labelled groups (Aniket, 16 Dec 2026; 08 §3). A user with several roles sees the union; `roles` absent
+// FleetYo's labelled groups (Aniket, 16 Dec 2026). A user with several roles sees the union; `roles` absent
 // means everyone. Notifications is the bell in the top bar, and Profile and Sign out are in the account menu.
 const NAV: Group[] = [
   {

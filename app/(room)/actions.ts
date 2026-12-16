@@ -102,7 +102,7 @@ export const muteParticipant = action(
   },
 );
 
-// Everyone's microphone but the host's own; the worker reaches them all (04 §3).
+// Everyone's microphone but the host's own; the worker reaches them all.
 export const muteEveryone = action({ input: RoomRef, roles: ASSIGNABLE_ROLES }, async ({ sessionId }, viewer) => {
   await requireRoomHost(viewer, sessionId);
   await liveRoom(sessionId);
@@ -307,7 +307,7 @@ export const stopRecording = action({ input: RoomRef, roles: ASSIGNABLE_ROLES },
 
 // --- Polls (M03c T6, mock-ups R3-B A and R3-C): one open at a time. Starting, ending and showing results tell everyone
 // in the room (`poll`), whose pages read the polls again; answers are counted for hosts as they come in. Not audited:
-// a poll is no record (01 §4). ---
+// a poll is no record. ---
 
 export const createPoll = action(
   { input: CreatePoll, roles: ASSIGNABLE_ROLES },

@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// M04 T10. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD (10 §3). CUTM1602 is a credit course
+// M04 T10. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD. CUTM1602 is a credit course
 // with CO1–CO3, taught by faculty1 to student01–student20. Each run makes its own quiz, so runs never collide.
 const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';

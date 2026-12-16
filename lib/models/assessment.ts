@@ -22,7 +22,7 @@ const criterionSchema = new Schema({
   maxMarks: { type: Number, required: true, min: 0.01, max: 1000 },
 });
 
-// The key of an objective question. It never reaches a student's browser (09 §10): toStudentAssessment leaves it out.
+// The key of an objective question. It never reaches a student's browser: toStudentAssessment leaves it out.
 // mcq: optionId · msq: optionIds (a set) · ordering: optionIds (the right order) · numeric: value ± tolerance ·
 // true_false: truth. Fill-in-the-blank keys are `blanks`, matching keys are `pairs` themselves.
 const answerKeySchema = new Schema(
@@ -54,7 +54,7 @@ const testCaseSchema = new Schema({
   weight: { type: Number, required: true, min: 1, max: 10 },
 });
 
-// TP-09 (05 §5.1): a code question's languages, a starter for each, its limits and its tests. Hidden tests never reach
+// TP-09: a code question's languages, a starter for each, its limits and its tests. Hidden tests never reach
 // a student (toStudentItem); every test is run when the attempt is graded.
 const codeSchema = new Schema(
   {
@@ -146,7 +146,7 @@ const assessmentSchema = new Schema(
     offeringId: { type: Schema.Types.ObjectId, default: null },
     ownerIds: { type: [Schema.Types.ObjectId], default: [] },
     mode: { type: String, enum: ASSESSMENT_MODES, required: true },
-    // M06 (Q-41): the theory part its published marks count toward; null is not counted (07 §2).
+    // M06 (Q-41): the theory part its published marks count toward; null is not counted.
     countsToward: { type: String, enum: COUNTS_TOWARD, default: null },
     title: { type: String, required: true, trim: true, maxlength: 160 },
     instructions: { type: Schema.Types.Mixed },
@@ -174,7 +174,7 @@ const assessmentSchema = new Schema(
       ],
       default: [],
     },
-    // TP-08: null when the test is not proctored. Fixed once anyone has started, like the other settings (07 §15).
+    // TP-08: null when the test is not proctored. Fixed once anyone has started, like the other settings.
     proctoring: {
       type: new Schema(
         {
@@ -192,7 +192,7 @@ const assessmentSchema = new Schema(
       ),
       default: null,
     },
-    // TP-11 (07 §19): when results go out and what they show. `setBy` chose the rule, and is the actor the audit log
+    // TP-11: when results go out and what they show. `setBy` chose the rule, and is the actor the audit log
     // names when the rule publishes them.
     results: {
       type: new Schema(
@@ -220,7 +220,7 @@ const assessmentSchema = new Schema(
       ),
       default: () => ({}),
     },
-    // When the daily proctorRetention job deleted this test's camera snapshots (05 §8).
+    // When the daily proctorRetention job deleted this test's camera snapshots.
     snapshotsDeletedAt: { type: Date, default: null },
     // Open or closed is derived from the dates and now (windowState, lib/domain/attempts.ts).
     status: { type: String, enum: ASSESSMENT_STATUSES, required: true, default: 'draft' },
@@ -243,7 +243,7 @@ assessmentSchema.index({ 'items.coIds': 1 });
 assessmentSchema.index({ ownerIds: 1, closesAt: -1, _id: -1 });
 // The hourly sweep's tests whose results go out by themselves once closed (TP-11).
 assessmentSchema.index({ 'results.release': 1, status: 1, closesAt: 1 });
-// The daily proctorRetention job: tests with camera snapshots whose results went out long enough ago (05 §8).
+// The daily proctorRetention job: tests with camera snapshots whose results went out long enough ago.
 assessmentSchema.index({ 'proctoring.camera': 1, snapshotsDeletedAt: 1, resultsPublishedAt: 1 });
 
 export type AssessmentDoc = InferSchemaType<typeof assessmentSchema>;

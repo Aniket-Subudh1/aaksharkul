@@ -67,7 +67,7 @@ const LevelChip = ({ level }: { level: number }) => (
   <span className={cn(levelTone(level), !level && 'ring-border/80 ring-1')}>{level}</span>
 );
 
-// CPP-09 (07 §4): the record as the worker wrote it, with the settings and the map it used, so a printout always reads
+// CPP-09: the record as the worker wrote it, with the settings and the map it used, so a printout always reads
 // against the grid it came from (A-181).
 function Attainment({
   offeringId,

@@ -131,7 +131,7 @@ export async function lockOffering(
   return { outcome: 'locked', incomplete: incomplete.total };
 }
 
-// `compute/lockOffering` (06 §6): one course of a "Lock the complete courses" run, locked only when every student's
+// `compute/lockOffering`: one course of a "Lock the complete courses" run, locked only when every student's
 // marks are complete. Counting the course and finishing the run is one update, so the run finishes exactly once.
 export async function lockForRun(job: LockOfferingJob, now: Date): Promise<void> {
   const result = await lockOffering(job.offeringId, job.actorId, now);

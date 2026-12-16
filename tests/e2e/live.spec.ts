@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// M03 T10. The LiveKit server runs with livekit.yaml, whose webhooks reach this build on port 3100 (11 §3.1);
+// M03 T10. The LiveKit server runs with livekit.yaml, whose webhooks reach this build on port 3100;
 // Chromium fakes the camera and microphone (playwright.config.ts). Fixture users come from `npm run db:seed:e2e`.
 const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';

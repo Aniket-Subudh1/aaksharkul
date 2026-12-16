@@ -15,7 +15,7 @@ import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { User } from '@/lib/models/user';
 
-// M18 T6 (M11 T2.1, 10 §1): the volume the capacity targets name, for query plans and the k6 scripts in tests/load.
+// M18 T6 (M11 T2.1): the volume the capacity targets name, for query plans and the k6 scripts in tests/load.
 // Run it after `scripts/seed.ts --e2e`, on a local database whose name ends in `_load`, and nowhere else: it adds
 // 30,000 students, 300 classes of the seeded courses with eight lessons each, five enrolments a student, and the rows
 // that grow with students (internal marks, notifications, lesson progress, attendance at four finished classes, an

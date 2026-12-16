@@ -24,7 +24,7 @@ import type { ActionResult } from '@/lib/errors';
 
 type Item = { id: string; label: string; node: ReactNode };
 
-// Drag to reorder (M03b, 08 §1): a handle in front of each server-rendered row. A pointer starts a drag after 5 px; a
+// Drag to reorder (M03b): a handle in front of each server-rendered row. A pointer starts a drag after 5 px; a
 // keyboard user tabs to the handle, presses Space, moves with the arrows and drops with Space. The dropped order shows
 // at once and is sent whole to `action` as `ids[]`; if the save fails the list returns to the saved order. The rows'
 // own ⋮ menus carry "Move up / down", so nothing depends on dragging.

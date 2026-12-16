@@ -3,7 +3,7 @@ import { istDateTime, objectId, richText } from '@/lib/schemas/common';
 import { BLOOM_LEVELS } from '@/lib/schemas/structure';
 import { UploadedFile } from '@/lib/schemas/uploads';
 
-// The M04 modes, and M04b's coding modes (TP-09, from M05); M07 adds project_review (05 §5.1).
+// The M04 modes, and M04b's coding modes (TP-09, from M05); M07 adds project_review.
 export const ASSESSMENT_MODES = [
   'quiz',
   'written_test',
@@ -17,7 +17,7 @@ export const ASSESSMENT_MODES = [
 export type AssessmentMode = (typeof ASSESSMENT_MODES)[number];
 export const RECORD_MODES = ['learning_record', 'lab_record'] as const satisfies readonly AssessmentMode[];
 
-// M06 (Q-41, 07 §2): the theory part a credit course's assessment counts toward. A form posts `none` for "Not counted";
+// M06 (Q-41): the theory part a credit course's assessment counts toward. A form posts `none` for "Not counted";
 // a form without the field (no theory credits, a standalone test) leaves it as it is.
 export const COUNTS_TOWARD = ['midTerm1', 'midTerm2', 'assignment'] as const;
 export type CountsToward = (typeof COUNTS_TOWARD)[number];
@@ -46,7 +46,7 @@ export const OBJECTIVE_TYPES = [
   'matching',
   'ordering',
 ] as const satisfies readonly ItemType[];
-// The types that can earn part of their marks (07 §14, TP-06).
+// The types that can earn part of their marks (TP-06).
 export const PARTIAL_TYPES = ['msq', 'fill_blank', 'matching', 'ordering'] as const satisfies readonly ItemType[];
 const OBJECTIVE = ['mcq', 'msq', 'true_false', 'numeric', 'fill_blank', 'matching', 'ordering'] as const;
 
@@ -86,7 +86,7 @@ export const SUBMISSION_STATUSES = ['in_progress', 'submitted', 'graded'] as con
 export const ATTEMPT_POLICIES = ['best', 'last'] as const;
 export type AttemptPolicy = (typeof ATTEMPT_POLICIES)[number];
 
-// 05 §5.1–5.2 bounds. An offering holds at most MAX_ASSESSMENTS (A-102), so its lists are single bounded reads.
+// Bounds. An offering holds at most MAX_ASSESSMENTS (A-102), so its lists are single bounded reads.
 export const ASSESSMENT_LIMITS = {
   perOffering: 200,
   items: 100,
@@ -109,7 +109,7 @@ export const ASSESSMENT_LIMITS = {
   template: 2000,
   extraTime: 200,
   spentSec: 600,
-  // TP-09 (05 §5.1): code questions; inputs and expected outputs 8 KB, a student's code 64 KB.
+  // TP-09: code questions; inputs and expected outputs 8 KB, a student's code 64 KB.
   codeItems: 5,
   languages: 10,
   testCases: 15,
@@ -119,7 +119,7 @@ export const ASSESSMENT_LIMITS = {
   runLimit: 30,
 } as const;
 
-// What happened to one run of a test (06 §4.4); "wrong_answer" is ours, from comparing outputs (07 §14).
+// What happened to one run of a test; "wrong_answer" is ours, from comparing outputs.
 export const RUN_STATUSES = [
   'accepted',
   'wrong_answer',
@@ -181,7 +181,7 @@ export const SaveInstructions = z.object({ assessmentId: objectId, instructions:
 
 // M04b: an assessment is found by its own id; access comes from it (its course or its owners), never from a posted course.
 export const AssessmentRef = z.object({ assessmentId: objectId });
-// AC-M05-06 (09 §11): a new attempt starts only once the taker has ticked that they read the rules — on a proctored
+// AC-M05-06: a new attempt starts only once the taker has ticked that they read the rules — on a proctored
 // test, exactly what is watched. Continuing an attempt asks nothing.
 export const StartAttempt = AssessmentRef.extend({ agree: z.stringbool().default(false) });
 export const ItemRef = z.object({ ...AssessmentRef.shape, itemId: objectId });
@@ -353,7 +353,7 @@ const NO_PARTS: ItemParts = {
 export const BLANK = /_{3,}/g;
 
 // Rows become options, blanks, pairs and criteria. Negative marks and partial credit apply only where they mean
-// something (07 §14).
+// something.
 export const ItemInput = ItemFields.transform((input, ctx) => {
   const fail = (path: string, message: string) => {
     ctx.addIssue({ code: 'custom', path: [path], message });
@@ -609,7 +609,7 @@ export const SetExtraTime = z.object({
   minutes: z.coerce.number().int('Use whole minutes.').min(0).max(600, 'Give at most 600 minutes.'),
 });
 
-// --- Proctoring and the live monitor (M04b, TP-08; the rules are 07 §15) ---
+// --- Proctoring and the live monitor (M04b, TP-08) ---
 
 // Serious warnings count towards the limit that hands an attempt in, and towards the penalty; the others are recorded.
 export const HARD_EVENTS = ['fullscreen_exit', 'left_page', 'second_device'] as const;
@@ -705,7 +705,7 @@ export const MessageTakers = z.object({
 });
 export const WaivePenalty = z.object({ ...SubmissionRef.shape, waived: z.stringbool() });
 
-// --- Results (M04b, TP-11; the rules are 07 §19) ---
+// --- Results (M04b, TP-11) ---
 
 // manual: published by hand once it closes and all is marked (M04) · on_close: published by itself then · instant:
 // each person sees their marks once their attempt is marked; ranks wait for the published results.

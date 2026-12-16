@@ -473,7 +473,7 @@ function outcomesFromList(lines: readonly string[], note: Note): { cos: Imported
   return { cos, numbered };
 }
 
-// "One page" imports (06 §4.8): a numeric id, or a URL on the courseware host whose path is /course/<id>. Anything
+// "One page" imports: a numeric id, or a URL on the courseware host whose path is /course/<id>. Anything
 // else is refused, so the importer cannot be pointed at another host.
 export function coursewarePageId(input: string, baseUrl: string): number | null {
   const text = input.trim();

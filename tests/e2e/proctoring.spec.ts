@@ -65,7 +65,7 @@ test('a teacher proctors a quiz; leaving full screen is a warning the monitor se
   await faculty.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
   await expect(faculty.getByRole('link', { name: /Live monitor/ })).toBeVisible();
 
-  // The lobby says what is watched (09 §11) and checks that this browser can go full screen.
+  // The lobby says what is watched and checks that this browser can go full screen.
   const student = await signedIn(browser, 'student03@seed.cutm.test');
   await student.getByRole('link', { name: QUIZ }).click();
   await expect(student.getByText('This test is proctored.', { exact: false })).toBeVisible();

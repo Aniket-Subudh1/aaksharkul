@@ -17,7 +17,7 @@ const EVENT: IcsEvent = {
 
 const unfold = (ics: string) => ics.replace(/\r\n /g, '');
 
-describe('meetingIcs (06 §8.7)', () => {
+describe('meetingIcs', () => {
   it('writes one event naming only the person it is sent to', () => {
     expect(meetingIcs(EVENT)).toBe(
       [

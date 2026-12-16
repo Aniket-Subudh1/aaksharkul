@@ -29,7 +29,7 @@ import { User } from '@/lib/models/user';
 import { Password } from '@/lib/schemas/auth';
 import { SETTINGS } from '@/lib/schemas/settings';
 
-// Development data (10 §3). Safe to run again: every record is inserted only if it is missing.
+// Development data. Safe to run again: every record is inserted only if it is missing.
 // With --e2e the fixture users also get a password (E2E_PASSWORD, set in .env.e2e) and an active account, and an
 // administrator is created; without it they stay invited unless SEED_PASSWORD is set, which does the same.
 // The courses are real CUTM courses (codes, titles and T-P-Pj from the Course Repository); CUTM1535's content is
@@ -95,7 +95,10 @@ const engineering = found(
   await upsert(School, { code: 'SOET' }, { code: 'SOET', name: 'School of Engineering and Technology' }),
   'school SOET',
 );
-await Department.updateMany({ _id: { $in: [department._id, mathematics._id] } }, { $set: { schoolId: engineering._id } });
+await Department.updateMany(
+  { _id: { $in: [department._id, mathematics._id] } },
+  { $set: { schoolId: engineering._id } },
+);
 
 // NBA's twelve programme outcomes for B.Tech, and CPP-02's PSO titles.
 const BTECH_POS = [

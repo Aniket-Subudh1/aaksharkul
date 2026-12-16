@@ -195,7 +195,7 @@ describe('code questions in the builder (TP-09)', () => {
   });
 });
 
-describe('taking a code question (TP-09, 09 §10)', () => {
+describe('taking a code question (TP-09)', () => {
   it('never sends a hidden test to the person taking it', async () => {
     const w = await world();
     await start(w, w.student);
@@ -264,7 +264,7 @@ describe('taking a code question (TP-09, 09 §10)', () => {
   });
 });
 
-describe('grading code (TP-09, LAB-05, 07 §14)', () => {
+describe('grading code (TP-09, LAB-05)', () => {
   it('runs every test after hand-in and marks by the weight passed, once', async () => {
     const w = await world();
     const sid = await start(w, w.student);

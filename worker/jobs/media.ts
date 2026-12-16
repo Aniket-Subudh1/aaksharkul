@@ -83,7 +83,7 @@ export function startMediaWorker(redisUrl: string): Worker<MediaJob, void, 'tran
   const worker = new Worker<MediaJob, void, 'transcodeLesson'>(
     'media',
     (job: Job<MediaJob, void, 'transcodeLesson'>) => transcodeLesson(MediaJob.parse(job.data)),
-    // CPU-bound: one transcode at a time per worker instance (02 §8).
+    // CPU-bound: one transcode at a time per worker instance.
     { connection: new Redis(redisUrl, { maxRetriesPerRequest: null }), concurrency: 1 },
   );
   worker.on('failed', (job, error) => {

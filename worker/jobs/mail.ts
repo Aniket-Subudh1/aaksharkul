@@ -110,7 +110,7 @@ async function coursePlanPublished(offeringId: string, version: number): Promise
   }
 }
 
-// M03c T4: one `mail/send` per person named, each with its own calendar file naming only them (06 §8.7). The job ids make
+// M03c T4: one `mail/send` per person named, each with its own calendar file naming only them. The job ids make
 // a re-run of this sequence a no-op, so an edit that only adds people sends to the new ones alone; a host's "Send again"
 // (`resentAt`) is a new one. T14 (decision 9): everyone's link is their own, and the passcode goes with it.
 async function meetingInvites(job: Extract<MailJob, { kind: 'meetingInvites' }>): Promise<void> {

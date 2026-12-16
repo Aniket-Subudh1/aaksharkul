@@ -9,7 +9,7 @@ const pool = (easy: number, medium: number, hard: number): Candidate[] => [
 const none = { easy: 0, medium: 0, hard: 0 };
 const recruitment = { easy: 30, medium: 45, hard: 25 };
 
-describe('allocate (07 §14, TP-05)', () => {
+describe('allocate (TP-05)', () => {
   it.each([
     [15, recruitment, { easy: 4, medium: 7, hard: 4 }],
     [10, recruitment, { easy: 3, medium: 5, hard: 2 }],

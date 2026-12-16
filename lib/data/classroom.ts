@@ -82,7 +82,7 @@ async function teachingScope(viewer: Viewer) {
 }
 
 // Admin sees every offering; faculty theirs; a head of department or a dean those they oversee; a student the active or
-// completed offerings they are enrolled in (09 §3). The same rules decide who may open a classroom.
+// completed offerings they are enrolled in. The same rules decide who may open a classroom.
 async function offeringScope(viewer: Viewer) {
   if (viewer.roles.includes('admin')) return {};
   return {
@@ -246,7 +246,7 @@ export type HomeSummary = {
     activeOfferings: number;
     users: number;
     invited: number;
-    // The current term's offerings by their first gap (08 §6); null when no term exists.
+    // The current term's offerings by their first gap; null when no term exists.
     // Active accounts by role (a person with two roles counts in both).
     people: Record<Role, number>;
     readiness: ({ term: { id: string; code: string } } & OfferingNeeds) | null;
@@ -307,7 +307,7 @@ async function studentSummary(studentId: string): Promise<NonNullable<HomeSummar
   ]);
   const codeOf = new Map(courses.map((c) => [String(c._id), c.code]));
   const markedOf = new Map(marked.map((row) => [String(row._id), row]));
-  // Each offering's own copy of the evaluation policy decides its minimum (05 §3.8), as on the People tab; a skill
+  // Each offering's own copy of the evaluation policy decides its minimum, as on the People tab; a skill
   // course counts lessons, not live classes (SKL-04), so it has none here.
   const fallback = active.some((o) => !SETTINGS.evaluation.schema.safeParse(o.evaluation).success)
     ? (await getSettings('evaluation')).attendanceMinPct
@@ -418,7 +418,7 @@ export type Classroom = {
   stats: { modules: number; lessons: number; videoSec: number; students: number };
 };
 
-// M18 T2 (02 §5.3): what the header shows beside the offering's own fields, the same for whoever asks, so it is cached.
+// M18 T2: what the header shows beside the offering's own fields, the same for whoever asks, so it is cached.
 // The ids come from the offering, which is read for every request, so a change of teachers asks under a new key. The
 // tags expire the rest: the count of students (`classroom`), the lesson totals (`content`), the course's code and title
 // (`course`) and the term's name (`structure`). A person's name changes only by an import, and shows after the entry's
@@ -658,7 +658,7 @@ export type RosterRow = {
     attendancePct: number | null;
     watchedMin: number;
     lastActiveAt: Date | null;
-    // SKL-02 (M04 T9): distinct quizzes with an attempt, and the average of the published ones (07 §14).
+    // SKL-02 (M04 T9): distinct quizzes with an attempt, and the average of the published ones.
     quizzesAttempted: number;
     quizAvgPct: number | null;
   } | null;
@@ -850,7 +850,7 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
     };
   };
   const liveById = new Map(live.map((row) => [String(row._id), row]));
-  // The offering's own copy of the evaluation policy decides (05 §3.8); one made before it had the field uses today's.
+  // The offering's own copy of the evaluation policy decides; one made before it had the field uses today's.
   const policy = SETTINGS.evaluation.schema.safeParse(offering.evaluation);
   const minPct = skill
     ? null
@@ -967,7 +967,7 @@ export type ClassProgress = {
   attendancePct: number | null;
 };
 
-// "How the class is doing" on a teacher's Overview (M03b). Bounded by the offering's students (02 §11) and lessons.
+// "How the class is doing" on a teacher's Overview (M03b). Bounded by the offering's students and lessons.
 export async function getClassProgress(offeringId: string): Promise<ClassProgress | null> {
   const viewer = await requireViewer();
   if ((await offeringAccess(viewer, offeringId)) === 'learn') return null;

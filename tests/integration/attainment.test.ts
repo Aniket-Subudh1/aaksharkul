@@ -39,9 +39,9 @@ import {
   signInAs,
 } from '../factories';
 
-// M09 (07 §4–5): attainment worked out by the real compute worker from real tests, attempts and end-semester rows.
+// M09: attainment worked out by the real compute worker from real tests, attempts and end-semester rows.
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
-// 07 §4's example has the theory external out of 50: the other theory parts make up the rest of 100.
+// The worked example has the theory external out of 50: the other theory parts make up the rest of 100.
 const POLICY = SETTINGS.evaluation.schema.parse({ theoryMidTerm1: 20, theoryMidTerm2: 20, theoryEndSem: 50 });
 const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 // The worked example's marks: q1 (CO1, 5), q2 (CO2, 5), a1 (CO2, 10), a2 (CO3, 10), end-sem /50 (null: AB).
@@ -225,7 +225,7 @@ async function marked(w: World, questions: { co: Types.ObjectId; max: number }[]
   return test;
 }
 
-// 07 §4's two tests and end-semester rows (the theory external out of 50).
+// The worked example's two tests and end-semester rows (the theory external out of 50).
 async function example(w: World, endSem = true) {
   await marked(
     w,
@@ -264,7 +264,7 @@ async function finished(jobId: string) {
   await job?.waitUntilFinished(queueEvents);
 }
 
-describe('working attainment out (07 §4)', () => {
+describe('working attainment out', () => {
   it('stores the documented example from real attempts and end-semester rows (AC-M09-01)', async () => {
     const w = await world();
     await example(w);
@@ -475,7 +475,7 @@ describe('what queues it (EXM-06)', () => {
   }, 30_000);
 });
 
-describe('who reads it (09 §2)', () => {
+describe('who reads it', () => {
   it('its teacher, its department’s head and admins; a student gets none, another department 404', async () => {
     const w = await world(1);
     await recomputeAttainment(w.id, new Date());

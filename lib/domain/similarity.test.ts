@@ -10,7 +10,7 @@ int main(void) {
   return 0;
 }`;
 
-describe('similarity (07 §19)', () => {
+describe('similarity', () => {
   it('ignores comments, case and spacing', () => {
     expect(tokens('int  A = 1; // the count\n/* note */ RETURN a;')).toEqual(['int', 'a', '1', 'return', 'a']);
   });

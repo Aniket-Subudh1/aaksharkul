@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { istDate, istTime, objectId, richText } from '@/lib/schemas/common';
 
-// M07 (05 §6, 07 §12–13).
+// M07.
 export const PROJECT_STATUSES = ['active', 'completed'] as const;
 export const TASK_STATUSES = ['backlog', 'in_progress', 'review', 'done'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];

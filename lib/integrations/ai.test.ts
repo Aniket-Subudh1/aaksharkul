@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// M09 (06 §4.7): the two suggestions with OpenAI's client replaced, so what is asked and what is kept can be read.
+// M09: the two suggestions with OpenAI's client replaced, so what is asked and what is kept can be read.
 vi.mock('@/lib/env', () => ({
   env: () => ({ OPENAI_API_KEY: 'sk-unit', OPENAI_MODEL: 'gpt-unit', LOG_LEVEL: 'error' }),
 }));

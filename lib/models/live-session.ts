@@ -35,7 +35,7 @@ const liveSessionSchema = new Schema(
     // `ls-<sessionId>`: the live engine's room.
     roomName: { type: String, required: true },
     attendanceMode: { type: String, enum: ATTENDANCE_MODES, required: true },
-    // Set once derived attendance is written (07 §10).
+    // Set once derived attendance is written.
     finalizedAt: { type: Date, default: null },
     // M03c T2: what students may do in the room; a host turns each off and on while the class runs.
     studentsMay: {
@@ -53,7 +53,7 @@ const liveSessionSchema = new Schema(
       },
     ],
     // M03c T4, meetings only: the hosts (the scheduler first), the members from the LMS and the guests by email.
-    // `sequence` numbers the invitation, so calendars replace an earlier one (06 §8.7). T14 (decision 9): `passcode`,
+    // `sequence` numbers the invitation, so calendars replace an earlier one. T14 (decision 9): `passcode`,
     // six digits, is asked of anyone joining by their personal link without signing in; meetings scheduled before it
     // have none (A-220).
     meeting: {
@@ -133,7 +133,7 @@ const liveSessionSchema = new Schema(
 
 liveSessionSchema.index({ offeringId: 1, scheduledStart: -1 });
 liveSessionSchema.index({ status: 1, scheduledEnd: 1 });
-// The hourly sweep's "ended but not finalized" (05 §4.3).
+// The hourly sweep's "ended but not finalized".
 liveSessionSchema.index({ status: 1, finalizedAt: 1 });
 liveSessionSchema.index({ roomName: 1 }, { unique: true });
 // M03c T4: the Meetings page lists the meetings a person hosts or is invited to; a guest's link finds theirs.

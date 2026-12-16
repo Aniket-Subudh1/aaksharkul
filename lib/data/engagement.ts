@@ -37,7 +37,7 @@ type Counter =
   | 'onTimeSubmissions';
 export type EngagementRow = { offeringId: string; studentId: string; at: Date; inc: Partial<Record<Counter, number>> };
 
-// 05 §7.1: per-day counters (IST day of `at`), only ever `$inc` upserts (04 §3 S9). The live-class finalize job and the
+// Per-day counters (IST day of `at`), only ever `$inc` upserts. The live-class finalize job and the
 // assessment sweep write them as well as requests, and the engagement snapshot (M10) reads them in the worker, so this
 // file imports nothing from next/* or the session.
 export async function addEngagement(rows: readonly EngagementRow[], session?: ClientSession): Promise<void> {
@@ -59,7 +59,7 @@ export async function addEngagement(rows: readonly EngagementRow[], session?: Cl
 
 type Config = SettingsValue<'engagement'>;
 
-// The worker reads settings without Next's cache (02 §5); a stored value a tightened rule refuses counts as the
+// The worker reads settings without Next's cache; a stored value a tightened rule refuses counts as the
 // defaults, as `saveSettings` treats it.
 export async function engagementSettings(): Promise<Config> {
   const stored = await Setting.findById('engagement', { value: 1 }).lean();
@@ -81,7 +81,7 @@ export type StudentEngagement = {
 export type OfferingEngagement = {
   settings: Config;
   window: { firstDay: string; lastDay: string };
-  // Over every active student of the offering, zeros included (07 §7).
+  // Over every active student of the offering, zeros included.
   classP90s: { practice: number; activity: number };
   students: StudentEngagement[];
 };
@@ -89,7 +89,7 @@ export type OfferingEngagement = {
 type Window = { from: Date; to: Date; firstDay: string; lastDay: string };
 const inWindow = (at: Date, w: Window) => at >= w.from && at < w.to;
 
-// T2 (07 §7): every active student's signals, score, band and trend for the current and the previous window, from
+// T2: every active student's signals, score, band and trend for the current and the previous window, from
 // five index-backed reads of the offering. With `onlyStudentId` (the drill-down) the class's daily counters are still
 // read whole, for the P90s, and the other reads are that student's.
 export async function computeOfferingEngagement(
@@ -202,7 +202,7 @@ export async function computeOfferingEngagement(
     return {
       classesAttended: mine.filter((a) => a.present).length,
       classesHeld: mine.length,
-      // 07 §7: videos count since the course began, so both windows read them as they are now.
+      // Videos count since the course began, so both windows read them as they are now.
       videos: videos.map((v) => ({
         watchedSec: watchedOf.get(`${studentId}:${String(v._id)}`) ?? 0,
         durationSec: v.durationSec ?? 0,
@@ -276,7 +276,7 @@ export function readSnapshot(stored: EnrollmentDoc['engagement']): EngagementSna
   };
 }
 
-// T3: the nightly snapshot (06 §6 `compute/engagementSnapshot`): every active student's latest engagement on their
+// T3: the nightly snapshot (`compute/engagementSnapshot`): every active student's latest engagement on their
 // enrolment, in one bulkWrite, so lists and reports read one document per student.
 export async function snapshotEngagement(offeringId: string, now: Date): Promise<{ students: number }> {
   const { students } = await computeOfferingEngagement(offeringId, now);

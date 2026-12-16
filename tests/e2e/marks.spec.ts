@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// M06 T5. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD (10 §3); Playwright starts the worker
+// M06 T5. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD; Playwright starts the worker
 // that works the internal marks out.
 const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';

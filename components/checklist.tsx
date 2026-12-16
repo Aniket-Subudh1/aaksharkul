@@ -17,7 +17,7 @@ export type ChecklistStep = {
   waiting?: string;
 };
 
-// A path through a setup, in order (08 §5.2): what is done, and a link to where the next step is done. The
+// A path through a setup, in order: what is done, and a link to where the next step is done. The
 // highlighted step is the first unfinished one the viewer can do. Used by the course Overview and the catalogue
 // course page.
 export function Checklist({

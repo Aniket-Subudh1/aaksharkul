@@ -15,7 +15,7 @@ const workers = [
   startSyncWorker(env().REDIS_URL),
   startComputeWorker(env().REDIS_URL),
 ];
-// 02 §8. Idempotent: every worker start re-registers the same scheduler. BullMQ types a scheduler id as one of the
+// Idempotent: every worker start re-registers the same scheduler. BullMQ types a scheduler id as one of the
 // queue's job names, so the scheduler is named after the job it adds.
 await computeQueue().upsertJobScheduler(
   'liveSweep',

@@ -171,7 +171,7 @@ function Weekly({ counts }: { counts: number[] }) {
   );
 }
 
-// P2 A: a member table with the metrics and the suggested score (07 §12), the team's weekly commits, the latest ones.
+// P2 A: a member table with the metrics and the suggested score, the team's weekly commits, the latest ones.
 function Github({ view, github }: { view: ProjectView; github: GithubView }) {
   const { project } = view;
   if (!github.ready) {
@@ -264,7 +264,7 @@ function Github({ view, github }: { view: ProjectView; github: GithubView }) {
         />
         <p className="text-muted-foreground text-xs leading-relaxed">
           Suggested score = 35 % regular weeks + 20 % good messages + 15 % not last-minute + 20 % fair share of lines +
-          10 % steady volume (07 §12).
+          10 % steady volume.
         </p>
         {(github.unattributed > 0 || unlinkedMembers.length > 0) && (
           <p className="text-warning flex gap-1.5 text-xs leading-relaxed">
@@ -322,7 +322,7 @@ const MOVE_LABEL: Partial<Record<string, string>> = {
   'done>in_progress': 'Reopen',
 };
 
-// P3 A: four columns, a card per task with the moves its viewer may make (07 §13). No drag and drop.
+// P3 A: four columns, a card per task with the moves its viewer may make. No drag and drop.
 function Board({ view, tasks, here }: { view: ProjectView; tasks: TaskView[]; here: string }) {
   return (
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -407,7 +407,7 @@ function Deadlines({ view }: { view: ProjectView }) {
     <Section
       icon={<PageIcon name="projects" className="size-8" />}
       title="Deadlines"
-      description="Per member, from the board (07 §13). Students send their own tasks for review; the teacher marks them done."
+      description="Per member, from the board. Students send their own tasks for review; the teacher marks them done."
     >
       <DataTable
         bare

@@ -7,7 +7,7 @@ import { exchangeOAuthCode } from '@/lib/integrations/github';
 import { log } from '@/lib/log';
 import { User } from '@/lib/models/user';
 
-// M07 T4 (06 §3): GitHub sends the user back here with a code and the state startGithubLink sealed. The state must name
+// M07 T4: GitHub sends the user back here with a code and the state startGithubLink sealed. The state must name
 // this browser's user at their current session version; the account's id and login are kept, unless another LMS user
 // has already linked that account.
 const back = (result: 'linked' | 'taken' | 'failed') =>

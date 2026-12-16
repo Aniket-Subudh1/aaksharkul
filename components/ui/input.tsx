@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { cn } from '@/lib/cn';
 
-// Local change from shadcn 4.21.4: no shadow; a white field on a hairline with 16 px corners (08 §5.1).
+// Local change from shadcn 4.21.4: no shadow; a white field on a hairline with 16 px corners.
 function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
   return (
     <input

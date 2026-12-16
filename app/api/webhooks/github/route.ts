@@ -5,7 +5,7 @@ import { githubConfigured, verifyWebhook } from '@/lib/integrations/github';
 import { Project } from '@/lib/models/project';
 import { queueGithubSync } from '@/lib/queue';
 
-// M07 T5 (06 §3): GitHub's webhooks. A push to a linked repository queues its project's sync (debounced); every other
+// M07 T5: GitHub's webhooks. A push to a linked repository queues its project's sync (debounced); every other
 // event is acknowledged, so GitHub does not resend it. A body whose signature does not match is refused.
 const Push = z.object({ repository: z.object({ name: z.string(), owner: z.object({ login: z.string() }) }) });
 

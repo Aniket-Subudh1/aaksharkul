@@ -1,6 +1,6 @@
 const IST_OFFSET_MS = 330 * 60_000;
 
-// `<input type="datetime-local">` carries no zone; the server reads it as IST (06 §2).
+// `<input type="datetime-local">` carries no zone; the server reads it as IST.
 export function parseIstLocal(local: string): Date {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(local);
   if (!match) throw new RangeError(`Not an IST date-time: ${local}`);

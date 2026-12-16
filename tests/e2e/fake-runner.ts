@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 
-// M05 T9 / M04b phase D: a stand-in for Judge0's batch API (06 §4.4) on Judge0's port, for the e2e run — CI cannot run
+// M05 T9 / M04b phase D: a stand-in for Judge0's batch API on Judge0's port, for the e2e run — CI cannot run
 // Judge0 itself, and the tests must not depend on a server on the internet. Every run is accepted and prints its
 // input, so a test whose expected output equals its input passes.
 type Run = { token: string; stdin: string | null };

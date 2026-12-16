@@ -1,7 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { COMPONENTS } from '@/lib/schemas/exams';
 
-// M08 (05 §5.4, decision 1): one student's external marks in a credit offering, from the exam section's file — one
+// M08 (decision 1): one student's external marks in a credit offering, from the exam section's file — one
 // entry per component the offering has. `marks` is null exactly when the student was absent.
 const endSemMarkSchema = new Schema(
   {

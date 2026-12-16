@@ -18,11 +18,11 @@ const SECURITY_HEADERS = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
-  // M18 (02 §5.5): how long a browser may keep a page region it has loaded, and so may load it ahead of a click. Thirty
+  // M18: how long a browser may keep a page region it has loaded, and so may load it ahead of a click. Thirty
   // seconds is the least a prefetch may live; the server keeps nothing under this name (`'use cache: private'`).
   cacheLife: {
     screen: { stale: 60 },
-    // M18 T2 (02 §5.3): the server-side cached reads. A tag expires an entry the moment its data changes; if that is
+    // M18 T2: the server-side cached reads. A tag expires an entry the moment its data changes; if that is
     // ever missed, an entry is refreshed in the background after five minutes and is gone after an hour.
     facts: { stale: 300, revalidate: 300, expire: 3600 },
   },
@@ -31,9 +31,9 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   // bullmq loads ioredis with a dynamic require that the bundler cannot follow.
   serverExternalPackages: ['bullmq', 'ioredis'],
-  // CSV imports (06 §8: 5,000 rows) post the file inside the action request; files themselves never do (04 §3 S6).
+  // CSV imports (5,000 rows at most) post the file inside the action request; files themselves never do.
   // The icon package is a barrel of every icon; Next rewrites its imports to per-icon modules (lucide was on Next's default list, Phosphor is not).
-  // M18 (02 §5.1): pages hold the current screen until the next one is ready and show no skeleton of their own, which
+  // M18: pages hold the current screen until the next one is ready and show no skeleton of their own, which
   // Next's development checks would report on every page as a navigation that blocks. Only a segment that exports
   // `instant` is checked.
   experimental: {

@@ -4,7 +4,7 @@ export const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 export const page = z.coerce.number().int().min(1).max(10_000).default(1);
 export const pageSize = 10;
 
-// Rich text is Tiptap JSON from StarterKit (05 §1, ADR-11). Only these node and mark types are stored, so a document
+// Rich text is Tiptap JSON from StarterKit (ADR-11). Only these node and mark types are stored, so a document
 // that passes this schema always renders with @tiptap/html (which throws on an unknown type).
 const RICH_TEXT_NODES = [
   'paragraph',
@@ -60,7 +60,7 @@ export const richText = z
   .pipe(RichTextDoc.nullable())
   .transform((doc) => (doc && (doc.content ?? []).some(hasText) ? doc : null));
 
-// A calendar date typed into <input type="date">; the action turns it into 00:00 IST with istDateToDate (06 §2).
+// A calendar date typed into <input type="date">; the action turns it into 00:00 IST with istDateToDate.
 export const istDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.')
@@ -70,14 +70,14 @@ export const istDate = z
     return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
   }, 'Enter a real date.');
 
-// A wall-clock time typed into <input type="time"> (HH:mm); the action reads it as IST with parseIstLocal (06 §2).
+// A wall-clock time typed into <input type="time"> (HH:mm); the action reads it as IST with parseIstLocal.
 export const istTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time.');
 
-// <input type="datetime-local"> sends no time zone; the action reads it as IST with parseIstLocal (06 §2). Two of these
+// <input type="datetime-local"> sends no time zone; the action reads it as IST with parseIstLocal. Two of these
 // compare as strings in the same order as the times they name.
 export const istDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, 'Enter a date and time.');
 
-// Hand-entered marks (06 §2); the action rounds them to 2 decimals with roundHalfUp (07 §1).
+// Hand-entered marks; the action rounds them to 2 decimals with roundHalfUp.
 export const marks = z.coerce
   .number({ error: 'Enter a number.' })
   .min(0, 'Marks cannot be negative.')

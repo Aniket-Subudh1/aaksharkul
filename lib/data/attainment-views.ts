@@ -28,7 +28,7 @@ export type AttainmentRecord = Omit<OfferingAttainment, 'warnings'> & {
 };
 export type OfferingAttainmentView = { canRecompute: boolean; record: AttainmentRecord | null };
 
-// T3 (CPP-09, 09 §2): a credit offering's attainment for whoever teaches or oversees it; a student gets none, and
+// T3 (CPP-09): a credit offering's attainment for whoever teaches or oversees it; a student gets none, and
 // someone with no access to the offering a 404.
 export async function getOfferingAttainment(offeringId: string): Promise<OfferingAttainmentView | null> {
   const viewer = await requireViewer();
@@ -82,7 +82,7 @@ export type ProgramAttainment = {
   outcomes: { code: OutcomeCode; value: number | null }[];
 };
 
-// T4 (07 §5, M09 decision 4): a programme's attainment for one batch, in one term or every term, worked out from the
+// T4 (M09 decision 4): a programme's attainment for one batch, in one term or every term, worked out from the
 // courses' stored records when the report opens. Admins see every programme; a head of department their own
 // department's.
 export async function getProgramAttainment(input: {

@@ -32,7 +32,7 @@ export async function getStructureCounts(): Promise<{
   return readStructureCounts();
 }
 
-// M18 T2 (02 §5.3): expired by the structure and programme actions.
+// M18 T2: expired by the structure and programme actions.
 async function readStructureCounts() {
   'use cache';
   cacheLife('facts');
@@ -114,7 +114,7 @@ export async function listDepartmentsForSelect(): Promise<{ id: string; label: s
   return readDepartmentOptions();
 }
 
-// M18 T2 (02 §5.3): expired by the structure actions.
+// M18 T2: expired by the structure actions.
 async function readDepartmentOptions(): Promise<{ id: string; label: string }[]> {
   'use cache';
   cacheLife('facts');

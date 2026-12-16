@@ -6,12 +6,12 @@ export const MailSend = z.object({
   subject: z.string().min(1).max(200),
   text: z.string().min(1),
   html: z.string().min(1),
-  // M03c T4: a meeting invitation's calendar file (06 §8.7), sent as the message's calendar part.
+  // M03c T4: a meeting invitation's calendar file, sent as the message's calendar part.
   calendar: z.object({ method: z.enum(['REQUEST', 'CANCEL']), content: z.string().min(1).max(20_000) }).optional(),
 });
 export type MailSend = z.infer<typeof MailSend>;
 
-// A job that expands into one `mail/send` per recipient (06 §6). Producers chunk `userIds` to at most 500.
+// A job that expands into one `mail/send` per recipient. Producers chunk `userIds` to at most 500.
 export const MailJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('invitation'), userIds: z.array(objectId).min(1).max(500) }),
   z.object({ kind: z.literal('coursePlanPublished'), offeringId: objectId, version: z.number().int().min(1) }),
@@ -46,12 +46,12 @@ export type PushJob = z.infer<typeof PushJob>;
 export const PushSend = z.object({ tokens: z.array(z.string().min(1).max(200)).min(1).max(100), notice: PushNotice });
 export type PushSend = z.infer<typeof PushSend>;
 
-// `media/transcodeLesson` (06 §6, M02 T8b): the 480p data-saver copy of a lecture video.
-// `fileKey` is the file the job was queued for: a video replaced meanwhile keeps its own frame and copy (06 §6).
+// `media/transcodeLesson` (M02 T8b): the 480p data-saver copy of a lecture video.
+// `fileKey` is the file the job was queued for: a video replaced meanwhile keeps its own frame and copy.
 export const MediaJob = z.object({ lessonId: objectId, fileKey: z.string().min(1).max(500) });
 export type MediaJob = z.infer<typeof MediaJob>;
 
-// `sync/coursewareList` and `sync/coursewarePage` (06 §6, M01b): one courseware import run.
+// `sync/coursewareList` and `sync/coursewarePage` (M01b): one courseware import run.
 export const CoursewareListJob = z.object({
   syncRunId: objectId,
   mode: z.enum(['new', 'all']),
@@ -67,13 +67,13 @@ export const CoursewarePageJob = z.object({
 });
 export type CoursewarePageJob = z.infer<typeof CoursewarePageJob>;
 
-// `compute/finalizeLiveSession` and the hourly `compute/liveSweep` (06 §6, M03): derived attendance for a class.
+// `compute/finalizeLiveSession` and the hourly `compute/liveSweep` (M03): derived attendance for a class.
 export const FinalizeLiveJob = z.object({ sessionId: objectId });
 export type FinalizeLiveJob = z.infer<typeof FinalizeLiveJob>;
 export const LiveSweepJob = z.object({});
 export type LiveSweepJob = z.infer<typeof LiveSweepJob>;
 
-// `compute/liveControl` (06 §6, M03c T2): a host control that reaches every student in the room — what students may
+// `compute/liveControl` (M03c T2): a host control that reaches every student in the room — what students may
 // do now, or "Mute everyone" (everyone but the host who asked).
 export const LiveControlJob = z.discriminatedUnion('op', [
   z.object({ op: z.literal('rights'), sessionId: objectId }),
@@ -85,52 +85,52 @@ export const LiveControlJob = z.discriminatedUnion('op', [
 ]);
 export type LiveControlJob = z.infer<typeof LiveControlJob>;
 
-// `compute/assessmentSweep` (06 §6, M04): the hourly 24-hour reminders and the hand-in of expired attempts.
+// `compute/assessmentSweep` (M04): the hourly 24-hour reminders and the hand-in of expired attempts.
 export const AssessmentSweepJob = z.object({});
 export type AssessmentSweepJob = z.infer<typeof AssessmentSweepJob>;
 
-// `compute/gradeCode` (06 §6, M04b TP-09): run an attempt's code questions on every test and mark them.
+// `compute/gradeCode` (M04b TP-09): run an attempt's code questions on every test and mark them.
 export const GradeCodeJob = z.object({ submissionId: objectId });
 export type GradeCodeJob = z.infer<typeof GradeCodeJob>;
 
-// `compute/makeTestFile` (06 §6, M04b TP-12): one PDF or Excel file made from a test's results.
+// `compute/makeTestFile` (M04b TP-12): one PDF or Excel file made from a test's results.
 export const MakeTestFileJob = z.object({ fileId: objectId });
 export type MakeTestFileJob = z.infer<typeof MakeTestFileJob>;
 
-// `compute/testStats` (06 §6, M04b TP-11): a test's ranks, item analysis, histogram, similarity flags and leaderboard.
+// `compute/testStats` (M04b TP-11): a test's ranks, item analysis, histogram, similarity flags and leaderboard.
 export const TestStatsJob = z.object({ assessmentId: objectId });
 export type TestStatsJob = z.infer<typeof TestStatsJob>;
 
-// `compute/internalMarks` (06 §6, M06): one credit offering's internal marks worked out again (07 §2–3); and the
+// `compute/internalMarks` (M06): one credit offering's internal marks worked out again; and the
 // nightly job that queues it for every active credit offering.
 export const InternalMarksJob = z.object({ offeringId: objectId });
 export type InternalMarksJob = z.infer<typeof InternalMarksJob>;
-// `compute/attainment` (06 §6, M09): one credit offering's attainment worked out again (07 §4); `actorId` when someone
+// `compute/attainment` (M09): one credit offering's attainment worked out again; `actorId` when someone
 // pressed "Work it out again".
 export const AttainmentJob = z.object({ offeringId: objectId, actorId: objectId.optional() });
 export type AttainmentJob = z.infer<typeof AttainmentJob>;
 export const InternalMarksNightlyJob = z.object({});
 export type InternalMarksNightlyJob = z.infer<typeof InternalMarksNightlyJob>;
 
-// `compute/engagementSnapshot` (06 §6, M10): one offering's engagement written to its enrolments (07 §7); and the
+// `compute/engagementSnapshot` (M10): one offering's engagement written to its enrolments; and the
 // nightly job that queues it for every active offering.
 export const EngagementSnapshotJob = z.object({ offeringId: objectId });
 export type EngagementSnapshotJob = z.infer<typeof EngagementSnapshotJob>;
 export const EngagementNightlyJob = z.object({});
 export type EngagementNightlyJob = z.infer<typeof EngagementNightlyJob>;
 
-// `sync/githubProject` (06 §6, M07): one project's new commits from its repository; and the nightly job that queues it
+// `sync/githubProject` (M07): one project's new commits from its repository; and the nightly job that queues it
 // for every active GitHub project with a repository.
 export const GithubProjectJob = z.object({ projectId: objectId });
 export type GithubProjectJob = z.infer<typeof GithubProjectJob>;
 export const GithubNightlyJob = z.object({});
 export type GithubNightlyJob = z.infer<typeof GithubNightlyJob>;
 
-// `compute/proctorRetention` (06 §6, M04b): the daily deletion of old proctoring snapshots (05 §8).
+// `compute/proctorRetention` (M04b): the daily deletion of old proctoring snapshots.
 export const ProctorRetentionJob = z.object({});
 export type ProctorRetentionJob = z.infer<typeof ProctorRetentionJob>;
 
-// `compute/draftQuestions` (06 §6, M04b TP-10): AI drafts into a bank — a course's or one person's — or straight into a
+// `compute/draftQuestions` (M04b TP-10): AI drafts into a bank — a course's or one person's — or straight into a
 // draft test. `offeringId` is where the bank page was opened, for the notice's link.
 export const DraftQuestionsJob = z.object({
   into: z.union([
@@ -148,11 +148,11 @@ export const DraftQuestionsJob = z.object({
 });
 export type DraftQuestionsJob = z.infer<typeof DraftQuestionsJob>;
 
-// `compute/lockOffering` (06 §6, M08): one course of a "Lock the complete courses" run — worked out again, then
+// `compute/lockOffering` (M08): one course of a "Lock the complete courses" run — worked out again, then
 // locked only when every active student's internal marks are complete.
 export const LockOfferingJob = z.object({ offeringId: objectId, syncRunId: objectId, actorId: objectId });
 export type LockOfferingJob = z.infer<typeof LockOfferingJob>;
 
-// `compute/gradeSheets` (06 §6, M08): a batch's grade sheets for a term worked out again (07 §6).
+// `compute/gradeSheets` (M08): a batch's grade sheets for a term worked out again.
 export const GradeSheetsJob = z.object({ termId: objectId, batchId: objectId, syncRunId: objectId, actorId: objectId });
 export type GradeSheetsJob = z.infer<typeof GradeSheetsJob>;

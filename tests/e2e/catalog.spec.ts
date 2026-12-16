@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// M01b T13. Fixture users come from `npm run db:seed:e2e` (10 §3); the course list is tests/e2e/fixtures.
+// M01b T13. Fixture users come from `npm run db:seed:e2e`; the course list is tests/e2e/fixtures.
 const password = process.env.E2E_PASSWORD ?? '';
 
 async function signIn(page: Page, email: string) {

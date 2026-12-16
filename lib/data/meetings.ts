@@ -28,7 +28,7 @@ import { User } from '@/lib/models/user';
 import { pageSize } from '@/lib/schemas/common';
 import { ALL_RIGHTS, type PEOPLE_SCOPES } from '@/lib/schemas/live';
 
-// M03c T4 (05 §4.3): a meeting is a live session without a course; the Meetings page lists the ones the viewer hosts
+// M03c T4: a meeting is a live session without a course; the Meetings page lists the ones the viewer hosts
 // or is invited to, and its own page and room follow its people (roomAccess).
 
 export const STAFF_ROLES = ['faculty', 'dean', 'hod', 'admin'] as const;
@@ -47,7 +47,7 @@ type Candidate = {
   departmentId?: Types.ObjectId | null;
 };
 
-// 09 §3: whom a member of staff may invite — staff, and the students they can already see: an admin every student, a
+// Whom a member of staff may invite — staff, and the students they can already see: an admin every student, a
 // head of department their department's, a dean their school's (M14), a teacher those enrolled in the classes they teach.
 async function invitable(viewer: Viewer, people: Candidate[]): Promise<Candidate[]> {
   if (viewer.roles.includes('admin')) return people;

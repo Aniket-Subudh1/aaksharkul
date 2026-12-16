@@ -53,7 +53,7 @@ const running = (kind: 'marks_lock' | 'grade_sheets', termId: string, batchId: s
     updatedAt: { $gt: new Date(Date.now() - STALE_RUN_MS) },
   });
 
-// A draft that no longer matches its marks goes back to incomplete until the sheets are worked out again (05 §5.5).
+// A draft that no longer matches its marks goes back to incomplete until the sheets are worked out again.
 const stale = (why: string) => ({ status: 'incomplete', rows: [], credits: 0, sgpa: null, missing: [why] });
 
 // T3: one course, with a reason when some students' marks are incomplete (M08 decision 2).
@@ -153,7 +153,7 @@ export const unlockOffering = action(
 
 type Failure = { row: number; key: string | null; message: string };
 
-// T5 (06 §8.3): the export with its external columns filled in, all or nothing. Every row must match an active
+// T5: the export with its external columns filled in, all or nothing. Every row must match an active
 // enrolment in a credit course of this batch this term; a failed upload is kept as a run so the page lists its rows.
 export const importEndSem = action(
   { input: ImportEndSem, roles: ['admin'] },

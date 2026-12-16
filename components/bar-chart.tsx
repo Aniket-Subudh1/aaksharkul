@@ -7,7 +7,7 @@ export type BarDatum = { label: string; value: number | null; tone?: 'primary' |
 
 const FILL = { primary: 'var(--primary)', teal: 'var(--teal)' } as const;
 
-// One column per label, drawn with the theme's tokens (08 §5.2). The picture is hidden from screen readers: the
+// One column per label, drawn with the theme's tokens. The picture is hidden from screen readers: the
 // caption says in words what it shows and a visually hidden table gives every value. Wide sets scroll sideways on a
 // phone rather than squeezing their labels.
 export function BarChart({

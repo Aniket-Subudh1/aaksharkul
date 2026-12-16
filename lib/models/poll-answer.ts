@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-// M03c T6 (05 §4.3a): one answer per person and poll; a change replaces it while the poll is open. `userId` is the
+// M03c T6: one answer per person and poll; a change replaces it while the poll is open. `userId` is the
 // person in the room (a student, or a meeting's member).
 const pollAnswerSchema = new Schema(
   {

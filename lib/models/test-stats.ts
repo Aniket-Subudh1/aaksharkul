@@ -1,7 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { ITEM_TYPES, RESULT_LIMITS } from '@/lib/schemas/assessment';
 
-// M04b (TP-11, 05 §5.2e): one test's results as the testStats job last worked them out (07 §19), over each taker's
+// M04b (TP-11): one test's results as the testStats job last worked them out, over each taker's
 // counted attempt. `_id` is the assessment's. Rebuilt whole by each run; nothing else writes it.
 const testStatsSchema = new Schema(
   {

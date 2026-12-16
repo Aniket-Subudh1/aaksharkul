@@ -14,7 +14,7 @@ import { AnswerPoll, JoinMeeting, RoomRef } from '@/lib/schemas/live';
 
 // M03c T14 (decision 9): joining by a personal link without signing in. The link names the person; the passcode in
 // their invitation lets this browser in as them (a sealed cookie, A-223). Wrong passcodes are limited per link and per
-// address (A-222, 09 §4); a right one gives its tries back.
+// address (A-222); a right one gives its tries back.
 
 const MINUTE = 60_000;
 

@@ -1,7 +1,7 @@
 import { roundHalfUp } from '@/lib/domain/round';
 import type { SettingsValue } from '@/lib/schemas/settings';
 
-// 07 §12 (PRJ-03, PRJ-04): a GitHub project's commit metrics per member and the suggested score. Merge commits are left
+// (PRJ-03, PRJ-04): a GitHub project's commit metrics per member and the suggested score. Merge commits are left
 // out. The score is a suggestion shown while marking a review; faculty enter the marks.
 
 const WEEK_MS = 7 * 86_400_000;

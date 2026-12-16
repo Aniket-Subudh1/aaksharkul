@@ -9,7 +9,7 @@ import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { form, makeAssessment, makeCourse, makeOffering, makeProgram, makeUser, newId, signInAs } from '../factories';
 
-// M09 T5 (CPP-07, AC-M09-04): the two AI suggestions, with the AI replaced by these answers (06 §4.7).
+// M09 T5 (CPP-07, AC-M09-04): the two AI suggestions, with the AI replaced by these answers.
 type Tags = { coCodes: string[]; bloomLevel: string; rationale: string } | null;
 type Cells = { co: string; outcome: string; level: number; rationale: string }[] | null;
 const { ai } = vi.hoisted(() => ({

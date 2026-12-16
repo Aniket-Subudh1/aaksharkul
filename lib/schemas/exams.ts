@@ -2,16 +2,16 @@ import { z } from 'zod';
 import { objectId } from '@/lib/schemas/common';
 import { csvFile } from '@/lib/schemas/structure';
 
-// M08: the marks lock, the exchange with the exam section and grade sheets (05 §5.4–5.5, 06 §8.3–8.4, 07 §6).
+// M08: the marks lock, the exchange with the exam section and grade sheets.
 export const COMPONENTS = ['theory', 'practice', 'project'] as const;
 export type Component = (typeof COMPONENTS)[number];
 export const GRADE_SHEET_STATUSES = ['incomplete', 'draft', 'published'] as const;
 export type GradeSheetStatus = (typeof GRADE_SHEET_STATUSES)[number];
-// `endSemRows`: a batch's file (06 §8.3); `lockMany`: courses one "Lock the complete courses" queues; `missing` and
-// `rows`: 05 §5.5.
+// `endSemRows`: a batch's file; `lockMany`: courses one "Lock the complete courses" queues; `missing` and
+// `rows`: the most shown on one page.
 export const EXAM_LIMITS = { endSemRows: 10_000, lockMany: 50, missing: 20, rows: 20 } as const;
 
-// The exam section's file and the export share these columns (06 §8.3–8.4).
+// The exam section's file and the export share these columns.
 export const EXAM_CSV_COLUMNS = [
   'rollno',
   'name',

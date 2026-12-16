@@ -16,7 +16,7 @@ const percent = (fallback: number) =>
     .max(100, 'Use a percentage from 1 to 100.')
     .default(fallback);
 
-// M09 (07 §4): a level threshold may be 0 (level 1 for any share); the target is 1–100 (`percent`).
+// M09: a level threshold may be 0 (level 1 for any share); the target is 1–100 (`percent`).
 const levelPct = (fallback: number) =>
   z.coerce
     .number({ error: 'Enter a percentage.' })
@@ -38,7 +38,7 @@ const weight = (fallback: number) =>
     .multipleOf(0.05, 'Use steps of 0.05.')
     .default(fallback);
 
-// 06 §7, TP-09: Judge0 CE's ids for its GCC 9.2.0 and OpenJDK 13.0.1 (the free public server has the same ids). A
+// TP-09: Judge0 CE's ids for its GCC 9.2.0 and OpenJDK 13.0.1 (the free public server has the same ids). A
 // form posts the languages as lines of `key | label | runner id`; a stored value is the parsed list.
 const LANGUAGES = [
   { key: 'c', label: 'C (GCC 9.2.0)', runnerId: 50 },
@@ -57,7 +57,7 @@ const languageLines = (value: unknown) =>
           return { key, label, runnerId };
         });
 
-// 06 §7, 07 §6 (M08): UGC CBCS letter grades; only O from 90 % is in CUTM's Examination Policy (Q-40). The form's
+// (M08): UGC CBCS letter grades; only O from 90 % is in CUTM's Examination Policy (Q-40). The form's
 // table posts the scale as lines of `grade | from % | points`; a stored value is the parsed list.
 const SCALE = [
   { grade: 'O', minPct: 90, points: 10 },
@@ -86,7 +86,7 @@ const gradePoints = z.coerce
   .max(10, 'Use 0 to 10 points.')
   .multipleOf(0.5, 'Use steps of 0.5.');
 
-// The settings registry (06 §7). Each later milestone adds its key here and its form on /admin/settings/[key].
+// The settings registry. Each later milestone adds its key here and its form on /admin/settings/[key].
 // A missing document means the defaults; `getSettings(key)` returns `schema.parse(stored ?? {})`.
 export const SETTINGS = {
   lessons: {
@@ -101,7 +101,7 @@ export const SETTINGS = {
   },
   evaluation: {
     // M01b: CUTM's Examination Policy (2020). Every component is marked out of 100; the parts' names are fixed (the
-    // settings page labels them) and only their maxima are settings. 07 §2.
+    // settings page labels them) and only their maxima are settings.
     schema: z
       .object({
         theoryMidTerm1: marks(15),
@@ -233,7 +233,7 @@ export const SETTINGS = {
     },
   },
   proctoring: {
-    // Q-24: 90 days is the proposed period until the client confirms it (05 §8).
+    // Q-24: 90 days is the proposed period until the client confirms it.
     schema: z.object({
       snapshotRetentionDays: z.coerce
         .number({ error: 'Enter a number of days.' })
@@ -250,7 +250,7 @@ export const SETTINGS = {
     },
   },
   ceTrend: {
-    // M06 (07 §3): proposed values; the client has not set them.
+    // M06: proposed values; the client has not set them.
     schema: z
       .object({
         window: z.coerce
@@ -286,7 +286,7 @@ export const SETTINGS = {
     },
   },
   projects: {
-    // M07 (07 §12): proposed values for the commit metrics; the client has not set them. The stock commit messages are
+    // M07: proposed values for the commit metrics; the client has not set them. The stock commit messages are
     // chips the form posts separated by commas (new lines work too); a stored value is the list.
     schema: z.object({
       lastMinuteHours: z.coerce
@@ -324,7 +324,7 @@ export const SETTINGS = {
     },
   },
   grading: {
-    // M08 (07 §6): proposed values; Q-19, Q-21 and Q-40 are open.
+    // M08: proposed values; Q-19, Q-21 and Q-40 are open.
     schema: z.object({
       scale: z
         .preprocess(
@@ -379,7 +379,7 @@ export const SETTINGS = {
     },
   },
   attainment: {
-    // M09 (07 §4): the team's proposed values until the client confirms the formula (Q-07).
+    // M09: the team's proposed values until the client confirms the formula (Q-07).
     schema: z
       .object({
         targetPct: percent(60),
@@ -421,7 +421,7 @@ export const SETTINGS = {
     },
   },
   engagement: {
-    // M10 (07 §7): the team's proposed values until the client confirms what engagement must mean (Q-26).
+    // M10: the team's proposed values until the client confirms what engagement must mean (Q-26).
     schema: z
       .object({
         windowDays: whole(28, 7, 90, 'days'),

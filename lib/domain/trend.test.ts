@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeTrend } from './trend';
 
-// 07 §3, with the defaults: window 6, at least 3 results, ±2 points.
+// With the defaults: window 6, at least 3 results, ±2 points.
 const settings = { window: 6, minPoints: 3, slopeThreshold: 2 };
 
 describe('computeTrend', () => {

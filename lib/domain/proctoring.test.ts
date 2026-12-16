@@ -4,7 +4,7 @@ import { connectionGap, proctorPenalty, recordEvent, sessionCheck, withPenalty }
 
 const t = (seconds: number) => new Date(Date.UTC(2026, 9, 30, 4, 30, seconds));
 
-describe('recordEvent (07 §15)', () => {
+describe('recordEvent', () => {
   it.each<[string, number, number, number | null, ProctorEvent, number, number, boolean, boolean]>([
     // limit, hard so far, last counted (s before), event → hard, soft, counted, handed in
     ['the second of three continues', 3, 1, 60, 'left_page', 2, 0, true, false],
@@ -30,7 +30,7 @@ describe('recordEvent (07 §15)', () => {
   });
 });
 
-describe('proctorPenalty and withPenalty (07 §15)', () => {
+describe('proctorPenalty and withPenalty', () => {
   it.each([
     [2, 1.5, false, 3],
     [2, 1.5, true, 0],
@@ -49,20 +49,18 @@ describe('proctorPenalty and withPenalty (07 §15)', () => {
   });
 });
 
-describe('sessionCheck (07 §15)', () => {
+describe('sessionCheck', () => {
   it.each([
     ['nobody holds it', null, null, 'take'],
     ['the same tab', 'a', 50, 'same'],
     ['another tab heard 30 s ago', 'b', 30, 'clash'],
     ['another tab quiet for 45 s', 'b', 45, 'take'],
   ])('%s → %s', (_, held, ago, expected) => {
-    expect(sessionCheck({ sessionId: held, lastBeatAt: ago === null ? null : t(60 - ago) }, 'a', t(60))).toBe(
-      expected,
-    );
+    expect(sessionCheck({ sessionId: held, lastBeatAt: ago === null ? null : t(60 - ago) }, 'a', t(60))).toBe(expected);
   });
 });
 
-describe('connectionGap (07 §15)', () => {
+describe('connectionGap', () => {
   it.each([
     [null, null],
     [45, null],

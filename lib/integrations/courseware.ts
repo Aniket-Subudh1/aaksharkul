@@ -99,7 +99,7 @@ const BLOCK = new Set([
 ]);
 const BOLD = /^(?:strong|b|h[1-6]|th)$/;
 
-// Contact details are never stored (09 §5): an email address or an Indian mobile number is cut out of the text,
+// Contact details are never stored: an email address or an Indian mobile number is cut out of the text,
 // and a line or table row labelled as contact details goes entirely.
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const MOBILE = /(?<![\d-])(?:\+91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}(?![\d-])/g;

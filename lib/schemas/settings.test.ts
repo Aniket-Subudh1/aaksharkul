@@ -8,7 +8,7 @@ const fieldErrors = (input: object) => {
   return parsed.success ? {} : z.flattenError(parsed.error).fieldErrors;
 };
 
-describe('evaluation policy (07 §2)', () => {
+describe('evaluation policy', () => {
   it("defaults to CUTM's Examination Policy", () => {
     expect(policy.parse({})).toMatchObject({
       theoryMidTerm1: 15,
@@ -44,7 +44,7 @@ describe('evaluation policy (07 §2)', () => {
   });
 });
 
-describe('code questions (06 §7, TP-09)', () => {
+describe('code questions (TP-09)', () => {
   const schema = SETTINGS.codeRunner.schema;
   it('defaults to C, C++ and Java with Judge0 CE ids, and a 3 s wait', () => {
     expect(schema.parse({})).toEqual({
@@ -74,7 +74,7 @@ describe('code questions (06 §7, TP-09)', () => {
   });
 });
 
-describe('live-class attendance (07 §10)', () => {
+describe('live-class attendance', () => {
   const attendance = SETTINGS.attendance.schema;
   it('defaults to 75 % of the class and takes a percentage', () => {
     expect(attendance.parse({})).toEqual({ liveThresholdPct: 75 });
@@ -84,7 +84,7 @@ describe('live-class attendance (07 §10)', () => {
   });
 });
 
-describe('performance trend (07 §3, M06)', () => {
+describe('performance trend (M06)', () => {
   const ceTrend = SETTINGS.ceTrend.schema;
   it('defaults to the last 6 results, at least 3, and 2 points', () => {
     expect(ceTrend.parse({})).toEqual({ window: 6, minPoints: 3, slopeThreshold: 2 });
@@ -99,7 +99,7 @@ describe('performance trend (07 §3, M06)', () => {
   });
 });
 
-describe('project metrics (07 §12, M07)', () => {
+describe('project metrics (M07)', () => {
   const projects = SETTINGS.projects.schema;
   it('defaults to 48 hours, 1,000 lines and the stock messages, and reads the form’s lines', () => {
     expect(projects.parse({})).toMatchObject({ lastMinuteHours: 48, hugeCommitLines: 1000 });
@@ -113,7 +113,7 @@ describe('project metrics (07 §12, M07)', () => {
   });
 });
 
-describe('grading (07 §6, M08)', () => {
+describe('grading (M08)', () => {
   const grading = SETTINGS.grading.schema;
   const scaleErrors = (scale: string) => {
     const parsed = grading.safeParse({ scale });
@@ -155,14 +155,14 @@ describe('grading (07 §6, M08)', () => {
   });
 });
 
-describe('attainment (M09, 06 §7)', () => {
+describe('attainment (M09)', () => {
   const attainment = SETTINGS.attainment.schema;
   const errors = (value: Record<string, unknown>) => {
     const result = attainment.safeParse(value);
     return result.success ? [] : result.error.issues.map((issue) => issue.message);
   };
 
-  it('defaults to 07 §4’s values and reads the form’s strings', () => {
+  it('defaults to the worked example’s values and reads the form’s strings', () => {
     expect(attainment.parse({})).toEqual({
       targetPct: 60,
       level3Pct: 70,

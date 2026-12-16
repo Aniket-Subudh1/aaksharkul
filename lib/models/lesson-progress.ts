@@ -5,7 +5,7 @@ const lessonProgressSchema = new Schema(
     lessonId: { type: Schema.Types.ObjectId, required: true },
     offeringId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
-    // Merged watched intervals in whole seconds, at most 200 (07 §8).
+    // Merged watched intervals in whole seconds, at most 200.
     ranges: { type: [[Number]], default: [] },
     watchedSec: { type: Number, required: true, default: 0, min: 0 },
     progressPct: { type: Number, required: true, default: 0, min: 0, max: 100 },

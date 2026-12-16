@@ -80,7 +80,7 @@ function subscribe(onChange: () => void) {
   };
 }
 
-// 08 §5: a phone starts in Data saver unless the viewer chose otherwise (NFR-07, AC-M02-09).
+// A phone starts in Data saver unless the viewer chose otherwise (NFR-07, AC-M02-09).
 const deviceQuality = (): Quality => storedQuality() ?? (window.matchMedia(PHONE).matches ? 'low' : 'hd');
 const noSubscription = () => () => {};
 
@@ -222,7 +222,7 @@ function Control({
 
 // The lecture player (mock-up A, 5 Nov 2026): the browser's own <video> under our controls, so MP4 needs no library and
 // the same player serves a lesson, a teacher's preview and a recording. With a `lessonId` it also reports the seconds
-// actually played (07 §8): a seek starts a new interval, so skipping ahead is never counted. Intervals go to /api/beacon
+// actually played: a seek starts a new interval, so skipping ahead is never counted. Intervals go to /api/beacon
 // every 30 s, on pause and when the page is hidden.
 export function VideoPlayer({
   lessonId,
@@ -297,7 +297,7 @@ export function VideoPlayer({
   };
   const flushLater = useEffectEvent(flush);
 
-  // The signed link behind the file lasts 10 minutes (09 §5), so a later seek or reconnect fails: ask /api/files for a
+  // The signed link behind the file lasts 10 minutes, so a later seek or reconnect fails: ask /api/files for a
   // new one, which checks access again, and carry on from the same place. Once only, until it loads.
   function recover(node: HTMLVideoElement) {
     if (retried.current || node.error?.code === MediaError.MEDIA_ERR_DECODE) {

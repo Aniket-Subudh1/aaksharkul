@@ -2,7 +2,7 @@ import { roundHalfUp } from '@/lib/domain/round';
 import type { Trend } from '@/lib/schemas/marks';
 import type { SettingsValue } from '@/lib/schemas/settings';
 
-// 07 §3 (CE-09): the least-squares slope of the last `window` percentages, oldest first. The unrounded slope decides;
+// (CE-09): the least-squares slope of the last `window` percentages, oldest first. The unrounded slope decides;
 // it is reported at 2 dp.
 export function computeTrend(
   points: readonly number[],

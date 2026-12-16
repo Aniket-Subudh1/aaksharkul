@@ -83,7 +83,7 @@ export function toRow(doc: SessionDoc, now: Date): LiveSessionRow {
 
 type View = 'teacher' | 'student' | 'oversee';
 
-// 09 §2: the offering's faculty teach and join as host; admins manage every class and may join any of them as host
+// The offering's faculty teach and join as host; admins manage every class and may join any of them as host
 // (Aniket, 17 Oct 2026); HoDs only look. Attendance counts enrolled students only, so a host's time in the room is not
 // recorded.
 async function liveAccess(viewer: Viewer, offeringId: string) {
@@ -99,7 +99,7 @@ async function liveAccess(viewer: Viewer, offeringId: string) {
   };
 }
 
-// An open connection to the room right now (05 §4.4).
+// An open connection to the room right now.
 const IN_CLASS = { presence: { $elemMatch: { leftAt: null } } };
 
 export type PastSession = LiveSessionRow & {
@@ -304,7 +304,7 @@ export async function roomControls(doc: RoomDoc): Promise<RoomControls> {
 
 // M03c T6: the polls of a running room as the viewer may see them. Hosts see every poll with its counts as answers
 // come in; the others see the open poll and their own answer, and a poll's counts once a host shows them or it ends
-// with results for everyone. Who answered what is never shown (01 §4: poll analytics are out of scope).
+// with results for everyone. Who answered what is never shown (poll analytics are out of scope).
 export type RoomPoll = {
   id: string;
   question: string;
@@ -437,7 +437,7 @@ export async function endLiveSession(session: {
   await queueLiveFinalize(String(session._id));
 }
 
-// T4, T9: one class, for whoever may see it; a student sees only their own attendance (09 §3).
+// T4, T9: one class, for whoever may see it; a student sees only their own attendance.
 export async function getSession(offeringId: string, sessionId: string): Promise<SessionDetail> {
   const viewer = await requireViewer();
   const { offering, view, canManage, hosts } = await liveAccess(viewer, offeringId);
@@ -560,7 +560,7 @@ export type SheetRow = {
 
 export type AttendanceSheet = { rows: SheetRow[]; total: number; page: number; pageSize: number; unmarked: number };
 
-// T7: the attendance list, by roll number, a page of 100 at a time (04 §3 S1).
+// T7: the attendance list, by roll number, a page of 100 at a time.
 export async function getAttendanceSheet(
   offeringId: string,
   sessionId: string,
@@ -574,7 +574,7 @@ export async function getAttendanceSheet(
     { startedAt: 1, endedAt: 1, finalizedAt: 1, attendanceMode: 1 },
   ).lean();
   if (!doc) notFound();
-  // One offering's active students (up to 400, 02 §11), ordered by roll number for a roll call.
+  // One offering's active students (up to 400), ordered by roll number for a roll call.
   const studentIds = await Enrollment.distinct('studentId', { offeringId, status: 'active' });
   const [students, manual, { liveThresholdPct }] = await Promise.all([
     User.find({ _id: { $in: studentIds } }, { name: 1, rollNo: 1 })
@@ -633,7 +633,7 @@ export type TodayClass = {
   status: 'scheduled' | 'live';
   scheduledStart: Date;
   scheduledEnd: Date;
-  // A head of department only looks at their department's classes (09 §2): they open its page, not the room.
+  // A head of department only looks at their department's classes: they open its page, not the room.
   join: boolean;
 };
 
@@ -676,7 +676,7 @@ export async function listTodaysLiveSessions(): Promise<TodayClass[]> {
     ...(overseen.length > 0 ? [{ departmentId: { $in: overseen } }] : []),
   ];
   if (scope.length === 0) return [];
-  // Students see classes of active courses only (09 §3); nobody schedules on any other.
+  // Students see classes of active courses only; nobody schedules on any other.
   const offerings = await Offering.find({ $or: scope, status: 'active' }, { title: 1, facultyIds: 1, assistantIds: 1 })
     .limit(overseen.length > 0 ? 500 : 100)
     .lean();

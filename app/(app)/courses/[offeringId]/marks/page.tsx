@@ -295,7 +295,7 @@ const EXTERNAL = {
 } as const;
 
 // M3: a student's own marks — each part with the assessments and classes behind it, the rubrics, the total so far and
-// their trend. Nothing about classmates (09 §3).
+// their trend. Nothing about classmates.
 function MyMarksView({ marks }: { marks: MyMarks }) {
   const total = marks.components.reduce((sum, c) => sum + (c.marks ?? 0), 0);
   const max = marks.components.reduce((sum, c) => sum + c.max, 0);

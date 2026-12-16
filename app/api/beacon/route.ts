@@ -29,7 +29,7 @@ type VideoBeacon = {
   now: Date;
 };
 
-// 07 §8–9. Reads the progress row, merges, checks the claim against elapsed time and writes back only if nobody
+// Reads the progress row, merges, checks the claim against elapsed time and writes back only if nobody
 // wrote in between (optimistic concurrency on updatedAt); a lost race re-reads and tries once more.
 async function storeVideo(beacon: VideoBeacon, retried = false): Promise<void> {
   const { lessonId, offeringId, studentId, now } = beacon;
@@ -111,7 +111,7 @@ async function video(viewer: Viewer, beacon: Extract<Parsed, { kind: 'video' }>)
   return done();
 }
 
-// LIV-03, 07 §9: focused seconds count only for a student connected to a class that is live.
+// LIV-03: focused seconds count only for a student connected to a class that is live.
 async function live(viewer: Viewer, beacon: Extract<Parsed, { kind: 'live' }>): Promise<Response> {
   const [session, row] = await Promise.all([
     LiveSession.findById(beacon.sessionId, { offeringId: 1, status: 1 }).lean(),
@@ -154,7 +154,7 @@ export async function POST(request: Request): Promise<Response> {
   }
   const parsed = Beacon.safeParse(body);
   if (!parsed.success) return new Response(null, { status: 400 });
-  // 09 §4: one limit for every beacon a user sends, video or live.
+  // One limit for every beacon a user sends, video or live.
   try {
     await limit('beacon', viewer.id, 120, 10 * 60_000);
   } catch (error) {

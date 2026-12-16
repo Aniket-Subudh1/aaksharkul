@@ -5,7 +5,7 @@ type Recipient = { to: string; name: string; link: string };
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-// Aaksharkul's own look, saffron and white (08 §4): Plus Jakarta Sans, the tokens of app/globals.css as hex, a white
+// Aaksharkul's own look, saffron and white: Plus Jakarta Sans, the tokens of app/globals.css as hex, a white
 // hairline card with round corners on the grey page, an ink pill button, small muted labels over hairlines. Inline styles
 // and tables only: mail clients drop <style> blocks, and Outlook ignores flexbox, grid and max-width on divs.
 const PRIMARY = '#1e1e1e';
@@ -266,7 +266,7 @@ function calendarLinks(event: { title: string; start: Date; end: Date; details: 
 const calendarButton = (label: string, href: string) =>
   `<a href="${escapeHtml(href)}" style="display:inline-block;margin:0 4px 8px;padding:7px 14px;border:1px solid #e6e6e6;border-radius:999px;background:#ffffff;font-size:13px;font-weight:500;line-height:18px;color:${INK};text-decoration:none">${escapeHtml(label)}</a>`;
 
-// M03c T4: a meeting's invitation, its update or its cancellation, with the calendar file (06 §8.7). T14 (decision 9):
+// M03c T4: a meeting's invitation, its update or its cancellation, with the calendar file. T14 (decision 9):
 // everyone's link is their own and opens the meeting with the passcode, no account needed; signed in to the LMS, a
 // member's opens it as them. A meeting from before passcodes has none (A-220).
 export function meetingEmail(mail: {

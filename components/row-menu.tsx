@@ -75,7 +75,7 @@ function moves({ id, ids, action, fields }: Move): Running[] {
 
 // The ⋮ menu at the end of a row (M03b). Links open a page or a dialog through the URL; an action item sends its
 // `fields` as form data, asking first when it has `confirm`. The confirmation, and the message of an action that failed,
-// show in one AlertDialog held outside the menu, which closes as soon as an item is chosen (08 §1).
+// show in one AlertDialog held outside the menu, which closes as soon as an item is chosen.
 export function RowMenu({ label, items, move }: { label: string; items: RowMenuItem[]; move?: Move }) {
   const [asking, setAsking] = useState<Running | null>(null);
   const [error, setError] = useState<string | null>(null);

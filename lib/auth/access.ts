@@ -109,7 +109,7 @@ export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): 
   // Offerings created before M14 have no assistantIds (a lean read applies no default).
   if ((offering.assistantIds ?? []).some((id) => id.equals(viewer.id))) return 'assist';
   // M18: a dean's departments and the viewer's enrolment are asked for together.
-  // 09 §3: students see only active or completed offerings, though they are enrolled while it is still a draft.
+  // Students see only active or completed offerings, though they are enrolled while it is still a draft.
   const [overseen, enrolled] = await Promise.all([
     overseenDepartments(viewer),
     offering.status === 'draft' ? null : Enrollment.exists({ offeringId, studentId: viewer.id, status: 'active' }),

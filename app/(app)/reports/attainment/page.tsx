@@ -36,7 +36,7 @@ export default function AttainmentReportPage({ searchParams }: PageProps<'/repor
   );
 }
 
-// M09 T4 (CPP-09, 07 §5, mock-up A5): a programme's batch, from its courses' latest attainment, worked out when opened
+// M09 T4 (CPP-09, mock-up A5): a programme's batch, from its courses' latest attainment, worked out when opened
 // (M09 decision 4).
 async function AttainmentReport({ searchParams }: { searchParams: PageProps<'/reports/attainment'>['searchParams'] }) {
   await connection();

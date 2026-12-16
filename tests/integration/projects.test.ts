@@ -178,7 +178,7 @@ describe('projects and teams (T3)', () => {
   });
 });
 
-describe('the board (T7, 07 §13)', () => {
+describe('the board (T7)', () => {
   it('lets the assignee move their task to Review, and only the teacher mark it done', async () => {
     const w = await world('tracker');
     const id = await made(w, [w.a, w.b]);
@@ -403,7 +403,7 @@ describe('project reviews (T8, decision 2)', () => {
     });
     expect(await AuditLog.countDocuments({ action: 'project.review_marked', entityId: String(first._id) })).toBe(2);
     await recomputeInternalMarks(String(w.offering._id), new Date());
-    // 07 §2: (4+5)/2 + 4 + 8.5 + 7.5 + 7.5 + 8.5 = 40.5; the second student's only review gives 30.
+    // (4+5)/2 + 4 + 8.5 + 7.5 + 7.5 + 8.5 = 40.5; the second student's only review gives 30.
     expect(await InternalMark.findOne({ studentId: w.a._id }).lean()).toMatchObject({ components: { project: 40.5 } });
     expect(await InternalMark.findOne({ studentId: w.b._id }).lean()).toMatchObject({ components: { project: 30 } });
     expect(await saveReviewMarks(marks(String(first._id), w, [6, 4, 8, 8, 7, 8], [3, 3, 6, 6, 6, 6]))).toMatchObject({

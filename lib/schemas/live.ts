@@ -11,11 +11,11 @@ export const ATTENDANCE_STATUSES = ['present', 'absent'] as const;
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 export const ATTENDANCE_SOURCES = ['manual', 'derived'] as const;
 
-// 05 §4.3 (A-73): an offering's sessions stay a bounded read.
+// (A-73): an offering's sessions stay a bounded read.
 export const MAX_SESSIONS = 500;
-// The lengths the schedule dialog offers; 05 §4.3 allows up to 6 h.
+// The lengths the schedule dialog offers; a class may last up to 6 h.
 export const LENGTHS_MIN = [30, 45, 60, 90, 120, 180, 240, 300, 360] as const;
-// One page of the attendance sheet, and the most one save may change (04 §3 S1).
+// One page of the attendance sheet, and the most one save may change.
 export const SHEET_PAGE_SIZE = 100;
 
 // --- Scheduling (CRS-04, A-68) ---
@@ -44,7 +44,7 @@ export const SessionRef = z.object({ offeringId: objectId, sessionId: objectId }
 export const STUDENT_RIGHTS = ['share', 'unmute', 'chat'] as const;
 export type StudentRight = (typeof STUDENT_RIGHTS)[number];
 export const ALL_RIGHTS: Record<StudentRight, boolean> = { share: true, unmute: true, chat: true };
-// 05 §4.3: the removed list stays a bounded read.
+// The removed list stays a bounded read.
 export const MAX_REMOVED = 100;
 // M03c T5: a recording is `recording` while it runs, then `saved` (its file is in the bucket) or `failed`.
 export const RECORDING_STATUSES = ['recording', 'saved', 'failed'] as const;
@@ -119,7 +119,7 @@ export const BoardDrawing = z.object({ sessionId: objectId, allowed: z.boolean()
 
 // --- Meetings (M03c T4) ---
 
-// 05 §4.3: the scheduler and up to four co-hosts; members picked from the LMS; guests by email.
+// The scheduler and up to four co-hosts; members picked from the LMS; guests by email.
 export const MEETING_LIMITS = { coHosts: 4, members: 50, guests: 20, lengthMin: 360 } as const;
 
 const guestEmails = z

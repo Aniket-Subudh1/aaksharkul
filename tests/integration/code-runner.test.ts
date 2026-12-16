@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listLanguages, runBatch, type RunJob } from '@/lib/integrations/code-runner';
 
-// 06 §4.4: the Judge0 adapter against a stand-in for its HTTP API. Each poll answers "processing" once, then the
+// The Judge0 adapter against a stand-in for its HTTP API. Each poll answers "processing" once, then the
 // status ids given, one per token in order.
 const encode = (text: string) => Buffer.from(text).toString('base64');
 const job = (stdin: string): RunJob => ({
@@ -48,7 +48,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('runBatch (06 §4.4)', () => {
+describe('runBatch', () => {
   it('sends base64 batches of at most 20 without expected outputs, and waits for every run', async () => {
     const { posted } = judge0([]);
     const results = await runBatch(Array.from({ length: 25 }, (_, i) => job(`${i}`)));

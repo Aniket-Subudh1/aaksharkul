@@ -45,7 +45,7 @@ const offeringSchema = new Schema(
     facultyIds: { type: [Schema.Types.ObjectId], required: true },
     // M14 (ROL-04): teaching assistants, at most MAX_ASSISTANTS faculty accounts (SetOfferingAssistants).
     assistantIds: { type: [Schema.Types.ObjectId], default: [] },
-    // Copies made when the offering is created (05 §3.8): the course's T-P-Pj and the evaluation policy (null for a
+    // Copies made when the offering is created: the course's T-P-Pj and the evaluation policy (null for a
     // non-credit course). Later edits to either leave this offering's marks alone.
     credits: { type: creditsSchema, required: true },
     evaluation: { type: Schema.Types.Mixed, default: null },

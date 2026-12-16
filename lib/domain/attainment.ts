@@ -6,7 +6,7 @@ import { COMPONENTS } from '@/lib/schemas/exams';
 import type { SettingsValue } from '@/lib/schemas/settings';
 import { OUTCOME_CODES } from '@/lib/schemas/structure';
 
-// 07 §4–5 (M09): CO, PO and PSO attainment. Pure: the job gathers the marks and stores what these return.
+// (M09): CO, PO and PSO attainment. Pure: the job gathers the marks and stores what these return.
 
 type Settings = SettingsValue<'attainment'>;
 export type OutcomeCode = (typeof OUTCOME_CODES)[number];
@@ -25,7 +25,7 @@ export function level(pct: number, s: Pick<Settings, 'level3Pct' | 'level2Pct' |
 }
 
 // M09 decision 1: the external % weighted by credits over the components the course has, unrounded, as the course
-// percentage is weighted (07 §2). AB in any part is `absent`; a row missing a part the course has is null.
+// percentage is weighted. AB in any part is `absent`; a row missing a part the course has is null.
 export function externalPct(credits: Credits, externals: readonly External[]): number | 'absent' | null {
   const parts = COMPONENTS.filter((c) => credits[c] > 0);
   const rows = parts.map((c) => externals.find((e) => e.component === c));
@@ -70,7 +70,7 @@ export type OfferingAttainment = {
   warnings: string[];
 };
 
-// 07 §4: each CO's CIE over the students assessed on it, the course's one SEE, their weighted value, and each
+// Each CO's CIE over the students assessed on it, the course's one SEE, their weighted value, and each
 // outcome's value through the map. The map's cells name COs by id.
 export function computeOfferingAttainment(input: {
   cos: readonly { id: string; code: string; statement: string }[];
@@ -146,7 +146,7 @@ export function computeOfferingAttainment(input: {
   return { cos, see, outcomes, warnings: warnings.slice(0, WARNINGS_MAX) };
 }
 
-// 07 §5: a programme's attainment from its courses' records. A course taught in several sections is one course, the
+// A programme's attainment from its courses' records. A course taught in several sections is one course, the
 // mean of its sections' values (A-182); the programme value is the mean of the courses', rounded once.
 export function computeProgramAttainment(
   records: readonly { courseId: string; outcomes: readonly { code: OutcomeCode; value: number | null }[] }[],
@@ -182,7 +182,7 @@ export function computeProgramAttainment(
   };
 }
 
-// 07 §4's worked example, shared by its test and Settings › Attainment, which works it out with the saved settings:
+// The worked example, shared by its test and Settings › Attainment, which works it out with the saved settings:
 // "C Programming" (3-0-0), 10 students, quiz q1 (CO1, 5) and q2 (CO2, 5), assignment a1 (CO2, 10) and a2 (CO3, 10),
 // the theory external out of 50 (null: AB).
 const EXAMPLE_ROWS: [number, number, number, number, number | null][] = [

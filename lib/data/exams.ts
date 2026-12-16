@@ -453,7 +453,7 @@ export async function getBatchSheet(
   return viewOf(sheet, term, { name: student.name, rollNo: student.rollNo ?? '—', batch: batch.name });
 }
 
-// DSH-07: a student's own published sheets, newest term first (09 §3: `studentId = me`, `published`).
+// DSH-07: a student's own published sheets, newest term first (`studentId = me`, `published`).
 export async function getMyResults(): Promise<SheetView[]> {
   const viewer = await requireViewer(['student']);
   await db();

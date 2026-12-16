@@ -2,7 +2,7 @@ import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { creditsSchema } from '@/lib/models/course';
 import { COMPONENTS, EXAM_LIMITS, GRADE_SHEET_STATUSES } from '@/lib/schemas/exams';
 
-// M08 (05 §5.5, 07 §6): one student's grade sheet for a term. Written by the `gradeSheets` job, which never touches a
+// M08: one student's grade sheet for a term. Written by the `gradeSheets` job, which never touches a
 // published one; an `incomplete` sheet has no rows and says in `missing` what keeps it from being worked out.
 const gradeSheetSchema = new Schema(
   {

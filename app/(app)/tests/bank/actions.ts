@@ -67,8 +67,8 @@ export const saveBankItem = action({ input: SaveBankItem, roles: STAFF }, async 
   refresh();
 });
 
-// TP-10: the AI drafts questions into the bank, in the worker (06 §6); they wait there as AI drafts until reviewed.
-// Only the topic, the chosen outcomes' statements and the level are sent (09 §12). Limited as AI suggestions (09 §4).
+// TP-10: the AI drafts questions into the bank, in the worker; they wait there as AI drafts until reviewed.
+// Only the topic, the chosen outcomes' statements and the level are sent. Limited as AI suggestions.
 export const draftWithAi = action({ input: DraftQuestions, roles: STAFF }, async (input, viewer) => {
   const bank = await requireBankEditor(viewer, input.offeringId);
   if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
@@ -108,7 +108,7 @@ export const approveBankDrafts = action({ input: ApproveBankDrafts, roles: STAFF
 
 // M09 (CPP-07): outcomes and a Bloom level for the question being written, from the dialog's unsaved text; nothing is
 // stored, the teacher reviews and saves. In the builder the test gives the class (whoever manages it), in a course bank
-// the class gives the course. Only the question's words and the course's outcomes are sent (09 §12).
+// the class gives the course. Only the question's words and the course's outcomes are sent.
 export const suggestItemTags = action({ input: SuggestItemTags, roles: STAFF }, async (input, viewer) => {
   let offeringId = input.offeringId;
   if (input.assessmentId) {
@@ -146,7 +146,7 @@ export const deleteBankItem = action({ input: BankItemRef, roles: STAFF }, async
   refresh();
 });
 
-// 06 §8.6: every row is checked before any is saved; CO codes must be the course's.
+// Every row is checked before any is saved; CO codes must be the course's.
 export const importBankCsv = action({ input: ImportBankCsv, roles: STAFF }, async (input, viewer) => {
   const bank = await requireBankEditor(viewer, input.offeringId);
   const parsed = parseBankCsv(await input.file.text());

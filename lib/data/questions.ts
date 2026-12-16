@@ -7,7 +7,7 @@ import type { ItemInput } from '@/lib/schemas/assessment';
 import type { BankCsvRow } from '@/lib/schemas/bank';
 import type { RichTextDoc } from '@/lib/schemas/common';
 
-// One question as stored (05 §5.1), from its dialog or a CSV row: options, criteria, blanks, pairs and tests get new ids
+// One question as stored, from its dialog or a CSV row: options, criteria, blanks, pairs and tests get new ids
 // (A-108), the key names options by id, and marks are rounded once. Shared by an assessment's questions and the
 // bank (M04b). A rubric must add up to the question's marks.
 export function storedItem(input: ItemInput) {
@@ -109,7 +109,7 @@ export const paragraph = (text: string): RichTextDoc => ({
   content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
 });
 
-// A bank CSV row (06 §8.6) as its dialog would have posted it; `coIds` are its CO codes already matched.
+// A bank CSV row as its dialog would have posted it; `coIds` are its CO codes already matched.
 export function csvItem(row: BankCsvRow, coIds: string[]): ItemInput {
   return {
     type: row.type,
@@ -138,7 +138,7 @@ export function csvItem(row: BankCsvRow, coIds: string[]): ItemInput {
   };
 }
 
-// 05 §5.1: the stored total follows every change to the questions and to the sections' draws (M04b).
+// The stored total follows every change to the questions and to the sections' draws (M04b).
 export const recountMarks = (assessmentId: string) =>
   Assessment.updateOne(
     { _id: assessmentId },

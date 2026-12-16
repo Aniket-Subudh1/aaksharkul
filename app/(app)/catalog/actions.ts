@@ -194,7 +194,7 @@ export const deleteCo = action({ input: CoRef, roles: EDITORS }, async ({ course
   let untagged = 0;
   await commit(
     async (session) => {
-      // 05 §3.6 (M04): a CO that questions are tagged with stays; CO ids are unique, so the index on the tags answers.
+      // (M04): a CO that questions are tagged with stays; CO ids are unique, so the index on the tags answers.
       const used = await Assessment.find({ 'items.coIds': co._id }, { title: 1 }).limit(3).session(session).lean();
       if (used.length > 0) {
         const names = used.map((a) => a.title).join(', ');
@@ -443,7 +443,7 @@ export const reorderCourseModules = action(
   },
 );
 
-// The official PDF. Its key must have been issued for this course to this person (09 §5); the file it replaces is
+// The official PDF. Its key must have been issued for this course to this person; the file it replaces is
 // deleted once the change is saved.
 export const setSyllabusFile = action({ input: SetSyllabusFile, roles: EDITORS }, async (input, viewer) => {
   const { courseId } = input;

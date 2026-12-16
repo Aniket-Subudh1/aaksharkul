@@ -16,7 +16,7 @@ import { BatchTerm, EXAM_LIMITS } from '@/lib/schemas/exams';
 const text = (status: number, body: string) =>
   new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
-// M08 T4 (06 §3, §8.4; CE-11): the internal marks of a batch's locked credit courses this term, one row per active
+// M08 T4 (CE-11): the internal marks of a batch's locked credit courses this term, one row per active
 // enrolment, for the exam section to fill in. A generated download cannot be a Server Action, so this is the one
 // route handler a page calls. The run, the courses' `lastPushedAt` and the audit entry are written together.
 export async function GET(request: Request): Promise<Response> {

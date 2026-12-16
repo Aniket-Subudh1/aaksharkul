@@ -548,7 +548,7 @@ describe('presence webhooks (T5)', () => {
   });
 });
 
-describe('finalizing a class (T6, 07 §10)', () => {
+describe('finalizing a class (T6)', () => {
   it('derives attendance from time in class, keeps a teacher mark and counts live time once', async () => {
     const w = await world();
     const session = await liveClass(w, { status: 'ended', endedAt: undefined });
@@ -708,7 +708,7 @@ describe('taking attendance (T7)', () => {
   });
 });
 
-describe('focus beacons (T8, 07 §9)', () => {
+describe('focus beacons (T8)', () => {
   it('counts focused time only for a student connected to a live class', async () => {
     const w = await world();
     const session = await liveClass(w);
@@ -937,7 +937,7 @@ describe('host controls (M03c T2)', () => {
   });
 });
 
-describe('who sees what (09 §2–3)', () => {
+describe('who sees what', () => {
   it('gives join tokens to the teacher, enrolled students and admins only while the class is live', async () => {
     const w = await world();
     const session = await liveClass(w, {

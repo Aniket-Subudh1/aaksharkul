@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-// 06 §9. Each milestone adds the kinds it creates.
+// Each milestone adds the kinds it creates.
 export const NOTIFICATION_KINDS = [
   'plan.requested',
   'plan.published',

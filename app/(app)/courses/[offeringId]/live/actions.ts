@@ -63,7 +63,7 @@ function notInPast(start: Date, now: Date) {
 // `Fri, 17 Oct at 4:49 PM`. Notification titles start with the class, as a narrow list cuts them short.
 const when = (start: Date) => `${formatDay(start)} at ${formatTime(start)}`;
 
-// COM-03: one notification per enrolled student; a long class or course title is cut to fit (05 §7.2).
+// COM-03: one notification per enrolled student; a long class or course title is cut to fit.
 async function tellStudents(offeringId: string, kind: NotificationKind, title: string, sessionId: string) {
   const students = await Enrollment.distinct('studentId', { offeringId, status: 'active' });
   await notify(students.map(String), {
@@ -191,7 +191,7 @@ export const restoreSession = action({ input: SessionRef, roles: TEACH }, async 
   refresh();
 });
 
-// M03b T6, 09 §6: a class that never ran — cancelled, or not held by its end — and has no attendance row can be
+// M03b T6: a class that never ran — cancelled, or not held by its end — and has no attendance row can be
 // removed for good, audited. A class that is still ahead is cancelled first, so its students are told.
 export const deleteSession = action({ input: SessionRef, roles: TEACH }, async ({ offeringId, sessionId }, viewer) => {
   await requireInstructor(viewer, offeringId);
@@ -333,7 +333,7 @@ export const markAttendance = action(
         txn,
       );
     });
-    // The theory attendance part follows (07 §2).
+    // The theory attendance part follows.
     await queueInternalMarks(offeringId);
     refresh();
   },

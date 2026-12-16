@@ -34,7 +34,7 @@ export default function SettingPage({ params }: PageProps<'/admin/settings/[key]
   );
 }
 
-// Each settings key has its own form (06 §7): M02's `lessons`, M01b's `evaluation`, M03's `attendance`, M04b's
+// Each settings key has its own form: M02's `lessons`, M01b's `evaluation`, M03's `attendance`, M04b's
 // `codeRunner` and `proctoring`, M06's `ceTrend`, M07's `projects`, M08's `grading`, M09's `attainment`, M10's
 // `engagement`.
 async function Setting({ params }: { params: PageProps<'/admin/settings/[key]'>['params'] }) {
@@ -217,7 +217,7 @@ function CodeRunner({
   );
 }
 
-// M08 (07 §6, mock-up E6): the grade scale typed a grade a line, the absent grade, and whether the SGPA shows; beside
+// M08 (mock-up E6): the grade scale typed a grade a line, the absent grade, and whether the SGPA shows; beside
 // them, the policy's example graded by the saved scale.
 function Grading({ page }: { page: SettingsPage<'grading'> }) {
   const examples = [
@@ -306,7 +306,7 @@ function Grading({ page }: { page: SettingsPage<'grading'> }) {
   );
 }
 
-// M09 (07 §4, mock-up A6): when a student attains an outcome, the levels, the weights and the target, and 07 §4's example
+// M09 (mock-up A6): when a student attains an outcome, the levels, the weights and the target, and the worked example
 // worked out by the saved values.
 function Attainment({ page }: { page: SettingsPage<'attainment'> }) {
   const v = page.value;
@@ -405,7 +405,7 @@ function Attainment({ page }: { page: SettingsPage<'attainment'> }) {
   );
 }
 
-// M10 (07 §7): the window, each signal's weight, the bands and the trend's change; then 07 §7's two examples worked
+// M10: the window, each signal's weight, the bands and the trend's change; then the two worked examples
 // out with the saved values.
 function Engagement({ page }: { page: SettingsPage<'engagement'> }) {
   const v = page.value;
@@ -506,7 +506,7 @@ function Engagement({ page }: { page: SettingsPage<'engagement'> }) {
   );
 }
 
-// M04b (TP-08): how long proctoring's camera snapshots are kept (05 §8).
+// M04b (TP-08): how long proctoring's camera snapshots are kept.
 function Proctoring({ page }: { page: SettingsPage<'proctoring'> }) {
   return (
     <>
@@ -552,7 +552,7 @@ function Proctoring({ page }: { page: SettingsPage<'proctoring'> }) {
   );
 }
 
-// M07: how a GitHub project's commits are read for the suggested score (07 §12).
+// M07: how a GitHub project's commits are read for the suggested score.
 function Projects({ page }: { page: SettingsPage<'projects'> }) {
   return (
     <>
@@ -618,7 +618,7 @@ function Projects({ page }: { page: SettingsPage<'projects'> }) {
   );
 }
 
-// M06: how the Marks tab and the CE report read a student's results as rising or dropping (07 §3).
+// M06: how the Marks tab and the CE report read a student's results as rising or dropping.
 function CeTrend({ page }: { page: SettingsPage<'ceTrend'> }) {
   const fields = [
     { name: 'window', label: 'Results looked at', unit: 'results', min: 3, max: 12, step: 1 },
@@ -672,7 +672,7 @@ function CeTrend({ page }: { page: SettingsPage<'ceTrend'> }) {
   );
 }
 
-// M03: when a student counts as present in a class whose attendance is automatic (07 §10).
+// M03: when a student counts as present in a class whose attendance is automatic.
 function Attendance({ page }: { page: SettingsPage<'attendance'> }) {
   const minutes = Math.ceil((60 * page.value.liveThresholdPct) / 100);
   return (
@@ -742,7 +742,7 @@ function Attendance({ page }: { page: SettingsPage<'attendance'> }) {
 type Policy = SettingsPage<'evaluation'>['value'];
 type Part = [field: keyof Policy, label: string];
 
-// The Examination Policy's parts; their names are fixed and only their marks are settings (07 §2).
+// The Examination Policy's parts; their names are fixed and only their marks are settings.
 const THEORY: Part[] = [
   ['theoryMidTerm1', 'Mid-term I (online)'],
   ['theoryMidTerm2', 'Mid-term II (presentation)'],

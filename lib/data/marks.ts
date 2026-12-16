@@ -32,7 +32,7 @@ const PART_FIELD = {
   attendance: 'theoryAttendance',
 } as const satisfies Record<TheoryPart, keyof Policy>;
 
-// The components a credit offering has, with each one's internal maximum by its copy of the policy (07 §2).
+// The components a credit offering has, with each one's internal maximum by its copy of the policy.
 function componentsOf(credits: OfferingDoc['credits'], policy: Policy): { key: Component; max: number }[] {
   return [
     ...(credits.theory > 0
@@ -75,7 +75,7 @@ async function studentPage(offeringId: string, ids: Types.ObjectId[], q: string 
   return { students, total };
 }
 
-// M07 decision 2: each student's project criteria, averaged over their project reviews (07 §2).
+// M07 decision 2: each student's project criteria, averaged over their project reviews.
 async function reviewCriteriaOf(
   offeringId: string,
   studentIds: Types.ObjectId[],
@@ -322,7 +322,7 @@ export type MyMarks = {
   points: number[];
 };
 
-// M06 T4 (M3): a student's own internal marks, with the assessments and classes behind each part (09 §3: their own only).
+// M06 T4 (M3): a student's own internal marks, with the assessments and classes behind each part (their own only).
 export async function getMyMarks(offeringId: string): Promise<MyMarks> {
   const viewer = await requireViewer();
   if ((await offeringAccess(viewer, offeringId)) !== 'learn') notFound();

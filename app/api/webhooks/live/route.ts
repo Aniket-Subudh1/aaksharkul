@@ -20,7 +20,7 @@ const sessionRoom = (roomName: string) => /^(ls-[a-f\d]{24})-b\d+$/.exec(roomNam
 type Room = { _id: Types.ObjectId; offeringId: Types.ObjectId };
 const SETTLE_AFTER_MS = 60_000;
 
-// One entry per connection (05 §4.4): a connection already recorded is not added again, so a repeated or late event
+// One entry per connection: a connection already recorded is not added again, so a repeated or late event
 // changes nothing. Teachers' and outsiders' identities are ignored.
 async function addConnection(room: Room, userId: string, connection: Connection, retried = false): Promise<void> {
   const enrolled = await Enrollment.exists({ offeringId: room.offeringId, studentId: userId, status: 'active' });
@@ -97,7 +97,7 @@ async function roomFinished({ roomName, at }: Extract<LiveEvent, { type: 'room_f
   }
 }
 
-// 06 §3, T5: signed presence events from the live engine.
+// T5: signed presence events from the live engine.
 export async function POST(request: Request): Promise<Response> {
   const rawBody = await request.text();
   let event: LiveEvent;

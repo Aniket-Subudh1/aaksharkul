@@ -15,7 +15,7 @@ const TWO = new RegExp(`${NUM}${SEP}${NUM}`, 'gi');
 // One part may carry a whole semester (an internship is 0+0+24), so only the total of 30 limits it.
 const validPart = (value: number) => Number.isInteger(value * 2);
 
-// 07 §17. Reads "3+0+1", "2--2--2", "1.5+0+1.5", "(3-0-1)" or "Code(Credit) : CUTM1535(3-0-1)"; the parts are
+// Reads "3+0+1", "2--2--2", "1.5+0+1.5", "(3-0-1)" or "Code(Credit) : CUTM1535(3-0-1)"; the parts are
 // theory, practice and project credits in half steps. Null when nothing in the text is a credit split.
 export function parseCredits(text: string): { credits: Credits; twoPart: boolean } | null {
   for (const [pattern, twoPart] of [

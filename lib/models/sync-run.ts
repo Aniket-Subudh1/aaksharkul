@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-// One import or export run (05 §7.4). M01b adds the courseware import; M07/M08 add theirs. M08's `marks_lock` (locking
+// One import or export run. M01b adds the courseware import; M07/M08 add theirs. M08's `marks_lock` (locking
 // several offerings) and `grade_sheets` (a batch's grade sheets) are runs of the same shape, kept per batch and term.
 const syncRunSchema = new Schema(
   {
@@ -44,7 +44,7 @@ const syncRunSchema = new Schema(
       required: true,
       default: () => ({}),
     },
-    // At most 500 (05 §7.4); `errors` is a name Mongoose keeps for validation errors.
+    // At most 500; `errors` is a name Mongoose keeps for validation errors.
     failures: {
       type: [
         new Schema(

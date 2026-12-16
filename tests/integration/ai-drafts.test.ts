@@ -22,7 +22,7 @@ import type { AiDraft } from '@/lib/schemas/bank';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import { form, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
 
-// M04b phase E3 (TP-10): AI drafts of bank questions, with the AI replaced by these answers (06 §4.7).
+// M04b phase E3 (TP-10): AI drafts of bank questions, with the AI replaced by these answers.
 const { ai } = vi.hoisted(() => ({
   ai: { configured: true, draftQuestions: vi.fn<(input: unknown) => Promise<AiDraft[] | null>>() },
 }));

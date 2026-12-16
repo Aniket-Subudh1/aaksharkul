@@ -44,7 +44,7 @@ const KIND: Record<(typeof SESSION_KINDS)[number], { label: string; tone: string
   practice: { label: 'Practice', tone: 'bg-teal/10 text-teal' },
   project: { label: 'Project', tone: 'bg-gold/15 text-foreground' },
 };
-// Monday to Saturday, numbered as Date.getDay() does (classDates, 07 §11).
+// Monday to Saturday, numbered as Date.getDay() does (classDates).
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const shortDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
 const WEEK_MS = 7 * 86_400_000;

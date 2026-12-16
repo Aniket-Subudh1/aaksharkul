@@ -1,7 +1,7 @@
 import mongoose, { Schema, type FlattenMaps, type InferSchemaType, type Model } from 'mongoose';
 import { RUBRIC_COMPONENTS } from '@/lib/schemas/marks';
 
-// M06 (05 §5.3a, Q-41): the practice or project internal rubric a teacher filled for one student, keyed as in the
+// M06 (Q-41): the practice or project internal rubric a teacher filled for one student, keyed as in the
 // evaluation policy. Only the criteria filled so far are stored. External marks never come here (M08).
 const rubricMarkSchema = new Schema(
   {

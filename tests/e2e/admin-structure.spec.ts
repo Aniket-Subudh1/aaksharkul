@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// Fixture users come from `npm run db:seed:e2e`; they all share E2E_PASSWORD from .env.e2e (10 §3).
+// Fixture users come from `npm run db:seed:e2e`; they all share E2E_PASSWORD from .env.e2e.
 const password = process.env.E2E_PASSWORD ?? '';
 const run = Date.now();
 

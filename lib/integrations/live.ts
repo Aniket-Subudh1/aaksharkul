@@ -17,7 +17,7 @@ import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { log } from '@/lib/log';
 
-// 06 §4.3. The live engine is self-hosted LiveKit (ADR-18); only this file talks to it from the server.
+// The live engine is self-hosted LiveKit (ADR-18); only this file talks to it from the server.
 // M03c T4: a meeting's guest takes part like a member, but the browsers keep them out of breakout rooms (A-201).
 export type LiveRole = 'host' | 'participant' | 'guest';
 // M03c T2: what a student may do in the room; hosts may always do everything.
@@ -174,7 +174,7 @@ export async function tell(roomName: string, topic: RoomTopic, text: string, ide
   );
 }
 
-// M03c T5: whether an Egress service runs beside the engine (11 §3.1).
+// M03c T5: whether an Egress service runs beside the engine.
 export const recordingEnabled = () => env().LIVEKIT_EGRESS === 'on';
 
 // M03c T5: the room as everyone sees it (Egress's speaker layout), recorded as MP4 straight to the bucket under `key`,
@@ -265,7 +265,7 @@ export async function parseWebhook(rawBody: string, authorization: string | null
     log.warn('live webhook refused', { error });
     throw new AppError('FORBIDDEN', 'Invalid webhook signature');
   }
-  // createdAt is in whole seconds (verified against LiveKit 1.13.9, 11 §3.1).
+  // createdAt is in whole seconds (verified against LiveKit 1.13.9).
   const at = new Date(Number(event.createdAt) * 1000);
   // M03c T5: egress events name their room in the recording, not in `room`.
   const recording = event.egressInfo;

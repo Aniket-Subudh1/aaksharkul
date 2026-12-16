@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-// M03b T7, acceptance 9. Fixture users come from `npm run db:seed:e2e` (10 §3). The student is dropped and added back,
+// M03b T7, acceptance 9. Fixture users come from `npm run db:seed:e2e`. The student is dropped and added back,
 // so the class ends as it started.
 const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'CUTM1602 · Programming in C · 2026-ODD · A';

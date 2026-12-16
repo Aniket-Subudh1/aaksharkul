@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 
-// M07 (05 §6.3): a commit of a linked repository, as the sync found it. `studentId` is the member whose linked GitHub
+// M07: a commit of a linked repository, as the sync found it. `studentId` is the member whose linked GitHub
 // account (by id, then login) made it; null when nobody's is.
 const commitSchema = new Schema({
   projectId: { type: Schema.Types.ObjectId, required: true },

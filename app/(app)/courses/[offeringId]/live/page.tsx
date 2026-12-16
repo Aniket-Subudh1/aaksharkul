@@ -98,7 +98,7 @@ function MyAttendance({ mine }: { mine: NonNullable<SessionList['mine']> }) {
 }
 
 function LiveNow({ session, list, href }: { session: SessionList['live'][number]; list: SessionList; href: string }) {
-  // Students, teachers and admins join (09 §2), in a tab of its own like a video call (M03b); a head of department
+  // Students, teachers and admins join, in a tab of its own like a video call (M03b); a head of department
   // follows the class from its page. Staff also keep the class page, where attendance is taken.
   const joins = list.view === 'student' || list.canManage;
   return (

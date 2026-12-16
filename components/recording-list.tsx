@@ -5,7 +5,7 @@ import type { RecordingRow } from '@/lib/data/live';
 import { formatDateTime, formatDuration } from '@/lib/format';
 
 // M03c T5 (mock-up R3-A): a class's or a meeting's saved recordings, each played from the bucket through /api/files,
-// which checks the viewer on every request (06 §5).
+// which checks the viewer on every request.
 export function RecordingList({ recordings, noun }: { recordings: RecordingRow[]; noun: 'class' | 'meeting' }) {
   if (recordings.length === 0) return null;
   return (

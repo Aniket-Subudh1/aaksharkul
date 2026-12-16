@@ -16,8 +16,8 @@ export type UploadPurpose = z.infer<typeof uploadPurpose>;
 
 const PICTURE = ['image/jpeg', 'image/png', 'image/webp'];
 
-// 06 §5. `accepts` is what the upload box tells the person choosing a file. A purpose with `image` is a picture the
-// browser crops to that size and turns into a JPEG before it uploads; never an SVG, which can carry script (09 §5).
+// `accepts` is what the upload box tells the person choosing a file. A purpose with `image` is a picture the
+// browser crops to that size and turns into a JPEG before it uploads; never an SVG, which can carry script.
 export const UPLOAD_PURPOSES = {
   'lesson-video': { contentTypes: ['video/mp4', 'video/webm'], maxBytes: 2_000_000_000, accepts: 'MP4 or WebM video' },
   'lesson-doc': { contentTypes: ['application/pdf'], maxBytes: 50_000_000, accepts: 'PDF' },
@@ -73,7 +73,7 @@ export const UploadedFile = z.object({
 export type UploadedFile = z.infer<typeof UploadedFile>;
 
 // The hidden `name[]` inputs FileUpload writes, one JSON object per finished upload; [] when nothing was uploaded.
-// The consuming action still checks each key's prefix against the purpose, context and viewer (09 §5).
+// The consuming action still checks each key's prefix against the purpose, context and viewer.
 export const uploadedFiles = (max: number) =>
   z.preprocess(
     (value) => value ?? [],
