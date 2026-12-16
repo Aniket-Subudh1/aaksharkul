@@ -1,0 +1,36 @@
+import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { PERMISSION_KEYS, PRESET_KEYS } from '@/lib/schemas/permissions';
+import { WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
+
+// M19 (WSP-05): a named set of permissions in one workspace. A preset (`preset` set) takes its permissions from
+// PRESETS in code, so it follows the code; a custom role keeps its own list and records the preset it was copied
+// from. A workspace has one of each preset of its kind and at most 20 custom roles.
+const roleSchema = new Schema(
+  {
+    workspaceId: { type: Schema.Types.ObjectId, required: true },
+    preset: { type: String, enum: PRESET_KEYS },
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+      minlength: WORKSPACE_LIMITS.roleNameMin,
+      maxlength: WORKSPACE_LIMITS.roleNameMax,
+    },
+    // Who it is for, in one line.
+    description: { type: String, required: true, trim: true, maxlength: WORKSPACE_LIMITS.roleLine },
+    permissions: { type: [{ type: String, enum: PERMISSION_KEYS }], default: [] },
+    basedOn: { type: String, enum: PRESET_KEYS },
+    createdBy: { type: Schema.Types.ObjectId, required: true },
+  },
+  { timestamps: true },
+);
+
+// Names are unique in a workspace whatever their case: "Accounts" and "accounts" are one role.
+roleSchema.index({ workspaceId: 1, name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+roleSchema.index(
+  { workspaceId: 1, preset: 1 },
+  { unique: true, partialFilterExpression: { preset: { $type: 'string' } } },
+);
+
+export type RoleDoc = InferSchemaType<typeof roleSchema>;
+export const Role: Model<RoleDoc> = mongoose.models.Role ?? mongoose.model('Role', roleSchema);

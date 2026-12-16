@@ -1,0 +1,77 @@
+import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { MEMBERSHIP_STATUSES, WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
+
+const scopeIds = {
+  type: [Schema.Types.ObjectId],
+  default: [],
+  validate: {
+    validator: (ids: unknown[]) => ids.length <= WORKSPACE_LIMITS.scopeIds,
+    message: `A scope names at most ${WORKSPACE_LIMITS.scopeIds} of each.`,
+  },
+};
+
+// M19 (WSP-03, WSP-04, WSP-06): an account in a workspace. It holds the person's roles there, the part of the
+// workspace their roles apply to, and the details this workspace keeps about them; another workspace never sees
+// these. One per account and workspace.
+const membershipSchema = new Schema(
+  {
+    workspaceId: { type: Schema.Types.ObjectId, required: true },
+    userId: { type: Schema.Types.ObjectId, required: true },
+    // denorm: the account's name and e-mail, so People searches and sorts without reading accounts.
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    email: { type: String, required: true, lowercase: true, trim: true },
+    roleIds: {
+      type: [Schema.Types.ObjectId],
+      default: [],
+      validate: {
+        validator: (ids: unknown[]) => ids.length <= WORKSPACE_LIMITS.rolesPerMember,
+        message: `A person holds at most ${WORKSPACE_LIMITS.rolesPerMember} roles.`,
+      },
+    },
+    // Let in by a test's share link (01 §14): no roles; reaches only the tests granted to them.
+    candidate: { type: Boolean, required: true, default: false },
+    // Empty: the whole workspace. Otherwise the permissions of this membership apply only inside these (01 §7.4).
+    scope: {
+      type: new Schema({ schoolIds: scopeIds, departmentIds: scopeIds, batchIds: scopeIds }, { _id: false }),
+      required: true,
+      default: () => ({}),
+    },
+    // Suspended in this workspace only; the account itself is untouched.
+    status: { type: String, enum: MEMBERSHIP_STATUSES, required: true, default: 'active' },
+    // The workspace's details about the person, asked only when the structure module is on.
+    rollNo: { type: String, trim: true, maxlength: 30 },
+    employeeId: { type: String, trim: true, maxlength: 30 },
+    departmentId: { type: Schema.Types.ObjectId },
+    programId: { type: Schema.Types.ObjectId },
+    batchId: { type: Schema.Types.ObjectId },
+    section: { type: String, trim: true, maxlength: 10 },
+    // When the person last switched to this workspace; the switcher lists the most recent first.
+    lastUsedAt: { type: Date, required: true, default: () => new Date() },
+    addedBy: { type: Schema.Types.ObjectId, required: true },
+  },
+  { timestamps: true },
+);
+
+// The viewer read on every request.
+membershipSchema.index({ workspaceId: 1, userId: 1 }, { unique: true });
+// An account's own workspaces: the switcher, My learning, sign-in.
+membershipSchema.index({ userId: 1, lastUsedAt: -1 });
+membershipSchema.index(
+  { workspaceId: 1, rollNo: 1 },
+  { unique: true, partialFilterExpression: { rollNo: { $type: 'string' } } },
+);
+membershipSchema.index(
+  { workspaceId: 1, employeeId: 1 },
+  { unique: true, partialFilterExpression: { employeeId: { $type: 'string' } } },
+);
+// People, newest first; the people holding a role.
+membershipSchema.index({ workspaceId: 1, _id: -1 });
+membershipSchema.index({ workspaceId: 1, roleIds: 1 });
+membershipSchema.index({ workspaceId: 1, departmentId: 1 });
+membershipSchema.index({ workspaceId: 1, batchId: 1, section: 1 });
+// People search. A text index with an equality prefix needs the workspace in every search.
+membershipSchema.index({ workspaceId: 1, name: 'text', email: 'text', rollNo: 'text' });
+
+export type MembershipDoc = InferSchemaType<typeof membershipSchema>;
+export const Membership: Model<MembershipDoc> =
+  mongoose.models.Membership ?? mongoose.model('Membership', membershipSchema);

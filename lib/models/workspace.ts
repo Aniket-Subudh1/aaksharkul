@@ -1,0 +1,48 @@
+import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { MODULE_KEYS, WORKSPACE_KINDS } from '@/lib/schemas/modules';
+import { RESERVED_SLUGS, SLUG_PATTERN, WORKSPACE_LIMITS, WORKSPACE_STATUSES } from '@/lib/schemas/workspace';
+
+// M19 (WSP-02, WSP-09): a customer's own space, platform-wide. Every tenant-owned record names one by `workspaceId`.
+const workspaceSchema = new Schema(
+  {
+    name: {
+      type: String,
+      required: true,
+      trim: true,
+      minlength: WORKSPACE_LIMITS.nameMin,
+      maxlength: WORKSPACE_LIMITS.nameMax,
+    },
+    // Its address on the platform (`?w=<slug>`; a sub-address from M25), made from the name (slugFromName).
+    slug: {
+      type: String,
+      required: true,
+      minlength: WORKSPACE_LIMITS.slugMin,
+      maxlength: WORKSPACE_LIMITS.slugMax,
+      match: SLUG_PATTERN,
+      validate: { validator: (slug: string) => !RESERVED_SLUGS.has(slug), message: 'This address is reserved.' },
+    },
+    kind: { type: String, enum: WORKSPACE_KINDS, required: true, default: 'individual' },
+    // Set from the kind when the workspace is made (KIND_MODULES); only the superadmin changes it.
+    modules: {
+      type: [{ type: String, enum: MODULE_KEYS }],
+      required: true,
+      validate: { validator: (keys: string[]) => keys.includes('core'), message: 'A workspace always has core.' },
+    },
+    status: { type: String, enum: WORKSPACE_STATUSES, required: true, default: 'active' },
+    suspendedReason: { type: String, trim: true, maxlength: WORKSPACE_LIMITS.suspendedReason },
+    ownerId: { type: Schema.Types.ObjectId, required: true },
+    // The owner, or the superadmin who made it for a customer.
+    createdBy: { type: Schema.Types.ObjectId, required: true },
+  },
+  { timestamps: true },
+);
+
+workspaceSchema.index({ slug: 1 }, { unique: true });
+// The superadmin's list and filters, newest first; the sweeps read the active ones.
+workspaceSchema.index({ status: 1, _id: -1 });
+workspaceSchema.index({ kind: 1, _id: -1 });
+workspaceSchema.index({ ownerId: 1 });
+workspaceSchema.index({ name: 'text', slug: 'text' });
+
+export type WorkspaceDoc = InferSchemaType<typeof workspaceSchema>;
+export const Workspace: Model<WorkspaceDoc> = mongoose.models.Workspace ?? mongoose.model('Workspace', workspaceSchema);

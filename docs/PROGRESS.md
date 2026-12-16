@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0, T1, T2 committed |
+| M19 Workspaces and roles | In progress | T0 to T3 committed |
 | M20 Simple course and modules | Not started | |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -74,6 +74,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A1 | A workspace's slug is made from its name without transliteration; names in other scripts get `w-` and four characters | M19 §10.1 | — |
 | M19-A2 | Up to 5 new workspaces per account per day; no total cap | M19 §11 | — |
 | M19-A3 | Notifications from every workspace show in one list, each opening in its workspace, like My learning (01 §7.6) | M19 §7.6 | — |
+| M19-A4 | A role's name is unique per workspace by a case-insensitive collation, not a stored `nameKey` | M19 T3 | — |
+| M19-A5 | A long name's address is cut at a hyphen only in its second half | M19 T3 | — |
 
 ## 5. Carried over from the first build
 
@@ -129,3 +131,25 @@ Milestone files written: M19 784 lines, M20 886, M21 984, M22 869, M23 844, M24 
 - `npm run test:integration`: 404 of 406 on the first run. `exams.test.ts` expected the grade-sheet rows in an order that came from the old course codes; the expectation now follows the new codes, and the file passes (9 of 9). `meetings.test.ts` ("starts from 15 minutes before…") failed with "Please correct the highlighted fields": run at 23:21 IST, it schedules an hour-long meeting ten minutes ahead, which ends after midnight, and the form refuses a meeting that ends before it starts on the clock. T2 did not change that file. Rerun with the process clock moved one hour forward (a `Date` proxy loaded with `NODE_OPTIONS=--import`): 22 of 22 passed; unshifted at 23:32, the same test failed again. The test therefore fails whenever it runs between about 22:50 and 23:50 IST; recorded in §5.
 - `npm run build:e2e`: exit 0. Browser suite on a recreated `lms_e2e` (`npm run db:indexes:e2e`, `npm run db:seed:e2e`): 23 passed, 7 failed. The 7 are the same tests that failed before T2 on this machine for lack of mail, storage, LiveKit and an AI key (`auth.spec.ts:90`, `bank.spec.ts:8`, `content.spec.ts:34` and `:121`, `live.spec.ts:32`, `results.spec.ts:42`, `tests.spec.ts:50`). The rewritten `catalog.spec.ts` passes.
 - `npm run build`: exit 0. `npm run check:bundle`: 362 files scanned, clean. `npm run check` again before committing: lint 0 errors (the 2 existing warnings), 606 tests passed.
+
+### 2026-12-16 · M19/T3 · Claude Code
+
+**Created** (all new unless marked)
+- `lib/schemas/modules.ts`: the three kinds, the 15 module keys with their names and lines (01 §6.3) and each kind's starting set.
+- `lib/schemas/permissions.ts`: the 22 permissions of 01 §7.2 with module and words; `isPermission`; the 8 presets of 01 §7.3 with kinds, permissions and scope.
+- `lib/schemas/workspace.ts`: statuses, limits (names, addresses, 5 roles a member, 20 custom roles, 20 scope ids), the address pattern and the reserved words.
+- `lib/domain/workspace.ts` (`slugFromName`) and `lib/domain/permissions.ts` (`permissionsOf`, `presetsOf`, `inScope`, `visibleInSwitcher`), each with its test and the vectors of M19 §10.
+- `lib/models/workspace.ts`, `membership.ts`, `role.ts`, per M19 §5.1–§5.3; `scripts/sync-indexes.ts` (changed) creates their indexes.
+- `tests/integration/workspaces.test.ts`: addresses unique, reserved and well formed; modules keep `core`; one membership per account and workspace; roll numbers unique per workspace only; at most five roles; role names unique per workspace whatever the case; one document per preset; only known permissions.
+- `docs/milestones/M19-workspaces.md` (changed): §5.3, §6.1, T3's row, T4's step 2.
+
+**Not done** — nothing uses the new models yet: T4 scopes queries, T5 moves roles onto memberships, T6 onward build the screens.
+**Assumptions**
+- M19-A4: a role's name is unique per workspace through a case-insensitive collation on its index, instead of the stored `nameKey` M19 first described: one field fewer and nothing to keep in step.
+- M19-A5: an address of a long name is cut at a hyphen only in its second half, so a short first word does not leave an address too short to use.
+- Memberships and roles carry a plain `workspaceId` field until T4's plugin takes it over.
+**Open questions** — none.
+**Verification**
+- `npm run check`: lint 0 errors (the 2 existing warnings), typecheck clean, 45 files and 624 tests passed (18 new).
+- `npx vitest run --project integration tests/integration/workspaces.test.ts`: 7 of 7 passed.
+- `npm run test:integration` at 23:37 IST: 412 of 413 passed; the one failure is the meetings test that fails between about 22:50 and 23:50 IST (§5).

@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import { KIND_MODULES, MODULE_KEYS } from '@/lib/schemas/modules';
+import { PERMISSION_KEYS, PERMISSIONS, PRESETS } from '@/lib/schemas/permissions';
+import { inScope, permissionsOf, presetsOf, visibleInSwitcher } from './permissions';
+
+const sorted = (set: ReadonlySet<string>) => [...set].sort();
+
+describe('the permission and module lists', () => {
+  it('has the 22 permissions of 01 §7.2, each in a module that exists', () => {
+    expect(PERMISSION_KEYS).toHaveLength(22);
+    for (const key of PERMISSION_KEYS) expect(MODULE_KEYS).toContain(PERMISSIONS[key].module);
+  });
+
+  it('starts every kind with core, and presets list only real permissions', () => {
+    for (const modules of Object.values(KIND_MODULES)) expect(modules).toContain('core');
+    for (const preset of Object.values(PRESETS)) {
+      if (Array.isArray(preset.permissions)) for (const p of preset.permissions) expect(PERMISSION_KEYS).toContain(p);
+    }
+  });
+
+  it('gives each kind its presets (01 §7.3)', () => {
+    expect(presetsOf('individual')).toEqual(['owner', 'admin', 'teacher', 'assistant', 'student']);
+    expect(presetsOf('institute')).toEqual(['owner', 'admin', 'teacher', 'assistant', 'student', 'support']);
+    expect(presetsOf('university')).toEqual([
+      'owner',
+      'admin',
+      'teacher',
+      'assistant',
+      'student',
+      'support',
+      'dean',
+      'hod',
+    ]);
+  });
+});
+
+// M19 §10.2.
+describe('permissionsOf', () => {
+  const individual = KIND_MODULES.individual;
+
+  it('gives an Individual workspace’s Owner the 15 permissions of core, live, tests and store', () => {
+    const owner = permissionsOf([{ preset: 'owner', permissions: [] }], individual);
+    expect(owner.size).toBe(15);
+    expect(sorted(owner)).toEqual(
+      PERMISSION_KEYS.filter((p) => ['core', 'live', 'tests', 'store'].includes(PERMISSIONS[p].module)).sort(),
+    );
+  });
+
+  it('gives a University’s Admin all of its modules’ permissions, and no store at all there', () => {
+    const admin = permissionsOf([{ preset: 'admin', permissions: [] }], KIND_MODULES.university);
+    expect(admin.has('structure.manage')).toBe(true);
+    expect(admin.has('batches.manage')).toBe(true);
+    expect([...admin].some((p) => p.startsWith('store.'))).toBe(false);
+    expect(admin.has('evaluation.manage')).toBe(false);
+    // With store on, the Admin still lacks the payout account.
+    const withStore = permissionsOf([{ preset: 'admin', permissions: [] }], ['core', 'store']);
+    expect(withStore.has('store.sales')).toBe(true);
+    expect(withStore.has('store.payouts')).toBe(false);
+  });
+
+  it('gives a Teacher three permissions, and a custom role adds to them', () => {
+    const teacher = { preset: 'teacher' as const, permissions: [] };
+    expect(sorted(permissionsOf([teacher], individual))).toEqual(['courses.create', 'meetings.host', 'tests.create']);
+    const accounts = { preset: null, permissions: ['store.sales'] };
+    expect(sorted(permissionsOf([teacher, accounts], individual))).toEqual([
+      'courses.create',
+      'meetings.host',
+      'store.sales',
+      'tests.create',
+    ]);
+  });
+
+  it('drops what belongs to a module that is off, ignores unknown names, and gives nothing to a student', () => {
+    expect(permissionsOf([{ preset: null, permissions: ['evaluation.view'] }], individual).size).toBe(0);
+    expect(permissionsOf([{ preset: null, permissions: ['students.delete', 'members.view'] }], []).size).toBe(1);
+    expect(permissionsOf([{ preset: 'student', permissions: ['members.manage'] }], individual).size).toBe(0);
+    // A candidate holds no roles.
+    expect(permissionsOf([], individual).size).toBe(0);
+  });
+});
+
+describe('inScope', () => {
+  const none = { schoolIds: [], departmentIds: [], batchIds: [] };
+
+  it('lets an unscoped membership reach everything', () => {
+    expect(inScope(none, {})).toBe(true);
+    expect(inScope(none, { departmentId: 'd1' })).toBe(true);
+  });
+
+  it('reaches a record in a named department, in a department of a named school, or in a named batch', () => {
+    expect(inScope({ ...none, departmentIds: ['d1'] }, { departmentId: 'd1', schoolId: 's1' })).toBe(true);
+    expect(inScope({ ...none, departmentIds: ['d1'] }, { departmentId: 'd2', schoolId: 's1' })).toBe(false);
+    expect(inScope({ ...none, schoolIds: ['s1'] }, { departmentId: 'd2', schoolId: 's1' })).toBe(true);
+    expect(inScope({ ...none, schoolIds: ['s1'] }, { departmentId: 'd3', schoolId: 's2' })).toBe(false);
+    expect(inScope({ ...none, batchIds: ['b1'] }, { batchId: 'b1' })).toBe(true);
+    expect(inScope({ ...none, batchIds: ['b1'] }, { batchId: null })).toBe(false);
+  });
+});
+
+// M19 §10.3.
+describe('visibleInSwitcher', () => {
+  const presets = new Map([
+    ['r-student', 'student' as const],
+    ['r-teacher', 'teacher' as const],
+    ['r-custom', null],
+  ]);
+  const presetOf = (id: string) => presets.get(id);
+
+  it('hides a workspace where the person only learns or is a candidate', () => {
+    expect(visibleInSwitcher({ candidate: false, roleIds: ['r-student'] }, presetOf)).toBe(false);
+    expect(visibleInSwitcher({ candidate: true, roleIds: [] }, presetOf)).toBe(false);
+    expect(visibleInSwitcher({ candidate: false, roleIds: [] }, presetOf)).toBe(false);
+  });
+
+  it('shows it when any role is not the Student preset', () => {
+    expect(visibleInSwitcher({ candidate: false, roleIds: ['r-student', 'r-teacher'] }, presetOf)).toBe(true);
+    expect(visibleInSwitcher({ candidate: false, roleIds: ['r-custom'] }, presetOf)).toBe(true);
+  });
+});

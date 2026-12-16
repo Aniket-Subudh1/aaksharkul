@@ -193,15 +193,14 @@ Invariants: exactly one membership per account and workspace; the workspace's `o
 |---|---|---|---|---|
 | `workspaceId` | ObjectId | yes | plugin | |
 | `preset` | String | no | — | `owner` · `admin` · `teacher` · `assistant` · `student` · `support` · `dean` · `hod` for a preset; absent for a custom role |
-| `name` | String | yes | the preset's name | 2–40 characters |
-| `nameKey` | String | yes | `name` lowercased and trimmed | unique per workspace |
+| `name` | String | yes | the preset's name | 2–40 characters; unique per workspace whatever its case |
 | `description` | String | yes | the preset's line | up to 120 |
 | `permissions` | [String] | yes | `[]` | keys of `PERMISSIONS`; **ignored for a preset**, whose permissions come from code (§6.2), so presets stay current when the code changes |
 | `basedOn` | String | no | — | the preset a custom role was copied from |
 | `createdBy` | ObjectId → users | yes | — | |
 | timestamps | | | | |
 
-Indexes: `{ workspaceId: 1, nameKey: 1 }` unique; `{ workspaceId: 1, preset: 1 }` unique partial on string (one document per preset).
+Indexes: `{ workspaceId: 1, name: 1 }` unique with the collation `{ locale: 'en', strength: 2 }`, so "Accounts" and "accounts" are one name; `{ workspaceId: 1, preset: 1 }` unique partial on string (one document per preset).
 
 Invariants: a workspace has the preset documents of its kind (created with it, added when its kind changes, never deleted); at most 20 custom roles; a role held by anyone cannot be deleted.
 
@@ -271,6 +270,7 @@ List indexes on workspace-wide lists gain `workspaceId` first: course `{ status,
 ### 6.1 `lib/schemas/modules.ts` (created here; extended in M20)
 
 ```ts
+export const WORKSPACE_KINDS = ['individual', 'institute', 'university'] as const;
 export const MODULE_KEYS = ['core', 'assessments', 'live', 'tests', 'store', 'batches', 'structure',
   'evaluation', 'outcomes', 'lab', 'proctoring', 'projects', 'engagement', 'ai', 'site'] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
@@ -632,7 +632,7 @@ False for a candidate, and when every role is the Student preset; true otherwise
 | T0 | The product's documents | `docs/**`, `AGENTS.md`, `README.md`, code comments citing old sections | the old set is gone; every citation resolves; checks green | `M19(docs)` |
 | T1 | Course-level "workspace" renamed "classroom" | `lib/data/classroom.ts` and callers | done in `e70b4ed` | `M19(rename)` |
 | T2 | Remove what was the old customer's | §T2 below | done: the grep in §T2 finds nothing; checks green | `M19(remove)` |
-| T3 | Workspace, membership and role models; permissions; modules | `lib/models/{workspace,membership,role}.ts`, `lib/schemas/{workspace,permissions,modules}.ts`, `lib/domain/{workspace,permissions}.ts` + tests | models and vectors pass; nothing else changed | `M19(models)` |
+| T3 | Workspace, membership and role models; permissions; modules | `lib/models/{workspace,membership,role}.ts`, `lib/schemas/{workspace,permissions,modules}.ts`, `lib/domain/{workspace,permissions}.ts` + tests, `tests/integration/workspaces.test.ts`, `scripts/sync-indexes.ts` | done: models and vectors pass; nothing else changed | `M19(models)` |
 | T4 | Every query in a workspace | `lib/tenancy.ts`, `lib/models/tenant.ts`, every tenant model, hand fixes, cached readers, cache tags, queue payloads, worker wrapper and sweeps, storage keys, webhooks, public token routes, `tests/factories.ts`, `tests/setup.ts`, `scripts/seed.ts` | §T4 checks pass; integration green inside workspaces | `M19(tenancy)` |
 | T5 | Roles become permissions | `lib/auth/{session,access}.ts`, `lib/action.ts`, `components/action-form.tsx`, `lib/models/user.ts`, `lib/mobile/session.ts`, every action and page with a role check, `components/app-nav.tsx`, `app/(app)/home/page.tsx` | no `roles` field or list remains (`git grep -n "roles: \[\|roles\.includes\|roles\.some"` empty); permission tests pass | `M19(roles)` |
 | T6 | Sign-up and the first workspace | `app/(auth)/signup/**`, `lib/models/otp.ts`, `lib/domain/email-templates.ts`, `app/(auth)/reset-password` (name field for invitations) | J1 and J3 pass in the browser suite | `M19(signup)` |
@@ -660,7 +660,7 @@ Done when `git grep -il "cutm\|courseware\|examination policy\|swagat" -- app li
 ### T4 · Tenancy
 
 1. Read `node_modules/mongoose/lib/constants.js` and `node_modules/mongoose/types/middlewares.d.ts` for the exact hook names and the signatures of `insertMany` and `bulkWrite` middleware in 9.11.1 before writing the plugin.
-2. `lib/tenancy.ts` and `lib/models/tenant.ts`; apply to the 36 models; write the indexes of §5.6.
+2. `lib/tenancy.ts` and `lib/models/tenant.ts`; apply to the 36 models, replacing the plain `workspaceId` field memberships and roles have from T3; write the indexes of §5.6.
 3. Hand fixes: 16 `estimatedDocumentCount` → `countDocuments({})`; `$match: { workspaceId }` inside the two `$lookup` pipelines; every `doc.deleteOne()` (find them with `git grep -n "\.deleteOne()"`) → `Model.deleteOne({ _id })`.
 4. Cached readers take `workspaceId` first: `getSettings`, `listProgramsForSelect`, `listCurriculumForSelect`, `getStructureCounts`, `listDepartmentsForSelect`, `listTermsForSelect`, `listBatchesForSelect`, `readLessonTree`, `readClassroomFacts`; `cacheTags.structure(ws)`, `settings:<ws>:<key>`, `catalog:<ws>`; every `updateTag` and `expireTags` caller passes the workspace.
 5. Storage keys: `lib/domain/uploads.ts` prefixes the workspace; `app/api/files/[...key]/route.ts` refuses another workspace's key.

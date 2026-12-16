@@ -19,6 +19,7 @@ import { InternalMark } from '@/lib/models/internal-mark';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LiveSession } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
 import { PollAnswer } from '@/lib/models/poll-answer';
 import { Notification } from '@/lib/models/notification';
 import { Otp } from '@/lib/models/otp';
@@ -27,6 +28,7 @@ import { Program } from '@/lib/models/program';
 import { Project } from '@/lib/models/project';
 import { ProjectReview } from '@/lib/models/project-review';
 import { ProjectTask } from '@/lib/models/project-task';
+import { Role } from '@/lib/models/role';
 import { RubricMark } from '@/lib/models/rubric-mark';
 import { School } from '@/lib/models/school';
 import { Setting } from '@/lib/models/setting';
@@ -38,10 +40,14 @@ import { TestGrant } from '@/lib/models/test-grant';
 import { TestLink } from '@/lib/models/test-link';
 import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
+import { Workspace } from '@/lib/models/workspace';
 
 // Creates collections and declared indexes; never drops anything (no syncIndexes()).
 const models = [
+  Workspace,
   User,
+  Membership,
+  Role,
   AuditLog,
   Department,
   School,
