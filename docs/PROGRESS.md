@@ -38,6 +38,7 @@ The living record of the build. Agents append; humans sign validations. Newest l
 | M13 Devsomeware branding | Done — awaiting human validation. On main, pushed 16 Dec 2026 | | Owner request, 12 Nov 2026: no CUTM name or logo in the product. Product renamed Aksharkul on 15 Dec 2026, spelled Aaksharkul from 16 Dec 2026 (entries of those dates); its own mark, the lotus of pages, since 16 Dec 2026 (Q-66) |
 | M14 Roles | Done — awaiting human validation. M14a and M14b on main, pushed 12 Nov 2026 | | Plan in `docs/milestones/M14-roles.md` |
 | M16 Mobile API | Done — awaiting human validation. All 59 routes (M16a–e) on `main`, pushed 26 Nov 2026 and auto-deployed to the test server | | Owner request, **approved by Swagat, 26 Nov 2026** (Q-13). Plan, phases and rollback in `docs/milestones/M16-mobile-api.md` |
+| M18 Performance | In progress: T0 (baseline, development database, health timings) on 16 Dec 2026 | | Owner request, 16 Dec 2026. Plan, measurements and decisions in `docs/milestones/M18-performance.md` |
 
 ## 3. Open questions
 
@@ -4955,3 +4956,34 @@ Aniket asked to push everything. `origin/main` had seven commits from Swagat (M1
 **Verification**
 - Outside this file, the rebased tree is identical to a three-way merge of the two sides (`git merge-tree`). Here, every line of both sides was present before the renumbering.
 - `npm run check`: exit 0, 44 files and 690 tests passed (the two existing lint warnings). `npm run test:integration` (local Redis): 33 files, 417 passed. `npm run build`: exit 0, with the 59 `/api/mobile/v1` routes.
+
+### 2026-12-16 · M18/T0 · Claude Code
+
+Aniket asked why every click, load and filter is slow, and for the site to be fast and to hold a very large number of users cheaply. The plan he approved is `docs/milestones/M18-performance.md`.
+
+**Created** (*changed* unless marked new)
+- `docs/milestones/M18-performance.md` (new): the measurements, the three decisions and tasks T0–T6.
+- `app/api/health/route.ts`: the reply carries `mongoMs` and `redisMs`, each ping's round trip.
+- `docs/06-CONTRACTS.md` §2: the health reply.
+- `tests/e2e/auth.spec.ts`: the health assertion matches the three fields it checked before.
+- Not in the repository: `.env.local` now reads `mongodb://127.0.0.1:27017/lms_local?replicaSet=rs0`, a copy of the Atlas `test` database made with `mongodump` and `mongorestore` (39 collections, 214 documents). The Atlas line is kept beside it, commented.
+
+**Found**
+- With the database 44 ms away a click is complete after 220–650 ms; with it local, after 32–56 ms on most journeys and ~350 ms on three (the table in the milestone file). A whole page renders on the server in 6–15 ms when a query is 1 ms away.
+- React holds a skeleton for 300 ms once it has appeared, so over a real network a click that shows one cannot finish sooner than about a third of a second.
+- The development Redis is remote too (46–52 ms a command).
+- The Atlas database holds 214 documents, so no query is slow by itself: the cost is trips times distance.
+
+**Not done**
+- The test server's distance to Atlas: it can be read from `/api/health` once this is deployed, and nothing was pushed.
+- The running `next dev` was left alone; it reads the new `.env.local` after a restart.
+
+**Assumptions** — none.
+
+**Open questions** — none new. Q-11 (scale) and Q-12 (hosting) stay open.
+
+**Verification**
+- `npm run build`: exit 0.
+- Production server on port 3200 with `MONGODB_URI` through a proxy adding 44 ms a round trip: `/api/health` → `{"ok":true,"mongo":"up","redis":"up","mongoMs":47,"redisMs":52}`; without the proxy `mongoMs` 1.
+- The click timings and server timings were taken with two scripts kept outside the repository (Playwright Chromium, 5 rounds, median; `fetch` of each route 7 times, median), signed in as an admin and as a student of the local copy.
+- Not run: `npm run check`, the integration and browser suites (run with T1).

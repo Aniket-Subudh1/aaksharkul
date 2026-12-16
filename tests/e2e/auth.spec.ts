@@ -76,7 +76,7 @@ async function signOut(page: Page, name: string) {
 test('health check and security headers', async ({ request }) => {
   const health = await request.get('/api/health');
   expect(health.status()).toBe(200);
-  expect(await health.json()).toEqual({ ok: true, mongo: 'up', redis: 'up' });
+  expect(await health.json()).toMatchObject({ ok: true, mongo: 'up', redis: 'up' });
   const headers = (await request.get('/login')).headers();
   expect(headers['content-security-policy']).toBe(
     "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",

@@ -63,7 +63,7 @@ Pure helpers used by these (`parseIstLocal`, `istDayKey`, `roundHalfUp`) live in
 
 | Route | Method | Caller | Auth | Request | Responses | Effect |
 |---|---|---|---|---|---|---|
-| `/api/health` | GET | Load balancer, uptime monitor | none | — | `200 {"ok":true,"mongo":"up","redis":"up"}`; `503` with the failing part | Pings Mongo (`db.admin().ping()`) and Redis (`PING`) with a 2 s timeout. No other data |
+| `/api/health` | GET | Load balancer, uptime monitor | none | — | `200 {"ok":true,"mongo":"up","redis":"up","mongoMs":2,"redisMs":1}`; `503` with the failing part | Pings Mongo (`db.admin().ping()`) and Redis (`PING`) with a 2 s timeout. `mongoMs` and `redisMs` are each ping's round trip in milliseconds, which shows how far the web process is from each store (M18). No other data |
 | `/api/beacon` | POST | Browser `sendBeacon` | session | `Beacon` union (below) | `204`; `400`; `401`; `429` | Updates `lessonProgress` / `attendance.focusedSec` and `engagementDaily` (07 §8–9) |
 | `/api/files/[...key]` | GET | Browser links, `<video src>`, `<img src>` | session | key path | `302` to presigned GET with `Cache-Control: private, max-age=300` (the presigned URL lives 600 s; a page of thumbnails costs one check each per five minutes, M03b); `404` | Authorizes by key prefix (§5) then redirects |
 | `/api/webhooks/live` | POST | Live engine | engine signature | raw body + `Authorization` | `200`; `401` bad signature | Normalizes to `LiveEvent`; appends presence; on `room_finished` enqueues `compute/finalizeLiveSession`. M03c: a join by a removed student is removed again and not recorded; a student's join while any of `studentsMay` is off gets `setRights` |

@@ -5,8 +5,10 @@ import { redis } from '@/lib/queue';
 
 const TIMEOUT_MS = 2000;
 
-async function status(part: string, check: () => Promise<unknown>): Promise<'up' | 'down'> {
+// `ms` is the check's round trip, so one request shows how far this process is from each store (M18).
+async function status(part: string, check: () => Promise<unknown>): Promise<{ state: 'up' | 'down'; ms: number }> {
   let timer: NodeJS.Timeout | undefined;
+  const started = performance.now();
   try {
     await Promise.race([
       check(),
@@ -14,10 +16,10 @@ async function status(part: string, check: () => Promise<unknown>): Promise<'up'
         timer = setTimeout(() => reject(new Error(`timed out after ${TIMEOUT_MS} ms`)), TIMEOUT_MS);
       }),
     ]);
-    return 'up';
+    return { state: 'up', ms: Math.round(performance.now() - started) };
   } catch (error) {
     log.warn('health check failed', { part, error });
-    return 'down';
+    return { state: 'down', ms: Math.round(performance.now() - started) };
   } finally {
     clearTimeout(timer);
   }
@@ -33,6 +35,9 @@ export async function GET() {
     }),
     status('redis', () => redis().ping()),
   ]);
-  const ok = mongo === 'up' && cache === 'up';
-  return Response.json({ ok, mongo, redis: cache }, { status: ok ? 200 : 503 });
+  const ok = mongo.state === 'up' && cache.state === 'up';
+  return Response.json(
+    { ok, mongo: mongo.state, redis: cache.state, mongoMs: mongo.ms, redisMs: cache.ms },
+    { status: ok ? 200 : 503 },
+  );
 }
