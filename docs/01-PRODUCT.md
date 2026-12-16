@@ -41,7 +41,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D24: 17 Dec), in answer to the questio
 | D2 | The database was far from the app (M18) | **"Local for dev, measure server"** | Development uses a local database; the server's distance is measured, not assumed |
 | D3 | "Lakhs of users" (M18) | **"Scale-ready code + proof"** | Code that scales by adding servers, proved by load tests; no hosting spend until it is needed |
 | D4 | What happens to the old customer? | "its complete fresh for aquiring multiple types of user so old things go we need new better things and better cheap very scalable tech which cost pennies for very high load" | No obligation to the old customer. Its data, importers, labels and wording go. Technology is chosen by its cost at high load |
-| D5 | CO-PO, attainment, internal marks, grade sheets, exam exchange? | **"Optional modules, off by default"** | A teacher or institute never sees them. A university workspace gets them only when the superadmin turns them on; they can be charged for. **One exception, D20:** the Owner chooses between courses and tests, and only tests |
+| D5 | CO-PO, attainment, internal marks, grade sheets, exam exchange? | **"Optional modules, off by default"** | A teacher or institute never sees them. A university workspace gets them only when the superadmin turns them on; they can be charged for. **One exception, D20:** the Owner chooses between courses and tests, only courses, and only tests |
 | D6 | How do accounts and roles work? | "workspace could be based on the university or person or etc, lets say a university admin make a workspace and then he can add any email into it as per there required role which will also be very flexible where he can write his role and permission he is assigned with and along with that person can create his own workspace for his team or for his group of student, and i am superadmin who can view all workspaces and manage each and everything" | One account (an e-mail) can belong to many workspaces. A workspace's admin adds people by e-mail with a role, and can write roles of their own: a name and the permissions it gives. Anyone can create a workspace. The superadmin sees and manages every workspace |
 | D7 | Who receives a learner's money? (first answer) | "Platform collects, auto-splits" | **Replaced by D12**: the research found automatic splitting closed to a new company in India |
 | D8 | Rewrite or reshape? | **"Reshape this codebase"** | Keep the stack and the measured speed; change what is needed |
@@ -56,7 +56,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D24: 17 Dec), in answer to the questio
 | D17 | The plan "Aaksharkul as a product" | **Approved** | The roadmap M19–M26 (§11) and the design in `02-ARCHITECTURE.md` |
 | D18 | Should every teacher get their own address free? | "1st one if it doesnt cost us any amount 2nd if we have to pay for it because we dont want to make loss" (the first: **"Free address, paid extras"**) | Every workspace has `<name>.<the platform's domain>`. It costs nothing more: Cloudflare proxies wildcard names on every plan and its free certificate covers them; the one cost is the platform's own domain, needed anyway. "Powered by Aaksharkul" shows on it. Paid: their own domain, the site builder, removing our name |
 | D19 | How does a student sign in on a teacher's address? | **"6-digit code by e-mail"**, and **"Yes, ID and PIN"** for those without an e-mail | No password for students: an e-mail and a code, signed in for 30 days; or an ID and a PIN the teacher gives them. On a shared computer, until the browser closes, the test is handed in, or nothing has been done for three hours. A code costs $0.10 per 1,000 e-mails. Teachers and staff keep their password |
-| D20 | A workspace that only runs tests: who decides? | **"Teacher picks when creating"** | "Courses and tests" or "Only tests", changed later in Settings. With only tests nothing about courses appears, and tests and series can be sold on their own |
+| D20 | What a workspace is for: who decides? | **"Teacher picks when creating"**; later the same day, "look it could be only course aswell" | "Courses and tests", "Only courses" or "Only tests", changed later in Settings. With only tests nothing about courses appears, and tests and series can be sold on their own. With only courses there are no separate tests or test series; quizzes and assignments inside a course stay |
 | D21 | Who is the seller on a teacher's own-brand site? | **"Our company for now"** | D12 stands. "Sold by Devsomeware Private Limited" shows where a student pays and on the invoice; the workspace's brand everywhere else. The teacher's own payment account is a later option for paid plans |
 | D22 | Students a teacher adds by hand after taking the money elsewhere? | **"Free up to 100 by hand"** | Students who buy here never count. Above 100 added by hand, a small monthly price per student, set later (Q-P5) |
 | D23 | May a teacher see their students' phone numbers? | **"Yes, if the student agrees"** | A tick when buying or joining shares the number with that workspace only |
@@ -130,7 +130,7 @@ From the research's list of gaps (`creator-and-coaching-market.md` §6, `univers
 
 ### 6.1 Workspace
 
-A customer's own space: its name, people, courses, tests, settings and sales. Anyone signed in creates one with its name (D9) and one choice, courses and tests or only tests (D20). Each has an address of its own for its students (§6.5, D18); the people who teach in several switch between them from the menu on the main site. The customer's own domain is a paid add-on (M25).
+A customer's own space: its name, people, courses, tests, settings and sales. Anyone signed in creates one with its name (D9) and one choice: courses and tests, only courses, or only tests (D20). Each has an address of its own for its students (§6.5, D18); the people who teach in several switch between them from the menu on the main site. The customer's own domain is a paid add-on (M25).
 
 A workspace is **active** or **suspended**. Only the superadmin suspends one; its members cannot use it and its public pages are hidden until it is restored.
 
@@ -146,7 +146,7 @@ A kind is the starting set of modules and words. The superadmin can change a wor
 
 ### 6.3 Modules
 
-A module is a group of features that can be given to a workspace (R5). With a module off, nothing of it appears anywhere: no menu item, course tab, form field, setting, permission or job. Only the superadmin turns modules on or off (D5), with one exception: the Owner turns `courses` on or off (D20).
+A module is a group of features that can be given to a workspace (R5). With a module off, nothing of it appears anywhere: no menu item, course tab, form field, setting, permission or job. Only the superadmin turns modules on or off (D5), with one exception: the Owner turns `courses` and `tests` on or off (D20).
 
 | Key | Name on screen | What it adds | Individual | Institute | University | Built |
 |---|---|---|---|---|---|---|
@@ -154,7 +154,7 @@ A module is a group of features that can be given to a workspace (R5). With a mo
 | `courses` | Courses | Courses, lessons (video, PDF, link), students in a course, join links, announcements, questions under a lesson, the course checklist | on, or off with "Only tests" | on | on | yes; reshaped in M20 |
 | `assessments` | Quizzes and assignments | Quizzes, assignments, the question bank, grading with a simple score | on | on | on | yes |
 | `live` | Live classes | Live classes, meetings, attendance from who was present, recordings; broadcast for large classes | on | on | on | yes; broadcast in M23 |
-| `tests` | Tests | Tests for chosen people, groups or anyone with a link; the shared question bank; test series; scorecards and test certificates | on | on | on | yes; reshaped in M20b |
+| `tests` | Tests | Tests for chosen people, groups or anyone with a link; the shared question bank; test series; scorecards and test certificates | on, or off with "Only courses" | on | on | yes; reshaped in M20b |
 | `store` | Selling | Price, a page for each course, test or series, checkout, coupons, own-link tracking, earnings, reviews, course certificates | on | on | off | M21 |
 | `batches` | Batches | A course run for a group of students, with dates; bulk invites; a series given to a batch | off | on | on | M23 |
 | `structure` | Academic structure | Schools, departments, programmes and their yearly intakes, terms, sections, course codes and credits | off | off | on | yes; reshaped in M24 |
@@ -169,7 +169,7 @@ A module is a group of features that can be given to a workspace (R5). With a mo
 
 "On request" means off until the superadmin turns it on. Paid DRM (D15) becomes a module when it is built.
 
-**What needs `courses`:** `assessments`, `batches`, `structure`, `evaluation`, `outcomes`, `projects` and `engagement` mean nothing without courses, so they are off while `courses` is. `live` (meetings), `tests`, `store`, `lab`, `proctoring`, `ai` and `site` stand on their own. Turning `courses` off hides courses and deletes nothing; it is refused while students have access to one.
+**What needs `courses`:** `assessments`, `batches`, `structure`, `evaluation`, `outcomes`, `projects` and `engagement` mean nothing without courses, so they are off while `courses` is. `live` (meetings), `tests`, `store`, `lab`, `proctoring`, `ai` and `site` stand on their own. Turning `courses` off hides courses and deletes nothing; it is refused while students have access to one. Turning `tests` off hides tests and test series in the same way; it is refused while a test is open, or a student's paid access to a test or a series runs (M21). Quizzes and assignments inside a course are `assessments`, not `tests`, and stay.
 
 ### 6.4 Words by kind
 
@@ -373,7 +373,7 @@ Built in this order (D11). Each milestone has its own file in `milestones/`.
 |---|---|---|
 | M19 | **Workspaces and roles** | Sign-up; a workspace in one step; memberships, presets and custom roles; every query scoped to its workspace; an address for each workspace where its students sign in; the superadmin console; the old customer's code and data gone |
 | M20 | **Simple course and modules** | The module registry gating menus, tabs, forms, settings and jobs; a course from one field and a checklist; announcements and notices; questions under a lesson; quizzes as steps in a course; the workspace's brand; plain words by kind |
-| M20b | **Tests on their own** | A workspace with only tests; tests for chosen people and groups; helpers and a shared question bank; a wrong answer put right; 200 questions; a second chance; test series |
+| M20b | **Tests on their own** | A workspace with only tests, or only courses; tests for chosen people and groups; helpers and a shared question bank; a wrong answer put right; 200 questions; a second chance; test series |
 | M21 | **Store and marketplace** | Pages for courses, tests and series, and the marketplace; checkout with the platform as seller; orders and invoices; coupons and own-link tracking; refunds; earnings and payouts; reviews; course certificates; the legal pages; reports and takedown |
 | M22 | **Video delivery and protection** | Adaptive streaming from R2; expiring links; the moving watermark; a limit on simultaneous sign-ins |
 | M23 | **Institutes** | Batches with dates; bulk invites; large live classes by broadcast; a series for a batch; questions in two languages |
@@ -446,7 +446,7 @@ One line per requirement; the milestone file holds the detail and the acceptance
 
 | ID | Requirement | Priority |
 |---|---|---|
-| TST-01 | "Courses and tests" or "Only tests", chosen when a workspace is made and changed in Settings; with only tests, nothing about courses appears | Must |
+| TST-01 | "Courses and tests", "Only courses" or "Only tests", chosen when a workspace is made and changed in Settings; with only tests nothing about courses appears, with only courses nothing about separate tests | Must |
 | TST-02 | A test is given to chosen people, groups, batches or everyone, besides by link | Must |
 | TST-03 | A test belongs to the workspace: `tests.manage` runs any, helpers watch and mark one; a shared question bank | Must |
 | TST-04 | A wrong answer is put right after the test: another answer, full marks for all, or the question left out; everyone is marked again and every change is in the activity log | Must |

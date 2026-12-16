@@ -4,7 +4,7 @@
 |---|---|
 | Depends on | M19 (every workspace's address, sign-in by code or ID and PIN, `viewer.staffId`, the 28 permissions), M20 (`courses` as a module of its own, groups, notices, the brand, `SidePanel`, seeing a test as a student) |
 | Requirements | TST-01 … TST-08 (01 §12.2b) |
-| Decisions | D20 (the teacher picks courses and tests, or only tests), D24 (what is not planned), D1 (records stay live), D3 (proved by load tests) |
+| Decisions | D20 (the teacher picks courses and tests, only courses, or only tests), D24 (what is not planned), D1 (records stay live), D3 (proved by load tests) |
 | Cases | `05-CASES.md` §5 (T1 to T14), P11, S12 |
 | Modules | `tests` (01 §6.3) is reshaped: a test belongs to the workspace, not to one person. `courses` can be off from here on |
 | Permissions | `tests.manage` and `bank.manage` (added in M19 T8) take effect |
@@ -16,7 +16,7 @@
 
 ## 1. Goal
 
-Some customers will never teach a course here. They run tests: a coaching centre with mock tests every Sunday, a school with its term papers, a company hiring. After M20b they choose **Only tests** when they make their workspace, and nothing about courses appears anywhere, for them or for their students.
+Some customers will never teach a course here. They run tests: a coaching centre with mock tests every Sunday, a school with its term papers, a company hiring. After M20b they choose **Only tests** when they make their workspace, and nothing about courses appears anywhere, for them or for their students. A teacher who never sets a test outside a course chooses **Only courses**, the other way round.
 
 A test stops being one teacher's private thing. It is given by name to everyone, to groups or to chosen students, not only passed round as a link. Colleagues with the right permission run it when its author is away, helpers watch and mark it, and one question bank is shared. When an answer key turns out to be wrong, the teacher puts it right and every answer is marked again, with each change in the activity log. A paper holds 200 questions. A student who was ill gets a second chance on their own date. A **test series** is a thing of its own: tests on a timetable with one summary of results. And 5,000 students can press **Start** in the same minute.
 
@@ -26,7 +26,7 @@ A test stops being one teacher's private thing. It is given by name to everyone,
 |---|---|---|
 | R11 | "they can only use the platform to conduct tests only not any lms feature" | TST-01 |
 | R12 | "find all the possible cases , scenario" | `05-CASES.md` §5; each row has its place here |
-| D20 | "Teacher picks when creating" | One choice with two answers, courses and tests chosen at first; changed later in Settings |
+| D20 | "Teacher picks when creating"; then "look it could be only course aswell" | One choice with three answers, courses and tests chosen at first; changed later in Settings |
 | `creator-and-coaching-market.md` §4 | Institutes ask for test series without caps; Learnyst caps mock tests at 50 to 200 by plan; unlimited tests sell for under Rs 1,000 a year | No limit on tests or series by plan |
 | [NEET's pattern](https://www.aakash.ac.in/neet-exam-pattern) | 180 questions, all compulsory, 200 minutes | 200 questions a test (TST-05) |
 | `product-and-usability-evidence.md` §1 | A quiz or a test with a simple score is core; most advanced features are unused | One page for a test, with what is needed on it; corrections and second chances are in its ⋮ menu |
@@ -52,7 +52,7 @@ Facts from the code (17 Dec 2026):
 
 | Id | What is built |
 |---|---|
-| TST-01 | **What will you do here?** when a workspace is made; **Change** in Settings; a Home for a workspace with only tests, for the teacher and for the student |
+| TST-01 | **What will you do here?** when a workspace is made, with three answers; **Change** in Settings; a Home for a workspace with only tests, for the teacher and for the student |
 | TST-02 | **Who takes it**: everyone, groups, chosen people, or whoever has the link; batches in M23 |
 | TST-03 | `tests.manage`; helpers on a test; the workspace's question bank beside one's own |
 | TST-04 | **Put an answer right**: another answer, full marks for everyone, or the question left out |
@@ -75,11 +75,12 @@ Facts from the code (17 Dec 2026):
 
 ## 4. Journeys
 
-### J1 · A workspace only for tests (typed: the name, as before)
+### J1 · What a workspace is for (typed: the name, as before)
 
-1. Step 3 of signing up, and **Create a workspace**: under **Workspace name** two radio cards, **What will you do here?** "Courses and tests" (chosen) · "Only tests". "You can change this later in Settings."
+1. Step 3 of signing up, and **Create a workspace**: under **Workspace name** three radio cards, **What will you do here?**: "Courses and tests" (chosen), "Lessons, live classes, quizzes and tests. You can sell them." · "Only courses", "Lessons, live classes and the quizzes inside them. No separate tests." · "Only tests", "Tests and test series, nothing about courses. You can sell them too." Under them: "You can change this later in Settings."
 2. With "Only tests" the Owner lands on a Home that says **Make your first test** with **New test**. The menu: Home, Tests, Meetings, Students, Settings, Activity log.
-3. Later, Settings → **Workspace** → **What you do here: Only tests** · **Change** (the Owner). To courses: at once, "Courses are in the menu now." To only tests: "Courses go out of sight. Nothing is deleted, and they come back when you change this again." Refused while students can open a course: "34 students are in 2 courses. Take them out first."
+   With "Only courses" Home is M20's, and Tests, the shared question bank and test series are in no menu; quizzes and assignments inside a course are there as before.
+3. Later, Settings → **Workspace** → **What you do here: Only tests** · **Change** (the Owner), the same three radio cards. Adding something: at once, "Courses are in the menu now." Taking courses away: "Courses go out of sight. Nothing is deleted, and they come back when you change this again." Refused while students can open a course: "34 students are in 2 courses. Take them out first." Taking tests away: the same, refused while a test is open: "Unit Test 3 is open until 1:00 PM. Try again after it closes." (from M21 also while someone's paid access to a test or a series runs).
 
 ### J2 · Giving a test (typed: 0 to 1)
 
@@ -211,7 +212,7 @@ Three kinds: `test.given` (given, or given a second chance), `test.tomorrow`, `t
 
 `assessmentAccess` (`lib/auth/access.ts`) answers `manage`, `help`, `oversee` or `take`. `requireMark` passes `manage` and `help`; `requireManage` stays for the rest. Tests inside a course keep their rules: its teachers and assistants. Staff are looked for by `viewer.staffId` (M19 §6.5), so on the workspace's address only `take` is ever answered.
 
-`courses` can be off (01 §6.3). `effectiveModules` (M20 §10.1) already takes away what needs it; what is new is who turns it: the Owner (D20), through `setCourses`.
+`courses` or `tests` can be off (01 §6.3). `effectiveModules` (M20 §10.1) already takes away what needs `courses`; nothing needs `tests`. What is new is who turns them: the Owner (D20), through `setUses`.
 
 ## 7. Screens
 
@@ -253,8 +254,8 @@ Each is `action({ input, can: 'member' }, …)` with the record check named, unl
 
 | Action | File | Check | Does | Audit |
 |---|---|---|---|---|
-| `createWorkspace` (changed) | `app/(auth)/signup/actions.ts` | `'account'` | gains `uses: 'both' \| 'tests'`; with `tests` the kind's modules without `courses` | `workspace.create` |
-| `setCourses` | `app/(app)/settings/actions.ts` | Owner | adds or takes away `courses`; refused while an active enrolment in a course that is not finished exists | `workspace.modules` |
+| `createWorkspace` (changed) | `app/(auth)/signup/actions.ts` | `'account'` | gains `uses: 'both' \| 'courses' \| 'tests'`; with `courses` the kind's modules without `tests`, with `tests` without `courses` | `workspace.create` |
+| `setUses` | `app/(app)/settings/actions.ts` | Owner | `{ uses: 'both' \| 'courses' \| 'tests' }`: adds or takes away `courses` and `tests`; taking `courses` away is refused while an active enrolment in a course that is not finished exists; taking `tests` away while a standalone test is open (from M21 also while paid access to a test or a series runs) | `workspace.modules` |
 | `giveTest` | `app/(app)/tests/actions.ts` | `manage` | writes `givenTo` and the grants by name in one transaction; an unused grant that is no longer listed goes; after publishing, tells only those it is new for | `test.given` (counts before and after) |
 | `setHelpers` | same | `manage` | people with a role other than Student | `test.helpers` |
 | `correctItem`, `takeBackCorrection` | `app/(app)/tests/[aid]/actions.ts`, also used by a course's assessment | `manage`; a course's: `requireTeach`, and marks not locked | writes or removes the correction and `maxMarks` in one write, then `remark` | `assessment.corrected`, `assessment.correction_taken_back` (the question, before and after, the reason) |
@@ -399,7 +400,7 @@ Released: T1 (100 marks), T2 (50), T3 (50); 200 together.
 | T5 | Corrections | `lib/data/corrections.ts`, `app/(app)/tests/[aid]/actions.ts`, `lib/data/attempts.ts`, `worker/jobs/compute.ts` | §15's cases; running the job twice changes nothing | `M20b(corrections): put an answer right and mark everyone again` |
 | T6 | Second chances | the same actions, `startAttempt`, the sweep | §10.2 through the actions | `M20b(chances): a second chance with dates of its own` |
 | T7 | Series | `lib/data/series.ts`, `app/(app)/tests/series/actions.ts`, `worker/jobs/compute.ts` | rows equal §10.4 for a seeded series | `M20b(series): tests on a timetable with one summary` |
-| T8 | Only tests | `createWorkspace`, `setCourses`, `lib/data/test-home.ts`, the sweep's notice | a workspace without `courses` answers 404 for every page of one and runs none of its jobs | `M20b(only-tests): a workspace that only runs tests` |
+| T8 | Only tests, only courses | `createWorkspace`, `setUses`, `lib/data/test-home.ts`, the sweep's notice | a workspace without `courses` answers 404 for every page of one and runs none of its jobs; one without `tests` the same for tests and series | `M20b(only-tests): a workspace that only runs tests` |
 | T9 | **Mock-ups for the owner** | none | his answer is in `PROGRESS.md`: the choice at creation, both Homes, a test's page with Who takes it, Put it right, a series for the teacher and the student | — |
 | T10 | Screens | `/signup`, `components/app-nav.tsx`, `/home`, `/tests/**`, `/tests/series/**`, `/settings`, result pages | J1 to J8 | `M20b(screens)`, one for each journey |
 | T11 | Proof | `tests/e2e/tests-only.spec.ts`, `tests/e2e/ux.spec.ts`, `tests/load/exam-start.js`, `scripts/seed-load.ts` | §12's bar, recorded with its numbers | `M20b(load): five thousand students start in a minute` |
@@ -420,7 +421,7 @@ Released: T1 (100 marks), T2 (50), T3 (50); 200 together.
 | Papers | 50 students starting together make one `papers` document; a hidden test case or an answer appears in nothing a student receives |
 | Second chances | §10.2 through `startAttempt`; a person not named is refused; results that go out by themselves wait |
 | Series | §10.4's rows; a student reads only their own; a test added later is taken by those the series is given to |
-| Only tests | every page and action of the seven modules that need `courses` answers 404; `setCourses` refuses while a student is in a course; back on, all is there |
+| Only tests, only courses | every page and action of the seven modules that need `courses` answers 404 without it; every test, series and shared-bank page and action 404s without `tests`, while a course's quizzes still work; `setUses` refuses while a student is in a course or a test is open; back on, all is there |
 | Isolation | a case for every new DAL function (M19 T10's guard) |
 
 **End to end:** J1 to J7 on two hosts (the teacher on the main site, the student on the address), with J4's notice read by the student.
@@ -432,7 +433,8 @@ Released: T1 (100 marks), T2 (50), T3 (50); 200 together.
 | Id | Criterion | Checked by |
 |---|---|---|
 | AC-M20b-01 | In a workspace made with "Only tests", the word "course" appears on no page, e-mail or setting, for staff or student | e2e over every page of the menu |
-| AC-M20b-02 | Turning courses off hides them and loses nothing; it is refused while a student can open one | integration |
+| AC-M20b-02 | Turning courses or tests off hides them and loses nothing; it is refused while a student can open a course or a test is open | integration |
+| AC-M20b-02b | In a workspace made with "Only courses", Tests is in no menu and a course's quizzes work | e2e |
 | AC-M20b-03 | A test given to a group is taken by its members without a link, by someone who joins the group later, and by nobody else | integration, e2e |
 | AC-M20b-04 | A colleague with `tests.manage` runs a test whose maker is away; a helper marks it and cannot change it | integration, e2e |
 | AC-M20b-05 | After a correction every total equals §10.1 worked by hand, ranks follow, and the activity log has one line for each changed attempt | integration; a person compares five |
@@ -456,6 +458,7 @@ Released: T1 (100 marks), T2 (50), T3 (50); 200 together.
 - [ ] Make a series of three tests, give it, take two as a student: compare the place and the percentages with §10.4.
 - [ ] Import 200 questions into one test and take it on a phone.
 - [ ] Turn courses on in Settings, make one, put a student in it, and try to turn courses off: refused. Take the student out: allowed.
+- [ ] Make a workspace with **Only courses**: no Tests in the menu; a quiz inside a course still works. Change it to courses and tests: Tests appears.
 - [ ] Read the numbers of the load test in `PROGRESS.md`.
 
 ## 18. Risks

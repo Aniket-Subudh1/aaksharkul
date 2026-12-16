@@ -104,6 +104,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A19 | A student's session on an address renews when an action runs and it is more than a day old (ten minutes on a shared computer), not on every action: a cookie set by an action makes Next draw the page again | M19 §8.3 | T7b |
 | M19-A20 | Staff are found in a record by `viewer.staffId`, an id that belongs to nobody on an address, rather than by a rule each check must remember | M19 §6.5 | T7b |
 | M20b-A1 | A paper is stored once (`papers`) and an attempt keeps references with its own order of options, instead of a copy of every question | M20b §5.2 | T3's measurement |
+| M20b-A2 | "Only courses" turns `tests` off; quizzes and assignments inside a course (`assessments`) stay; turning tests off is refused while a test is open | M20b §4 J1 | the owner, when reviewing the mock-up |
 | M21-A1 | The gateway's window opens on the main site's `/pay/[ref]` only: the gateway checks the site it was opened from, and addresses appear in an instant | M21 §9.2 | M21 T5 step 1 |
 
 ## 5. Carried over from the first build
@@ -376,3 +377,14 @@ Asked: "the dashboard suppose to be different for student because he wont be sig
 - `grep -rn "sub-address" docs` outside the research: only lines that say the address is free, or that describe the site zone in M25.
 - Measured on the development Mac for M19 §12: an argon2 check of a PIN takes 7.5 ms; 300 at the same moment under a second; 200 PINs hashed in 0.7 s.
 - No code changed: `npm run check` was not run for this commit.
+
+### 2026-12-17 · M19/docs · Claude Code
+
+Asked, on seeing the mock-ups: "look it could be only course aswell".
+
+**Created** — D20 now has three answers: "Courses and tests", "Only courses", "Only tests". 01 (D5, D20, §6.1, §6.3 with the `tests` row and the rule for turning it off, the roadmap, TST-01), 02 §10, 04-UX UX-36, 05-CASES (T1b, T2), 00-START-HERE, M20 §3, M20b (§1, §2, §3, J1, §6, `createWorkspace`, `setUses` in place of `setCourses`, T8, §15, AC-M20b-02 and 02b, §17). The mock-up "What will you do here?" on the canvas has the third card.
+**Not done** — nothing.
+**Assumptions** — M20b-A2: "Only courses" turns the `tests` module off; quizzes and assignments inside a course (`assessments`) stay. Turning tests off is refused while a test is open.
+**Open questions** — none new.
+**Verification** — `grep -rn -i "only tests\|courses and tests"` over `docs/` read line by line: every place that offers the choice names all three.
+

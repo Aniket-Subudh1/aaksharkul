@@ -25,7 +25,7 @@ Built in this order (01 §11, decision D11). Each depends on the ones before it.
 |---|---|---|---|
 | M19 | `milestones/M19-workspaces.md` | Sign-up; workspaces; memberships, presets and custom roles; every query scoped; a free address for every workspace, where its students sign in by code or by ID and PIN; the superadmin console; the old customer gone | In progress (T0 to T7) |
 | M20 | `milestones/M20-simple-course.md` | Modules gating everything; a course from one field and a checklist; announcements; quizzes as steps; questions under a lesson; the workspace's brand; words by kind; screens brought in line with 04-UX | Not started |
-| M20b | `milestones/M20b-tests.md` | Tests on their own: a workspace with only tests; a test for chosen people; a team and a shared question bank; a wrong answer put right; test series | Not started |
+| M20b | `milestones/M20b-tests.md` | Tests on their own: a workspace with only tests, or only courses; a test for chosen people; a team and a shared question bank; a wrong answer put right; test series | Not started |
 | M21 | `milestones/M21-store.md` | Pages for courses, tests and series, and the marketplace; checkout with the platform as seller; invoices, coupons, refunds, earnings, payouts, reviews, certificates, legal pages, reports and takedown | Not started |
 | M22 | `milestones/M22-video.md` | Adaptive streaming from R2, expiring links, the watermark, the device limit | Not started |
 | M23 | `milestones/M23-institutes.md` | Batches with dates, bulk invites, large live classes by broadcast, a series for a batch, reminders | Not started |

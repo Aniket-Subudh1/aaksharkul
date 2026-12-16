@@ -94,7 +94,8 @@ One person may be several of these at once. The door decides which: on a workspa
 | # | Situation | What happens | Where |
 |---|---|---|---|
 | T1 | A customer only runs tests | They choose "Only tests"; nothing about courses appears anywhere | TST-01, M20b |
-| T2 | They want courses later, or stop wanting them | Settings. Turning courses off hides them and deletes nothing; refused while students have access to one | TST-01, M20b |
+| T1b | A teacher only teaches courses | They choose "Only courses"; Tests is in no menu. Quizzes and assignments inside a course stay | TST-01, M20b |
+| T2 | They want courses or tests later, or stop wanting them | Settings. Turning either off hides it and deletes nothing; courses are not turned off while students have access to one, tests not while one is open or paid access to one runs | TST-01, M20b |
 | T3 | A test for chosen people, a group or a batch | Given to them by name; no link to pass around | TST-02, M20b |
 | T4 | The teacher who wrote a test is away | Anyone with `tests.manage` runs it; helpers watch and mark | TST-03, M20b |
 | T5 | Teachers share questions | One question bank for the workspace beside each person's own | TST-03, M20b |

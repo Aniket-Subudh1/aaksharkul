@@ -407,7 +407,7 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 - A module is a group of features a workspace has or does not have (01 §6.3). The workspace stores its module keys; a kind is only the starting set (01 §6.2).
 - `lib/schemas/modules.ts` is the registry: each module names its permissions, menu items, course tabs, settings groups and worker jobs.
 - `requireModule(key)` guards the DAL: a function of a module that is off behaves as if the record did not exist. The same key filters the menu (`components/app-nav.tsx`), the course tabs, form fields, settings, the permissions offered when writing a role, and the worker's jobs.
-- **Only the superadmin changes modules** (D5), with one exception: the Owner turns `courses` on or off (D20). `assessments`, `batches`, `structure`, `evaluation`, `outcomes`, `projects` and `engagement` have no effect while `courses` is off (01 §6.3). Turning a module off hides it and keeps its data; turning it on again shows the data as it was. `courses` is not turned off while students have access to a course.
+- **Only the superadmin changes modules** (D5), with one exception: the Owner turns `courses` and `tests` on or off (D20). `assessments`, `batches`, `structure`, `evaluation`, `outcomes`, `projects` and `engagement` have no effect while `courses` is off (01 §6.3). Turning a module off hides it and keeps its data; turning it on again shows the data as it was. `courses` is not turned off while students have access to a course, nor `tests` while a test is open or a student's paid access to a test or a series runs.
 - Entitlements (modules), permissions (roles) and release flags are three different things and are never mixed.
 
 ## 11. Background jobs

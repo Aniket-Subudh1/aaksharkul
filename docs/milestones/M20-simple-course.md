@@ -100,7 +100,7 @@ Facts in the code:
 | Price, course page, checkout, coupons, certificates, earnings | M21 (STO-01 to STO-14). M20 leaves a place in the checklist and in the join flow (§4.3, §10.3) |
 | Batches with dates, bulk CSV invites, a join link per batch | M23 (INS-01, INS-03) |
 | Reshaping structure, internal marks and outcomes | M24 (UNI-01 to UNI-07); M20 only hides them when their module is off, and moves the marking policy form unchanged into an editor (§7.11) |
-| Choosing between courses and only tests, and the home of a workspace with only tests | M20b (TST-01). The registry here already lets `courses` be off |
+| Choosing between courses and tests, only courses and only tests, and the home of a workspace with only tests | M20b (TST-01). The registry here already lets `courses` be off |
 | The workspace's own domain, mail from it, taking "Powered by Aaksharkul" away | M25 (SIT-02, SIT-06) |
 | A forum, replies between students, votes | 01 §10.2: under 10 % use one. A question is between a student and their teacher |
 | Badges, leaderboards, forums, nudge engines, drip schedules | 01 §10.2; `product-and-usability-evidence.md` §6 |
