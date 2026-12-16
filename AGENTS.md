@@ -8,68 +8,71 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# CUTM LMS · Rules for AI agents
+# Aaksharkul · Rules for AI agents
 
-This file is the canonical instruction set for every coding agent (Claude Code, Codex, Cursor, Copilot, Gemini, Jules, or a human). `CLAUDE.md` imports it. If any tool-specific rule file disagrees with this one, this one wins.
+This file is the canonical instruction set for every coding agent (Claude Code, Codex, Cursor, Copilot, Gemini, Jules) and every person who writes code here. `CLAUDE.md` imports it. If any tool-specific rule file disagrees with this one, this one wins.
 
-This is a university Learning Management System. Its outputs are attendance records, internal marks, grade sheets and accreditation reports. A defect here is not a bad user experience — it is a wrong mark on a student's record.
+Aaksharkul is a learning platform for teachers who sell courses, coaching institutes and universities, each in its own workspace (`docs/01-PRODUCT.md`). Its outputs are marks, attendance, grade sheets, certificates, invoices and payouts. A defect here is not a bad user experience: it is a wrong mark on a student's record, a rupee in the wrong account, or one customer's data shown to another.
 
 ## Before you write a single line
 
 1. Read `docs/00-START-HERE.md` (reading order, milestone map, definition of done).
-2. Read `docs/01-PROJECT-CONTEXT.md` (scope — contractual) and `docs/02-ARCHITECTURE.md`.
-3. Read `docs/04-CODING-LAWS.md` in full. It is short on purpose and every law is enforced in review.
-4. Read the milestone file you were assigned in `docs/milestones/` and every doc section it links to.
-5. Check `docs/PROGRESS.md`: confirm the milestone's prerequisites are marked done and no open question blocks your task.
+2. Read `docs/01-PRODUCT.md` (what the owner decided and what is in scope) and `docs/02-ARCHITECTURE.md`.
+3. Read `docs/03-ENGINEERING.md` §2 (the laws in detail) and `docs/04-UX.md` in full. Both are enforced in review.
+4. Read the milestone file you were assigned in `docs/milestones/` and every section it cites.
+5. Check `docs/PROGRESS.md`: the milestone's prerequisites are done and no open question blocks your task.
 
-If you were handed only a milestone file, stop and read the context files first. Building from a task list without the architecture produces exactly the confident, wrong code these documents exist to prevent.
+If you were handed only a milestone file, stop and read the rest first. Building from a task list without the architecture produces exactly the confident, wrong code these documents exist to prevent.
 
 ---
 
-## The eight laws that are never bent
+## The nine laws that are never bent
 
 ### 1 · Never invent scope
-Build only requirement IDs listed in the milestone you are working on. **Must** and **Should** items are built. **Could** items are backlog — not built without written approval. **Confirm** items are blocked until the client answers. The out-of-scope list in `docs/01-PROJECT-CONTEXT.md` §4 is contractual. No feature gets built "just in case".
+Build only the requirement ids listed in your milestone (`docs/01-PRODUCT.md` §12). **Must** and **Should** items are built; **Could** items wait for the owner's written approval in `docs/PROGRESS.md`. The out-of-scope list in `docs/01-PRODUCT.md` §10.2 holds until the owner changes it. No feature is built "just in case", and nothing is built for one customer only: a customer's need becomes a setting or a module any workspace can have.
 
 ### 2 · Never invent an API
-Every library call must match the installed version. Versions are pinned in `docs/03-TECH-STACK.md`. Before using a library API you have not used in this repo, read its types or README in `node_modules/<pkg>/`. For Next.js read `node_modules/next/dist/docs/`. If the docs and your memory disagree, the installed docs win.
+Every library call must match the installed version. Versions are pinned in `docs/03-ENGINEERING.md` §1. Before using a library API you have not used in this repo, read its types or README in `node_modules/<pkg>/`. For Next.js read `node_modules/next/dist/docs/`. If the docs and your memory disagree, the installed docs win. A vendor's behaviour or price you cannot check is marked unverified, never assumed.
 
 ### 3 · Write the least code that fully works
-The best code is the code not written. Use the platform (HTML forms, Server Components, Server Actions, native `<dialog>`/`<details>`, `Intl`) before a library; use an installed library before writing your own. No speculative abstraction, no wrapper that only forwards, no "utils" file, no barrel `index.ts`. Details and examples: `docs/04-CODING-LAWS.md` §1.
+The best code is the code not written. Use the platform (HTML forms, Server Components, Server Actions, native `<dialog>`/`<details>`, `Intl`) before a library; use an installed library before writing your own. No speculative abstraction, no wrapper that only forwards, no "utils" file, no barrel `index.ts`. Details: `docs/03-ENGINEERING.md` §2.1–§2.2.
 
 ### 4 · A shared component must already be shared
-The UI is built from **shadcn/ui** primitives vendored in `components/ui/` at a pinned version (`docs/08-UI-SYSTEM.md` §5.1); a primitive is added only in the commit that first uses it, never restyled per page, and never replaced by a hand-made look-alike. An app component lives in `components/` only if it is in the inventory in `docs/08-UI-SYSTEM.md` §5.2 **and** is used by two or more routes, or it is a required client boundary (`'use client'`) listed there. Everything else is written inline in the page that uses it. Adding to the inventory requires two real call sites in the same commit.
+The UI is built from **shadcn/ui** primitives vendored in `components/ui/` at a pinned version (`docs/03-ENGINEERING.md` §6.3); a primitive is added only in the commit that first uses it, never restyled per page, and never replaced by a hand-made look-alike. An app component lives in `components/` only if it is in the inventory (`docs/03-ENGINEERING.md` §6.4) **and** is used by two or more routes, or it is a required client boundary listed there. Everything else is written inline in the page that uses it.
 
-### 5 · Build for 30,000 students from the first line
-Every list is paginated (max 100 per page) and backed by a declared index. No unbounded array in a document. No file bytes pass through Next.js — uploads and downloads use presigned URLs. Anything slower than ~1 s or that fans out over many students runs in the worker, not in a request. The web process is stateless. Details: `docs/04-CODING-LAWS.md` §3.
+### 5 · Build for a million learners from the first line
+Every tenant-owned record carries `workspaceId`, and every query runs inside a workspace; a query with no workspace in scope fails (`docs/02-ARCHITECTURE.md` §7). Every list is paginated (at most 100 a page) and backed by a declared index. No unbounded array in a document. No file bytes pass through Next.js: uploads and downloads use presigned URLs. Anything slower than about a second, or that fans out over many people, runs in the worker. The web process is stateless. Records are never cached; the rendering rules of `docs/02-ARCHITECTURE.md` §6 apply to every screen.
 
 ### 6 · Authorize at the data, never at the screen
-Every Server Action, Route Handler and DAL function verifies the session and the viewer's right to the specific record. Hiding a button is not authorization. Secrets live only in server environment variables; nothing sensitive is ever `NEXT_PUBLIC_`. Answer keys and hidden test cases never reach the browser. Details: `docs/09-SECURITY.md`.
+Every Server Action, route handler and DAL function checks the session, the viewer's permission in the active workspace and their right to the specific record (`docs/02-ARCHITECTURE.md` §9). Hiding a button is not authorization. Secrets live only in server environment variables; nothing sensitive is ever `NEXT_PUBLIC_`. Answer keys and hidden test cases never reach the browser. Details: `docs/03-ENGINEERING.md` §5.
 
-### 7 · Marks are sacred
-- Every calculation that produces a mark, percentage, grade, attendance status or attainment level is a **pure function** in `lib/domain/` with the test vectors from `docs/07-ALGORITHMS.md`.
-- AI may **suggest** (CO tags, Bloom levels, explanations). AI never writes a mark, an attendance record, or a grade, and a suggestion is applied only by an explicit human action.
-- Every change to a mark, attendance record, scheme, lock or sync is written to the audit log.
-- Locked marks are immutable. Unlocking is an admin action with a mandatory reason.
+### 7 · Marks and money are sacred
+- Every calculation that produces a mark, percentage, grade, attendance status, attainment level, completion or amount of money is a **pure function** in `lib/domain/`, with hand-worked test vectors in the test file beside it.
+- AI may **suggest** (outcome tags, thinking levels, explanations, draft questions). AI never writes a mark, an attendance record or a grade, and a suggestion is applied only by a person's explicit action.
+- Every change to a mark, attendance record, scheme, lock, order, earning or payout is written to the audit log.
+- Locked marks are immutable; unlocking needs a reason. Money is integer paise, and the earnings ledger is append-only: a correction is a new line.
 
 ### 8 · Vendors stay behind adapters
-Only `lib/integrations/<name>.ts` may import a vendor SDK or call a vendor API (LiveKit, Judge0, GitHub, SMTP, S3, OpenAI, the university exam system). If a vendor quirk forces a change anywhere else, the adapter interface is wrong — **stop and report it** rather than special-casing.
+Only `lib/integrations/<name>.ts` may import a vendor SDK or call a vendor API (storage, mail, push, LiveKit, the code runner, GitHub, AI, payments). If a vendor quirk forces a change anywhere else, the adapter's interface is wrong: **stop and report it** rather than special-casing.
+
+### 9 · Every screen follows the UX rules
+`docs/04-UX.md` is binding: details are read-only until **Edit** is pressed; new and edit open a modal, not a page; a row opens its details in a side panel; the control fits the data and pills are never controls; the main information and button are visible without scrolling. A milestone names each screen's pattern and each field's control; a screen that breaks a rule is not merged. New looks are shown to the owner as a mock-up before they are built, and the menu and header are not restyled without his word.
 
 ---
 
 ## Do not generate filler
 
-This codebase is handed over to another team. Every file must earn its place.
+This codebase is handed over to other teams. Every file must earn its place.
 
 **Never produce:**
 - A `TODO`, a `FIXME`, a stub, or a function that returns placeholder data
 - A file the milestone did not ask for
 - A wrapper that only forwards to another function or component
-- A comment restating what the next line does
+- A comment restating what the next line does, or citing a document section that may change
 - A `try/catch` that swallows an error and continues
-- An `any`, a non-null `!`, `@ts-ignore`, `@ts-expect-error`, or an `as` cast outside the boundaries listed in `docs/04-CODING-LAWS.md` §4
-- A dependency not in `docs/03-TECH-STACK.md` (to add one, record the reason there in the same commit)
-- Seed or mock data presented as real output
+- An `any`, a non-null `!`, `@ts-ignore`, `@ts-expect-error`, or an `as` cast outside the boundaries in `docs/03-ENGINEERING.md` §2.4
+- A dependency not in `docs/03-ENGINEERING.md` §1 (to add one, record the reason there in the same commit)
+- Seed or mock data presented as real output, or anything naming a real customer
 - A claim of verification you did not perform
 
 **If you cannot complete something, leave it out and say so in your report.** An honest gap is fixable in ten minutes; a plausible-looking stub survives to production.
@@ -86,46 +89,48 @@ This codebase is handed over to another team. Every file must earn its place.
 |---|---|---|---|
 | Schemas | `lib/schemas/` | `zod` only | anything else |
 | Domain (pure) | `lib/domain/` | `lib/schemas` types | I/O, `Date.now()`, `Math.random()`, `process.env` |
-| Models | `lib/models/` | `mongoose`, `lib/schemas` | business logic |
+| Tenancy | `lib/tenancy.ts` | `node:async_hooks` | anything else |
+| Models | `lib/models/` | `mongoose`, `lib/schemas`, `lib/tenancy` | business logic |
 | Integrations | `lib/integrations/<name>.ts` | its vendor SDK, `lib/env`, `lib/log` | models, DAL |
-| DAL | `lib/data/` | models, domain, integrations, auth | `next/navigation` redirects other than `notFound`/`redirect('/login')` |
+| DAL | `lib/data/` | models, domain, integrations, auth, tenancy | `next/navigation` redirects other than `notFound`/`redirect('/login')` |
 | Actions | `app/**/actions.ts` | `lib/action`, DAL, models, domain, queue | rendering |
 | Routes/UI | `app/**`, `components/**` | DAL, actions, components | models, integrations, vendor SDKs |
-| Worker | `worker/` | models, domain, integrations, DAL internals, `lib/queue` (to enqueue follow-up jobs), `lib/auth/tokens` (invitation links) | `app/`, `components/`, `next/*` |
+| Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens` | `app/`, `components/`, `next/*` |
 
 ## Contracts
 
-`docs/06-CONTRACTS.md`, `docs/05-DATA-MODEL.md` and `lib/schemas/` are the shared truth. To change one: edit the Zod schema or model, update the document **in the same commit**, update every caller and test, and note the change in `docs/PROGRESS.md`. The document and the code must never disagree — the next agent reads the document.
+`lib/schemas/` and `lib/models/` are the truth; `docs/02-ARCHITECTURE.md` and `docs/03-ENGINEERING.md` §4 describe them. To change one: edit the schema or model, update every caller and test, update the document that describes it **in the same commit**, and note the change in `docs/PROGRESS.md`. The document and the code must never disagree: the next agent reads the document.
 
 ## Reporting
 
-Every task ends with an entry in `docs/PROGRESS.md` using its headings: **Created · Not done · Assumptions · Open questions · Verification**. List every file created or changed, every assumption the docs did not specify, and the exact commands you ran with their results. A human then walks the milestone's validation checklist. Your report is a claim; their walkthrough is the verification. Write it to help them, not to look complete.
+Every task ends with an entry in `docs/PROGRESS.md` under its headings: **Created · Not done · Assumptions · Open questions · Verification**. List every file created or changed, every assumption the documents did not settle, and the exact commands you ran with their results. A person then walks the milestone's validation checklist. Your report is a claim; their walkthrough is the verification. Write it to help them, not to look complete.
 
 ## Commits
 
-One commit per task. Format:
+One commit per task, on `main`. No co-author or tool attribution lines. Format:
 
 ```
 <milestone>(<area>): <what changed>
 
 <why, if not obvious>
 
-Refs: CE-06, CE-07
+Refs: WSP-07, WSP-08
 ```
 
 Example:
 
 ```
-M06(ce): compute internal marks from the bound scheme version
+M19(tenancy): run every query inside a workspace
 
-Components aggregate by their configured rule and the total rounds once,
-at the end, using the scheme's rounding mode.
+One plugin adds workspaceId to every query and fails when no workspace is
+in scope; the two $lookup stages and the counts without a filter are fixed
+by hand.
 
-Refs: CE-06, CE-07, NFR-04
+Refs: WSP-07, WSP-08
 ```
 
-Never commit `.env*`, a secret, `node_modules`, uploaded files, or a test fixture containing real student data.
+Never commit `.env*`, a secret, `node_modules`, uploaded files, or a fixture with real people's data. Nothing is pushed until the owner asks: a push to `main` redeploys the test server.
 
 ## When you are unsure
 
-**Ask. Do not guess.** Record the question in the Open questions table in `docs/PROGRESS.md`, tag it `@client` or `@dev`, and continue with the parts that are not blocked. A question raised early costs a message; a wrong assumption discovered during the semester costs marks.
+**Ask. Do not guess.** Record the question in the Open questions table in `docs/PROGRESS.md`, tag it `@owner` (the owner decides) or `@dev`, and continue with the parts that are not blocked. A question raised early costs a message; a wrong assumption costs a customer's marks or money.

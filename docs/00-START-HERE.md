@@ -1,97 +1,70 @@
 # 00 · Start here
 
-This folder is the complete build specification for the CUTM Learning Management System. It is written for an AI coding agent (any vendor) or a developer who has never seen the project. Follow it literally. Where it is silent, ask — do not fill the gap with a guess.
+Aaksharkul is a learning platform for teachers who sell courses, coaching institutes and universities, each in its own workspace. This folder holds everything needed to build it: what was decided and why, how it is built, the rules every line follows, and one file per milestone.
 
 ## 1. Reading order
 
-| # | Document | Answers | Read when |
+| # | Read | For |
+|---|---|---|
+| 1 | `../AGENTS.md` | The nine laws, layers, commits, reporting |
+| 2 | `01-PRODUCT.md` | The owner's requests and decisions, customers, modules, roles, selling, scope, roadmap, requirement register |
+| 3 | `02-ARCHITECTURE.md` | How it works: processes, request flows, rendering, tenancy, identity, permissions, modules, jobs, video, money, hosting and cost, decisions |
+| 4 | `03-ENGINEERING.md` | Stack and versions, the laws in detail, patterns to copy, contracts, security, UI, testing, operations |
+| 5 | `04-UX.md` | The UX rules every screen follows |
+| 6 | `milestones/Mxx-*.md` | Your milestone, and every section it cites |
+| 7 | `PROGRESS.md` | What is done, what is open, what is assumed |
+
+`research/` holds the research of 16 Dec 2026 behind the product: six notes in `research/2026-12-notes/` and the report `research/2026-12-product-and-architecture.md`. A milestone cites a note when a number or a choice comes from it.
+
+## 2. Milestones
+
+Built in this order (01 §11, decision D11). Each depends on the ones before it.
+
+| # | File | What exists at the end | Status |
 |---|---|---|---|
-| 1 | `AGENTS.md` (repo root) | The non-negotiable rules | Always, first |
-| 2 | `01-PROJECT-CONTEXT.md` | What is being built, for whom, what is out of scope, every requirement ID | Always |
-| 3 | `02-ARCHITECTURE.md` | Runtimes, folders, request flows, rendering model, jobs, adapters, decisions | Always |
-| 4 | `04-CODING-LAWS.md` | How code must be written; canonical patterns to copy | Always |
-| 5 | `03-TECH-STACK.md` | Exact versions; what each package is for; what is banned | Before adding or using any package |
-| 6 | `05-DATA-MODEL.md` | Every collection, field, index and invariant | Before touching a model or query |
-| 7 | `06-CONTRACTS.md` | Error contract, route handlers, adapter interfaces, jobs, settings, CSV formats | Before writing an action, handler, job or integration |
-| 8 | `07-ALGORITHMS.md` | Every formula that produces a number a student or auditor sees, with test vectors | Before writing anything in `lib/domain/` |
-| 9 | `08-UI-SYSTEM.md` | Routes, navigation, CSS classes, the shared component inventory, page patterns | Before writing anything in `app/` or `components/` |
-| 10 | `09-SECURITY.md` | Permission matrix, data scoping, uploads, secrets, audit, retention | Before writing any read or write path |
-| 11 | `10-TESTING-AND-VALIDATION.md` | Test layers, commands, fixtures, release gates | Before writing tests; before reporting |
-| 12 | `11-OPERATIONS.md` | Environment variables, local stack, deploy, backups, monitoring, support runbook | M00, M11, and whenever you add an env var |
-| 13 | `milestones/Mxx-*.md` | The task you were given | Your assignment |
-| 14 | `PROGRESS.md` | What is done, open questions, assumptions, the log | Before starting and when finishing |
-| 15 | `prompts/build-milestone.md` | The prompt a human pastes to start an agent on a milestone | When handing work to an agent |
+| M19 | `milestones/M19-workspaces.md` | Sign-up; workspaces; memberships, presets and custom roles; every query scoped; the superadmin console; the old customer gone | In progress (T0, T1) |
+| M20 | `milestones/M20-simple-course.md` | Modules gating everything; a course from one field and a checklist; announcements; quizzes as steps; words by kind; screens brought in line with 04-UX | Not started |
+| M21 | `milestones/M21-store.md` | Course pages and the marketplace; checkout with the platform as seller; invoices, coupons, refunds, earnings, payouts, reviews, certificates, legal pages | Not started |
+| M22 | `milestones/M22-video.md` | Adaptive streaming from R2, expiring links, the watermark, the device limit | Not started |
+| M23 | `milestones/M23-institutes.md` | Batches with dates, bulk invites, large live classes by broadcast, test series, reminders | Not started |
+| M24 | `milestones/M24-university.md` | Structure, internal marks and outcomes as modules with a short setup; 11 POs; 80/20 attainment; the attendance rule as a setting; APAAR; exports | Not started |
+| M25 | `milestones/M25-sites.md` | A paid sub-address or own domain; the site builder publishing to R2 | Not started |
+| M26 | `milestones/M26-launch.md` | Isolation and load on the real servers; backups and monitoring; DPDP duties before 13 May 2027; the UX audit; published commitments | Not started |
 
-## 2. How to execute a milestone
+Status words, used here and in `PROGRESS.md`: **Not started** · **In progress** (with the tasks done) · **Done** (every task committed and the validation checklist walked by a person) · **Blocked** (by the open question named).
 
-1. Open `PROGRESS.md`. Confirm every milestone listed under **Depends on** is `Done` and no open question marked `blocks: Mxx` is unanswered for the tasks you plan to do.
-2. Read the milestone file top to bottom, then every section it links to.
-3. Work the tasks **in the order written**. Each task is ordered database → backend → frontend → tests.
-4. After each task: run `npm run check` (lint + typecheck + unit tests) and the task's own verification. Commit using the format in `AGENTS.md`.
-5. When the milestone's acceptance criteria all pass, walk its validation checklist yourself as far as an agent can (anything requiring a human — a real email inbox, a webcam, a second device — is listed as not performed).
-6. Append the report to `PROGRESS.md` and set the milestone status.
+## 3. Running a milestone
 
-Never start a later task because an earlier one is "almost done". Never mark a criterion passed that you did not execute.
+1. Read in the order of §1. Check in `PROGRESS.md` that the milestone before is Done and that no open question blocks the task you start.
+2. Follow the milestone's task table in order: database, then backend, then frontend. One commit per task (`AGENTS.md`, Commits).
+3. Before a task that uses a library API you have not used here, read its types in `node_modules/`. Before a task that builds a new look, show the owner a mock-up.
+4. After each task run `npm run check` and `npm run test:integration` (Redis on port 6379); when pages change, `npm run build` and `npm run check:bundle`; when journeys change, the browser suite (`npm run build:e2e`, then `npm run test:e2e`).
+5. Write the task's entry in `PROGRESS.md`: **Created · Not done · Assumptions · Open questions · Verification**, with the commands run and their results.
+6. When every task is committed, a person walks the milestone's validation checklist (§17 of the milestone file) and marks it Done here and in `PROGRESS.md`.
 
-## 3. Milestone map
+## 4. Definition of done
 
-| ID | Milestone | Depends on | SRS phase | Release |
-|---|---|---|---|---|
-| M00 | Foundation: tooling, local stack, auth, app shell, audit, worker | — | 1 Core | — |
-| M01 | Academic structure & administration | M00 | 1 Core | — |
-| M02 | Content, course plan, announcements, skill-course progress | M01 | 1 Core | — |
-| M01b | Catalogue v2: CUTM's course repository, courseware import, evaluation policy | M02 | 1 Core | — |
-| M03 | Live classes & attendance | M01b | 1 Core | — |
-| M03b | Course workspace redesign: builder, player, outcomes and syllabus in the course, plan as a list | M03 | 1 Core | — |
-| M04 | Assessment engine: quizzes, tests, assignments, records, grading | M01b | 1 Core | **R1 pilot** |
-| M05 | Virtual lab (compilers) & proctoring | M04 | 2 Evaluation | — |
-| M06 | Continuous evaluation: internal marks, trends, dashboards | M04 (M05 for coding modes) | 2 Evaluation | **R2** |
-| M07 | Projects: GitHub analytics, task tracker, reviews | M03, M04 | 3 Projects & integration | — |
-| M08 | Exam-system integration, marks lock, grade sheet | M06 | 3 Projects & integration | **R3** |
-| M09 | CO-PO-PSO attainment & AI tagging assistance | M04, M08 | 4 Outcomes & AI | — |
-| M10 | Engagement scoring & dashboards | M03, M04, M06 | 4 Outcomes & AI | **R4** |
-| M11 | Hardening, load, security, backups, launch | all | all | **Launch** |
+A task is done when:
 
-M01b redesigns M01's catalogue, schemes and offering creation after CUTM's real data (decision of 15 Oct 2026); it comes after M02 because M02 was already built. M03 and M04 may proceed in parallel after M01b (different agents, different folders). M07 may start after M04 if M03 is done. Everything else is sequential.
+- every requirement id it names works as its acceptance criteria say;
+- the code follows `AGENTS.md`, `03-ENGINEERING.md` §2 and, for screens, `04-UX.md`;
+- every new DAL function has an isolation case (02 §7.7) and every calculation its vectors;
+- `npm run check` and `npm run test:integration` pass, and the build and browser suite where the task touches pages;
+- the documents that describe what changed are updated in the same commit;
+- its `PROGRESS.md` entry is written, honest about what is not done.
 
-A **release** (R1–R4) deploys to the staging environment for client UAT after its milestone passes the release gate in `10-TESTING-AND-VALIDATION.md` §6. R1 exists because the client must see a working core quickly or move to D2L (`01-PROJECT-CONTEXT.md` §1).
+A milestone is done when all its tasks are, and a person has walked its validation checklist.
 
-## 4. Definition of done (every task)
+## 5. Words and ids from the first build
 
-A task is done only when all of these are true:
+The first build (October to December 2026, one university) left ids in code comments, tests and commits:
 
-- [ ] The code does exactly what the milestone task specifies — no less, no more.
-- [ ] `npm run check` passes (ESLint, `tsc --noEmit`, unit tests).
-- [ ] `npm run test:integration` passes for any task that touches a model, DAL function, action or job.
-- [ ] Every new calculation has the test vectors from `07-ALGORITHMS.md` as unit tests.
-- [ ] Every new read path is scoped per `09-SECURITY.md` §3 and has a test proving another user's record is not returned.
-- [ ] Every new list is paginated and its query is covered by an index listed in `05-DATA-MODEL.md`.
-- [ ] Every new env var is in `11-OPERATIONS.md` §2 and `.env.example`.
-- [ ] Every contract change is reflected in the docs in the same commit.
-- [ ] No item from the "Do not generate filler" list in `AGENTS.md` is present.
-- [ ] `PROGRESS.md` has an entry for the task.
+- requirement ids such as `CE-06`, `TP-07`, `MOB-04`;
+- milestones `M00` to `M18`;
+- open questions `Q-nn` and assumptions `A-nnn`.
 
-## 5. Status vocabulary
+Their text is in git at commit `e70b4ed`: `git show e70b4ed:docs/01-PROJECT-CONTEXT.md` (requirements, §7), `git show e70b4ed:docs/PROGRESS.md` (questions and assumptions), `git show e70b4ed:docs/milestones/<file>`. `01-PRODUCT.md` §13 says which module each old prefix now belongs to. The first build's documents were deleted on 16 Dec 2026 (decision D16); read them in git only for facts, and check each against the code.
 
-| Status | Meaning |
-|---|---|
-| `Not started` | Nothing committed |
-| `In progress` | Some tasks committed |
-| `Blocked` | Waiting on an open question; the question ID is named |
-| `Done` | All acceptance criteria pass and the report is written |
-| `Validated` | A human has walked the validation checklist and signed it in `PROGRESS.md` |
+## 6. Where to ask
 
-## 6. When the docs and the code disagree
-
-The docs win until someone changes them. If you find a disagreement:
-
-1. Do not silently follow the code.
-2. If the doc is clearly wrong (a typo, an impossible instruction), fix the doc and the code together in one commit and say so in your report.
-3. If it is a design question, record it in `PROGRESS.md` as an open question tagged `@dev` and continue with unblocked work.
-
-## 7. Sources
-
-- **SRS v1.0 draft** — "Learning Management System (LMS) — Software Requirements Specification", prepared 12 Oct 2026 from the requirements call. Every requirement ID used in these docs (CRS-, COM-, ATT-, REC-, ASG-, CE-, LAB-, PRJ-, CPP-, EXM-, SKL-, LIV-, ENG-, ADM-, SUP-, NFR-) comes from it. `DSH-` IDs were assigned by the delivery team to the SRS §14 dashboard table.
-- **Requirements call transcript** — call with Saneev Sir, 10 Oct 2026, 15 min. Timestamps in the SRS refer to it.
-
-Neither source file is committed to this repository; the requirement register in `01-PROJECT-CONTEXT.md` §7 carries their content. If the client revises the SRS, update the register first, then the affected milestones.
+Questions go in `PROGRESS.md`, Open questions, tagged `@owner` (the owner, Aniket, decides) or `@dev`. Continue with what is not blocked.

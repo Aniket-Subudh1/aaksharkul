@@ -1,301 +1,558 @@
 # 02 · Architecture
 
+How Aaksharkul is built: its parts, where code goes, how a request flows, how workspaces are kept apart, how people are let in, and what it costs to run. The product it serves is in `01-PRODUCT.md`; the rules every line of code follows are in `03-ENGINEERING.md`.
+
+A section marked with a milestone (for example "M19") describes a design that milestone builds. Until it is built, the code still works the old way; the milestone file says what changes.
+
 ## 1. System overview
 
 ```
-                     Browser (desktop / mobile)
-        ┌──────────────────────────┬─────────────────────────────┐
-        │ HTML + RSC (pages)       │ presigned PUT/GET (files)   │ WebRTC (live class)
-        ▼                          ▼                             ▼
- ┌───────────────┐          ┌──────────────┐             ┌────────────────┐
- │ web: Next.js  │◄────────►│ S3-compatible│             │ Live engine    │
- │ (N instances) │ presign  │ object store │             │ (LiveKit ref.) │
- │ pages, server │          └──────────────┘             └───────┬────────┘
- │ actions, API  │◄──────── webhooks (live, GitHub) ──────────────┘
- └──┬───┬───┬────┘
-    │   │   │ enqueue jobs                          ┌─────────────────────┐
-    │   │   └──────────────► Redis (BullMQ) ◄──────►│ worker (M instances)│
-    │   │                                           │ mail, sync, compute │
-    │   ▼                                           └──┬───┬───┬───┬──────┘
-    │  MongoDB replica set ◄──────────────────────────┘   │   │   │
-    │                                                      │   │   └► SMTP
-    └► Code runner (Judge0 ref.) ◄─ run code (sync)        │   └────► GitHub API
-                                                           └────────► Exam system (CSV now, API later)
-    web + worker ──► OpenAI API (suggestions only)
+              Learners, teachers, admins (browser on a phone or a computer) · the student app
+                     │ HTTPS                       │ presigned PUT/GET, HLS          │ WebRTC
+                     ▼                             ▼                                 ▼
+        ┌────────────────────────┐        ┌──────────────────────┐        ┌──────────────────────┐
+        │ Cloudflare: DNS, TLS,  │        │ Cloudflare R2        │◄───────│ LiveKit (self-hosted) │
+        │ CDN, firewall          │        │ files, video (HLS),  │ egress │ live classes,         │
+        └──────────┬─────────────┘        │ backups, sites (M25) │ (M23)  │ meetings              │
+                   ▼                      └──────────▲───────────┘        └──────────┬────────────┘
+        ┌────────────────────────┐   presign         │                               │ webhooks
+        │ web: Next.js 16.4      │───────────────────┘                               │
+        │ N processes, stateless │◄──────────────────────────────────────────────────┘
+        │ pages, Server Actions, │◄──── webhooks: GitHub, payment gateway (M21)
+        │ route handlers, proxy  │
+        └───┬──────────┬─────────┘
+            │          │ enqueue                         ┌───────────────────────────────┐
+            │          └──────────► Redis (BullMQ) ◄─────│ worker: N processes            │
+            │                       cache-tag expiry     │ mail, compute, sync, media     │
+            ▼                                            └───┬──────────┬────────┬───────┘
+   MongoDB replica set ◄─────────────────────────────────────┘          │        │
+   (shared collections, every tenant record carries workspaceId)        │        └─► SMTP relay, Expo push
+                                                                        └─► GitHub, OpenAI (suggestions only)
+   web ──► code runner (Judge0) for coding questions          web ──► payment gateway, behind one adapter (M21)
 ```
+
+One web application and one worker, from one repository, on flat-priced servers in or near India with Cloudflare in front. Files and video never pass through the web processes. Live media runs on LiveKit; long or wide work runs in the worker.
 
 ## 2. Processes and services
 
 | Process | What runs there | Scales by | State |
 |---|---|---|---|
-| **web** | Next.js 16.4 (`next start`, standalone output): pages, Server Actions, Route Handlers, `proxy.ts` | Instances behind a load balancer | None (stateless; session in a sealed cookie) |
-| **worker** | `worker/index.ts` via `tsx`: BullMQ processors and schedulers | Instances × per-queue concurrency | None |
-| MongoDB 8.0 | All application data | 3-node replica set in production | Durable |
-| Redis 8.6 | BullMQ queues; rate-limit counters | Single primary with AOF (queues are not a cache — `noeviction`) | Durable enough for queues |
-| Object storage — **Cloudflare R2** in production (any S3-compatible store works; RustFS locally) | Lecture videos (original + 480p data-saver copy), documents, submission files, proctoring snapshots | Provider-managed; **zero egress fees** | Durable |
-| Live engine — **LiveKit, self-hosted** (open source) | Real-time audio/video class rooms in the browser | Add nodes; each room lives on one node | Ephemeral |
-| Code runner | Sandboxed compile/run of student code | Its own workers | Ephemeral |
-| SMTP relay | Outbound email | Provider | — |
+| **web** | Next.js 16.4 standalone server (`node .next/standalone/server.js`): pages, Server Actions, route handlers, `proxy.ts` | One process per core, more servers behind the load balancer | None. The session is a sealed cookie; server-side cache entries live in each process's memory and expire together (§6.3) |
+| **worker** | `worker/index.ts` under `tsx`: BullMQ processors and schedulers | Processes × per-queue concurrency | None |
+| MongoDB 8.0 | All application data | A three-node replica set in production; later, sharding on `{ workspaceId, _id }` (§7.8) | Durable |
+| Redis 8.6 | BullMQ queues, rate-limit counters, cache-tag expiry (§6.3), video playback sessions (M22) | A primary with a replica; `noeviction`, because queues are not a cache | Durable enough for queues |
+| Cloudflare R2 (any S3-compatible store; RustFS locally) | Uploaded files, video, recordings, certificates and invoices, database backups (M26), published sites (M25) | Provider-managed; **no egress charge** | Durable |
+| LiveKit, self-hosted | Live classes and meetings in the browser; egress to recordings and, from M23, to HLS broadcasts | More nodes; a room lives on one node | Ephemeral |
+| Code runner (Judge0 CE) | Compiling and running learners' code (`lab` module) | Its own workers | Ephemeral |
+| SMTP relay | Outbound e-mail | Provider | — |
+| Payment gateway (M21) | Checkout, payment confirmation, refunds | Provider | — |
 
-Nothing else. No microservices, no separate API server, no websocket server of our own. The live engine and code runner are separate systems we integrate with, not services we write.
+Nothing else: no microservices, no separate API server, no websocket server of our own, no search cluster. LiveKit, the code runner and the payment gateway are systems we integrate with through adapters (§14), not services we write.
 
 ## 3. Repository layout
 
-Paths are exact. Do not create folders not listed here without updating this section.
+Paths are exact. A milestone that adds a folder adds it here in the same commit.
 
 ```
 .
 ├── AGENTS.md · CLAUDE.md · README.md
 ├── app/
-│   ├── layout.tsx                      root <html>, Inter, globals.css
-│   ├── globals.css                     shadcn design tokens (08 §4)
-│   ├── page.tsx                        redirect('/home')
-│   ├── not-found.tsx
-│   ├── (auth)/                         public pages, no app shell
-│   │   ├── actions.ts                  login, logout, forgot, reset
-│   │   ├── login/page.tsx
-│   │   ├── forgot-password/page.tsx
-│   │   └── reset-password/page.tsx
-│   ├── (room)/                         authenticated, no app shell (M03b)
-│   │   └── courses/[offeringId]/live/[sessionId]/room/page.tsx   a live class filling its own tab
-│   ├── (app)/                          authenticated, shared shell
-│   │   ├── layout.tsx                  shell; user menu inside <Suspense>
-│   │   ├── layout.tsx                  The shell; its <Suspense> round the page shows a skeleton on a full load only (M18)
-│   │   ├── error.tsx
-│   │   ├── home/page.tsx               role-aware landing
-│   │   ├── courses/…                   offering workspace (08 §2)
-│   │   ├── results/…                   student grade sheet
-│   │   ├── profile/…                   password, GitHub link
-│   │   ├── reports/…                   HoD/admin dashboards
-│   │   └── admin/…                     administration (support users get /admin/users only)
-│   └── api/                            external callers only (06 §3)
-│       ├── health/route.ts
-│       ├── beacon/route.ts
-│       ├── files/[...key]/route.ts
-│       ├── webhooks/live/route.ts
-│       ├── webhooks/github/route.ts
-│       ├── auth/github/callback/route.ts
-│       └── exports/internal-marks/route.ts
-├── components/                         app components — inventory only (08 §5.2)
-│   └── ui/                             vendored shadcn/ui primitives, added on first use (08 §5.1)
-├── hooks/use-mobile.ts                 shadcn sidebar's viewport hook
-├── components.json                     shadcn configuration (style new-york-v4, aliases)
+│   ├── layout.tsx · globals.css · page.tsx · not-found.tsx
+│   ├── (auth)/                  signed-out pages: login, forgot-password, reset-password,
+│   │                            t/[token] (a test's share link), v/[code] (certificate check);
+│   │                            signup and the first workspace (M19)
+│   ├── (app)/                   the signed-in shell: one <Suspense> round the page (§6.1)
+│   │   ├── home · courses/[offeringId]/… (a course: content, assessments, live, people, …)
+│   │   ├── catalog · meetings · notifications · profile · reports · results · tests
+│   │   ├── admin/…              workspace administration (becomes settings/… in M19–M20)
+│   │   └── actions.ts · error.tsx · layout.tsx
+│   ├── (attempt)/               a quiz or test being taken, full screen
+│   ├── (room)/                  a live class or meeting, full screen; m/[token] for a meeting guest
+│   ├── (platform)/platform/…    the superadmin console (M19)
+│   ├── (public)/…               course pages, the marketplace, a workspace's page (M21)
+│   └── api/                     external callers only: health, beacon, files/[...key],
+│                                webhooks/{live,github}, auth/github, exports, mobile/v1/…
+├── components/                  app components in the inventory (03 §6)
+│   └── ui/                      vendored shadcn/ui primitives, added on first use
+├── hooks/use-mobile.ts          the sidebar's viewport hook (shadcn)
 ├── lib/
-│   ├── env.ts                          lazy, validated environment
-│   ├── db.ts                           Mongo connection (cached on globalThis)
-│   ├── log.ts                          JSON-line logger
-│   ├── errors.ts                       AppError, ErrorCode, ActionResult
-│   ├── action.ts                       the Server Action wrapper
-│   ├── audit.ts                        writeAudit()
-│   ├── queue.ts                        queue handles + job types
-│   ├── rate-limit.ts                   Redis fixed-window limiter
-│   ├── format.ts                       labels (ROLE_LABEL) and Intl date/number formatting (IST)
-│   ├── cn.ts                           cn(): clsx + tailwind-merge for shadcn classes
-│   ├── auth/                           session.ts · password.ts · access.ts
-│   ├── schemas/                        Zod only — shared by browser, web and worker
-│   ├── models/                         one Mongoose model per collection
-│   ├── domain/                         pure functions + co-located *.test.ts
-│   ├── data/                           DAL: reads, access checks, shared writes
-│   └── integrations/                   one file per external system (06 §4)
-│       storage.ts · mail.ts · live.ts · code-runner.ts · github.ts · ai.ts (exam-api.ts when Q-04 is answered)
+│   ├── env.ts · db.ts · log.ts · errors.ts · action.ts · audit.ts · queue.ts
+│   ├── rate-limit.ts · format.ts · cn.ts · cache-tags.ts
+│   ├── tenancy.ts               the workspace in scope (M19, §7.3)
+│   ├── auth/                    session · access · password · tokens · otp · sign-in · meeting links
+│   ├── schemas/                 Zod only: shared by browser, web and worker; permissions.ts (M19), modules.ts (M20)
+│   ├── models/                  one Mongoose model per collection; tenant.ts, the tenant plugin (M19)
+│   ├── domain/                  pure functions, each with its *.test.ts beside it
+│   ├── data/                    the data access layer (DAL): reads, access checks, shared writes
+│   ├── integrations/            one file per external system (§14)
+│   └── mobile/                  the student app's token, route builder and shapes
 ├── worker/
-│   ├── index.ts                        registers processors and schedulers
-│   └── jobs/                           one file per queue
-├── scripts/                            seed.ts · create-admin.ts · sync-indexes.ts · s3-setup.ts
+│   ├── index.ts                 starts the processors and registers the schedulers
+│   └── jobs/                    one file per queue: mail, compute, sync, media, test-files
+├── scripts/                     seed · seed-load · create-admin · sync-indexes · s3-setup · check-bundle
 ├── tests/
-│   ├── setup.ts · server-only.ts · factories.ts
-│   ├── integration/                    DAL, actions, jobs against MongoDB
-│   └── e2e/                            Playwright flows
-├── proxy.ts                            optimistic auth redirect
-├── compose.yaml · Dockerfile · .env.example
-├── next.config.ts · vitest.config.ts · playwright.config.ts · eslint.config.mjs · tsconfig.json
-└── .github/workflows/ci.yml
+│   ├── setup.ts · server-only.ts · factories.ts · next-request.ts
+│   ├── integration/             DAL, actions and jobs against MongoDB (isolation.test.ts from M19)
+│   ├── e2e/                     Playwright journeys
+│   └── load/                    k6 scripts
+├── proxy.ts                     optimistic sign-in redirect; workspace links (M19); hosts (M25)
+├── cache-handler.mjs            server cache entries in memory, tag expiry through Redis (§6.3)
+├── compose.yaml                 local MongoDB, Redis, RustFS, Mailpit, LiveKit
+└── next.config.ts · vitest.config.ts · playwright.config.ts · eslint.config.mjs · tsconfig.json
 ```
 
-### 3.1 Where code goes — decision table
+## 4. Where code goes
+
+### 4.1 By what you are writing
 
 | You are writing… | It goes in… |
 |---|---|
 | A Zod schema used by a form and its action | `lib/schemas/<area>.ts` |
-| A formula (marks, attainment, engagement, ranges, metrics) | `lib/domain/<area>.ts` + `<area>.test.ts` |
-| A read for a page | `lib/data/<area>.ts`, exported, calls `requireViewer()` and the access check |
-| A write used only by one action | inside that action in `app/**/actions.ts` |
-| A write used by an action **and** a job (or two actions in different routes) | `lib/data/<area>.ts`, exported |
-| A Server Action | `actions.ts` in the closest route segment containing all its callers |
-| A Server Action that a shared component calls (M03b) | `actions.ts` of the route that owns the record: `CourseOutcomes` and `CourseSyllabus` call `app/(app)/catalog/actions.ts` from the catalogue page and from the course workspace alike |
+| A calculation that produces a mark, a percentage, a grade, an attendance status, an attainment level, an engagement score, a completion or an amount of money | `lib/domain/<area>.ts` with `<area>.test.ts` and its hand-worked vectors |
+| A read for a page | `lib/data/<area>.ts`, exported; it calls `requireViewer()` and the access check first |
+| A write used by only one action | inside that action in `app/**/actions.ts` |
+| A write used by an action **and** a job, or by actions of two routes | `lib/data/<area>.ts`, exported |
+| A Server Action | `actions.ts` in the closest route segment containing all its callers; one that a shared component calls lives with the route that owns the record |
 | Talking to an external system | `lib/integrations/<system>.ts` |
-| Background work | `worker/jobs/<queue>.ts`, enqueued via `lib/queue.ts` |
-| UI used by one route | inline in that route's `page.tsx` (a local function component in the same file is fine) |
-| UI used by two or more routes | `components/` — only if it is in the inventory (08 §5) |
+| Background work | `worker/jobs/<queue>.ts`, enqueued through `lib/queue.ts` |
+| UI used by one route | inline in that route's `page.tsx` (a local component in the same file is fine) |
+| UI used by two or more routes | `components/`, only if it is in the inventory (03 §6) |
 
-## 4. Request flows
+### 4.2 What may import what
 
-### 4.1 Page render
-1. `proxy.ts` — if the session cookie is absent on an app route, redirect to `/login`. (Optimistic only; never the real check.)
-2. `app/(app)/layout.tsx` renders the static shell; the user menu reads the session inside its own `<Suspense>`.
-3. The `<Suspense>` round `{children}` in `app/(app)/layout.tsx` is the boundary for the page (§5.1). The page awaits `params` / `searchParams`, validates them with Zod, and calls DAL functions.
-4. Each DAL function calls `requireViewer()` (memoized per request with React `cache()`), then the record-level access check (`lib/auth/access.ts`), then queries with `.lean()` and maps to a plain DTO (string ids).
-
-### 4.2 Mutation (Server Action)
-1. A form posts to an action created with `action({ input, roles }, run)` (`lib/action.ts`).
-2. The wrapper: reads the viewer → checks role → parses input with Zod → runs → maps `AppError` to `ActionResult` → logs unknown errors with an `errorId`.
-3. `run` performs the record-level access check, writes, writes the audit entry where required (09 §6), enqueues jobs, calls `updateTag()` for any cached tag it invalidates, and calls `refresh()` so the current page re-renders.
-4. The client `ActionForm` shows `message` / `fieldErrors` or the success message.
-
-### 4.3 File upload
-1. Client calls the `createUpload` action with `{ purpose, fileName, contentType, size, context }`.
-2. The action authorizes the purpose for that context, validates type and size against 09 §5, builds the object key (`<purpose>/<contextId>/<userId>/<uuid>.<ext>`), and returns a presigned PUT URL (5-minute expiry).
-3. Browser PUTs the file directly to object storage, then submits the form with the returned `key`.
-4. The consuming action re-validates that the key's prefix matches the purpose, context and viewer before storing it.
-5. Downloads go through `GET /api/files/<key>`: authorize → 302 to a presigned GET (10-minute expiry). File bytes never pass through Next.js.
-
-### 4.4 Engagement beacon
-`navigator.sendBeacon('/api/beacon', json)` from the video player (watched ranges) and live room (focus time). The handler verifies the session, validates with Zod, applies the anti-inflation rule (07 §9), and updates `lessonProgress` / `engagementDaily` with single upserts. It never blocks rendering and returns `204`.
-
-### 4.5 Webhook
-`/api/webhooks/<system>` reads the raw body, verifies the signature through the adapter, converts to a normalized event, and either applies a small idempotent upsert or enqueues a job. It returns `200` quickly; work over ~200 ms goes to the worker.
-
-### 4.6 Background job
-Producer: `await mailQueue().add(name, payload, { jobId })` with a deterministic `jobId` so duplicates are no-ops. Consumer: `worker/jobs/<queue>.ts` validates the payload with its Zod schema, does idempotent work (upserts, "set" not "increment" unless the key is unique per event), and logs completion. Retries: exponential backoff, 5 attempts; failures stay in the failed set for the admin integrations page.
-
-### 4.7 Mobile API (M16, MOB-01–07, approved by Swagat 26 Nov 2026)
-The student mobile app calls `/api/mobile/v1/*` with `Authorization: Bearer <token>` (M16 milestone file). Each route is built with `publicRoute` / `studentRoute` / `studentRouteWith` (`lib/mobile/route.ts`): read the token (`lib/mobile/session.ts`: unseal, Redis deny list, `loadViewer`, student role) → parse the JSON body with Zod → call the same DAL function or shared write the web page uses → answer JSON, or `{ code, message, fieldErrors? }` mapped from `AppError`. No logic lives in a mobile route that the web does not also run. From M16b, `getViewer()` also reads that token when a request has no cookie, so the DAL reads, access checks and student Server Actions run unchanged for the app. The routes call the actions as functions; `refreshPage()` skips `refresh()` there (M16 milestone file, "Design").
-
-## 5. Rendering and caching model (Next.js 16.4, Cache Components on)
-
-`next.config.ts` already sets `cacheComponents: true` and `partialPrefetching: true`. Consequences you must design for (verified with a production build of the canonical patterns):
-
-1. **Any read of `cookies()`, `headers()`, `params`, `searchParams`, `connection()` or `prefetch()` must sit under a `<Suspense>` boundary** or the build fails. **That boundary is the one in `app/(app)/layout.tsx`, round `{children}`, and a page adds none of its own (M18).** React keeps a skeleton it has shown for 300 ms (`FALLBACK_THROTTLE_MS`), and a click commits a route's prefetched shell within ~35 ms, so a page with a boundary of its own cannot finish a click in under ~340 ms however fast the server is. The layout's boundary is already showing its content when a click happens, so the click holds the current screen until the next one is ready (measured, database local: 40–89 ms on every journey, against ~346 ms with a skeleton); the skeleton (`PageSkeleton`) is seen on a full page load only. A wait is signalled by the link's own spinner (`LinkSpinner`) and, past 150 ms, by a bar at the top (`NavProgress`). There is no `loading.tsx` under `(app)`: a segment's `loading.tsx` is a boundary keyed to that segment, which shows on every click into it. The exceptions keep `<Suspense fallback={<PageSkeleton />}>` in the page because they can take longer than a skeleton lasts: the three reports, the exam pages, the audit log, the imports, Integrations, and a student's engagement page (which can call the AI). `(attempt)`, `(room)` and `(auth)` have no such layout boundary and keep a boundary per page. Layouts must not `await` the session at top level. Next's development checks would report every such page as a navigation that blocks, so `experimental.instantInsights.validationLevel` is `'manual-warning'`.
-2. **Environment variables are read lazily.** `env()` parses `process.env` on first call. Never read `env()` (or open a DB/Redis connection) at module top level: modules are evaluated during `next build`, where production secrets are absent.
-3. **Server-side `use cache` is for the reads listed here, and its expiry is shared (M18 T2, ADR-24).** A cached entry lives in the memory of the web process that made it. Expiring a tag reaches every web process at once through Redis: `cache-handler.mjs` (`cacheHandlers.default`) publishes each `updateTag` on a channel all processes listen to, and writes it as a key that lives two hours, which a process reads when it reconnects. The worker and route handlers, which cannot call `updateTag`, say the same with `expireTags` (`lib/cache-tags.ts`). Redis holds only those small keys; it is still not a cache. Nothing reads Redis on a request. Each read below has `cacheLife` and `cacheTag`:
-
-   | Function (in `lib/data/`) | Directive | `cacheLife` | Tag | Invalidated by |
-   |---|---|---|---|---|
-   | `getSettings(key)` inner reader | `'use cache'` | `'minutes'` | `settings:<key>` | `updateTag` in the settings action |
-   | `listProgramsForSelect()` / `listCurriculumForSelect(programId)` inner readers | `'use cache'` | `'minutes'` | `catalog` | `updateTag('catalog')` in the catalogue, programme and course-list actions (the courseware worker cannot, so its new courses appear within the window) |
-   | `getStructureCounts()`, `listDepartmentsForSelect()`, `listTermsForSelect()`, `listBatchesForSelect()` inner readers | `'use cache'` | `'facts'` | `structure` (and `catalog` where programmes are read) | `updateTag(cacheTags.structure)` in `saveSchool`, `saveDepartment`, `saveBatch`, `saveTerm`; `catalog` as above |
-   | `readLessonTree(offeringId)` behind `getContent` (an offering's modules and every lesson; the viewer's progress and the published filter are applied to it for each request) | `'use cache'` | `'facts'` | `content:<offeringId>` | `updateTag` at every `refresh()` of the lesson and module actions (`courses/[offeringId]/content/actions.ts`); `expireTags` in the media worker when a video's frame or copy is ready or failed |
-   | `readClassroomFacts(offeringId, termId, courseId, facultyIds, assistantIds)` behind `getClassroom` (term name, course code and title, teachers' and assistants' names, lesson totals, count of students) | `'use cache'` | `'facts'` | `classroom:<offeringId>`, `content:<offeringId>`, `course:<courseId>`, `structure` | `workspace`: `changeEnrollments`, `addStudent`, `setEnrollmentStatus`. `content`: as above. `course`: `saveCourse`, `setCoordinator`. `structure`: `saveTerm`. A change of teachers needs none: their ids are part of the key, and the offering that names them is read for every request |
-
-   Cached functions take ids, never the viewer, return plain values (ids as strings), and are not exported: an exported wrapper does the access check first, for every request (pattern in 04 §6.4). The access check itself, and anything a viewer may see only by their role or enrolment, is never cached. The `'facts'` lifetime (`next.config.ts`) refreshes an entry in the background after five minutes and drops it after an hour, so a missed expiry cannot outlive that. Known to lag by design: a course's title changed by a courseware re-import, and a person's name changed by a user import, show in a course header after the entry's life (neither runs in a Server Action per record). Marks, grades, attendance, submissions, attempts and progress are never cached.
-4. **After a mutation** the action calls `refresh()` from `next/cache` (unless it redirects). If it changed cached reference data it also calls `updateTag(tag)`.
-5. **Page regions are staged, and the session read has a browser-only lifetime (M18, ADR-23).** A click shows a route's prefetched shell at once, and React keeps a skeleton it has shown for 300 ms, so a page is instant only if its content is in the browser at the click. Three rules give that without the server remembering anything:
-   - **`getViewer()` reads the cookie and the user inside `'use cache: private'`** (`cacheLife({ stale: 300 })`), the pattern of the bundled guide `authentication-with-cache-components.md`. In production Next stores a private result on no server: every request, action and route handler runs the read again, so §6 holds unchanged. It is also memoized per request with React `cache()`. It no longer calls `connection()`, so the component that reads it decides when it runs.
-   - **Every async component that a page or layout renders begins with exactly one of two stages.** `await connection()` makes it **live**: it runs only for a real request and no browser keeps it. Marks, grades, attendance, attempts, grading, results, live classes and rooms, exams, imports, the audit log and reports are live, and so is every page that shows any of them beside other things: Home, a course's Overview, its lessons (a student's progress), its Assessments tab and Tests (a student's marks, and a test in progress), People (attendance) and Outcomes (attainment). Or the page wraps it in `<Preload>` (`await prefetch()` from `next/cache`) and the component begins with `'use cache: private'; cacheLife('screen')`: it is **pre-loadable**. The route's shared shell stays static (no session read above `prefetch()`), a link that asks loads the region ahead of the click (`IntentLink`: `prefetch` turns on at hover, focus or touch), and the browser may show it again for the `screen` lifetime (60 s, `next.config.ts`). Pre-loadable today (19 regions): My courses, the workspace header, the Syllabus, Course plan and Projects tabs, the catalogue and a catalogue course, Notifications, Profile, and the admin overview, lists, a programme, a user and the settings.
-   - **A region is pre-loadable only if what it shows changes through Server Actions or through other people, and it shows no record.** `refresh()` does not replace a region the browser holds (found by the browser tests: a session added to a course plan reached by a click did not appear). So `action()` in `lib/action.ts` expires a tag of the acting user, `cacheTags.screens(viewer.id)`, before every action: expiring any tag from a Server Action makes the browser drop everything it holds, so whoever acts sees the result at once on every page. No server entry carries that tag and the cache handler does not pass it on. Another person's change shows within the `screen` lifetime or on the next load. A region whose data the viewer changes without an action (video progress goes by beacon) stays live.
-6. **Errors:** unknown record or no access → `notFound()` (never reveal existence). No session → `redirect('/login')`. Role mismatch on a page → `redirect('/home')`. Do not use the experimental `forbidden()`/`unauthorized()` APIs.
-
-## 6. Authentication and session
-
-- **Login:** email + password. Passwords hashed with argon2id via `@node-rs/argon2` (library defaults). Login is rate-limited (09 §4).
-- **Session:** `iron-session` v9 sealed, encrypted, `httpOnly`, `sameSite=lax` cookie `lms_session` holding only `{ uid, sv }` (user id, session version). TTL 12 hours.
-- **Every request** re-reads the user (`_id`, `name`, `roles`, `status`, `sessionVersion`). The session is valid only if `status === 'active'` and `sessionVersion === sv`. Incrementing `sessionVersion` signs the user out everywhere (password change, admin "sign out all", disable). Since M18 a browser may show again a pre-loadable region it already holds for up to a minute without asking the server (§5.5); that is a screen already delivered, and the next request of any kind is checked as before (09 §9).
-- **Invitations and resets:** no token collection. A token is `sealData({ uid, sv, purpose }, { ttl })` (reset: 30 min; invitation: 7 days). It is accepted only if the user's current `sessionVersion` equals `sv`; setting the password increments `sessionVersion`, which makes the token single-use.
-- **Bulk-imported users** have no password until they accept the invitation email.
-- **`proxy.ts`** only redirects requests without the cookie. It is not a security boundary.
-
-## 7. Authorization model (summary; full rules in 09)
-
-Two checks, always both:
-1. **Role check** — in `action({ roles })` for writes and `requireViewer(roles)` for pages.
-2. **Record check** — `lib/auth/access.ts`:
-   - `offeringAccess(viewer, offeringId)` → `'teach' | 'learn' | 'oversee'` or `notFound()`.
-     - `oversee`: admin; or hod whose `departmentId` equals the offering's course department.
-     - `teach`: viewer id ∈ `offering.facultyIds`.
-     - `learn`: an active enrollment exists.
-   - Writes that change teaching data require `'teach'` (or admin `'oversee'`); HoD oversight is read-only.
-   - Student-owned records (submissions, progress, records) are always filtered by `studentId = viewer.id` when access is `'learn'`.
-
-## 8. Background jobs
-
-| Queue | Job names | Concurrency / instance | Producers |
+| Layer | Path | May import | Must not |
 |---|---|---|---|
-| `mail` | `send`, `fanout`, `push`, `pushSend` (M16f: the student app's push notifications) | 10 | auth, announcements, notifications |
-| `compute` | `internalMarks`, `internalMarksNightly` (M06), `attainment`, `finalizeLiveSession`, `liveSweep` (M03), `assessmentSweep`, `gradeCode`, `testStats`, `makeTestFile`, `draftQuestions` (M04b), `engagementSnapshot`, `engagementNightly` (M10), `proctorRetention`, `lockOffering`, `gradeSheets` (M08) | 4 | actions, schedulers, webhooks |
-| `sync` | `coursewareList`, `coursewarePage` (M01b), `githubProject`, `examPull`, `examPush` | 2, and at most one job a second (CUTM's courseware server answers a page in under a second to 60 s and stopped answering when read faster; a full import takes from about 25 minutes to hours) | actions, schedulers, webhooks |
-| `media` | `transcodeLesson` | 1 (CPU-bound; scale by adding worker instances) | lesson upload |
+| Schemas | `lib/schemas/` | `zod` | anything else |
+| Domain | `lib/domain/` | `lib/schemas` types | I/O, `Date.now()`, `Math.random()`, `process.env` |
+| Tenancy | `lib/tenancy.ts` | `node:async_hooks` | anything else |
+| Models | `lib/models/` | `mongoose`, `lib/schemas`, `lib/tenancy` | business logic |
+| Integrations | `lib/integrations/<name>.ts` | its vendor SDK, `lib/env`, `lib/log` | models, DAL |
+| DAL | `lib/data/` | models, domain, integrations, auth, tenancy | redirects other than `notFound()` and `redirect('/login')` |
+| Actions | `app/**/actions.ts` | `lib/action`, DAL, models, domain, queue | rendering |
+| Routes and UI | `app/**`, `components/**` | DAL, actions, components | models, integrations, vendor SDKs |
+| Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens` | `app/`, `components/`, `next/*` |
 
-Schedulers (registered by `worker/index.ts` with `upsertJobScheduler`, timezone `Asia/Kolkata`):
+## 5. Request flows
 
-| Scheduler id | Pattern | Job |
+### 5.1 A page
+
+1. `proxy.ts`: without a session cookie on an app path, redirect to `/login?next=…`. With `?w=<slug>` on an app path, redirect to the workspace switch (§8.4). It reads only the URL and the cookie's presence, never the database; it is not a security boundary.
+2. `app/(app)/layout.tsx` renders the shell. Its one `<Suspense>` round `{children}` is the page's boundary (§6.1).
+3. The page awaits `params` and `searchParams`, validates them with Zod and calls DAL functions.
+4. Each DAL function calls `requireViewer()` (memoized for the request with React `cache()`), which reads the cookie and then, live, the account, the membership in the active workspace, the workspace and the membership's roles (§8.3). The workspace in scope for every query of the request is that viewer's active workspace (§7.3).
+5. The DAL function checks the permission (§9.2) and the record (§9.3), queries with `.lean()` and returns a plain object with string ids.
+
+### 5.2 A change (Server Action)
+
+1. A form posts to an action made with `action({ input, can }, run)` (`lib/action.ts`).
+2. The wrapper reads the viewer; checks that the page was rendered for the session's workspace (§8.4); checks the permission; expires the actor's `screens` tag (§6.2); parses the input with Zod; runs `run` inside the viewer's workspace scope (§7.3); turns an `AppError` into an `ActionResult`; logs anything else with an `errorId`.
+3. `run` checks the record, writes, writes the audit entry where required (03 §5), enqueues jobs, and expires the tags of any cached read it changed (§6.3).
+4. `ActionForm` shows the message, the field errors or the success state.
+
+### 5.3 A file upload
+
+1. The browser calls the `createUpload` action with `{ purpose, fileName, contentType, size, context }`.
+2. The action authorizes the purpose for that context, checks the type and size, builds the key `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.<ext>` (the workspace prefix from M19) and returns a presigned PUT valid five minutes.
+3. The browser PUTs the file straight to R2, then submits its form with the key.
+4. The consuming action checks that the key's workspace, purpose, context and user match before storing it.
+5. A download goes through `GET /api/files/<key>`: authorize (the key's workspace must be the viewer's) and answer a 302 to a presigned GET valid ten minutes. File bytes never pass through Next.js. Video playback changes in M22 (§12.2).
+
+### 5.4 The beacon
+
+`navigator.sendBeacon('/api/beacon', json)` from the video player (watched ranges) and the live room (focus time). The handler verifies the session, validates with Zod, applies the rule that stops a learner inflating their own progress, and updates lesson progress and the daily engagement counters with single upserts inside the viewer's workspace. It returns 204 and never blocks a page.
+
+### 5.5 A webhook
+
+`/api/webhooks/<system>` reads the raw body, verifies the signature through the adapter, finds the workspace from the signed reference it was given (a room name, an order id), and inside `withWorkspace` applies a small idempotent write or enqueues a job. It answers 200 quickly; anything over about 200 ms goes to the worker.
+
+### 5.6 A background job
+
+The producer adds `{ workspaceId, … }` with a deterministic `jobId` that contains the workspace id, so a duplicate is a no-op. The worker's wrapper parses the payload with its Zod schema, skips the job if its module is off in that workspace (§10), and runs the processor inside `withWorkspace(workspaceId)` (§11).
+
+### 5.7 The student app
+
+The app calls `/api/mobile/v1/*` with `Authorization: Bearer <token>`. Each route is built with the helpers in `lib/mobile/route.ts`: unseal the token (`lib/mobile/session.ts`), check the Redis deny list, load the viewer exactly as the web does, parse the JSON body with Zod, call the same DAL function or action the web page uses, and answer JSON or `{ code, message, fieldErrors? }`. No logic lives in a mobile route that the web does not also run. From M19 the token carries the workspace like the cookie does (WSP-13).
+
+### 5.8 A public page (M21)
+
+Course pages, a workspace's page and the marketplace are read without signing in. They show only published listings of active workspaces, read through the DAL functions allowed to cross workspaces (§7.4), and they are cached on the server and safe for the CDN: they hold no personal data. Checkout is a signed-in or signing-up flow on the app.
+
+## 6. Rendering and caching
+
+`next.config.ts` sets `cacheComponents: true` and `partialPrefetching: true`. These rules come from M18 (D1, D3) and bind every new screen (01 §9 rule 9).
+
+### 6.1 One boundary, no skeleton on a click
+
+Any read of `cookies()`, `headers()`, `params`, `searchParams`, `connection()` or `prefetch()` must sit under a `<Suspense>` boundary or the build fails. **That boundary is the one in `app/(app)/layout.tsx`, round `{children}`; a page adds none of its own.** React keeps a fallback it has shown for 300 ms (`FALLBACK_THROTTLE_MS`), so a page with its own boundary cannot finish a click in under about 340 ms however fast the server is. The layout's boundary is already showing its content when a click happens, so the click holds the current screen until the next one is ready: 40–89 ms on every journey measured with the database local, against about 346 ms with a skeleton. `PageSkeleton` is seen on a full page load only. A wait is signalled by the link's spinner (`LinkSpinner`) and, past 150 ms, by a bar at the top (`NavProgress`).
+
+- There is no `loading.tsx` under `(app)`: a segment's `loading.tsx` is a boundary that shows on every click into it.
+- The exceptions keep `<Suspense fallback={<PageSkeleton />}>` in the page because they can take longer than a skeleton lasts: the reports, the exam pages, the audit log, Integrations, and a student's engagement page (which can call the AI).
+- `(attempt)`, `(room)`, `(auth)`, `(platform)` and `(public)` have no such layout boundary and keep one boundary per page.
+- Layouts never `await` the session at the top level. Next's development checks would report every page as a navigation that blocks, so `experimental.instantInsights.validationLevel` is `'manual-warning'`.
+
+### 6.2 Live regions and pre-loadable regions
+
+Every async component that a page or layout renders begins with exactly one of two stages:
+
+- **Live:** `await connection()`. It runs only for a real request and no browser keeps it. **Records are always live** (D1): marks, grades, attendance, attempts, grading, results, progress, live classes and rooms, exams, the audit log, reports, orders and earnings (M21). So is every page that shows any of them beside other things.
+- **Pre-loadable:** the page wraps the region in `<Preload>` (`await prefetch()` from `next/cache`) and the component begins with `'use cache: private'; cacheLife('screen')`. The route's shared shell stays static, a link that asks loads the region ahead of the click (`IntentLink` turns prefetch on at hover, focus or touch), and the browser may show it again for the `screen` lifetime (60 s, `next.config.ts`). Nothing is stored on any server under this name.
+
+A region may be pre-loadable only if what it shows changes through Server Actions or through other people, and it shows no record. `refresh()` does not replace a region the browser holds, so `action()` expires `cacheTags.screens(viewer.id)` before every action: expiring any tag from a Server Action makes the browser drop everything it holds, so the person acting sees the result at once on every page. No server entry carries that tag, and the cache handler does not pass it on. Another person's change shows within the `screen` lifetime or on the next load. A region whose data changes without an action (video progress, sent by beacon) stays live.
+
+The session read (`readViewer` in `lib/auth/session.ts`) is `'use cache: private'` with `cacheLife({ stale: 300 })`, following the bundled guide `authentication-with-cache-components.md`. In production Next stores a private result on no server: every request, action and route handler reads the cookie and the account again, so a suspended workspace, a removed membership, a changed role or a raised session version is refused at once (§8.3).
+
+### 6.3 Server-side cached reads
+
+A `'use cache'` entry lives in the memory of the web process that made it. Expiring a tag reaches every web process at once through Redis: `cache-handler.mjs` publishes each `updateTag` on a channel every process listens to, and writes it as a key that lives two hours, which a process reads when it reconnects. The worker and route handlers, which cannot call `updateTag`, call `expireTags` (`lib/cache-tags.ts`). Redis holds only those small keys; nothing reads Redis on a request.
+
+Rules for a cached read:
+
+- It is a non-exported inner function. An exported wrapper does the access check first, for every request.
+- **It takes the workspace id as its first argument and runs its queries inside `withWorkspace(workspaceId, …)`** (§7.3). It never relies on the request's scope: a cached function may be filled again in the background, outside the request that asked for it.
+- It takes ids, never the viewer, and returns plain values.
+- Its tags carry the workspace id unless they name a record whose id is already unique on the platform (an offering, a course, a lesson).
+- It never holds a record (§6.2) or anything a viewer may see only because of who they are.
+
+| Read (in `lib/data/`) | `cacheLife` | Tags | Expired by |
+|---|---|---|---|
+| A workspace's settings group (`getSettings`) | `'minutes'` | `settings:<workspaceId>:<key>` | the settings action |
+| Programme and curriculum lists for forms | `'minutes'` | `catalog:<workspaceId>` | the catalogue, programme and course-list actions |
+| Structure counts and the lists of departments, terms and batches | `'facts'` | `structure:<workspaceId>` | the school, department, batch and term actions |
+| A run's modules and lessons (`readLessonTree`) | `'facts'` | `content:<offeringId>` | every lesson and module action; `expireTags` in the media worker when a video is ready or fails |
+| A course page's header facts (`readClassroomFacts`) | `'facts'` | `classroom:<offeringId>`, `content:<offeringId>`, `course:<courseId>`, `structure:<workspaceId>` | enrolment changes; content as above; course edits; term edits |
+| Public listings and the marketplace (M21) | set in M21 | set in M21 | listing, price, review and workspace-status changes |
+
+The `'facts'` lifetime refreshes an entry in the background after five minutes and drops it after an hour, so a missed expiry cannot outlive that. Workspace status, modules, memberships and roles are access checks and are never cached (§8.3).
+
+### 6.4 Errors
+
+An unknown record, or one the viewer may not see, is `notFound()`: existence is never revealed. No session is `redirect('/login')`. A missing permission on a page is `redirect('/home')`; in an action it is `FORBIDDEN`. The experimental `forbidden()` and `unauthorized()` are not used.
+
+## 7. Tenancy
+
+Built in M19 (WSP-07, WSP-08). Research: `research/2026-12-notes/multi-tenant-architecture-and-roles.md` §1–§2, §7.
+
+### 7.1 The model
+
+**Shared collections, one tenant key, one enforcement point.** Every tenant-owned document carries `workspaceId`. One Mongoose plugin adds and enforces it; developers write queries as if there were one workspace ("limit developer awareness of multi-tenant concepts", AWS SaaS Lens). This is the case MongoDB's own guidance gives for "an indefinitely growing number of tenants"; one database per workspace would pass the roughly 10,000-collection mark at about 263 workspaces (38 collections each).
+
+### 7.2 Platform-wide and tenant-owned collections
+
+| Platform-wide (no `workspaceId` filter) | Why |
+|---|---|
+| `users` (accounts) | One account per e-mail across the platform (WSP-08) |
+| `workspaces` | The tenants themselves |
+| `otps` | Codes sent before an account or workspace exists |
+| `devices` | The student app's push tokens belong to the person |
+
+Everything else is tenant-owned, including the new `memberships` and `roles` (M19), the audit log, settings, and M21's `listings`, orders and earnings; the marketplace reads published listings across workspaces through the allow-listed DAL (§7.4). M21 adds one more platform-wide collection, the platform's own selling settings, which keeps its own change history because the audit log belongs to workspaces.
+
+A platform-wide collection is read only through DAL functions that filter by the account or by public status. The superadmin console reads them freely.
+
+### 7.3 The workspace in scope
+
+`lib/tenancy.ts` holds the scope in an `AsyncLocalStorage`: `{ workspaceId, userId?, entryId? }`, where `entryId` marks a superadmin's visit (§9.5).
+
+| Where code runs | Where its workspace comes from |
+|---|---|
+| A Server Action | `action()` runs `run` inside the viewer's workspace |
+| A page or a route handler with a viewer | the viewer's active workspace, resolved once per request through `getViewer()` |
+| A cached read | `withWorkspace(workspaceId, fn)`, from its argument (§6.3) |
+| A worker job | `withWorkspace(payload.workspaceId, fn)`, in the job wrapper (§11) |
+| A webhook | the workspace named by its signed reference, then `withWorkspace` (§5.5) |
+| A script | `withWorkspace(id, fn)`, given on its command line |
+
+With no workspace in scope, a query on a tenant-owned collection **throws**. Nothing falls back to "all workspaces".
+
+### 7.4 The one escape
+
+`acrossWorkspaces(fn)` runs `fn` with tenant filtering off. It is allowed only in:
+
+- the superadmin console (`app/(platform)/**` and its DAL), where every entry into a workspace is written to that workspace's audit log;
+- "My learning", the notification list and the workspace switcher, which read the signed-in person's own memberships, enrolments and notices in every workspace, always filtered by their account id;
+- the marketplace and public pages (M21), which read only published listings of active workspaces;
+- the sweeps that enqueue one job per workspace (§11), which read only workspace ids;
+- a webhook that must find a record's workspace by an id the vendor gave, and a public link that must find its workspace by its token (a test's share link `t/[token]`, a meeting guest's link `m/[token]`, a certificate check `v/[code]`), each reading only that workspace id.
+
+Tokens and codes that are looked up before the workspace is known stay unique on the whole platform: they are random, and their unique index does not lead with `workspaceId`.
+
+A unit test lists the files that call `acrossWorkspaces` and fails when a new one appears without being added here.
+
+### 7.5 The plugin
+
+`lib/models/tenant.ts` exports `tenantScoped`, applied in each tenant-owned model file. It:
+
+1. adds `workspaceId: { type: ObjectId, required: true, immutable: true }`;
+2. puts `workspaceId` first in every unique index (about 33), so codes, names and roll numbers are unique within a workspace (WSP-08), and leads every list index with it;
+3. adds `{ workspaceId }` to the filter of every query operation the installed Mongoose 9.11 fires query middleware for: `countDocuments`, `deleteMany`, `deleteOne`, `distinct`, `find`, `findOne`, `findOneAndDelete`, `findOneAndReplace`, `findOneAndUpdate`, `replaceOne`, `updateMany`, `updateOne` (`findById` and `exists` go through `findOne`);
+4. prepends `{ $match: { workspaceId } }` to every `aggregate`;
+5. stamps `workspaceId` on `insertMany` documents and on every insert in `bulkWrite`, and adds it to every filter in `bulkWrite`;
+6. stamps it on a new document at `validate` and refuses to save a document whose `workspaceId` differs from the scope.
+
+Fixed by hand, because the hooks cannot see them: the 16 `estimatedDocumentCount` calls (no filter; they become `countDocuments`), the two `$lookup` stages (`lib/data/classroom.ts:171`, `lib/data/offerings.ts:163`), which read a second collection the `$match` does not cover, and `doc.deleteOne()`, which fires no query hook. The scope survives the 54 `connection.transaction` callbacks because they run inside the same async context.
+
+### 7.6 What leaves a request carries the workspace
+
+- **Storage keys** begin with the workspace id; the file route refuses a key of another workspace.
+- **Cache keys and tags**: §6.3.
+- **Queue payloads** carry `workspaceId`; job ids contain it.
+- **The six nightly and hourly sweeps** enqueue one job per active workspace with the module on (§11).
+- **Rate-limit keys** name the account and, where the limit protects other customers, the workspace (M26).
+- **External references** (LiveKit room names, payment orders, GitHub installations) name the workspace or are mapped to it.
+
+### 7.7 Proof
+
+`tests/integration/isolation.test.ts` (M19 T10) makes two workspaces with the same codes, names and e-mails, calls every DAL function as a member of one, and fails if a single record of the other appears; it also checks that a query with no workspace in scope throws. A test fails when a DAL function has no isolation case. M26 runs the suite against the real servers (LCH-01).
+
+### 7.8 Later, not built
+
+- **A large customer's own database.** Azure and MongoDB both describe a mostly shared deployment with dedicated databases for a few tenants, which needs a workspace-to-deployment map. When a university needs it, `db()` takes the workspace's deployment; until then every workspace is in the shared database (01 §10.2).
+- **Sharding** on `{ workspaceId: 1, _id: 1 }`, unhashed, so zones can route by workspace (MongoDB zone-sharding manual).
+
+## 8. Identity and session
+
+Built in M19 (WSP-01–WSP-04, WSP-13).
+
+### 8.1 Account, membership, role
+
+| Collection | Holds | Scope |
 |---|---|---|
-| `githubNightly` (M07) | `30 1 * * *` | `sync/githubNightly`: enqueue `sync/githubProject` for every active GitHub project with a repository |
-| `internalMarksNightly` (M06) | `0 2 * * *` | `compute/internalMarksNightly`: enqueue `compute/internalMarks` for every active credit offering (safety net) |
-| `liveSweep` (M03) | `5 * * * *` | `compute/liveSweep`: end live sessions still open 30 min after their scheduled end and finalize ended sessions left unfinalized (M03) |
-| `assessmentSweep` (M04; BullMQ names a scheduler after its job) | `0 * * * *` | `compute/assessmentSweep`: 24 h reminders + auto-submit expired attempts (M04) + publish the results of tests whose rule says so (M04b) |
-| `engagementNightly` (M10) | `30 2 * * *` | `compute/engagementNightly`: enqueue `compute/engagementSnapshot` for every active offering |
-| `proctorRetention` (M04b) | `30 3 * * *` | `compute/proctorRetention`: deletes camera snapshots `snapshotRetentionDays` after a test's results (05 §8) |
+| `users` (account) | name, e-mail (unique on the platform), password hash, session version, status, optional phone (M21 asks for it at checkout; M22 watermarks with it), `superadmin` flag, GitHub link, last sign-in | platform-wide |
+| `memberships` | account × workspace: role ids, scope (schools, departments or batches), status, and the workspace's details about the person: roll number, employee id, programme, batch and section, department (each only when its module is on); a candidate's membership marks them as let in by a test link | tenant-owned; one per account and workspace |
+| `roles` | name, one line saying who it is for, permissions, whether it is a preset | tenant-owned |
+| `workspaces` | name, slug, kind, modules, status, owner, created by | platform-wide |
+
+The role and structure fields on today's `User` (`lib/models/user.ts`: `roles`, `rollNo`, `employeeId`, `departmentId`, `schoolId`, `programId`, `batchId`, `section`) move to the membership.
+
+### 8.2 Signing in and signing up
+
+- **Sign-up** (WSP-01): name, e-mail and password; a six-digit code is e-mailed (`lib/auth/otp.ts`: HMAC-checked, ten minutes, five tries); the account becomes active when the code is typed. Then one field, the workspace's name (WSP-02).
+- **Sign-in:** e-mail and password, argon2id through `@node-rs/argon2`, rate-limited per address and per IP (`lib/auth/sign-in.ts`: 5 a quarter-hour per address, 30 per IP).
+- **Invitations and resets** carry no token collection: a token is `sealData({ uid, sv, purpose }, { ttl })` (reset 30 minutes, invitation 7 days), accepted only while the account's `sessionVersion` equals `sv`; setting a password raises `sessionVersion`, so each token works once.
+
+### 8.3 The session and the viewer
+
+- **Cookie** `lms_session`, sealed with iron-session v9, `httpOnly`, `sameSite=lax`, host-only, twelve hours. It holds `{ uid, sv, ws }`: the account, its session version, and the active workspace (from M19). A superadmin inside a workspace also carries the entry's id (§9.5).
+- **Every request** reads, live and in parallel, the account, the membership in `ws`, the workspace, and the membership's roles. The session is valid only if the account is active with the same `sessionVersion`, the workspace is active, and the membership is active (a superadmin's entry stands in for the membership). Raising `sessionVersion` signs the person out everywhere.
+- **The viewer** is `{ id, name, email, superadmin, workspace: { id, slug, name, kind, modules } | null, membership: { id, candidate, scope, roleIds } | null, permissions, entryId? }`, and `can(viewer, permission, where?)` answers from it (§9.2).
+- **With no workspace yet** (a new account) the person sees only the step that creates one, "My learning" and their profile.
+
+### 8.4 Choosing the workspace
+
+- **The switcher** in the menu lists the person's workspaces, except those where they are only a student or a candidate (01 §7.6). Choosing one sets `ws`.
+- **A link names its workspace** with `?w=<slug>` (WSP-03). `proxy.ts` sends such a request to the switch route, which checks the membership, sets `ws` and redirects to the same path without `w`. A link to a workspace the person does not belong to shows "You are not a member of this workspace".
+- **A tab that is out of date.** The workspace is in the session, so a second tab can be left showing the workspace the person has just left. Two guards: (1) the switch announces itself on a `BroadcastChannel`, and every other open tab of a different workspace shows a banner offering to go to the new workspace or switch back; (2) `ActionForm` sends the workspace its page was rendered for, and `action()` refuses a form from another workspace with "This page belongs to another workspace. Reload it to continue." An action on a record is safe either way: the record is not found in the other workspace.
+- **By address (M25):** a sub-address or own domain names the workspace itself; the same switch logic applies behind `proxy.ts`.
+
+Why the session and not a path prefix such as `/w/<slug>/…`: §17, ADR-28.
+
+## 9. Authorization
+
+Built in M19 (WSP-05, WSP-06). Research: `multi-tenant-architecture-and-roles.md` §3, `product-and-usability-evidence.md` §7.
+
+### 9.1 Two checks, always both
+
+1. **Permission:** what the person's roles allow in this workspace.
+2. **Record:** whether this course, assessment, submission or file is theirs to see or change (`lib/auth/access.ts`).
+
+Every Server Action, route handler and DAL function makes both. Hiding a button is not authorization.
+
+### 9.2 Permissions and roles
+
+- Permissions are fixed in code, in `lib/schemas/permissions.ts`, grouped by module, each with the words shown on screen (01 §7.2).
+- A role is a named set of permissions belonging to a workspace. Each workspace starts with the presets of its kind (01 §7.3); presets cannot be changed. A custom role is a copy of a preset with a checklist; at most 20 per workspace.
+- **Grants only add.** A person's permissions are the union of their roles' permissions, limited to the modules the workspace has on (§10). There are no deny rules.
+- Checks: `can(viewer, 'courses.manage')` in code; `action({ input, can: 'courses.manage' }, run)` for actions; `requireViewer({ can: 'members.view' })` for pages. `can` is required and is a permission, `'member'` (any member of the active workspace; the record check decides) or `'account'` (signed in, with or without a workspace). The superadmin console uses `platformAction` and `requirePlatform()`.
+
+### 9.3 Inside a course: record-based
+
+What someone may do inside one course comes from the course, not from a role (01 §7.2): its teachers (`facultyIds`) teach it, its assistants (`assistantIds`) help in it, its enrolled students learn in it. `offeringAccess(viewer, offeringId)` answers `teach`, `assist`, `learn` or `oversee` or calls `notFound()`; `oversee` is `courses.view` (read) or `courses.manage` (write) within the viewer's scope. Student-owned records (submissions, progress, attempts) are always filtered by the student's id when access is `learn`. Answer keys and hidden test cases never reach the browser.
+
+### 9.4 Scope
+
+A membership may name schools or departments (University) or batches (Institute). A permission held through a scoped membership applies only to records inside its scope: `can(viewer, 'courses.manage', { departmentId })`; lists use `scopeFilter(viewer, permission)`. A Dean is a membership with the Dean preset scoped to a school; a head of department is the Head of department preset scoped to a department (01 §7.4).
+
+### 9.5 The superadmin
+
+A flag on the owner's account, outside every workspace (D6). At `/platform` the superadmin lists, creates, suspends and restores workspaces and sets their kind and modules (WSP-09). To act inside a workspace they **enter** it with a reason (WSP-10): an entry record is written to that workspace's audit log, the session carries the entry for at most an hour, a banner shows on every page, and every audit row written meanwhile names the superadmin as the actor. The superadmin acts as themselves with the Owner's permissions; they never sign in as another person, so nothing they do appears to come from someone else.
+
+## 10. Modules
+
+Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
+
+- A module is a group of features a workspace has or does not have (01 §6.3). The workspace stores its module keys; a kind is only the starting set (01 §6.2).
+- `lib/schemas/modules.ts` is the registry: each module names its permissions, menu items, course tabs, settings groups and worker jobs.
+- `requireModule(key)` guards the DAL: a function of a module that is off behaves as if the record did not exist. The same key filters the menu (`components/app-nav.tsx`), the course tabs, form fields, settings, the permissions offered when writing a role, and the worker's jobs.
+- **Only the superadmin changes modules** (D5). Turning a module off hides it and keeps its data; turning it on again shows the data as it was.
+- Entitlements (modules), permissions (roles) and release flags are three different things and are never mixed.
+
+## 11. Background jobs
+
+| Queue | Jobs | Concurrency per process | Producers |
+|---|---|---|---|
+| `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-up, invitations, notices, announcements (M20), receipts (M21) |
+| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly` | 4 | actions, schedulers, webhooks |
+| `sync` | `githubProject`, `githubNightly` (the courseware jobs go in M19) | 2 | actions, scheduler |
+| `media` | `transcodeLesson` (packaging for streaming in M22) | 1, CPU-bound; scale by adding processes | lesson upload |
+
+Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/Kolkata`:
+
+| Scheduler | Pattern | What it does (from M19, once per active workspace with the module on) | Module |
+|---|---|---|---|
+| `liveSweep` | `5 * * * *` | ends live sessions still open 30 minutes after their end and finalizes ended ones | `live` |
+| `assessmentSweep` | `0 * * * *` | 24-hour reminders, submits expired attempts, publishes results whose rule says so | `assessments` |
+| `proctorRetention` | `30 3 * * *` | deletes camera snapshots after the retention period | `core`, so snapshots are still deleted on time after Proctoring is turned off |
+| `internalMarksNightly` | `0 2 * * *` | recomputes internal marks as a safety net | `evaluation` |
+| `engagementNightly` | `30 2 * * *` | snapshots engagement for every active run | `engagement` |
+| `githubNightly` | `30 1 * * *` | syncs every active GitHub project | `projects` |
 
 Rules:
-- Every job payload has a Zod schema in `lib/schemas/jobs.ts`; the processor parses it first.
-- Every job is idempotent and has a deterministic `jobId` (06 §6).
-- Each `Queue`, `Worker` and `QueueEvents` instance gets **its own** Redis connection (sharing one with a `Worker` blocks — observed during verification).
-- `maxRetriesPerRequest: null` on every BullMQ Redis connection.
-- The worker handles `SIGTERM` by closing workers, then the Mongo connection, then exiting.
 
-## 9. Integrations
+- Every payload has a Zod schema in `lib/schemas/jobs.ts` and carries `workspaceId`; the processor parses it first.
+- Every job is idempotent and has a deterministic `jobId` that includes the workspace id.
+- The job wrapper skips a job whose module is off in its workspace and runs the processor inside `withWorkspace`.
+- A sweep reads only workspace ids across workspaces (§7.4) and enqueues one job per workspace; the work runs in that job.
+- Each `Queue`, `Worker` and `QueueEvents` has its own Redis connection, with `maxRetriesPerRequest: null`.
+- Retries: exponential backoff, five attempts; failures stay in the failed set, shown to the superadmin (01 §7.5).
+- The worker closes its workers, then the database connection, on `SIGTERM`.
+- **Fairness between workspaces** (M26, LCH-06): the open-source BullMQ limiter is global and per-group queues are in the paid Pro package (research §6), so fairness comes from per-workspace counters checked when a job is added.
 
-Each external system sits behind one file in `lib/integrations/` exposing a typed interface (signatures in 06 §4). Only that file imports the vendor SDK or calls the vendor URL.
+## 12. Files, video and live
 
-| System | File | Reference implementation | Status |
+### 12.1 Files
+
+Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and size limits per purpose (03 §4.4, §5.4). Per-workspace storage is counted when a file is stored, because R2 offers no cheap count per prefix (M26, LCH-07).
+
+### 12.2 Recorded video
+
+- **Today:** the media worker (`worker/jobs/media.ts`) makes one 480p MP4 and a poster frame per upload; the player (`components/video-player.tsx`) is a native `<video>` with an hd/low switch and a progress beacon every 30 s.
+- **M22 (VID-01–08):** each video is packaged as adaptive streaming (HLS) at 240p, 360p, 480p and 720p on R2; playlists and segments are reached only by links that expire; a moving watermark shows the learner's name and phone; a workspace limits how many devices play at once; no downloadable file of a paid video is exposed; originals move to cheaper storage. Research: an hour of lecture costs a learner about Rs 2 at 480p and Rs 0.8 at 240p on mobile data, and R2 delivery costs about $0.0013 per learner a month against $0.36 on Stream or Mux (`video-live-and-hosting-cost.md` §1, §6).
+
+### 12.3 Live classes
+
+- **Interactive classes and meetings** run on self-hosted LiveKit (SFU). Attendance comes from who was present, through signed webhooks (`finalizeLiveSession`). Recordings are RoomComposite egress to MP4 on R2.
+- **Large one-to-many classes (M23, INS-04)** are broadcast: LiveKit egress writes HLS to R2 and viewers watch it like a recorded video, while the teacher and anyone brought on to speak stay in the room. LiveKit's published benchmark is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only (`video-live-and-hosting-cost.md` §3).
+
+### 12.4 Sites (M25)
+
+A workspace's sub-address or own domain finds the workspace by host; its public site is static pages rendered from React templates and published to R2 (D14).
+
+## 13. Money
+
+Built in M21. The platform is the seller (D12); the rule is in 01 §8.
+
+- The learner pays Aaksharkul through one gateway, behind `lib/integrations/payments.ts`. The platform issues the GST invoice.
+- Each sale writes an order and ledger lines; the ledger is append-only: an amount is never changed, a refund is a new line. Amounts are integer paise. Every calculation is a pure function in `lib/domain/` with hand-worked vectors (01 §8 gives the Rs 499 example).
+- A paid order enrols the learner once, however many times or however late the gateway confirms (STO-05).
+- Earnings become payable after the refund window and are paid to the workspace on a schedule; the superadmin produces the bank file. The workspace pays its own teachers.
+- Automatic splitting replaces the manual payout behind the same adapter once the platform's turnover passes Rs 40 lakh: RBI's Payment Aggregator Directions (15 Sep 2025) allow paying a third party on a merchant's instruction only above that, and Razorpay switched Route off below it from 1 Jan 2026 (`payments-tax-and-law-india.md` §2).
+- Every change to an order, an earning or a payout is written to the audit log.
+
+## 14. Integrations
+
+Only the adapter imports the vendor's SDK or calls its URL (AGENTS.md law 8). If a vendor quirk forces a change anywhere else, the adapter's interface is wrong: stop and report it.
+
+| System | Adapter | Implementation | Since |
 |---|---|---|---|
-| Object storage | `storage.ts` | `@aws-sdk/client-s3` + presigner; Cloudflare R2 in production (ADR-19) | M02 |
-| Email | `mail.ts` | `nodemailer` SMTP | M00 |
-| Live classes | `live.ts` | LiveKit server SDK + React components, self-hosted LiveKit server (ADR-18) | M03 |
-| Code runner | `code-runner.ts` | Judge0 CE 1.13.1 HTTP API (Judge0's free public server, 1.14.0, until the university runs its own — **Q-55**) | M04b (from M05) — same caveat (**Q-25**) |
-| GitHub | `github.ts` | `octokit` App (installation token) + OAuth (identity link) | M07 |
-| Exam system | `exam-api.ts` | — | **Blocked on Q-04**. CSV import/export ships in M08 without an adapter |
-| AI | `ai.ts` | `openai` (Responses API), model `OPENAI_MODEL` (default `gpt-5.4-mini`), structured output | M04b (bank drafts), M09 |
-| CUTM courseware | `courseware.ts` | `fetch` + `happy-dom` (scripts off); read only | M01b |
+| Object storage | `storage.ts` | `@aws-sdk/client-s3` and the presigner; R2 in production, RustFS locally | first build |
+| E-mail | `mail.ts` | `nodemailer` over SMTP | first build |
+| Push to the student app | `push.ts` | Expo's push service over `fetch`; the platform holds no Firebase credential | first build |
+| Live classes | `live.ts` | `livekit-server-sdk` against self-hosted LiveKit; egress to MP4, and to HLS from M23 | first build |
+| Code runner | `code-runner.ts` | Judge0 CE HTTP API | first build |
+| GitHub | `github.ts` | `octokit`: an App installation and OAuth for linking an account | first build |
+| AI | `ai.ts` | `openai`, structured output; suggestions only, a person always confirms | first build |
+| Payments | `payments.ts` | chosen and verified in M21 | M21 |
+| Courseware importer | `courseware.ts` | removed in M19 (WSP-12) | — |
 
-## 10. Conventions
+## 15. Hosting, capacity and cost
 
-- **Time:** store `Date` (UTC). Display with `lib/format.ts` in `Asia/Kolkata`. A "day" for engagement counters is the IST calendar date string `YYYY-MM-DD` (07 §11). Domain functions never call `Date.now()`; callers pass `now`.
-- **Numbers:** marks are JavaScript numbers. Rounding happens only where 07 says, using `roundHalfUp(x, decimals)` from `lib/domain/round.ts`. Never `toFixed` for anything stored or compared.
-- **IDs:** MongoDB `ObjectId` in the database; 24-hex strings everywhere else (DTOs, URLs, forms, job payloads).
-- **Text:** English only. User-facing error messages come from `AppError` messages written for a student or teacher, never from a raw exception or vendor response.
-- **Packages:** the project is ESM (`"type": "module"`).
+Research: `video-live-and-hosting-cost.md` §4–§7. Prices are list prices of December 2026; "(unverified)" marks from the note still apply.
 
-## 11. Capacity targets (assumption A-03 — confirm with Q-11)
+### 15.1 Shape
 
-| Dimension | Design target |
-|---|---|
-| Students / faculty | 30,000 / 1,500 |
-| Concurrent signed-in users | 3,000 |
-| Peak web throughput | 300 requests/s sustained, p95 page render < 800 ms |
-| Concurrent live classes | 40 rooms × up to 200 participants |
-| Concurrent proctored lab-test takers | 600, each limited to one code run per 3 s |
-| Enrollments per offering | up to 400 |
-| Video storage growth | ~5 TB / year (served via CDN) |
+- Cloudflare in front: DNS, TLS, CDN for static assets and public pages, firewall.
+- Flat-priced servers with pooled bandwidth in or near India. DigitalOcean has a Bangalore data centre (Basic 4 vCPU / 8 GiB at $48 a month with 5,000 GiB of transfer); Hetzner's nearest location is Singapore and its prices rose twice in 2026.
+- Web: one Node process per core. Measured in M18: about 165 signed-in pages a second per process (about 6 ms of CPU a page), and 300 requests a second at a 36 ms p95 on a laptop against a local database.
+- Database: the research's model uses Atlas Flex (capped at $30 a month) at the smallest size, then a self-run three-node replica set. MongoDB describes Flex as for development and testing, so production hosting is an open question (M26 Q2).
+- Redis or Valkey, primary and replica, self-run.
+- R2 for every file: storage $0.015 per GB-month, rising to $0.0185 in 2027; reads $0.36 per million; no egress charge.
+- LiveKit nodes for interactive classes; HLS from R2 for large ones (M23).
 
-How the design meets them: stateless web instances; every query indexed and paginated; no file bytes through Next; fan-out work (emails to a class, recomputing a class's marks, syncs) in the worker; engagement written as per-day counters (one upsert per event) rather than raw event rows; live media and code execution handled by their own horizontally scalable systems.
+Workers on Cloudflare cost about the same per page as a server ($0.42 per million pages against $0.21–1.23), so the web stays on long-running servers, which suit MongoDB connections, BullMQ and the standalone server (note §4).
 
-## 12. Decision log
+### 15.2 Capacity
 
-| # | Decision | Why | Alternatives rejected |
+The design scales by adding processes and servers, proved by load tests rather than by hosting spend ahead of need (D3). The load bar for every milestone that changes a hot path: **300 requests a second with a p95 under 800 ms** on the load database (30,000 students, spread over many workspaces from M19), measured with `tests/load` (k6). M26 measures it on the real servers (LCH-02).
+
+At a million monthly learners the research's model expects about 120 dynamic requests per learner a month: 46 a second on average and about 460 at peak, which six $48 web nodes cover at the measured rate.
+
+### 15.3 Cost per learner
+
+The research's model, per month (assumptions in the note §6: 6 hours of 480p video, 0.8 live viewer-hours, 120 requests, 4 e-mails, 1 SMS and 1 WhatsApp utility message per learner):
+
+| Line | 1,000 learners | 100,000 | 1,000,000 |
 |---|---|---|---|
-| ADR-01 | One Next.js app + one worker process, one repo | Least moving parts that still keep long work out of requests | Microservices, separate REST API |
-| ADR-02 | MongoDB replica set via Mongoose 9 | Client requirement (MongoDB); schemas, indexes and transactions with little code | Native driver (more boilerplate), Prisma (weaker Mongo support) |
-| ADR-03 | iron-session sealed cookie + argon2id; no auth framework | Small, stable, documented in the bundled Next docs; no session store | Auth.js, Better Auth (more surface, faster-moving APIs) |
-| ADR-04 | Server Actions for all UI mutations; Route Handlers only for external callers | No hand-written fetch layer; typed end to end | Internal REST/tRPC |
-| ADR-05 | Server Components read through the DAL directly | No internal API for our own UI | Client-side data fetching libraries |
+| Web | $48 | $96 | $288 |
+| Worker | in web | $84 | $504 |
+| Database | $30 | $189 | $756 |
+| Cache and queue | in web | $48 | $96 |
+| Storage | $5 | $278 | $1,665 |
+| Video delivery | $0 | $134 | $1,339 |
+| Live | $42 | $672 | $3,750 |
+| Notifications | $4 | $390 | $3,900 |
+| Misc. (assumed) | $5 | $100 | $500 |
+| **Total** | **$134** | **$1,991** | **$12,798** |
+| **Per learner** | **$0.13** | **$0.020** | **$0.013** |
+
+The same video and live workload on managed services (Cloudflare Stream, LiveKit Cloud) would cost about $413,200 a month at a million learners, about 32 times the whole self-run bill. Four choices decide the bill: video on zero-egress storage; large live classes as HLS from R2; e-mail and in-app notices by default (one marketing WhatsApp per learner, $9,590 a month at a million, would cost more than everything else); flat-priced servers with static pages on the CDN. The platform sends no SMS or WhatsApp of its own (01 §10.2); the model's notification line is therefore an upper bound.
+
+## 16. Conventions
+
+- **Time:** stored as UTC `Date`; shown in `Asia/Kolkata` through `lib/format.ts`. A day for engagement counters is the IST date `YYYY-MM-DD`. Domain functions never call `Date.now()`; callers pass `now`.
+- **Numbers:** marks are JavaScript numbers, rounded only where the domain function says, with `roundHalfUp` (`lib/domain/round.ts`); never `toFixed` for anything stored or compared. **Money is integer paise** (M21).
+- **Ids:** `ObjectId` in the database; 24-hex strings everywhere else (objects returned by the DAL, URLs, forms, job payloads).
+- **Words:** the code keeps one name for a thing (`Offering`, `faculty`); the screen shows the word for the workspace's kind (01 §6.4, M20).
+- **Text:** English. Messages shown to people come from `AppError` messages written for a learner or teacher, never from a raw exception or a vendor's reply.
+- **Product name:** `BRAND` in `lib/schemas/common.ts` (Aaksharkul, published by Devsomeware Private Limited). No customer's name or logo appears in the product.
+- **Packages:** ESM (`"type": "module"`); versions pinned (03 §1).
+
+## 17. Decision log
+
+Numbers are kept from the first build so that older references stay true. A decision marked with a milestone is decided and built there.
+
+| # | Decision | Why | Rejected |
+|---|---|---|---|
+| ADR-01 | One Next.js app and one worker, one repository | Fewest moving parts that still keep long work out of requests | Microservices; a separate REST API |
+| ADR-02 | MongoDB replica set through Mongoose 9 | Kept when the product was reshaped (D8); shared collections with a tenant key suit many small tenants and a few large ones (§7) | PostgreSQL with row-level security: about 1,150 call sites rewritten for the same per-request tenant context (research §2) |
+| ADR-03 | iron-session sealed cookie and argon2id; no auth framework | Small and stable; no session store | Auth.js, Better Auth |
+| ADR-04 | Server Actions for every change from the UI; route handlers only for external callers | No hand-written fetch layer; typed end to end | Internal REST or tRPC |
+| ADR-05 | Server Components read through the DAL | No internal API for our own UI | Client-side data libraries |
 | ADR-06 | Zod 4 schemas in `lib/schemas`, shared by form, action and worker | One validation source | Duplicated validators |
-| ADR-07 | S3-compatible storage with presigned URLs | Scales; keeps bytes off web instances; vendor-neutral | Storing files in MongoDB/GridFS |
-| ADR-08 | BullMQ 6 on Redis for jobs and schedules | Reliable retries, idempotent job ids, cron with time zones | Cron in the web process, MongoDB-polling queues |
-| ADR-09 | Adapters for live, code runner, GitHub, mail, storage, AI, exam API | Engines may be swapped (Q-25, Q-04) without touching features | Vendor calls inside features |
-| ADR-10 | Tailwind CSS 4 + native HTML; no UI kit, no chart library | Least code and JS; works on low bandwidth | Component libraries, chart libraries |
-| ADR-11 | Tiptap 3 for rich text, stored as JSON, rendered server-side with `@tiptap/html/server` | Server render escapes text, drops `javascript:` links and rejects unknown nodes (verified) | Storing HTML, Markdown editors |
-| ADR-12 | CodeMirror 6 for code editing | Much lighter than Monaco on low bandwidth | Monaco |
-| ADR-13 | All marks/attainment/engagement math as pure functions with doc-defined test vectors | Auditable and testable | Logic inside actions or aggregation pipelines |
-| ADR-14 | One unified Assessment model for every gradable activity | One builder, one attempt flow, one grading flow, one CO pipeline | One model per mode |
-| ADR-15 | Cache Components on; `use cache` only for listed reference data | Required by the repo config; avoids cross-instance staleness on marks | Caching user data |
-| ADR-23 | **Pages are fast by being in the browser before the click, not by the server remembering** (M18): the session read and the pre-loadable regions carry a browser-only lifetime (`'use cache: private'`), stay out of the static shared shell (`prefetch()`), and are loaded on intent (`IntentLink`); records stay live (`connection()`). Supersedes ADR-15's "private cache is not used"; its limit on server-side `use cache` stands | Measured, 16 Dec 2026, database 44 ms away: a click on a pre-loaded page completes in 39–52 ms where it took 348–480 ms; a page that shows a skeleton cannot finish under ~340 ms (React holds a fallback 300 ms). Nothing is stored on a server, so several web instances cannot drift apart and no invalidation can be missed | Caching per-user data on the server by tag (a missed invalidation shows stale data to everyone, and instances need a shared tag store); per-session prefetched shells (about 20 server renders per user every 5 minutes); turning prefetch off (the shell still shows) |
-| ADR-24 | **`use cache` entries in each process's memory, tag expiry shared through Redis** (M18 T2) for reference lists, an offering's lesson tree and the workspace header's facts | Removes ADR-15's objection instead of ignoring it: instances cannot drift, because every one hears every expiry (checked with two processes: a term renamed through one showed through the other on the next request). Entries in memory cost no network on a hit; with the database beside the app a page was already 6–15 ms, so this is for database load at scale and for a far database, not for the common click | Entries in Redis (a network read per hit, and that Redis is `noeviction`); a per-request read of tag state (`refreshTags`); caching per-user data on the server |
-| ADR-16 | Engagement score is deterministic; AI only explains and suggests | Explainable to students and auditors; AI never touches records | AI-generated scores |
-| ADR-17 | English UI; IST display; UTC storage | Scope; single university in India | i18n framework |
-| ADR-18 | Live classes on **self-hosted LiveKit** (open source WebRTC SFU) | Cheapest at scale (no per-minute fees — cost is servers + bandwidth); teachers and students need only a browser (no OBS/RTMP); two-way audio for questions; signed join/leave webhooks give automatic attendance; scales by adding nodes (one room per node, so a class of 200 fits easily); verified end to end on v1.13.9. The same code works against LiveKit Cloud if the university prefers not to run servers (env change only) | **Mux Live** (and similar per-minute streaming APIs): billed per minute encoded *and* per viewer-minute delivered, so cost grows with every student; RTMP/SRT ingest only — Mux's FAQ states direct WebRTC/browser ingest is not supported — so every teacher would need OBS; one-way broadcast (students cannot speak); no participant presence for attendance |
-| ADR-19 | Recorded lectures as MP4 on **Cloudflare R2** + a worker-generated 480p data-saver copy (`ffmpeg-static`) | R2 charges no egress, so video delivery cost stays near zero as viewing grows; MP4 plays natively in every browser with range requests (no player library); the 480p copy (~0.7 Mbps cap) serves phones on mobile data (NFR-07); no vendor lock-in (S3 API) | **Mux Video / Cloudflare Stream**: easiest adaptive streaming, but delivery is billed per minute watched — at university scale (tens of millions of viewer-minutes a month) that becomes the largest line item; self-built HLS packaging: more code and per-segment signing |
-| ADR-20 | **Catalogue v2 from CUTM's own data** (M01b): one course per code listed by programmes in baskets; T-P-Pj credits decide the features (a credit course gets everything, 0-0-0 is non-credit); fixed outcome codes PO1–PO12, PSO1–PSO3 titled per programme; a coordinator per course; content imported from courseware.cutm.ac.in and the course list from the Course Repository CSV | Matches how CUTM already describes its courses, so most content arrives by import instead of by hand; a course is maintained once, not once per programme; fewer boxes (one dialog per step, a click-to-cycle mapping grid) | M01's per-programme courses with component checkboxes, one dialog per CO and a dropdown per matrix cell (rejected by the product owner as too complex, 15 Oct 2026); asking CUTM IT for an export (Q-37, still worth having) |
-| ADR-21 | **The evaluation policy is one Settings form, copied onto each offering** | CUTM's Examination Policy is one rule set for every course (each component out of 100, credit-weighted course percentage); a copy per offering keeps old marks stable when the policy changes | Admin-built evaluation schemes per component combination (145 controls; M01) |
-| ADR-22 | **Courseware pages are parsed by an adapter with happy-dom (scripts off) into plain lines and tables, and read by a pure normaliser with fixture tests** | The pages are hand-typed WYSIWYG HTML in many shapes; a DOM gives real rows, cells and line breaks and decodes entities; keeping the interpretation pure makes it testable against real pages, and only the adapter needs fixing if the site's markup changes | Regular expressions over raw HTML (fragile); a headless browser (heavy, runs scripts) |
-
+| ADR-07 | S3-compatible storage with presigned URLs | Keeps bytes off the web; vendor-neutral | Files in MongoDB |
+| ADR-08 | BullMQ on Redis for jobs and schedules | Retries, idempotent job ids, cron with time zones | Cron in the web process; queues polled from MongoDB |
+| ADR-09 | One adapter per external system (§14) | Vendors can be swapped without touching features | Vendor calls inside features |
+| ADR-10 | Tailwind CSS 4 with shadcn/ui primitives vendored at a pinned version; Recharts for the few charts | One look, little code, accessible primitives | Hand-made look-alikes; a second UI kit |
+| ADR-11 | Tiptap 3 for rich text, stored as JSON, rendered on the server | The server render escapes text, drops `javascript:` links and rejects unknown nodes | Storing HTML or Markdown |
+| ADR-12 | CodeMirror 6 for code | Far lighter than Monaco on a weak connection | Monaco |
+| ADR-13 | Every mark, attainment, engagement, completion and money calculation is a pure function with hand-worked vectors | Auditable and testable | Logic in actions or aggregation pipelines |
+| ADR-14 | One Assessment model for every gradable activity | One builder, one attempt flow, one grading flow | One model per kind |
+| ADR-15 | `'use cache'` only for listed reference data | Avoids staleness on records | Caching records. Its limit on server-side caching stands; superseded in part by ADR-23 and ADR-24 |
+| ADR-16 | The engagement score is deterministic; AI only explains and suggests | Explainable; AI never touches records | AI-generated scores |
+| ADR-17 | English interface; IST display; UTC storage | India first (01 §10.2) | An i18n framework now |
+| ADR-18 | Live classes on self-hosted LiveKit | No per-minute fees; only a browser needed; two-way audio; signed webhooks give attendance; scales by nodes; the same code runs on LiveKit Cloud by configuration | Per-minute streaming APIs that need RTMP software and are one-way |
+| ADR-19 | Recorded video as MP4 on R2 with a 480p copy | No egress charge; native playback | **Superseded by ADR-30 (M22)** |
+| ADR-20 | A catalogue built from one university's own course data | **Withdrawn (M19):** made for one customer (D4) | — |
+| ADR-21 | The marking policy is one settings form, copied onto each run | A copy per run keeps old marks stable when the policy changes; now inside the `evaluation` module (M24) | A scheme builder per combination of components |
+| ADR-22 | A parser for one university's courseware pages | **Withdrawn (M19):** made for one customer (D4) | — |
+| ADR-23 | **Pages are fast by being in the browser before the click** (M18): the session read and pre-loadable regions have a browser-only lifetime, stay out of the shared shell and load on intent; records stay live | Measured with the database 44 ms away: a click on a pre-loaded page completes in 39–52 ms where it took 348–480 ms; nothing stored on a server can drift between processes | Caching per-person data on the server; per-session prefetched shells; turning prefetch off |
+| ADR-24 | **Server cache entries in each process's memory, tag expiry shared through Redis** (M18) | Processes cannot drift, because each hears every expiry; a hit costs no network | Entries in Redis; reading tag state on every request; caching per-person data |
+| ADR-25 | **Shared collections with `workspaceId`, enforced by one Mongoose plugin that fails closed, with one allow-listed escape** (M19) | MongoDB's guidance for a growing number of tenants; AWS's "limit developer awareness"; ~1,150 call sites keep working; a missing scope is an error, never a leak | A database per workspace (degrades past about 10,000 collections, about 263 workspaces); filters written by hand at every call site; PostgreSQL RLS (ADR-02) |
+| ADR-26 | **One global account; memberships; roles as named permission sets** with presets per kind, custom roles copied from a preset, additive, at most 20; course access stays record-based (M19) | GitHub, Notion and Linear model it in their own database; Figma found external engines did not fit; Moodle's overridable capabilities are the complexity to avoid | Zanzibar-style engines (OpenFGA: another service and datastore); deny rules; one account per workspace |
+| ADR-27 | **Modules are entitlements stored on the workspace**; kinds are starting sets; only the superadmin changes them (M20) | One key gates data, menu, fields, settings and jobs; data survives a module being turned off | Plans hard-coded per kind; feature flags mixed with permissions |
+| ADR-28 | **The active workspace lives in the session; links carry `?w=<slug>`; hosts name it from M25** (M19) | D14: free workspaces live on the main site and switch from the menu. Every route and link keeps its path; the static shared shell stays one per route (§6.2); a sub-address or own domain later names the workspace by host behind the same switch. The research's worry about a session-held workspace (two tabs, Slack's lesson) is met by the tab guards in §8.4 and by "My learning" reading across workspaces | A path prefix `/w/<slug>/…` (every route and link changes, and the cross-workspace pages still need an escape); one account per workspace |
+| ADR-29 | **The platform is the seller; an append-only ledger in paise; manual payouts behind the payment adapter** (M21) | D12, D13: automatic splitting is closed below Rs 40 lakh of turnover; the ledger makes every rupee traceable | Pooling learners' money for teachers (unlicensed aggregation); auto-split from day one |
+| ADR-30 | **Video as an HLS ladder (240p–720p) on R2, reached by expiring links** (M22) | Adapts to weak connections (W9) and makes casual downloading harder (D15), at R2's read price | Managed video services (about 270 times the delivery cost at scale); one MP4 per quality |
+| ADR-31 | **Large live classes broadcast as HLS from R2 through LiveKit egress** (M23) | SFU capacity is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only | Everyone on the SFU; a paid streaming service |
+| ADR-32 | **Free deterrents before DRM** (D15, M22) | DRM costs about $100 a month and still cannot stop screen recording; expiring links, streaming segments, a watermark and a device limit are free and trace leaks | DRM at launch |
+| ADR-33 | **E-mail and in-app notices by default; WhatsApp only through a workspace's own account** | E-mail is almost free; a marketing WhatsApp per learner would cost more than all infrastructure (§15.3) | Platform-paid SMS or WhatsApp |
+| ADR-34 | **Workspace sites as static pages rendered from React templates and published to R2** (D14, M25) | Cheap to serve; no per-site server | A server-rendered page per site; customers' own code on our domain |

@@ -1,0 +1,984 @@
+# M21 · Store and marketplace
+
+| | |
+|---|---|
+| Depends on | **M19**: workspaces (`slug`, `status`), memberships with the Student preset, `action({ input, can })` with `can` a permission, `'member'` or `'account'`, `platformAction` and `requirePlatform()`, `withWorkspace` and `acrossWorkspaces` (`lib/tenancy.ts`) with the allow-list of 02 §7.4, the account's optional `phone`, `otps.purpose`, `/switch`, `/learning`, the superadmin console `/platform`. **M20**: the `store` module in `lib/schemas/modules.ts` and `requireModule`, a course with one open run, the publish checklist, course completion (SMP-08), the side panel of UX-12 and `tests/e2e/ux.spec.ts`. **M18**: the speed rules (02 §6) |
+| Requirements | STO-01, STO-02, STO-03, STO-04, STO-05, STO-06, STO-07, STO-08, STO-09, STO-10, STO-11, STO-12, STO-13, STO-14 |
+| Decisions | D12 (platform is the seller; it replaced D7), D13 (5 % own link or coupon, 20 % marketplace), D15 (the phone asked at checkout feeds the watermark), D1 (orders and earnings are records, always live), D14 (public pages on the main site) |
+| Modules | `store` (registered by M20): permissions `store.manage`, `store.sales`, `store.payouts`; menu item **Earnings**; course tab **Selling**; settings section **Selling**; jobs `storeSweep`, `courseCertificate` |
+| Permissions | `store.manage`, `store.sales`, `store.payouts` take effect (keys from M19, 01 §7.2). No new key |
+| Collections | New, tenant-owned: `listings`, `orders`, `coupons`, `earnings`, `payouts`, `payoutAccounts`, `reviews`. New, platform-wide: `invoices`, `documentCounters`, `complaints`, `platformSettings`. Changed: `lessons` (+`preview`), `enrollments` (+`orderId`, +`certificate`), `users` (+`state`), `settings` (key `store`), `auditlogs` (new actions) |
+| Routes | New, public `(public)`: `/explore`, `/explore/[workspace]`, `/explore/[workspace]/[course]`, `/explore/[workspace]/[course]/buy`, `/legal/terms`, `/legal/teachers`, `/legal/refunds`, `/legal/privacy`, `/legal/contact`; route handlers `/go/[...path]`, `/api/webhooks/payments`, `/api/covers/[listingId]`, `/api/previews/[lessonId]`. New, `(app)`: `/earnings`, `/courses/[offeringId]/selling`, `/purchases`. New, `(platform)`: `/platform/selling`, `/platform/orders`, `/platform/payouts`, `/platform/complaints`. Changed: `proxy.ts`, `/v/[code]`, `/learning` (certificate link), `/api/files/[...key]` (purposes `invoice`, `certificate`, `payout-file`), the course Overview checklist, M19's suspend and restore actions. Removed: — |
+| Packages | — The gateway is reached with `fetch`; signatures use `node:crypto`; bank details are sealed with the installed `iron-session` |
+| Env vars | Added: `PAYMENTS_KEY_ID`, `PAYMENTS_KEY_SECRET`, `PAYMENTS_WEBHOOK_SECRET`, `PAYOUT_DETAILS_PASSWORD`. Removed: — |
+| Components | `listing-card` (`ListingCard`, server: `/explore`, `/explore/[workspace]`); `pay-button` (`PayButton`, client boundary: the checkout page). Uses M20's side panel |
+
+## 1. Goal
+
+A teacher who has made a course in M20 sets a price (or makes it free), writes a one-line summary, ticks a few free preview lessons and publishes a course page. The page is public, and the course also appears in a marketplace of every workspace's published courses, with search. A learner opens the page from the teacher's own link or from the marketplace, gives an e-mail, a name, a phone number and a State, confirms the e-mailed code, and pays by UPI or card. The learner is enrolled at once, gets a GST invoice issued by Aaksharkul, can rate the course, can ask for a refund within the refund window, and gets a certificate with a public check page when they finish.
+
+Aaksharkul is the seller (D12). For each sale it records the GST, its fee (5 % when the learner came by the workspace's own link or coupon, 20 % otherwise, D13) and the workspace's share, to the paisa, in a ledger that is only ever added to. After the refund window the share is due; each week the superadmin prepares the payouts, downloads one bank file, pays it from the company's bank and marks each payout paid with the bank's reference. The workspace sees its orders, refunds, earnings and payouts on one page and keeps its bank account there.
+
+At the end of M21 the store can take real money lawfully once the owner has supplied the seller's legal details, the policies and a chartered accountant's confirmation (§19). Until every one of those is filled in, the store refuses to open: no course can be published for sale and no checkout starts. Nothing in this file presents a tax rate, an invoice rule or a legal duty as settled where the research does not.
+
+## 2. Grounding
+
+| Source | What it says | What it means here |
+|---|---|---|
+| R7 | "we need a feature like udemy aswell we we can sell the courses for the teachers" | A marketplace across workspaces (STO-03) and public course pages (STO-02) |
+| R6, 01 §9 rule 6 | "so many forms to fill in this lms makes it very wierd"; about eight fields at most | Checkout asks a new learner for 4 details, a code and one tick (J2); a signed-in learner types nothing new (J3) |
+| D12 | "Platform is the seller": the platform invoices, pays the workspace on a schedule, carries refunds; 18 % GST on every sale; tax deducted on payouts; a chartered accountant confirms before the first sale | Orders, invoices and credit notes in the platform's name; a ledger and manual payouts; a settings gate that keeps the store closed until the accountant's confirmation is recorded (§10.11) |
+| D7 | "Platform collects, auto-splits" | Replaced by D12. Automatic splitting stays out (01 §10.2); every order records `seller: 'platform'` so a split later is a new value, not a new shape (research report, "seller-of-record field") |
+| D13 | No fixed fee; 5 % own link or coupon, 20 % marketplace; the gateway's charge is the platform's cost; each sale records where it came from | `splitSale` (§10.1) with the vectors of 01 §8; `saleSource` (§10.3) |
+| D15 | Watermark with the learner's name and phone number | The phone is asked at checkout and stored on the account (M19's `phone`); never shown to a workspace (M19 §11) |
+| D1 | Records are always live | Orders, earnings, payouts, refunds and reviews are read live; only public listing pages are cached (02 §6.2) |
+| D14 | Free workspaces live on the main site | Public pages are paths on the main site: `/explore/<workspace>/<course>` |
+| `payments-tax-and-law-india.md` §1 | Razorpay: 2 % on domestic cards, UPI, net banking, wallets; 18 % GST on the fee; standard settlement T+2 | The gateway charge on Rs 499 is Rs 9.98 + Rs 1.80 = Rs 11.78 (01 §8); recorded per order from the gateway's own figure, not computed |
+| same §2 | RBI Payment Aggregator Directions (15 Sep 2025): third-party payout only above Rs 40 lakh turnover; refunds go to the original payment method (para 10(f)); merchants may not store card credentials | No split; refunds only through the gateway to the original method; no card data touches our servers (the gateway's checkout collects it) |
+| same §3 | 18 % GST on commercial online courses; the platform registers as an e-commerce operator whatever its turnover | `GST_BPS = 1800` stored on every order; the GSTIN is a required seller setting |
+| same §4, §8(b) | As seller, payouts attract TDS "at the far higher professional/royalty rate (rate not sourced)" | The TDS rate is a superadmin setting that must be confirmed before any payout (§10.7); no rate is written here |
+| same §5 | Rule 4: legal name, address, grievance officer; acknowledge in 48 hours, resolve in one month; explicit consent; no cancellation fee. Rule 5: seller details, refund and cancellation terms, payment modes, ranking parameters. Rule 6: written contract with the platform | `/legal/contact` with the seller and grievance officer; a complaint form with an immediate acknowledgement and a due date one month on; a consent tick at checkout; teacher terms accepted before the first publish; the ranking rule printed on `/explore` |
+| same §6 | DPDP duties start 13 May 2027 | M21 collects only what a sale needs (§11.4); the age gate and parental consent stay with LCH-04 (M26), asked in §19 |
+| same §9 | Nine points for the chartered accountant | Each is an `@owner` question in §19 with what it blocks |
+| same §10 | UPI fee conflict on Razorpay's page (2 % and "zero MDR") | The platform's margin is shown from the fee the gateway reports per payment, so the conflict resolves itself in the data |
+| `creator-and-coaching-market.md` §2 | Graphy: minimum Rs 10 a sale; Topmate: 10 % own link, 20 % marketplace, plus at least 2 %; Udemy: instructors keep 37 % of organic and 97 % of own-coupon sales | No minimum fee: on a Rs 49 own-link sale the fee is Rs 2.08 (§10.1); the 5 %/20 % pair is Topmate's shape at half its own-link rate |
+| same §3, §6 gaps 7–8 | Support that stops after payment; only Exly publishes a payout time | The payout schedule and refund window are published on `/legal/refunds` and the Earnings page, from the settings |
+| same §5 | Learners pay about Rs 400–600 a course, Rs 2,000–5,000 for a year's live batch | A price ceiling of Rs 50,000 loses no realistic sale and keeps every invoice under the Rs 50,000 address rule (§10.2) |
+| `product-and-usability-evidence.md` §5 | Five reviews make a purchase 270 % more likely than none; the lift levels off after about five; all-five-star ratings breed scepticism. Bundles and instalments: vendor evidence only. Udemy refunds within 30 days, with denials after heavy use | Reviews from buyers only, shown with their count; "Highest rated" lists only courses with at least 5 ratings; no bundles or instalments (01 §10.2) |
+| same §4 | Baymard: most checkouts need about 8 fields; fields hurt more than steps | One checkout page in two short steps, no modal inside it (04-UX §1 exceptions, UX-06) |
+| `multi-tenant-architecture-and-roles.md` §6, §7 | Atlas Search co-located under 2 M documents; on Community Edition you run `mongot` yourself; marketplace listings as a platform-level collection | A MongoDB text index on `listings` first (§12.3); a search engine only past the trigger in §19 |
+| `2026-12-product-and-architecture.md`, money section | Attribution between link and marketplace "is not researched"; "write down … how a sale is attributed"; a written teacher contract; ranking terms disclosed | The attribution rule (§10.3) and its window are `@owner` questions; teacher terms (`/legal/teachers`) |
+| Razorpay docs, read 16 Dec 2026: Orders API | `POST /v1/orders`, Basic auth; `amount` in paise, at least 100 for INR; `receipt` at most 40 characters and unique; `notes` at most 15 pairs; status `created`, `attempted`, `paid` | Price floor Rs 1 for paid courses; our order code is the `receipt` |
+| Razorpay docs: Standard Checkout | Handler returns `razorpay_payment_id`, `razorpay_order_id`, `razorpay_signature`; `hmac_sha256(order_id + "\|" + payment_id, key_secret)` with the order id from our own server | `verifyCheckout` (§9); the browser's ids are never trusted alone |
+| Razorpay docs: Hosted Checkout | A redirect page; "We do not support EMI, Offers and UPI intent on Hosted Checkout" | Standard Checkout is used: UPI intent matters on Android phones (01 §4.4) |
+| Razorpay docs: webhooks | `X-Razorpay-Signature` = HMAC-SHA256 of the raw body with the webhook secret; `x-razorpay-event-id` unique per event; at-least-once delivery; a 2xx within 5 seconds; retries with backoff for 24 hours, then the webhook is disabled; events may arrive out of order; `payment.failed` can be followed by `payment.captured` (UPI retries) | Signature checked in the adapter; transitions that only move forward, so duplicates and replays change nothing; a sweep that asks the gateway for orders its webhooks missed (§8.4) |
+| Razorpay docs: capture settings | Auto-capture is the default; authorised payments not captured within 3 days are refunded automatically; late authorisation affects under 0.5 % of payments | An order still unpaid after 3 days is `failed`; a payment arriving later is still honoured |
+| Razorpay docs: refunds | `POST /v1/payments/{id}/refund`; `X-Refund-Idempotency` header; `pending`, `processed`, `failed`; "within 5-7 working days"; no normal refund on a payment over 6 months old | Refunds carry our order code as the idempotency key; the screens promise 5–7 working days; the superadmin cannot refund an order older than 6 months through the gateway (§10.6) |
+| Razorpay docs: payment entity | `fee` is "Fee (including GST) charged by Razorpay", `tax` the GST in it; the unit is not stated (a sample shows `fee: 2` on `amount: 100`) | Stored as paise after verifying the unit in test mode (T5 step 1) |
+| CGST Rules 2017, CBIC compiled copy of 1 Jun 2021 (read 16 Dec 2026; later amendments not checked) | Rule 46: (b) a consecutive serial number of at most 16 characters, letters, digits, `-` and `/`, unique for a financial year; (e)–(f) an unregistered recipient's name, address and State are required from a taxable value of Rs 50,000; (g) the code of the service; (n) place of supply on inter-State supplies; (q) a signature, not required on an electronic invoice (proviso, Notification 74/2018). Rule 47: within 30 days of the supply. Rule 48(2): "ORIGINAL FOR RECIPIENT". Rule 53(1A): a credit note's particulars | The invoice fields and number series of §5.8 and §10.5. Every one of them stays for the accountant to confirm (§19) |
+
+**Facts from the code that this milestone relies on:**
+
+- A run's lessons belong to the run, not the course (`lib/models/lesson.ts:13`); the course has its own text index already (`lib/models/course.ts:96`), and MongoDB allows one text index per collection. So listings get their own collection (§5.1).
+- A run's cover is `Offering.coverKey` (`lib/models/offering.ts:57-58`), uploaded as `offering-cover` (`lib/schemas/uploads.ts:27-32`).
+- A run holds at most 1,000 enrolments, dropped ones included (`lib/schemas/structure.ts:413-415`); the roster reads them whole (`lib/data/classroom.ts:697-710`) and the enrol action refuses past the cap (`app/(app)/courses/actions.ts:186`). This caps the buyers of one course (§18, §19).
+- Enrolment is a unique `{ offeringId, studentId }` pair with `active` or `dropped` (`lib/models/enrollment.ts:21-33`).
+- The lesson tree is cached per run with the `content:<offeringId>` tag (`lib/data/content.ts:46-49`); a learner sees only published lessons (`lib/data/content.ts:117-120`).
+- `/api/files` answers nothing without a session (`app/api/files/[...key]/route.ts:51-54`), so covers and previews need public routes of their own.
+- `proxy.ts:19` lets only `login`, `forgot-password`, `reset-password`, `t/`, `v/`, `m/`, static files and `api/` through signed out.
+- Webhooks: raw body, signature in the adapter, a small idempotent write or a job, 200 for what should not be resent (`app/api/webhooks/live/route.ts:13-14`, `:101-117`; `app/api/webhooks/github/route.ts:12-31`; `lib/integrations/github.ts:157-161`).
+- Guest codes: six digits, HMAC bound to the e-mail and a context id, 10 minutes, 5 tries counted before the check (`lib/auth/otp.ts:7-22`; `app/(auth)/t/[token]/actions.ts:107-132`, `:209-244`).
+- Sealed tokens with a time to live (`lib/auth/tokens.ts:23-25`); rate limits (`lib/rate-limit.ts:8-23`); sign-in limits 5 per e-mail and 30 per IP in 15 minutes (`lib/auth/sign-in.ts:21-24`).
+- Certificates: codes of 10 characters from 32 (`lib/domain/test-files.ts:5-11`), `pdfSafe` (`:27-36`), drawn with pdfkit and a QR code to `/v/<code>` (`worker/jobs/test-files.ts:328-415`), given once by a conditional update (`:614-624`), checked publicly from the record as it is now (`lib/data/results.ts:225-260`, `app/(auth)/v/[code]/page.tsx:22-86`).
+- Rounding: `roundHalfUp` guards binary noise (`lib/domain/round.ts:1-7`); money in M21 never touches floating point (§10).
+- Jobs: deterministic ids, `queueRecompute` (`lib/queue.ts:171-184`); the mail fan-out pattern (`worker/jobs/mail.ts:26-45`); schedulers (`worker/index.ts:20-49`).
+- Audit entries are append-only (`lib/models/audit-log.ts:3`, `lib/audit.ts:16-18`).
+- Cache tags and their expiry from the worker (`lib/cache-tags.ts:8-36`); `cacheLife` profiles `screen` and `facts` (`next.config.ts:23-28`).
+- Security headers include `Permissions-Policy … payment=()` (`next.config.ts:13`), which the gateway's checkout may need relaxed on one page (T5 step 1).
+
+## 3. Scope
+
+### In
+
+| Id | Built as |
+|---|---|
+| STO-01 | A listing per course: price or free (required), an optional summary of at most 160 characters, the run's cover (optional, M20), free preview lessons chosen from the run's published lessons (§5.1, §7.3) |
+| STO-02 | `/explore/[workspace]/[course]` and `/explore/[workspace]`, readable signed out, cached and safe for a CDN (§7.1) |
+| STO-03 | `/explore`: published listings of active workspaces, newest or highest rated, with a text search (§7.1, §12.3) |
+| STO-04 | One checkout page; Razorpay Standard Checkout behind `lib/integrations/payments.ts`; the account is made with an e-mailed code or the learner signs in (§4 J2–J3, §9) |
+| STO-05 | `markPaid` and `fulfilOrder` move only forward and are called by the browser's return, the webhook and a sweep; any order, any number of times (§8.3, §10.4) |
+| STO-06 | An invoice per paid sale in the platform's name, its own number series, a PDF from the worker; a credit note for each refund (§5.8, §10.5) |
+| STO-07 | Coupons per workspace; the own link `/go/<workspace>/<course>`; `source` on every order (§10.3) |
+| STO-08 | An `earnings` line per sale and per refund: amount, GST, taxable value, fee, share, payable date (§5.4, §10.1) |
+| STO-09 | A learner's refund inside the window; the superadmin's at any time with a reason; both reverse the enrolment and the earning (§10.6) |
+| STO-10 | `/platform/payouts`: prepare the week's payouts and their bank file in the worker; mark each paid or failed (§10.7) |
+| STO-11 | One rating and review per buyer and course; held when it carries a link or a number; reported reviews moderated by the superadmin (§10.9) |
+| STO-12 | A completion certificate for every learner who completes a course in a workspace with `store` on; checked at `/v/<code>` (§8.4) |
+| STO-13 | `/legal/*`: seller details, learner terms, teacher terms, refund and cancellation policy, privacy notice, grievance officer, a complaint form acknowledged at once (§7.1) |
+| STO-14 | `/earnings`: Sales, Payouts, Coupons and Bank account (§7.3) |
+
+### Out
+
+| Out | Why |
+|---|---|
+| Automatic splitting of a payment | Closed below Rs 40 lakh of turnover (D12; 01 §10.2) |
+| Instalments and EMI, bundles, subscriptions, affiliates, abandoned-checkout messages | Only vendor evidence (01 §10.2; `product-and-usability-evidence.md` §5) |
+| Partial refunds | STO-09 reverses a sale whole; nothing asks for part refunds |
+| Sales to learners outside India | OIDAR and export treatment unanswered (`payments-tax-and-law-india.md` §3, §9); §19 Q5 |
+| Automated payouts through a payout API | The bank file is enough at launch (02 §13); a payout API is a later change behind the same adapter |
+| An export of a teacher's courses, students and sales | Recommended by the research report (gap 5) but not in the register; §19 Q22 |
+| Opting a course out of the marketplace, per-workspace fee rates, more than one run sold per course | Not in STO-01–14; §19 Q19, Q20; runs to choose from come with batches (M23) |
+| A search engine | The text index first (brief); the point where one is needed is §19 Q21 |
+| The age gate and parental consent | LCH-04 (M26); the research asks for them before the first paid sale, §19 Q8 |
+| Replies to reviews, messages between teacher and learner, a learner count on the page | Not asked for |
+| WhatsApp and SMS from the platform | 01 §10.2; every message here is e-mail or in-app |
+| Paid DRM | D15, later |
+
+## 4. Journeys
+
+Typed entries are counted per person. Words in quotes are the exact screen words. Every screen follows 04-UX; §7 gives each one's pattern and controls.
+
+### J1 · A teacher puts a course on sale (`store.manage`; 1 typed entry, 2 with the optional summary)
+
+M20 counts 7 typed entries from sign-up to a published course and leaves M21 one more before "a course on sale", to stay under 10 (01 §9 rule 8; M20 §4.1 and its §19 Q6). So the price is the only thing M21 requires a teacher to type; the summary, the cover and the previews are optional and shown as such.
+
+1. On the course, with `store` on, M20's checklist (`getCourseChecklist`) gains "Set a price or make it free", "Publish the course page", and the optional "Write a short summary (optional)" and "Choose free previews (optional)". M20's own "Add a cover picture (optional)" stays. Each step's button opens the place below.
+2. Tab **Selling**. Section **Course page** shows "Not published", "Price: Not set", "Summary: None (optional)", "Web address: aaksharkul.com/explore/asha-physics/physics-basics" and **Edit**.
+3. **Edit** opens the modal "Course page": **Pricing** (radio: "Free" · "Paid"); with Paid, **Price (rupees)** ("₹" before it, "From ₹1 to ₹50,000, GST included") (1); **Summary (optional)** ("One or two sentences that tell a learner what they will be able to do.", up to 160 characters) (optional 2); **Web address** (prefilled from the title; "Letters, numbers and hyphens"). Button **Save changes**. Error beside Price: "Enter an amount from ₹1 to ₹50,000, like 499."
+4. Section **Free previews**: "Anyone can watch these before buying. Pick a short lesson that shows how you teach." A lesson becomes one from its row menu on the Lessons tab (**Make free preview**); here each has **Remove**. Empty: "No free previews. Choose one from a lesson's menu on the Lessons tab."
+5. The cover is the course's cover (M20). Without one, the page and cards use the course's colour tile (`components/course-cover.tsx`, `coverTone`).
+6. **Publish course page** (the tab's main button). The first time in a workspace, a small modal "Teacher terms" shows the terms' first lines, a link to read them in full, and the checkbox "I accept the teacher terms". Button **Accept and publish**. If the store is not open yet: "Selling opens soon. Your course page is ready and will go live when it does." (nothing published). If the price is not set: "Set a price or make the course free first." If the course itself is a draft: "Publish the course first (Overview → Publish course)."
+7. Published: the section shows "Published · Live in the marketplace" and section **Your link**: "Share this link. Sales from it cost you 5 % instead of 20 %." with the link `aaksharkul.com/go/asha-physics/physics-basics` and **Copy link**.
+8. **Unpublish course page** (secondary): Undo for 10 seconds, then the page reads "This course is not on sale right now." Enrolled learners keep their access.
+
+### J2 · A new learner buys through the teacher's link (6 typed entries, plus a coupon if they have one)
+
+1. The learner taps the link on Instagram. `/go/asha-physics/physics-basics` remembers the arrival in the browser for the attribution window (§10.3) and opens the course page.
+2. The course page: cover, title, workspace name, teachers, "4.6 out of 5 · 23 ratings" (or "New course"), the summary, **What you will learn** (the run's modules and lesson titles, previews marked "Free preview" with a play button), price "₹499 (GST included)", reviews, and the main button **Buy for ₹499**. A free preview plays in place without signing in.
+3. **Buy for ₹499** opens the checkout page "Buy Physics Basics". Step 1, "Your details": **E-mail** (1), **Your name** (2), **Phone number** ("+91" before it; "Shown faintly on the videos you watch, so they cannot be shared") (3), **State** (dropdown with search: "For your GST invoice") (4), the link "Have a coupon?" which opens a **Coupon** box in place (optional entry), the checkbox "I agree to the terms of use and the refund policy" with both linked (5), and "Already have an account? Sign in". Button **Continue**.
+4. "We sent a 6-digit code to asha.learner@example.com." **Code** (6). Button **Confirm and pay ₹499**. Errors: "That code is not right. 3 tries left." · "This code has expired or had too many tries. Send a new code." Link **Send a new code**. If the e-mail already has an account: "This e-mail has an account. Enter its password to continue." with **Password** and **Forgot password?** (the code is not accepted for an existing account, as today on test links, `app/(auth)/t/[token]/actions.ts:226-229`).
+5. The summary above the button: "Physics Basics · ₹499.00 · Includes GST of ₹76.12". With a coupon: "Coupon LAUNCH20: −₹99.80 · You pay ₹399.20".
+6. The gateway's own payment window opens (UPI, card, net banking). It is the gateway's, not one of ours (UX-07 is kept: none of ours opens over it). Closing it shows "Payment not finished. You can try again." and the button again.
+7. Paid: "You're in. Physics Basics is ready." with **Start learning** (opens the course in its workspace through `/switch`) and "Your receipt and GST invoice are on their way to asha.learner@example.com." If the gateway has not confirmed yet: "Confirming your payment… This usually takes a few seconds." (the page refreshes itself; no second payment is possible).
+
+### J3 · A signed-in learner buys from the marketplace (0–2 typed entries)
+
+1. `/explore` → search "organic chemistry" → a card → **Buy for ₹599**.
+2. The checkout page shows "Buying as Ravi Kumar (ravi@example.com) · Not you? Sign out", asks only for what the account lacks (**Phone number**, **State**), and the consent tick. Button **Pay ₹599**. Steps 6–7 of J2 follow.
+
+### J4 · A free course (0–5 typed entries)
+
+Same page with **Enrol for free** instead of the price; no gateway. A new learner gives the J2 details and the code; a signed-in learner presses **Enrol for free** after the consent tick. Enrolled at once; no invoice (§10.5).
+
+### J5 · The payment confirmation arrives in any order
+
+| What happens | What the learner sees | What the system does |
+|---|---|---|
+| Browser returns first, payment captured | J2 step 7 at once | `confirmPayment` verifies the signature, asks the gateway for the payment, `markPaid`, `fulfilOrder` |
+| Browser returns, payment only authorised | "Confirming your payment…" | The webhook (`order.paid`) or the sweep (§8.4) fulfils; the page refreshes into step 7 |
+| Webhook first, browser later | Step 7 | The webhook's `markPaid` and the job's `fulfilOrder`; the browser's call finds the order fulfilled and changes nothing |
+| Webhook delivered twice, or replayed | — | The second `markPaid` finds the order no longer `created` and changes nothing |
+| The learner closed the tab | The receipt e-mail | Webhook or sweep |
+| UPI attempt fails, retry succeeds | "Payment not finished" then step 7 | `payment.failed` is only logged on the order; the later capture pays it |
+| Paid after the run filled up (1,000 enrolments) | "We could not enrol you: the course is full. Your ₹499 is being refunded; it reaches you in 5–7 working days." | Order stays `paid`, refund started (§10.6) |
+| The amount paid differs from the order | "We could not confirm this payment. Our team will contact you within 48 hours." | Order `paid` with `problem: 'amount'`; shown under **Needs attention** on `/platform/orders` |
+
+### J6 · A learner asks for a refund (0 typed entries)
+
+1. `/purchases` → the row "Physics Basics · ₹499 · 16 Dec 2026" opens the side panel: invoice number and **Download invoice**, "Refundable until 23 Dec 2026, 10:30 AM", **Request refund**.
+2. Confirm modal (cannot be undone, UX-27): "Refund ₹499 for Physics Basics? You lose access to the course now. The money goes back to how you paid, in 5–7 working days." Button **Refund ₹499**.
+3. The panel shows "Refund started · 16 Dec 2026". When the gateway confirms: "Refunded" and **Download credit note**; e-mail "Your refund of ₹499 is done".
+4. After the window the button is absent and the panel says "The 7-day refund window ended on 23 Dec 2026. For a problem with the course, raise a complaint." with a link to `/legal/contact`.
+5. A learner with 3 refunds in the last 90 days: "We have passed this request to our team. They reply within 48 hours." (§10.6).
+
+### J7 · The teacher watches sales and earnings (`store.sales`; 0 typed entries) and changes the bank account (`store.payouts`; 6 typed entries)
+
+1. Menu **Earnings**. Figures: "Due in the next payout ₹1,205.22", "In the refund window ₹803.48", "Paid to you this year ₹12,410.00", and "Payouts are sent every Monday for earnings past the 7-day refund window."
+2. Tab **Sales**: date, learner's name, course, "Own link", "Coupon" or "Marketplace", price, your share, status. A row opens a side panel with the split (Price, GST, Platform fee 5 %, Your share) and "Payable on 23 Dec 2026". Empty: "Your sales will appear here. Share your course link to make the first one."
+3. Tab **Payouts**: date, amount, TDS, sent, bank reference, status. Empty: "Your first payout comes on the first Monday after a sale clears the refund window."
+4. Tab **Coupons** (`store.manage`): **New coupon** modal: **Code** (1, "Letters and numbers, like LAUNCH20"), **Discount (%)** (2), **Course** (dropdown: "All courses" and each course), **Uses allowed (optional)** (3), **Ends on (optional)** (date picker). Button **Create coupon**.
+5. Tab **Bank account**: "Account holder: Asha Verma · Account ending 4821 · IFSC HDFC0001234 · PAN ending 12F" and **Change bank account** (only for `store.payouts`; others see the values without the button). Modal: **Account holder name** (1), **Account number** (2), **Account number again** (3), **IFSC** (4, "11 characters, on your cheque book"), **PAN** (5, "For tax deducted on your payouts"), **Your password** (6, "To confirm it is you"). Button **Change bank account**. Then: "Saved. For your safety, payouts to a new account start after 72 hours. We have e-mailed the workspace owner."
+
+### J8 · The superadmin runs the weekly payouts (2 typed entries per payout)
+
+1. `/platform/payouts`: "Ready to pay: 18 workspaces, ₹1,04,322.18 · Held: 2 (new bank account) · Waiting: tax on payouts not confirmed" and **Prepare payouts**.
+2. The worker prepares them; the page shows "Preparing…", then the batch "21 Dec 2026 · 18 payouts · ₹1,04,322.18 gross · ₹… TDS · ₹… to send" and **Download bank file**.
+3. After paying in the bank: each row's panel → **Mark paid** modal: **Bank reference (UTR)** (1), **Paid on** (date picker, today) (2). Button **Mark paid**. Or **Mark failed**: **What went wrong** (text area). Button **Mark failed** ("The earnings go back into the next payout.").
+4. The workspace's owner gets "Your payout of ₹… was sent. Bank reference …".
+
+### J9 · The superadmin opens the store (once)
+
+`/platform/selling`: sections **Seller**, **Grievance officer**, **Tax**, **Rules**, **Fees**, **Tax on payouts**, **Policies**, each read-only with **Edit**. The page's banner says "The store is closed. Still needed: GSTIN, grievance officer's phone, refund policy, accountant's confirmation." until each is filled. The **Tax** section's modal has the checkbox "A chartered accountant has confirmed these tax settings and the invoice format" with **Confirmed on** (date). When nothing is missing: "The store is open."
+
+### J10 · A buyer rates the course (1–2 typed entries)
+
+On the course's Overview (learner view) or the purchase's panel: **Rate this course** opens a modal: **Your rating** (radio, 1 to 5 stars, each with its words "1 – Poor" … "5 – Excellent") (1), **Your review (optional)** (text area, up to 1,000 characters) (2). Button **Post review**. A review with a link, an e-mail address or a phone number: "Thanks. Your review will appear after a quick check." Editing is the same modal with **Save changes**.
+
+### J11 · A learner finishes a course
+
+When M20 records the course complete, the worker makes the certificate; the learner gets "Your certificate for Physics Basics is ready" (in-app and e-mail) and the course card in My learning shows **Download certificate**. Anyone scanning its QR code sees `/v/<code>`: "Certificate of completion · Asha Learner completed Physics Basics, from Asha's Physics Classes, on 3 Jan 2027." or "No longer valid" after a refund.
+
+### J12 · Anyone raises a complaint (4 typed entries)
+
+`/legal/contact` → **Raise a complaint** opens a modal: **Your name** (1), **E-mail** (2), **Order number (optional)** (3), **What happened** (4). Button **Send complaint**. Then "Complaint CMP-7KQ2M-91XAH received. We have e-mailed you a copy. We reply by 16 Jan 2027." The superadmin works it on `/platform/complaints`.
+
+## 5. Data model
+
+Money is integer paise everywhere (02 §16). Every amount field below is an integer ≥ 0 unless marked signed. Times are UTC `Date`s. "Plugin" means `tenantScoped` (M19): `workspaceId` is added, every unique index leads with it, and every query is scoped; "platform-wide" means no plugin, read only through the DAL functions named (02 §7.2, §7.4).
+
+### 5.1 `listings` (new, plugin)
+
+One per course offered or prepared for sale. Its own collection, not fields on `Course`: MongoDB allows one text index per collection and `courses` has one (`lib/models/course.ts:96`); the public pages read one small, public-safe document; and a workspace's suspension is one `updateMany` here.
+
+| Field | Type | Req. | Default | Limits and meaning |
+|---|---|---|---|---|
+| `courseId` | ObjectId | yes | | the course |
+| `offeringId` | ObjectId | yes | | the run a purchase enrols into: the course's open run (M20) |
+| `slug` | String | yes | from the title | 3–60, `^[a-z0-9]+(?:-[a-z0-9]+)*$`; the "Web address" |
+| `title` | String | yes | course title | copy for search and cards; updated by M20's course rename action (one line added in T7) |
+| `summary` | String | no | `''` | ≤ 160 |
+| `pricing` | String | yes | `'paid'` | `free` · `paid` |
+| `price` | Number | yes | `0` | paise; `free` → 0; `paid` → 100 to 5,000,000 (Rs 1 to Rs 50,000, §10.2) |
+| `coverKey` | String | no | | copy of the run's `coverKey`, updated by the cover action |
+| `status` | String | yes | `'draft'` | `draft` · `published` · `removed` |
+| `publishedAt` | Date | no | | first publish; sorts "Newest" |
+| `workspaceActive` | Boolean | yes | `true` | false while the workspace is suspended (set by M19's suspend and restore through `setWorkspaceListings`) |
+| `ratingCount`, `ratingSum` | Number | yes | `0` | changed only by one update pipeline with the review write (§10.9) |
+| `ratingAvg` | Number | yes | `0` | `ratingSum ÷ ratingCount`, set in the same pipeline; sorts "Highest rated" |
+| `removed` | `{ reason ≤ 500, at, by }` | no | | the superadmin's takedown |
+
+Indexes: `{ workspaceId, courseId }` unique (one listing per course); `{ workspaceId, slug }` unique (the course page); `{ status: 1, workspaceActive: 1, publishedAt: -1 }` ("Newest"); `{ status: 1, workspaceActive: 1, ratingAvg: -1 }` with the filter `ratingCount ≥ 5` ("Highest rated", §12.3); `{ workspaceId, status, publishedAt: -1 }` (the workspace's page); text index on `title` (weight 10) and `summary` (weight 1), `default_language: 'english'` (search). Invariants: `published` needs `price` valid for `pricing`, the run published (M20's `publishCourse`), the teacher terms accepted, and the store open (§10.11); summary, cover and previews are optional (J1); a `removed` listing is published again only by the superadmin. A listed run's join link (M20 SMP-05) opens the checkout when the listing is paid (M20 §4.3).
+
+### 5.2 `orders` (new, plugin)
+
+| Field | Type | Req. | Default | Limits and meaning |
+|---|---|---|---|---|
+| `ref` | String | yes | | `codeFromBytes` (`lib/domain/test-files.ts:7-11`), e.g. `7KQ2M-91XAH`; shown to people; the gateway's `receipt` |
+| `listingId`, `courseId`, `offeringId` | ObjectId | yes | | what was bought |
+| `title` | String | yes | | the course title at purchase |
+| `buyerId` | ObjectId | yes | | the account |
+| `buyer` | `{ name ≤ 120, email, state }` | yes | | snapshot for the invoice; `state` one of `INDIAN_STATES` (§10.5) |
+| `seller` | String | yes | `'platform'` | `platform` only in M21 (D12); a split later adds a value |
+| `source` | String | yes | | `link` · `coupon` · `marketplace` (§10.3) |
+| `viaAt` | Date | no | | when the learner arrived by the own link |
+| `coupon` | `{ id, code, percent }` | no | | |
+| `price`, `discount`, `amount` | Number | yes | | list price; coupon discount; `amount = price − discount`, what the learner pays |
+| `gstBps`, `feeBps` | Number | yes | | 1800; 500 or 2000 at the time of sale (§10.1) |
+| `gst`, `taxable`, `fee`, `share` | Number | yes | | §10.1; `gst + fee + share = amount` |
+| `status` | String | yes | `'created'` | `created` · `paid` · `fulfilled` · `refunding` · `refunded` · `failed` (§10.4) |
+| `gateway` | `{ orderId, paymentId?, method?, fee?, tax?, lastError? ≤ 300 }` | no | | `orderId` absent for free orders |
+| `consent` | `{ terms, refunds, privacy, at }` | yes | | the policy versions ticked (rule 4) |
+| `problem` | String | no | | `amount` · `full` · `refund` |
+| `paidAt`, `fulfilledAt`, `failedAt` | Date | no | | |
+| `refund` | `{ requestedAt, by, reason?, gatewayId?, status?, processedAt?, error? }` | no | | `by` is `buyer`, `superadmin` or `system` |
+
+Indexes: `{ ref: 1 }` unique, platform-wide (a random code looked up before the workspace is known, 02 §7.4); `{ 'gateway.orderId': 1 }` unique partial, platform-wide (the webhook); `{ workspaceId, _id: -1 }` (Sales tab); `{ workspaceId, status, _id: -1 }` (Sales filter); `{ buyerId: 1, _id: -1 }` (Purchases, across workspaces); `{ workspaceId, buyerId, listingId, status }` (already bought? review allowed?); `{ status: 1, createdAt: 1 }` (the sweep, across workspaces, reading workspace ids only). Invariants: amounts are written once at creation and never updated; only `status`, `gateway`, timestamps, `problem` and `refund` change, each forward only (§10.4).
+
+### 5.3 `coupons` (new, plugin)
+
+| Field | Type | Req. | Default | Limits |
+|---|---|---|---|---|
+| `code` | String | yes | | 4–20, `A–Z` and `0–9`, stored upper-case |
+| `percent` | Number | yes | | 1–100, whole |
+| `listingId` | ObjectId | no | `null` | `null` = all the workspace's courses |
+| `maxUses` | Number | no | `null` | 1–100,000 |
+| `uses` | Number | yes | `0` | `$inc` when an order using it is paid |
+| `endsAt` | Date | no | | end of the chosen IST day |
+| `active` | Boolean | yes | `true` | **End coupon** sets false |
+| `createdBy` | ObjectId | yes | | |
+
+Indexes: `{ workspaceId, code }` unique; `{ workspaceId, _id: -1 }` (Coupons tab).
+
+### 5.4 `earnings` (new, plugin) — the ledger
+
+One line per money event. **Never updated except `payoutId`**; a reversal is a new line.
+
+| Field | Type | Req. | Meaning |
+|---|---|---|---|
+| `kind` | String | yes | `sale` · `refund` · `adjustment` |
+| `orderId` | ObjectId | for sale, refund | |
+| `amount`, `gst`, `taxable`, `fee`, `share` | Number, signed | yes | a `refund` line is the negative of its `sale` line; an `adjustment` carries only `share` (others 0) |
+| `source` | String | for sale, refund | copied from the order |
+| `payableAt` | Date | yes | sale: `paidAt + refund window` (§10.6); refund and adjustment: the time written |
+| `payoutId` | ObjectId | no | set when a payout takes the line; cleared if that payout fails |
+| `note` | String | for adjustment | ≤ 300, the superadmin's reason |
+| `at` | Date | yes | |
+
+Indexes: `{ workspaceId, at: -1 }` (Earnings figures and lists); `{ workspaceId, payoutId: 1, payableAt: 1 }` (what is due: `payoutId: null, payableAt ≤ now`); `{ payoutId: 1 }` (a payout's lines); `{ orderId: 1, kind: 1 }` unique partial (one sale line and one refund line per order). Invariant: for every order, Σ `amount` of its lines is `amount` while sold and 0 once refunded.
+
+### 5.5 `payouts` (new, plugin)
+
+| Field | Type | Req. | Meaning |
+|---|---|---|---|
+| `batch` | String | yes | the run's IST date, `YYYY-MM-DD` |
+| `gross` | Number, signed > 0 | yes | Σ `share` of its lines |
+| `tdsBps`, `tds`, `net` | Number | yes | §10.7; `net = gross − tds` |
+| `account` | `{ holder, last4, ifsc, sealed }` | yes | snapshot when prepared; `sealed` holds the full number and PAN (§11.3) |
+| `status` | String | yes | `prepared` · `paid` · `failed` |
+| `bankRef` | String | when paid | ≤ 40 (UTR) |
+| `paidOn` | Date | when paid | |
+| `failure` | String | when failed | ≤ 300 |
+| `fileKey` | String | yes | the batch's bank file |
+
+Indexes: `{ workspaceId, _id: -1 }` (Payouts tab); `{ batch: 1, status: 1 }` (the console, across workspaces); `{ workspaceId, batch }` unique (one payout per workspace per run).
+
+### 5.6 `payoutAccounts` (new, plugin)
+
+One per workspace. `holder` (≤ 120), `ifsc` (`^[A-Z]{4}0[A-Z0-9]{6}$`), `last4`, `panLast4`, `sealed` (`sealData({ number, pan })` under `PAYOUT_DETAILS_PASSWORD`, §11.3), `changedAt`, `changedBy`, `holdUntil` (`changedAt + 72 h`, §19 Q14). Index `{ workspaceId: 1 }` unique. The full number and PAN are opened only by the payouts job and the bank file; screens show `last4`.
+
+### 5.7 `reviews` (new, plugin)
+
+`listingId`, `userId`, `orderId`, `name` (the reviewer's name at posting), `rating` (1–5), `text` (≤ 1,000), `status` (`published` · `held` · `hidden`), `reports` (Number, `$inc`), `reportReasons` (last 5, `$slice`), `hidden` (`{ reason ≤ 300, at, by }`), `postedAt`, `editedAt`. Indexes: `{ workspaceId, listingId, userId }` unique (one per buyer); `{ workspaceId, listingId, status, postedAt: -1 }` (the course page); `{ status: 1, reports: -1 }` (the console's reported and held reviews, across workspaces).
+
+### 5.8 `invoices` (new, platform-wide)
+
+Invoices and credit notes are the platform's documents (the seller is Aaksharkul) and are numbered across the platform, so the collection is platform-wide. Read only by `lib/data/purchases.ts` (the buyer's own, by `buyerId`) and the console.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | `invoice` · `credit_note` | |
+| `number` | String | `INV/26-27/000001`, `CRN/26-27/000001` (§10.5) |
+| `financialYear` | String | `26-27` |
+| `orderId`, `workspaceId`, `buyerId` | ObjectId | references (the order is tenant-owned) |
+| `issuedAt` | Date | |
+| `seller` | `{ legalName, address, state, gstin }` | snapshot of the settings |
+| `buyer` | `{ name, email, state }` | from the order |
+| `sac` | String | the service code from the settings |
+| `description` | String | "Online course: Physics Basics, by Asha's Physics Classes" |
+| `placeOfSupply` | String | the buyer's State (§19 Q3) |
+| `taxable`, `cgst`, `sgst`, `igst`, `total` | Number | §10.5; `taxable + cgst + sgst + igst = total` |
+| `rateBps` | Number | 1800 |
+| `against` | `{ number, issuedAt }` | a credit note's invoice |
+| `fileKey` | String | the PDF |
+
+Indexes: `{ number: 1 }` unique; `{ orderId: 1, kind: 1 }` unique (one invoice and one credit note per order); `{ buyerId: 1, issuedAt: -1 }`; `{ issuedAt: -1 }` (the accountant's monthly list).
+
+### 5.9 `documentCounters`, `complaints`, `platformSettings` (new, platform-wide)
+
+- **`documentCounters`**: `_id` = `INV/26-27` or `CRN/26-27` or `CMP`; `seq` (Number). Incremented with `$inc` inside the same transaction that inserts the document, so a number is never skipped or repeated.
+- **`complaints`**: `number` (`CMP-` + code), `name` (≤ 120), `email`, `orderRef` (optional, ≤ 11), `text` (≤ 3,000), `receivedAt`, `ackSentAt`, `resolveBy` (§10.10), `status` (`open` · `resolved`), `replies` (≤ 20: `{ text ≤ 3,000, at, by }`), `workspaceId` (from the order, if any). Indexes: `{ number: 1 }` unique; `{ status: 1, resolveBy: 1 }`; `{ email: 1, receivedAt: -1 }`.
+- **`platformSettings`**: `_id` = key, `value` (checked by the key's Zod schema in `lib/schemas/store.ts`), `updatedBy`, `updatedAt`. Keys: `seller`, `grievance`, `tax`, `rules`, `fees`, `payoutTax`, `policies` (§6.3). `settings` became per workspace in M19 (M19 §5), so the platform's own rules need this small collection.
+
+### 5.10 Changed collections
+
+- **`lessons`**: `preview: Boolean` (required, default `false`). Only a published lesson of a listed run can be a preview. Index `{ offeringId: 1, preview: 1 }` (the course page's previews).
+- **`enrollments`**: `orderId: ObjectId` (optional; the order that made it); `certificate: { code, issuedAt, fileKey }` (optional). Index `{ 'certificate.code': 1 }` unique partial on string, platform-wide (looked up at `/v/<code>` before the workspace is known, 02 §7.4).
+- **`users`**: `state: String` (optional, one of `INDIAN_STATES`; asked at checkout, prefilled next time). `phone` is M19's.
+- **`settings`** (per workspace, M19): key `store` = `{ teacherTerms: { version, acceptedAt, acceptedBy } }`.
+- **`auditlogs`**: the actions of §8.6.
+
+## 6. Permissions and modules
+
+### 6.1 Permissions
+
+| Key | Lets a person | Where |
+|---|---|---|
+| `store.manage` | Set price, summary, web address, previews; publish and unpublish; accept the teacher terms; create and end coupons; report a review on their course | course tab Selling; Earnings → Coupons |
+| `store.sales` | See orders, refunds, earnings and payouts | Earnings → Sales, Payouts |
+| `store.payouts` | Change the bank account | Earnings → Bank account |
+
+The Earnings menu item shows for any of the three. Presets (01 §7.3): **Owner** all three; **Admin** `store.manage` and `store.sales`, not `store.payouts`; **Teacher**, **Assistant**, **Student**, **Support**, **Dean**, **Head of department** none. A custom role may add any of them. A teacher in an Institute who is not given `store.manage` cannot price their course; the checklist's selling steps then say "Someone with selling rights sets the price" (`ChecklistStep.waiting`).
+
+Learner actions (checkout, purchases, refund, review) are `'account'` (M19 §6.3): the buyer acts on their own records found by their account id. Reviews additionally need a fulfilled, unrefunded order.
+
+### 6.2 The `store` module
+
+On for Individual and Institute, off for University (01 §6.3). Off means: no Selling tab, no Earnings menu, no checklist steps, no certificates made, `requireModule('store')` refuses the workspace's store DAL functions, and `setWorkspaceListings` hides its listings (`workspaceActive` false) so its public pages 404. Orders, earnings and payouts are kept; due earnings are still paid out (money owed does not disappear with a module), and its learners keep their enrolments. Turning it on again shows everything as it was.
+
+### 6.3 The superadmin
+
+Through `platformAction` and `requirePlatform()` (M19 §6.3) on `/platform/selling`, `/platform/orders`, `/platform/payouts`, `/platform/complaints`: edit the platform settings; refund any order with a reason; add an adjustment line with a reason; remove or restore a listing with a reason; hide or restore a review with a reason; prepare payouts and mark them paid or failed; answer complaints. Every action that touches a workspace's records writes that workspace's audit log through `withWorkspace` (M19 §8.3). Platform settings and complaints belong to no workspace: their changes are kept in their own documents (`platformSettings.history`, the last 50 changes with who, when, before and after; `complaints.replies`).
+
+## 7. Screens
+
+Patterns and controls cite 04-UX. "Live" and "pre-loadable" are the stages of 02 §6.2; `(public)` and `(platform)` pages keep one `<Suspense>` each (02 §6.1). Every list is paged 25 at a time (04-UX §4) unless said otherwise.
+
+### 7.1 Public pages — `app/(public)/…`, no sign-in
+
+The `(public)` layout has a static header (mark, **Explore**, **My learning**, **Teach on Aaksharkul** → `/signup`) and a footer with the seller's legal name and address, "Prices include GST", and links to the five legal pages. Neither reads a cookie, so a page whose data is cached is fully static and the CDN may keep it (02 §5.8; `cdn-caching.md` in the bundled Next docs: ISR pages get `s-maxage`). "My learning" is a plain link: signed out, `proxy.ts` sends it to sign-in.
+
+| Route | Pattern | Shows | Actions | Empty, errors | Stage |
+|---|---|---|---|---|---|
+| `/explore` | Page (UX-10) | Title "Explore courses", one line of help; a search box and **Order** (radio: "Newest" · "Highest rated", UX-15) in one GET form (UX-16: no pills); 24 `ListingCard`s (cover, title, workspace, "4.6 · 23 ratings" or "New", price or "Free"); pager; "How courses are ordered: newest first, or by rating among courses with at least 5 ratings. Nobody pays to be placed higher." (rule 5) | — | "No courses match "organic chem". Try fewer words." · store closed: "Courses open for sale soon." | Results region reads `searchParams`, so the page renders per request; its data is cached per query (`public` profile, §12.2) |
+| `/explore/[workspace]` | Page | Workspace name, "Courses by Asha's Physics Classes", its published listings as cards, pager | — | Suspended, unknown or `store` off → 404 | Static; cached (`store:ws:<id>`) |
+| `/explore/[workspace]/[course]` | Page | J2 step 2. The outline is the run's published modules and lessons (`readLessonTree`, `lib/data/content.ts:46`); previews carry "Free preview" and a play button; the 10 newest reviews and **See all reviews** | **Buy for ₹499** (main, UX-25) or **Enrol for free**; a preview opens a large modal with a native `<video controls preload="metadata">` from `/api/previews/<lessonId>`, address `?preview=<lessonId>` (UX-14); **See all reviews** opens a side panel, `?reviews=1`, 10 a page (UX-12, UX-13); **Report** on a review opens a small modal: **Why** (radio: "Spam", "Offensive", "Not about this course", "Something else"), **Details (optional)** (text area); signed out it says "Sign in to report a review." | Removed, draft, unknown → 404; store closed → the button is replaced by "Selling opens soon." | Static; cached (`listing:<id>`, `content:<offeringId>`); the review panel is live |
+| `/explore/[workspace]/[course]/buy` | Page: a checkout, where typing is the work (04-UX §1 exceptions). No modal of ours inside it (UX-07); the gateway's own window is the only overlay | J2 steps 3–7, J3, J4. Order summary at the top: title, price, GST in it, coupon line, "You pay" | Step buttons: **Continue**, **Confirm and pay ₹499**, **Pay ₹599**, **Enrol for free** (one per step, UX-25) | Already bought: "You already have this course." **Open course**. Store closed: "Selling opens soon." Errors beside their fields (UX-19) | Live (`await connection()`): live price, the viewer, the attribution cookie |
+| `/legal/terms`, `/legal/teachers`, `/legal/refunds`, `/legal/privacy` | Page | The policy as rich text (`RichTextView`), "Version 3 · Updated 16 Dec 2026"; `/legal/refunds` also prints the refund window and payout day from the settings | — | Empty setting: "This page is being prepared." (the store is closed then, §10.11) | Static; cached (`platform:policies`) |
+| `/legal/contact` | Page with two read-only sections (UX-01) | **Seller**: legal name, address, GSTIN, e-mail, phone. **Grievance officer**: name, designation, e-mail, phone, address. "We acknowledge every complaint within 48 hours and resolve it within one month." | **Raise a complaint** (main) → medium modal (UX-04, UX-05): **Your name** (text), **E-mail** (text, e-mail keyboard, autofill), **Order number (optional)** (text, upper-case), **What happened** (text area, up to 3,000 characters). Button **Send complaint**; success stays in the modal with the number (UX-26) | Rate limit: "Too many complaints from this connection. Write to <grievance e-mail>." | Static; cached (`platform:seller`, `platform:grievance`); the modal is a client island |
+
+**Checkout fields and controls** (04-UX §3): **E-mail**: text box, `type=email`, `autocomplete=email`, spell-check off. **Your name**: text box, `autocomplete=name`. **Phone number**: text box, `type=tel`, `autocomplete=tel-national`, "+91" shown before it, 10 digits. **State**: `NativeSelect` of the 36 States and Union Territories in alphabetical order (more than 15 options: a dropdown; the native select's type-to-jump is its search; UX-15). **Coupon**: text box revealed in place by "Have a coupon?", upper-cased, with **Apply** beside it, which shows the new total without leaving the page. **Consent**: checkbox with a positive label (UX-15). **Code**: text box, `inputmode=numeric`, `autocomplete=one-time-code`. **Password**: `PasswordInput`. Each label sits above its field (UX-17); the step fits a 360×800 phone with its button visible (UX-21).
+
+### 7.2 The learner's pages — `(app)`, `can: 'account'`
+
+| Route | Pattern | Shows | Actions | Empty | Stage |
+|---|---|---|---|---|---|
+| `/purchases` | Page (UX-10); linked from My learning and the account menu | Columns (UX-23): Course, Workspace, Paid on, Amount, Status (one label: "Paid", "Refund started", "Refunded", "Payment pending") | A row opens a side panel, `?order=<ref>` (UX-12, UX-14): order number, paid with, amount and GST, invoice number with **Download invoice**, the refund line of J6, **Request refund** (small confirm, UX-27: it cannot be undone), **Rate this course** (J10 modal) | "Courses you buy will appear here." **Explore courses** (UX-28) | Live |
+| `/learning` (M19, changed) | — | A completed course's card shows **Download certificate** | — | — | Live (M19) |
+| Course Overview, learner view (M20, changed) | Section | "Your rating: ★★★★☆ · Edit" or **Rate this course** | J10 modal: **Your rating** (radio buttons 1–5, each labelled, UX-15), **Your review (optional)** (text area) | — | Live (M20) |
+
+### 7.3 The workspace's pages — `(app)`, module `store`
+
+| Route | Pattern | Who | Shows | Actions and fields | Empty, errors | Stage |
+|---|---|---|---|---|---|---|
+| `/courses/[offeringId]/selling` | Tab of the course (UX-10) | `store.manage` | Sections, each read-only (UX-01): **Course page** (status label, Price, Summary, Web address, cover thumbnail); **Free previews** (the lessons marked, each with **Remove**, Undo for 10 s, UX-27); **Your link** (the `/go` link, **Copy link**); **Reviews** (10 newest with rating, text, date, **Report**) | Main button **Publish course page**, or **Unpublish course page** (secondary, Undo). **Edit** opens the medium modal "Course page": **Pricing** (radio "Free" · "Paid"), **Price (rupees)** (text box, decimal keypad, "₹" before it, shown when Paid), **Summary (optional)** (text area with "112 of 160"), **Web address** (text box after the fixed prefix `aaksharkul.com/explore/asha-physics/`). Teacher terms: small modal with checkbox. A lesson becomes a preview from its row menu on the Lessons tab and its page (**Make free preview**, `components/row-menu.tsx`), not from a long checkbox list (UX-05) | J1 errors; "That web address is taken in your workspace. Try physics-basics-2." | Pre-loadable (`'use cache: private'`, `cacheLife('screen')`): listing and reviews change only through actions or other people (02 §6.2) |
+| `/earnings` | Page with tabs **Sales**, **Payouts**, **Coupons** (UX-10); one line of help and three figures on top | any of the three permissions; each tab by its permission | **Sales**: filters in one row (UX-16: dropdowns **Status** "All · Paid · Refund started · Refunded" and **Came from** "All · Own link · Coupon · Marketplace"); columns Date, Learner, Course, Came from, Your share, Status | A row opens a side panel `?order=<ref>`: Price, Coupon, GST, Platform fee (5 % or 20 %), Your share, Payable on, Invoice number, refund dates. No phone or address is shown (M19 §11) | J7 empty states | Live (orders and earnings are records, 02 §6.2) |
+| `/earnings/payouts` | Tab | `store.sales`; the bank section's **Edit** for `store.payouts` | Section **Where payouts go** (holder, account ending, IFSC, PAN ending, "Changed on …", "Payouts to this account start on …" while held); the list: Date, Amount, TDS, Sent, Bank reference, Status | **Change bank account** → medium modal of J7 step 5: **Account holder name** (text), **Account number** (text, `inputmode=numeric`, spell-check off), **Account number again** (same), **IFSC** (text, upper-case, 11 characters), **PAN** (text, upper-case, 10 characters), **Your password** (`PasswordInput`). Main button **Change bank account** | "The account numbers do not match." · "Enter a valid IFSC, like HDFC0001234." · "Enter a valid PAN, like ABCDE1234F." · "Your password is not right." | Live |
+| `/earnings/coupons` | Tab | `store.manage` | Columns: Code, Discount, Course, Used ("12 of 100"), Ends, Status | **New coupon** → medium modal: **Code** (text, upper-case), **Discount (%)** (text, number keypad, "%" after it), **Course** (`NativeSelect`: "All courses" and each listed course), **Uses allowed (optional)** (text, number keypad), **Ends on (optional)** (date picker). Main button **Create coupon**. A row's panel: the facts and **End coupon** (Undo) | "Create a coupon to give a discount. Sales with your coupon cost you 5 %." · "That code is already used in your workspace." | Live |
+
+The figures on `/earnings`: "Due in the next payout" (Σ share, payable, unpaid), "In the refund window" (Σ share, not yet payable), "Paid to you this year" (Σ net of paid payouts since 1 April, the financial year). One aggregation each on the `earnings` and `payouts` indexes (§12.1).
+
+### 7.4 The superadmin's pages — `(platform)`, `requirePlatform()`
+
+| Route | Pattern | Shows | Actions and fields | Stage |
+|---|---|---|---|---|
+| `/platform/selling` | One settings page (UX-11): sections listed on the left, one on the right, each read-only with **Edit**; a banner "The store is closed. Still needed: …" or "The store is open." | Seller; Grievance officer; Tax; Rules; Fees; Tax on payouts; Policies | Modals (UX-04): **Seller**: Legal name (text), Address (text area), State (`NativeSelect`), GSTIN (text, upper-case, 15 characters), Support e-mail (text, e-mail keyboard), Support phone (text, phone keyboard). **Grievance officer**: Name, Designation, E-mail, Phone, Address (text area). **Tax**: Service code (SAC) (text, number keypad), checkbox "A chartered accountant has confirmed these tax settings and the invoice format", Confirmed on (date picker). **Rules**: Refund window (text, number keypad, "days"), Own-link window (same, "days"), Payout day (`NativeSelect` of the seven days), Hold after a bank change (text, "hours"). **Fees**: Own link or coupon (text, "%"), Marketplace (text, "%"). **Tax on payouts**: checkbox "A chartered accountant has confirmed this rate", Rate (text, "%"). **Policies**: four rows (Terms of use, Teacher terms, Refund and cancellation policy, Privacy notice), each with **Edit**, which opens the full-screen editor (UX-06) holding `RichTextEditor`; a policy is several screens of text, so a modal would scroll (UX-05). T21 adds "the platform's policies" to UX-06's list with that reason, in the same commit (§19 Q24) | Live |
+| `/platform/orders` | Page | Search box (an order number or an e-mail, exact) and **Show** (`NativeSelect`: "Needs attention", "Refund requests", "All"); columns Date, Order, Buyer, Workspace, Amount, Status | Row side panel `?order=<ref>`: every order fact, the gateway's payment id, method and fee, the platform's margin (fee − gateway fee); **Refund** (modal: **Reason** text area; button **Refund ₹499**; cannot be undone), **Decline refund request** (modal: **Reason**, e-mailed to the buyer), **Add adjustment** (modal: **Direction** radio "Pay the workspace more" · "Take from the workspace", **Amount (rupees)**, **Reason**) | Live |
+| `/platform/payouts` | Page | Figures (J8 step 1); **Batch** (`NativeSelect` of recent batches); columns Workspace, Gross, TDS, Net, Account ending, Status | **Prepare payouts** (main; disabled with the reason while tax on payouts is unconfirmed: "Confirm the tax on payouts in Selling settings first"); **Download bank file** for the chosen batch; row panel: **Mark paid** (modal: **Bank reference (UTR)** text, **Paid on** date picker), **Mark failed** (modal: **What went wrong** text area) | Live; `AutoRefresh` while a batch is being prepared |
+| `/platform/complaints` | Page with tabs **Complaints**, **Reviews**, **Courses** | Complaints: Number, Received, From, Resolve by (a "Late" label once past), Status. Reviews: held and reported, most reports first. Courses: a search box over every listing | Complaint panel: the text and replies; **Reply** (modal: **Reply** text area, **Status** radio "Resolved" · "Still working on it"). Review panel: **Hide** (modal: **Reason**), **Publish**, **Restore**. Course panel: **Remove from sale** (modal: **Reason**), **Restore** | Live |
+
+The ux check of M20 (`tests/e2e/ux.spec.ts`) gets every route above at 1366×768 and 360×800 (T22).
+
+### 7.5 Route handlers
+
+| Route | Caller | Auth | Answers |
+|---|---|---|---|
+| `GET /go/[...path]` | A learner following a teacher's link | none | Sets the cookie `aak_via` = `sealData({ ws, at }, { ttl: own-link window })` (`httpOnly`, `sameSite=lax`, `secure` in production, `path=/`), then `302` to `/explore/<workspace>[/<course>]`. Unknown or unpublished → `302` to `/explore`. Never sets anything else |
+| `POST /api/webhooks/payments` | The gateway | `X-Razorpay-Signature` | `200` for every verified event, handled or ignored; `401` for a bad signature; `500` only when the database write fails (the gateway retries) |
+| `GET /api/covers/[listingId]` | `<img>` on public pages | none | `302` to a presigned GET (600 s) with `Cache-Control: public, max-age=300` when the listing is published and its workspace active; else `404` |
+| `GET /api/previews/[lessonId]` | The preview player | none | `302` to a presigned GET of the lesson's 480p copy (or its file) when the lesson is published, marked `preview`, and its run is the run of a published listing of an active workspace; else `404`. M22 replaces it with its expiring HLS links |
+| `GET /api/files/[...key]` (changed) | Download links | session | New purposes: `invoice` (its buyer, or the superadmin; looked up in `invoices` by key, so it works whatever workspace is active), `certificate` (its learner, or the run's staff; by `enrollments.certificate.fileKey`), `payout-file` (the superadmin only) |
+
+`proxy.ts`: the matcher's exclusions gain `explore`, `go/`, `legal/` beside `t/`, `v/`, `m/` (`proxy.ts:19`); `api/` is already excluded. 03 §5.8's list is updated in the same commit.
+
+## 8. Server
+
+Inputs are Zod schemas in `lib/schemas/store.ts`; job payloads in `lib/schemas/jobs.ts`. Errors are `AppError` codes (03 §4.1). "Tags" are server cache tags expired with `updateTag` in actions and `expireTags` in jobs and route handlers; every action also expires the actor's `screens` tag (02 §6.2).
+
+### 8.1 Cache tags (added to `lib/cache-tags.ts`)
+
+| Tag | Carried by | Expired by |
+|---|---|---|
+| `listing:<listingId>` | the course page | `saveListing`, `publishListing`, `unpublishListing`, `setLessonPreview`, review writes and moderation, `removeListing`, the cover action |
+| `store:ws:<workspaceId>` | the workspace's page | the same, and `setWorkspaceListings` (suspend, restore, module change) |
+| `store:market` | the marketplace pages | publish, unpublish, remove, restore, `setWorkspaceListings`, rating changes |
+| `platform:<key>` | platform settings reads, legal pages, the store gate | `savePlatformSetting` |
+| `content:<offeringId>` (existing) | the outline | lesson actions as today, and `setLessonPreview` |
+
+The `public` cache profile is added to `next.config.ts`: `{ stale: 300, revalidate: 60, expire: 3600 }`. A tag expires the server copy at once; a CDN copy lives at most `s-maxage=60` more (the bundled `cdn-caching.md`: on-demand revalidation does not purge a CDN). Checkout reads the price live, so a stale page can never charge a stale price.
+
+### 8.2 DAL functions
+
+| Function | File | Access | Notes |
+|---|---|---|---|
+| `getMarketplace({ q, order, page })` | `lib/data/store-public.ts` | public | inner `readMarket` (`'use cache'`, `public`, tag `store:market`) inside `acrossWorkspaces`: `{ status: 'published', workspaceActive: true }` plus `$text` or the order; 24 a page; workspace names by one `$in` on `workspaces` |
+| `getWorkspaceStore(slug, page)` | same | public | workspace by `slug` (platform-wide); 404 unless active with `store` on; inner read `withWorkspace(id)` |
+| `getCoursePage(workspaceSlug, courseSlug)` | same | public | listing by slug inside `withWorkspace`; outline from `readLessonTree` filtered to published lessons; teacher names by `$in`; 10 newest published reviews; cached per listing |
+| `listCourseReviews(listingId, page)` | same | public | live; 10 a page; `published` only |
+| `coverFor(listingId)`, `previewFor(lessonId)` | same | public | the two public route handlers' checks |
+| `getStoreState()` | `lib/data/platform-settings.ts` | public | `{ open, missing[] }` from §10.11, cached by `platform:*` tags |
+| `getPlatformSettings()` | same | superadmin | live |
+| `getSellingTab(offeringId)` | `lib/data/listings.ts` | `store.manage` + record (`requireTeach` or `courses.manage`) | listing, previews, link, 10 newest reviews |
+| `setWorkspaceListings(workspaceId, active)` | same | called by M19's `platformSuspend`, `platformRestore`, `platformSetModules` | `updateMany` + tags |
+| `getCheckout(workspaceSlug, courseSlug)` | `lib/data/checkout.ts` | public, live | live price, store state, the viewer's name, e-mail, phone and State to prefill, "already bought", run full |
+| `createOrder(input)` | `lib/data/orders.ts` | internal | computes every amount (§10.1–§10.3); inserts `created` (or, for an amount of 0, `paid` and then fulfils) |
+| `markPaid(orderId, payment)` | same | internal | §10.4; conditional update from `created` or `failed` |
+| `fulfilOrder(orderId)` | same | internal | one transaction (§10.4); then the invoice job, the receipt and tags |
+| `refundOrder(orderId, { by, reason })` | same | internal | §10.6; transaction, then the refund job |
+| `findOrderByGateway(gatewayOrderId)` | same | webhook | `acrossWorkspaces`, returns only `{ _id, workspaceId }` |
+| `listSales({ page, status, source })`, `getSale(ref)`, `getEarningsSummary()` | same | `store.sales` | live |
+| `listMyPurchases(page)`, `getMyPurchase(ref)` | `lib/data/purchases.ts` | `'account'` | `acrossWorkspaces`, always `{ buyerId: viewer.id }`; invoices by `buyerId` |
+| `listCoupons(page)` | `lib/data/coupons.ts` | `store.manage` | |
+| `findCoupon(code, listingId)` | same | internal | active, not ended, under its uses, for this listing or all |
+| `getPayoutAccount()` | `lib/data/payouts.ts` | `store.sales` | masked only |
+| `listPayouts(page)` | same | `store.sales` | |
+| `preparePayoutBatch(batch, now)`, `openPayoutAccount(workspaceId)` | same | worker only | §10.7; the only reader of the sealed details |
+| `getMyReview(listingId)`, `listReviewsForSelling(listingId, page)` | `lib/data/reviews.ts` | `'account'`; `store.manage` | |
+| `listAllOrders`, `getAnyOrder`, `listBatch`, `payoutReadiness`, `listComplaints`, `getComplaint`, `listReviewsToModerate`, `searchAllListings` | `lib/data/platform-store.ts` | superadmin | `acrossWorkspaces` |
+| `getCertificate(code)` (changed) | `lib/data/results.ts` | public | a test attempt's code first, then an enrolment's (§8.4) |
+
+`acrossWorkspaces` is called by exactly these new files, which T7–T21 add to 02 §7.4's list and to its test: `lib/data/store-public.ts`, `lib/data/purchases.ts`, `lib/data/orders.ts` (`findOrderByGateway` only), `lib/data/platform-store.ts`, `lib/data/payouts.ts` (`preparePayoutBatch` only), `worker/jobs/store.ts` (the sweep, workspace ids only), and the extended `lib/data/results.ts`.
+
+### 8.3 Actions
+
+| Action | File | `can` | Input | Does | Errors | Audit |
+|---|---|---|---|---|---|---|
+| `saveListing` | `app/(app)/courses/[offeringId]/selling/actions.ts` | `store.manage` | `{ offeringId, pricing, price (rupees text), summary, slug }` | upsert the course's listing; rupees to paise (§10.8) | VALIDATION; CONFLICT (slug taken) | `listing.saved` (price, summary, slug before and after) |
+| `publishListing` | same | `store.manage` | `{ offeringId, acceptTerms? }` | §10.11 gate; a price set; the run published; teacher terms (version check, `settings.store`) | CLOSED "Selling opens soon…"; VALIDATION "Set a price or make the course free first."; CONFLICT "Publish the course first." | `listing.published`; `store.terms_accepted` |
+| `unpublishListing` | same | `store.manage` | `{ offeringId }` | to `draft`; the Undo calls `publishListing` | — | `listing.unpublished` |
+| `setLessonPreview` | same | `store.manage` | `{ offeringId, lessonId, preview }` | lesson must be published | CONFLICT "Publish the lesson first." | `lesson.preview` |
+| `createCoupon`, `endCoupon`, `restartCoupon` | `app/(app)/earnings/coupons/actions.ts` | `store.manage` | `{ code, percent, listingId?, maxUses?, endsOn? }`; `{ couponId }` | | CONFLICT (code taken) | `coupon.created`, `coupon.ended`, `coupon.restarted` |
+| `changePayoutAccount` | `app/(app)/earnings/payouts/actions.ts` | `store.payouts` | `{ holder, number, numberAgain, ifsc, pan, password }` | `checkPassword` (`lib/auth/sign-in.ts:17`); seal; `holdUntil`; e-mail the Owner, every `store.payouts` holder and the actor | VALIDATION; UNAUTHENTICATED "Your password is not right."; RATE_LIMITED (3 a day per workspace) | `payout_account.changed` (last 4 digits before and after) |
+| `sendCheckoutCode` | `app/(public)/explore/[workspace]/[course]/buy/actions.ts` | public | `{ workspace, course, email, name, phone, state, coupon?, consent }` | limits; an `otps` row `purpose: 'checkout'` bound to the listing (`codeHash(email, listingId, code)`); e-mail the code | VALIDATION; RATE_LIMITED; CLOSED | — |
+| `confirmCheckoutCode` | same | public | `{ otpId, code }` | §10.12: new e-mail → account (`active`, no password) and sign-in; existing account → `{ step: 'password' }`; then `placeOrder` | VALIDATION "That code is not right. N tries left."; CLOSED (expired) | `user.created` (source checkout) |
+| `signInAtCheckout` | same | public | `{ email, password }` | `passwordSignIn`; then the page continues | UNAUTHENTICATED | — |
+| `checkCoupon` | same | public | `{ workspace, course, coupon }` | returns the new total | VALIDATION "This coupon is not valid for this course."; RATE_LIMITED | — |
+| `placeOrder` | same | `'account'` | `{ workspace, course, coupon?, consent, phone?, state? }` | saves phone and State on the account when given; refuses a suspended membership; `createOrder`; a paid order gets a gateway order and returns the checkout options (§9); an amount of 0 fulfils and returns `{ next }` | CLOSED (store closed, run full, listing gone); CONFLICT (already bought; membership suspended); INTEGRATION | `order.created` |
+| `confirmPayment` | same | `'account'` | `{ ref, paymentId, gatewayOrderId, signature }` | the order must be the viewer's; `verifyCheckout`; `getPayment`; `markPaid`; `fulfilOrder` inline | FORBIDDEN (signature); returns `{ state: 'fulfilled' \| 'confirming' }` | via `markPaid`, `fulfilOrder` |
+| `requestRefund` | `app/(app)/purchases/actions.ts` | `'account'` | `{ ref }` | §10.6 | CLOSED "The refund window ended on …" | `order.refund_requested` |
+| `postReview` | same | `'account'` | `{ listingId, rating, text }` | a fulfilled, unrefunded order of the viewer's; upsert; rating pipeline (§10.9); tags | FORBIDDEN "Only learners who bought the course can review it."; RATE_LIMITED (10 an hour) | — (reviews keep `editedAt`) |
+| `reportReview` | `app/(public)/explore/[workspace]/[course]/actions.ts` | `'account'` | `{ reviewId, reason, details? }` | `$inc` reports; reason kept (last 5) | RATE_LIMITED (10 an hour) | — |
+| `raiseComplaint` | `app/(public)/legal/contact/actions.ts` | public | `{ name, email, orderRef?, text }` | number from `documentCounters`; `resolveBy`; acknowledgement e-mail queued at once | RATE_LIMITED (5 an hour per IP, 3 a day per e-mail) | — (the complaint is its own record) |
+| `savePlatformSetting` | `app/(platform)/platform/selling/actions.ts` | `platformAction` | `{ key, value }` | parse by the key's schema; `history` `$push` with `$slice: -50`; policies raise their version | VALIDATION | the setting's `history` |
+| `refundAnyOrder`, `declineRefund`, `addAdjustment` | `app/(platform)/platform/orders/actions.ts` | `platformAction` | `{ ref, reason }`; `{ ref, reason }`; `{ workspaceId, direction, amount, reason }` | `refundOrder` (`by: 'superadmin'`); e-mail; a signed `adjustment` line | CONFLICT (state); CLOSED (over 6 months, §10.6) | `order.refunded_by_platform`, `order.refund_declined`, `earning.adjusted` |
+| `preparePayouts`, `markPayoutPaid`, `markPayoutFailed` | `app/(platform)/platform/payouts/actions.ts` | `platformAction` | `{}`; `{ payoutId, bankRef, paidOn }`; `{ payoutId, failure }` | enqueue `storePayouts`; set paid and e-mail the Owner; set failed and clear `payoutId` on its lines | CONFLICT (tax on payouts unconfirmed; a batch already preparing) | `payout.prepared` (per workspace, in the job), `payout.paid`, `payout.failed` |
+| `removeListing`, `restoreListing`, `hideReview`, `publishReview`, `restoreReview`, `replyToComplaint` | `app/(platform)/platform/complaints/actions.ts` | `platformAction` | ids, reason | | | `listing.removed`, `listing.restored`, `review.hidden`, `review.published`, `review.restored`; complaint replies in the complaint |
+
+All learner-facing actions on another workspace's record find it by the viewer's account (`buyerId`) through `lib/data/purchases.ts`, then write inside `withWorkspace(order.workspaceId)`.
+
+### 8.4 Jobs (`compute` queue unless noted; payloads carry `workspaceId`, 02 §11)
+
+| Job | Payload | Id | Does |
+|---|---|---|---|
+| `storeFulfil` | `{ workspaceId, orderId }` | `fulfil-<ws>-<orderId>` | `fulfilOrder` (a no-op when done) |
+| `storeInvoice` | `{ workspaceId, orderId, kind }` | `invoice-<ws>-<orderId>`, `credit-<ws>-<orderId>` | §10.5: counter and document in one transaction (skipped if the document exists), PDF, key `<ws>/invoice/<invoiceId>/<buyerId>/<uuid>.pdf`, then `mail/send` receipt (`mail-receipt-<orderId>`) or refund e-mail (`mail-refund-<orderId>`) with the download link |
+| `storeRefund` | `{ workspaceId, orderId }` | `refund-<ws>-<orderId>` | the gateway refund with `X-Refund-Idempotency: <ref>`; stores its id; 5 tries, then `problem: 'refund'` |
+| `storeSweep` | `{ workspaceId }` | `storeSweep-<ws>-<IST quarter hour>` | orders `created` 15 minutes to 3 days old: ask the gateway (`listOrderPayments`), pay a captured one; `paid` not fulfilled after 2 minutes: fulfil; `refunding` over an hour: `getRefund`; `created` over 3 days: `failed`; a `fulfilled` order without an invoice after an hour: queue it |
+| `storeSweep` scheduler | `{}` | scheduler `*/15 * * * *`, `Asia/Kolkata` | reads, across workspaces, only the distinct `workspaceId` of orders in those states (index `{ status, createdAt }`), and enqueues one job each |
+| `storePayouts` | `{ batch, actorId }` | `payouts-<batch>` | a platform job (no single workspace): §10.7 per workspace inside `withWorkspace`; writes the bank file (`<platform>/payout-file/<batch>/…csv`, purpose `payout-file`); `AutoRefresh` on the page shows progress |
+| `courseCertificate` | `{ workspaceId, enrollmentId }` | `cert-<ws>-<enrollmentId>` | queued, when `store` is on, wherever M20 records a course complete: after `settleCompletion` returns true and for each learner `recomputeCompletion` newly completes (`lib/data/completion.ts`, M20 §8); reads the enrolment's `completedAt` (M20, SMP-08) and refuses one without it; code given once by a conditional update (as `worker/jobs/test-files.ts:614-624`); PDF with the frame of `drawCertificate` (`:328-415`) moved to `worker/pdf.ts` and shared; in-app notice `certificate.issued` and `mail-cert-<enrollmentId>` |
+| `mail/send` | | `mail-checkout-<otpId>-<ms>`, `mail-payout-<payoutId>`, `mail-bank-<ws>-<ms>`, `mail-complaint-<complaintId>`, `mail-complaint-reply-<complaintId>-<n>` | the e-mails of §4, from new pure templates in `lib/domain/email-templates.ts` |
+
+The job wrapper of M19 runs a job inside `withWorkspace(payload.workspaceId)` and skips it when its module is off. `storePayouts` has no workspace and must still run when a workspace has `store` off (money owed is paid, §6.2): T12 adds a "platform job" case to the wrapper, and §19 Q26 asks the lead to confirm it.
+
+The `/v/[code]` check: `getCertificate(code)` reads `Submission` (today, `lib/data/results.ts:229`), then `Enrollment` by `certificate.code` through `acrossWorkspaces`, reading that workspace only. Valid while the enrolment is active and its order, if any, is not refunded. The page prints "Certificate of completion", the learner's name, the course, the workspace and the date.
+
+## 9. Integrations
+
+### 9.1 `lib/integrations/payments.ts` (server) — Razorpay, plain `fetch`
+
+No package: the adapter needs five HTTPS calls with Basic auth and two HMACs, which `fetch` and `node:crypto` do in fewer lines than wrapping an SDK (03 §2.1). Every call has a 10-second timeout and turns a vendor error into `AppError('INTEGRATION', 'Payments are unavailable. Try again in a minute.')` after logging it (03 §3.12).
+
+```ts
+export function paymentsConfigured(): boolean;
+export type GatewayPayment = { id: string; orderId: string; amount: number; currency: string;
+  status: 'created' | 'authorized' | 'captured' | 'refunded' | 'failed'; method: string | null;
+  fee: number | null; tax: number | null; error: string | null };
+export async function createGatewayOrder(input: { ref: string; amount: number; workspaceId: string }): Promise<{ id: string }>;
+export function checkoutOptions(input: { gatewayOrderId: string; amount: number; title: string;
+  prefill: { name: string; email: string; phone: string } }): CheckoutOptions; // JSON for the browser
+export function verifyCheckout(input: { gatewayOrderId: string; paymentId: string; signature: string }): boolean;
+export async function getPayment(paymentId: string): Promise<GatewayPayment>;
+export async function listOrderPayments(gatewayOrderId: string): Promise<GatewayPayment[]>;
+export async function createRefund(input: { paymentId: string; amount: number; key: string }): Promise<{ id: string; status: 'pending' | 'processed' | 'failed' }>;
+export async function getRefund(paymentId: string, refundId: string): Promise<{ status: 'pending' | 'processed' | 'failed' }>;
+export type PaymentEvent =
+  | { type: 'paid'; gatewayOrderId: string; payment: GatewayPayment }
+  | { type: 'failed'; gatewayOrderId: string; error: string }
+  | { type: 'refund'; paymentId: string; refundId: string; status: 'processed' | 'failed' }
+  | { type: 'ignored' };
+export function parseWebhook(rawBody: string, signature: string | null): PaymentEvent; // throws AppError('FORBIDDEN')
+```
+
+| Function | Vendor call (read 16 Dec 2026) |
+|---|---|
+| `createGatewayOrder` | `POST https://api.razorpay.com/v1/orders` `{ amount, currency: 'INR', receipt: ref, notes: { workspace } }` |
+| `checkoutOptions` | Standard Checkout options: `key`, `amount`, `currency`, `order_id`, `name: BRAND.product`, `description`, `prefill.{name,email,contact}`, `retry: { enabled: true, max_count: 4 }` (the docs recommend 4) |
+| `verifyCheckout` | `hmac_sha256(gatewayOrderId + "|" + paymentId, PAYMENTS_KEY_SECRET)`, compared with `timingSafeEqual`; the order id is ours, never the browser's |
+| `getPayment` | `GET /v1/payments/{id}` |
+| `listOrderPayments` | `GET /v1/orders/{id}/payments` |
+| `createRefund` | `POST /v1/payments/{id}/refund` `{ amount, speed: 'normal', receipt: key, notes: { order: key } }` with `X-Refund-Idempotency: key` |
+| `getRefund` | `GET /v1/payments/{id}/refunds/{refundId}` (named in the docs' links; its page was not read: verify) |
+| `parseWebhook` | HMAC-SHA256 of the raw body with `PAYMENTS_WEBHOOK_SECRET` against `X-Razorpay-Signature`, constant time; events `order.paid` (`payload.payment.entity`, `payload.order.entity`), `payment.failed`, `refund.processed`, `refund.failed`; everything else `ignored` |
+
+### 9.2 `lib/integrations/payments-browser.ts` (client) — the browser half
+
+Exports `openCheckout(options, handlers)`: loads `https://checkout.razorpay.com/v1/checkout.js` once and opens it with the options the server made; calls back with the three returned fields or "dismissed". It is the only file that names the vendor in the browser (law 8). Two rules bend for it and T5 records both in 03 in the same commit: 03 §2.5 says every file in `lib/integrations` is server-only, and the layer table forbids UI imports of integrations; `components/pay-button.tsx` is the one importer (§19 Q25).
+
+### 9.3 How it was checked, and what T5 verifies first
+
+Read on 16 Dec 2026 from razorpay.com/docs: Orders API (create, fetch payments), Standard and Hosted Checkout, payment signature, webhooks (setup, validation, best practices, payment, order and refund payloads), capture settings, late authorisation, refunds API, the payment entity. Not read: the fetch-refund page, the account's test-mode behaviour, and the exact unit of `fee`. **T5 step 1, before any code:** in a Razorpay test account, create an order of 100 paise; pay it in Standard Checkout with the current security headers (`Permissions-Policy … payment=()`, `next.config.ts:13`, may block parts of the window); record the handler fields, the `order.paid` body and headers, the `fee`/`tax` units, a refund's events, the response to a duplicate `receipt`, and whether UPI is charged; paste the results into `PROGRESS.md`. If any of it differs from §9.1, change the adapter's inside, never its callers.
+
+### 9.4 Mail and storage
+
+Existing adapters (`lib/integrations/mail.ts`, `lib/integrations/storage.ts`); new upload purposes `invoice`, `certificate`, `payout-file` in `lib/schemas/uploads.ts`, written only by the worker (like `test-file`, `lib/schemas/uploads.ts:44-49`).
+
+## 10. Rules and calculations
+
+All in `lib/domain/money.ts` and `lib/domain/store.ts`, pure (no clock, no I/O), integers only, each with its `it.each` vectors (03 §3.10). "Half up" on integers is `floor((2n + d) / (2d))` for `n/d`; no floating point is used, so `roundHalfUp` (`lib/domain/round.ts:2`) is not needed here.
+
+### 10.1 The money rule — `splitSale({ amount, feeBps, gstBps = 1800 })` (STO-08, D13, 01 §8)
+
+- `taxable = floor((amount × 10000 + 5900) / 11800)` — the price ÷ 1.18, half up to the paisa. A tie cannot occur: it would need `100 × amount ≡ 59 (mod 118)`, and 59 is odd while 118 and 100 are even.
+- `gst = amount − taxable`; `fee = floor((taxable × feeBps + 5000) / 10000)` (half up); `share = taxable − fee`.
+- So `gst + fee + share = (amount − taxable) + fee + (taxable − fee) = amount`, always.
+
+| Case | amount | feeBps | taxable | gst | fee | share | Sum |
+|---|---|---|---|---|---|---|---|
+| Rs 499, own link (01 §8) | 49,900 | 500 | 42,288 | 7,612 | 2,114 | 40,174 | 49,900 |
+| Rs 499, marketplace (01 §8) | 49,900 | 2000 | 42,288 | 7,612 | 8,458 | 33,830 | 49,900 |
+| Rs 49, own link | 4,900 | 500 | 4,153 | 747 | 208 | 3,945 | 4,900 |
+| Rs 49, marketplace | 4,900 | 2000 | 4,153 | 747 | 831 | 3,322 | 4,900 |
+| Rs 1, own link | 100 | 500 | 85 | 15 | 4 | 81 | 100 |
+| Rs 1, marketplace | 100 | 2000 | 85 | 15 | 17 | 68 | 100 |
+| Rs 499 with a 20 % coupon (pays Rs 399.20) | 39,920 | 500 | 33,831 | 6,089 | 1,692 | 32,139 | 39,920 |
+| Rs 499 with a 100 % coupon | 0 | 500 | 0 | 0 | 0 | 0 | 0 |
+| Rs 4,999, own link (research report table) | 499,900 | 500 | 423,644 | 76,256 | 21,182 | 402,462 | 499,900 |
+| Rs 4,999, marketplace | 499,900 | 2000 | 423,644 | 76,256 | 84,729 | 338,915 | 499,900 |
+
+Worked by hand: 49,900 × 10,000 + 5,900 = 499,005,900; ÷ 11,800 = 42,288.6 → 42,288. 42,288 × 500 + 5,000 = 21,149,000; ÷ 10,000 → 2,114. 42,288 × 2,000 + 5,000 = 84,581,000 → 8,458. 4,900 → 49,005,900 ÷ 11,800 = 4,153.0 → 4,153; 4,153 × 500 + 5,000 = 2,081,500 → 208; 4,153 × 2,000 + 5,000 = 8,311,000 → 831. 100 → 1,005,900 ÷ 11,800 = 85.2 → 85; 85 × 500 + 5,000 = 47,500 → 4; 85 × 2,000 + 5,000 = 175,000 → 17. 39,920 → 399,205,900 ÷ 11,800 = 33,831.0 → 33,831; 33,831 × 500 + 5,000 = 16,920,500 → 1,692. 0 → 5,900 ÷ 11,800 → 0. 499,900 → 4,999,005,900 ÷ 11,800 = 423,644.6 → 423,644; × 500 + 5,000 = 211,827,000 → 21,182; × 2,000 + 5,000 = 847,293,000 → 84,729.
+
+The gateway's charge is the platform's cost and is not in the split; the order stores the gateway's own `fee` and `tax` (§5.2) so the superadmin's panel shows the margin, e.g. Rs 21.14 − Rs 11.78 = Rs 9.36 on the Rs 499 own-link sale (01 §8). On Rs 49 own link at 2 % + 18 %: 98 + 18 = 116 paise, so the platform keeps 92 paise; on Rs 1, 2 paise and 2 paise. The rates 500 and 2000 come from the `fees` setting (defaults from D13) and are written on each order.
+
+### 10.2 Prices and coupons
+
+- `validPrice(pricing, price)`: free → 0; paid → 100 ≤ price ≤ 5,000,000. The floor is Razorpay's minimum (100 paise). The ceiling keeps the taxable value under Rs 50,000 (5,000,000 → taxable 4,237,288), below which CGST rule 46(e) does not require an unregistered buyer's address; Indian course prices sit far below it (`creator-and-coaching-market.md` §5).
+- `couponDiscount(price, percent) = floor((price × percent + 50) / 100)`; `amount = price − discount`. Vectors: (49,900, 20) → 9,980, amount 39,920; (49,900, 100) → 49,900, amount 0; (4,900, 15) → 735, amount 4,165; (100, 33) → 33, amount 67.
+- A discounted amount from 1 to 99 paise cannot be charged (the gateway's minimum): `chargeable(amount)` is `amount === 0 || amount ≥ 100`; otherwise the coupon is refused at checkout with "This coupon makes the price too small to charge. Ask for a 100 % coupon instead." Vector: (100, 50) → 50 → refused.
+
+### 10.3 Where a sale came from — `saleSource({ couponUsed, via, workspaceId, now, viaDays })` (STO-07)
+
+`coupon` when a coupon of the workspace is applied; else `link` when `via.ws === workspaceId` and `now − via.at ≤ viaDays × 86,400,000`; else `marketplace`. Fee: `link` and `coupon` → own rate; `marketplace` → marketplace rate.
+
+| couponUsed | via | now − at | Result |
+|---|---|---|---|
+| no | same workspace | 6 days | `link` |
+| no | same workspace | exactly 7 days | `link` |
+| no | same workspace | 7 days + 1 ms | `marketplace` |
+| no | another workspace | 1 hour | `marketplace` |
+| no | none | — | `marketplace` |
+| yes | none | — | `coupon` |
+| yes | same workspace | 1 day | `coupon` |
+
+The arrival is remembered only in the learner's browser (`aak_via`, sealed, so it cannot be forged or moved to another workspace) and copied to the order as `viaAt`. Arriving later through the marketplace does not undo it; arriving through another workspace's link replaces it. The 7-day window is the owner's to set (§19 Q12).
+
+### 10.4 An order's life — `nextStatus(from, event)` (STO-05)
+
+| From | Event | To | Side effects |
+|---|---|---|---|
+| — | placed, amount > 0 | `created` | gateway order created after the insert; a failure there leaves `created` with no `gateway.orderId` and returns INTEGRATION |
+| — | placed, amount 0 | `paid` then `fulfilled` | no gateway, no invoice |
+| `created`, `failed` | payment captured, amount and currency match | `paid` | `paidAt`, gateway payment id, method, fee, tax |
+| `created`, `failed` | payment captured, amount differs | `paid` with `problem: 'amount'` | not fulfilled; the superadmin refunds |
+| `created` | 3 days with no capture | `failed` | — |
+| `paid` | fulfil | `fulfilled` | one transaction: membership with the Student preset (upsert on `{ workspaceId, userId }`, M19), enrolment active with `orderId` (upsert on `{ offeringId, studentId }`), the `sale` earning line, coupon `uses` `$inc`, audit `order.fulfilled`; after commit: `storeInvoice` (if amount > 0), `classroom:<offeringId>` tag |
+| `paid` | run full (§2) | stays `paid`, `problem: 'full'` | `refundOrder(by: 'system')` |
+| `fulfilled`, `paid` | refund | `refunding` | §10.6 |
+| `refunding` | gateway `processed` | `refunded` | credit note job |
+| `refunding` | gateway `failed` | stays, `refund.error`, `problem: 'refund'` | shown under Needs attention |
+
+Every arrow is one conditional update (`findOneAndUpdate({ _id, status: from }, …)`); a second arrival finds the status already moved and does nothing. Vectors for `nextStatus`: every row above, plus the refusals (`fulfilled` + captured → no change; `refunded` + fulfil → no change; `created` + refund → refused).
+
+### 10.5 Invoices and credit notes (STO-06)
+
+- `financialYear(at)`: the Indian financial year of the IST date, `YY-YY`. Vectors: `2027-03-31T18:29:59Z` (31 Mar 2027 23:59:59 IST) → `26-27`; `2027-03-31T18:30:00Z` (1 Apr 2027 00:00 IST) → `27-28`; `2026-12-16T05:00:00Z` → `26-27`.
+- `documentNumber(series, fy, seq)`: `INV/26-27/000001`, `CRN/26-27/000042`: 16 characters, letters, digits and `/` only (CGST rule 46(b)). Vectors: (INV, 26-27, 1) → `INV/26-27/000001`; (CRN, 26-27, 999999) → `CRN/26-27/999999`; seq 1,000,000 → throws (a second series is a CA question, §19 Q4). Numbers restart at 1 each financial year, consecutive, from `documentCounters` in the same transaction as the document.
+- `taxSplit(gst, sellerState, buyerState)`: same State → `cgst = floor((gst + 1) / 2)`, `sgst = gst − cgst`, `igst = 0`; different → `igst = gst`. Vectors: (7,612, OD, OD) → 3,806 / 3,806 / 0; (747, OD, OD) → 374 / 373 / 0; (15, OD, OD) → 8 / 7 / 0; (6,089, OD, OD) → 3,045 / 3,044 / 0; (7,612, OD, KA) → 0 / 0 / 7,612. Whether the odd paisa may sit in CGST, and whether the buyer's State decides the place of supply, are for the accountant (§19 Q2, Q3).
+- The invoice carries: "Tax invoice", "ORIGINAL FOR RECIPIENT" (rule 48(2)), the seller's legal name, address, State and GSTIN; number and date; the buyer's name, e-mail and State; the service code (SAC) and description; taxable value; rate 18 %; CGST and SGST at 9 % each, or IGST at 18 %; total; place of supply; "Tax payable on reverse charge: No"; "This is a computer-generated invoice." (rule 46(q) proviso; to confirm, §19 Q4). A credit note carries rule 53(1A)'s particulars: "Credit note", its number and date, the invoice's number and date, the same parties, and the taxable value and tax credited.
+- Free orders and 100 %-coupon orders get no invoice (no consideration; to confirm, §19 Q6).
+
+### 10.6 Refunds (STO-09)
+
+- `refundableUntil(paidAt, days) = paidAt + days × 86,400,000`; `canRefund(now, paidAt, days) = now < refundableUntil`. Vectors with 7 days, paid 16 Dec 2026 10:30 IST: 23 Dec 10:29:59 → true; 23 Dec 10:30:00 → false.
+- `needsReview(refundsInLast90Days) = refundsInLast90Days ≥ 3`: such a request is not refunded automatically; it waits under Refund requests (abuse, §11.5). Vectors: 2 → false; 3 → true.
+- `refundLine(sale)`: the sale line with every amount negated and `payableAt` now. Vector: the Rs 499 own-link line (49,900 / 7,612 / 42,288 / 2,114 / 40,174) → (−49,900 / −7,612 / −42,288 / −2,114 / −40,174); the order's lines then sum to 0.
+- `refundOrder`, one transaction: order to `refunding`; enrolment `dropped`; the `refund` line; the buyer's review `hidden` with reason "Refunded"; audit. After commit, `storeRefund`. The gateway cannot do a normal refund on a payment over 6 months old (Razorpay refunds API): the superadmin's Refund is refused then with "This payment is over 6 months old. Refund it from the bank and add an adjustment."
+- A refund after the share was paid out makes the workspace's balance negative; the next payout nets it (§10.7). The membership stays: a Student membership with no enrolment shows nothing.
+
+### 10.7 Earnings due and payouts (STO-10, STO-14)
+
+- `payableAt(paidAt, days) = refundableUntil(paidAt, days)`: a sale's share is due only once it can no longer be refunded by the learner. Vector: paid 16 Dec 2026 10:30 IST, 7 days → 23 Dec 2026 10:30 IST.
+- A line is due at `now` when `payoutId` is null and `payableAt ≤ now`. A workspace is paid when its due sum is above 0, its payout account exists, `holdUntil ≤ now`, and tax on payouts is confirmed. A sum of 0 or below waits for later sales.
+- `payoutTds(gross, rateBps) = floor((gross × rateBps + 5000) / 10000)`; `net = gross − tds`. The rate is the confirmed setting; these vectors test arithmetic only and are not a rate: (40,174, 1,000) → 4,017, net 36,157; (40,174, 0) → 0, net 40,174; (5, 1,000) → 1 (0.5 rounds up), net 4. Whether TDS is due at credit or at payment, on what base and above what threshold is §19 Q7; until it is answered, no payout is prepared.
+- `preparePayoutBatch(batch, now)` per workspace, in a transaction: create the payout, then `updateMany({ payoutId: null, payableAt: { $lte: now } }, { $set: { payoutId } })`; the payout's `gross` is the sum of exactly the lines it took (computed from those lines after the update, so a line written meanwhile is not counted twice).
+- `bankFileRows(payouts)`: one row per payout: beneficiary name, account number, IFSC, amount in rupees (`rupees(net)`), reference `AKP-<batch>-<payout ref>`, e-mail. The bank's own upload format is §19 Q15; until it is known the file is this CSV.
+
+### 10.8 Rupees and paise — `toPaise(text)`, `rupees(paise)`
+
+`toPaise`: digits with at most 2 decimals, commas allowed and ignored: "499" → 49,900; "1,299.5" → 129,950; "0.99" → 99; "12.345" → invalid; "-5" → invalid; "" → invalid. `rupees`: 40,174 → "401.74"; 5 → "0.05"; 100 → "1.00"; 5,000,000 → "50000.00". Screens print through `formatRupees` in `lib/format.ts` with `Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })` (40,174 → "₹401.74"; 12,345,600 → "₹1,23,456.00").
+
+### 10.9 Reviews (STO-11)
+
+- `needsCheck(text)`: true when the text has a web address (`http`, `www.` or a word with a dot and a known ending), an e-mail address, or a run of 10 or more digits with optional spaces or dashes. Vectors: "Great course" → false; "see www.example.com" → true; "mail me at a@b.co" → true; "call 98765 43210" → true; "Chapter 10 of 12" → false.
+- Rating sums: one update pipeline on the listing (`{ updatePipeline: true }`, 03 §1.2): add the new rating and subtract the old one (an edit), or subtract it (hidden), then `ratingAvg = ratingSum / ratingCount` (0 when no rating). Vectors: (sum 0, count 0) + 5 → (5, 1, 5); (5, 1) + 3 → (8, 2, 4); (8, 2) edit 3 → 4 → (9, 2, 4.5); (9, 2) hide 4 → (5, 1, 5); (5, 1) hide 5 → (0, 0, 0).
+- Shown as "4.6 out of 5 · 23 ratings" (one decimal, `formatRating`); "New course" below 1 rating; "Highest rated" only from 5 ratings (`product-and-usability-evidence.md` §5).
+
+### 10.10 Complaints — `resolveBy(receivedAt)`
+
+The same IST date one calendar month later, clamped to the month's last day, at 23:59 IST (rule 4: "resolve in one month"). Vectors: 15 Jan 2027 → 15 Feb 2027; 31 Jan 2027 → 28 Feb 2027; 31 Mar 2027 → 30 Apr 2027; 31 Dec 2026 → 31 Jan 2027. The acknowledgement e-mail is sent when the complaint is saved, well inside 48 hours.
+
+### 10.11 The store gate — `storeMissing(settings, paymentsConfigured)` (STO-13, D12)
+
+Returns the list of what is missing, in plain words; the store is open when it is empty. Required: seller legal name, address, State, GSTIN (15 characters, the format `^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$` as a format check only), support e-mail and phone; grievance officer's name, designation, e-mail, phone and address; the service code; the accountant's confirmation with its date; the four policies; payments configured. Vectors: all present → `[]`; GSTIN empty → `['GSTIN']`; nothing set → every item in order; confirmation ticked without a date → `['accountant's confirmation date']`. While anything is missing: no listing is published, no order placed, `/explore` says "Courses open for sale soon." Nothing ever fills a missing value in for the owner.
+
+### 10.12 Checkout identity — `checkoutIdentity({ account, codeConfirmed })`
+
+| Account with that e-mail | Result |
+|---|---|
+| none | create it: `active`, no password, name, e-mail, phone, State; sign in |
+| exists, `active`, with no password (made by a test link or an earlier checkout) | sign in (the code proves the mailbox, as for test-link guests, `app/(auth)/t/[token]/actions.ts:233-242`) |
+| exists, `active`, with a password | ask the password; the code alone never signs in such an account (as `app/(auth)/t/[token]/actions.ts:227-229`) |
+| exists, `disabled` | refuse: "This account has been turned off." |
+
+A buyer without a password sets one from the receipt's "Set a password" link (an `invite` token, 7 days, `lib/auth/tokens.ts:13`).
+
+## 11. Security, privacy and abuse
+
+### 11.1 Scoping
+
+- `listings`, `orders`, `coupons`, `earnings`, `payouts`, `payoutAccounts`, `reviews` are tenant-owned: the plugin scopes every query (02 §7.5). The only cross-workspace reads are the files listed in §8.2, each filtered by public status (published listing of an active workspace), by the viewer's own account (`buyerId`), by a vendor's id (webhook) or by a random code (`/v/`), or limited to workspace ids (sweeps); 02 §7.4's test fails if another file calls `acrossWorkspaces`.
+- `invoices`, `documentCounters`, `complaints`, `platformSettings` are platform-wide and read only by `lib/data/purchases.ts` (the buyer's own invoices), `lib/data/platform-settings.ts` (public values only: seller, grievance, policies, rules; never `history`) and the console.
+- A workspace sees its buyers' name and e-mail (they are its Student members, M19 §11), never their phone, State or other purchases. The learner sees their own orders in every workspace and nothing of another learner's.
+- Every learner action finds the order through the viewer's account; an order code of someone else is `notFound()`.
+
+### 11.2 Secrets
+
+`PAYMENTS_KEY_SECRET`, `PAYMENTS_WEBHOOK_SECRET` and `PAYOUT_DETAILS_PASSWORD` are server-only (03 §5.6); `npm run check:bundle` gains their names and values. `PAYMENTS_KEY_ID` is not secret (the gateway's checkout needs it in the browser); a Server Component passes it as a prop, never through `NEXT_PUBLIC_`. Test keys locally and on the test server; live keys only in production.
+
+### 11.3 Bank details
+
+Account number and PAN are sealed together with `sealData` from the installed `iron-session` (AES-256 with an integrity check) under `PAYOUT_DETAILS_PASSWORD`, which is not `SESSION_PASSWORD`: rotating sessions (03 §5.6) must not lose them. Only `openPayoutAccount` (worker) opens them, for the payout snapshot and the bank file. Screens, e-mails, logs and audit entries show the last four characters. The bank file is a private object readable by the superadmin through `/api/files`. A change needs `store.payouts` (the Owner preset only, 01 §7.3), the person's password, e-mails every holder of `store.payouts` and the Owner, holds payouts for 72 hours (§19 Q14), and is audited.
+
+### 11.4 Personal data
+
+Checkout collects name, e-mail, phone and State, and records the policy versions the learner agreed to (rule 4: explicit consent). No card or UPI detail touches our servers: the gateway's window collects it (RBI: merchants may not store card credentials). The phone is used for the gateway's prefill and the watermark (M22), and is said so beside the field. The privacy notice (the owner's text) lists what is kept and why; the DPDP duties of 13 May 2027 (itemised notice, children) are LCH-04, and §19 Q8 asks whether they come before the first sale. The attribution cookie holds a workspace id and a time, nothing about the person.
+
+### 11.5 Abuse and its answer
+
+| Abuse | Answer |
+|---|---|
+| Forged webhook | HMAC of the raw body checked in the adapter before parsing; 401 |
+| Replayed or duplicated webhook | Every transition is conditional on the current status (§10.4); a replay changes nothing. Event ids need not be stored |
+| Forged browser confirmation | Signature recomputed with our own gateway order id and the key secret; then the payment is fetched from the gateway and its amount, currency, order id and status compared |
+| Amount tampering | The browser never sends an amount; the server computes it from the live price and the coupon; a captured amount that differs is never fulfilled (`problem: 'amount'`) |
+| Coupon guessing | `checkCoupon` and `placeOrder` limited per IP; codes are per workspace and at least 4 characters |
+| A coupon published to every marketplace buyer to pay 5 % instead of 20 % | It is the rule D13 states; §19 Q13 asks whether a minimum discount should apply |
+| Refund abuse (watch, then refund) | The window; the enrolment is dropped at the request; the certificate and review lapse; a third refund in 90 days goes to a person (§10.6) |
+| Fake reviews | Buyers only, one each, with a fulfilled, unrefunded order; refused for anyone who teaches the course or holds `store.manage` in its workspace; links and numbers held; reports; the superadmin hides with a reason |
+| Card testing on cheap courses | No gateway order before the e-mail is proven or the person is signed in; `placeOrder` 10 an hour per account and 30 per IP; the gateway's own risk checks |
+| Account takeover through checkout | A code never signs in an account that has a password (§10.12) |
+| Finding out who has an account | The checkout says an e-mail has an account only after its code is typed, so only the mailbox's owner learns it |
+| Forged own-link credit | The cookie is sealed; forging it only moves the fee between the platform and the workspace, never the learner's price |
+| Hijacked payout account | Password again, e-mails, 72-hour hold, audit, rate limit 3 a day |
+| Paying a workspace twice | One payout per workspace per batch (unique index); lines are claimed by a conditional update |
+| Pirated or unlawful courses on sale | Teacher terms accepted before the first publish; complaints; the superadmin removes a listing with a reason |
+| A stale price on a cached page | Checkout reads the live price and shows it before payment |
+| Personal data in a CDN | Public pages read no cookie and no session; the checkout page is dynamic (`private, no-store`, bundled `self-hosting.md`) |
+| Script in summaries, reviews, complaints | Plain text rendered by React; nothing is stored as HTML |
+| Open redirect through `/go` | It redirects only to `/explore/…` paths it builds itself |
+
+### 11.6 Rate limits (`lib/rate-limit.ts`; 03 §5.3 gains these rows)
+
+| Name | Subject | Limit |
+|---|---|---|
+| `checkout-ip`, `checkout-email` | IP; e-mail | 20 and 5 per 15 minutes (codes sent) |
+| `checkout-verify-ip` | IP | 30 per 15 minutes (and 5 tries a code) |
+| `order`, `order-ip` | account; IP | 10 and 30 per hour |
+| `coupon-ip` | IP | 20 per 15 minutes |
+| `review`, `review-report` | account | 10 per hour each |
+| `refund` | account | 5 per day |
+| `complaint-ip`, `complaint-email` | IP; e-mail | 5 per hour; 3 per day |
+| `bank-change` | workspace | 3 per day |
+
+### 11.7 Audit (03 §5.5 gains an area "Selling")
+
+`listing.saved`, `listing.published`, `listing.unpublished`, `listing.removed`, `listing.restored`, `lesson.preview`, `store.terms_accepted`, `coupon.created`, `coupon.ended`, `coupon.restarted`, `order.created`, `order.paid`, `order.fulfilled`, `order.refund_requested`, `order.refunded`, `order.refunded_by_platform`, `order.refund_declined`, `earning.adjusted`, `payout_account.changed`, `payout.prepared`, `payout.paid`, `payout.failed`, `review.hidden`, `review.published`, `review.restored`. Before and after hold amounts, statuses and the last four digits of an account; never a full account number, PAN, phone or password. Each money change is written in the same transaction as the change.
+
+## 12. Performance and cost
+
+### 12.1 Query budgets and indexes
+
+| Read | Queries | Index |
+|---|---|---|
+| Course page, cache miss | workspace by slug; listing by slug; the lesson tree (its own cache); teachers by `$in`; 10 reviews | `workspaces.slug`; `{ workspaceId, slug }`; `{ workspaceId, listingId, status, postedAt }` |
+| Course page, hit | none on the server; the CDN for 60 s | — |
+| Marketplace page | one listings query (24) and one `$in` on workspaces | `{ status, workspaceActive, publishedAt }`, `{ status, workspaceActive, ratingAvg }`, the text index |
+| Checkout page | viewer (M19), listing, store state (cached), order count for "already bought" | `{ workspaceId, buyerId, listingId, status }` |
+| `placeOrder` | listing, coupon, run's enrolment count, insert, one gateway call | `{ workspaceId, code }`, `{ offeringId, status }` |
+| `fulfilOrder` | one transaction of 5 writes; then 1 job and 1 tag | unique keys of §5 |
+| Earnings figures | 3 aggregations over one workspace | `{ workspaceId, payoutId, payableAt }`, `{ workspaceId, at }` |
+| Sales tab | one page of 25 and a count | `{ workspaceId, status, _id }`; T4 adds `{ workspaceId, source, _id: -1 }` for the "Came from" filter |
+| Purchases | one page of 25 across workspaces by buyer, invoices by `$in` | `{ buyerId, _id }`, `invoices { buyerId, issuedAt }` |
+
+### 12.2 Caching
+
+Public pages use the new `public` profile (§8.1); the server keeps one copy per process (ADR-24) and every tag reaches every process (02 §6.3). Whether the page-level copy kept by Next for an ISR route also hears a tag expired in another process is not documented in the bundled guides for this setup; T7 tests it with two processes, and if it does not, the 60-second revalidation bounds the delay. Orders, earnings, payouts, purchases and the checkout are live (02 §6.2).
+
+### 12.3 Search
+
+A MongoDB text index on `title` and `summary` (§5.1): no new service, and every query also filters `status` and `workspaceActive`. Its limits: whole words only (no prefixes, no typo tolerance), English stemming, and a sort by text score that is not tunable. When it stops being enough is §19 Q21; the proposal is: more than 100,000 published listings, or a marketplace search p95 above 300 ms in the k6 profile, or the owner wanting partial words, typos or Hindi matching. Then one search node (the research's suggestion, `multi-tenant-architecture-and-roles.md` §6) fed from `listings`, behind a new adapter.
+
+### 12.4 Worker
+
+Invoices, credit notes, certificates, refunds, payouts and the sweep run in the worker (03 §2.3 S7). PDF time per document is not measured; T10 measures it. The sweep reads only the workspace ids with pending orders, so it costs nothing when there are none.
+
+### 12.5 Cost per sale and per learner
+
+| Line | Arithmetic | Per Rs 499 sale |
+|---|---|---|
+| Gateway | 2 % of the price + 18 % GST on it (`payments-tax-and-law-india.md` §1): 9.98 + 1.80 | Rs 11.78, the platform's cost (D13) |
+| E-mails | 2 (code, receipt) × $0.0001 (SES, `video-live-and-hosting-cost.md` §5) | $0.0002 |
+| Invoice PDF in R2 | 1 write × $4.50 per million; about 30 KB stored (assumed size) × $0.0185 per GB-month | under $0.00001 |
+| Database and jobs | about 15 writes and 3 jobs | within the existing servers |
+
+Public pages served from the CDN cost the servers nothing after the first request per minute. The research's per-learner model (02 §15.3) is unchanged by M21.
+
+### 12.6 Load test
+
+`tests/load/store.js` (k6): `RATE` 300 requests a second for 10 minutes over the marketplace, a workspace page and course pages, against the load database with 2,000 published listings spread over 200 workspaces (`scripts/seed-load.ts` gains them). Passes at p95 < 800 ms and errors < 0.5 % (03 §7.5). Checkout and the webhook are proven by integration tests with the adapter mocked, not by load against the gateway.
+
+## 13. Migration and rollout
+
+- **Existing data:** nothing to convert. No course is on sale until its teacher saves a listing. `lessons.preview` and the new `enrollments` fields are absent on old documents and read as false or empty (queries use `preview: true`, never `preview: { $ne: false }`).
+- **Indexes:** `npm run db:indexes` creates the eleven collections and their indexes before the deploy (03 §8.5).
+- **Order of release:** (1) T1–T4 with no screen; (2) the adapter with test keys and the platform settings, so the store stays closed; (3) listings, public pages and checkout on the test server in the gateway's test mode, the owner walking §17; (4) the owner fills the settings, the accountant's confirmation is recorded, live keys go into production's environment; the gate opens by itself.
+- **Changes to other milestones' code, made here:** M19's `platformSuspend`, `platformRestore` and `platformSetModules` call `setWorkspaceListings`; M20's course rename updates `listings.title`; the cover action updates `listings.coverKey`; M20's completion records queue `courseCertificate`; M19's job wrapper accepts the one platform job.
+- **Switching back:** removing the payment keys closes the store at once through the gate (no new order, no publish); listings stay visible but cannot be bought. Orders, invoices, earnings and payouts are never deleted; refunds and payouts continue once keys are back. Turning `store` off for one workspace hides it as §6.2 says.
+
+## 14. Tasks
+
+Each task updates the documents its change touches in the same commit (03 §2.7): the rows named in its paragraph.
+
+| # | Task | Files | Done when | Commit |
+|---|---|---|---|---|
+| T1 | The money rule | `lib/domain/money.ts`, `lib/domain/money.test.ts` | §10.1, §10.2, §10.7 (TDS), §10.8 vectors pass | `M21(money): split each sale into GST, fee and share to the paisa` |
+| T2 | Store rules | `lib/domain/store.ts`, `lib/domain/store.test.ts` | §10.3–§10.6, §10.9–§10.12 vectors pass | `M21(rules): attribution, order life, invoices, refunds, payouts, reviews and the store gate` |
+| T3 | Schemas | `lib/schemas/store.ts`, `lib/schemas/jobs.ts`, `lib/schemas/uploads.ts` | Zod limits of §5 and §7 tested at their edges | `M21(schemas): inputs and jobs for selling` |
+| T4 | Models and indexes | `lib/models/{listing,order,coupon,earning,payout,payout-account,review,invoice,document-counter,complaint,platform-setting}.ts`; `lib/models/{lesson,enrollment,user}.ts` | `npm run db:indexes` creates them; tenant ones use the plugin; platform-unique indexes as §5 | `M21(models): listings, orders, the ledger, payouts, reviews, invoices` |
+| T5 | Payment adapter | `lib/integrations/payments.ts`, `lib/integrations/payments-browser.ts`, `lib/env.ts`, `.env.example`, `tests/setup.ts`, `scripts/check-bundle.ts` | Step 1 (§9.3) recorded in `PROGRESS.md`; signature and webhook parsing tested with the recorded test-mode bodies | `M21(payments): one adapter for orders, checkout, refunds and webhooks` |
+| T6 | Platform settings, the gate, complaints | `lib/data/platform-settings.ts`, `lib/data/platform-store.ts` (complaints), `app/(platform)/platform/selling/actions.ts`, `app/(public)/legal/contact/actions.ts`, `lib/domain/email-templates.ts` | Gate closed until every value is set; complaint saved with its number and acknowledged | `M21(settings): the seller's details, policies and the store gate` |
+| T7 | Listings and public reads | `lib/data/listings.ts`, `lib/data/store-public.ts`, `app/(app)/courses/[offeringId]/selling/actions.ts`, `lib/cache-tags.ts`, `next.config.ts`, `proxy.ts`, `app/api/covers/[listingId]/route.ts`, `app/api/previews/[lessonId]/route.ts`, M19's suspend, restore and modules actions, M20's rename and the cover action | Publish refused while closed or incomplete; tags expire; suspension hides; two-process tag test (§12.2) | `M21(listings): course pages, previews and the marketplace's reads` |
+| T8 | Checkout and coupons | `lib/data/checkout.ts`, `lib/data/orders.ts` (`createOrder`), `lib/data/coupons.ts`, `app/(public)/explore/[workspace]/[course]/buy/actions.ts`, `app/(public)/go/[...path]/route.ts`, `app/(app)/earnings/coupons/actions.ts` | J2–J4 work against the mocked adapter; limits apply | `M21(checkout): an account, a coupon and an order in one page` |
+| T9 | Payment and fulfilment | `lib/data/orders.ts` (`markPaid`, `fulfilOrder`, `findOrderByGateway`), `app/api/webhooks/payments/route.ts`, `worker/jobs/store.ts`, `worker/index.ts`, `lib/queue.ts` | Every row of J5 passes as an integration test | `M21(orders): enrol once, however the payment is confirmed` |
+| T10 | Invoices and credit notes | `worker/jobs/store.ts`, `worker/pdf.ts` (shared pieces moved from `worker/jobs/test-files.ts`), `lib/models/document-counter.ts`, `app/api/files/[...key]/route.ts` | 20 concurrent sales get consecutive numbers; PDF fields of §10.5; PDF time measured | `M21(invoices): a GST invoice and a credit note from the platform` |
+| T11 | Refunds | `lib/data/orders.ts` (`refundOrder`), `app/(app)/purchases/actions.ts`, `app/(platform)/platform/orders/actions.ts`, `worker/jobs/store.ts` | §10.6 vectors hold end to end; gateway failures retried and surfaced | `M21(refunds): reverse the enrolment, the earning and the invoice` |
+| T12 | Earnings and payouts | `lib/data/payouts.ts`, `app/(app)/earnings/payouts/actions.ts`, `app/(platform)/platform/payouts/actions.ts`, `worker/jobs/store.ts`, M19's job wrapper | Lines claimed once; holds; TDS gate; bank file; paid and failed | `M21(payouts): the ledger, the bank account and the weekly bank file` |
+| T13 | Reviews | `lib/data/reviews.ts`, `app/(app)/purchases/actions.ts`, `app/(public)/explore/[workspace]/[course]/actions.ts`, `app/(platform)/platform/complaints/actions.ts` | Buyers only, one each; held, reported, hidden; averages | `M21(reviews): ratings from buyers, with moderation` |
+| T14 | Certificates | `worker/jobs/store.ts`, `worker/pdf.ts`, `lib/data/results.ts`, `app/(auth)/v/[code]/page.tsx`, `lib/data/completion.ts` (M20) | Issued once on completion; checked publicly; lapses on refund | `M21(certificates): a completion certificate with a public check` |
+| T15 | Public pages | `app/(public)/layout.tsx`, `app/(public)/explore/**/page.tsx`, `app/(public)/legal/**/page.tsx`, `components/listing-card.tsx` | Signed-out 200s with `s-maxage` (§16) | `M21(public): the marketplace, course pages and legal pages` |
+| T16 | Checkout page | `app/(public)/explore/[workspace]/[course]/buy/page.tsx`, `components/pay-button.tsx` | J2–J4 in a browser in test mode | `M21(checkout-page): buy in one page` |
+| T17 | Selling tab | `app/(app)/courses/[offeringId]/selling/page.tsx`, the classroom tabs, the Lessons row menu, `getCourseChecklist` (M20, `lib/data/classroom.ts`), M20's join landing for a paid run | J1 with 1 typed entry | `M21(selling): price, summary, previews and the course link` |
+| T18 | Earnings pages | `app/(app)/earnings/**` , `components/app-nav.tsx` (menu item) | J7 | `M21(earnings): sales, payouts, coupons and the bank account` |
+| T19 | Learner pages | `app/(app)/purchases/page.tsx`, `/learning` certificate link, the course Overview's rating section | J6, J10, J11 | `M21(purchases): orders, invoices, refunds and ratings for learners` |
+| T20 | Superadmin pages | `app/(platform)/platform/{selling,orders,payouts,complaints}/page.tsx`, `docs/04-UX.md` (UX-06 list) | J8, J9, J12 | `M21(platform): selling settings, orders, payouts and complaints` |
+| T21 | Proof | `tests/integration/store-*.test.ts`, `tests/integration/isolation.test.ts`, `tests/e2e/store.spec.ts`, `tests/e2e/ux.spec.ts`, `tests/load/store.js`, `scripts/seed-load.ts` | §15 passes; §16 checked | `M21(tests): the selling journeys, isolation and load` |
+
+**T1–T2.** Only integers; every vector of §10 is a row of an `it.each` table. `splitSale` also has a property test over every amount from 0 to 1,000,000 paise at both rates: `gst + fee + share === amount` and every part ≥ 0.
+
+**T4.** Update 02 §7.2 (the platform-wide collections and why) and 02 §7.4 (the new `acrossWorkspaces` files). The orders' `ref` and `gateway.orderId`, and `enrollments.certificate.code`, are platform-unique random references (02 §7.4): T4 checks how M19's plugin is told so.
+
+**T5.** Step 1 is the verification of §9.3, before any code. Record in 03 §8.2 the four env vars, in 03 §5.6 the secret names for the bundle scan, in 03 §2.5 and the layer table the browser half (§19 Q25), in 02 §14 the adapter row ("Razorpay, plain `fetch`, Standard Checkout"). If step 1 finds that `payment=()` blocks the gateway's window, relax `Permissions-Policy` for `/explore/*/*/buy` only and record it in 03 §5.7.
+
+**T6.** The settings schemas carry no default for any seller, grievance, tax or policy value: an empty value stays empty and the gate names it. Rules and fees default to the proposals (7 days, 7 days, Monday, 72 hours, 5 %, 20 %), each an `@owner` question.
+
+**T7.** `getCoursePage` must not read the session. Add the `public` profile to 03 §1.3 and the cache rows to 02 §6.3. Test, with two web processes and Redis, that publishing on one makes the other serve the new page within the profile's time (§12.2).
+
+**T9.** The webhook answers within the gateway's 5 seconds: verify, `findOrderByGateway`, `markPaid` (one conditional update), enqueue `storeFulfil`, 200. 03 §4.3 gains the route; 02 §11 the jobs and the scheduler; 03 §4.5 their ids.
+
+**T10.** Move `writePdf`, the certificate frame and `pdfSafe`'s callers' shared drawing into `worker/pdf.ts` (two users now: test files and store documents, 03 §2.2). The invoice is drawn with the built-in fonts, so `pdfSafe` applies (`lib/domain/test-files.ts:27-36`); the rupee sign is printed as "Rs" there (Windows-1252 has no ₹).
+
+**T12.** The bank-file CSV columns follow §10.7 until §19 Q15 is answered. The payouts job is the M19 wrapper's one platform job (§19 Q26).
+
+**T20.** The policy editor is a full-screen editor (UX-06); add it to UX-06's list in `docs/04-UX.md` with its reason, in this commit (§19 Q24).
+
+## 15. Tests
+
+**Unit** (`npm run test`): every vector of §10 (money, attribution, order life, financial year and numbers, tax split, refunds, payable dates, TDS arithmetic, rupees, review check, rating sums, complaint due date, the store gate, checkout identity); the property test of T1; Zod edges of `lib/schemas/store.ts` (price "0.99" paid → refused; "50000.01" → refused; summary 161 characters → refused; slug "Physics Basics" → refused; coupon "ab" → refused).
+
+**Integration** (`npm run test:integration`, adapter mocked with `vi.mock('@/lib/integrations/payments')`):
+
+- Two-workspace leak cases for every new DAL function of §8.2 (03 §7.3): a member of workspace A never sees B's listing drafts, orders, coupons, earnings, payouts, bank account or reviews; the public reads show B's published listings only while B is active.
+- J5 as tests: browser first; webhook first; webhook twice; replayed body; late payment after `failed`; authorised but not captured; amount mismatch; run full → refund started.
+- One sale, one refund: the ledger sums to the amount, then to 0; the credit note references the invoice.
+- 20 concurrent fulfilments → invoice numbers 1 to 20 with no gap or repeat.
+- Payouts: prepare twice in a row → the second takes nothing; a line written during preparation is not lost; failed payout releases its lines; held account skipped; tax unconfirmed → CONFLICT.
+- Permissions: Admin's `changePayoutAccount` → FORBIDDEN; Teacher's `saveListing` → FORBIDDEN; `store` off → the DAL behaves as if nothing exists.
+- Each action: bad input → VALIDATION; wrong permission → FORBIDDEN; another workspace's id → not found; success writes its audit entry (§11.7).
+- `acrossWorkspaces` allow-list test passes with the new files and fails if one more is added.
+- The raw `payoutAccounts` document contains no account number or PAN in clear text.
+
+**End to end** (`tests/e2e/store.spec.ts`, gateway in test mode on CI only when its test keys are present; otherwise against a stub page served by the fake server that returns signed results made with the test secret):
+
+1. J1: a teacher publishes a course page (after the superadmin fills the settings in a fixture).
+2. J2: a second browser follows the own link, buys with the code from Mailpit, lands in the course; the teacher's Sales shows "Own link" and the share ₹401.74.
+3. J3: a signed-in learner buys from `/explore` by search; "Marketplace", share ₹338.30.
+4. J4: a free course enrols without the gateway.
+5. J6: the learner refunds; the course disappears from My learning; the credit note downloads.
+6. J8: the superadmin prepares payouts (time moved past the window in the fixture), downloads the bank file, marks one paid.
+7. J10–J12: a review appears with its rating; a completion makes a certificate checked at `/v/<code>`; a complaint gets its acknowledgement e-mail.
+8. The count of typed entries in J2 is asserted (6, plus the coupon).
+
+**UX** (`tests/e2e/ux.spec.ts`, M20): every route of §7 at 1366×768 and 360×800.
+
+**Load** (`tests/load/store.js`): §12.6.
+
+## 16. Acceptance criteria
+
+| Id | Criterion | Checked by |
+|---|---|---|
+| AC-M21-01 | Every vector of §10 passes, including Rs 499 own link 7,612 / 2,114 / 40,174 and marketplace 8,458 / 33,830 | `npm run test` |
+| AC-M21-02 | For any amount 0–1,000,000 paise at 5 % and 20 %, `gst + fee + share = amount` | `npm run test` (property test) |
+| AC-M21-03 | Signed out, `/explore`, `/explore/<workspace>` and `/explore/<workspace>/<course>` answer 200 with no `Set-Cookie`; the last two carry `s-maxage` | `curl -sI` against `npm run start:local` |
+| AC-M21-04 | A draft, removed, suspended-workspace or `store`-off listing is never shown by any public page or search | integration |
+| AC-M21-05 | A new learner buys through the own link with 6 typed entries; the order is `fulfilled`, `source: 'link'`, fee 2,114 on 49,900 | e2e J2 |
+| AC-M21-06 | A marketplace purchase is `source: 'marketplace'` with fee 8,458 on 49,900 | e2e J3 |
+| AC-M21-07 | Browser first, webhook first, webhook twice or replayed: exactly one enrolment, one sale line, one invoice | integration |
+| AC-M21-08 | A webhook with a bad signature gets 401 and changes nothing; a captured amount that differs is never fulfilled | integration |
+| AC-M21-09 | Invoices are numbered `INV/<fy>/<6 digits>`, consecutive under 20 concurrent sales, with the fields of §10.5; each refund gets a credit note referencing its invoice | integration; open one PDF |
+| AC-M21-10 | A refund inside the window drops the enrolment, writes the negative line, hides the review and voids the certificate; after the window it is refused with the date | integration + e2e J6 |
+| AC-M21-11 | Payouts take each due line once; a failed payout returns its lines; a held account and an unconfirmed tax rate stop a payout | integration |
+| AC-M21-12 | Changing the bank account needs `store.payouts` and the password, e-mails the Owner, holds payouts 72 hours, and stores no clear account number | integration; inspect the document |
+| AC-M21-13 | Only buyers review, once each; a review with a link is held; averages follow §10.9 | integration |
+| AC-M21-14 | Completing a course in a `store` workspace gives one certificate whose `/v/<code>` page is valid until a refund | e2e |
+| AC-M21-15 | With any required platform setting empty, publishing and ordering are refused and `/explore` says "Courses open for sale soon." | integration |
+| AC-M21-16 | `/legal/contact` shows the seller and grievance officer; a complaint gets its number on screen and its acknowledgement e-mail within a minute | e2e (Mailpit) |
+| AC-M21-17 | Every new DAL function has a two-workspace case, and the `acrossWorkspaces` allow-list test passes | `npm run test:integration` |
+| AC-M21-18 | Admin cannot change the bank account; Teacher sees no Earnings; with `store` off its menu, tab, checklist steps and public pages are gone | integration + e2e |
+| AC-M21-19 | `tests/load/store.js` meets p95 < 800 ms at 300 requests a second | k6 report in `PROGRESS.md` |
+| AC-M21-20 | **UX:** every screen of §7 has the pattern and each field the control §7 gives it, citing 04-UX; `tests/e2e/ux.spec.ts` passes on all of them at 1366×768 and 360×800; the checkout opens no modal of ours; no pill or chip chooses anything | e2e + the reviewer's walk of §7 |
+| AC-M21-21 | `npm run check:bundle` passes and finds none of the three new secrets | command |
+| AC-M21-22 | 02 §6.3, §7.2, §7.4, §11, §14 and 03 §1.3, §2.5, §4.3–§4.5, §5.3, §5.5–§5.8, §8.2 describe what was built | `git log -p` of the task commits |
+| AC-M21-23 | From sign-up to a course on sale takes at most 9 typed entries: M20's count plus the price (01 §9 rule 8) | e2e, counted in the J1 journey |
+
+## 17. Validation checklist
+
+- [ ] As superadmin, open `/platform/selling`: the banner lists what is missing. Fill every section; tick the accountant's confirmation with a date. The banner says "The store is open."
+- [ ] Each section shows read-only values with **Edit**; each modal fits the laptop screen without scrolling; a policy opens the full-screen editor.
+- [ ] As a teacher, name a course (M20), add a video, publish it. On **Selling** set ₹499 (the summary is optional); mark a lesson **Make free preview** from the Lessons tab; **Publish course page**; accept the teacher terms. Count the typed entries from sign-up: M20's 7 or 8 plus the price, under 10 (01 §9 rule 8).
+- [ ] Signed out in another browser, open the course from **Your link**: the page shows the price with GST included, the outline, the free preview plays.
+- [ ] Buy with a new e-mail: e-mail, name, phone, State, the tick, the code: 6 entries. Pay with the gateway's test UPI. "You're in." **Start learning** opens the lesson.
+- [ ] The receipt and GST invoice arrive by e-mail; the invoice shows the platform as seller, the GSTIN, the number `INV/26-27/000001`, ₹422.88 + ₹76.12 = ₹499.00.
+- [ ] The teacher's **Earnings → Sales** shows "Own link", your share ₹401.74; the row's panel shows the split and "Payable on" seven days later.
+- [ ] From `/explore`, search a word of the summary, buy as a signed-in learner: "Marketplace", share ₹338.30.
+- [ ] Close the browser right after paying on a third purchase: the enrolment and the e-mail still arrive.
+- [ ] Create coupon LAUNCH20 (20 %) and buy with it: ₹399.20, "Coupon", 5 %.
+- [ ] As a learner, open **Purchases**, request a refund: the confirm names the amount and what happens; the course leaves My learning; the credit note arrives once the gateway confirms.
+- [ ] Rate a course 4 stars with a review; it shows on the public page with "4.0 out of 5 · 1 rating". Post a review with a web address: it is held.
+- [ ] Finish a course: the certificate arrives; its QR code opens `/v/<code>` as valid. After refunding that order the page says "No longer valid".
+- [ ] As Owner, change the bank account: the password is asked, the e-mail arrives, the Payouts tab says when payouts to it start. As Admin, there is no **Change bank account**.
+- [ ] As superadmin, with time past the window (test server clock or fixture), **Prepare payouts**: a held workspace is listed as held; download the bank file; **Mark paid** one with a reference; the Owner receives the e-mail.
+- [ ] Raise a complaint from `/legal/contact`: number on screen, acknowledgement e-mail; it appears on `/platform/complaints` with its due date; reply and resolve it.
+- [ ] Suspend the workspace (M19): its course page and listing disappear from `/explore`; restore it: they return.
+- [ ] On a phone (360×800) and a laptop (1366×768), every M21 screen shows its main information and main button without scrolling; lists open rows in side panels; New and Edit open modals; nothing is chosen by a pill; the checkout has no modal of ours.
+
+## 18. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Tax or invoice details turn out wrong after sales | Nothing sells until the accountant's confirmation is recorded (§10.11); every rate and rule is stored on each order and invoice, so a correction is a new credit note and invoice, never an edit |
+| A paid learner is not enrolled (lost webhook, crash between steps) | Three paths to the same idempotent fulfilment: browser, webhook, 15-minute sweep that asks the gateway; `paid` orders older than 2 minutes are fulfilled by the sweep |
+| Double enrolment, double earning or double invoice | Forward-only conditional transitions; unique indexes on enrolment, sale line, invoice per order |
+| The gateway disables our webhook after 24 hours of failures | The sweep keeps orders correct meanwhile; failed jobs and webhook errors show on `/platform/health` (M19); the gateway e-mails its alert address |
+| A popular course passes 1,000 buyers (the run cap) | Checkout refuses before payment with a plain message; a paid order that cannot enrol is refunded automatically; §19 Q23 to lift the cap |
+| Bank details leak from a database copy | Sealed with a key the database does not hold; masked everywhere; only the worker opens them |
+| Payout to a hijacked account | Password, e-mails to the Owner, 72-hour hold, audit |
+| Refund after payout leaves a negative balance the workspace never repays | The ledger nets it against later sales; a workspace with a long negative balance is visible on the console; recovery terms are in the teacher terms (counsel) |
+| Chargebacks are invisible to the system | The superadmin records them as adjustments; §19 Q27 proposes subscribing to the gateway's dispute events |
+| Public pages served stale after a change | Tags expire server copies at once; the CDN at most 60 seconds; checkout reads live |
+| Text search is not good enough | Measured trigger to add a search node (§12.3, §19 Q21) |
+| The gateway changes its API or prices | One adapter; T5's recorded bodies as fixtures show the change in tests; fees are read from each payment |
+| Support load lands on the platform as seller | Published policies, the complaint form with due dates, the Needs attention list |
+
+## 19. Open questions
+
+The legal and tax items come from `payments-tax-and-law-india.md` §9 and the research report's open questions; none is settled here.
+
+| # | Question | Tag | Recommended answer | Blocks |
+|---|---|---|---|---|
+| Q1 | Does Aaksharkul register for GST as the supplier and e-commerce operator, and are the invoice's particulars (§10.5), an electronic invoice without signature (rule 46(q) proviso) and "ORIGINAL FOR RECIPIENT" enough? | @owner (CA) | Confirm §10.5 as written | The store gate's confirmation, so every paid sale |
+| Q2 | Rounding: taxable value half up to the paisa with GST as the remainder (§10.1); the odd paisa in CGST (§10.5); no rounding line | @owner (CA) | Accept | First sale |
+| Q3 | Place of supply for a learner in India: the State they give (proposed) or the supplier's location when no address is on record; is the State field needed at all | @owner (CA) | Keep the State: one field, and it serves either answer | First sale (the field could be removed) |
+| Q4 | Numbering: one series per financial year, 6 digits, restarting each April; credit notes in their own series; a second series past 999,999; no daily consolidated invoice | @owner (CA) | Accept | First sale |
+| Q5 | Learners outside India: export or OIDAR treatment | @owner (CA) | India only at launch; the State list has no "outside India" | Foreign sales (out of scope) |
+| Q6 | Free and 100 %-coupon orders: no invoice because there is no consideration? | @owner (CA) | Accept | Free enrolments' paperwork |
+| Q7 | Tax deducted on payouts while the platform is the seller: section, rate, base (the share; GST included or not), at credit or at payment, thresholds, the no-PAN rate under the 2025 Act, Forms 140 and 131 | @owner (CA) | Deduct at payment on the share until told otherwise | Every payout (§10.7) |
+| Q8 | Minors: the age gate and parental consent (LCH-04) are in M26; the research asks for them before the first paid sale | @owner (counsel) | Move LCH-04's age gate before the first live sale; terms say a parent buys for anyone under 18 | Nothing in M21's code; the launch date |
+| Q9 | Reverse charge on content supplied by teachers, and GST on a registered workspace's share | @owner (CA) | Ask before the first payout to a GST-registered workspace | Payouts to registered workspaces |
+| Q10 | Can the platform claim back the GST on the gateway's fee (01 §8) | @owner (CA) | — | Nothing in code |
+| Q11 | Is Aaksharkul also a marketplace under rule 5; what the teacher terms and seller undertaking must say | @owner (counsel) | Meet both rule 5 and rule 6 duties, as built | The policies, so the store gate |
+| Q12 | How long an arrival by the workspace's link counts for 5 % | @owner | 7 days, a setting | Nothing (default in place) |
+| Q13 | Does any coupon make a sale 5 %, even one advertised on the marketplace page; a minimum discount? | @owner | Any coupon counts (D13's words); revisit with data | Nothing |
+| Q14 | Hold on payouts after a bank account change | @owner | 72 hours, a setting | Nothing |
+| Q15 | The company's bank and its bulk-payment upload format | @owner | Tell us the bank; T12 maps the CSV to its template | The bank file's final format (a generic CSV until then) |
+| Q16 | Refund window, and a third refund in 90 days going to a person; any limit on how much was watched | @owner | 7 days; the 3-in-90 rule; no watch limit at launch | Nothing |
+| Q17 | Payout day and a minimum payout | @owner | Monday; no minimum | Nothing |
+| Q18 | Price ceiling Rs 50,000 (keeps invoices under rule 46(e)'s address requirement) | @owner | Accept | Nothing |
+| Q19 | Should a course be sellable by its own link without appearing in the marketplace | @owner | Not now; STO-03 lists every published course | Nothing (out of scope) |
+| Q20 | Per-workspace fee rates (the approved plan's `Workspace` had "fee rates") | @owner | One platform rate pair, stored on each order | Nothing |
+| Q21 | When to replace the text index with a search node | @owner | Past 100,000 listings, p95 above 300 ms, or a wish for partial words, typos or Hindi | Nothing now |
+| Q22 | Export of a teacher's sales and students (research gap 5, not in the register) | @owner | Add an STO id and build it next | Nothing |
+| Q23 | Lift the 1,000-enrolment cap for runs that sell (`lib/schemas/structure.ts:415`) | @owner, @dev | Lift it for runs without `structure` and `evaluation`, with the roster paged | Courses above 1,000 buyers |
+| Q24 | Add "the platform's policies" to UX-06's full-screen editors | @owner | Accept: each policy is several screens of text | T20's policy editor |
+| Q25 | The browser half of the payment adapter in `lib/integrations/payments-browser.ts`, imported by one UI file | @dev | Accept as the one exception, recorded in 03 | T5, T16 |
+| Q26 | M19's job wrapper running one platform job (`storePayouts`) without a workspace; and M19's job ids written with `:` (M19 §8, sweeps) against 03 §4.5's "never `:`" | @dev | Allow named platform jobs; use `-` in ids | T9, T12 |
+| Q27 | Subscribe to the gateway's dispute events and show chargebacks under Needs attention | @dev | Yes, after T5 step 1 lists their payloads | Nothing |
+| Q28 | Abandoned checkouts: an unpaid order older than 3 days becomes `failed`; nothing is e-mailed (01 §10.2) | @owner | Accept | Nothing |

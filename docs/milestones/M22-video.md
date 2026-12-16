@@ -1,0 +1,869 @@
+# M22 · Video delivery and protection
+
+| | |
+|---|---|
+| Depends on | M19 (tenancy, viewer, storage keys with the workspace id, job payloads with `workspaceId`, the account's `phone`, digits with country code such as `+919812345678`, never shown to a workspace); M20 (the one-page Settings with its sections, the module registry, the reshaped lesson pages, its beacon changes `videoDone`/`settleCompletion`, `tests/e2e/ux.spec.ts`); M21 (`lessons.preview`, `previewFor(lessonId)` in `lib/data/store-public.ts`, the course page's preview modal, the phone asked at checkout). M23 builds on this file: it signs broadcast links with `presignMany` and shares one video file between batches (§8.5 handles that) |
+| Requirements | VID-01, VID-02, VID-03, VID-04, VID-05, VID-06, VID-07, VID-08 (`01-PRODUCT.md` §12.4) |
+| Decisions | D15 (free deterrents now, DRM later), D4 (cost at high load decides the technology), D1 (records live), D11 (built for the solo teacher who sells); win W9 (`01-PRODUCT.md` §5) |
+| Modules | none added. `core` gates lessons, playback and the new `video` settings group; `store` gates preview playback (M21) |
+| Permissions | none added. `workspace.settings` edits the Video section; inside a course, access stays record-based (`offeringAccess`) |
+| Collections | new: `videopackages`. Changed: `lessons` (+`stream`; `lowKey` and `transcode` removed in T12); settings (+ key `video`) |
+| Routes | new: `GET /api/video/[lessonId]/[playlist]` (master and media playlists); `GET /api/mobile/v1/courses/[offeringId]/content/[lessonId]/stream` (the app's start of playback). Changed: `POST /api/beacon`, `GET /api/files/[...key]`, `GET /api/mobile/v1/courses/[offeringId]/content/[lessonId]`, the lesson page and the content list under `app/(app)/courses/[offeringId]/content/**`, the settings page (M20), the preview modal of M21's course page `/explore/[workspace]/[course]`. Removed: M21's `GET /api/previews/[lessonId]` (it redirects to an MP4; M21 §7 says "M22 replaces it with its expiring HLS links") |
+| Packages | added: `hls.js` **1.7.5** (Apache-2.0), imported only as `hls.js/light`, on the first press of Play. Reason: desktop Firefox and Edge have no native HLS and desktop Chrome only from version 142, and native HLS gives a page no way to choose a quality (VID-02). It goes into `03-ENGINEERING.md` §1.2 and out of §1.4 ("hls.js, video.js — not used") in T9's commit |
+| Env vars | — |
+| Components | none added; `video-player` changes (its inventory row in `03-ENGINEERING.md` §6.4 is rewritten in T9); `AutoRefresh` gains one call site |
+
+## 1. Goal
+
+A learner on an Android phone with a 1.5 GB daily data cap opens a paid lesson and it starts at once, at the lowest quality, then climbs as far as the connection and their data allow. The same video plays sharp on a laptop. The learner can always pick a quality, and the menu says what each one costs in data. Today one 480p copy and the full original are offered as two MP4 files that anyone holding the link can download.
+
+The teacher's paid video becomes hard to share casually. It is cut into 6-second pieces, never one file. Every link to a piece or a list of pieces stops working within minutes to an hour. The learner's name and phone number (or e-mail) drift across the picture, so a screen recording posted to Telegram names its source. When a learner's account plays on more devices than the workspace allows, the device that started first stops. This is decision D15: free deterrents now, paid DRM later. The research is plain that none of these stops a determined screen recorder, and neither does DRM on desktop web.
+
+At the end: every uploaded video, old or new, is packaged as HLS at 240p, 360p, 480p and 720p, or up to the source's own height when that is lower. It is served from R2 by links that expire, with no MP4 of a lesson reachable by a learner. Originals sit in R2 Infrequent Access, kept only to package again. Delivery costs about $0.0002 per learner-hour in R2 reads. A learner pays about ₹0.8 an hour of mobile data at 240p and ₹2.1 at 480p.
+
+## 2. Grounding
+
+### 2.1 Requests, decisions and research
+
+| Source | What it says | What it means here |
+|---|---|---|
+| R1 | "make it blazing fast … very cheap yet very optimal and highly scallable" | Playback starts from the lowest rung; no file passes through Next.js; the extra web CPU per learner-hour is measured (§12) |
+| R8 | "extremely cheap for student" | Phones start at 240p and Auto stops at 480p unless the learner asks for more; the menu shows data per hour (§10.2) |
+| D4 | "better cheap very scalable tech which cost pennies for very high load" | Keep R2 (zero egress) and the existing ffmpeg worker; no managed video service |
+| D15 | "Free deterrents now, DRM later": expiring links, streaming pieces instead of one file, a moving watermark with name and phone, a limit on simultaneous sign-ins | VID-03, VID-01/VID-06, VID-04, VID-05. Paid DRM stays out (`01-PRODUCT.md` §10.2) |
+| W9 | "video that adapts to a weak connection, 240p to 720p" against "a single 480p copy" | VID-01, VID-02 |
+| `video-live-and-hosting-cost.md` §1, arithmetic | Assumed lecture bitrates, audio included: 240p 250 kbps, 360p 450, 480p 670, 720p 1,400. GB per hour = kbps × 0.00045. At ₹6.95 a GB (TRAI Jul–Sep 2026, one third-party source, unverified): ₹0.8, ₹1.4, ₹2.1, ₹4.4 an hour | The ladder's caps (§10.1); the data hints in the quality menu (§10.2) |
+| same §1 | R2 Standard $0.015 per GB-month, $0.0185 from 1 Jan 2027; Class A $4.50 and Class B $0.36 per million; IA $0.01 per GB-month, $0.01 per GB retrieval, operations $9.00 and $0.90 per million | Re-checked on the R2 pricing page on 16 Dec 2026: all match. Also found: IA has a **30-day minimum**; the free tier does not apply to IA; `DeleteObject` is free; `CopyObject` is Class A; only Standard's price changes in 2027 |
+| same §1, delivery | "HLS with 6-second segments, so 600 segment reads plus about 20 playlist reads an hour, 620 in all"; R2 delivery $0.0013 per learner-month (6 hours at 480p) | 6-second segments; here playlists are built from MongoDB, so 600 R2 reads an hour (§12.3) |
+| same §1, inference | "Infrequent Access storage suits originals that are kept only for re-encoding" | VID-08 (§8.4) |
+| same §2 | DRM costs about $99–100 a month flat (Gumlet, a vendor, May 2026) and "Screen Grab Protection is not available on Widevine clients with L3" (Bunny docs). The free deterrents are "the note's engineering judgement, not sourced findings". "HLS AES-128 encryption hands the key to the browser. It defeats casual download extensions and nothing more" | No AES-128 (§3.2); the limits are stated to the owner (§11.3) |
+| same §2 | Telegram is the main channel for pirated test-prep video; "5,000 groups, ₹2,000 crore" is single-source, unverified | Why the watermark carries the phone number |
+| same §6 | Catalogue stored "at 1.5 GB an hour (original plus renditions)" | **Conflict:** at the note's own caps the four renditions alone are 1.25 GB an hour (§12.2). Kept visible; the measured size is lower |
+| same, gaps | "Whether Cloudflare's CDN terms allow caching HLS segments from R2 on a free plan must be confirmed" | Option (a) in §9.2 does not use the CDN for segments, so the question does not arise for M22. Checked anyway: §9.2 |
+| `product-and-usability-evidence.md` §2 | "88.8% used an Android phone, and low bandwidth and data cost were the main problems" (probable source, not confirmed); 52% of Indian Coursera learners on mobile; short videos (under 6 min, contested) | Phones start low (VID-02); the player must fit a 360×800 phone (UX-21) |
+| `creator-and-coaching-market.md` §4 | "DRM does not stop screen recording; per-user watermarks trace leaks" (Kinescope, vendor) | VID-04 |
+| `research/2026-12-product-and-architecture.md`, Release 1 | M22 P1: ladder, signed URLs, watermark, concurrent-session limit, "360p or 480p by default on mobile", originals in IA. P2: per-workspace storage and transcode quotas | P1 is this milestone. P2 is LCH-06/LCH-07 (M26), §3.2 |
+| `04-UX.md` (binding, 16 Dec 2026) | Read first (UX-01), modals for edit (UX-04), the control fits the data (UX-15, UX-16), little scrolling (UX-21) | §7 gives each screen its pattern and each field its control |
+
+### 2.2 Facts from the code
+
+| Fact | Where |
+|---|---|
+| The worker makes one 480p MP4: `scale=-2:480`, H.264 Main, `yuv420p`, `-preset veryfast -crf 28 -maxrate 700k -bufsize 1400k`, AAC 64 kbps mono, `+faststart` | `worker/jobs/media.ts:16-21` |
+| The poster frame: one frame 640 px wide, a tenth into the video | `worker/jobs/media.ts:24-27`; `frameAtSec` in `lib/domain/uploads.ts:52-54` |
+| Every write names the file the job was made for; a replaced video's job writes nothing and deletes what it uploaded; the worker expires `content:<offeringId>` | `worker/jobs/media.ts:47-57` |
+| Media concurrency is 1 per worker process; after the last retry the lesson is marked `failed` | `worker/jobs/media.ts:82-103` |
+| Media queue: 5 tries, exponential from 30 s | `lib/queue.ts:103-114` |
+| Job id `transcode-<lessonId>-<file uuid>`; a new lesson is `transcode: 'pending'` | `app/(app)/courses/[offeringId]/content/actions.ts:85-91`, `:252-258` |
+| A video can be replaced only until a student has watched any of it; delete removes `fileKey`, `lowKey`, `frameKey`, `thumbKey` | same file `:294-328`, `:393-428` |
+| **A learner's player plays the original upload** (`src={fileSrc(video)}`) as "HD", the 480p copy as "Data saver" | `app/(app)/courses/[offeringId]/content/[lessonId]/page.tsx:695-701`; `components/video-player.tsx:46-49`, `:278-279` |
+| The teacher's preview plays the original and the copy the same way | `page.tsx:526-539` |
+| The lesson page is live (`await connection()`) | `page.tsx:82` |
+| A phone starts in Data saver unless the viewer chose otherwise (`max-width: 767px`) | `components/video-player.tsx:40`, `:84` |
+| Progress goes by `navigator.sendBeacon` every 30 s, on pause, on hide and `pagehide`, only with `lessonId` | `components/video-player.tsx:41`, `:288-297`, `:340-352` |
+| An expired link is recovered once by reloading with `?fresh=n` at the same place | `components/video-player.tsx:300-315` |
+| Full screen is requested on the player's box, so overlays stay; on an iPhone it falls back to `webkitEnterFullscreen`, the video alone | `components/video-player.tsx:459-475` |
+| A mini window (picture-in-picture) is offered where the browser has it | `components/video-player.tsx:255-259`, `:477-482` |
+| The beacon answers 204; only an enrolled student of a non-draft run records progress; limit 120 per 10 min per user | `app/api/beacon/route.ts:82`, `:96-100`, `:159` |
+| `/api/files` answers a 302 to a presigned GET of 600 s with `Cache-Control: private, max-age=300`; for `lesson-video` it serves `fileKey`, `lowKey` and `frameKey` to staff and to learners of published lessons | `app/api/files/[...key]/route.ts:33-37`, `:74-95`; `lib/integrations/storage.ts:58-72` |
+| Keys are `<purpose>/<contextId>/<userId>/<uuid>.<ext>`; derived files sit beside the original (`-480p.mp4`, `-frame.jpg`) | `lib/domain/uploads.ts:14-15`, `:41-44`. M19 puts the workspace id in front (`02-ARCHITECTURE.md` §5.3) |
+| `lesson-video` uploads: MP4 or WebM, at most 2 GB | `lib/schemas/uploads.ts:22` |
+| Lesson fields: `fileKey`, `durationSec`, `lowKey`, `transcode` (`pending`, `ready`, `failed`), `frameKey`, `thumbKey` | `lib/models/lesson.ts:19-31` |
+| Progress rows: merged ranges, `watchedSec`, `progressPct`, `lastBeaconAt` | `lib/models/lesson-progress.ts:3-22` |
+| The lesson tree is cached (`'use cache'`, `facts`, tag `content:<offeringId>`) and carries `transcode` | `lib/data/content.ts:46-91` |
+| **The student app gets both the original and the copy**: `file: { key: fileKey, … }` and `lowKey`; it presigns either through `/files/url` (600 s, JSON) | `app/api/mobile/v1/courses/[offeringId]/content/[lessonId]/route.ts:21-22`; `app/api/mobile/v1/files/url/route.ts:21-33` |
+| The app's beacon is the web's, re-exported | `app/api/mobile/v1/beacon/route.ts:3` |
+| `getViewer()` reads the cookie, else the app's bearer token | `lib/auth/session.ts:57-68` |
+| Live recordings: LiveKit RoomComposite egress writes one MP4 straight to the bucket; `/api/files` serves it to the class or the meeting's people | `lib/integrations/live.ts:180-207`; `lib/data/recordings.ts:7-23`; `components/recording-list.tsx:21`; `app/api/files/[...key]/route.ts:136-149` |
+| Bucket CORS: `GET`, `PUT`, `HEAD` from `APP_URL` only | `scripts/s3-setup.ts:34-48` |
+| Settings: `whole(fallback, min, max, unit)` gives the messages "Use 1 to 5 devices."; the `lessons` group holds `completePct` | `lib/schemas/settings.ts:26-32`, `:92-101` |
+| BullMQ 6.3.13: "jobs with no explicit priority are processed before prioritized jobs" | `node_modules/bullmq/dist/esm/interfaces/base-job-options.d.ts:11-17` |
+| `S3RequestPresigner` can be built from an S3 client's config (README); `getSignedUrl` takes `expiresIn` per call | `node_modules/@aws-sdk/s3-request-presigner/README.md`, `dist-types/presigner.d.ts` |
+| `ffmpeg-static` 5.3.0 pins release `b6.1.1`; the macOS binary on the development machine reports **ffmpeg 6.0** | `node_modules/ffmpeg-static/package.json`; `ffmpeg -version` |
+| The e2e fixture is H.264 Main 320×180 at 15 fps with AAC 22.05 kHz mono, 6 s, and already plays in the e2e Chromium | `tests/e2e/fixtures/lecture.mp4`; `tests/e2e/content.spec.ts:107-113` |
+
+### 2.3 Measured for this file (16 Dec 2026, development Mac, Apple silicon, Node 24.21)
+
+Run in a scratch folder against the installed packages. Nothing in the repository was run or changed.
+
+| What | Result |
+|---|---|
+| One ffmpeg 6.0 pass, four rungs, fMP4 HLS, 61.5 s of synthetic 1080p30 with audio (§10.1 arguments) | 4.34 s wall, 30.4 CPU-seconds: **0.49 CPU-seconds per second of video**. Output 11.1 MB in all: 240p 1.2 MB, 360p 1.8 MB, 480p 2.6 MB, 720p 5.3 MB, all below their caps |
+| Master playlist written by ffmpeg | `BANDWIDTH` = (video maxrate + audio) × 1.1: 275,000 / 495,000 / 737,000 / 1,540,000; `CODECS` filled (`avc1.4d4015`…`avc1.4d401f`, `mp4a.40.2`); `EXT-X-VERSION:7` |
+| Layout written | `master.m3u8`, `<rung>.m3u8`, `<rung>/<n>.m4s`; init files `init_<i>.mp4` with several rungs but **`init.mp4` with one rung**. So the worker reads the names from the playlists |
+| Segments | `EXTINF:6.000000` each and the remainder last (61.5 s → ten of 6 s and one of 1.5 s) |
+| One poster call with `-vf showinfo,scale=640:-2` | Prints the display size after rotation (`s:1080x1920` for a phone video with a 90° rotation flag) and the input's streams (whether there is audio) |
+| `fps=fps='min(source_fps,30)'` | 60 fps in → 30 fps out; 15 fps stays 15 |
+| Presigning 600 segment URLs | `getSignedUrl`: 44 ms (73 µs a URL). `S3RequestPresigner` built from the client's config: **10 ms (17 µs a URL)**. An HMAC token: 0.6 ms. One presigned URL is 526 characters |
+
+## 3. Scope
+
+### 3.1 In
+
+| Id | In one line |
+|---|---|
+| VID-01 | The worker packages each uploaded lesson video in one ffmpeg pass as fMP4 HLS, 6-second segments, at 240p, 360p, 480p and 720p, each rung capped at the source's short side (§10.1) |
+| VID-02 | `hls.js` (or native HLS on an old iPhone) adapts the rung; a gear menu offers Auto and every rung with its data per hour; phones start at 240p, and Auto stops at 480p on a phone (§10.2) |
+| VID-03 | Master and media playlists come only from `/api/video/…` with a sealed ticket; every segment is a presigned R2 GET that expires 10 minutes plus its place in the video later (§10.3) |
+| VID-04 | A watermark of the learner's name and phone number, or e-mail without a phone, moves across the picture every 10 seconds and stays in full screen (§10.5) |
+| VID-05 | A workspace setting "Devices at once" (default 2, from 1 to 5); playback sessions in Redis, kept alive by the beacon; a new one stops the oldest (§10.4) |
+| VID-06 | No MP4 of a lesson video reaches anyone: `/api/files` and the app's `/files/url` refuse originals and copies; the app gets a stream URL instead (§8.3, §8.6) |
+| VID-07 | An hourly sweep queues every video without a current package, behind new uploads, until none is left; nobody does anything (§8.5) |
+| VID-08 | Once nothing streams originals (Release C, §13), each original moves to R2 Infrequent Access and is read again only to package anew (§8.5 step 9, T12) |
+
+### 3.2 Out
+
+| Out | Why |
+|---|---|
+| Paid DRM (Widevine, FairPlay) | D15: "DRM later", an add-on; `01-PRODUCT.md` §10.2 |
+| HLS AES-128 encryption | Not in D15's list; the key goes to the browser, so it adds nothing over expiring links (`video-live-and-hosting-cost.md` §2) |
+| Packaging live-class and meeting recordings | VID-01 says "each uploaded video"; recordings are made by LiveKit, not uploaded. Question Q3 (§19) |
+| The student app's own player, watermark and quality menu | The app is another repository. M22 gives its API (§8.6); Q4 |
+| Per-workspace storage and transcode quotas | LCH-06 and LCH-07 (M26); the research report lists them as P2 for M22. M22 records each package's bytes so M26 can count them |
+| Offline download | `01-PRODUCT.md` §10.2: "Native apps beyond the existing student app's API; offline viewing" are out |
+| A per-workspace default quality | Not in VID-02, which gives the choice to the player and the learner. Q8 |
+| 1080p | VID-01 stops at 720p |
+| Edge caching of segments through a Cloudflare custom domain or Worker | Option (c) in §9.2. Not needed at launch cost; Q9 |
+| A teacher downloading their own original | Not asked; Q10 |
+
+## 4. Journeys
+
+Words in quotes are the exact words on screen. "Types" counts what a person enters.
+
+### J1 · A teacher adds a video lesson (types: 1, the title; chooses 1 file)
+
+1. On the course's content, the teacher opens "Add a video lesson" (M20's modal), types the title, drops the MP4 and presses "Add lesson". The upload works as today.
+2. The lesson row shows the label "Preparing…". On the lesson's page, the Video section reads "Preparing your video for streaming. This takes a few minutes. You can leave this page."
+3. A few minutes later (without reloading if the page is open: `AutoRefresh` every 20 s while preparing) the section reads "Ready to stream in 4 qualities, up to 720p." The frame becomes the thumbnail as before.
+4. If it failed: "We could not prepare this video. Replace it with an MP4 file exported again from your editor." and the existing "Replace" button.
+
+### J2 · A learner on an Android phone with mobile data (types: 0)
+
+1. Opens the lesson. The player shows the poster and the big play button. Nothing loads yet.
+2. Presses Play. The video starts at 240p within a few seconds. Their name and phone number ("Asha Rao · +919876543210") show faintly over the picture and move to another place every 10 seconds.
+3. On a good connection the picture sharpens up to 480p and stops there.
+4. Opens the gear: "Speed  1×" and "Quality  Auto (480p)". Taps Quality. The list reads "Auto", "720p · about 0.6 GB an hour", "480p · about 0.3 GB an hour", "360p · about 0.2 GB an hour", "240p · Data saver · about 0.1 GB an hour", with a check beside the current one. Taps "240p". It switches within a few seconds and the choice is remembered on this phone.
+5. Turns the phone sideways and taps "Full screen". The picture fills the screen and the watermark stays.
+6. Progress is saved as today ("It counts as done at 90% watched; skipped parts do not count.").
+
+### J3 · A learner on a laptop (types: 0)
+
+1. Presses Play; Auto starts near 480p and climbs to 720p, never above what the player's size can show.
+2. "Full screen (f)" fills the screen; the watermark moves within it. There is no "Mini window" button on a lesson.
+
+### J4 · The same account on one device too many (types: 0)
+
+1. A learner's workspace allows 2 devices. The learner watches on a laptop; a friend with the same account watches on a phone; a third person presses Play on a tablet.
+2. The tablet plays. Within 30 seconds the first device (the laptop, which started first) pauses and shows over the picture:
+   - heading "Playing on another device"
+   - text "Your account started a video on another phone or computer, so it stopped here. Your course allows 2 devices at a time."
+   - one button, "Watch here".
+3. Pressing "Watch here" plays again on the laptop and stops whichever other device started first.
+
+### J5 · A copied link (types: 0)
+
+1. A learner copies a piece's address or a playlist's address from the browser's developer tools and posts it.
+2. The playlist address needs the learner's session or a ticket that lasts at most the length of the video plus 10 minutes. The opening pieces' addresses stop working 10 minutes after they were made; later ones a little after the time they would play. Anyone opening them then gets "Access denied" from storage.
+
+### J6 · An owner or admin sets "Devices at once" (types: 1)
+
+1. Settings → "Video". The section reads "Devices at once: 2 devices", with the help line "How many phones or computers can play this workspace's videos at the same time for one learner." and an "Edit" button.
+2. "Edit" opens the modal "Edit video settings" with one field, "Devices at once", a number box with "devices" beside it, and the hint "From 1 to 5. When a learner starts one more, the one they started first stops." Buttons: "Save changes" and "Cancel".
+3. Typing 7 shows beside the field "Use 1 to 5 devices." Typing 1 and saving closes the modal and shows "Devices at once: 1 device" with "Saved.".
+4. It applies at the next Play of each learner; nobody playing is stopped by the change itself.
+
+### J7 · Existing videos (types: 0)
+
+Nobody does anything. Before the new player is switched on (§13), the worker packages every existing video in the background, behind new uploads. Learners keep playing the old file until then and never see a waiting state for an old video.
+
+### J8 · A teacher or assistant previews a lesson (types: 0)
+
+Same player as the learner's, with the quality menu, without the watermark, without a device limit and without progress being recorded.
+
+### J9 · A visitor plays a free preview lesson (M21) (types: 0)
+
+On the public course page, "Free preview" opens M21's modal and the lesson plays in the same player, with adaptive quality and the quality menu, signed in or not. A preview has no watermark and no device limit (§7.5).
+
+## 5. Data model
+
+### 5.1 `videopackages` (new, tenant-owned)
+
+One document per packaged **file** and ladder version: lessons that share a file (M23 copies a batch's lessons without copying files) share its package. It is read by the playlist route and the cleanup job, never by a page. Tenant-scoped by the M19 plugin (`workspaceId` added, unique indexes led by it).
+
+| Field | Type | Required | Default | Limits and meaning |
+|---|---|---|---|---|
+| `workspaceId` | ObjectId | yes (plugin) | | |
+| `fileKey` | String | yes | | The original's key; the package belongs to this file only |
+| `version` | Number | yes | | `LADDER_VERSION` when made (1 in M22) |
+| `prefix` | String | yes | | `<original key without its extension>-hls-v<version>/` (§10.6) |
+| `master` | String | yes | | ffmpeg's master playlist, verbatim; ≤ 4 KB |
+| `rungs` | `[{ name: String, height: Number, text: String }]` | yes | | 1 to 4 items. `name` `240p`…; `height` the short side; `text` ffmpeg's media playlist for that rung, verbatim; ≤ 600 KB each (a 6-hour video is about 110 KB) |
+| `durationSec` | Number | yes | | The sum of the `EXTINF` values, rounded to whole seconds |
+| `bytes` | Number | yes | | Bytes uploaded for the package (for M26, LCH-07) |
+| `objects` | Number | yes | | Count of objects uploaded (init files and segments) |
+| `createdAt` | Date | yes | timestamps | |
+
+Indexes:
+
+| Index | Query it serves |
+|---|---|
+| `{ workspaceId, fileKey, version }` unique | The playlist route (the package of the lesson's file and version) and the cleanup (every version of a file) |
+
+Invariants: written before any lesson is marked ready; never changed after; removed with its objects by `media/deletePackage` (§8.5) only when no lesson of the workspace holds its `fileKey`. No array grows: `rungs` has at most 4 items.
+
+### 5.2 `lessons` (changed)
+
+| Field | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `stream` (new) | `{ version: Number, status: 'pending' \| 'ready' \| 'failed', heights: [Number] }` | no | absent | The package state of the current `fileKey` for `version`. `heights` (≤ 4) is the ladder of the ready package, for the teacher's Video section and the quality menu. Absent on video lessons until the backfill (VID-07) reaches them |
+| `lowKey` | | | | **Removed in T12** with the 480p copies |
+| `transcode` | | | | **Removed in T12**; `stream.status` replaces it in every reader in T9 |
+
+New indexes: `{ workspaceId: 1, kind: 1, 'stream.version': 1 }`, the backfill's "video lessons whose package is missing or older than `LADDER_VERSION`" (§8.5); `{ kind: 1, 'stream.version': 1, workspaceId: 1 }`, the sweep's `distinct` across workspaces; `{ workspaceId: 1, fileKey: 1 }` partial on `fileKey: { $type: 'string' }`, "which lessons hold this file" (§8.5). M23 declares the same file index for its shared files; whichever milestone lands first adds it and the other reuses it.
+
+Invariant: `stream.status: 'ready'` implies a `videopackages` document exists for `{ fileKey, version: stream.version }`. A lesson keeps playing its older ready package while a newer version is being made: the job flips `stream` only when the new package is complete.
+
+### 5.3 Settings key `video` (new)
+
+`lib/schemas/settings.ts`: `video: { schema: z.object({ devicesAtOnce: whole(2, 1, 5, 'devices') }), label: 'Video', … }`, added to `settingsKey`. Settings belong to a workspace from M19; `getSettings('video')` is cached with tag `settings:<workspaceId>:video` (`02-ARCHITECTURE.md` §6.3). M20's registry lists `video` under the `core` module.
+
+### 5.4 Redis keys (not a collection)
+
+Playback sessions for VID-05 (§10.4). Bounded: each learner's set is pruned on every start, so it holds at most `devicesAtOnce` live entries plus the few that lapsed since.
+
+| Key | Type | Life | Holds |
+|---|---|---|---|
+| `vp:<workspaceId>:<userId>` | sorted set | refreshed to 12 h on every write | member: playback id (a UUID); score: when it started (ms) |
+| `vp:hb:<playbackId>` | string | 90 s, renewed by each beacon | that the playback is alive |
+| `vp:stop:<playbackId>` | string | 12 h | that the playback was stopped |
+
+## 6. Permissions and modules
+
+| What | Gate |
+|---|---|
+| Playing a lesson's video | Record-based, through `getPlayback` (§8.1): `offeringAccess` gives `teach`, `assist` or `oversee` (staff: any lesson of the run) or `learn` (published lessons); else a preview lesson of a listed course (M21) |
+| The device limit | Only for `learn` access. Staff and previews have none |
+| The watermark | For `learn` access only. Staff previews and free previews (M21) have none |
+| Seeing and editing the Video settings section | `workspace.settings` (Owner and Admin presets); others do not see the section (`01-PRODUCT.md` §7.2) |
+| Module `core` | Lessons, packaging, playback, the `video` settings group; always on |
+| Module `store` | Preview playback (M21). With `store` off, no lesson is a preview |
+
+| Preset | In M22 |
+|---|---|
+| Owner, Admin | Change "Devices at once"; preview every lesson of every run they oversee |
+| Teacher, Assistant | Upload and replace videos in their runs; preview them; no watermark, no limit |
+| Student | Play published lessons of their runs, with watermark and limit |
+| Support, Dean, Head of department | As their record access allows (oversee: preview, read-only) |
+
+## 7. Screens
+
+Patterns and controls follow `04-UX.md`; each line names the rule it applies. No new page and no new tab.
+
+### 7.1 Lesson page, learner view — `/courses/[offeringId]/content/[lessonId]`
+
+- **Pattern:** the existing page (UX-10). The player is one section of it; its menu is a popover (UX §2, "a short list"); its notices are in place over the picture, not modals (UX-13).
+- **Who:** `learn` access, published lessons (`getLesson`, unchanged rule).
+- **Stage:** live (`page.tsx:82` already awaits `connection()`): it shows progress, a record, and the watermark text is personal. Nothing of it is cached; the master URL it holds carries no secret.
+- **Size (UX-21, UX-24):** the whole player, its bar included, is inside the first screen when the page opens at 1366×768 and at 360×800. The page scrolls; the player never scrolls inside itself.
+- **Player states, in the player's frame:**
+
+| State | What shows | Main button (UX-25) |
+|---|---|---|
+| Not started | Poster; nothing loads until Play | big Play ("Play") |
+| Preparing (`stream` absent or `pending`) | Poster and "This video is being prepared. It will play here in a few minutes."; `AutoRefresh` every 20 s | none |
+| Failed (`stream.status: 'failed'`) | "This video can't be played right now. Your teacher can fix it by uploading it again." | none |
+| Playing | Video, bar, moving watermark (§10.5) | — |
+| Stopped by the device limit | "Playing on another device" / "Your account started a video on another phone or computer, so it stopped here. Your course allows N devices at a time." (N from the setting; "1 device" in the singular) | "Watch here" |
+| This browser cannot play HLS | "This browser cannot play this video. Update it, or open the lesson in Chrome." | none |
+| Loading failed (kept from today) | "This video could not be played." / "Check your connection, then try again." | "Try again" |
+
+- **Gear menu (UX-15, UX-16):** today's six speed buttons in a grid and the HD/Data saver pair (`video-player.tsx:796-838`) look and act like pills. They become a menu. The first level has two rows, "Speed" with its value and "Quality" with its value ("Auto (480p)" while Auto plays 480p). Each opens its list in the same popover, one level down, with a "Back" row. Every option is a radio menu item with a check on the chosen one (`role="menuitemradio"`, `aria-checked`). Quality lists "Auto" first, then each rung from high to low with its data per hour (§10.2), the lowest also named "Data saver". With one rung only, the Quality row is not shown.
+- **Controls (UX-30):** with a touch pointer every control and menu row is at least 44×44 px (today `size-9`, 36 px, `video-player.tsx:213`).
+- **Full screen:** where `document.fullscreenEnabled`, the player's own box goes full screen, as today, so the watermark stays. On an iPhone (element full screen is "only available on iPad, not on iPhone", MDN compatibility data), "Full screen" fills the window with the player instead of calling `webkitEnterFullscreen`, which would show the video without the watermark (`video-player.tsx:470-473` goes).
+- **No mini window:** the button is removed and the video carries `disablePictureInPicture` and `disableRemotePlayback` whenever a watermark shows (a picture-in-picture window or a TV would show the video without it).
+- **Empty and error states:** as in the table; no stack text, no vendor text.
+
+### 7.2 Lesson page, teacher view (and the preview)
+
+- **Pattern:** the existing page; the "Video" section is read-only (UX-01, UX-03) with "Replace" opening the existing modal (UX-04).
+- **Who:** `teach`, `assist`; `oversee` sees it without "Replace" (UX-03).
+- **Stage:** live, as today.
+- **The Video section** shows the file name, length and size (as today) and, instead of the phone-copy line (`page.tsx:312-321`), one of: "Preparing your video for streaming. This takes a few minutes. You can leave this page." · "Ready to stream in N qualities, up to 720p." (N and the top from `stream.heights`; "1 quality, 180p" for a small source) · "We could not prepare this video. Replace it with an MP4 file exported again from your editor." `AutoRefresh` (20 s) runs while it is preparing.
+- **The "Replace the video" modal** keeps its one file field (UX §3: a drop area). Its description becomes "The new video is prepared for streaming again. The old file is removed." Its main button stays "Replace".
+- **Preview:** the same player (§7.1) with `lessonId` withheld, so no progress, no watermark and no limit. It plays the package, never the original (VID-06).
+
+### 7.3 Content list, teacher view — `/courses/[offeringId]/content`
+
+- **Pattern:** unchanged page. The row's status under "Draft"/"Published" changes from "Making phone copy…" (`content/page.tsx:376`) to a label "Preparing…" or "Could not prepare" (UX-16: a label, never a control). The thumbnail's `processing` follows `stream.status === 'pending'`.
+- **Stage:** unchanged.
+
+### 7.4 Settings, "Video" section (on M20's settings page)
+
+- **Pattern:** one section of the settings page (UX-11), read-only (UX-01): the label "Devices at once" and the value "2 devices", with the help line "How many phones or computers can play this workspace's videos at the same time for one learner." "Edit" (UX-02) opens a small modal (UX-04, UX-05, UX §2 "small").
+- **Who:** `workspace.settings`; without it the section is not listed (`01-PRODUCT.md` §7.2).
+- **Stage:** as M20 sets for the settings page (it shows no record; `02-ARCHITECTURE.md` §6.2 allows pre-loadable).
+- **Modal "Edit video settings":**
+
+| Field | Control (UX §3, UX-15) | Label and hint (UX-17, UX-20) | Errors (UX-19) |
+|---|---|---|---|
+| `devicesAtOnce` | Text box with the number keypad (`inputMode="numeric"`, not `type="number"`) and the unit "devices" beside it; filled with the current value | "Devices at once"; hint "From 1 to 5. When a learner starts one more, the one they started first stops." | "Use 1 to 5 devices." / "Use whole devices." / "Enter a number of devices." (from `whole()`, `lib/schemas/settings.ts:26-32`) |
+
+  Buttons: "Save changes" (main, UX-25) and "Cancel"; Esc closes and asks "Discard your changes?" if the value changed (UX-08). After saving: the section shows the new value and "Saved." (UX-26). One field, so it fits 1366×768 and 360×800 without scrolling (UX-05).
+
+### 7.5 The public course page's preview (M21)
+
+M21 owns the page and its large preview modal (address `?preview=<lessonId>`, UX-14). M22 changes only what plays inside it: M21's native `<video controls>` from `/api/previews/<lessonId>` (an MP4) becomes `VideoPlayer` with `src="/api/video/<lessonId>/master.m3u8"`, the same player as a lesson (§7.1), started by its Play button. That address holds no ticket and no personal data, so the page stays cacheable as M21 designs it. A preview has no watermark and no device limit: it is free to everyone, VID-04 names the learner, and personal text would stop the page being cacheable. The modal fits 1366×768 and 360×800 with the player and its bar visible (UX-05, UX-21).
+
+## 8. Server
+
+`AppError` codes and HTTP statuses follow `03-ENGINEERING.md` §4.1 and §4.3.
+
+### 8.1 Data access — `lib/data/video.ts` (new) and `lib/data/content.ts` (changed)
+
+| Function | Input | Output | Access and errors | Notes |
+|---|---|---|---|---|
+| `getLesson(offeringId, lessonId)` (changed) | ids | `LessonDetail` without `lowKey`/`transcode`, with `stream: { status, heights } \| null` and, for `learn`, `watermark: string` | unchanged (`offeringAccess`; learners see published lessons) | For `learn` it reads the account's `phone` (M19's `users.phone`) beside the lesson; `watermarkText` (§10.5) |
+| `getContent` / `readLessonTree` (changed) | ids | `transcode` replaced by `stream` status | unchanged | The cached tree projects `stream.status` |
+| `getPlayback(viewer \| null, lessonId)` | `lessonId` (`objectId`) | `{ workspaceId, lessonId, offeringId, who: 'learner' \| 'staff' \| 'preview', fileKey, version, heights, durationSec, devicesAtOnce: number \| null, watermark: string \| null }` | In the viewer's workspace: `teach`/`assist`/`oversee` → `staff`; `learn` and published → `learner`. Otherwise, signed in or not, M21's `previewFor(lessonId)` (published, `preview: true`, the run of a published listing of an active workspace; it finds the workspace as M21's public reads do) → `preview`, read inside `withWorkspace` of that workspace. Otherwise `notFound()`. Also `notFound()` when `stream.status` is not `ready` | `devicesAtOnce` from `getSettings('video')` for learners only. Reads: lesson (projection), `offeringAccess` (memoized), settings (cached), phone (learners only) |
+| `registerPlayback(userId, playbackId, limit, now)` | UUID, 1–5, `Date` | `'ok' \| 'stopped'` | none (callers checked access); workspace from scope | Redis: `vp:stop` check; `ZADD NX`; `SET vp:hb PX 90000`; read the set and its heartbeats in one pipeline; `playbacksToStop` (§10.4); `ZREM` and `SET vp:stop … PX 43200000` for the stopped; `EXPIRE` the set 12 h |
+| `touchPlayback(userId, playbackId, limit, now)` | as above | `'ok' \| 'stopped'` | none | Stopped → `'stopped'`; not a member any more (it lapsed while paused) → `registerPlayback` (a resumed device counts as the newest); else renew `vp:hb` |
+| `playbackStopped(playbackId)` | UUID | boolean | none | `EXISTS vp:stop:<id>` |
+| `packageFor(fileKey, version)` | key, number | `{ master, rungs, prefix }` or null | none; called after `getPlayback` | One read by the unique index |
+
+`registerPlayback` and `touchPlayback` take the workspace from the scope (M19 `lib/tenancy.ts`) for their key. Redis keys follow `02-ARCHITECTURE.md` §7.6: what leaves a request carries the workspace.
+
+### 8.2 Tickets — `lib/auth/tokens.ts` (changed)
+
+`sealVideoTicket(ticket)` and `openVideoTicket(sealed)`: iron-session `sealData`/`unsealData` with `SESSION_PASSWORD`, like the reset and mobile tokens (`02-ARCHITECTURE.md` §8.2). Schema `VideoTicket` in `lib/schemas/video.ts`:
+
+```ts
+{ purpose: 'video-start' | 'video-media', uid: objectId | null, sv: number | null, ws: objectId,
+  lessonId: objectId, pid: uuid | null, version: number, exp: number /* ms */ }
+```
+
+| Purpose | Made by | Lives | Carries |
+|---|---|---|---|
+| `video-start` | the app's stream route (§8.6) | 5 minutes | `uid`, `sv`, `ws`, `lessonId`, a new `pid` |
+| `video-media` | the master playlist | `segmentExpirySec(last segment's start)` (§10.3), at most 12 h | as the viewer and playback it was made for. For any preview (signed in or not) `uid`, `sv` and `pid` are null: a preview needs no identity, and a visitor previewing another workspace's course has no membership there |
+
+### 8.3 Route handlers
+
+**New `GET /api/video/[lessonId]/[playlist]`** (`app/api/video/[lessonId]/[playlist]/route.ts`). Callers: `hls.js`, Safari's native player, the student app's player. Not our UI's data fetch, so a route handler (`03-ENGINEERING.md` §3.11). Every answer: `Cache-Control: private, no-store`. Playlists carry `Content-Type: application/vnd.apple.mpegurl`.
+
+| `playlist` | Query (Zod) | Steps | Answers |
+|---|---|---|---|
+| `master.m3u8` | `p`: UUID (the web player's playback id), optional; `t`: sealed `video-start` ticket ≤ 2,000 chars, optional | 1. Viewer: `getViewer()` (cookie or bearer); else an open, unexpired `t` for this `lessonId`, whose `uid`/`sv`/`ws` load the viewer through M19's check inside `withWorkspace(ws)`; else none. 2. Workspace: the viewer's active one (`02-ARCHITECTURE.md` §7.3) or the ticket's; for a preview, the one `previewFor` finds (§8.1). 3. Rate limit `video-start`. 4. `getPlayback`. 5. For `learner`: the playback id is `p` or the ticket's, else 400; `registerPlayback` → `'stopped'` gives 403. 6. `rewritePlaylist(master, rung => '<rung>.m3u8?k=' + sealVideoTicket({ purpose: 'video-media', … }))` | 200; 400 bad query; 403 stopped; 404 no such lesson, no access or not ready; 429 |
+| `<h>p.m3u8` | `k`: sealed `video-media` ticket ≤ 2,000 chars | 1. Open `k`; purpose, `lessonId` and `exp` must match, else 403. 2. `withWorkspace(k.ws)`; with `uid`, M19's account, session version and membership check, else 403. 3. Rate limit `video-playlist`. 4. `getPlayback` again (record access is checked on every playlist). 5. With `pid`: `playbackStopped` → 403. 6. `packageFor(fileKey, version)`; the rung named; else 404. 7. `rewritePlaylist(text, uri => presigned(prefix + uri, segmentExpirySec(startOf(uri))))` through `presignMany` (§9.1) | 200; 403 expired, wrong or stopped; 404; 429 |
+
+No audit entry: nothing is written to a record. A stopped playback is logged (`log.info('video.stopped', { workspaceId, userId, playbackId })`).
+
+**Changed `POST /api/beacon`.** `Beacon`'s video branch (`lib/schemas/content.ts:100-106`) gains `playbackId: z.uuid().optional()`. Progress is stored exactly as today. Then, with `playbackId`, for a learner whose run is live: `touchPlayback(viewer.id, playbackId, devicesAtOnce, now)` → `200 { playback: 'ok' | 'stopped' }`. Without `playbackId` it answers 204 as today, so the current student app is not broken. The limit stays `beacon`, 120 per 10 minutes.
+
+**Changed `GET /api/files/[...key]`.** For `lesson-video` the match is `{ frameKey: key }` only (`route.ts:76-78`): originals and copies are never served, to anyone (VID-06). The app's `/files/url` calls this handler (`files/url/route.ts:23`), so it refuses them too.
+
+### 8.4 Actions — `app/(app)/courses/[offeringId]/content/actions.ts` (changed)
+
+| Action | Change |
+|---|---|
+| `createLesson` (video) | Sets `stream: { version: LADDER_VERSION, status: 'pending', heights: [] }` instead of `transcode`; queues `media/packageLesson` with no priority (new uploads first) |
+| `replaceLessonFile` (video) | The same for the new file; queues `media/deletePackage` for the old file's packages (delay 12 h) instead of deleting `lowKey` |
+| `deleteLesson` | Also queues `media/deletePackage` for the lesson's file (delay 12 h, the same job). The job keeps a package that another lesson still holds (M23's shared files) |
+
+Their access checks, audit (`lesson.deleted`), `updateTag(cacheTags.content(offeringId))` and `refresh()` are unchanged. The settings action (M20's `saveSettings`) handles key `video` like any key: Zod by the key's schema, audit `settings.updated`, tag `settings:<workspaceId>:video`.
+
+### 8.5 Worker jobs — `worker/jobs/media.ts`
+
+Payloads in `lib/schemas/jobs.ts`, each with `workspaceId`; the M19 job wrapper runs each inside `withWorkspace`. The queue's defaults stay (5 tries, exponential from 30 s; `lib/queue.ts:103-114`); concurrency stays 1 per process.
+
+| Job | Payload | Id | Priority | Does |
+|---|---|---|---|---|
+| `packageLesson` (replaces `transcodeLesson`) | `{ workspaceId, fileKey, version }` | `pack-<workspaceId>-<file uuid>-v<version>` (one job per file, however many lessons share it) | none from an upload; 10 from the backfill | Steps below |
+| `packageSweep` (scheduler, `20 * * * *`, Asia/Kolkata) | `{}` | scheduler | — | `acrossWorkspaces`: `Lesson.distinct('workspaceId', NEEDS)` (reads only workspace ids, `02-ARCHITECTURE.md` §7.4); adds one `packageWorkspace` per id |
+| `packageWorkspace` | `{ workspaceId }` | `packws-<workspaceId>-<IST hour key>` | 10 | Finds at most 20 lessons matching `NEEDS` in the workspace (`_id` order), takes their distinct `fileKey`s and adds `packageLesson` for each with priority 10. A job id already present is ignored, so a waiting or failed one is not added twice |
+| `deletePackage` | `{ workspaceId, fileKey }` | `delpkg-<workspaceId>-<file uuid>-<ms>` | none; delay 12 h, so playbacks in flight finish | If a lesson of the workspace still holds `fileKey`, deletes only the packages of older versions than that lesson's `stream.version`; otherwise every package of the file. For each: `packageKeys(package)` in chunks of 1,000 (`DeleteObject` is free on R2), then the document |
+
+`NEEDS` = `{ kind: 'video', fileKey: { $exists: true }, $or: [{ 'stream.version': { $exists: false } }, { 'stream.version': { $lt: LADDER_VERSION } }] }`. A lesson that failed at the current version is not taken again; the teacher replaces it.
+
+`packageLesson`, in order:
+
+1. Find a video lesson holding `fileKey` (`Lesson.exists({ kind: 'video', fileKey })`, index `{ workspaceId, fileKey }`, partial on string keys, the one M23 also needs); none (replaced or deleted meanwhile) → return.
+2. `downloadToFile(fileKey)` to a temporary folder (an original already in IA costs its retrieval fee once).
+3. Poster and probe in one call: `FRAME_ARGS` with `-loglevel info` and `-vf showinfo,scale=640:-2`; `parseProbe(stderr)` (§10.6). No size → throw (the input is not a video). Upload the frame as today when the lesson has no `frameKey`.
+4. `ladderFor(width, height)` and `packageArgs(…)` (§10.1); one ffmpeg run into `<tmp>/hls/`.
+5. Read `master.m3u8` and each `<rung>.m3u8`; every URI they name must exist on disk, else throw.
+6. Upload each named file to `prefix + uri`, content type `video/mp4`, eight at a time (`uploadFromFile`).
+7. Upsert `videopackages` by `{ fileKey, version }` (`$setOnInsert`), so a retry is harmless.
+8. `Lesson.updateMany({ kind: 'video', fileKey }, { $set: { stream: { version, status: 'ready', heights } } })`, so every lesson sharing the file is ready at once. No match (the video was replaced meanwhile) → delete what step 6 uploaded and the document; return.
+9. `archiveOriginal(fileKey)` (§9.1, VID-08). This step is added in T12 (Release C): until Release B the old player still streams originals, and IA would charge a retrieval on every view (§13).
+10. `expireTags` with `content:<offeringId>` of every run whose lessons step 8 changed (read their `offeringId`s first, at most the 300 lessons a run holds).
+11. When the file has a package of an older version: `deletePackage` with a 12-hour delay.
+
+After the last failed try (the `failed` handler, as `media.ts:89-103` does today): `Lesson.updateMany({ kind: 'video', fileKey, 'stream.status': { $ne: 'ready' } }, { $set: { stream: { version, status: 'failed', heights: [] } } })` and expire the same tags.
+
+### 8.6 The student app — `app/api/mobile/v1/**`
+
+| Route | Change |
+|---|---|
+| `GET …/content/[lessonId]` | For a video: `file: null`, `lowKey` removed, new `stream: { status: 'pending' \| 'ready' \| 'failed', heights: number[] } \| null`. Documents keep `file` |
+| **New** `GET …/content/[lessonId]/stream` | `studentRoute`; `getPlayback`; a new `pid` (`crypto.randomUUID()`), `registerPlayback` (403 `FORBIDDEN` "This video is playing on another device." when stopped); answers `{ url: APP_URL + '/api/video/<lessonId>/master.m3u8?t=<video-start ticket>', playbackId, watermark, heights, devicesAtOnce, expiresAt }` |
+| `POST /beacon` | Unchanged re-export; the app sends `playbackId` and reads `{ playback }` (§8.3) |
+| `GET /files/url` | Refuses video originals through `/api/files` (§8.3) |
+
+How the app plays HLS is the app's work; the options are in Q4. Until the app ships it, an old app version shows a video lesson without a file.
+
+### 8.7 A live, sliding playlist (M23's broadcasts)
+
+M22's routes serve **recorded** video: a media playlist is fetched once per rung per start (`EXT-X-PLAYLIST-TYPE:VOD`, `EXT-X-ENDLIST`), so the web process signs about three playlists per learner-hour (§12.3). A live playlist is the opposite: M23's broadcast keeps a 5-segment window refreshed every 2 seconds (M23 §2). Sent through `/api/video/…`, that would be one web request per viewer every 2 s, about **5,000 requests a second at 10,000 viewers** (M23 §19 Q9). That is too many, and nothing in M22's design needs it. So a live source does not use these routes. M22 provides the parts M23 reuses:
+
+| Part | From M22 | How a live source uses it |
+|---|---|---|
+| Access, once per viewer | `getPlayback`'s rule (record access in the viewer's workspace) | M23's `getBroadcastPlayback` checks `learn` and the class state before it hands out links |
+| Links that expire | `presignMany(items)` (§9.1), each with its own `expiresIn` | One presigned link to `live.m3u8`, valid for the class's remaining length plus 30 minutes (R2 allows 1 s to 7 days), and batches of links to the next 300 segment names (10 minutes at 2 s), each valid until a little after its segment would be shown |
+| The device limit | `registerPlayback` / `touchPlayback` and the beacon's `{ playback }` answer | The same calls, with the broadcast's own playback id |
+| The watermark | `watermarkText`, `watermarkSpot`, the player's overlay | Unchanged |
+| The player | `VideoPlayer` with `hls.js` | M23's `BroadcastView` gives `hls.js` a loader that swaps each relative segment name for its presigned link and asks for the next batch before the current one runs out |
+
+At 10,000 viewers that is about 10,000 ÷ 600 s ≈ **17 web requests a second** for link batches instead of 5,000, plus R2 reads of the live playlist every 2 s (cost in §12.3). The loader options of `hls.js` (`loader`, `pLoader`, `fLoader` in its API) are **not verified here**: M23's first player task reads them in `node_modules/hls.js/dist/hls.d.ts`, which T9 installs. A leaked live-playlist link plays only the class's current window; the segment links expire within minutes of their place in the class. Joint question: Q12.
+
+## 9. Integrations
+
+### 9.1 Object storage — `lib/integrations/storage.ts` (changed)
+
+| Function | Interface | Vendor calls | How it was checked |
+|---|---|---|---|
+| `presignMany(items)` | `(items: { key: string; expiresIn: number }[]) => Promise<string[]>` | `new S3RequestPresigner({ ...s3().config })`, built once; `presign({ method: 'GET', protocol, hostname, path, headers: { host }, query: {} }, { expiresIn })` per key; the URL is `protocol//hostname + path + '?' + new URLSearchParams(query)` | Types in `node_modules/@aws-sdk/s3-request-presigner/dist-types/presigner.d.ts`; README "spread the configuration of an existing s3 client"; measured 17 µs a URL (§2.3). The hostname and path follow the client's endpoint and `S3_FORCE_PATH_STYLE` (virtual host on R2, path style on RustFS): **T3's first step proves a URL from it downloads from RustFS 1.0.1 and from R2** |
+| `archiveOriginal(key)` | `(key: string) => Promise<void>` | `CopyObjectCommand({ Bucket, Key: key, CopySource: <bucket>/<key>, StorageClass: 'STANDARD_IA', MetadataDirective: 'COPY' })` | R2's storage-class page: "CopyObject: set the `x-amz-storage-class` header to `STANDARD_IA`" (fetched 16 Dec 2026); `STANDARD_IA` exists in the installed `@aws-sdk/client-s3` enums. **Not verified on RustFS 1.0.1: T3's first step.** If RustFS refuses the class, stop and raise it in `PROGRESS.md` (an adapter that special-cases its vendor is wrong, AGENTS.md law 8) |
+| `presignDownload`, `downloadToFile`, `uploadFromFile`, `deleteObjects` | unchanged | | |
+
+Errors become `AppError('INTEGRATION', 'Object storage is unavailable. Try again in a minute.')` as today (`storage.ts:27-30`).
+
+### 9.2 How playlists and segments expire (VID-03): the options
+
+Counted per learner-hour at 6-second segments with audio in each segment: 600 segment requests.
+
+| Option | How | Cost per learner-hour | Other cost | Verdict |
+|---|---|---|---|---|
+| **(a) The app signs every segment** | Our route builds the media playlist from MongoDB and presigns each URI against R2's S3 endpoint | R2 Class B: 600 × $0.36/M = **$0.000216**. Web CPU: about 10 ms for a one-hour rung (600 × 17 µs), about 3 loads an hour, so ~30 ms | A one-hour media playlist is about 330 KB of text (600 × ~550 characters) before compression, under 0.3 % of an hour at 240p (0.11 GB) | **Chosen.** No new vendor or deployable, no plan to buy, nothing on the CDN |
+| (b) Token checked at the edge | A Cloudflare Worker bound to the bucket checks an HMAC token per path prefix, so one token covers a rung | Workers: 600 × $0.30/M = $0.00018 beyond the 10 M included, **plus** R2 reads ($0.000216, the Workers page does not say whether binding reads are billed as R2 operations; R2's page bills operations) | $5 a month minimum; "requests served from the Worker's cache are billed at the same per-request rate" (Workers pricing, fetched); a new deployable with its own tooling (`wrangler`, not in the stack) | No: same reads, more parts |
+| (c) WAF HMAC on an R2 custom domain | A public custom domain on the bucket; a firewall rule `is_timed_hmac_valid_v0` checks a token per path or fixed-length prefix | Cache hits cost no R2 read; HMAC 1 µs a URL (measured) | Needs the Pro plan or above ("requires a Cloudflare Pro, Business, or Enterprise plan", fetched; the plan's price was not fetched). Presigned URLs "cannot be used with custom domains" (R2 docs). Video through the CDN: the CDN terms (updated 14 Dec 2026) allow it with paid services "e.g., the Developer Platform, Images, and Stream", and R2 is listed under the Developer Platform terms, but Cloudflare's video-delivery page names only Stream and Stream Delivery and warns of redirects. Not settled | Later, if reads dominate the bill (Q9) |
+| (d) Long-lived links or unguessable public paths | Presign for days; or a public bucket with random prefixes | $0.000216 | — | No: the links do not expire (VID-03) |
+| (e) Segments through Next.js | The route streams each segment | — | Every byte through the web process | No: AGENTS.md law 5 |
+| (f) One file per rung with byte ranges (`-hls_flags single_file`) | 4 objects instead of 2,400 | — | One presigned URL fetches a whole playable rendition | No: a downloadable file (VID-06) |
+
+**Is a playlist "file bytes"?** No. Law 5 keeps the bytes of stored files (here, the video itself) out of the web process. A playlist is a short text answer composed for one request from a database row, like a page: it lists where the pieces are and is signed for that viewer. Every byte of video still goes from R2 straight to the player. It also cannot be a stored file, because its links are made per viewer and per minute. It is never cached on a server or a CDN (`Cache-Control: private, no-store`), as `02-ARCHITECTURE.md` §6.2 requires for anything personal.
+
+### 9.3 `hls.js` in the player
+
+Not a vendor API (it runs in the browser and calls our routes and R2), so it lives in `components/video-player.tsx`, imported as `await import('hls.js/light')` on the first Play. Package facts, fetched 16 Dec 2026: version 1.7.5, Apache-2.0; `exports` has `"./light"` → `./dist/hls.light.mjs`; `hls.light.min.mjs` is 374,807 bytes. The light build leaves out alternate audio, subtitles, CMCD, EME (DRM), variable substitution, interstitials, I-frame trick play and advanced TS codecs, none of which M22 uses.
+
+**API to use**, from `docs/API.md` and `README.md` of the project's repository (fetched 16 Dec 2026). **T9's first step re-reads each name in `node_modules/hls.js/dist/hls.d.ts` after install:** `Hls.isSupported()`; `new Hls({ startLevel, capLevelToPlayerSize, maxBufferLength })` (defaults: `startLevel` undefined, `capLevelToPlayerSize` false, `maxBufferLength` 30 s, `abrEwmaDefaultEstimate` 500,000, `preferManagedMediaSource` false, meaning "ManagedMediaSource will only be used as a fallback when MediaSource is undefined"); `hls.loadSource(url)`; `hls.attachMedia(video)`; `hls.startLoad(startPosition)`; `hls.levels`; `hls.currentLevel` (−1 is Auto); `hls.nextLevel`; `hls.autoLevelCapping` (default −1, none); `hls.destroy()`; events `Hls.Events.MANIFEST_PARSED`, `LEVEL_SWITCHED`, `ERROR` with `{ type, details, fatal, response: { code } }`; details `MANIFEST_LOAD_ERROR` (fatal), `LEVEL_LOAD_ERROR` (fatal), `FRAG_LOAD_ERROR`. Support: "Safari for iOS 17.1+ since HLS version 1.5.0 using Managed Media Source", "Chrome for Android 5+", "Safari for iPadOS 13+".
+
+**Native HLS** (caniuse, fetched 16 Dec 2026): Safari 6+, iOS Safari 3.2+, Samsung Internet 4+, Chrome desktop only from 142, Edge desktop not at all (79–159), Firefox desktop not at all. That is why the package is needed. A one-article report of the Chrome 142 rollout was not confirmed by Google's notes.
+
+**Which path:** `Hls.isSupported()` → `hls.js`. Else `video.canPlayType('application/vnd.apple.mpegurl')` → native, with "Auto" only (an iPhone below iOS 17.1). Else the "cannot play" state (§7.1).
+
+**Page facts used** (MDN compatibility data, fetched): `disablePictureInPicture` from Chrome 69, Chrome Android 105, Safari 13.1 (iOS follows), Firefox only partly from 122, where a user setting can ignore it; element full screen on iOS is "Only available on iPad, not on iPhone".
+
+### 9.4 ffmpeg (`ffmpeg-static` 5.3.0)
+
+Every flag in §10.1 was run on the bundled ffmpeg 6.0 (macOS) on 16 Dec 2026 (§2.3), and `ffmpeg -h muxer=hls` lists `-hls_segment_type fmp4`, `-var_stream_map`, `-master_pl_name`, `-hls_playlist_type vod` and the `independent_segments` flag. The Linux binary of release `b6.1.1` may differ: **T4's first step runs the same command on the worker's Linux image and compares the tree and playlists** (the init file names differ between one and several rungs already on 6.0).
+
+## 10. Rules and calculations
+
+Pure functions in `lib/domain/video.ts`, each with an `it.each` table in `lib/domain/video.test.ts`. No clock or chance inside: callers pass `now` and the playback id.
+
+### 10.1 The ladder and ffmpeg's arguments (VID-01)
+
+Constants: `LADDER = [240, 360, 480, 720]`; `LADDER_VERSION = 1`; `SEGMENT_SEC = 6`; audio AAC-LC 64 kbps mono (as `media.ts:19` today); video caps from the note's totals less the audio: `VIDEO_KBPS = { 240: 186, 360: 386, 480: 606, 720: 1336 }` (250 − 64, 450 − 64, 670 − 64, 1,400 − 64); buffer = 2 × cap (as today's 700k/1400k).
+
+`ladderFor(width, height)`: the short side `S = 2 × floor(min(width, height) / 2)` (H.264 4:2:0 needs even sizes); rungs = `LADDER.map(r => min(r, S))` without repeats. This is VID-01's "(or the source's height if lower)" read literally, on the short side so that a portrait phone video gets the same ladder.
+
+| width × height | Rungs |
+|---|---|
+| 1920 × 1080 | 240, 360, 480, 720 |
+| 1280 × 720 | 240, 360, 480, 720 |
+| 1080 × 1920 (portrait) | 240, 360, 480, 720 (scaled by width: 240×426 … 720×1280, measured) |
+| 960 × 540 | 240, 360, 480, 540 |
+| 854 × 480 | 240, 360, 480 |
+| 720 × 405 | 240, 360, 404 |
+| 640 × 360 | 240, 360 |
+| 481 × 271 | 240, 270 |
+| 426 × 240 | 240 |
+| 320 × 180 (the e2e fixture) | 180 |
+
+`rungKbps(h)` = `VIDEO_KBPS` of the largest ladder rung ≤ `h`, or of 240 when `h` < 240: 720 → 1336; 540 → 606; 404 → 386; 270 → 186; 180 → 186.
+
+`packageArgs({ input, dir, rungs, portrait, audio })` returns the argument list. Vector for 1920 × 1080 with audio (the command measured in §2.3):
+
+```
+-loglevel error -y -i <input>
+-filter_complex [0:v]fps=fps='min(source_fps,30)',split=4[s0][s1][s2][s3];[s0]scale=-2:240[v0];[s1]scale=-2:360[v1];[s2]scale=-2:480[v2];[s3]scale=-2:720[v3]
+-map [v0] -map 0:a:0 -map [v1] -map 0:a:0 -map [v2] -map 0:a:0 -map [v3] -map 0:a:0
+-c:v libx264 -preset veryfast -profile:v main -pix_fmt yuv420p -crf 28 -sc_threshold 0 -force_key_frames expr:gte(t,n_forced*6)
+-maxrate:v:0 186k -bufsize:v:0 372k -maxrate:v:1 386k -bufsize:v:1 772k -maxrate:v:2 606k -bufsize:v:2 1212k -maxrate:v:3 1336k -bufsize:v:3 2672k
+-c:a aac -b:a 64k -ac 1
+-f hls -hls_time 6 -hls_playlist_type vod -hls_segment_type fmp4 -hls_flags independent_segments
+-hls_fmp4_init_filename init.mp4 -hls_segment_filename <dir>/%v/%d.m4s -master_pl_name master.m3u8
+-var_stream_map v:0,a:0,name:240p v:1,a:1,name:360p v:2,a:2,name:480p v:3,a:3,name:720p <dir>/%v.m3u8
+```
+
+Other vectors: portrait → `scale=240:-2` … (width first); no audio → no `-map 0:a:0`, no `-c:a …`, and `v:0,name:240p …`; one rung (180) → `split=1` is not used: `[0:v]fps=…,scale=-2:180[v0]`.
+
+Why each choice:
+
+- **fMP4 segments, not MPEG-TS.** `hls.js` appends fMP4 to Media Source as it is, without rewrapping TS in the browser, which matters on cheap phones (inference). Safari plays fMP4 HLS (`EXT-X-VERSION:7`); T9 checks it on a real iPhone.
+- **6-second segments**, as the research's cost model assumes. Shorter segments mean more requests and R2 reads; longer ones mean slower quality changes.
+- **One keyframe per segment** (`-force_key_frames` by time, `-sc_threshold 0`): the same boundaries in every rung, so a quality change lands cleanly. A keyframe costs a lot at 186 kbps; one per segment, not one every 2 s, keeps the low rungs sharp (inference).
+- **At most 30 fps**: a 60 fps screen recording would spend the low rungs' bits on frames; slower sources keep their rate (measured).
+- **One pass**: the original (up to 2 GB, `uploads.ts:22`) is decoded once for all rungs; measured 0.49 CPU-seconds per second of video.
+- **Audio in every segment**: one request per piece (600 an hour). Separate audio would double the requests and R2 reads.
+
+### 10.2 Quality and data (VID-02)
+
+`dataGbPerHour(totalKbps)` = `totalKbps × 3600 / 8 / 1,000,000`, shown to one decimal ("about 0.1 GB an hour"). The research's formula is `kbps × 0.00045`. Totals are the caps plus audio, so these are upper bounds:
+
+| Rung | Total kbps | GB an hour | Shown | ₹ an hour at ₹6.95/GB (note §1; unverified) |
+|---|---|---|---|---|
+| 240p | 250 | 0.1125 | about 0.1 GB | 0.8 |
+| 360p | 450 | 0.2025 | about 0.2 GB | 1.4 |
+| 480p | 670 | 0.3015 | about 0.3 GB | 2.1 |
+| 720p | 1,400 | 0.63 | about 0.6 GB | 4.4 |
+| 540p (rate of 480) | 670 | 0.3015 | about 0.3 GB | 2.1 |
+
+Player rules (in the component; the numbers are constants beside it):
+
+- **Phone** = `(max-width: 767px)`, the player's existing test (`video-player.tsx:40`). A phone starts at the lowest rung (`startLevel: 0`). In Auto it stops at 480p (`autoLevelCapping` = the index of the highest rung ≤ 480), as the research report suggests ("360p or 480p by default on mobile"). A learner who picks 720p gets it. Q2 asks the owner to confirm.
+- **Other screens** start in Auto (`startLevel` left to `hls.js`'s estimate) with `capLevelToPlayerSize: true`, so a small player never fetches 720p.
+- **The learner's choice** is kept in `localStorage` under `lms-video-quality` as `auto` or `<h>p`. The old values `hd` and `low` read as `auto`. A remembered rung the video lacks reads as the nearest lower rung.
+- **Native fallback:** Auto only.
+
+### 10.3 Expiry (VID-03)
+
+`segmentExpirySec(startSec)` = `min(43,200, 600 + ceil(startSec × 4 / 3))`. Ten minutes for the first piece; each later piece lives until it would be reached at 0.75× speed (the slowest the player offers), plus those ten minutes; never more than 12 hours (the session's life). A learner who pauses longer than that, or whose links run out, gets one automatic reload at the same place (today's recovery, `video-player.tsx:300-315`, re-pointed at the master playlist).
+
+| Start of the piece (s) | Expires after (s) |
+|---|---|
+| 0 | 600 |
+| 6 | 608 |
+| 594 | 600 + 792 = 1,392 |
+| 3,594 | 600 + 4,792 = 5,392 |
+| 36,000 | 600 + 48,000 = 48,600 → 43,200 |
+
+The media ticket lives `segmentExpirySec` of the rung's last piece. The start of each piece is the sum of the `EXTINF` values before it.
+
+`rewritePlaylist(text, map)` keeps every line, but a line that is not empty and does not start with `#` becomes `map(line)`, and `#EXT-X-MAP:URI="x"` becomes `#EXT-X-MAP:URI="map(x)"`. Line ends `\r\n` and `\n` both work; output uses `\n`.
+
+| In | `map` | Out |
+|---|---|---|
+| `240p.m3u8` (master) | `u => u + '?k=T'` | `240p.m3u8?k=T` |
+| `#EXT-X-MAP:URI="init_1.mp4"` | `u => 'S/' + u` | `#EXT-X-MAP:URI="S/init_1.mp4"` |
+| `#EXTINF:6.000000,` | any | unchanged |
+| `12.m4s` | `u => 'S/' + u` | `S/12.m4s` |
+| `#EXT-X-ENDLIST` and empty lines | any | unchanged |
+
+### 10.4 The device limit (VID-05)
+
+`playbacksToStop(members, limit, current)`: `members` are `{ id, startedAt, alive }`; returns `{ remove, stop }`. `remove` = the ids not alive (never `current`). `stop` = the alive ids other than `current`, oldest `startedAt` first, beyond `limit − 1`, so `current` plus the newest others make `limit`.
+
+| limit | members (id, started, alive) | current | remove | stop |
+|---|---|---|---|---|
+| 2 | A 1000 yes · B 2000 yes · C 3000 yes | C | — | A |
+| 2 | A 1000 no · B 2000 yes · C 3000 yes | C | A | — |
+| 1 | A 1000 yes · B 2000 yes · C 3000 yes | C | — | A, B |
+| 2 | A 1000 yes | A | — | — |
+| 3 | A 1000 yes · B 2000 no · C 3000 yes · D 4000 yes | D | B | — |
+
+A playback is alive while `vp:hb:<id>` exists: 90 s, three missed beacons of 30 s. A paused player sends no beacon, so after 90 s it no longer takes a place. On its next beacon it starts again as the newest, which may stop another. That is "the oldest is stopped" with the most recent device always winning. Two starts at the same moment read the same set and compute the same answer. A brief race can leave one playback too many until the next beacon (at most 30 s); this is accepted.
+
+Default 2, range 1–5. No research gives a number. 2 lets one learner watch on a phone and a laptop; 1 would stop a learner who opens a second tab; above 5 the limit no longer deters sharing (reasoning, Q1).
+
+### 10.5 The watermark (VID-04)
+
+`watermarkText({ name, phone, email })` = the trimmed name (at most 40 characters, then "…"), " · ", then the phone as stored, else the e-mail.
+
+| name | phone | email | Text |
+|---|---|---|---|
+| `Asha Rao` | `+919876543210` | `asha@example.com` | `Asha Rao · +919876543210` |
+| `Asha Rao` | null | `asha@example.com` | `Asha Rao · asha@example.com` |
+| `  Ravi  ` | null | `r@example.com` | `Ravi · r@example.com` |
+| 45 × `x` | null | `x@example.com` | 40 × `x` + `… · x@example.com` |
+
+`watermarkSpot(seed, tick)`: nine places on a 3 × 3 grid, `x` ∈ {12 %, 50 %, 88 %}, `y` ∈ {14 %, 50 %, 86 %}; index = `(seed + 4 × tick) mod 9`, column = index mod 3, row = floor(index / 3). The stride 4 shares no factor with 9, so every place comes once in nine moves. `seed` = the first 8 hex digits of the playback id as a number. The player moves it every 10 s.
+
+| seed | tick | index | x, y |
+|---|---|---|---|
+| 0 | 0 | 0 | 12 %, 14 % |
+| 0 | 1 | 4 | 50 %, 50 % |
+| 0 | 2 | 8 | 88 %, 86 % |
+| 5 | 0 | 5 | 88 %, 50 % |
+| 5 | 1 | 0 | 12 %, 14 % |
+
+Display: an element inside the player's box, above the video and under the controls; `pointer-events-none`, `aria-hidden`, `select-none`; white at 55 % opacity with a dark shadow so it reads on light slides and dark video; size `clamp(12px, 2.4cqw, 20px)` from the player's container. It changes place in one step, with a 150 ms fade only when the system allows motion (`04-UX.md` §4). It shows from the first Play on, over playing and paused video, not over the notices of §7.1.
+
+### 10.6 Keys and the probe
+
+`packagePrefix(fileKey, version)` = the key without its extension + `-hls-v<version>/`: `w1/lesson-video/o1/u1/abc.mp4`, 1 → `w1/lesson-video/o1/u1/abc-hls-v1/`. The prefix starts with the workspace id because the original's key does (M19).
+
+`packageKeys(pkg)` = for each rung, `prefix +` every URI its text names (the `EXT-X-MAP` file and each segment), without repeats. For one rung `180p` whose text names `init.mp4`, `180p/0.m4s` → `[prefix + 'init.mp4', prefix + '180p/0.m4s']`. For a one-hour, four-rung video: 4 init files + 4 × 600 segments = 2,404 keys.
+
+`parseProbe(stderr)` → `{ width, height, audio }` or null: `width` and `height` from the first `Parsed_showinfo` line's `s:<w>x<h>`; `audio` true when a line matches `Stream #0:<n>…: Audio:`. Vectors (the outputs of §2.3): 1080p clip → `{ 1920, 1080, true }`; the rotated phone clip → `{ 1080, 1920, true }`; a silent 720p clip → `{ 1280, 720, false }`; no showinfo line → null.
+
+## 11. Security, privacy and abuse
+
+### 11.1 Scoping and access
+
+- Every read runs inside one workspace's scope: the viewer's (pages, the master playlist, the beacon) or the ticket's (`withWorkspace(k.ws)` in the media playlist and the app's start). A lesson of another workspace is simply not found. Every new DAL function and both routes get a two-workspace leak test (§15.2).
+- Record access is checked on **every** playlist, master and media, by `getPlayback`, not only when the page was drawn. A learner whose enrolment ends, or who is refunded (M21), gets no new links. Links already handed out stop by their own expiry (§10.3), at most 12 hours.
+- Tickets are sealed by iron-session (encrypted and signed), bound to a purpose, a lesson and an expiry. A ticket for one lesson opens nothing else. With a `uid` the account, its session version and the membership are checked again: "sign out everywhere" ends playlists too.
+- Redis keys carry the workspace id; playback ids are random UUIDs. A learner can stop only their own playbacks.
+- No new secret. `SESSION_PASSWORD` seals tickets; rotating it ends every running playback, and the player recovers once by asking for a new master playlist (a signed-in web learner) or the app asks for a new stream.
+
+### 11.2 Rate limits (add to `03-ENGINEERING.md` §5.3)
+
+| Name | Subject | Limit | Guards |
+|---|---|---|---|
+| `video-start` | account; IP when signed out | 60 per 10 min | Master playlists and the app's stream route (a start, a recovery or a "Watch here" each count) |
+| `video-playlist` | account; IP when signed out | 300 per 10 min | Media playlists (one per rung per start, more after a quality change) |
+| `beacon` | account | 120 per 10 min (unchanged) | The heartbeat rides on it |
+
+### 11.3 What the deterrents can and cannot do (for the owner, plainly)
+
+| Attempt | What happens | Stopped? |
+|---|---|---|
+| Posting a playlist or piece link to a group | The playlist needs the learner's session or a ticket of at most the video's length plus 10 minutes; the opening pieces' links die after 10 minutes | Yes, after minutes |
+| One account shared by several people | The (limit + 1)th device to press Play stops the one that started first, within 30 s | Deterred: they keep stopping each other |
+| A screen recorder or a phone camera pointed at the screen | Records the picture with the moving name and phone number | **No**, but the leak names its source. DRM on desktop web cannot stop this either (`video-live-and-hosting-cost.md` §2) |
+| A download extension or a command-line tool that reads the playlist while the links live | Saves the pieces and joins them into a clean file **without** the watermark | **No.** Only DRM could stop it (D15: later). It needs the learner's own session, so it is the learner pirating, and it is untraceable |
+| Cropping or blurring the watermark | It visits all nine places of the picture in 90 seconds | Deterred: a crop loses large parts of the lesson |
+| Deleting the watermark in the browser's developer tools before recording | Possible | **No**: anything in a web page can be changed by its user |
+| Picture-in-picture or casting, to get a copy without the overlay | Turned off for watermarked playback (`disablePictureInPicture`, `disableRemotePlayback`); Firefox users can override picture-in-picture in their settings (MDN) | Mostly |
+| Guessing another lesson's playlist | Sealed tickets; `getPlayback` on every playlist; 404 | Yes |
+| Flooding starts to push others out | `video-start` limit; the set is pruned on every start | Yes |
+
+Capture blocking needs native apps (Android `FLAG_SECURE` with hardware DRM, iOS FairPlay; research inference). That is Q4's option (A) plus DRM later.
+
+### 11.4 Personal data
+
+- The watermark shows the learner their own name and phone number (or e-mail). The text is in the live lesson page only (never cached, §7.1) and in the app's stream answer; never in a log, a URL or a ticket.
+- A leaked recording carries the learner's phone number to whoever sees it. That is the deterrent D15 chose. The research lists "the watermark in the privacy notice" as a question for counsel before 13 May 2027 (`2026-12-product-and-architecture.md`, open questions); M22 adds it to Q5 and to the DPDP notice work of LCH-04 (M26).
+- Tracing a leak is done by people. A workspace never sees a learner's phone (M19 §11; M21), so the teacher finds the name among their students, and a phone number alone is matched by the superadmin on request. No automatic matching is built.
+- Playback sessions hold an account id, a random id and times, for at most 12 hours.
+
+## 12. Performance and cost
+
+### 12.1 Query budget per request
+
+| Request | Database | Redis | Other |
+|---|---|---|---|
+| Master playlist | the viewer (as every request); `offeringAccess` (≤ 3 reads, memoized); lesson (1, `_id`); package (1, unique index); settings (cached) | learner: 1 pipeline of about 8 commands | none |
+| Media playlist | account check (M19, live); `offeringAccess`; lesson; package | 1 `EXISTS` | presign N pieces: about 10 ms for 600 (§2.3) |
+| Beacon with `playbackId` | as today (`beacon/route.ts:96-100`), plus settings (cached) | 1–3 commands | none |
+| Backfill sweep | 1 `distinct` on `{ kind, 'stream.version', workspaceId }` | queue writes | hourly |
+
+Indexes: `videopackages { workspaceId, fileKey, version }` unique; `lessons { workspaceId, kind, 'stream.version' }` (per workspace), `{ kind, 'stream.version', workspaceId }` (the sweep's `distinct` across workspaces, §7.4 of `02-ARCHITECTURE.md`) and `{ workspaceId, fileKey }` partial (lessons holding a file). Each is checked with `explain()` in T5 and T6.
+
+### 12.2 Storage per hour of video
+
+| Part | Arithmetic | Size an hour | A month at $0.015 (2026) | At $0.0185 (from 2027) |
+|---|---|---|---|---|
+| Four renditions at their caps | (250 + 450 + 670 + 1,400) kbps = 2,770 kbps × 0.00045 | **1.2465 GB** (upper bound) | $0.0187 | $0.0231 |
+| The same, measured on synthetic 1080p | 11.1 MB in 61.5 s × 3,600 / 61.5 | about 0.65 GB | $0.0098 | $0.0120 |
+| Original, in IA | as uploaded (≤ 2 GB a file) | e.g. 1 GB | $0.01 per GB (IA; no 2027 change announced) | $0.01 |
+| The 480p copy (removed in T12) | (700 + 64) kbps × 0.00045 | 0.34 GB | $0.0052 saved | $0.0064 saved |
+
+The research's model stores "1.5 GB an hour (original plus renditions)" (`video-live-and-hosting-cost.md` §6). At its own bitrates the renditions alone reach 1.25 GB, so with any original the model's storage line is low; measured lecture content sits well below the caps. M26 recomputes the line from real packages (`videopackages.bytes`, LCH-07).
+
+Writing a package once: 4 init files + 2,400 pieces + 1 poster = 2,405 `PutObject` × $4.50 / 1,000,000 = **$0.0108 an hour of video**. The free 1 million Class A operations a month cover about 415 hours of new video a month. Moving the original to IA is one `CopyObject` (Class A). Packaging again later costs the retrieval, $0.01 a GB. IA's 30-day minimum means a video replaced within a month is billed for the month; at $0.01 a GB that is at most $0.02 for a 2 GB file.
+
+### 12.3 Delivery per learner
+
+- **R2 reads:** 600 an hour × $0.36 / 1,000,000 = **$0.000216 a learner-hour**. With the research's 6 hours a month: 3,600 reads, **$0.0013 a learner-month**. The note's 620 reads an hour counted about 20 playlist reads that here come from MongoDB. At a million learners: 3.6 billion reads × $0.36 / 1,000,000 = **$1,296 a month** (note: $1,339).
+- **Egress:** none on R2.
+- **Web CPU:** a master (about 1 ms) and about three media playlists (10 ms each for a one-hour rung, measured on the development Mac; a server core may be slower) make about 31 ms a learner-hour. A million learners × 6 hours = 6 million learner-hours × 31 ms = 186,000 CPU-seconds a month, or 0.07 of one core over the month's 2,592,000 seconds (about 0.7 core at a peak of ten times the average).
+- **Redis:** about 370 commands a learner-hour (one start, 120 beacons); a playing learner holds about 200 bytes.
+- **A live broadcast (M23, §8.7), for comparison:** every viewer reads the 5-segment playlist every 2 s and one 2-second segment every 2 s: 1,800 + 1,800 = 3,600 R2 reads an hour × $0.36 / 1,000,000 = $0.0013 a viewer-hour. Link batches add about 6 web requests a viewer-hour (one per 10 minutes); signing 300 links is about 5 ms (300 × 17 µs). The same window through M22's routes would be 1,800 web requests and 1,800 signed playlists a viewer-hour, which §8.7 avoids.
+- **The learner's data** (§10.2): ₹0.8 an hour at 240p, ₹2.1 at 480p, ₹4.4 at 720p, plus about 1 MB of playlists an hour (three loads of 330 KB before compression), under 1 % of an hour at 240p.
+
+### 12.4 The worker
+
+Measured 0.49 CPU-seconds per second of video for the four rungs (§2.3, Apple silicon; the server's speed is not measured, T4 measures it). An hour of video is about 30 CPU-minutes, about 7.5 minutes on a 4-vCPU worker if its cores match. The backfill (VID-07) at M22 covers only the videos uploaded since M19 removed the old customer's data. At the research's 10,000-hour catalogue a re-package would take about 5,000 CPU-hours: a ladder change at that size needs more worker processes for its duration (§18).
+
+### 12.5 Load test
+
+`tests/load/video.js` (k6): learners each fetch a master playlist, one media playlist of a one-hour video (600 pieces) and send a beacon with `playbackId` every 30 s; the master and media requests at `RATE` a second for 10 minutes. Passes with p95 under 800 ms and errors under 0.5 % at the target of `02-ARCHITECTURE.md` §15.2, beside `pages.js`.
+
+## 13. Migration and rollout
+
+Three releases, so that no learner ever waits for an old video and the switch can be undone.
+
+| Release | Tasks | What changes for people | Switch back |
+|---|---|---|---|
+| **A · Package** | T1–T5 | New uploads are packaged (and keep `transcode` set as well, so today's player and teacher screens still read it); the hourly sweep packages every existing video behind new uploads. Learners still play the original and the 480p copy | Redeploy the previous build; packages stay unused |
+| Gate | — | `npm run video:status` (T5) shows no video lesson without a ready v1 package, or each remaining one is listed with its teacher, who is asked to replace the file | — |
+| **B · Switch** | T6–T11 | The HLS player, expiring links, the watermark, the device limit and the Video setting; `/api/files` stops serving video files; the app's API changes (Q4: the app's own release goes with it) | Redeploy Release A: originals and copies still exist |
+| **C · Contract** | T12, after 7 days of Release B | 480p copies deleted; `lowKey` and `transcode` removed; originals moved to IA from then on (VID-08) | None for the copies (gone); playback is unaffected |
+
+Why IA waits for Release C: until Release B the old player streams originals, and a stream from IA would pay the $0.01 a GB retrieval on every view.
+
+Before Release A: `npm run db:indexes` creates `videopackages` and the two lesson indexes (`03-ENGINEERING.md` §8.5). The worker registers `packageSweep` when it starts. Live recordings, documents and links are untouched.
+
+## 14. Tasks
+
+| # | Task | Files | Done when | Commit |
+|---|---|---|---|---|
+| T1 | The pure rules | `lib/domain/video.ts`, `lib/domain/video.test.ts` | Every vector of §10 passes in `npm run check` | `M22(domain): the ladder, playlists, expiry, device limit and watermark as pure functions` |
+| T2 | Models and schemas | `lib/models/video-package.ts` (new), `lib/models/lesson.ts`, `lib/schemas/video.ts` (new), `lib/schemas/jobs.ts`, `lib/schemas/settings.ts`, `lib/schemas/content.ts`; `02-ARCHITECTURE.md` §11, §12.2; `03-ENGINEERING.md` §4.5, §4.7 | `npm run check`; `npm run db:indexes` creates the collection and indexes locally | `M22(models): video packages, a lesson's stream state, the video settings key` |
+| T3 | Presigning many | `lib/integrations/storage.ts` (`presignMany`) | A URL it makes downloads a piece from RustFS 1.0.1 and from an R2 test bucket (commands and answers in `PROGRESS.md`) | `M22(storage): presign many pieces at once` |
+| T4 | Packaging | `worker/jobs/media.ts`, `lib/queue.ts`, `app/(app)/courses/[offeringId]/content/actions.ts`, `tests/integration/media-worker.test.ts` | §15.2 worker cases pass; the Linux comparison and the timing are in `PROGRESS.md` | `M22(worker): package each video as an HLS ladder` |
+| T5 | Backfill | `worker/jobs/media.ts`, `worker/index.ts`, `scripts/video-status.ts`, `package.json` (`video:status`) | §15.2 backfill cases pass; `explain()` of the sweep uses its index | `M22(backfill): package existing videos behind new uploads` |
+| T6 | Playback data | `lib/data/video.ts` (new), `lib/data/content.ts`, `lib/auth/tokens.ts`, `tests/integration/video.test.ts` | Access, limit and leak cases pass | `M22(playback): who may play, playback sessions and tickets` |
+| T7 | Routes | `app/api/video/[lessonId]/[playlist]/route.ts` (new), `app/api/beacon/route.ts`, `app/api/files/[...key]/route.ts`, M21's `app/api/previews/[lessonId]/route.ts` (removed), `tests/integration/video-routes.test.ts`; `03-ENGINEERING.md` §4.3, §4.4, §5.3, §5.4; `02-ARCHITECTURE.md` §5.3, §5.4 | Route cases pass | `M22(routes): playlists by expiring links, no video files by /api/files` |
+| T8 | The app's API | `app/api/mobile/v1/courses/[offeringId]/content/[lessonId]/route.ts`, `…/[lessonId]/stream/route.ts` (new), `tests/integration/mobile-video.test.ts` | App cases pass; the contract change is written for the app's team in `PROGRESS.md` | `M22(mobile): a stream address instead of video files` |
+| T9 | The player | `package.json` (`hls.js` 1.7.5), `components/video-player.tsx`, `app/(app)/courses/[offeringId]/content/[lessonId]/page.tsx`, `app/(app)/courses/[offeringId]/content/page.tsx`, the preview modal of M21's course page under `app/(public)/explore/[workspace]/[course]/`; `03-ENGINEERING.md` §1.2, §1.4, §6.4, §6.7 | §7.1–§7.3 and §7.5 hold in the browser on the four targets of §17 | `M22(player): adaptive quality, watermark and device notice` |
+| T10 | The Video setting | M20's settings page files (section and modal) | §7.4 holds; saving audits `settings.updated` | `M22(settings): devices at once` |
+| T11 | Browser and load tests | `tests/e2e/fixtures/lecture-720p.mp4` (new), `tests/e2e/video.spec.ts` (new), `tests/e2e/content.spec.ts`, `tests/load/video.js` (new) | Green in CI; the k6 result in `PROGRESS.md` | `M22(tests): video journeys and a playlist load test` |
+| T12 | Contract (Release C) | `scripts/drop-video-copies.ts` (new), `lib/integrations/storage.ts` (`archiveOriginal`), `worker/jobs/media.ts` (step 9), `lib/models/lesson.ts`, `lib/domain/uploads.ts`, every reader of `lowKey`/`transcode`, `scripts/seed-student-demo.ts`; docs | No `lowKey`, `transcode`, `-480p.mp4` or `transcodeLesson` left (`git grep`); the script ran on the test server, idempotently | `M22(contract): remove the 480p copies, keep originals in Infrequent Access` |
+
+**T1.** Only functions with a caller in T4–T9. `parseProbe` vectors use the exact `stderr` lines of §2.3, stored as strings in the test.
+
+**T2.** `stream` is optional on the schema; the two lesson indexes are declared in the model. `Beacon` gains `playbackId: z.uuid().optional()`. `VideoTicket` uses `objectId` and `z.uuid()`. The jobs schemas are §8.5's. The settings key `video` follows `lessons` (label "Video", description "How a learner's videos play.", help for `devicesAtOnce`).
+
+**T3.** First step: build `S3RequestPresigner` from the client's config and print one URL for RustFS (path style) and one for R2 (virtual host); fetch both with `curl`. If either fails, fix the host and path rule before going on. Only `presignMany` is added here; `archiveOriginal` comes in T12, its first use.
+
+**T4.** First step: on the worker's Linux image, run `packageArgs` on a generated 1280×720, 13-second clip with audio (as `tests/integration/media-worker.test.ts:52-83` generates its fixture) and compare the tree and playlists with §2.3. Then time a 10-minute real lecture and record CPU-seconds per second of video. The job replaces `transcodeLesson` under the new name `packageLesson` (one queue, the same defaults). `queuePackage(job, { backfill })` in `lib/queue.ts` adds `priority: 10` for the backfill only. Until T12 the job also sets `transcode: 'ready' | 'failed'` with `stream`, for Release A's old screens.
+
+**T5.** `scripts/video-status.ts` (`npm run video:status`) prints, per workspace, the count of video lessons whose current package is ready, pending, failed and missing, and lists the failed and missing ones with their course and teacher. It uses `acrossWorkspaces` as a superadmin script and is added to the list of `02-ARCHITECTURE.md` §7.4.
+
+**T6.** `getPlayback` throws `notFound()` like every DAL read; the routes turn its digest into 404 as the mobile helpers do (`lib/mobile/route.ts:50-66`). `getLesson` reads the phone only for `learn` access.
+
+**T7.** The route parses `params` with Zod (`lessonId: objectId`, `playlist: /^(master|\d{3,4}p)\.m3u8$/`) and the query by the playlist's kind. `presignMany` is called once per media playlist. Statuses only (`03-ENGINEERING.md` §3.11).
+
+**T8.** The stream route is a `studentRoute`; its `FORBIDDEN` text "This video is playing on another device." is what the app shows. Old app versions keep working for everything but video.
+
+**T9.** First step: `npm install --save-exact hls.js@1.7.5`; read `node_modules/hls.js/package.json` (`exports['./light']`) and `dist/hls.d.ts`, and confirm every name of §9.3 before writing code; record any difference in `PROGRESS.md` and follow the installed types. Then:
+- load `hls.js/light` on the first Play only, so the lesson page's initial JavaScript does not grow;
+- generate the playback id with `crypto.randomUUID()` at the first Play and keep it for recoveries; "Watch here" makes a new one;
+- send the beacon with `fetch('/api/beacon', { method: 'POST', body, keepalive: true })`, which, unlike `sendBeacon`, gives the answer back, and read `{ playback }`; on `pagehide` the answer is not awaited;
+- replace the quality and speed grids with the menu of §7.1;
+- draw the watermark (§10.5); the iPhone full-window mode; remove the mini-window button for watermarked playback;
+- on a fatal `hls.js` error or a media `error` event: a 403 on the master means stopped (show §7.1's notice); anything else, recover once from the master at the same place, as today.
+
+The lesson page passes `src`, `poster`, `title`, `watermark`, `heights` and `devicesAtOnce` (for the notice's wording) and, for learners, `lessonId`. The teacher's preview passes no `lessonId` and no `watermark`. `RecordingList` keeps calling the player with an MP4 `src`, so the player still plays a plain file when `src` does not end in `.m3u8`.
+
+**T10.** One section and one modal on M20's settings page, as §7.4; the action is M20's settings action with key `video`.
+
+**T11.** The 720p fixture is synthetic: `ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 13 -c:v libx264 -preset veryfast -crf 35 -pix_fmt yuv420p -c:a aac -b:a 64k -shortest lecture-720p.mp4`, kept under 1 MB; the command is written beside it in the spec. The existing journey (`content.spec.ts:34-113`) keeps the 320×180 fixture and now plays its one 180p rung through HLS.
+
+**T12.** The script deletes each lesson's `lowKey` object, then `$unset`s `lowKey` and `transcode`, and moves every original with a ready package to IA, in pages of 100 lessons per workspace; running it twice changes nothing. From this task the job archives the original (step 9 of §8.5).
+
+## 15. Tests
+
+### 15.1 Unit (`lib/domain/video.test.ts`)
+
+Every table of §10: `ladderFor` (10 cases), `rungKbps` (5), `packageArgs` (landscape with audio as the full vector; portrait; no audio; one rung), `dataGbPerHour` (5), `segmentExpirySec` (5), `rewritePlaylist` (5, and `\r\n`), `playbacksToStop` (5), `watermarkText` (4), `watermarkSpot` (5), `packagePrefix` and `packageKeys` (2), `parseProbe` (4).
+
+### 15.2 Integration (`tests/integration/`)
+
+Storage is mocked as in `media-worker.test.ts:14-26`, with `presignMany` returning `signed:<key>?exp=<expiresIn>`.
+
+| File | Cases |
+|---|---|
+| `media-worker.test.ts` (rewritten) | A generated 1280×720 13 s clip with audio → `videopackages` with four rungs, every key of `packageKeys` uploaded, the lesson `stream: { version: 1, status: 'ready', heights: [240, 360, 480, 720] }`, the frame made; a silent clip → rungs without audio; a 320×180 clip → one rung 180; a corrupt input → `stream.status: 'failed'` after the last try, the original intact; a video replaced before the job ran → nothing kept, what it uploaded deleted; a retry after a crash between upload and flip → one package, ready; two lessons holding one file (as M23 copies) → one job, both lessons ready; `deletePackage` after deleting one of them keeps the package, after deleting both removes it and its objects |
+| same | Backfill: two workspaces, three old lessons and one ready → `packageSweep` adds one `packageWorkspace` per workspace with work; it adds `packageLesson` at priority 10 with the deterministic ids; running the sweep again adds nothing; with the worker paused, an upload's job added after three backfill jobs runs first |
+| `video.test.ts` | `getPlayback`: learner of a published lesson → `learner` with the workspace's limit and watermark; unpublished → 404 for a learner, `staff` for a teacher, assistant and overseer; not enrolled → 404; a preview lesson (M21) → `preview`, without watermark or limit, signed in (from another workspace too) and signed out; a lesson not marked preview, signed out → 404; not ready → 404. `registerPlayback` with limit 2 and three ids → the oldest stopped, its `touchPlayback` answers `'stopped'`; a lapsed heartbeat → re-registered as the newest. **Two workspaces:** the same lesson id is not found from the other workspace; a learner of A's run gets 404 for B's lesson with the same title; Redis keys of A are not read for B |
+| `video-routes.test.ts` | Master: learner 200 with every variant URI carrying `k`; no `p` → 400; stopped → 403; teacher without `p` → 200; stranger → 404; signed out on a preview → 200, on any other lesson → 404; M21's `/api/previews/<lessonId>` → 404 (removed). Media: valid `k` → every piece and the `EXT-X-MAP` signed with `segmentExpirySec` of its start; `k` for another lesson → 403; expired → 403; the learner unenrolled after the master → 404; stopped → 403; `k` from workspace A used on workspace B's lesson id → 404. Beacon: with `playbackId` → 200 `{ playback }`; without → 204. `/api/files`: an original or `-480p.mp4` of a lesson the viewer may watch → 404; its frame → 302. Rate limits answer 429 with `Retry-After`. **Two workspaces** for each |
+| `mobile-video.test.ts` | The lesson route: `file` null and `stream` present for a video, `file` kept for a PDF; the stream route: an absolute URL whose `t` opens a master for this lesson only; stopped → 403 `FORBIDDEN` with the message; `/files/url` with an original's key → 404. **Two workspaces** |
+
+### 15.3 End to end (`tests/e2e/video.spec.ts`)
+
+1. A teacher adds the 720p fixture; the row shows "Preparing…", then the Video section "Ready to stream in 4 qualities, up to 720p."
+2. A student plays it: the video element's `currentTime` advances; the watermark shows the student's name and e-mail (the seed has no phone) and has moved after 11 s; the gear's Quality lists Auto, 720p, 480p, 360p, 240p with their data hints; choosing 240p switches (`video.videoHeight === 240` within 15 s).
+3. At 360×800 (phone): the player starts at 240p; the player and its bar are inside the viewport.
+4. Full screen keeps the watermark inside the fullscreen element.
+5. With "Devices at once" 1, a second browser context of the same student plays; within 35 s the first shows "Playing on another device" and its "Watch here" resumes it and stops the second.
+6. The page's network log has no request for an `.mp4` original or a `-480p.mp4` copy.
+7. Settings: the Video section is read-only; "Edit" opens "Edit video settings"; 7 shows "Use 1 to 5 devices."; 1 saves and shows "1 device".
+8. `04-UX.md` §5 checks on the lesson page and the settings page at 1366×768 and 360×800 (no enabled field outside the modal; the modal does not scroll; Esc closes it and focus returns to "Edit").
+
+### 15.4 Load
+
+`tests/load/video.js`, §12.5, run before Release B; the result goes in `PROGRESS.md`.
+
+## 16. Acceptance criteria
+
+| Id | Criterion | Checked by |
+|---|---|---|
+| AC-M22-01 | A 1920×1080 upload becomes four rungs (426×240, 640×360, 854×480, 1280×720) of fMP4 pieces of 6 s; a portrait one becomes 240×426 … 720×1280; a 320×180 one becomes one rung | integration; `GET` the master as a teacher |
+| AC-M22-02 | The master's `BANDWIDTH` values are 275,000, 495,000, 737,000 and 1,540,000 for a 1080p source with audio | integration |
+| AC-M22-03 | On a phone (≤ 767 px) playback starts at the lowest rung, and Auto stays at or below 480p | e2e 3; checklist |
+| AC-M22-04 | The gear's Quality lists Auto and each rung with its data per hour; a choice switches within 15 s and is remembered on the device | e2e 2 |
+| AC-M22-05 | Every playlist answer is `private, no-store`; every piece URL is a presigned R2 GET whose `X-Amz-Expires` equals `segmentExpirySec` of its start | integration |
+| AC-M22-06 | A piece URL fetched 11 minutes after its media playlist was made, for a piece starting at 0 s, answers 403 from storage | checklist (real R2) |
+| AC-M22-07 | A media playlist URL with another lesson's id, an expired ticket, or from another workspace answers 403 or 404 | integration |
+| AC-M22-08 | A learner whose enrolment ended gets 404 on the next media playlist | integration |
+| AC-M22-09 | The watermark shows the learner's name and phone, or e-mail without a phone, moves every 10 s through nine places, and stays inside full screen on desktop, Android and iPhone | e2e 2, 4; checklist |
+| AC-M22-10 | No picture-in-picture or mini-window control is offered on a watermarked lesson | e2e; checklist |
+| AC-M22-11 | With "Devices at once" N, the (N + 1)th device to press Play stops the earliest within 35 s and that device shows "Playing on another device" with "Watch here" | integration; e2e 5 |
+| AC-M22-12 | "Devices at once" is read-only on the settings page, edited only in its modal, accepts 1 to 5, rejects others beside the field, and its change is in the activity log as `settings.updated` | e2e 7; integration |
+| AC-M22-13 | `/api/files` and the app's `/files/url` answer 404 for every lesson video original and 480p copy, to every role | integration |
+| AC-M22-14 | A learner's and a teacher's lesson pages request no `.mp4` of a lesson | e2e 6 |
+| AC-M22-15 | The app's lesson route gives `file: null` and `stream` for a video; its stream route gives a master URL that works without a cookie for 5 minutes | integration |
+| AC-M22-16 | After Release A, `npm run video:status` shows every existing video ready at version 1, with no teacher action | checklist |
+| AC-M22-17 | A backfill job never runs while an upload's job is waiting | integration |
+| AC-M22-18 | After T12, every original of a ready lesson is in Infrequent Access (`HeadObject` shows `StorageClass: STANDARD_IA`) and no `-480p.mp4` object remains | checklist |
+| AC-M22-19 | Every new DAL function and both playlist routes have a two-workspace leak test that passes | `npm run test:integration` |
+| AC-M22-20 | `tests/load/video.js` passes at 300 requests a second with p95 under 800 ms | k6 |
+| AC-M22-21 | **UX:** on the lesson page at 1366×768 and 360×800 the whole player and its bar are on the first screen (UX-21); the gear menu uses radio menu items, no pill or button grid (UX-15, UX-16); touch targets in the player are at least 44×44 px (UX-30); the device notice and the settings modal each have one main button named by what it does (UX-25); the Video setting is read-only until "Edit" (UX-01, UX-02) | e2e 3, 7, 8; checklist |
+| AC-M22-22 | `npm run check`, `npm run test:integration`, `npm run build`, `npm run check:bundle` pass | CI |
+
+## 17. Validation checklist
+
+A person signs each line in `PROGRESS.md`.
+
+- [ ] Upload a real 20-minute lecture recorded on a phone (portrait or landscape) and one screen recording. Both show "Ready to stream…" within the time measured in T4.
+- [ ] On a mid-range Android phone on mobile data (not Wi-Fi): Play starts within about 3 seconds at 240p; the watermark shows your name and phone; in Auto it never goes above 480p; the phone's data counter after 10 minutes at 240p is about 0.02 GB.
+- [ ] On that phone at 360×800: the whole player is visible without scrolling; every control is easy to hit with a thumb; full screen sideways keeps the watermark.
+- [ ] On an iPhone (iOS 17.1 or later) in Safari: plays through `hls.js`; quality menu works; "Full screen" fills the window and the watermark stays.
+- [ ] On a laptop at 1366×768 in Chrome, Firefox and Safari: the player and its bar are visible when the page opens; Auto reaches 720p on a good connection; no mini-window button.
+- [ ] Open the network tab: no `.mp4` of the lesson is requested; pieces come from the R2 address. Copy a piece of the first minute; open it in a private window after 11 minutes: refused.
+- [ ] Copy the master playlist address into a private window (signed out): it does not play.
+- [ ] Set "Devices at once" to 1 (Settings → Video → Edit). Play on the laptop, then on the phone: the laptop shows "Playing on another device"; "Watch here" takes it back and the phone stops.
+- [ ] As the teacher, the preview plays with the quality menu and without the watermark.
+- [ ] Record the laptop screen while playing; the recording shows the name and phone number.
+- [ ] After Release C: pick three old lessons; in the R2 dashboard their originals are Infrequent Access and their 480p copies are gone; they still play.
+- [ ] UX rules on M22's screens (`04-UX.md`): Settings → Video shows "Devices at once: 2 devices" as text with **Edit** (UX-01, UX-02); the modal has one field, a number box with "devices" beside it, a label above and a hint, no pills (UX-15, UX-16, UX-17); a wrong value shows its message beside the field (UX-19); the only main button is "Save changes" (UX-25); Esc closes it and focus returns to **Edit** (UX-08). In the player, the gear menu lists Speed and Quality choices as rows with a check, never as pill buttons (UX-16), and "Playing on another device" offers the one button "Watch here" (UX-25).
+- [ ] The words on every new notice and label read as plain English to someone who is not technical (UX-32).
+
+## 18. Risks
+
+| Risk | Mitigation |
+|---|---|
+| The course header pushes the player below the first screen at 768 px high (UX-21) | AC-M22-21 catches it; M20 reshapes the lesson pages (`04-UX.md` §6); if it still fails, the lesson page shows the compact course header M20 provides, recorded as an `@dev` question then |
+| Safari's Managed Media Source behaves differently on real iPhones (a WebKit report from the iOS 17 betas needed `disableRemotePlayback`) | `disableRemotePlayback` is set for watermarked playback anyway; the iPhone line of §17 is on a device, not a simulator |
+| The Linux ffmpeg (6.1.1) writes other file names or attributes than the 6.0 measured here | The worker reads names from the playlists; T4's first step compares |
+| Packaging is slower on the server than measured, so uploads wait | T4 measures it; the media queue scales by adding worker processes (`02-ARCHITECTURE.md` §11); backfill yields to uploads (priority) |
+| A future ladder change re-packages the whole catalogue (about 5,000 CPU-hours at 10,000 hours) | `LADDER_VERSION` makes it a background backfill with the old package playing meanwhile; plan worker capacity for it |
+| Large media playlists (330 KB an hour) on slow phones | Built once per rung per start; compressed in transit where the server compresses; a 6-hour video is the limit case (≈ 2 MB) |
+| The student app cannot play video between Release B and its own update | Q4; ship the app's HLS playback with Release B, or hold Release B |
+| Class recordings in paid courses stay downloadable MP4 | Stated in §3.2; Q3 proposes packaging them in M23 |
+| Presigned links fail when a server's clock drifts | NTP on every server (operations); the 10-minute minimum life absorbs small drift |
+| A sweep across workspaces conflicts with M19's rules | It reads only workspace ids, the case `02-ARCHITECTURE.md` §7.4 allows |
+| IA retrieval charges if something still streams originals | Originals move to IA only in Release C, after nothing plays them |
+| Learners on a cheap plan hit their daily cap at 720p | Auto stops at 480p on phones; the menu shows data per hour |
+
+## 19. Open questions
+
+| # | Question | Tag | Recommended answer | Blocks |
+|---|---|---|---|---|
+| Q1 | The default and range of "Devices at once" | @owner | Default 2, from 1 to 5 (§10.4). No research gives a number | T2 (the default); can change later as a setting |
+| Q2 | On phones, should Auto stop at 480p unless the learner picks 720p? | @owner | Yes: ₹2.1 against ₹4.4 an hour, and the research report suggests "360p or 480p by default on mobile" | T9 |
+| Q3 | Package live-class recordings like uploads (HLS, expiring links, watermark) | @owner | Yes, in M23 with large live classes, reusing `packageLesson` by key (`videopackages` is keyed by the file); meeting recordings stay MP4 for their members. Until then a paid course's recordings remain downloadable files | Nothing in M22 |
+| Q4 | How the student app plays HLS | @owner, @dev | **(A)** The app's own player (ExoPlayer on Android, AVPlayer on iOS, both play HLS) with the stream route of §8.6, its own moving watermark and beacons with `playbackId`, and, on Android, `FLAG_SECURE` to block screen capture. (B) Keep MP4 for the app: breaks VID-06. (C) Show the web player in a WebView: works at once, loses native feel and capture blocking. Recommend (A), released with M22's Release B | Release B for app users |
+| Q5 | The watermark shows the full phone number. Mention it in the privacy notice? | @owner (with counsel) | Keep the full number (D15); M21's checkout already says "Shown faintly on the videos you watch, so they cannot be shared"; add the same line to the privacy notice in LCH-04 | Nothing in M22 |
+| Q6 | M21: does `previewFor(lessonId)` return the workspace id with its verdict, so the master playlist can read the preview inside `withWorkspace`; and may M22 remove `/api/previews/[lessonId]` and swap the modal's `<video>` for `VideoPlayer`? | @dev (M21) | Yes to both: `previewFor` returns `{ workspaceId, offeringId } \| null`; the MP4 route goes in M22's T7, and the modal's player in T9 | `getPlayback`'s preview branch (T6) |
+| Q7 | M25: bucket CORS for customers' own domains and sub-addresses (`hls.js` fetches pieces cross-origin; today only `APP_URL`, `scripts/s3-setup.ts:40`) | @dev (M25) | Allow `GET` and `HEAD` from any origin: each piece needs its signature anyway; keep `PUT` per origin | Playback on M25 addresses |
+| Q8 | A workspace-wide "default quality" setting | @owner | No: VID-02 gives the choice to the player and the learner; one setting less (`01-PRODUCT.md` §9 rule 7) | Nothing |
+| Q9 | Serve pieces through a Cloudflare custom domain with HMAC tokens and edge caching (option (c), §9.2) | @dev | Later, when R2 reads pass about $1,000 a month (about 770,000 learners at 6 hours), after Cloudflare confirms video from R2 through the CDN is allowed on the chosen plan | Nothing |
+| Q10 | May a teacher download their own original? | @owner | No for now: they have the file they uploaded; it would put the original back behind `/api/files` | Nothing |
+| Q11 | M19: the viewer's check when a ticket carries `uid`, `sv` and `ws` (outside a cookie) | @dev (M19) | One function shared by the cookie, the app's token and these tickets: account active, same session version, active membership in `ws` (`02-ARCHITECTURE.md` §8.3) | T6 |
+| Q12 | **Joint with M23 (M23 §19 Q9):** how a live, sliding playlist expires without a web request per refresh | @dev (M22, M23) | As §8.7: M22's routes stay for recorded video; a broadcast viewer gets, after one access check, a presigned link to `live.m3u8` (class length plus 30 minutes) and batches of 300 presigned segment links from M23's `getBroadcastPlayback`, built with M22's `presignMany`; the device limit, beacon and watermark are M22's. About 17 web requests a second at 10,000 viewers instead of 5,000. M23 verifies the `hls.js` loader options after T9 installs the package | M23's broadcast player; nothing in M22 |

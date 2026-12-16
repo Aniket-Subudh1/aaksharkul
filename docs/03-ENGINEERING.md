@@ -1,0 +1,861 @@
+# 03 · Engineering
+
+How this codebase is built: the stack, the laws, the patterns to copy, the shared contracts, security, the UI, testing and operations. `AGENTS.md` states the eight laws and this file gives their detail. `01-PRODUCT.md` says what to build, `02-ARCHITECTURE.md` how the parts fit, `04-UX.md` how every screen behaves.
+
+The code is the truth. When this file and the code disagree, fix this file in the same commit and say so in `PROGRESS.md`. A line that starts **From M19:** describes a change that `milestones/M19-workspaces.md` makes; until it lands, the rule above it holds.
+
+## 1. Stack
+
+### 1.1 Runtime and infrastructure
+
+| Part | Version | Notes |
+|---|---|---|
+| Node.js | 24 (`engines: >=22.13`) | iron-session 9 needs 22.13 or later. The project is ESM. |
+| MongoDB | 8.0 | A replica set, for transactions. Locally a one-node set, `rs0`. |
+| Redis | 8.6 | `--appendonly yes --maxmemory-policy noeviction`: queues must never be evicted. |
+| Object storage | Any S3 API: Cloudflare R2 in production, `rustfs/rustfs:1.0.1` locally | A private bucket. Only presigned URLs reach a browser. |
+| Mail (local) | `axllent/mailpit:v1.31` | SMTP on 1025, web on 8025. |
+| Live engine | `livekit/livekit-server:v1.13`, self-hosted | LiveKit Cloud works with the same code (an env change). Egress records rooms (§8.5). |
+| Code runner | Judge0 CE 1.13.1 API | A Linux host with cgroup v1. Never public; always set its token. |
+
+### 1.2 Packages
+
+Install exact versions (`npm install --save-exact`). Before you use an API you have not used here, read its types or README in `node_modules/<pkg>/`; for Next.js, `node_modules/next/dist/docs/`. The installed docs beat memory.
+
+| Package | Version | Purpose | May be imported in | What to know |
+|---|---|---|---|---|
+| `next` | 16.4.6 | Framework | `app/`, `components/`, server modules | Cache Components on (§1.3). `proxy.ts`, not middleware. `PageProps`, `LayoutProps`, `RouteContext` are global types from `next typegen`. Never the experimental `forbidden()` or `unauthorized()`. A security patch of the 16.4 line is its own task. |
+| `react`, `react-dom` | 19.3.0 | UI | `app/`, `components/` | `useOptimistic` only in `SortableList` (§2.1). |
+| `mongoose` | 9.11.1 | Models, queries, transactions | `lib/models`, `lib/data`, `lib/db.ts`, actions, route handlers, `worker/`, `scripts/` | Pre hooks get no `next()`. `findOneAndUpdate` takes `returnDocument: 'after'`. `QueryFilter` replaced `FilterQuery`. Update pipelines need `{ updatePipeline: true }`. Exports and imports: §3.1. |
+| `zod` | 4.6.7 | Validation | anywhere | `z.email()`, `z.url()` are top level. `z.flattenError(err)`. `z.stringbool()` for yes/no fields. |
+| `iron-session` | 9.0.1 | Sealed cookies and tokens | `lib/auth/`, `lib/mobile/` | ESM only. Sealed data is JSON: store numbers, not `Date`s. |
+| `@node-rs/argon2` | 2.2.2 | Password hashing | `lib/auth/password.ts` | Native; already in Next's built-in server-external list. |
+| `bullmq`, `ioredis` | 6.3.13, 6.0.0 | Queues and schedulers; Redis | `lib/queue.ts`, `worker/`; ioredis also `cache-handler.mjs` | `import { Redis } from 'ioredis'`. Every `Worker` and `QueueEvents` gets its own connection with `maxRetriesPerRequest: null`. `upsertJobScheduler(id, { pattern, tz }, template)`. Job ids: §4.5. |
+| `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner` | 3.1149.0 | Object storage | `lib/integrations/storage.ts`, `scripts/s3-setup.ts` | `forcePathStyle` for RustFS (`S3_FORCE_PATH_STYLE`). |
+| `nodemailer` | 10.1.0 | SMTP | `lib/integrations/mail.ts` | Read the v10 README before changing it. |
+| `openai` | 7.27.0 | AI suggestions | `lib/integrations/ai.ts` | `client.responses.parse({ model, instructions, input, max_output_tokens, text: { format: zodTextFormat(Schema, name) } })` gives `output_parsed`, null when the answer does not fit; `zodTextFormat` from `openai/helpers/zod`. |
+| `octokit` | 5.0.5 | GitHub App, OAuth, webhooks | `lib/integrations/github.ts` | `new App({ appId, privateKey, oauth, webhooks })`. |
+| `livekit-server-sdk` | 2.19.1 | Room tokens, room service, egress, webhooks | `lib/integrations/live.ts` | `await token.toJwt()`. A webhook's `createdAt` is Unix seconds. |
+| `livekit-client`, `@livekit/components-react`, `@livekit/components-styles` | 2.22.4, 2.9.24, 1.2.0 | The live room in the browser | `components/live-room.tsx`, `components/whiteboard.tsx` | |
+| `@livekit/track-processors` | 0.8.1 | Background blur | `components/live-room.tsx`, imported when blur is first chosen | `postinstall` copies MediaPipe's wasm to `public/mediapipe/wasm` (git-ignored); the model sits in `public/mediapipe/`. Nothing is fetched from another site. |
+| `@excalidraw/excalidraw` | 0.18.1 | Whiteboard | `components/whiteboard.tsx`, through `next/dynamic` | Fonts in `public/excalidraw/`. Its text-to-diagram converter pulls packages with audit advisories; they run only in the browser, on the drawer's own text. |
+| `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/pm`, `@tiptap/html` | 3.31.4 | Rich text: the editor and its server render | `components/rich-text-editor-tiptap.tsx`; `lib/domain/rich-text.ts` (StarterKit, `@tiptap/html/server`) | `useEditor({ immediatelyRender: false })`. StarterKit already has Link and Underline. Toolbar state through `useEditorState`. `@tiptap/html/server` throws on unknown nodes. |
+| `happy-dom` | 20.14.6 | Peer of `@tiptap/html` | — | Do not install 21.x. |
+| `papaparse` | 5.7.0 | CSV parse and unparse | `lib/domain/csv.ts` | |
+| `qrcode` | 1.5.4 | QR codes | `components/assessment-builder.tsx` (server), `worker/jobs/test-files.ts` | `await QRCode.toString(text, { type: 'svg', margin: 1 })`. Never in a browser bundle. |
+| `pdfkit`, `write-excel-file` | 0.17.2, 4.1.1 | Scorecards, certificates and reports; the Excel export of results | `worker/jobs/test-files.ts` | The built-in fonts print Windows-1252 only: text goes through `pdfSafe` (`lib/domain/test-files.ts`). `import writeXlsxFile from 'write-excel-file/node'`; dates are written as IST text. |
+| `ffmpeg-static` | 5.3.0 | A lesson's frame and its 480p copy | `worker/jobs/media.ts` | Spawned as a process, never linked; its install script is approved in `allowScripts`. Keep `-pix_fmt yuv420p -profile:v main -movflags +faststart`: phones cannot play some sources without them. |
+| `@uiw/react-codemirror`, `@codemirror/lang-cpp`, `@codemirror/lang-java` | 4.25.12, 6.0.3, 6.0.2 | Code editor | `components/code-editor.tsx` | |
+| `@dnd-kit/core`, `@dnd-kit/sortable` | 6.3.1, 10.0.0 | Reordering, with a keyboard sensor | `components/sortable-list.tsx` | Give `DndContext` an `id` from `useId()`. |
+| `recharts`, `react-is` | 3.10.1, 19.3.0 | Charts | `components/ui/chart.tsx`, `components/bar-chart.tsx` | Client only: a Server Component that imports `BarChart` ships Recharts with its page. `Cell` is deprecated: colour a bar with `shape`. Never run `shadcn add chart`. |
+| `radix-ui`, `class-variance-authority` | 1.6.7, 0.7.1 | Primitives and variants under shadcn | `components/ui/` | The unified package: `import { Dialog as SheetPrimitive } from 'radix-ui'`. It also holds `Checkbox`, `RadioGroup`, `Popover`, `Select` and `Toast`, not vendored yet (§6.3). |
+| `clsx`, `tailwind-merge`, `tw-animate-css` | 2.1.1, 3.7.0, 1.4.0 | `cn()`; enter and exit animations | `lib/cn.ts`; `app/globals.css` (CSS only) | |
+| `@phosphor-icons/react` | 2.1.10 | Icons on controls | `app/`, `components/` | Server Components import from `@phosphor-icons/react/ssr`. Use the `…Icon` names. `weight="duotone"`; size with `size-*`. |
+| `server-only` | 0.0.1 | Keeps server modules out of the browser | server modules (§2.5) | Empty in Vitest and under `tsx --conditions=react-server`. |
+| `gsap` | 3.15.0 | — | nothing imports it | Unused. Remove it in the next commit that changes dependencies. |
+
+Development packages: `typescript` ^5 (5.9.3 installed, `strict`), `eslint` ^9 and `eslint-config-next` 16.4.6, `tailwindcss` and `@tailwindcss/turbopack` ^4 (4.3.3; no PostCSS config), `@types/node` 24.19.2 (Vitest 5 rejects 20), `@types/react` and `@types/react-dom` ^19, `vitest` 5.0.4, `mongodb-memory-server` 11.3.0, `tsx` 4.23.15, `@playwright/test` 1.64.0, `@next/playwright` 16.4.6 (kept at Next's version), `prettier` 3.9.10 with `prettier-plugin-tailwindcss` 0.8.1, and `@types/nodemailer` 8.0.2, `@types/papaparse` 5.5.2, `@types/qrcode` 1.5.6, `@types/pdfkit` 0.17.6.
+
+### 1.3 `next.config.ts`
+
+| Setting | Value | Why |
+|---|---|---|
+| `cacheComponents` | `true` | Static shells; reads of request data sit under `<Suspense>` (§6.5). |
+| `partialPrefetching` | `true` | A browser can load a pre-loadable region before the click (§6.5). |
+| `cacheLife` | `screen` `{ stale: 60 }`; `facts` `{ stale: 300, revalidate: 300, expire: 3600 }` | `screen`: how long a browser may show a pre-loadable region again. `facts`: server-cached shared reads (§3.5). |
+| `cacheHandlers.default` | `cache-handler.mjs` | Entries live in each web process's memory. Tag expiry reaches every process through the Redis channel `lms:cache:expired` and keys `lms:cache:tag:*` (2 hours). The standalone build carries the file. |
+| `output` | `'standalone'` | `node .next/standalone/server.js`. |
+| `serverExternalPackages` | `bullmq`, `ioredis` | bullmq loads ioredis with a dynamic require. `mongoose`, `mongodb`, `@node-rs/argon2` and `@aws-sdk/client-s3` are already in Next's built-in list. |
+| `experimental` | `serverActions.bodySizeLimit: '2mb'`; `optimizePackageImports: ['@phosphor-icons/react']`; `instantInsights.validationLevel: 'manual-warning'`; `exposeTestingApiInProductionBuild` when `EXPOSE_TESTING_API=1` | CSV imports (files never pass through actions); per-icon imports; Next's dev check would flag every page that reads the session; the testing API only in `npm run build:e2e`, for `instant()` (§7.4), never deployed. |
+| `turbopack.rules['*.css']` | `@tailwindcss/turbopack` | Tailwind v4 without PostCSS. |
+| `headers()` | security headers on `/:path*` | §5.7. |
+
+### 1.4 Deliberately not used
+
+If one is needed, raise an `@dev` question in `PROGRESS.md` with the concrete problem it solves.
+
+| Not used | Use instead | Why |
+|---|---|---|
+| Other UI kits (MUI, Chakra, Mantine, Ant, daisyUI); other chart libraries | shadcn/ui (§6.3); shadcn `chart` (Recharts), `Progress`, server-drawn columns | One design system, its source in the repository, one look |
+| Toast libraries | Radix `Toast` from the installed `radix-ui`, when the toast of `04-UX.md` §2 is first built | The pinned shadcn's toast is `sonner`, which also pulls `next-themes` |
+| Form libraries; client data libraries (TanStack Query, SWR, Redux, Zustand); tRPC, GraphQL, axios | Native forms, Server Actions and Zod; Server Components and `refresh()`; `fetch` inside adapters | Data and validation live on the server; no internal API |
+| Prisma, TypeORM; Auth.js, Better Auth, Passport | Mongoose; iron-session and argon2 | |
+| moment, date-fns, dayjs, luxon; lodash, ramda | `Intl` in `lib/format.ts` and `lib/domain/time.ts`; plain TypeScript | Built in |
+| pino, winston | `lib/log.ts` (JSON lines) | Nothing to bundle |
+| socket.io, ws | The live engine's data channels; `sendBeacon` | No socket server of our own |
+| Monaco | CodeMirror 6 | Bundle size on slow connections |
+| Per-minute video APIs (Mux, Cloudflare Stream); hls.js, video.js | Self-hosted LiveKit; MP4 in the bucket, played by native `<video>` | Per-viewer billing; MP4 with range requests needs no library. M22 plans adaptive streaming (`02-ARCHITECTURE.md` §12.2) |
+| i18n frameworks | — | The interface is English for now (`01-PRODUCT.md` §10.2) |
+
+### 1.5 Adding or upgrading a dependency
+
+1. Confirm the platform and the installed packages cannot do it in reasonable code.
+2. `npm install --save-exact <pkg>@<version>`; approve an install script in `package.json` `allowScripts`.
+3. In the same commit, add its row to §1.2. If it is server-only and fails to bundle, add it to `serverExternalPackages` with a comment naming the reason.
+4. An upgrade is its own task and its own commit.
+
+## 2. Laws
+
+Enforced in review. A change that breaks one is rejected even if it works.
+
+### 2.1 Least code
+
+Prefer, in this order: not writing it (is it in scope, is it already done?); the platform (`<form>`, `<details>`, `<dialog>`, native inputs, `Intl`, `crypto.randomUUID()`, Server Components, Server Actions); an installed package (§1.2); your own code where `02-ARCHITECTURE.md` §4 places it.
+
+- A page that only shows data is a Server Component with no client JavaScript of its own.
+- Filters, sorting and paging are a GET `<form>` and `searchParams`, not client state.
+- Drag and drop only to reorder, through `SortableList`, whose rows also move from their menu. No optimistic UI, except that `SortableList` shows a dropped order at once (`useOptimistic`) and returns to the saved order if the save fails.
+- No configuration nobody asked for; a constant lives next to its only use. No generic repository, CRUD factory, table builder or form builder.
+- Delete code a change made unused, in the same commit. **The deletion test:** for every function, component, type and file you added, ask "what breaks if I delete this?" If nothing a requirement needs, delete it.
+
+### 2.2 Reuse
+
+- **Rule of two:** extract a function or component only when it has two real call sites in the same commit.
+- **Primitives** are shadcn files in `components/ui/` (§6.3). **App components** live in `components/` only when listed in §6.4; a new one needs two call sites and its row in the same commit. A component that must be `'use client'` gets its own file even with one call site, and is still listed.
+- A component used by one page is a function in that page's file. Two routes of one area may share a file beside them: `app/(app)/catalog/course-fields.tsx`, `app/(app)/courses/[offeringId]/live/session-dialog.tsx`, `app/(app)/courses/[offeringId]/projects/project-dialog.tsx`. `app/(app)/courses/[offeringId]/projects/[projectId]/project-forms.tsx` has one importer: fold it into its page when you next touch it.
+- A pure calculation used twice goes to `lib/domain/`; a write used by an action and a job goes to `lib/data/`.
+- No wrapper that only forwards. No barrel files (`worker/index.ts` is the worker's entry, not a barrel).
+- Two or three duplicated lines are cheaper than a wrong abstraction. Extract fewer than about five lines only when they encode a rule, into `lib/domain/`.
+
+### 2.3 Scalability
+
+| # | Law | Checked by |
+|---|---|---|
+| S1 | Every list query has `.limit()` (at most 100) and pages by `page`/`pageSize` or a cursor. `pageSize` is 10 (`lib/schemas/common.ts`); `04-UX.md` §4 asks for 25 | Review; an integration test asserts the page size |
+| S2 | Every filter and sort is covered by an index declared in the model with `schema.index()` | Review; `explain()` in a performance pass |
+| S3 | No unbounded array in a document: every embedded array has a maximum enforced by its Zod schema or `$slice` | Review |
+| S4 | No N+1: load related records with one `$in` query and join in memory with a `Map` | Review |
+| S5 | Read only what you render: a projection on every `find`/`findOne`; `.lean()` for reads | Review |
+| S6 | No file bytes through Next.js: presigned PUT up; `/api/files/<key>` redirects to a presigned GET down | Review |
+| S7 | Work that touches more than one class's students, sends more than one email, calls a slow outside API or takes more than about 1 s runs in the worker | Review |
+| S8 | The web process keeps no state between requests, only module-level clients (DB, Redis, S3). The `use cache` store is not app state: it holds copies of listed reads, any process may lose it, and its expiry is shared | Review |
+| S9 | Counters are single atomic writes (`$inc`, `$max`, `$addToSet`, upserts), never read-modify-write | Review |
+| S10 | Rate-limit anything a user can trigger in a loop (§5.3) | Integration test |
+| S11 | An aggregation that runs on every page view starts with an index-backed `$match` and returns at most one document per row shown | Review |
+
+From M19: unique indexes start with `workspaceId` unless listed in `GLOBAL_UNIQUE` (`lib/models/tenant.ts`). The tenant plugin cannot scope `estimatedDocumentCount` or an aggregation's `$lookup`; M19 replaces those call sites, and new code must not add them.
+
+### 2.4 TypeScript
+
+- `strict: true` stays on. No `any`, no non-null `!`, no `@ts-ignore`, no `@ts-expect-error`. An `eslint-disable-next-line <rule>` gives its reason after ` -- ` on the same line.
+- `as` only for `as const` and the `globalThis as typeof globalThis & { … }` singleton (`lib/db.ts`, `lib/queue.ts`). One other cast exists, on an `Object.fromEntries` in `components/live-room.tsx`; add no more. Otherwise use Zod, a type guard or `satisfies`.
+- Outside input is `unknown` until a Zod schema parses it: form data, JSON bodies, query params, webhooks, job payloads, CSV rows, AI output, env vars. `Foo.parse(JSON.parse(x))`, never `JSON.parse(x) as Foo`.
+- Types come from the source of truth: `z.infer<typeof Schema>`, `InferSchemaType<typeof schema>`. A DAL function returns plain objects with string ids, typed by an exported `type` beside it.
+- Discriminated unions over optional-field soup (`{ view: 'student', … } | { view: 'teacher', … }`).
+
+### 2.5 Naming and files
+
+| Thing | Convention | Example |
+|---|---|---|
+| Files | kebab-case | `cache-tags.ts` |
+| Components | PascalCase; one main component per shared file | `ActionForm` in `components/action-form.tsx` |
+| Models | Singular PascalCase; Mongoose's plural collection | `Offering` → `offerings` |
+| DAL functions; actions; domain functions | verb + noun for the result; imperative verb + noun; what they compute | `listMyOfferings`; `saveTerm`; `roundHalfUp` |
+| Jobs | camelCase in a named queue | `compute/internalMarks` |
+| Settings keys; audit actions | camelCase; `entity.verb` | `codeRunner`; `marks.locked` |
+| Env vars | SCREAMING_SNAKE, grouped by prefix | `S3_BUCKET`, `LIVEKIT_API_KEY` |
+
+From M19: permissions are `area.verb` (`members.manage`), listed in `lib/schemas/permissions.ts` (`01-PRODUCT.md` §7.2).
+
+**Where code goes:** `02-ARCHITECTURE.md` §4. Two kinds of file step outside its import table on purpose: route handlers in `app/api/**` read models and call adapters directly, as entry points for outside callers; `lib/domain/csv.ts` imports papaparse and `lib/domain/rich-text.ts` imports Tiptap and `server-only`, and both stay pure. Server modules start with `import 'server-only'`: all of `lib/auth`, `lib/integrations`, `lib/mobile` and `lib/data` (but `papers.ts` and `questions.ts`), and `lib/env.ts`, `lib/db.ts`, `lib/queue.ts`, `lib/action.ts`, `lib/audit.ts`, `lib/rate-limit.ts`, `lib/cache-tags.ts`. Models, schemas and domain files do not.
+
+### 2.6 Error handling
+
+- Never `catch` without rethrowing, converting to `AppError` or returning a typed failure. Never `catch {}`.
+- Messages on screen are plain English for the person reading them; vendor and stack detail go to `log.error` with an `errorId`.
+- Jobs throw on failure so BullMQ retries; they never swallow.
+- Route handlers answer precise statuses (§4.3), never internal error text.
+- A missing or unreachable record is `notFound()`, never 403, which would reveal that it exists. No session: `redirect('/login')`. A page the viewer may not see: `redirect('/home')`.
+
+### 2.7 Comments and documentation
+
+- Comment why, never what. No commented-out code, no `TODO`/`FIXME`, no changelogs in comments.
+- A rule that comes from a requirement or decision gets a short comment where it is enforced, naming its id from `01-PRODUCT.md` §12 or the milestone. Comments from the first build still name its milestones and requirement ids; keep them true when you change the code beside them, and never cite a section of a document that no longer exists.
+- A change to a model, schema, contract (§4), env var or rule changes this file and `02-ARCHITECTURE.md` in the same commit.
+
+### 2.8 Anti-patterns (rejected on sight)
+
+| Anti-pattern | Instead |
+|---|---|
+| `useEffect` + `fetch` to load page data | Server Component + DAL |
+| An `/api/...` route called by our own UI | A Server Action or Server Component (one exception: §4.3) |
+| Reading the session, `cookies()` or `params` above `<Suspense>` or at the top of a layout; a `loading.tsx` under `(app)` | A child with its stage, under the layout's one boundary (§6.5) |
+| `doc.save()` in a loop | `bulkWrite` / `updateMany` |
+| Storing HTML from the editor | Store Tiptap JSON; render with `@tiptap/html/server` |
+| Hiding a button as authorization | Role and record checks in the action (§5.2); permissions from M19 |
+| A vendor SDK outside `lib/integrations/` | An adapter function (§3.12) |
+
+### 2.9 UX
+
+`04-UX.md` binds every screen; a screen that breaks one of its rules is not merged (its §5). In short:
+- **Read first, edit on purpose:** every detail shows as text; editing starts with an Edit button (UX-01 to UX-03).
+- **New and edit in a modal** of at most about eight fields that fits 1366×768 without scrolling; long work in a full-screen editor (UX-04 to UX-09).
+- **No page or tab** for what a modal, side panel or section can hold; Settings is one page; quick looks such as notifications open in place (UX-10 to UX-14).
+- **The control follows the data** by `04-UX.md` §3; pills and chips are never controls (UX-15 to UX-20).
+- **Little scrolling:** the main information and button on the first screen; a page at most two screens tall on load (UX-21 to UX-24).
+- Every milestone gives each screen its pattern and each field its control, citing these ids; an exception needs the owner's approval in `PROGRESS.md` (UX-34). Primitives for each pattern and control: §6.3.
+
+### 2.10 Self-review before every commit
+
+- [ ] Every line traces to a requirement of this milestone; the deletion test (§2.1) is done.
+- [ ] No new shared component or function without two call sites.
+- [ ] Every query: projection, limit or paging, an index in the model.
+- [ ] Every action: Zod input, role list, record check, audit where §5.5 requires it, `refresh()`.
+- [ ] Every page: each async region has its stage (§6.5); params validated; no client JavaScript it does not need.
+- [ ] Each screen has its `04-UX.md` pattern and each field its control; words are plain (§6.6).
+- [ ] No `any`, `!`, unlisted `as`, `ts-ignore`, `TODO`, or swallowed error.
+- [ ] Docs changed with any contract, model, env or rule change.
+- [ ] `npm run check` and the relevant integration tests pass, with their output in `PROGRESS.md` (§7.7).
+
+## 3. Patterns to copy
+
+Each entry names a real file and function. Open it and copy its shape; do not "improve" it from memory.
+
+### 3.1 Model — `lib/models/user.ts`, `User`
+
+- `export type UserDoc = InferSchemaType<typeof userSchema>` and `export const User: Model<UserDoc> = mongoose.models.User ?? mongoose.model('User', userSchema)`. Annotate the export; a cast gives a union whose methods are not callable.
+- Import `mongoose` by default for `models` and `connection` (under plain Node ESM, as `tsx` runs, they are not named exports); `Schema`, `Types`, `isValidObjectId` are fine as named imports.
+- Indexes in the model with `schema.index(...)`; an optional unique field gets a partial unique index (`rollNo`, `employeeId`, `github.id`). A pre hook is an `async function` with no `next`. No business logic, statics, methods or virtuals.
+- From M19: every tenant-owned model applies `tenantScoped(schema)` from `lib/models/tenant.ts`, which adds `workspaceId` to every query and write and throws `NoWorkspace` when no workspace is in scope.
+
+### 3.2 Environment and connections — `lib/env.ts` `env`; `lib/db.ts` `db`, `isDuplicateKey`; `lib/queue.ts` `redis`
+
+- `env()` parses `process.env` on first call. Never call `env()`, `db()` or make a client at module top level: `next build` runs without secrets.
+- `db()` keeps one connection promise on `globalThis` (`maxPoolSize: 20`, `autoIndex` off in production; a failed first connection is not kept). `isDuplicateKey(error)` turns a duplicate key into CONFLICT (`saveTerm`). Producers in the web process share `redis()`.
+
+### 3.3 Schema — `lib/schemas/common.ts`, `lib/schemas/auth.ts`
+
+Imports `zod` only. Messages are written for the person on screen. Form strings use `z.coerce.*` or `z.stringbool()`. Shared primitives: §4.2.
+
+### 3.4 Session and record access — `lib/auth/session.ts`, `lib/auth/access.ts`
+
+- `getViewer()` is React `cache()` around `readViewer`, which runs inside `'use cache: private'` with `cacheLife({ stale: 300 })`; no server stores it. With no cookie it accepts the student app's bearer token (`lib/mobile/session.ts`). `loadViewer(uid, sv)` returns the user only while active and on the same `sessionVersion`.
+- `requireViewer(roles?)`: no viewer → `redirect('/login')`; no matching role → `redirect('/home')`.
+- `offeringAccess(viewer, offeringId)` answers `teach`, `assist`, `learn` or `oversee`, or calls `notFound()` (rules: §5.2). `requireTeach` covers set-up and marks; `requireInstructor` adds assistants for lessons, live classes, assessments, grading, projects and the bank. Also `assessmentAccess`, `roomAccess`, `bankAccess`, `requireCourseEditor`.
+- From M19: the cookie also holds the active workspace (`ws`); `requireViewer({ can })` replaces role lists, where `can` is a `Permission`, `'member'` or `'account'`; `can(viewer, permission, where?)` and `scopeFilter` join `lib/auth/access.ts`; the console uses `requirePlatform()`.
+
+### 3.5 DAL read — `lib/data/notifications.ts` `listMyNotifications`; `lib/data/classroom.ts` `getClassroom`; `lib/data/settings.ts` `getSettings`
+
+- An exported function starts with `requireViewer()` and, for a class's data, `offeringAccess()`, then reads with a projection, a sort, `skip`/`limit` by `pageSize` and `countDocuments` for the total. A learner's data is filtered by `studentId: viewer.id` inside the query. It returns plain objects with string ids.
+- A shared read may be cached on the server: an unexported inner function that takes ids, begins `'use cache'`, sets `cacheLife('facts')` (or `'minutes'`) and `cacheTag(...)` (`readClassroomFacts`; `readStored` behind `getSettings`). The exported wrapper checks access first, on every request. Never cache an access check, anything one viewer may see by role or enrolment, or a record (§6.5).
+- Tags live in `lib/cache-tags.ts`; actions expire them with `updateTag`, the worker and route handlers with `expireTags`.
+- From M19: a cached reader takes the workspace id first and runs inside `withWorkspace` (`lib/tenancy.ts`); its tags carry the workspace id (`02-ARCHITECTURE.md` §6.3).
+
+### 3.6 Server Action — `lib/action.ts` `action`; `app/(app)/admin/settings/actions.ts` `saveSettings`; `app/(app)/admin/actions.ts` `saveTerm`
+
+- `action({ input, roles }, run)` (from M19 `action({ input, can }, run)`, 02 §9.2) parses `FormData` or a plain object with Zod, refuses without a viewer (UNAUTHENTICATED) or role (FORBIDDEN), expires `cacheTags.screens(viewer.id)` (not for the mobile API), runs, and turns errors into `ActionResult` (§4.1). The role check is coarse; the record check inside `run` is mandatory.
+- `publicAction(input, run)` only before sign-in: `app/(auth)/actions.ts`, `app/(auth)/t/[token]/actions.ts`, `app/(room)/m/[token]/actions.ts`.
+- Repeated fields are named `name[]` and arrive as arrays. Expected failures throw `AppError`; `redirect()` and `notFound()` pass through (`unstable_rethrow`), so an access helper ends a tampered id in a 404.
+- After a write, `refresh()` unless you redirect, and `updateTag(tag)` when a cached shared read changed. A `FormDialog` action never redirects; a create returns `{ next }` (§4.1).
+- From M19: `action({ input, can }, run)`, with `can` a `Permission`, `'member'` or `'account'`; it refuses a form from another workspace (CONFLICT) and runs `run` inside `withWorkspace`. The console's actions use `platformAction(input, run)`.
+
+### 3.7 Page — `app/(app)/courses/page.tsx`, `app/(app)/courses/[offeringId]/marks/page.tsx`, `app/(app)/reports/ce/page.tsx`
+
+- Pre-loadable: `CoursesPage` renders `<Preload><Courses /></Preload>`; `Courses` begins `'use cache: private'; cacheLife('screen')`. Live: `MarksPage` renders `Marks`, which begins `await connection()`. Slow: `CeReportPage` keeps `<Suspense fallback={<PageSkeleton />}>` round `CeReport`. Which to use: §6.5.
+- `params` and `searchParams` are Promises typed by `PageProps<'/route'>`. Parse them with Zod; `.catch()` gives a friendly fallback, so a bad `page` never becomes a 500.
+
+### 3.8 Client form — `components/action-form.tsx` `ActionForm`, `Field`; `components/form-dialog.tsx` `FormDialog`; used by `TermDialog` in `app/(app)/admin/terms/page.tsx`
+
+- `Field` wraps a primitive control in its `<label>`, with the label text first and the hint and errors below.
+- The form submits through `startTransition` in `onSubmit`, not `<form action>`, which clears every field after an error. The button stays disabled until hydration and the form is `method="post"`, so a password never lands in a URL. While it runs, the fields sit in a disabled `<fieldset>` and the button spins.
+- `replaceOnSuccess` swaps the form for its success state (`FormDialog` always sets it); otherwise success is an inline `Alert`. `submitVariant="destructive"` for what cannot be undone; `confirm` asks first through `ConfirmSubmit`; `fullWidth` on sign-in forms.
+
+### 3.9 Job — `lib/queue.ts` `queueInternalMarks`, `queueRecompute`; `requestRecompute` in `app/(app)/courses/[offeringId]/marks/actions.ts`; `worker/jobs/mail.ts` `run`, `startMailWorker`; `worker/index.ts`
+
+- The action checks access and its rate limit, calls the producer, then `refresh()`. The consumer parses the payload with its schema first. Rules and ids: §4.5.
+- Run the worker and every script with `tsx --conditions=react-server`, so `import 'server-only'` resolves to an empty module. `worker/` imports `lib/` through `@/` and never `next/*` or a module that does (`lib/auth/session.ts`, `lib/auth/access.ts`, `lib/action.ts`).
+- From M19: every payload carries `workspaceId` and `worker/index.ts` runs each processor inside `withWorkspace`; a scheduler run reads workspace ids inside `acrossWorkspaces` and adds one job per workspace (`02-ARCHITECTURE.md` §11).
+
+### 3.10 Pure domain function — `lib/domain/round.ts` `roundHalfUp`, tested in `lib/domain/round.test.ts`
+
+No I/O, no `Date.now()`, no `Math.random()`, no `process.env`: time and chance are arguments. Its vectors are an `it.each` table in the test beside it; a milestone that defines a calculation gives them. Round only where a rule says, with `roundHalfUp(x, decimals)`.
+
+### 3.11 Route handler — `app/api/beacon/route.ts` `POST`; `app/api/health/route.ts` `GET`
+
+Only for callers outside our UI; rules and the list: §4.3.
+
+### 3.12 Integration adapter — `lib/integrations/storage.ts` `presignUpload`, `presignDownload`
+
+- Exports functions in domain terms, never the vendor client. Turns vendor errors into `AppError('INTEGRATION', <safe message>)` ("Object storage is unavailable. Try again in a minute.") and logs the detail.
+- An optional vendor exposes a check (`aiConfigured`, `githubConfigured`, `recordingEnabled`) and fails with a plain sentence when it is not set up. If a vendor quirk forces a change anywhere else, the adapter is wrong: stop and report it.
+
+### 3.13 Audit and transaction — `lib/audit.ts` `writeAudit`; `saveSettings`; `unlockOffering` in `app/(app)/admin/exams/actions.ts`
+
+- `writeAudit({ actorId, action, entity, entityId, offeringId?, reason?, before?, after? }, session)`; what is audited: §5.5.
+- `mongoose.connection.transaction(async (session) => { … })` with `{ session }` on every write, only when two or more writes must commit together (locks, publishes, imports that replace a set). Collections must exist first (`npm run db:indexes`). Keep it short; never call an outside system inside one.
+- From M19: `writeAudit` stamps a superadmin's entry from the scope.
+
+## 4. Contracts
+
+### 4.1 Error contract — `lib/errors.ts`, `lib/action.ts`
+
+```ts
+type ActionResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; code: ErrorCode; message: string; fieldErrors?: Partial<Record<string, string[]>> };
+// new AppError(code, message, fieldErrors?, retryAfterSec?)
+```
+
+| Code | Meaning | Example message | HTTP (route handlers, mobile API) |
+|---|---|---|---|
+| `VALIDATION` | Input failed Zod or a rule about the input | "Please correct the highlighted fields." | 400 |
+| `UNAUTHENTICATED` | No valid session | "Please sign in again." | 401 |
+| `FORBIDDEN` | Role not allowed | "You do not have access to this action." | 403 |
+| `NOT_FOUND` | Record missing (actions only; pages use `notFound()`) | "User not found." | 404 |
+| `CONFLICT` | Uniqueness, a reference, or a state that forbids it | "This account is disabled. Enable it first." | 409 (the mobile API sends code `CLOSED`) |
+| `LOCKED` | The class's marks are locked | "Marks for this course are locked." | 423 |
+| `CLOSED` | Outside an allowed time window | "This assessment closed at 5:00 PM." | 409 |
+| `RATE_LIMITED` | Too many attempts | "Too many attempts. Try again in 10 minutes." | 429 with `Retry-After` |
+| `INTEGRATION` | An outside system failed | "Object storage is unavailable. Try again in a minute." | 502 |
+| `INTERNAL` | Unexpected; logged with an `errorId` | "Something went wrong. Reference: <errorId>" | 500 |
+
+- A Zod failure returns the first form-level message (else "Please correct the highlighted fields.") and each field's messages under its name. A rejected CSV returns `csvRejected(rows)`: VALIDATION, "Nothing was saved. Fix the rows below and upload the file again.", the rows under `file`.
+- **Where to go next:** a create the person should open next returns `{ next: '/path' }` as its `data`; `FormDialog` shows success, closes, then navigates. Edits return nothing and call `refresh()`. Only sign-in, password reset and sign-out redirect.
+
+### 4.2 Shared input primitives
+
+| Name | File | Definition |
+|---|---|---|
+| `objectId` | `common.ts` | 24 hex characters ("Invalid id") |
+| `page`, `pageSize` | `common.ts` | `page`: a coerced integer 1–10,000, default 1. `pageSize = 10`; never more than 100 a page |
+| `richText`, `RichTextDoc` | `common.ts` | The editor's hidden JSON, ≤ 100 KB; only StarterKit's nodes and marks, else "Unsupported content."; a document without text becomes `null`. DAL reads parse stored documents with `RichTextDoc` |
+| `istDate`, `istTime`, `istDateTime` | `common.ts` | `YYYY-MM-DD` (a real date), `HH:mm`, `YYYY-MM-DDTHH:mm`, read as IST: the action converts with `istDateToDate` or `parseIstLocal` (`lib/domain/time.ts`) |
+| `marks` | `common.ts` | A coerced number 0–1000; the action rounds with `roundHalfUp(x, 2)` |
+| `ids[]` | — | `z.array(objectId).max(n)` with the `name[]` convention |
+| `Email`, `Password`, `NextPath` | `auth.ts` | Trimmed lower-case email; 10–128 characters; a path on this site (one leading `/`, no `//`, no backslash, no spaces, ≤ 500) |
+| `ROLES`, `ASSIGNABLE_ROLES`, `BRAND` | `common.ts` | Today's roles: admin, dean, hod, faculty, student, support, and `candidate`, never assigned by hand. `BRAND.product`, `BRAND.legal` name the product and its publisher |
+
+From M19: workspace roles and permissions (`lib/schemas/permissions.ts`) replace the fixed roles.
+
+### 4.3 Route handlers
+
+Only for callers outside our UI. Each answers with a status, never `ActionResult`: read the raw body once, verify a signature before parsing, validate with Zod, answer fast and enqueue the rest, never return internal error text.
+
+| Route | Method | Caller | Auth | Answers | Effect |
+|---|---|---|---|---|---|
+| `/api/health` | GET | Load balancer, uptime monitor | none | `200 { ok, mongo, redis, mongoMs, redisMs }`; `503` naming the failing part | Pings MongoDB and Redis with a 2 s timeout; nothing else |
+| `/api/beacon` | POST | `sendBeacon` | session | `204`, `400`, `401`, `404`, `429` | `Beacon` (`lib/schemas/content.ts`): `{ kind: 'video', lessonId, ranges ≤ 50 }` or `{ kind: 'live', sessionId, focusedSec ≤ 120 }`; updates progress, focus and daily engagement counters |
+| `/api/files/[...key]` | GET | Links, `<video>`, `<img>` | session | `302` to a presigned GET with `Cache-Control: private, max-age=300`; `404` | Re-checks §4.4's download rule on every request |
+| `/api/webhooks/live` | POST | Live engine | engine signature | `200`; `401` bad signature | Presence, room ends (queues the attendance finalize), recordings; removes a removed student who comes back |
+| `/api/webhooks/github` | POST | GitHub App | `X-Hub-Signature-256` | `200`; `401` bad signature; `404` when GitHub is not set up | A push to a linked repository queues `sync/githubProject` |
+| `/api/auth/github/callback` | GET | GitHub OAuth | session and sealed `state` (or a sealed app `state` alone) | `302` to `/profile?github=<result>` | Links the GitHub account after checking `sessionVersion` |
+| `/api/exports/internal-marks` | GET | An admin's browser | session, admin | `200 text/csv` attachment; `400` with a plain reason; `404` otherwise | The internal marks file (§4.8), the one handler our UI calls: a generated download cannot be an action |
+| `/api/mobile/v1/*` (59 routes) | as listed | The student app | bearer token (sign-in and passwords excepted) | JSON; errors `{ code, message, fieldErrors? }` with §4.1's statuses | The same DAL functions and writes as the page each mirrors (`lib/mobile/route.ts`) |
+
+From M19: the mobile token carries its workspace, and each callback finds its workspace as `milestones/M19-workspaces.md` §9 lists.
+
+### 4.4 Upload purposes and limits — `lib/schemas/uploads.ts`, `createUpload` in `app/(app)/actions.ts`
+
+The server builds the key, `<purpose>/<contextId>/<userId>/<uuid>.<ext>`, with the extension from the content type, never the file name; `createUpload` answers `{ key, url }` (a presigned PUT).
+
+| Purpose | Who may upload | Types | Max | Who may download (`/api/files`) |
+|---|---|---|---|---|
+| `lesson-video` | `requireInstructor` on the class | MP4, WebM | 2 GB | Staff of the class; its learners once the lesson is published. The 480p copy and frame follow the video |
+| `lesson-doc` | `requireInstructor` | PDF | 50 MB | The same (a lesson's file or its notes) |
+| `lesson-thumb` | `requireInstructor` | JPEG, PNG, WebP | 2 MB, cropped to 1280 × 720 | The same |
+| `offering-cover` | `requireTeach` | JPEG, PNG, WebP | 2 MB, 1600 × 640 | Whoever reaches the class |
+| `syllabus` | `requireCourseEditor` | PDF | 20 MB | Any staff role; a learner of a class of that course |
+| `submission` | The taker, own attempt in progress | PDF, JPEG, PNG, HEIC | 25 MB each, ≤ 10 an answer | The taker; the assessment's staff |
+| `proctor-snapshot` | The taker: own running attempt on a camera test, < 240 an attempt | JPEG | 300 KB | The assessment's staff only, never the person in it |
+| `test-file` | Nobody: the `makeTestFile` job | PDF, XLSX | 200 MB | Current key only: the staff; a scorecard or certificate also its person |
+| `live-recording` | Nobody: LiveKit Egress | MP4 | 20 GB | A saved recording: whoever reaches the class; a meeting's hosts and members |
+
+"Staff of a class" are admins, its teachers and assistants, and whoever oversees its department. An action that consumes an upload accepts the key only if it starts `<purpose>/<contextId>/<viewer.id>/`. A display name passes through `sanitizeFileName` (`lib/domain/uploads.ts`: no separators or control characters, ≤ 120). From M19: keys begin with the workspace id (`02-ARCHITECTURE.md` §12.1).
+
+### 4.5 Jobs — `lib/queue.ts`, `lib/schemas/jobs.ts`, `worker/`
+
+Queues, their jobs and the six schedulers: `02-ARCHITECTURE.md` §11. Concurrency per process: `mail` 10, `compute` 4, `sync` 2 with at most one job a second, `media` 1. Every queue tries a job 5 times with exponential backoff from 30 s (`sync` from 60 s) and keeps 1,000 finished (`sync` 2,000) and 5,000 failed jobs. Schedulers are registered on every worker start with `upsertJobScheduler(<job name>, { pattern, tz: 'Asia/Kolkata' }, { name, data })`: BullMQ 6 names a scheduler after its job.
+
+- Every payload has a Zod schema in `lib/schemas/jobs.ts`; the consumer parses first. An invalid payload fails the job with the Zod error, shown on `/admin/integrations`; it is never retried into success.
+- Every job is idempotent with a deterministic id: `-` separators, never `:`, never a bare integer (BullMQ 6 rejects both). A duplicate id is ignored, and the returned job echoes your payload while the stored one keeps the first: never rely on the returned payload. A minute bucket, `Math.floor(now / 60000)`, folds repeats inside one minute.
+- **Work it out again** (`queueRecompute`): a waiting job does nothing; a finished or failed one is removed and added again; a running one gets a follow-up `<id>-<ms>`; a 5 s delay gathers a burst.
+- Mail fans out one `mail/send` per recipient in chunks of 500; push goes in jobs of up to 500 people, sent 100 tokens at a time.
+- On `SIGINT`/`SIGTERM` the worker closes its workers, disconnects MongoDB and exits.
+
+| Job | Id |
+|---|---|
+| `mail/send` | `mail-<ref>`: `mail-reset-<userId>-<minute>`, `mail-invite-<userId>-<minute>`, `mail-otp-<otpId>-<ms>`, `mail-test-invite-<linkId>-<base64url email>-<day>`, `mail-plan-<offeringId>-<version>-<studentId>`, `mail-meeting-…` per recipient |
+| `mail/fanout` | `<kind>-<id>[-<version>]`, such as `invitation-<firstUserId>-<minute>` |
+| `mail/push`, `mail/pushSend` | none; then `push-<pushJobId>-<n>` |
+| `media/transcodeLesson` | `transcode-<lessonId>-<file uuid>`: a replaced video is a new job |
+| `compute/finalizeLiveSession`, `compute/gradeCode` | `live-final-<sessionId>`, `code-<submissionId>` |
+| `compute/testStats`, `internalMarks`, `attainment`; `sync/githubProject` | `stats-<assessmentId>`, `ce-<offeringId>`, `att-<offeringId>`; `gh-<projectId>` (work it out again) |
+| `compute/engagementSnapshot` | `eng-<offeringId>-<IST day>` |
+| `compute/makeTestFile` | `file-<fileId>-<requestedAt ms>`; 3 tries, 10 s apart |
+| `compute/draftQuestions` | `draft-<userId>-<ms>`; one try, since a retry would save the drafts twice |
+| `compute/lockOffering`, `compute/gradeSheets` | `lock-<runId>-<offeringId>`, `gs-<runId>` |
+| `compute/liveControl` | none, each control its own job; 3 tries, 2 s apart |
+
+From M19: every payload carries `workspaceId` and every id includes it (`milestones/M19-workspaces.md` §8.7). Its example ids use `:`, which BullMQ 6 rejects: build them with `-`.
+
+### 4.6 Notification kinds — `lib/models/notification.ts`, `notify` in `lib/data/notify.ts`
+
+`notify(userIds, { kind, title, href })` drops repeats, inserts in chunks of 1,000, sets `expiresAt` 90 days ahead (a TTL index) and queues one `mail/push` per 500 recipients. Results and grade sheets are in-app notices only. Today the bell links to `/notifications`; `04-UX.md` UX-13 moves them into a panel from the bell.
+
+| Kind | To | When | `href` |
+|---|---|---|---|
+| `plan.requested` | The class's teachers | A class goes active without a published plan | `/courses/<id>/plan` |
+| `plan.published` | Its learners (also emailed) | The plan is published | `/courses/<id>` |
+| `assessment.published`, `assessment.dueSoon`, `results.published` | Its learners; those who have not handed in (closes within 24 hours); those who handed in | Published; due soon; results out | the assessment |
+| `bank.drafted` | The teacher who asked | AI drafts were saved, could not be used, or could not be made | the bank, or the test's builder |
+| `live.scheduled`, `live.changed`, `live.cancelled`, `live.started` | The class's learners | A live class is scheduled, changed, cancelled or started | `/courses/<id>/live/<sessionId>` |
+| `task.assigned` | The assignee | A project task is assigned | the project |
+| `gradeSheet.published` | Learners in the term | Grade sheets are published | `/results` |
+| `meeting.invited`, `meeting.changed`, `meeting.cancelled`, `meeting.started` | People invited, not the host who acted | A meeting is scheduled or they are added; changed; cancelled; started | `/meetings/<id>` |
+
+### 4.7 Settings registry — `lib/schemas/settings.ts`, `lib/data/settings.ts`
+
+Every key has a Zod schema with defaults; `getSettings(key)` returns `Schema.parse(stored ?? {})` from a cached read tagged `settings:<key>`. Admins edit a key on `/admin/settings/<key>`, a plain form with a labelled field per value, its help and the recommended value, never raw JSON. `saveSettings` parses with the key's schema, saves and audits `settings.updated` in one transaction, then expires the tag. Secrets are never settings. `04-UX.md` UX-11 makes Settings one page of read-only sections, each with Edit (M20). From M19: settings belong to a workspace.
+
+| Key | Fields (default; range) |
+|---|---|
+| `lessons` | `completePct` (90): a lesson counts as done at this share watched |
+| `evaluation` | Theory parts: mid-terms 15 and 15, assignment 5, attendance 5, end-semester 60 (total 100). Attendance minimum 75 % and bands 90 → 5, 85 → 4, 80 → 3, 75 → 2. A practice rubric of six criteria totalling 50; project rubrics totalling 100. Copied onto each credit class when it is created |
+| `attendance` | `liveThresholdPct` (75): the share of a live class that counts as present |
+| `codeRunner` | `languages` (C 50, C++ 54, Java 62 as Judge0 ids; 1–10, keys unique), `runCooldownSec` (3; 1–60) |
+| `proctoring` | `snapshotRetentionDays` (90; 7–365) |
+| `ceTrend` | `window` (6; 3–12), `minPoints` (3; at most `window`), `slopeThreshold` (2; 0.5–20 in steps of 0.5) |
+| `projects` | `lastMinuteHours` (48; 1–168), `hugeCommitLines` (1000; 100–100,000), `messageStopWords` (up to 50) |
+| `grading` | `scale` (O 90/10, A+ 80/9, A 70/8, B+ 60/7, B 50/6, C 45/5, P 40/4, F 0/0; 2–12 grades), `absentGrade` ("Ab"), `absentPoints` (0), `showSgpa` (yes) |
+| `attainment` | `targetPct` (60), level thresholds 70 / 60 / 50, `cieWeight` and `seeWeight` (0.5 each, steps of 0.05, adding to 1), `defaultTargetLevel` (2) |
+| `engagement` | `windowDays` (28), weights 30 / 20 / 25 / 15 / 10 (attendance, video, timeliness, practice, activity), `highBand` (70), `mediumBand` (40), `trendDelta` (10) |
+
+### 4.8 CSV formats — `lib/domain/csv.ts`
+
+UTF-8, a header row, commas; parsed with papaparse (`header: true`, `skipEmptyLines: 'greedy'`), header names trimmed and lower-cased, a BOM stripped. At most 5,000 data rows unless the table says otherwise. **All or nothing:** if any row fails, nothing is saved and every row error comes back (`{ row, message }`, 1-based, header excluded). The parsers are pure. Every import offers a sample from `public/samples/` (people at `example.com`), and `lib/domain/csv.test.ts` parses each sample with its parser.
+
+| File | Where | Columns | Rules |
+|---|---|---|---|
+| Users | "Import CSV" on `/admin/users` | `role,name,email,rollno,employeeid,department,program,batchstartyear,section` | `role` is `student`, `faculty`, `hod` or `support` (admins are never imported; `hod` gets faculty and hod). Students need `rollno`, `program`, `batchstartyear`, `section`; faculty and hod need `employeeid`, `department`. Upsert by email; new people are invited (7-day link). Audit `user.imported` |
+| Enrolment changes | A class's People tab | `rollno,action` (`add`, `drop`) | A class holds at most 1,000 enrolments, dropped ones included |
+| Question bank | "Import CSV" on a bank | `type,question,options,answer,marks,negative,difficulty,topic,bloom,cos` | ≤ 500 rows. `type`: one answer, several answers, true or false, number, written answer (or `mcq`, `msq`, `true_false`, `numeric`, `text`). Options 2–8 split by `\|`; `answer` an option number (several `1\|3`), `true`/`false`, or a number with an optional margin (`3.14 ± 0.01`); `cos` are the course's outcome codes (a personal bank has none) |
+| End-semester marks | `/admin/exams/<batchId>` | `rollno,coursecode,termcode,theoryexternal,practiceexternal,projectexternal` (other columns ignored) | ≤ 10,000 rows. A value is 0 to its maximum with ≤ 2 decimals, `AB`, or blank exactly where the course has no such part; each row matches one active enrolment of the batch, course and term, once. One transaction; audit `endsem.imported` |
+| Internal marks export | `/api/exports/internal-marks` | `rollno,name,coursecode,termcode,theoryinternal,practiceinternal,projectinternal,theoryexternal,practiceexternal,projectexternal` | The batch's locked credit classes in the term only, sorted by course and roll number; marks at 2 dp; external columns left empty to be filled and brought back; ≤ 10,000 rows. Audit `ce.exported` |
+
+A meeting invitation is an RFC 5545 `.ics` built by `lib/domain/ics.ts`, one attendee per file so no address reaches another person; `lib/domain/ics.test.ts` holds its vector.
+
+## 5. Security
+
+### 5.1 What we protect, and from whom
+
+| Asset | Threat | Main control |
+|---|---|---|
+| Marks, attendance, grade sheets | A learner changing records; a teacher editing outside their class; silent edits after export | Role and record checks in every action; locks; the audit log (§5.5) |
+| Answer keys, hidden test cases | Takers reading them from the page, the network or the bundle | Learner DTOs strip them, proved by a test (§5.9) |
+| Personal data and submissions | Other learners, the public, vendors | Scoped queries; a private bucket; short presigned URLs; the AI data policy (§5.11) |
+| Accounts | Password guessing, session theft | argon2id; rate limits; an httpOnly sealed cookie; session versions |
+| Secrets | Leaking into the bundle or logs | Server env only, no `NEXT_PUBLIC_`; the bundle scan (§5.6) |
+| Online tests | Cheating | Server-side timing and grading; proctoring when a test turns it on (§5.10) |
+
+From M19: one workspace's data must never reach another; the tenant plugin fails closed and isolation tests cover every DAL function.
+
+### 5.2 Data scoping rules
+
+Two checks, always both: the role (`action({ roles })`, `requireViewer(roles)`) and the record (`lib/auth/access.ts`). A class's access, from `offeringAccess`:
+
+| Access | Who | Allows |
+|---|---|---|
+| `oversee` | Admins; a head of department for their department; a dean for their school's departments | Admins everything; the others read |
+| `teach` | Listed in the class's `facultyIds` | Everything in the class (`requireTeach`) |
+| `assist` | Listed in `assistantIds` | Day-to-day work (`requireInstructor`), not set-up or marks |
+| `learn` | An active enrolment in a class that is not a draft | Their own records only |
+
+| Data | Learner | Teacher, assistant | Head of department, dean | Admin |
+|---|---|---|---|---|
+| Classes | Enrolled, not a draft | Their own | Their departments' | All |
+| Lessons, assessments | Published lessons; assessments not in draft | All of the class | All (read) | All |
+| Submissions, attendance, internal marks, progress | Own | The class's | The class's (read) | All |
+| Engagement | Never shown | The class's | The class's | All |
+| End-semester marks, grade sheets | Own, once published | — | — | All |
+| Standalone tests | Those a link let them into; own attempts | Their own (manage) | — | All (manage) |
+| Proctoring records | Own warning count and messages, never own snapshots | Tests they manage | Read | All |
+| Meetings | Its hosts and members only, whatever the role, admins included | | | |
+| Users | Self | Students of their classes (name, roll number, email) | Users of their departments | All |
+| Catalogue courses | Through a class | Read all; edit where they coordinate | Read | All |
+
+- Filter **inside the query**, never by filtering results in JavaScript. Never accept a `studentId` from a learner: use `viewer.id`. Never trust a hidden field for ownership: re-check the `offeringId` a form sends.
+- An assessment's access comes from the assessment (`assessmentAccess`: `manage`, `oversee`, `take`); a page under a class 404s for another class's assessment. A `candidate` reaches only their granted tests and their own results.
+- A catalogue course is edited by admins and its coordinator (`requireCourseEditor`); anyone else gets FORBIDDEN and sees no Edit button.
+
+From M19: every tenant-owned record carries `workspaceId`; a query outside `withWorkspace` or the request's scope throws `NoWorkspace`, and only allow-listed functions run in `acrossWorkspaces`. Inside a course, access still comes from the course; a scoped membership limits a permission to its schools, departments or batches (`02-ARCHITECTURE.md` §9).
+
+### 5.3 Rate limits — `lib/rate-limit.ts`
+
+`limit(name, subject, max, windowMs)` counts in Redis (`rl:<name>:<subject>:<window>`), throws RATE_LIMITED with `retryAfterSec`, and returns `refund()` for a success that should not count. `clientIp()` takes the first `X-Forwarded-For` entry. **The rule:** the origin proxy accepts connections only from Cloudflare and sets the client address from `CF-Connecting-IP`, replacing any `X-Forwarded-For` a client sent. **Today's deployment does not meet it:** Cloudflare appends to `X-Forwarded-For`, so a client can choose its own first entry and slip past every per-address limit. M26 puts the rule in place (`milestones/M26-launch.md` §11).
+
+| Names | Subject | Limit | Guards |
+|---|---|---|---|
+| `login`, `login-ip` | email; IP | 5 and 30 per 15 min; a success refunds `login` | Sign-in on the web, on test links and in the app |
+| `reset`, `reset-ip` | email; IP | 3 and 20 per hour | Forgot password, web and app |
+| `guest-ip`, `guest-email`; `guest-verify-ip` | IP; email; IP | 20 and 5 per 15 min; 30 per 15 min (and 5 tries a code) | Guest registration and codes; code checks |
+| `meeting-passcode`, `meeting-passcode-ip` | link; IP | 10 and 30 per 15 min; a right passcode refunds | Joining a meeting by link |
+| `meeting-resend` | meeting and person | 3 per hour | Sending an invitation again |
+| `test-invite` | user | 20 per day, ≤ 500 addresses each | Test invitations |
+| `upload`; `snapshot` | user | 60 per hour; 4 per minute (and 240 an attempt) | `createUpload`; camera snapshots, not counted in `upload` |
+| `autosave`, `proctor`, `monitor-message` | user | 60, 30 and 30 per minute | Saving answers; proctoring beats; live monitor messages |
+| `code-run-wait`, `code-run` | user | 1 per `runCooldownSec`; 200 per hour (and each question's run limit) | Running code |
+| `test-file` | user | 10 per hour | Files made from results |
+| `ai`; `ai-marks` | user | 30 per hour; 120 per hour | Drafting questions, suggesting tags and the outcome map, explaining engagement; suggesting marks |
+| `beacon` | user | 120 per 10 min | `/api/beacon` |
+| `internal-marks`, `attainment`, `engagement`; `github-sync` | class; project | 1 per minute | "Work it out again"; a project's sync |
+
+Staff sending a password link (`sendResetLink`, admin and support) is not limited: a person asks, not a script.
+
+### 5.4 Uploads and downloads
+
+- The bucket is private: no public ACL or policy. Its CORS rule allows `GET`, `PUT`, `HEAD` from `APP_URL` only (`scripts/s3-setup.ts`). A presigned PUT lives 300 s, bound to the content type and size; a presigned GET 600 s; `/api/files` re-checks access on every request and a browser may reuse its redirect for 300 s.
+- Pictures are JPEG, PNG or WebP, never SVG, which can carry script; the browser re-encodes them as JPEG and the server still accepts only picture types.
+- Downloads send `Content-Disposition: inline; filename="<ASCII>"; filename*=UTF-8''<encoded name>`. User files are never served from the app's own origin.
+- Only the worker writes `test-file/…` objects. A certificate code is 10 characters from 32 (50 bits); `/v/<code>` shows only what the certificate prints.
+
+### 5.5 Audit log — `lib/audit.ts`
+
+Every change to a mark, attendance record, scheme, lock or sync is audited, in the same transaction when the change spans documents. Never put answer text, file contents, passwords, tokens or secrets in an entry.
+
+| Area | Actions | Before and after |
+|---|---|---|
+| Accounts | `user.created`, `user.imported` (one per file, with counts), `user.roles_changed`, `user.disabled`, `user.enabled`, `user.sessions_revoked`, `user.password_changed`, `user.github_linked`, `user.github_unlinked` | Roles, status, the GitHub login; never the password |
+| Settings | `settings.updated` (entity `<key>_settings`) | The changed fields |
+| Catalogue | `course.created`, `course.updated`, `course.coordinator_changed`, `course.content_changed`, `course.cos_changed`, `course.map_changed`, `course.reviewed`, `programme.outcomes_changed`, `programme.curriculum_changed`, `catalog.migrated` (a one-off migration) | The changed part; a deleted outcome records what it took with it |
+| Classes | `offering.faculty_changed`, `offering.assistants_changed`, `offering.evaluation_refreshed`, `offering.deleted`, `enrollment.changed`, `plan.published`, `lesson.deleted` | Ids, counts, version, title |
+| Live | `attendance.marked`, `live.deleted`, `live.removed`, `live.allowed_back`, `live.recording_started`, `live.recording_stopped` | Status and source; the recording's key |
+| Assessments | `assessment.published`, `assessment.results_published`, `assessment.counts_toward`, `assessment.time_added`, `assessment.extra_time`, `submission.graded`, `submission.code_rerun`, `submission.ended`, `submission.penalty_waived`, `submission.penalty_restored` | Status, minutes, per-question marks, totals |
+| Marks | `marks.rubric_saved`, `marks.locked`, `marks.unlocked` (reason required), `endsem.imported`, `ce.exported`, `gradesheet.published`, `gradesheet.unpublished` (reason required) | Criteria, `lockedAt`, term, batch, counts |
+| Projects; operations | `project.review_marked`, `project.repo_linked`; `job.retried` | Criteria per member, the repository; the queue and job retried |
+
+From M19: a superadmin's entry into a workspace, with its reason, and every change made inside are written to that workspace's log with the superadmin as actor (`01-PRODUCT.md` §7.5).
+
+### 5.6 Secrets and environment
+
+- Secrets live only in server environment variables (§8.2), never in settings. There are no `NEXT_PUBLIC_` variables; `lib/env.ts` is server-only, and a client component receives only what a Server Component passes it.
+- `lib/log.ts` writes JSON lines and redacts nothing: never give it a secret, password, cookie, token or answer. Log ids, not content.
+- `npm run check:bundle` scans `.next/static` after a build. It fails on the names `SESSION_PASSWORD`, `S3_SECRET`, `PRIVATE_KEY`, `OPENAI_API_KEY`, and, when set, on the values of `SESSION_PASSWORD`, `SMTP_PASSWORD`, `MONGODB_URI`, `REDIS_URL`, `S3_SECRET_ACCESS_KEY`, `LIVEKIT_API_SECRET`.
+- `.env*` files are git-ignored except `.env.example`, and so are `*.pem` files and Firebase admin keys. `SESSION_PASSWORD` seals sessions and tokens and keys the code and meeting-link HMACs: rotating it signs everyone out and voids every emailed link.
+
+### 5.7 HTTP headers — `next.config.ts`
+
+On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'` · `X-Content-Type-Options: nosniff` · `Referrer-Policy: strict-origin-when-cross-origin` · `Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()` · `Strict-Transport-Security: max-age=31536000; includeSubDomains`. The CSP leaves scripts alone on purpose: a nonce policy would force every page to render dynamically.
+
+### 5.8 Authentication
+
+- **Passwords:** argon2id (`@node-rs/argon2` defaults), 10–128 characters, not the email, no composition rules. Sign-in always fails with "Email or password is incorrect." (invited and disabled accounts too). The forgot-password page says whether the email is registered; the app's route always answers 204.
+- **Session:** cookie `lms_session`, an iron-session seal of `{ uid, sv }`, httpOnly, `sameSite=lax`, secure in production, 12 hours. Every request reloads the user: active and the same `sessionVersion`. Sign out everywhere, a password change and disabling raise the version. A browser may show again, without asking, a pre-loadable region it loaded in the last minute, never a record (§6.5); its next request is checked, and signing out or any action clears what it holds.
+- **Tokens:** reset (30 min), invitation (7 days) and GitHub link (10 min) are sealed `{ uid, sv, purpose }` with a TTL; setting a password raises `sessionVersion`, so each works once.
+- **Guests on test links:** a 6-digit code (`randomInt`), 10 minutes, 5 tries counted before the check, kept only as an HMAC bound to the email and the link. It makes or finds a `candidate` account (no password); an email of any other account never signs in by code. A link's token is 18 random bytes; its access code is compared in constant time.
+- **Meetings by link:** a personal link is an HMAC under `SESSION_PASSWORD`, so it cannot be made up or moved, and stops when the person is taken off. Joining needs the meeting's 6-digit passcode, compared in constant time and rate-limited; a right one gives that browser a sealed `lms_meeting` cookie (12 hours). Joining by link never makes anyone a host.
+- **`proxy.ts`** sends a request without the cookie to `/login?next=<path>`, and `next` counts only as a `NextPath`, so it is never an open redirect. It lets through `/t/`, `/v/`, `/m/`, `/excalidraw/`, `/mediapipe/`, `/api/` and static files. It is not a security boundary.
+- **Student app:** only student accounts sign in. The bearer token seals `{ purpose: 'mobile', uid, sv, jti, exp }` (12 hours) and is checked like the cookie; signing one device out stores `mobile-revoked:<jti>` in Redis until it expires.
+- **Cross-site:** Server Actions are POST-only and Next checks `Origin`; `/api/beacon` relies on the `sameSite=lax` cookie; webhooks on signatures; a browser never sends the app's bearer header on its own.
+- From M19: the cookie becomes `{ uid, sv, ws, entry? }`, sign-up needs an emailed code, and the app's token carries `ws` (`02-ARCHITECTURE.md` §8).
+
+### 5.9 Assessment secrecy
+
+- A question reaches a taker only through `toStudentItem()` (`lib/data/assessments.ts`), which omits the answer, accepted blanks, outcome tags and thinking levels, the rubric until results are published, and every hidden test case. Matching sides carry different ids and are shuffled; ordering steps never start in order; the taker's own answers are called `saved`.
+- An attempt's questions are its own paper: a later edit to the bank or the assessment changes no attempt. A closed section refuses saves (CLOSED).
+- Grading runs on the server against stored keys; no score reaches the browser before results are published. `deadlineAt` is set when the attempt starts; a save more than 5 s late (`SAVE_GRACE_MS`) is refused and the attempt handed in; the countdown follows the server's clock.
+- Hidden code tests run only in the worker after hand-in; `runCode` runs and answers with the visible ones only.
+- `tests/integration/assessments.test.ts` serializes a learner's DTO of an assessment with answers and hidden cases and asserts neither appears. Keep it passing.
+
+### 5.10 Proctoring privacy
+
+- Before a proctored attempt the lobby lists exactly what is watched, with the limit and the penalty, and the taker ticks that they read it; `startAttempt` refuses a new attempt without the tick.
+- No audio, screen recording, continuous video, face recognition or automated verdict of cheating. Warnings are facts with times for a teacher to judge; a grader can waive the penalty (audited). Blocking copy, paste, right-click and developer keys is a deterrent the server cannot enforce, so every try is recorded.
+- Snapshots are readable by the test's staff only, never by the person in them, and are deleted `snapshotRetentionDays` after results.
+
+### 5.11 AI data policy — `lib/integrations/ai.ts`
+
+- **Sent:** question text; a topic a teacher types; outcome statements and thinking levels; programme outcome titles; numeric engagement figures with labels; and, for a mark suggestion, the question, its model answer, its criteria and the answer's text, never who wrote it.
+- **Never sent:** names, roll numbers, emails, file contents, the marks of identifiable people.
+- AI output is a suggestion: a mark suggestion fills the grading form and counts only when the grader saves; drafts wait in the bank or the test as AI drafts, and a test holding one cannot be published until a teacher accepts it.
+- The key is server-only (`OPENAI_API_KEY`); without it the helpers say "AI suggestions are not set up." and send nothing. Live captions are the host's own speech, recognised by the host's browser, which sends it to the browser's maker; the host turns them on, the menu says so, and nothing is stored.
+
+### 5.12 Personal data
+
+- Collect only what a feature needs; a field belongs to a module (`01-PRODUCT.md` §9). Test fixtures never hold real people's data, and development never writes to a hosted database (§8.1).
+- India's DPDP Rules 2025: the main duties (notice, consent, security safeguards, children's data, people's rights) start **13 May 2027**; a breach goes to the Board within 72 hours, beside CERT-In's 6-hour rule; logs are kept a year; minors need verifiable parental consent and no tracking, behavioural monitoring or targeted ads (`research/2026-12-notes/payments-tax-and-law-india.md` §6). None of this is built yet.
+
+## 6. UI
+
+### 6.1 Principles
+
+`04-UX.md` binds every screen (§2.9); this section says how the code meets it. Beside its rules:
+1. **Icons support words.** Each page has its mark (`PageIcon`, `public/icons/`) in its header, sidebar item and cards; Phosphor icons are for controls, with the duotone layer hidden on a solid fill. An icon-only button has an `aria-label` or `sr-only` text.
+2. **Cards are flat.** A card is `surface` (`rounded-2xl bg-card ring-1 ring-border`); no one-sided borders or accent stripes. Saffron (`brand`) fills what is done, current or live; saffron text is `brand-ink`. Dialogs and menus keep `shadow-elevated`.
+3. **Four states:** loading (§6.5), empty (`EmptyState`, UX-28), error (`app/(app)/error.tsx`), not found (`app/not-found.tsx`).
+4. **No silent waits** (UX-29): a submit spins and locks its fields; a confirm stays open with a spinner until its action settles; a pending link shows `LinkSpinner`; a list's search box spins while the list loads.
+5. **Not used:** carousels, infinite scroll, `/new` or `/[id]/edit` pages (UX-04).
+
+### 6.2 Design tokens — `app/globals.css` is the truth
+
+- **Colours:** grey page `background` `#f3f5f7`, white `card`; ink `foreground` and `primary` `#1e1e1e` (text and the main button); `muted-foreground` `#606060`; hairline `border` `#e8eaec`, field edge `input` `#dcdee0`; saffron `brand` `#ff812e` as a fill, peach `brand-soft` `#ffefe2` under it, `brand-ink` `#b34a0d` for saffron text (a saffron fill carries ink text: white on saffron fails contrast); `success` `#047a47`, `warning` `#a85a00`, `destructive` `#c8102e`, each as text on a 10 % tint of itself; `gold` `#a16207` and `teal` `#0f766e` for charts and covers.
+- **Shape:** `--radius` `0.75rem`; `rounded-2xl` (20 px) is the card corner.
+
+- **Type:** Plus Jakarta Sans for text and titles (`.font-display` for titles), Geist Mono for codes and clocks, Eczar only for the wordmark (`font-wordmark`), all through `next/font/google` in `app/layout.tsx`. Stat numbers are `tabular-nums`.
+- **Utilities:** `surface`, `surface-interactive`, `icon-chip`, `cover-dots`, `eyebrow`, `ink-hero`; `.prose-lms` for rendered rich text; a `lit` variant for server-drawn chart columns. Motion sits behind `motion-safe:` (`tw-animate-css`, `success-pop`, `success-draw`, `reaction`); backgrounds never animate.
+- **Light only:** the `dark` variant is bound to a `data-theme="dark"` that nothing sets; the live room and the video player keep their own dark surfaces as fixed colours.
+- **Rules:** token utilities (`bg-card`, `text-muted-foreground`), never a hex colour in a component. Status to badge tone through `statusTone()` (`lib/format.ts`). Emails copy the tokens as inline hex in `lib/domain/email-templates.ts`: change a token, change it there.
+- **Brand:** `BRAND.product` names the product in every text, `BRAND.legal` the publisher in copyright lines and email footers. `BrandMark` shows `public/brand/mark.png`; emails use `logo-email.png`, PDFs `logo-print.png`.
+
+### 6.3 Primitives — `components/ui/`
+
+Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`; aliases `@/components/ui`, `@/lib/cn`, `@/hooks`). Today: `alert`, `alert-dialog`, `avatar`, `badge`, `button`, `card`, `chart`, `dialog`, `dropdown-menu`, `empty`, `input`, `label`, `native-select`, `pagination`, `progress`, `separator`, `sheet`, `sidebar`, `skeleton`, `switch`, `table`, `tabs`, `textarea`, `tooltip`, and `hooks/use-mobile.ts`.
+
+- A missing primitive is added in the commit that first uses it, copied from the same tag (`shadcn view <name>`) with imports rewritten to our aliases and Phosphor in place of lucide, then `npm run format`. Never `shadcn add`, which changes packages.
+- Never restyle per page: extend with `className` at the call site. Edit a vendored file only for a lint or type fix or a sanctioned restyle, marked `Local change from shadcn 4.21.4`.
+- `card` and `label` have no importer today; remove them in the next commit that touches `components/ui/`.
+- Radix's `Checkbox`, `RadioGroup`, `Switch` and `Select` render a hidden native input inside a form, so they post with `FormData` like native controls.
+
+**Patterns** (`04-UX.md` §2):
+
+| Pattern | Rules | Built with | Today |
+|---|---|---|---|
+| A page; tabs for the large parts of one place | UX-10 | A route's `page.tsx`; `TabNav` on `ui/tabs` | Built |
+| A section of label and value pairs with one Edit | UX-01 to UX-03 | `Section` and `Fact`; Edit opens a `FormDialog` | Built; `04-UX.md` §6 lists screens that still hold standing forms |
+| A modal for new and edit; a small confirm | UX-04 to UX-09, UX-27 | `FormDialog` on `ui/dialog`, a full-width sheet from the bottom on a phone; `ConfirmSubmit` on `ui/alert-dialog` | Built |
+| A side panel for a row's details | UX-12, UX-14 | `ui/sheet` with `side="right"` | Primitive vendored; only the phone sidebar uses it |
+| A full-screen editor | UX-06 | A route of its own: the builder (`…/assessments/[aid]/edit`, `/tests/[aid]/edit`); the attempt in `(attempt)` | Built |
+| Settings | UX-11 | One page: a section list and one `Section` with Edit | Today a page per key (§4.7); M20 |
+| Notifications from the bell; menus; hints | UX-13 | A popover; `RowMenu` on `ui/dropdown-menu`; `ui/tooltip` | `popover` missing (shadcn 4.21.4's needs only `radix-ui`); the bell links to `/notifications` |
+| A toast after an action, with Undo | UX-26, UX-27 | Radix `Toast` from the installed `radix-ui` (§1.4) | Missing |
+| A banner for a page-wide problem | `04-UX.md` §2 | `ui/alert` | Built |
+
+**Controls** (`04-UX.md` §3, UX-15):
+
+| Data | Built with | Today |
+|---|---|---|
+| A line of text, an e-mail, a phone number, a colour | `ui/input` with the right `type`, `autoComplete` and `inputMode` (`spellCheck={false}` on e-mail); `type="color"` with its code beside it | Built |
+| A password | `PasswordInput` | Built |
+| A few sentences; formatted text | `ui/textarea`, which grows with its text (`field-sizing-content`); `RichTextEditor` only for lessons, questions and announcements | Built |
+| A whole number, money, a percentage | `ui/input` with `inputMode="numeric"` (money `"decimal"`), never `type="number"`; the unit, ₹, % or +91 beside it | The "beside" part needs shadcn `input-group` (missing). 47 fields in 13 files still use `type="number"` |
+| A date, a time, a date and time | Native `type="date"`, `"time"`, `"datetime-local"` through `ui/input`, read as IST (§4.2); a known date as three boxes | Built |
+| On or off at once | `ui/switch`, never in a form with Save | Built (the live room) |
+| Yes or no in a form; several of a few | A checkbox | Native `<input type="checkbox">`; shadcn `checkbox` missing |
+| One of 2 to 4 (5 or 6 with a line each) | A radio group, one chosen by default | Native radios; shadcn `radio-group` missing |
+| One of 5 to 15 | `ui/native-select`: posts with the form and needs no client code (Radix `Select` is not used) | Built |
+| One of more than 15; several of many | A searchable list, with what is chosen listed below and Remove | Missing: shadcn 4.21.4's `combobox` needs `@base-ui/react` and its `command` needs `cmdk`, neither installed, so it is a dependency change (§1.5). `PeoplePicker` and `MeetingPeople` are today's hand-made searchable fields |
+| A list of e-mail addresses | `ui/textarea`, one per line; a CSV for many (§4.8) | Built |
+| A file | `FileUpload` | Browse only: the drop area is missing |
+| An order | `SortableList` | Built |
+| Keywords | `ui/input`, comma-separated | `ChipInput` |
+
+**Pills and chips are never controls (UX-16).** `ChipInput` (`/admin/settings/[key]`, `/admin/programs/[id]`, three places in the builder) and the checkbox and radio groups drawn as pills (the catalogue's filter toggles, a plan's class days and outcomes, an outcome's levels, the live room's option buttons) are replaced by the milestones that touch their screens (`04-UX.md` §6).
+
+### 6.4 App components — `components/` (closed list)
+
+A file is here only if two or more routes use it, or it is a required client boundary (§2.2); one component per pattern (UX-33). Adding one needs two call sites and its row in the same commit. `…/` is `/courses/[offeringId]/`; Overview is that page itself; "in X" means inside another component.
+
+| Files (kind) | Exports | What they are | Used by |
+|---|---|---|---|
+| `action-form`, `confirm-submit` (client) | `ActionForm`, `Field`, `FieldErrors`; `ConfirmSubmit` | A form that runs a Server Action (§3.8); its "are you sure" step | Every form |
+| `form-dialog` (client) | `FormDialog` | The modal for new and edit; opens from `?new=` | Many pages and components |
+| `question-bank`, `question-dialog`, `ai-draft-dialog` (server); `suggest-outcomes` (client) | `QuestionBank`; `QuestionDialog`, `TYPE_ICON`; `AiDraftDialog`; `SuggestOutcomes` | A question bank; its question editor; "Create with AI"; the AI outcome and level suggestion | `…/bank`, `/tests/bank`; both dialogs also in `AssessmentBuilder`; the suggestion in `QuestionDialog` |
+| `app-nav`, `nav-progress` (client) | `AppNav`, `AppBreadcrumb`, `AppAccount`; `NavProgress` | Sidebar, breadcrumb, account menu; the bar after 150 ms of navigation | `(app)` layout |
+| `assessment-attempt` (server), `assessment-runner` (client) | `AssessmentAttempt`; `AssessmentRunner` | An attempt's page; its answers, timer, autosave and proctoring | `…/assessments/[aid]/attempt`, `/tests/[aid]/attempt` |
+| `assessment-builder` (server) | `AssessmentBuilder` | The builder, a full-screen editor | `…/assessments/[aid]/edit`, `/tests/[aid]/edit` |
+| `assessment-lists`, `new-assessment-dialog` (server) | `StudentList`, `AssessmentMenu`, `ModeChip`, `Due`, `STATE_LABEL`; `NewAssessmentDialog`, `CountsTowardField`, `MODE_ICON`, `istLocal` | Assessment rows, labels and row menu; the new assessment modal | `…/assessments`, `…/records`, `/tests`; in the builder, overview and hand-ins |
+| `assessment-overview` (server), `test-lobby` (client) | `AssessmentOverview`; `DeviceCheck`, `Countdown`, `useServerSeconds`, `openCamera` | An assessment's overview and lobby; server clock, countdown, camera check | `…/assessments/[aid]`, `/tests/[aid]`; the lobby parts also in `AssessmentRunner` |
+| `auto-refresh` (client) | `AutoRefresh` | Refreshes the page while something runs | `/admin/exams/[batchId]`, `…/live/[sessionId]`, the three room pages; in `LiveMonitor`, `TestFileButton` |
+| `bar-chart` (client), `trend-chart` (server) | `BarChart`; `TrendChart` | Recharts bars; a marks trend | Bars: `…/live`, `…/people/[studentId]`, in `CourseOutcomes`. Trend: `…/marks`, `…/people/[studentId]` |
+| `bloom-chip`, `engagement-mark` (server) | `BloomChip`; `EngagementMark` | A thinking-level label; an engagement band | Bloom: Overview, `…/outcomes`, builder, `CourseOutcomes`, `QuestionBank`. Band: `…/people`, `…/people/[studentId]` |
+| `brand-mark` (server) | `BrandMark` | The product mark | `(app)` and `(auth)` layouts, `not-found` |
+| `checklist` (server) | `Checklist`, `ChecklistStep` | A set-up checklist | `/catalog/[id]`, Overview |
+| `chip-input` (client) | `ChipInput` | Values typed as chips; replaced under UX-16 | `/admin/programs/[id]`, `/admin/settings/[key]`, builder |
+| `course-outcomes`, `co-po-matrix` (server); `co-po-editor` (client) | `CourseOutcomes`; `CoPoMatrix`, `MatrixFrame`, `OutcomeColumn`, `AttainmentRow`, `levelTone`; `CoPoEditor` | A course's outcomes; the outcome matrix and attainment rows; the map editor | `/catalog/[id]`, `…/outcomes` |
+| `course-syllabus` (server), `list-editor` (client) | `CourseSyllabus`; `ListEditor` | A course's syllabus; editing a list of lines | `/catalog/[id]`, `…/syllabus` |
+| `code-editor` (client) | `CodeEditor` | CodeMirror (`value`, `language`, `label`, `onChange`) | in `AssessmentRunner` |
+| `copy-button` (client) | `CopyButton` | Copies a value | `/meetings/[meetingId]`, builder |
+| `course-cover`, `offering-card` (server) | `CourseCover`, `coverTone`; `OfferingCard` | A class's cover tile; a class card | Cover: classroom layout, in `OfferingCard`. Card: `/courses`, `/home` |
+| `data-table` (server) | `DataTable`, `EmptyState`, `PageNav` | Large lists with an empty state and pager | About 33 routes |
+| `date-tile`, `lesson-thumb`, `progress-ring` (server) | `DateTile`; `LessonThumb`; `ProgressRing` | A date tile; a lesson's picture; a progress ring | Date: Overview, `…/live`, `…/plan`. The others: Overview, `…/content`, `…/content/[lessonId]` |
+| `file-upload` (client) | `FileUpload` | Presigned upload with progress and retry | Classroom layout, `…/content`, `…/content/[lessonId]`; in `AssessmentRunner`, `CourseSyllabus` |
+| `filter-form` (client) | `FilterForm` | GET search box and filters | List pages; in `HandInsView`, `QuestionBank` |
+| `grade-sheet` (server), `print-button` (client) | `GradeSheetCard`; `PrintButton` | A printable grade sheet; prints the page | `/admin/exams/[batchId]/[studentId]`, `/results`; printing also `…/outcomes`, `/reports/attainment` |
+| `grading-view`, `hand-ins` (server); `suggest-marks` (client) | `GradingPage`; `HandInsView`; `SuggestMarks` | Grading one hand-in; the hand-ins to grade; the AI mark suggestion, which fills the form and counts only when the grader saves. **`suggest-marks` is new to this list** | `…/assessments/[aid]/grade` and `…/grade/[submissionId]`, the same under `/tests/[aid]`; the suggestion in `GradingPage` |
+| `intent-link`, `link-spinner` (client); `preload`, `page-skeleton` (server) | `IntentLink`; `LinkSpinner`; `Preload`; `PageSkeleton` | A link that pre-loads on intent; a pending link's spinner; a pre-loadable region; the skeleton (§6.5) | Link: in `AppNav`, `DataTable`, `OfferingCard`, `TabNav`. Spinner: `/admin`, `/admin/settings`, `/catalog`, `/home`, Overview, `…/content`, `…/content/[lessonId]`, `…/live`, and in `AppNav`, `Checklist`, `OfferingCard`, `TabNav`. Preload: the 19 regions. Skeleton: `(app)` layout, the slow pages |
+| `live-monitor` (server) | `LiveMonitor` | Live monitor of a running test | `…/assessments/[aid]/monitor`, `/tests/[aid]/monitor` |
+| `live-room`, `whiteboard`, `video-player` (client); `room-notice`, `recording-list` (server) | `LiveRoom`; `Whiteboard`; `VideoPlayer`; `RoomNotice`; `RecordingList` | The live room; its Excalidraw board (dynamic); native `<video>` with progress beacons; a room-state notice; saved recordings | Room and notice: the class room, `/m/[token]`, `/meetings/[meetingId]/room`. Recordings: `…/live/[sessionId]`, `/meetings/[meetingId]`. Player: `…/content/[lessonId]`, in `RecordingList` |
+| `meeting-dialog` (server), `meeting-people` (client) | `MeetingDialog`; `MeetingPeople` | Schedules or edits a meeting; its people field | `/meetings`, `/meetings/[meetingId]` |
+| `page-header`, `page-icon`, `section` (server) | `PageHeader`; `PageIcon`, `pageIcons`, `PageIconName`; `Section`, `Fact` | Title, mark, description, actions; the page marks; a titled section and a label-value line | Most pages |
+| `password-input` (client) | `PasswordInput` | Password with Show | `/profile`, `/login`, `/reset-password`, `/t/[token]` |
+| `people-picker` (client) | `PeoplePicker` | Finds and picks people | `/admin/offerings`, `…/people` |
+| `rich-text-editor`, `rich-text-editor-tiptap` (client); `rich-text-view` (server) | `RichTextEditor`; `TiptapEditor`; `RichTextView` | Loads the editor on demand; the editor; renders stored rich text | Editor: `…/content`, `…/content/[lessonId]`, `…/plan`, project pages, builder, runner, `QuestionDialog`. View: `…/content/[lessonId]`, `…/plan`, attempt, builder, overview, `GradingPage` |
+| `row-menu` (client) | `RowMenu`, `RowMenuItem` | A row's ⋮ menu | `/admin/offerings`, `…/content`, `…/content/[lessonId]`, `…/live`, `…/people`, `…/plan`; in builder, `AssessmentLists`, `CourseOutcomes`, `CourseSyllabus`, `LiveMonitor`, `QuestionBank` |
+| `settings-tables` (client) | `GradeScaleEditor`, `LanguagesEditor` | Table editors in settings | `/admin/settings/[key]` |
+| `sortable-list` (client) | `SortableList` | Reorder by drag, keyboard or menu | `…/content`, builder, `CourseSyllabus` |
+| `tab-nav` (client) | `TabNav` | Tabs of a course and of Reports | Classroom layout, reports layout |
+| `test-results` (server), `test-file-button` (server) | `TestResultsView`; `TestFileButton` | A test's results; asks for and downloads a results file | `…/assessments/[aid]/results`, `/tests/[aid]/results`; the button also in `AssessmentOverview` |
+
+Not components (primitives, markup and the `surface` utilities): stat tiles, Home's cards and rows, badges, empty states, the task board, notification lists.
+
+### 6.5 Page patterns
+
+**Speed rules (M18; reasons and measurements in `02-ARCHITECTURE.md` §6).**
+- One boundary: `<Suspense fallback={<PageSkeleton />}>` round `{children}` in `app/(app)/layout.tsx`; no `loading.tsx` anywhere. A page under `(app)` adds no boundary except the slow pages below. A click holds the current screen with the link's spinner and, after 150 ms, `NavProgress`; the skeleton shows on a full load only. The shell's own parts (account, bell, nav, breadcrumb, date) read the session each in its own `<Suspense>`; a layout never awaits it at the top.
+- Every async component a page or layout renders begins with one of two stages. **Live:** `await connection()`; no browser keeps it. **Pre-loadable:** the page wraps it in `<Preload>` and it begins `'use cache: private'; cacheLife('screen')`; an `IntentLink` loads it before the click and the browser may show it again for 60 s.
+- A region is pre-loadable only if it shows no record and changes only through Server Actions or other people. Records: marks, grades, attendance, attempts, grading, results, progress, live classes and rooms, exams, the audit log, reports. A page that shows one beside other things is live: Home, a course's Overview, Lessons, Assessments, Tests, People, Outcomes. `action()` expires `cacheTags.screens(viewer.id)` before every action, so the person acting sees the result at once; data changed without an action (video progress by beacon) stays live.
+- Pre-loadable today (19 regions): `/admin` with its departments, offerings, programmes, a programme, settings, a setting, terms, users and a user; `/catalog` and a catalogue course; `/courses`; the classroom header (`ClassroomHeader` in `app/(app)/courses/[offeringId]/layout.tsx`); the Course plan, Projects and Syllabus tabs; `/notifications`; `/profile`.
+- Slow pages keep `<Suspense fallback={<PageSkeleton />}>` in the page: the three reports, the exam pages (`/admin/exams`, a batch, a student), the audit log, Integrations, and a learner's page under People (it can call the AI). `(auth)`, `(room)` and `(attempt)` have no shared boundary; each page keeps its own.
+
+**Page kinds.**
+- **List:** validates `searchParams` with Zod, calls one DAL list function, renders `PageHeader` (mark, title, one line of help, the main button in `actions`, optional `stats`) and a `DataTable` or a card grid, ten rows a page today (§2.3, S1).
+- **Detail:** validates `params`, calls a DAL `get…` (which 404s without access), renders `Section` cards of label and value pairs, each with its Edit button opening a `FormDialog` (UX-01, UX-02). A modal in a course opens from the URL (`?new=<name>`), so a row menu's "Edit" is a link (UX-14).
+- **Classroom:** `app/(app)/courses/[offeringId]/layout.tsx` renders the course header and `TabNav` (pre-loadable); each tab is its own page, and the tabs follow the viewer's access and the kind of course.
+- **Role-aware:** one route serves several roles; the DAL returns a discriminated object (`{ view: 'student', … } | { view: 'teacher', … }`). No parallel routes per role.
+
+From M19: a tab, menu item or field of a module that is off does not appear (`01-PRODUCT.md` §6.3).
+
+### 6.6 Words and formatting
+
+- Plain words for teachers and learners, in sentence case, one meaning each (UX-32); buttons named by what they do (UX-25); empty lists say what will appear and offer the one action that starts it (UX-28). Course outcomes, thinking levels and credit splits appear only where their module is on (`01-PRODUCT.md` §9). Planned: the words of the workspace's kind (`01-PRODUCT.md` §6.4).
+- `lib/format.ts`: `formatDateTime()` gives `12 Oct 2026, 10:30 AM` in IST; relative time only in due labels (`formatDue()`); marks as `36 / 50` (`formatMarks`); percentages with at most 2 decimals and no trailing zeros (`formatPct`); labels for roles, statuses and kinds (`ROLE_LABEL`, `statusTone`, the `*_LABEL` maps).
+- Errors come from `AppError` messages (§4.1), never a stack trace or vendor text. The interface is English.
+
+### 6.7 Accessibility and responsiveness
+
+- `04-UX.md` sets the bar: WCAG 2.2 AA (UX-31), targets of 44 px and never under 24 px, 16 px input text on a phone (UX-30), one scrolling area with wide tables scrolling in their own frame (UX-24), from 360 px wide (its §4).
+- In code: `Field` gives each control its visible label (UX-17) with errors as text below it; Radix menus and dialogs handle focus and `Esc`; `aria-live="polite"` carries the attempt timer's minutes and autosave state, `role="alert"` form errors; every sortable row also moves from its menu.
+- Slow connections: pages are server-rendered HTML; uploads show progress and can be retried; videos stream from storage with `preload="metadata"` and a 480p copy.
+
+## 7. Testing
+
+An agent's report is a claim; a test run or a person's walkthrough is the verification.
+
+### 7.1 Layers
+
+| Layer | Tool | Where | Proves | Runs |
+|---|---|---|---|---|
+| Unit | Vitest, project `unit` | `lib/**/*.test.ts`, beside the code | Pure functions and their vectors, CSV rows, schema edges | Every push |
+| Integration | Vitest, project `integration`, a MongoDB replica set and Redis | `tests/integration/**/*.test.ts` | Scoping, actions end to end (validation, auth, writes, audit), jobs, transactions | Every push |
+| End to end | Playwright, Chromium | `tests/e2e/*.spec.ts` | Journeys in a real browser against a production build | Every push and pull request |
+| Load | k6 | `tests/load/*.js` | Capacity (§7.5) | Before each release |
+| Manual | A person with the milestone's checklist | `docs/milestones/` | A real inbox, a webcam, a second device, usability, the words | Each milestone |
+
+### 7.2 Commands
+
+`npm run check` (lint, `typecheck` = `next typegen && tsc --noEmit`, unit tests) after every task · `npm run test:integration` · `npm run test:e2e` · `npm run build`, and `build:e2e`, which adds Next's testing API for `instant()` and is never deployed · `npm run check:bundle` (§5.6) · `start:e2e`, `worker:e2e`, `db:indexes:e2e`, `db:seed:e2e`, `s3:setup:e2e`, all reading `.env.e2e` · `db:seed:load`, which refuses any database that is not local and named `*_load` · `npm run format`.
+
+### 7.3 Integration tests
+
+- `vitest.config.ts` aliases `@` and `server-only`; `tests/setup.ts` runs first; files run one at a time; hooks may take 120 s. With `TEST_MONGODB_URI` the setup uses a fresh `lms_test_<pid>` database on that replica set, else a `mongodb-memory-server` replica set; it sets every required env var to test values and flushes Redis database 1.
+- `tests/next-request.ts` stands in for one browser (cookies, IP, or the app's bearer token) and mocks `next/headers`, `connection()` and `next/cache`; `switchBrowser(cookies, ip)` changes browser. `tests/factories.ts` is the one shared helper file: `makeUser`, `makeCourse`, `makeProgram`, `makeOffering`, `makeAssessment`, `enroll`, `signInAs` (a real sealed session), `viewerOf`, `form`.
+- Adapters are mocked with `vi.mock('@/lib/integrations/<name>', …)`; nothing calls a real vendor. A 404 from an access helper is a rejection whose digest is `NEXT_HTTP_ERROR_FALLBACK;404`.
+- **Required in every milestone:** for each new DAL read, a viewer with access gets the data and one without gets a 404 or nothing. For each new action: bad input gives VALIDATION, the wrong role FORBIDDEN, another class's id a 404, and success writes what the milestone says, with the audit entry §5.5 requires. From M19: each also proves another workspace's data never appears.
+
+### 7.4 End to end
+
+- `playwright.config.ts` loads `.env.e2e`, uses `http://localhost:3100`, one worker, one retry on CI, fake camera and microphone flags, and a fresh `X-Forwarded-For` per run so rate limits do not carry over. Its web servers: `tests/e2e/fake-runner.ts` on port 2358 (a stand-in code runner), `npm run start:e2e`, and `npm run worker:e2e`, awaited until it prints `worker started` (so `LOG_LEVEL` must be at least `info`).
+- Before a run: the compose services (§8.3), LiveKit (§8.4), `build:e2e`, `db:indexes:e2e`, `s3:setup:e2e`, `db:seed:e2e` (fixed fixtures with passwords from `E2E_PASSWORD`, safe to repeat). Mail is read from Mailpit's API on port 8025. `npx playwright install chromium` once; `PW_CHROMIUM_PATH` points at another Chromium.
+- Next keeps the last page mounted but hidden: find fields with `page.getByLabel(label).filter({ visible: true })`, use `exact: true` when one label prefixes another, and wait for the new page's URL or heading before filling. `tests/e2e/navigation.spec.ts` uses `instant()` from `@next/playwright` to prove a pre-loadable page was in the browser before the click and that a click shows no skeleton.
+- **The UX check** (`tests/e2e/ux.spec.ts`, added by M20, not built yet; `04-UX.md` §5) opens every listed page at 1366×768 and 360×800 and fails when a page opens with an enabled field outside its search and filter boxes (UX-01), a modal it opens needs to scroll (UX-05, UX-24), a page is taller than two screens on load (UX-22), the main button is not on the first screen (UX-21), a target is under 24×24 px at phone size (UX-30), or focus does not return to the opener and `Esc` does not close a modal (UX-08).
+- Each milestone lists its journeys; together they are the release suite.
+
+### 7.5 Load tests
+
+k6 against a production build, one web process per core, and a database of the target's size. `npm run db:seed:load -- --sessions 3000` (`scripts/seed-load.ts`) adds 30,000 students in 300 classes with the rows that grow with them and writes session cookies to `tests/load/.sessions.json` (git-ignored, good for 12 hours). `tests/load/pages.js` sends `RATE` requests a second (300 by default) for `DURATION` (10 min) over a student's commonest pages; `tests/load/beacon.js` plays watching students reporting every 30 s; `BASE_URLS` lists the web processes. Both fail unless p95 < 800 ms and errors < 0.5 %.
+
+### 7.6 CI and release gates
+
+`.github/workflows/ci.yml` runs on every push and pull request, on Node 24 after `npm ci`: **verify** (lint, typecheck, unit tests, `npm run build` with no env, `check:bundle`); **integration** (a Redis service and `mongodb-memory-server`, its `mongod` cached; service containers cannot start a replica set); **e2e** (Redis, Mailpit and RustFS services, a MongoDB replica set, LiveKit on the host network, Playwright's Chromium; it writes its own `.env.e2e`, builds with `build:e2e`, sets up indexes, bucket and fixtures, and keeps traces of failures).
+
+A release goes out only when each box is ticked and recorded in `PROGRESS.md`:
+- [ ] Every milestone in it is Done, its validation checklist signed by a person.
+- [ ] CI green on the release commit, e2e included; `check:bundle` clean; no open question that blocks the release.
+- [ ] `npm run db:indexes` ran against the target without errors.
+- [ ] A backup taken, and a restore drilled within the last 30 days (§8.6).
+- [ ] The load tests pass at the target's scale (§7.5).
+- [ ] Release notes list the requirement ids delivered and the known gaps.
+
+### 7.7 Reporting verification in `PROGRESS.md`
+
+Every task ends with an entry under **Created · Not done · Assumptions · Open questions · Verification**. Under Verification paste each command and the summary line it printed, such as `npm run check → eslint: 0 problems · tsc: 0 errors · Tests 41 passed (41)`. List the manual steps you did and those you did not, with why. Never write "tested" without the output.
+
+## 8. Operations
+
+### 8.1 Environments
+
+| Environment | Purpose | Data |
+|---|---|---|
+| Local | Development | A local MongoDB with seeded data |
+| Test server | Follows `main` for demos and checks | Its own hosted database; never write to it from a development machine |
+| Production | Customers | Real; changed only through the release gates (§7.6) |
+
+Everything runs on any Linux host with Docker, or on managed equivalents (MongoDB Atlas, managed Redis, R2, LiveKit Cloud). Shape and sizing: `02-ARCHITECTURE.md` §15.
+
+### 8.2 Environment variables
+
+One schema, `lib/env.ts`, for the web process, the worker and scripts. A new variable changes `lib/env.ts`, `.env.example` (every variable with a safe placeholder), `tests/setup.ts` and this table in one commit.
+
+| Variable | Required | Default | Notes |
+|---|---|---|---|
+| `NODE_ENV` | no | `development` | `production` makes cookies secure and turns `autoIndex` off |
+| `APP_URL` | yes | | Absolute: links in emails, OAuth redirects, bucket CORS, invitation ids |
+| `MONGODB_URI`, `REDIS_URL` | yes | | A replica set; Redis holds queues, rate limits, cache-tag expiry and app sign-outs |
+| `SESSION_PASSWORD` | yes | | At least 32 characters (§5.6) |
+| `S3_ENDPOINT`, `S3_REGION` | no | AWS; `us-east-1` | R2's or RustFS's endpoint; `auto` for R2 |
+| `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | yes | | A private bucket; a key that reads and writes only it |
+| `S3_FORCE_PATH_STYLE` | no | `false` | `true` for RustFS |
+| `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | yes | | The sending domain needs SPF and DKIM; Mailpit locally |
+| `SMTP_SECURE`; `SMTP_USER`, `SMTP_PASSWORD` | no | `false`; none | Mailpit needs no login |
+| `LIVEKIT_URL`, `LIVEKIT_API_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | yes | | The browser's URL (passed as a prop) and the room service URL; the secret has at least 32 characters; both match the engine's keys and webhook key |
+| `LIVEKIT_EGRESS` | no | `off` | `on` only where Egress runs; otherwise recording stays hidden |
+| `CODE_RUNNER_URL`, `CODE_RUNNER_TOKEN` | no | Judge0's public server; none | The public server sends learners' code to a third party under its own limits: run your own before launch |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | no | none; `gpt-5.4-mini` | Without the key AI help is off; any model with structured outputs works |
+| `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET` | no | | All six, or GitHub is "not set up"; the key may use `\n` escapes |
+| `EXPO_ACCESS_TOKEN` | no | | Push notices to the student app |
+| `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, `error` |
+
+Scripts also read `SEED_PASSWORD` (commented in `.env.example`) and `E2E_PASSWORD`; tests read `TEST_MONGODB_URI`.
+
+### 8.3 Local development
+
+Needs Node.js 24 and Docker with Compose. `compose.yaml` runs `mongo:8.0` (replica set `rs0`, made by its healthcheck), `redis:8.6` (AOF, `noeviction`), `rustfs/rustfs:1.0.1` (S3 on 9000, console on 9001) and `axllent/mailpit:v1.31`; LiveKit sits behind the `live` profile (§8.4).
+
+1. `npm ci` (its `postinstall` copies MediaPipe's wasm), then `docker compose up -d` and wait for `mongo` to be healthy (`docker compose ps`).
+2. `cp .env.example .env.local` and fill it in; connect to MongoDB with `?replicaSet=rs0&directConnection=true`.
+3. `npm run s3:setup` (bucket and CORS for `APP_URL`), then `npm run db:indexes`.
+4. `npm run admin:create -- --email <you> --name "<name>"` prints a one-time invitation link. Or `npm run db:seed` for development data, with every account active when `SEED_PASSWORD` is set; the seed refuses production and any hosted database unless given `--allow-remote`.
+5. `npm run dev`, and `npm run worker:dev` in another terminal. Mail at http://localhost:8025, the storage console at http://localhost:9001.
+
+`next dev` loads `.env` then `.env.local`; the worker and scripts load the same files with `--env-file-if-exists`, so `.env.local` wins. A missing variable fails loudly through `env()`.
+
+### 8.4 Live engine and code runner locally
+
+- **LiveKit:** `livekit.yaml` holds development keys and sends webhooks to `http://localhost:3000/api/webhooks/live` (dev) and `:3100` (e2e). On Linux, `docker compose --profile live up -d livekit` (host network, so webhooks reach `localhost`); on macOS, `brew install livekit` and `livekit-server --config livekit.yaml`. Set `LIVEKIT_URL=ws://localhost:7880` and `LIVEKIT_API_URL=http://localhost:7880`, and run the worker: it finalizes attendance after a class.
+- **Judge0:** only on a Linux host with cgroup v1 (`systemd.unified_cgroup_hierarchy=0`), from its release archive's compose file with `AUTHN_TOKEN` set. On macOS point `CODE_RUNNER_URL` at a shared Linux runner. Never expose it to the internet.
+
+### 8.5 Build and deploy
+
+- `npm run build` needs no environment and writes `.next/standalone` with `server.js` and `cache-handler.mjs`. Copy `.next/static` to `.next/standalone/.next/static` and `public` to `.next/standalone/public` (as `npm run start:local` does), then `node .next/standalone/server.js`; `next start` does not serve a standalone build. The worker runs from source, `npm run worker` (`tsx --conditions=react-server worker/index.ts`), with `node_modules` and its `ffmpeg-static` binary.
+- There is no Dockerfile in the repository. The test server's deploy script lives on that server, not here.
+- **Deploy:** take a backup (§8.6); run `npm run db:indexes` against the target (`scripts/sync-indexes.ts` creates collections and indexes and never drops one); roll out the worker, then the web processes one at a time behind `/api/health`; smoke-test (health, sign in, open a course); record the release in `PROGRESS.md`. The origin proxy must set the client address as §5.3 says.
+- **LiveKit in production:** Linux machines with host networking and a public IP; open UDP 50000–60000, TCP 7881 and TCP 443 for TURN over TLS, since many campus and mobile networks block UDP. Several nodes share one Redis (`redis:` in `livekit.yaml`); a room lives on one node. Production keys and `webhook.api_key`; the webhook URL is `https://<APP_URL host>/api/webhooks/live`. Egress records a room and uploads the MP4 straight to the bucket; it shares the engine's Redis, needs 2–4 CPUs and about 1 GB per running recording, and belongs on its own machine; set `LIVEKIT_EGRESS=on` where it runs.
+
+### 8.6 Backups and restore
+
+- MongoDB: a nightly `mongodump --oplog` (or the managed service's continuous backup) kept 30 days, and a weekly copy off-site kept 6 months.
+- Object storage: R2 has neither versioning nor object lock, so deletions of files are deferred and backups are copied to a separate bucket; M26 designs both (`milestones/M26-launch.md` §8.5). `scripts/s3-setup.ts` sets only CORS.
+- Redis: AOF on. Lost queues are recoverable: schedulers register again on worker start and syncs run again.
+- **Restore drill** every 30 days into a scratch environment; record the date and how long it took in `PROGRESS.md`.
+
+### 8.7 Monitoring and alerting
+
+| Signal | Source | Alert when |
+|---|---|---|
+| Uptime | An outside monitor on `/api/health` every minute | 2 failures in a row |
+| Errors | JSON logs, `level: "error"` | More than 1 % of requests over 5 min |
+| Latency | Load balancer metrics | p95 above 1.5 s over 10 min |
+| Failed jobs | `/admin/integrations` (every queue's jobs out of tries, with Retry); the worker logs `job failed` | More than 20 in an hour, or a sync failing 3 times |
+| Live engine; database | LiveKit's metrics; MongoDB's metrics | Its documented thresholds; replication lag above 10 s or disk above 80 % |
+
+From M19: failed jobs move to the superadmin console (`platformRetryJob`).
+
+### 8.8 Support
+
+| Request | Who | How |
+|---|---|---|
+| Cannot sign in | Support or admin | `/admin/users/<id>` → "Send password link"; never set a password by hand |
+| Cannot see a course | Support, then admin | Check the enrolment on the class's People tab |
+| Wrong attendance; wrong mark | Teacher | Mark attendance by hand on the class; regrade the hand-in (both audited). Locked marks need an admin to unlock with a reason |
+| End-semester import errors | Admin | `/admin/exams/<batchId>`: read the row errors, fix the file, upload again |
+| GitHub commits missing; a failed job | Admin | `/admin/integrations`: retry the project's sync or the job (audited `job.retried`); check the App installation |
+| A live class failing | Admin | Check LiveKit; reschedule; mark attendance by hand |
