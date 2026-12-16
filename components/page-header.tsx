@@ -37,7 +37,7 @@ export function PageHeader({
               {stats.map((s) => (
                 <div
                   key={s.label}
-                  className="ring-border bg-foreground/[0.02] flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 ring-1"
+                  className="ring-border bg-muted/50 flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 ring-1"
                 >
                   <span className="text-muted-foreground grid size-7 shrink-0 place-items-center [&_svg]:size-4.5">
                     {s.icon}

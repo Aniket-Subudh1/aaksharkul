@@ -1,8 +1,8 @@
 import { BrandMark } from '@/components/brand-mark';
 import { BRAND } from '@/lib/schemas/common';
 
-// The sign-in screens (saffron and white, 16 Dec 2026): the lockup along the top of the grey page and the form in one
-// white card, as the app's cards. Signing in and up fill the screen instead: `AuthScreen` carries `data-wide`.
+// The sign-in screens (saffron and white, 16 Dec 2026): the lockup along the top of the page and the form in one
+// card, as the app's cards. Signing in and up fill the screen instead: `AuthScreen` carries `data-wide`.
 export default function AuthLayout({ children }: LayoutProps<'/'>) {
   return (
     <div className="group/auth flex min-h-dvh flex-col">

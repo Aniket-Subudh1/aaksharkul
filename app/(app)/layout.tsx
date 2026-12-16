@@ -28,7 +28,7 @@ import { formatLongDate, initials } from '@/lib/format';
 import { BRAND } from '@/lib/schemas/common';
 import type { Permission } from '@/lib/schemas/permissions';
 
-// FleetYo's outlined controls in the top bar: white on a hairline, a faint grey on hover.
+// FleetYo's outlined controls in the top bar: the card's colour on a hairline, a faint tint on hover.
 const PILL =
   'border-input bg-card text-foreground hover:bg-accent focus-visible:ring-ring/50 shrink-0 rounded-full border transition-colors outline-none focus-visible:ring-[3px]';
 
@@ -150,7 +150,7 @@ async function Today() {
   );
 }
 
-// The shell, copied from Nija Works' FleetYo dashboard (Aniket, 16 Dec 2026): on the grey page, the sidebar is
+// The shell, copied from Nija Works' FleetYo dashboard (Aniket, 16 Dec 2026): on the page's cream, the sidebar is
 // white panels (the lockup, the workspace, the menu, the account) and the top bar another. The menu panel scrolls on its
 // own, so the others stay in view.
 export default function AppLayout({ children }: LayoutProps<'/'>) {

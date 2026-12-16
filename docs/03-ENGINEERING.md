@@ -589,7 +589,7 @@ On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'
 
 ### 6.2 Design tokens — `app/globals.css` is the truth
 
-- **Colours:** grey page `background` `#f3f5f7`, white `card`; ink `foreground` and `primary` `#1e1e1e` (text and the main button); `muted-foreground` `#606060`; hairline `border` `#e8eaec`, field edge `input` `#dcdee0`; saffron `brand` `#ff812e` as a fill, peach `brand-soft` `#ffefe2` under it, `brand-ink` `#b34a0d` for saffron text (a saffron fill carries ink text: white on saffron fails contrast); `success` `#047a47`, `warning` `#a85a00`, `destructive` `#c8102e`, each as text on a 10 % tint of itself; `gold` `#a16207` and `teal` `#0f766e` for charts and covers.
+- **Colours:** cream, barely off white: page `background` `#fff9f4`, `card` `#fffdfb`, tint `muted` `#fbf2ea`; ink `foreground` and `primary` `#1e1e1e` (text and the main button); `muted-foreground` `#606060`; hairline `border` `#f2e6db`, field edge `input` `#e0d0c2`; saffron `brand` `#ff812e` as a fill, peach `brand-soft` `#ffefe2` under it, `brand-ink` `#b34a0d` for saffron text (a saffron fill carries ink text: white on saffron fails contrast); `success` `#047a47`, `warning` `#a85a00`, `destructive` `#c8102e`, each as text on a 10 % tint of itself; `gold` `#a16207` and `teal` `#0f766e` for charts and covers.
 - **Shape:** `--radius` `0.75rem`; `rounded-2xl` (20 px) is the card corner.
 
 - **Type:** Plus Jakarta Sans for text and titles (`.font-display` for titles), Geist Mono for codes and clocks, Eczar only for the wordmark (`font-wordmark`), all through `next/font/google` in `app/layout.tsx`. Stat numbers are `tabular-nums`.

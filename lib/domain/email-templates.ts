@@ -11,8 +11,9 @@ const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.ch
 const PRIMARY = '#1e1e1e';
 const INK = '#1e1e1e';
 const MUTED = 'color:#606060';
-const PAGE = '#f3f5f7';
-const HAIRLINE = '#e8eaec';
+const PAGE = '#fff9f4';
+const CARD = '#fffdfb';
+const HAIRLINE = '#f2e6db';
 const DESTRUCTIVE = '#c8102e';
 const FONT = "font-family:'Plus Jakarta Sans',-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const MONO = "font-family:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace";
@@ -38,7 +39,7 @@ function layout(mail: { origin: string; preview: string; label: string; heading:
     `<div style="font-family:Eczar,Georgia,'Times New Roman',serif;font-size:20px;font-weight:600;line-height:1.1;color:${INK}">${BRAND.product}</div>` +
     `<div style="${LABEL};font-size:11px;${MUTED}">Learning Management System</div>` +
     '</td></tr></table></td></tr>' +
-    `<tr><td style="background:#ffffff;border:1px solid ${HAIRLINE};border-radius:20px;padding:28px 28px 26px;font-size:14px;line-height:1.6">` +
+    `<tr><td style="background:${CARD};border:1px solid ${HAIRLINE};border-radius:20px;padding:28px 28px 26px;font-size:14px;line-height:1.6">` +
     `<p style="margin:0 0 6px;${LABEL};${MUTED}">${escapeHtml(mail.label)}</p>` +
     `<h1 style="margin:0 0 18px;font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-0.01em;color:${INK}">${escapeHtml(mail.heading)}</h1>` +
     mail.body +
@@ -74,7 +75,7 @@ const fallbackLink = (href: string) =>
 function codeBox(label: string, code: string, hint: string): string {
   return (
     `<table ${TABLE} style="margin:20px 0 0"><tr>` +
-    `<td align="center" style="background:#f9f9f9;border:1px solid #f0f0f0;border-radius:12px;padding:18px 12px 16px">` +
+    `<td align="center" style="background:#fbf2ea;border:1px solid ${HAIRLINE};border-radius:12px;padding:18px 12px 16px">` +
     `<p style="margin:0;${LABEL};color:${PRIMARY}">${escapeHtml(label)}</p>` +
     `<p style="margin:8px 0 6px;padding-left:0.3em;${MONO};font-size:30px;line-height:1.2;font-weight:600;letter-spacing:0.3em;color:${INK};-webkit-user-select:all;user-select:all">${escapeHtml(code)}</p>` +
     `<p style="margin:0;font-size:13px;${MUTED}">${escapeHtml(hint)}</p>` +
@@ -347,7 +348,7 @@ function calendarLinks(event: { title: string; start: Date; end: Date; details: 
 
 // The LMS's outline button.
 const calendarButton = (label: string, href: string) =>
-  `<a href="${escapeHtml(href)}" style="display:inline-block;margin:0 4px 8px;padding:7px 14px;border:1px solid #e6e6e6;border-radius:999px;background:#ffffff;font-size:13px;font-weight:500;line-height:18px;color:${INK};text-decoration:none">${escapeHtml(label)}</a>`;
+  `<a href="${escapeHtml(href)}" style="display:inline-block;margin:0 4px 8px;padding:7px 14px;border:1px solid #e0d0c2;border-radius:999px;background:${CARD};font-size:13px;font-weight:500;line-height:18px;color:${INK};text-decoration:none">${escapeHtml(label)}</a>`;
 
 // M03c T4: a meeting's invitation, its update or its cancellation, with the calendar file. T14 (decision 9):
 // everyone's link is their own and opens the meeting with the passcode, no account needed; signed in to the LMS, a

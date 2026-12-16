@@ -98,24 +98,25 @@
 }
 
 /* Saffron and white (Aniket, 15–16 Dec 2026): the Swaraloka dashboard by Nija Works copied as measured, with its orange
-   as saffron, the FleetYo sidebar by the same studio, and Creative Mind's lesson player (Shakuro). A grey page, white
-   cards on a hairline, ink for text and the main button, and saffron for what is done, current or live. Saffron is a
+   as saffron, the FleetYo sidebar by the same studio, and Creative Mind's lesson player (Shakuro). Since 17 Dec 2026
+   the grey page and the white cards are a cream barely off white: the page a touch deeper than the cards, which sit on
+   a hairline. Ink for text and the main button, and saffron for what is done, current or live. Saffron is a
    fill: as text on white it is 2.5 : 1, so text in that colour is `brand-ink`. */
 :root {
   --radius: 0.75rem;
-  --background: #f3f5f7;
+  --background: #fff9f4;
   --foreground: #1e1e1e;
-  --card: #ffffff;
+  --card: #fffdfb;
   --card-foreground: #1e1e1e;
-  --popover: #ffffff;
+  --popover: #fffdfb;
   --popover-foreground: #1e1e1e;
   --primary: #1e1e1e;
   --primary-foreground: #ffffff;
-  --secondary: #f3f5f7;
+  --secondary: #fbf2ea;
   --secondary-foreground: #1e1e1e;
-  --muted: #f3f5f7;
+  --muted: #fbf2ea;
   --muted-foreground: #606060;
-  --accent: #f3f5f7;
+  --accent: #fbf2ea;
   --accent-foreground: #1e1e1e;
   --destructive: #c8102e;
   --success: #047a47;
@@ -126,16 +127,16 @@
   --brand: #ff812e;
   --brand-soft: #ffefe2;
   --brand-ink: #b34a0d;
-  --border: #e8eaec;
-  --input: #dcdee0;
+  --border: #f2e6db;
+  --input: #e0d0c2;
   --ring: #1e1e1e;
-  --sidebar: #f3f5f7;
+  --sidebar: #fff9f4;
   --sidebar-foreground: #1e1e1e;
   --sidebar-primary: #ff812e;
   --sidebar-primary-foreground: #1e1e1e;
   --sidebar-accent: #ffefe2;
   --sidebar-accent-foreground: #b34a0d;
-  --sidebar-border: #e8eaec;
+  --sidebar-border: #f2e6db;
   --sidebar-ring: #1e1e1e;
   --elevation-raised: 0 18px 44px -16px rgb(30 30 30 / 0.22);
   color-scheme: light;
@@ -160,7 +161,7 @@
   }
 }
 
-/* A card: white on a hairline, 20 px corners (Swaraloka). No accent stripes. */
+/* A card: on a hairline, 20 px corners (Swaraloka). No accent stripes. */
 @utility surface {
   @apply bg-card text-card-foreground ring-border rounded-2xl ring-1;
 }

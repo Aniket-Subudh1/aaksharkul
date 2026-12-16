@@ -324,3 +324,13 @@ Found while looking for missing cases: a test link let 20 people a quarter-hour 
 **Assumptions** — none.
 **Open questions** — none.
 **Verification** — `tests/integration/tests.test.ts`: 14 of 14. The meeting passcode and sign-in limits were read: both already count only failures.
+
+### 2026-12-17 · M19/theme · Claude Code
+
+Asked: the cream of the artwork "all over the lms instead of the white", then, on seeing it, "much much lighter just bit more than white".
+
+**Created** — `app/globals.css`: page `#fff9f4`, cards `#fffdfb`, tint `#fbf2ea`, lines and field edges warmed; `components/page-header.tsx` (the count boxes took a cold grey); the same colours in `lib/domain/email-templates.ts`; 03 §6.2.
+**Not done** — the live room, the video player and printed sheets keep their own colours.
+**Assumptions** — none.
+**Open questions** — none.
+**Verification** — contrast worked out for every text colour on the page, cards, tint and peach: lowest 4.53 : 1 (amber on peach), grey text 5.60 to 6.20 (5.75 before). `npm run check` clean, 645 unit tests. Home, a table, a form and sign-in looked at on the built app.
