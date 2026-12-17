@@ -1,7 +1,7 @@
 import 'server-only';
 import { isValidObjectId, type Types } from 'mongoose';
 import { requireViewer } from '@/lib/auth/session';
-import { holdingOf } from '@/lib/data/people';
+import { holdingOfViewer } from '@/lib/data/people';
 import { db } from '@/lib/db';
 import { grantsOf } from '@/lib/domain/permissions';
 import { Membership } from '@/lib/models/membership';
@@ -74,7 +74,7 @@ export async function getRole(roleId: string): Promise<(RoleRow & { changeable: 
   const [role, people, actor] = await Promise.all([
     Role.findById(roleId, FIELDS).lean(),
     Membership.countDocuments({ roleIds: roleId }),
-    holdingOf(viewer.id),
+    holdingOfViewer(viewer),
   ]);
   if (!role) return null;
   const row = asRow(role, people);

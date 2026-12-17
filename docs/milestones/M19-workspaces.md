@@ -1054,8 +1054,11 @@ Vendor `checkbox` and `radio-group` from shadcn/ui at the pinned version (03 §6
 
 ### T9 · The superadmin console
 
-1. The console (J8), `platformRoles`, entering a workspace, the banner.
-2. The transfer with seven days' notice (WSP-18). Nothing runs by itself: the superadmin completes it once `readyAt` has passed.
+1. The console (J8), `platformRoles`, entering a workspace, the banner. As built so far, its server side: `lib/data/platform.ts`, `app/(platform)/platform/actions.ts`, `scripts/create-superadmin.ts`, `platformAction` and `requirePlatform`.
+   - A visit is the session's `entry`: the audit row that opened it, the workspace and when. It stands in for a membership, with every permission of the modules that are on; People weighs it as everything but being the owner. It may be to a suspended workspace. Switching workspace ends it.
+   - Rows written during a visit carry `entryId`, and those and the console's own carry `support`: the activity log says "Platform support" (Q7, as recommended) and the row keeps whose account it was.
+   - Someone whose workspace is suspended is told on `/not-a-member`, with their other workspaces; one they were not working in never holds them up.
+2. The transfer with seven days' notice (WSP-18). Nothing runs by itself: the superadmin completes it once `readyAt` has passed. As built: `lib/data/ownership.ts` passes a workspace on for this and for the owner's own hand-over, which also ends a transfer that waits; `lib/auth/keep.ts` is the owner's link, which names the one request it was sent for.
 3. The code on a new browser (WSP-19, §8.12). The seed's accounts of this kind get a code in Mailpit; the browser tests read it there, as sign-up's do.
 
 ### T10 · Isolation

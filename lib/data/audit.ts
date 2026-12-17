@@ -94,7 +94,8 @@ export async function listAudit(page: number, filters: AuditFilters): Promise<{ 
     rows: docs.map((d) => ({
       id: String(d._id),
       at: d.at,
-      actor: names.get(String(d.actorId)) ?? String(d.actorId),
+      // M19 (Q7): whose account it was stays in the record, for the platform.
+      actor: d.support ? 'Platform support' : (names.get(String(d.actorId)) ?? String(d.actorId)),
       action: d.action,
       entity: d.entity,
       entityId: String(d.entityId),

@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { PLATFORM_ROLES } from '@/lib/schemas/workspace';
 
 const githubSchema = new Schema(
   {
@@ -18,6 +19,8 @@ const userSchema = new Schema(
     passwordHash: { type: String, select: false },
     sessionVersion: { type: Number, required: true, default: 1 },
     github: { type: githubSchema },
+    // M19 T9 (WSP-09): set only by scripts/create-superadmin.ts, with access to the database; never by a screen.
+    platformRoles: { type: [{ type: String, enum: PLATFORM_ROLES }], default: [] },
     lastLoginAt: { type: Date },
   },
   { timestamps: true },
@@ -28,6 +31,7 @@ userSchema.index(
   { email: 1 },
   { unique: true, partialFilterExpression: { email: { $type: 'string' } }, name: 'email_1_present' },
 );
+userSchema.index({ platformRoles: 1 });
 userSchema.index({ 'github.id': 1 }, { unique: true, partialFilterExpression: { 'github.id': { $type: 'number' } } });
 
 export type UserDoc = InferSchemaType<typeof userSchema>;

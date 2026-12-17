@@ -2,7 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import { cacheLife } from 'next/cache';
 import { cookies, headers } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getIronSession, type SessionOptions } from 'iron-session';
 import { isValidObjectId, type Types } from 'mongoose';
 import { requestHost } from '@/lib/auth/host';
@@ -16,16 +16,30 @@ import { log } from '@/lib/log';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
 import { User } from '@/lib/models/user';
-import { Workspace } from '@/lib/models/workspace';
+import { Workspace, type WorkspaceDoc } from '@/lib/models/workspace';
 import type { ModuleKey, WorkspaceKind } from '@/lib/schemas/modules';
 import type { Permission, PresetKey } from '@/lib/schemas/permissions';
+import type { PlatformRole } from '@/lib/schemas/workspace';
 import { acrossWorkspaces, onRequestScope, withWorkspace, workspaceInScope, type TenantScope } from '@/lib/tenancy';
 
 // M19 (§8.2): `ws` is the workspace the person works in; without it, or once its membership is gone, the one they
 // used last. T7b: a session made on a workspace's address names the host it was made for (`h`), when it was made or last
 // renewed (`at`, ms) and whether the person said the computer is shared; it holds no `ws`, as the host names the
 // workspace.
-export type SessionData = { uid: string; sv: number; ws?: string; h?: string; at?: number; shared?: true };
+// T9: `entry` is the superadmin's visit to the workspace `ws` (its audit row, and when it began).
+type Entry = { id: string; ws: string; at: number };
+export type SessionData = {
+  uid: string;
+  sv: number;
+  ws?: string;
+  h?: string;
+  at?: number;
+  shared?: true;
+  entry?: Entry;
+};
+
+// WSP-10: a visit lasts an hour.
+export const ENTRY_MS = 60 * 60_000;
 
 // M19 (WSP-05, WSP-06): who is signed in, the workspace they are working in, and what they may do there. What a
 // person may do inside one course comes from the course (lib/auth/access), not from these permissions.
@@ -52,6 +66,12 @@ export type Viewer = {
     loginId: string | null;
   } | null;
   permissions: ReadonlySet<Permission>;
+  // T9 (02 §9.5): the account's roles on the platform itself; none at a workspace's address or in the app.
+  platformRoles: PlatformRole[];
+  // Inside a workspace as the superadmin: the visit's audit row, and when it ends.
+  entry?: { id: string; endsAt: Date };
+  // The workspace they would be working in is suspended.
+  suspended?: { name: string };
 };
 
 // What a page or an action asks of the viewer: a permission in the workspace, membership of it (the record checks
@@ -157,6 +177,22 @@ export async function keepSession(sessionVersion: number): Promise<void> {
 export async function setWorkspace(workspaceId: string): Promise<void> {
   const s = await session();
   s.ws = workspaceId;
+  delete s.entry;
+  await s.save();
+}
+
+// T9 (WSP-10): the superadmin enters a workspace, after the row that says so is written, and leaves it.
+export async function enterAsSupport(workspaceId: string, entryId: string, now: number): Promise<void> {
+  const s = await session();
+  s.ws = workspaceId;
+  s.entry = { id: entryId, ws: workspaceId, at: now };
+  await s.save();
+}
+
+export async function leaveAsSupport(): Promise<void> {
+  const s = await session();
+  delete s.entry;
+  delete s.ws;
   await s.save();
 }
 
@@ -175,7 +211,7 @@ async function readViewer(): Promise<Viewer | null> {
   if (s.uid && s.sv !== undefined) {
     // T7b: a session counts only on the host it was made for, and one of an address only while young enough.
     if (!place) return null;
-    if (place.kind.at === 'main') return s.h ? null : loadViewer(s.uid, s.sv, { ws: s.ws });
+    if (place.kind.at === 'main') return s.h ? null : loadViewer(s.uid, s.sv, { ws: s.ws, entry: s.entry });
     if (s.h !== place.host || s.at === undefined || sessionAge(s.at, Date.now(), s.shared === true) === 'over') {
       return null;
     }
@@ -223,25 +259,34 @@ const works = (
 async function mainPlace(uid: string, ws: string | undefined, learner: boolean) {
   const own = { userId: uid, ...activeOn(new Date()) };
   const pick = (filter: typeof own & { workspaceId?: string }) =>
-    Membership.findOne(filter, MEMBER_FIELDS).sort({ lastUsedAt: -1 }).lean();
-  const membership = await acrossWorkspaces(
-    async () => (ws && isValidObjectId(ws) ? await pick({ ...own, workspaceId: ws }) : null) ?? pick(own),
-  );
+    acrossWorkspaces(() => Membership.findOne(filter, MEMBER_FIELDS).sort({ lastUsedAt: -1 }).lean());
+  const named = ws && isValidObjectId(ws) ? await pick({ ...own, workspaceId: ws }) : null;
+  const membership = named ?? (await pick(own));
   if (!membership) return null;
   const place = await placeOf(membership);
-  if (learner || !place || works(membership, new Map(place.roles.map((r) => [String(r._id), r.preset])))) return place;
+  if (learner || (place && works(membership, new Map(place.roles.map((r) => [String(r._id), r.preset]))))) return place;
+  // T9: the workspace they were working in was suspended, so they are told, rather than moved to another without a word.
+  if (!place && named) return closedPlace(named.workspaceId);
   const others = await acrossWorkspaces(() =>
     Membership.find({ ...own, _id: { $ne: membership._id } }, MEMBER_FIELDS)
       .sort({ lastUsedAt: -1 })
       .limit(100)
       .lean(),
   );
-  const roles = await acrossWorkspaces(() =>
-    Role.find({ _id: { $in: others.flatMap((m) => m.roleIds) } }, { preset: 1 }).lean(),
-  );
+  const [roles, open] = await Promise.all([
+    acrossWorkspaces(() => Role.find({ _id: { $in: others.flatMap((m) => m.roleIds) } }, { preset: 1 }).lean()),
+    Workspace.distinct('_id', { _id: { $in: others.map((m) => m.workspaceId) }, status: 'active' }),
+  ]);
   const presetOf = new Map(roles.map((r) => [String(r._id), r.preset]));
-  const staff = others.find((m) => works(m, presetOf));
-  return staff ? placeOf(staff) : null;
+  const active = new Set(open.map(String));
+  const staff = others.find((m) => active.has(String(m.workspaceId)) && works(m, presetOf));
+  if (staff) return placeOf(staff);
+  return place ? null : closedPlace(membership.workspaceId);
+}
+
+async function closedPlace(workspaceId: Types.ObjectId) {
+  const closed = await Workspace.findById(workspaceId, { name: 1 }).lean();
+  return closed && { suspended: { name: closed.name } };
 }
 
 // T7b: on a workspace's address, that workspace, and only while it is active and the person is an active member of it.
@@ -256,7 +301,7 @@ async function addressPlace(uid: string, slug: string) {
 }
 
 // Where a session counts: the main site (`ws`, and `learner` for the student app's token) or a workspace's address.
-export type ViewerPlace = { ws?: string; learner?: true } | { slug: string };
+export type ViewerPlace = { ws?: string; learner?: true; entry?: Entry } | { slug: string };
 
 // The check every session passes, a browser's cookie or (M16, MOB-01) the mobile app's token: an active account whose
 // sessionVersion still matches, so signing out everywhere and changing the password end both. M19: with it, the
@@ -264,31 +309,57 @@ export type ViewerPlace = { ws?: string; learner?: true } | { slug: string };
 export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {}): Promise<Viewer | null> {
   await db();
   const onAddress = 'slug' in where;
-  const [user, place] = await Promise.all([
-    User.findById(uid, { name: 1, email: 1, sessionVersion: 1, status: 1 }).lean(),
-    onAddress ? addressPlace(uid, where.slug) : mainPlace(uid, where.ws, where.learner === true),
+  const learner = onAddress || where.learner === true;
+  const entry = !learner && where.entry?.ws === where.ws ? where.entry : undefined;
+  const visit = entry && Date.now() - entry.at < ENTRY_MS ? entry : undefined;
+  const [user, found, visited] = await Promise.all([
+    User.findById(uid, { name: 1, email: 1, sessionVersion: 1, status: 1, platformRoles: 1 }).lean(),
+    onAddress ? addressPlace(uid, where.slug) : mainPlace(uid, where.ws, learner),
+    visit && Workspace.findById(visit.ws, WORKSPACE_FIELDS).lean(),
   ]);
   if (!user || user.status !== 'active' || user.sessionVersion !== sv) return null;
-  const learner = onAddress || where.learner === true;
   const account = {
     id: String(user._id),
     name: user.name,
     email: user.email ?? null,
     learner,
     staffId: learner ? NOBODY : String(user._id),
+    // Accounts made before T9 have no list.
+    platformRoles: learner ? [] : [...(user.platformRoles ?? [])],
   };
-  if (!place)
-    return onAddress ? null : { ...account, workspace: null, membership: null, permissions: new Set<Permission>() };
+  // T9 (02 §9.5): during a visit the superadmin holds every permission there, whatever else they are, and the workspace
+  // may be suspended: that is when someone has to look.
+  if (visit && visited && account.platformRoles.includes('superadmin')) {
+    return {
+      ...account,
+      workspace: workspaceOf(visited),
+      membership: {
+        id: visit.id,
+        candidate: false,
+        scope: { schoolIds: [], departmentIds: [], batchIds: [] },
+        roleNames: ['Platform support'],
+        presets: [],
+        loginId: null,
+      },
+      permissions: permissionsOf([{ preset: 'owner', permissions: [] }], visited.modules),
+      entry: { id: visit.id, endsAt: new Date(visit.at + ENTRY_MS) },
+    };
+  }
+  const place = found && 'workspace' in found ? found : null;
+  if (!place) {
+    if (onAddress) return null;
+    return {
+      ...account,
+      workspace: null,
+      membership: null,
+      permissions: new Set<Permission>(),
+      ...(found && 'suspended' in found && { suspended: found.suspended }),
+    };
+  }
   const { workspace, membership, roles } = place;
   return {
     ...account,
-    workspace: {
-      id: String(workspace._id),
-      slug: workspace.slug,
-      name: workspace.name,
-      kind: workspace.kind,
-      modules: workspace.modules,
-    },
+    workspace: workspaceOf(workspace),
     membership: {
       id: String(membership._id),
       candidate: membership.candidate,
@@ -305,18 +376,37 @@ export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {
   };
 }
 
+const workspaceOf = (w: Pick<WorkspaceDoc, 'slug' | 'name' | 'kind' | 'modules'> & { _id: Types.ObjectId }) => ({
+  id: String(w._id),
+  slug: w.slug,
+  name: w.name,
+  kind: w.kind,
+  modules: w.modules,
+});
+
 // M19 T4 (02 §7.3): a request runs in the viewer's workspace. Registered with lib/tenancy, so a page's queries stay
 // in it.
 const requestScope = cache(async (): Promise<TenantScope | null> => {
   const viewer = await getViewer();
-  return viewer?.workspace ? { workspaceId: viewer.workspace.id, userId: viewer.id } : null;
+  return viewer?.workspace
+    ? { workspaceId: viewer.workspace.id, userId: viewer.id, ...(viewer.entry && { entryId: viewer.entry.id }) }
+    : null;
 });
 onRequestScope(requestScope);
 
 // For an action or a route handler: everything `fn` reads and writes stays in the viewer's workspace, without
 // finding it again for each query.
 export async function inViewerWorkspace<T>(fn: () => Promise<T>): Promise<T> {
-  return withWorkspace(await workspaceInScope(), fn);
+  const { entry } = (await getViewer()) ?? {};
+  return withWorkspace(await workspaceInScope(), fn, entry && { entryId: entry.id });
+}
+
+// T9 (WSP-09): the superadmin's console. Anyone else finds nothing there.
+export async function requirePlatform(): Promise<Viewer> {
+  const viewer = await getViewer();
+  if (!viewer) redirect('/login');
+  if (!viewer.platformRoles.includes('superadmin')) notFound();
+  return viewer;
 }
 
 // Pages and DAL reads start here. Signed out: to sign in. Without a workspace, a page that needs one offers to create
@@ -327,6 +417,9 @@ export async function requireViewer(can: Gate): Promise<Viewer> {
   if (!viewer) redirect('/login');
   if (can === 'account') return viewer;
   if (!viewer.workspace) {
+    // T9: a suspended workspace says so, and the superadmin of none works in the console.
+    if (viewer.suspended) redirect('/not-a-member');
+    if (viewer.platformRoles.length > 0) redirect('/platform');
     const studies = await acrossWorkspaces(() => Membership.exists({ userId: viewer.id, ...activeOn(new Date()) }));
     redirect(studies ? '/learning' : '/signup?step=workspace');
   }

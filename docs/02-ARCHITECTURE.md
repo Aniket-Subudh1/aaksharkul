@@ -90,7 +90,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 ├── worker/
 │   ├── index.ts                 starts the processors and registers the schedulers
 │   └── jobs/                    one file per queue: mail, compute, sync, media, test-files
-├── scripts/                     seed · seed-load · create-admin · sync-indexes · s3-setup · check-bundle
+├── scripts/                     seed · seed-load · create-admin · create-superadmin · sync-indexes · s3-setup · check-bundle
 ├── tests/
 │   ├── setup.ts · server-only.ts · factories.ts · next-request.ts
 │   ├── integration/             DAL, actions and jobs against MongoDB (isolation.test.ts from M19)

@@ -13,6 +13,10 @@ const auditLogSchema = new Schema(
     entityId: { type: Schema.Types.ObjectId, required: true },
     offeringId: { type: Schema.Types.ObjectId },
     reason: { type: String },
+    // T9 (WSP-10): the row that opened the superadmin's visit, on every row written during it.
+    entryId: { type: Schema.Types.ObjectId },
+    // Done by the platform's support, from inside or from the console: the workspace sees that, not whose account it was.
+    support: { type: Boolean },
     before: { type: Schema.Types.Mixed },
     after: { type: Schema.Types.Mixed },
   },

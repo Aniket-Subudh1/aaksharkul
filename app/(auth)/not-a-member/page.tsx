@@ -8,13 +8,13 @@ import { PageIcon } from '@/components/page-icon';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { hostSchool } from '@/lib/auth/host';
-import { lostAccess } from '@/lib/auth/session';
-import { getWorkspaceName } from '@/lib/data/workspaces';
+import { getViewer, lostAccess } from '@/lib/auth/session';
+import { getWorkspaceName, workspacesOf } from '@/lib/data/workspaces';
 
 export const metadata: Metadata = { title: 'Not a member' };
 
 // M19 (J6): a workspace's link opened by someone who is not a member of it. T7b (J11, §7.12): at a workspace's address,
-// someone signed in there who has been paused or taken out.
+// someone signed in there who has been paused or taken out. T9: someone whose workspace the platform has suspended.
 export default function NotAMemberPage({ searchParams }: PageProps<'/not-a-member'>) {
   return (
     <Suspense fallback={<Skeleton className="h-56 rounded-md" />}>
@@ -44,6 +44,26 @@ async function Message({ searchParams }: { searchParams: PageProps<'/not-a-membe
     );
   }
   const { w } = await searchParams;
+  const viewer = typeof w === 'string' ? null : await getViewer();
+  if (viewer?.suspended) {
+    const others = (await workspacesOf(viewer.id)).filter((space) => space.listed);
+    return (
+      <Said title={`${viewer.suspended.name} is suspended`} text="Contact the platform’s support.">
+        <div className="grid gap-2">
+          {others.map((space) => (
+            <Button key={space.id} asChild variant="outline" className="h-10 rounded-md">
+              <a href={`/switch?w=${space.slug}&next=/home`}>Go to {space.name}</a>
+            </Button>
+          ))}
+          <form action={logout}>
+            <Button type="submit" variant="ghost" className="h-10 w-full rounded-md">
+              Sign out
+            </Button>
+          </form>
+        </div>
+      </Said>
+    );
+  }
   const name = typeof w === 'string' ? await getWorkspaceName(w) : null;
   return (
     <Said

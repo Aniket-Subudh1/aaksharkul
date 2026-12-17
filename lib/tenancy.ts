@@ -4,7 +4,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 // Action name it with `withWorkspace`; a page finds it through the resolver the session registers. With none, a query
 // on a tenant-owned collection throws: nothing ever falls back to every workspace.
 
-export type TenantScope = { workspaceId: string; userId?: string; entryId?: string };
+// `entryId` marks a visit of the superadmin, `support` what they do to a workspace from their console (02 §9.5).
+type Who = { userId?: string; entryId?: string; support?: true };
+export type TenantScope = { workspaceId: string } & Who;
 type Store = TenantScope | { across: true };
 
 // One state for the process. Next bundles this module once per layer (pages, route handlers, cached functions), while
@@ -32,11 +34,7 @@ export class NoWorkspace extends Error {
 
 const ID = /^[a-f\d]{24}$/i;
 
-export function withWorkspace<T>(
-  workspaceId: string,
-  fn: () => Promise<T>,
-  extra: { userId?: string; entryId?: string } = {},
-): Promise<T> {
+export function withWorkspace<T>(workspaceId: string, fn: () => Promise<T>, extra: Who = {}): Promise<T> {
   if (!ID.test(workspaceId)) throw new NoWorkspace(new Error(`Not a workspace id: ${workspaceId}`));
   // Awaited inside, so a query returned unexecuted (Mongoose runs one when it is awaited) still runs in the scope.
   return store.run({ workspaceId, ...extra }, async () => await fn());

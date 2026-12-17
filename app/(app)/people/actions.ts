@@ -12,7 +12,8 @@ import type { Viewer } from '@/lib/auth/session';
 import { queueResetLink } from '@/lib/auth/tokens';
 import { addBeside, putInPlace, takeOut, whatTheyHold } from '@/lib/data/handover';
 import { canTeach, presetRoles } from '@/lib/data/members';
-import { holdingOf, mayActOn, roleOptions, schoolsOfDepartments } from '@/lib/data/people';
+import { passOwnership } from '@/lib/data/ownership';
+import { holdingOf, holdingOfViewer, mayActOn, roleOptions, schoolsOfDepartments } from '@/lib/data/people';
 import { giveIds, makeStudents, type GivenId } from '@/lib/data/student-ids';
 import { db, isDuplicateKey } from '@/lib/db';
 import { formatCsvErrors, parseMembersCsv } from '@/lib/domain/csv';
@@ -117,7 +118,7 @@ const addedMessage = (added: number, hadAccounts: number, already: number) =>
 
 // WSP-14: refused unless the viewer holds all of `needed`, over at least its scope.
 async function requireCovers(viewer: Viewer, needed: Holding, what: string): Promise<void> {
-  const actor = await holdingOf(viewer.id);
+  const actor = await holdingOfViewer(viewer);
   if (!actor || !covers(actor, needed, await schoolsOfDepartments(actor.scope, needed.scope))) {
     throw new AppError('FORBIDDEN', `Only someone who can do everything ${what} allows can do this.`);
   }
@@ -553,42 +554,19 @@ export const transferOwnership = action(
   async ({ memberId, password }, viewer) => {
     await db();
     if (memberId === viewer.id) throw new AppError('CONFLICT', 'You are the owner already.');
-    const [mine, theirs, owner, admin, account] = await Promise.all([
-      holdingOf(viewer.id),
-      Membership.findOne({ userId: memberId, ...activeOn(new Date()) }, { name: 1, roleIds: 1 }).lean(),
-      Role.findOne({ preset: 'owner' }, { _id: 1 }).lean(),
-      Role.findOne({ preset: 'admin' }, { _id: 1 }).lean(),
+    const [mine, theirs, account] = await Promise.all([
+      holdingOfViewer(viewer),
+      Membership.exists({ userId: memberId, ...activeOn(new Date()) }),
       User.findById(viewer.id, { passwordHash: 1 }).lean(),
     ]);
-    if (!mine?.owner || !owner || !admin) throw new AppError('FORBIDDEN', 'Only the owner hands the workspace over.');
+    if (!mine?.owner) throw new AppError('FORBIDDEN', 'Only the owner hands the workspace over.');
     if (!theirs) throw new AppError('NOT_FOUND', 'Choose someone active in this workspace.');
     if (!account?.passwordHash || !(await verifyPassword(account.passwordHash, password))) {
       throw invalid({ password: ['That is not your password.'] });
     }
-    const without = (roleIds: Types.ObjectId[], id: Types.ObjectId) => roleIds.filter((r) => !r.equals(id));
-    const mineNow = [...without(mine.roleIds, owner._id).filter((r) => !r.equals(admin._id)), admin._id];
-    const theirsNow = [owner._id, ...without(theirs.roleIds, owner._id)];
-    await mongoose.connection.transaction(async (session) => {
-      await Membership.updateOne({ userId: viewer.id }, { $set: { roleIds: mineNow } }, { session });
-      // An owner has no last day.
-      await Membership.updateOne(
-        { _id: theirs._id },
-        { $set: { roleIds: theirsNow }, $unset: { endsAt: 1 } },
-        { session },
-      );
-      await Workspace.updateOne({ _id: here(viewer).id }, { $set: { ownerId: memberId } }, { session });
-      await writeAudit(
-        {
-          actorId: viewer.id,
-          action: 'workspace.owner',
-          entity: 'workspace',
-          entityId: here(viewer).id,
-          before: { owner: viewer.id },
-          after: { owner: memberId },
-        },
-        session,
-      );
-    });
+    await mongoose.connection.transaction((session) =>
+      passOwnership({ from: viewer.id, to: memberId, by: viewer.id }, session),
+    );
     refresh();
   },
 );

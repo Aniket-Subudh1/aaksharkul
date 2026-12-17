@@ -87,8 +87,31 @@ export function action<S extends z.ZodType, R>(
         if (viewer.learner) await renewAddressSession(Date.now());
       }
       return validated(config.input, raw, (input) =>
-        workspace ? withWorkspace(workspace.id, () => run(input, viewer), { userId: viewer.id }) : run(input, viewer),
+        workspace
+          ? withWorkspace(workspace.id, () => run(input, viewer), {
+              userId: viewer.id,
+              ...(viewer.entry && { entryId: viewer.entry.id }),
+            })
+          : run(input, viewer),
       );
+    });
+}
+
+// T9 (WSP-09): the superadmin's console. It runs in no workspace of its own: each action names the one it changes
+// (`withWorkspace`), whose activity log says that the platform's support did it.
+export function platformAction<S extends z.ZodType, R>(
+  input: S,
+  run: (input: z.infer<S>, viewer: Viewer) => Promise<R>,
+) {
+  return async (raw: z.input<S> | FormData): Promise<ActionResult<R>> =>
+    settle(async () => {
+      const viewer = await getViewer();
+      if (!viewer) return { ok: false, code: 'UNAUTHENTICATED', message: 'Please sign in again.' };
+      if (!viewer.platformRoles.includes('superadmin')) {
+        return { ok: false, code: 'FORBIDDEN', message: 'You do not have access to this action.' };
+      }
+      updateTag(cacheTags.screens(viewer.id));
+      return validated(input, raw, (parsed) => run(parsed, viewer));
     });
 }
 

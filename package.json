@@ -23,6 +23,7 @@
     "db:indexes": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --conditions=react-server scripts/sync-indexes.ts",
     "s3:setup": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --conditions=react-server scripts/s3-setup.ts",
     "s3:setup:e2e": "tsx --env-file=.env.e2e --conditions=react-server scripts/s3-setup.ts",
+    "superadmin:create": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --conditions=react-server scripts/create-superadmin.ts",
     "admin:create": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --conditions=react-server scripts/create-admin.ts",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",

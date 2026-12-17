@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Email } from '@/lib/schemas/auth';
 import { istDate, objectId } from '@/lib/schemas/common';
+import { MODULE_KEYS, WORKSPACE_KINDS } from '@/lib/schemas/modules';
 import { isPermission, PERMISSION_KEYS, PRESET_KEYS, type Permission } from '@/lib/schemas/permissions';
 import { csvFile } from '@/lib/schemas/structure';
 
@@ -136,6 +137,25 @@ export const SetMemberStatusInput = z.object({
 export const MOVE_KEEPS = ['new', 'old'] as const;
 export const StartMoveInput = z.object({ memberId: objectId, email: Email, keep: z.enum(MOVE_KEEPS).optional() });
 export const ConfirmMoveInput = z.object({ token: z.string().min(1).max(2_000) });
+// T9 (WSP-09, WSP-10, WSP-18): the superadmin's console. The role is the account's own, outside every workspace; a list, so
+// others can be added.
+export const PLATFORM_ROLES = ['superadmin'] as const;
+export type PlatformRole = (typeof PLATFORM_ROLES)[number];
+const reason = z
+  .string()
+  .trim()
+  .min(3, 'Say why, in a few words.')
+  .max(WORKSPACE_LIMITS.suspendedReason, `Use at most ${WORKSPACE_LIMITS.suspendedReason} characters.`);
+export const WorkspaceRef = z.object({ workspaceId: objectId });
+export const PlatformCreateInput = CreateWorkspaceInput.extend({ kind: z.enum(WORKSPACE_KINDS), ownerEmail: Email });
+export const SetKindInput = z.object({ workspaceId: objectId, kind: z.enum(WORKSPACE_KINDS) });
+export const SetModulesInput = z.object({
+  workspaceId: objectId,
+  'modules[]': z.preprocess(noneTicked, z.array(z.enum(MODULE_KEYS))),
+});
+export const WithReasonInput = z.object({ workspaceId: objectId, reason });
+export const AskTransferInput = z.object({ workspaceId: objectId, email: Email, reason });
+export const KeepWorkspaceInput = z.object({ token: z.string().min(1).max(2_000) });
 export const TransferOwnershipInput = z.object({
   memberId: objectId,
   password: z.string().min(1, 'Enter your password.').max(128),

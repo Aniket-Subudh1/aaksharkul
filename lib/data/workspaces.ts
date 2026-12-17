@@ -26,6 +26,8 @@ export async function createWorkspaceFor(
   owner: { id: string; name: string; email: string },
   name: string,
   kind: WorkspaceKind = 'individual',
+  // T9: the superadmin, when they make it for a customer.
+  madeBy: string = owner.id,
 ): Promise<{ id: string; slug: string }> {
   await db();
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -44,12 +46,12 @@ export async function createWorkspaceFor(
               modules: [...KIND_MODULES[kind]],
               joining: kind === 'university' ? 'added' : 'anyone',
               ownerId: owner.id,
-              createdBy: owner.id,
+              createdBy: madeBy,
             },
           ],
           { session },
         );
-        await withWorkspace(String(workspaceId), async () => {
+        const inIt = async () => {
           const roles = await Role.insertMany(
             presetsOf(kind).map((preset) => ({
               preset,
@@ -66,14 +68,14 @@ export async function createWorkspaceFor(
                 name: owner.name,
                 email: owner.email,
                 roleIds: roles.filter((role) => role.preset === 'owner').map((role) => role._id),
-                addedBy: owner.id,
+                addedBy: madeBy,
               },
             ],
             { session },
           );
           await writeAudit(
             {
-              actorId: owner.id,
+              actorId: madeBy,
               action: 'workspace.create',
               entity: 'workspace',
               entityId: String(workspaceId),
@@ -81,7 +83,8 @@ export async function createWorkspaceFor(
             },
             session,
           );
-        });
+        };
+        await withWorkspace(String(workspaceId), inIt, madeBy === owner.id ? {} : { support: true });
       });
       return { id: String(workspaceId), slug };
     } catch (error) {

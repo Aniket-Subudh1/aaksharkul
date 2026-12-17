@@ -35,6 +35,21 @@ const workspaceSchema = new Schema(
     // T7b (LRN-07): the last number given to a student who had no ID of their own (S001, S002 …).
     lastStudentNo: { type: Number, required: true, default: 0, min: 0 },
     ownerId: { type: Schema.Types.ObjectId, required: true },
+    // T9 (WSP-18): passing to someone else, asked for by the superadmin when the owner cannot be reached. The owner may
+    // object until `readyAt`; nothing happens by itself then.
+    transfer: {
+      type: new Schema(
+        {
+          toUserId: { type: Schema.Types.ObjectId, required: true },
+          reason: { type: String, required: true, maxlength: WORKSPACE_LIMITS.suspendedReason },
+          askedBy: { type: Schema.Types.ObjectId, required: true },
+          askedAt: { type: Date, required: true },
+          readyAt: { type: Date, required: true },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     // The owner, or the superadmin who made it for a customer.
     createdBy: { type: Schema.Types.ObjectId, required: true },
   },

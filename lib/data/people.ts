@@ -123,6 +123,15 @@ export async function holdingOf(userId: string): Promise<(Holding & { roleIds: T
   };
 }
 
+// The viewer's own: for the superadmin inside the workspace, who is no member of it, everything but being its owner.
+export async function holdingOfViewer(viewer: Viewer): Promise<Holding | null> {
+  if (!viewer.entry) return holdingOf(viewer.id);
+  return {
+    permissions: grantsOf([{ preset: 'owner', permissions: [] }]),
+    scope: { schoolIds: [], departmentIds: [], batchIds: [] },
+  };
+}
+
 // The school of each department named in these scopes, which `covers` needs to compare a school with a department.
 export async function schoolsOfDepartments(...scopes: Scope[]): Promise<(departmentId: string) => string | undefined> {
   const named = scopes.flatMap((s) => s.departmentIds);
@@ -135,7 +144,7 @@ export async function schoolsOfDepartments(...scopes: Scope[]): Promise<(departm
 // passes only by a transfer), and only holding everything the person holds, over at least their scope.
 export async function mayActOn(viewer: Viewer, target: Holding & { userId: string }): Promise<boolean> {
   if (target.userId === viewer.id || target.owner) return false;
-  const actor = await holdingOf(viewer.id);
+  const actor = await holdingOfViewer(viewer);
   if (!actor) return false;
   return covers(actor, target, await schoolsOfDepartments(actor.scope, target.scope));
 }
@@ -244,7 +253,7 @@ export async function givableRoles(): Promise<RoleOption[]> {
   const [roles, docs, actor] = await Promise.all([
     roleOptions(),
     Role.find({}, { preset: 1, permissions: 1 }).limit(40).lean(),
-    holdingOf(viewer.id),
+    holdingOfViewer(viewer),
   ]);
   const grants = new Map(docs.map((d) => [String(d._id), grantsOf([d])]));
   return roles.filter(

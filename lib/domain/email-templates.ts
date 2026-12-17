@@ -330,6 +330,51 @@ export function recordsMovedEmail(mail: Recipient & { school: School; movedTo: s
   };
 }
 
+// M19 T9 (WSP-18, J8): the owner is told that their workspace is to pass to someone else, with the one button that stops
+// it; and whoever asked is told when it was stopped.
+export function transferAskedEmail(
+  mail: Recipient & { workspace: string; newOwner: string; readyAt: Date; reason: string },
+): MailSend {
+  const day = dateFormat.format(mail.readyAt);
+  const asked = `We were asked to pass ${mail.workspace} to ${mail.newOwner}. It can happen from ${day}.`;
+  const why = `The reason given: ${mail.reason}`;
+  const keep = 'If you are still its owner and want to stay so, press the button. Nothing changes then.';
+  return {
+    to: mail.to,
+    subject: subjectOf(`${mail.workspace} is to pass to ${mail.newOwner}`),
+    text: `Hello ${mail.name},\n\n${asked}\n\n${why}\n\n${keep}\n\nKeep my workspace: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: asked,
+      label: 'Your workspace',
+      heading: `Is ${mail.workspace} still yours?`,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(asked) +
+        paragraph(why) +
+        paragraph(keep) +
+        button('Keep my workspace', mail.link) +
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
+export function transferStoppedEmail(mail: Recipient & { workspace: string }): MailSend {
+  const said = `The owner of ${mail.workspace} pressed "Keep my workspace". The transfer is cancelled and nothing has changed.`;
+  return {
+    to: mail.to,
+    subject: subjectOf(`${mail.workspace} stays with its owner`),
+    text: `Hello ${mail.name},\n\n${said}\n\nOpen it: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Platform',
+      heading: 'The owner keeps it',
+      body: paragraph(`Hello ${mail.name},`) + paragraph(said) + button('Open the workspace', mail.link),
+    }),
+  };
+}
+
 export function emailChangedEmail(mail: Recipient & { newEmail: string; school?: School }): MailSend {
   const now = `You now sign in with ${mail.newEmail}. This address no longer works for signing in.`;
   const unasked = `If you didn't do this, tell ${mail.school?.name ?? 'whoever runs your workspace'} at once.`;

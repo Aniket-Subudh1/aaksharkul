@@ -4,7 +4,7 @@ import { refresh } from 'next/cache';
 import mongoose from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
-import { holdingOf } from '@/lib/data/people';
+import { holdingOfViewer } from '@/lib/data/people';
 import { db, isDuplicateKey } from '@/lib/db';
 import { grantsOf, presetsOf } from '@/lib/domain/permissions';
 import { AppError } from '@/lib/errors';
@@ -31,7 +31,7 @@ export const saveRole = action({ input: SaveRoleInput, can: 'roles.manage' }, as
   if (off) throw invalid({ 'permissions[]': [`“${PERMISSIONS[off].label}” belongs to a part that is off here.`] });
   await db();
   const [actor, before] = await Promise.all([
-    holdingOf(viewer.id),
+    holdingOfViewer(viewer),
     input.roleId ? Role.findOne({ _id: input.roleId }, { preset: 1, name: 1, permissions: 1 }).lean() : null,
   ]);
   if (input.roleId && !before) throw new AppError('NOT_FOUND', 'Role not found.');
@@ -88,7 +88,7 @@ export const deleteRole = action({ input: RoleRef, can: 'roles.manage' }, async 
   const [role, held, actor] = await Promise.all([
     Role.findOne({ _id: roleId }, { preset: 1, name: 1, permissions: 1 }).lean(),
     Membership.countDocuments({ roleIds: roleId }),
-    holdingOf(viewer.id),
+    holdingOfViewer(viewer),
   ]);
   if (!role) throw new AppError('NOT_FOUND', 'Role not found.');
   if (role.preset) throw new AppError('FORBIDDEN', 'A preset role cannot be deleted.');
