@@ -1,9 +1,17 @@
 import { Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
+import { workspaceUrl } from '@/lib/auth/address';
 import { meetingLinkUrl } from '@/lib/auth/meeting-link';
 import { passwordLink } from '@/lib/auth/tokens';
 import { formatCredits } from '@/lib/domain/catalog';
-import { addedEmail, coursePlanEmail, invitationEmail, meetingEmail } from '@/lib/domain/email-templates';
+import {
+  addedEmail,
+  coursePlanEmail,
+  invitationEmail,
+  meetingEmail,
+  studentInvitationEmail,
+} from '@/lib/domain/email-templates';
+import { visibleInSwitcher } from '@/lib/domain/permissions';
 import { meetingIcs } from '@/lib/domain/ics';
 import { env } from '@/lib/env';
 import { sendMail } from '@/lib/integrations/mail';
@@ -13,8 +21,10 @@ import { Course } from '@/lib/models/course';
 import { Device } from '@/lib/models/device';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
+import { Role } from '@/lib/models/role';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue, type MailData, type MailName } from '@/lib/queue';
@@ -29,10 +39,28 @@ const MINUTE = 60_000;
 const withEmail = <P extends { email?: string | null }>(people: P[]) =>
   people.flatMap((p) => (p.email ? [{ ...p, email: p.email }] : []));
 
+// The job's workspace as its students' e-mails show it: its name, its kind's building and its address.
+async function schoolOfJob() {
+  return Workspace.findById(await workspaceInScope(), { name: 1, slug: 1, kind: 1 }).lean();
+}
+
 // M19 (J3): one `mail/send` per person added to the job's workspace: an invitation to choose a name and a password for
-// an account still waiting for one, a note that they were added for an account in use. The job ids make a re-run a
-// no-op within the minute.
+// an account still waiting for one, a note that they were added for an account in use. T7b: someone who only studies
+// there is told to sign in at its address with a code, from the workspace's name. The job ids make a re-run a no-op
+// within the minute.
 async function invite(userIds: string[], invitedBy: string | undefined): Promise<void> {
+  const [members, roles] = await Promise.all([
+    Membership.find({ userId: { $in: userIds } }, { userId: 1, roleIds: 1, candidate: 1 }).lean(),
+    Role.find({}, { preset: 1 }).limit(40).lean(),
+  ]);
+  const presetOf = new Map(roles.map((role) => [String(role._id), role.preset]));
+  const studies = new Set(
+    members
+      .filter(
+        (m) => !visibleInSwitcher({ candidate: m.candidate, roleIds: m.roleIds.map(String) }, (id) => presetOf.get(id)),
+      )
+      .map((m) => String(m.userId)),
+  );
   const [users, workspace, inviter] = await Promise.all([
     User.find(
       { _id: { $in: userIds }, status: { $in: ['invited', 'active'] } },
@@ -43,7 +71,7 @@ async function invite(userIds: string[], invitedBy: string | undefined): Promise
         status: 1,
       },
     ).lean(),
-    Workspace.findById(await workspaceInScope(), { name: 1, slug: 1 }).lean(),
+    schoolOfJob(),
     invitedBy ? User.findById(invitedBy, { name: 1 }).lean() : null,
   ]);
   if (!workspace) return;
@@ -52,8 +80,15 @@ async function invite(userIds: string[], invitedBy: string | undefined): Promise
   const jobs = await Promise.all(
     withEmail(users).map(async (u) => ({
       name: 'send' as const,
-      data:
-        u.status === 'invited'
+      data: studies.has(String(u._id))
+        ? studentInvitationEmail({
+            to: u.email,
+            name: u.name,
+            school: workspace,
+            inviter: from.inviter,
+            link: workspaceUrl(workspace.slug, '/login'),
+          })
+        : u.status === 'invited'
           ? invitationEmail({
               to: u.email,
               name: u.name,
@@ -61,7 +96,9 @@ async function invite(userIds: string[], invitedBy: string | undefined): Promise
               ...from,
             })
           : addedEmail({ to: u.email, name: u.name, link: `${env().APP_URL}/home?w=${workspace.slug}`, ...from }),
-      opts: { jobId: `mail-${u.status === 'invited' ? 'invite' : 'added'}-${u._id}-${bucket}` },
+      opts: {
+        jobId: `mail-${studies.has(String(u._id)) ? 'student' : u.status === 'invited' ? 'invite' : 'added'}-${u._id}-${bucket}`,
+      },
     })),
   );
   await mailQueue().addBulk(jobs);
@@ -83,13 +120,16 @@ async function coursePlanPublished(offeringId: string, version: number): Promise
     cos: 1,
   }).lean();
   if (!course) return;
-  const [program, enrolled] = await Promise.all([
+  const [program, enrolled, school] = await Promise.all([
     Program.findById(offering.programId, { outcomeTitles: 1 }).lean(),
     Enrollment.distinct('studentId', { offeringId, status: 'active' }),
+    schoolOfJob(),
   ]);
+  if (!school) return;
   const code = new Map(course.cos.map((co) => [String(co._id), co.code]));
   const plan = {
-    courseHref: new URL(`/courses/${offeringId}`, env().APP_URL).href,
+    // T7b: students open their course, and its files, at the workspace's address.
+    courseHref: workspaceUrl(school.slug, `/courses/${offeringId}`),
     courseCode: course.code,
     courseTitle: course.title,
     credits: formatCredits(offering.credits),
@@ -107,9 +147,7 @@ async function coursePlanPublished(offeringId: string, version: number): Promise
     projects: course.projects,
     textbooks: course.textbooks,
     references: course.references,
-    syllabusPdfHref: course.syllabusFileKey
-      ? new URL(`/api/files/${course.syllabusFileKey}`, env().APP_URL).href
-      : null,
+    syllabusPdfHref: course.syllabusFileKey ? workspaceUrl(school.slug, `/api/files/${course.syllabusFileKey}`) : null,
     objectives: course.objectives,
     cos: course.cos.map(({ code, statement, bloomLevels }) => ({ code, statement, bloomLevels })),
     // In code order, PO1 … PO12 then PSO1 … PSO3.
@@ -145,10 +183,14 @@ async function meetingInvites(job: Extract<MailJob, { kind: 'meetingInvites' }>)
   }).lean();
   if (!session?.meeting) return;
   const { meeting } = session;
-  const [hostUsers, users] = await Promise.all([
+  const [hostUsers, users, school] = await Promise.all([
     User.find({ _id: { $in: meeting.hostIds } }, { name: 1 }).lean(),
     User.find({ _id: { $in: job.userIds }, status: { $ne: 'disabled' } }, { name: 1, email: 1 }).lean(),
+    schoolOfJob(),
   ]);
+  // T7b: a host's link is on the main site; anyone else's on the workspace's address.
+  const away = (userId: unknown) =>
+    meeting.hostIds.some((id) => id.equals(String(userId))) ? undefined : school?.slug;
   const hosts = meeting.hostIds.flatMap((id) => hostUsers.find((u) => u._id.equals(id))?.name ?? []);
   const { APP_URL, MAIL_FROM } = env();
   const passcode = meeting.passcode ?? null;
@@ -167,7 +209,7 @@ async function meetingInvites(job: Extract<MailJob, { kind: 'meetingInvites' }>)
       key: String(u._id),
       email: u.email,
       name: u.name,
-      link: meetingLinkUrl({ kind: 'member', sessionId: job.sessionId, userId: String(u._id) }),
+      link: meetingLinkUrl({ kind: 'member', sessionId: job.sessionId, userId: String(u._id) }, away(u._id)),
       guest: false,
     })),
     ...meeting.guests
@@ -176,7 +218,7 @@ async function meetingInvites(job: Extract<MailJob, { kind: 'meetingInvites' }>)
         key: String(g._id),
         email: g.email,
         name: g.name ?? null,
-        link: meetingLinkUrl({ kind: 'guest', guestId: String(g._id) }),
+        link: meetingLinkUrl({ kind: 'guest', guestId: String(g._id) }, school?.slug),
         guest: true,
       })),
     ...job.cancelTo.map((c) => ({

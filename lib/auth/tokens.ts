@@ -17,6 +17,8 @@ const TokenData = z.object({
   uid: z.string(),
   sv: z.number().int(),
   purpose: z.enum(['reset', 'invite', 'github', 'github-app']),
+  // T7b: a GitHub link started at a workspace's address finishes there, where the student's session is.
+  slug: z.string().optional(),
 });
 export type TokenData = z.infer<typeof TokenData>;
 

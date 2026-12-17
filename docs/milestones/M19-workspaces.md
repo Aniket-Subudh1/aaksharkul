@@ -677,8 +677,9 @@ Cache tags expired: the actor's `screens` tag always (02 §6.2); none server-sid
 
 - `lib/domain/hosts.ts`, pure: `normalizeHost`, `classifyHost`, `addressUrl` (§10.4).
 - `lib/env.ts`: `SITE_DOMAIN`, optional; without it the hostname of `APP_URL`. Locally that is `localhost`, so `http://asha.localhost:3000` works in every browser with nothing to set up (`*.localhost` is the computer itself, and Next's dev server already allows "localhost, its subdomains": `allowedDevOrigins.md`).
-- `lib/auth/host.ts`, once per request: `requestHost()`, from `publicHost(headers)`, the first `x-forwarded-host`, else `host`: the order Next's own check of a Server Action's origin uses; `hostWorkspace()`, the workspace of the address by its slug, live, with its name, kind, status and `joining`. One indexed read, in place of the read by id.
+- `lib/auth/host.ts`, once per request: `requestHost()`, the first `x-forwarded-host`, else `host`: the order Next's own check of a Server Action's origin uses; `hostSchool()`, the active workspace of the address by its slug, live, with its name, kind and `joining` (`schoolOf(slug)` for the app's routes, which name it in the body). One indexed read, in place of the read by id.
 - `lib/auth/address.ts`, which the worker may also use: `workspaceUrl(slug, path)`.
+- **The main site is for people who work there** (as built in T7b): a membership where someone only studies or only takes tests is never their workspace on the main site, whatever `ws` says; the next one where they do more is, or none. With none, a page that needs a workspace sends someone who is a member somewhere to `/learning`, anyone else to sign-up's last step. The student app's token keeps its workspace.
 - `proxy.ts`, still with no database:
 
   | Host | Request | Answer |
@@ -724,6 +725,12 @@ Cache tags expired: the actor's `screens` tag always (02 §6.2); none server-sid
 3. `GET /hop/finish` on the address: the token opens, its slug is this address, its state is the cookie's (so nobody can be signed in as someone else by a link they were sent), and its `jti` has not been used (`SET … NX`, two minutes). Then the session, and 303 to `next`. Anything wrong: `/login` with no word about why.
 
 `/login`'s `next` for a hop, `/switch` for a school where the person only studies, and My learning's cards all start at step 1.
+
+As built: `lib/auth/hop.ts` and `app/(auth)/hop/{route,issue/route,finish/route}.ts`. The token also carries the time it was issued, checked exactly, as the seal itself allows a minute of clock skew past its own life; step 3 clears the state cookie, whatever the outcome; `hop` (§11) limits step 2. Each route checks the host it is on and answers the main site's `/login` (or the address's) when it is the wrong one.
+
+**Test links** (as built in T7b): a link is answered at its test's workspace's address; the page sends anyone who opens it elsewhere there, and its actions are refused anywhere else (`NOT_FOUND`), but from the app, whose token names the workspace. A guest's code signs them in at the address; anyone with an account may take that path, as the session it makes is a learner's. Someone of the school presses **Sign in to continue**, which is the address's sign-in with `next` back to the link.
+
+**GitHub** knows only the main site's callback. A link started at an address seals its slug in the state; the main site passes the answer on to the same path at that address, where the student is signed in, and the profile there shows the result.
 
 ### 8.11 Moving a student's records (T8, WSP-17)
 

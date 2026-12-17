@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
 import { Types } from 'mongoose';
-import { openLink, registerGuest, returnAsGuest, signInToTest, verifyGuestCode } from '@/app/(auth)/t/[token]/actions';
+import { openLink, registerGuest, returnAsGuest, verifyGuestCode } from '@/app/(auth)/t/[token]/actions';
 import { gradeSubmission, publishResults } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { createLink, createTest, deleteLink, inviteToTest, setLinkActive } from '@/app/(app)/tests/actions';
 import {
@@ -26,10 +26,20 @@ import { Submission } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestLink } from '@/lib/models/test-link';
 import { User } from '@/lib/models/user';
+import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
 import { startComputeWorker } from '@/worker/jobs/compute';
-import { switchBrowser } from '../next-request';
-import { enroll, makeAssessment, makeOffering, makeUser, newId, signInAs } from '../factories';
+import { MAIN_HOST, switchBrowser } from '../next-request';
+import {
+  addressHost,
+  enroll,
+  makeAssessment,
+  makeOffering,
+  makeUser,
+  newId,
+  signInAs,
+  TEST_WORKSPACE_ID,
+} from '../factories';
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 const MIN = 60_000;
@@ -38,15 +48,19 @@ const redirectsTo = (path: string) => ({
 });
 const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 const istLocal = (minutes: number) => new Date(Date.now() + minutes * MIN + 330 * MIN).toISOString().slice(0, 16);
-// Each test runs from its own address, so the per-address limits of one never reach another.
+// Each test runs from its own network, so the per-network limits of one never reach another. T7b: at the address of
+// the tests' workspace, where a link's page and steps are.
 let ip = 0;
-const freshBrowser = () => switchBrowser(new Map(), `198.51.100.${++ip}`);
+let slug = '';
+const atSchool = (network: string) => switchBrowser(new Map(), network, addressHost(slug));
+const freshBrowser = () => atSchool(`198.51.100.${++ip}`);
 
 let worker: ReturnType<typeof startComputeWorker>;
 let queueEvents: QueueEvents;
 
 beforeAll(async () => {
   await db();
+  slug = (await Workspace.findById(TEST_WORKSPACE_ID, { slug: 1 }).lean())?.slug ?? '';
   await Promise.all(
     [Assessment, AuditLog, Enrollment, Notification, Otp, Submission, TestGrant, TestLink, User].map(async (m) => {
       await m.createCollection();
@@ -283,20 +297,16 @@ describe('share links (TP-01)', () => {
     expect(await TestGrant.countDocuments({ assessmentId: course._id })).toBe(0);
   });
 
-  it('signs an LMS user in on the link page and lets them in', async () => {
+  // T7b: a link answers only at its workspace's address; the page sends anyone elsewhere there.
+  it('refuses its steps on the main site and at another address', async () => {
     const { aid } = await standalone();
-    const shared = await link(aid);
-    const email = `asha${newId().toHexString()}@example.org`;
-    const user = await makeUser({ email, passwordHash: await hashPassword('correct horse battery') });
-    freshBrowser();
-    expect(await signInToTest({ token: shared.token, email, password: 'wrong password!' })).toMatchObject({
-      code: 'UNAUTHENTICATED',
-    });
-    await expect(signInToTest({ token: shared.token, email, password: 'correct horse battery' })).rejects.toMatchObject(
-      redirectsTo(`/tests/${aid}`),
-    );
-    expect((await getViewer())?.id).toBe(String(user._id));
-    expect(await TestGrant.exists({ assessmentId: aid, userId: user._id })).toBeTruthy();
+    const shared = await link(aid, { audience: 'guests' });
+    const fields = { token: shared.token, name: 'Riya', email: `x${newId().toHexString()}@gmail.com`, consent: 'true' };
+    switchBrowser(new Map(), '198.51.100.250', MAIN_HOST);
+    expect(await registerGuest(fields)).toMatchObject({ code: 'NOT_FOUND' });
+    switchBrowser(new Map(), '198.51.100.250', addressHost('another-school'));
+    expect(await registerGuest(fields)).toMatchObject({ code: 'NOT_FOUND' });
+    await expect(getLinkLanding(shared.token, undefined)).resolves.toMatchObject({ school: { slug } });
   });
 
   it('emails invitations, one per address, only to allowed domains', async () => {
@@ -373,7 +383,7 @@ describe('guests (TP-03)', () => {
       accessCode,
     });
     for (let i = 1; i <= 65; i++) {
-      switchBrowser(new Map(), '198.51.100.77');
+      atSchool('198.51.100.77');
       const fields = person(i, 'HALL');
       await expect(registerGuest(fields)).rejects.toMatchObject({ digest: expect.stringContaining('?otp=') });
       const otp = await Otp.findOne({ email: fields.email }).lean();
@@ -385,28 +395,37 @@ describe('guests (TP-03)', () => {
     }
     expect(await TestGrant.countDocuments({ assessmentId: aid })).toBe(65);
 
-    switchBrowser(new Map(), '198.51.100.78');
+    atSchool('198.51.100.78');
     for (let i = 1; i <= 60; i++) {
       expect(await registerGuest(person(i, `guess-${i}`))).toMatchObject({ code: 'VALIDATION' });
     }
     expect(await registerGuest(person(61, 'HALL'))).toMatchObject({ code: 'RATE_LIMITED' });
   });
 
-  // M19: an account with a password signs in with it, never with a code.
-  it('never sign in an account that has a password, and stop after five wrong codes', async () => {
+  // T7b: at the address an account with a password gets a code too, and the session it makes is a learner's, holding no
+  // permission; a teacher's own rights stay on the main site.
+  it('give anyone a code, sign a teacher in only as a learner, and stop after five wrong codes', async () => {
     const { aid } = await standalone();
     const shared = await link(aid, { audience: 'guests' });
     const staff = await makeUser({
       presets: ['teacher'],
       email: `staff${newId().toHexString()}@example.org`,
-      passwordHash: 'set',
+      passwordHash: await hashPassword('correct horse battery'),
     });
     freshBrowser();
     const fields = { token: shared.token, name: 'Someone', consent: 'true' };
-    expect(await registerGuest({ ...fields, email: staff.email })).toMatchObject({
-      code: 'CONFLICT',
-      fieldErrors: { email: [expect.any(String)] },
+    await expect(registerGuest({ ...fields, email: staff.email })).rejects.toMatchObject({
+      digest: expect.any(String),
     });
+    const staffOtp = await Otp.findOne({ email: staff.email }).lean();
+    const [staffMail] = await queuedMail(staff.email);
+    const staffCode = staffMail && 'subject' in staffMail ? staffMail.subject.slice(0, 6) : '';
+    await expect(
+      verifyGuestCode({ token: shared.token, otpId: String(staffOtp?._id), code: staffCode }),
+    ).rejects.toMatchObject(redirectsTo(`/tests/${aid}`));
+    expect(await getViewer()).toMatchObject({ id: String(staff._id), learner: true, permissions: new Set() });
+
+    freshBrowser();
     expect(await registerGuest({ ...fields, email: 'x@y.co', consent: 'false' })).toMatchObject({
       code: 'VALIDATION',
       fieldErrors: { consent: ['Agree to continue.'] },

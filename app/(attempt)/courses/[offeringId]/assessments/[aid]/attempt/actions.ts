@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { assessmentAccess } from '@/lib/auth/access';
-import type { Viewer } from '@/lib/auth/session';
+import { session, signOut, type Viewer } from '@/lib/auth/session';
 import { handInAttempts, SAVE_GRACE_MS } from '@/lib/data/attempts';
 import { addEngagement } from '@/lib/data/engagement';
 import { runSamples } from '@/lib/data/code';
@@ -477,6 +477,13 @@ export const submitAttempt = action({ input: SubmissionRef, can: 'member' }, asy
   const attempt = await Submission.findOne({ _id: submissionId, studentId: viewer.id }, { assessmentId: 1 }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Attempt not found.');
   const offeringId = await requireTake(viewer, String(attempt.assessmentId));
-  await handInAttempts([submissionId], new Date());
+  const handedAt = new Date();
+  await handInAttempts([submissionId], handedAt);
+  // T7b (§8.9, J13): on a shared computer handing in signs the browser out, so the next student signs in as
+  // themselves; the sign-in page, which says the answers are in, opens as a page load.
+  if ((await session()).shared) {
+    await signOut();
+    return { next: `/login?handed=${handedAt.getTime()}` };
+  }
   redirect(assessmentPath(offeringId, String(attempt.assessmentId)));
 });

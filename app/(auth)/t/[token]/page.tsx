@@ -1,20 +1,20 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { EnvelopeSimpleIcon, LockKeyIcon, WarningCircleIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { leaveLink, openLink, registerGuest, returnAsGuest, signInToTest, verifyGuestCode } from './actions';
+import { leaveLink, openLink, registerGuest, returnAsGuest, verifyGuestCode } from './actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { PageIcon } from '@/components/page-icon';
 import { Button } from '@/components/ui/button';
-import { PasswordInput } from '@/components/password-input';
 import { Input } from '@/components/ui/input';
+import { workspaceUrl } from '@/lib/auth/address';
+import { requestHost } from '@/lib/auth/host';
 import { getLinkLanding, type LandingState, type LinkLanding } from '@/lib/data/test-links';
 import { formatDateTime, formatDuration, MODE_LABEL } from '@/lib/format';
 import { linkToken } from '@/lib/schemas/tests';
-import { BRAND } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Test' };
 
@@ -55,6 +55,12 @@ async function Landing({
   if (!linkToken.safeParse(token).success) notFound();
   const { otp } = Search.parse(await searchParams);
   const landing = await getLinkLanding(token, otp);
+  // T7b: a link is answered at the address of its test's workspace, where its students and guests sign in; one opened
+  // anywhere else, an older link on the main site for one, goes there.
+  const place = await requestHost();
+  if (place?.kind.at !== 'address' || place.kind.slug !== landing.school.slug) {
+    redirect(workspaceUrl(landing.school.slug, `/t/${token}${otp ? `?otp=${encodeURIComponent(otp)}` : ''}`));
+  }
   const { test } = landing;
   return (
     <div className="grid gap-7">
@@ -65,7 +71,7 @@ async function Landing({
           ) : (
             <PageIcon name="users" className="size-3.5" />
           )}
-          {landing.audience === 'guests' ? 'Open to registered guests' : `For ${BRAND.product} users`} ·{' '}
+          {landing.audience === 'guests' ? 'Open to registered guests' : `For the students of ${landing.school.name}`} ·{' '}
           {MODE_LABEL[test.mode]}
         </span>
         <h1 className="font-display text-3xl leading-tight text-balance">{test.title}</h1>
@@ -112,21 +118,22 @@ async function Landing({
               </Field>
             </ActionForm>
           ) : (
-            <SignIn landing={landing} askCode={false} />
+            <SignIn landing={landing} />
           )}
         </>
       ) : landing.audience === 'guests' ? (
         <>
           <Register landing={landing} />
-          <details className="ring-foreground/10 rounded-lg px-4 py-3 text-sm ring-1 [&[open]>summary]:mb-5">
-            <summary className="text-muted-foreground cursor-pointer font-medium">
-              Have a {BRAND.product} account? Sign in with your password
-            </summary>
-            <SignIn landing={landing} askCode />
-          </details>
+          <p className="text-muted-foreground text-center text-sm">
+            Studying at {landing.school.name}?{' '}
+            <Link href={signInHref(landing)} className="text-foreground font-medium underline underline-offset-4">
+              Sign in
+            </Link>{' '}
+            instead.
+          </p>
         </>
       ) : (
-        <SignIn landing={landing} askCode />
+        <SignIn landing={landing} />
       )}
     </div>
   );
@@ -170,24 +177,15 @@ function NotYou({ token, viewer }: { token: string; viewer: { name: string; cont
   );
 }
 
-function SignIn({ landing, askCode }: { landing: LinkLanding; askCode: boolean }) {
+// T7b: a student of the school signs in at its address (a code by e-mail, or an ID and a PIN) and comes back to the
+// link, which then asks for its access code if it has one.
+const signInHref = (landing: LinkLanding) => `/login?next=${encodeURIComponent(`/t/${landing.token}`)}`;
+
+function SignIn({ landing }: { landing: LinkLanding }) {
   return (
-    <ActionForm action={signInToTest} submitLabel="Sign in and continue" fullWidth>
-      <Hidden landing={landing} askCode={askCode} />
-      <Field name="email" label="Email" hint={domainHint(landing)}>
-        <Input
-          name="email"
-          type="email"
-          autoComplete="username"
-          placeholder="name@example.com"
-          required
-          className={INPUT}
-        />
-      </Field>
-      <Field name="password" label="Password">
-        <PasswordInput name="password" autoComplete="current-password" required className={INPUT} />
-      </Field>
-    </ActionForm>
+    <Button asChild size="lg" className="h-10 w-full">
+      <Link href={signInHref(landing)}>Sign in to continue</Link>
+    </Button>
   );
 }
 

@@ -16,6 +16,8 @@ type Loaded = {
   Enrollment: typeof import('@/lib/models/enrollment').Enrollment;
   Offering: typeof import('@/lib/models/offering').Offering;
   Program: typeof import('@/lib/models/program').Program;
+  Membership: typeof import('@/lib/models/membership').Membership;
+  Role: typeof import('@/lib/models/role').Role;
 };
 
 let worker: ReturnType<typeof import('@/worker/jobs/mail').startMailWorker>;
@@ -33,6 +35,8 @@ beforeAll(async () => {
     ...(await import('@/lib/models/enrollment')),
     ...(await import('@/lib/models/offering')),
     ...(await import('@/lib/models/program')),
+    ...(await import('@/lib/models/membership')),
+    ...(await import('@/lib/models/role')),
   };
   await db();
   worker = startMailWorker(env().REDIS_URL);
@@ -83,6 +87,31 @@ describe('mail worker', () => {
     }
     expect(sent.get('active@example.test')?.subject).toBe('You were added to Test workspace');
     expect(sent.get('active@example.test')?.text).toMatch(/http:\/\/localhost:3000\/home\?w=test-[a-f\d]{24}/);
+  });
+
+  // T7b: someone who only studies in the workspace is sent to its address, from its name, to sign in with a code.
+  it('invites a student to the address of the workspace, from its name', async () => {
+    sendMail.mockClear();
+    const student = await m.User.create({ name: 'Meera', email: 'meera.student@example.test', status: 'invited' });
+    const role = await m.Role.findOne({ preset: 'student' }, { _id: 1 }).lean();
+    if (!role) throw new Error('no Student role');
+    await m.Membership.create({
+      userId: student._id,
+      name: 'Meera',
+      email: 'meera.student@example.test',
+      roleIds: [role._id],
+      addedBy: student._id,
+    });
+    const job = await m.mailQueue().add('fanout', { kind: 'invitation', userIds: [String(student._id)] });
+    await job.waitUntilFinished(events);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+    const mail = sendMail.mock.calls.at(0)?.[0];
+    expect(mail).toMatchObject({
+      to: 'meera.student@example.test',
+      fromName: 'Test workspace',
+      subject: 'You were added to Test workspace',
+    });
+    expect(mail?.text).toMatch(/Sign in: http:\/\/test-[a-f\d]{24}\.localhost:3000\/login/);
   });
 
   it('rejects a fan-out with no recipients', async () => {
@@ -161,7 +190,8 @@ describe('mail worker', () => {
       expect(mail.html).toContain('credits 1-2-1');
       // Programme outcome titles, in code order.
       expect(mail.html.indexOf('Engineering knowledge')).toBeLessThan(mail.html.indexOf('Higher education'));
-      expect(mail.html).toContain(`http://localhost:3000/courses/${offering._id}`);
+      // T7b: students open their course at the workspace's address.
+      expect(mail.html).toMatch(new RegExp(`http://test-[a-f\\d]{24}\\.localhost:3000/courses/${offering._id}`));
     }
     expect(sendMail).toHaveBeenCalledTimes(2);
   });

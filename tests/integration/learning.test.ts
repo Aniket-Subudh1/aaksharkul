@@ -19,6 +19,7 @@ import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
 import { Role } from '@/lib/models/role';
+import { TestGrant } from '@/lib/models/test-grant';
 import { TestLink } from '@/lib/models/test-link';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue, redis } from '@/lib/queue';
@@ -31,6 +32,7 @@ import {
   makeUser,
   newId,
   signInAs,
+  signInAtAddress,
   TEST_WORKSPACE_ID,
 } from '../factories';
 import { browser, switchBrowser } from '../next-request';
@@ -239,7 +241,8 @@ describe('notifications', () => {
 });
 
 describe('a test link of another workspace', () => {
-  it('moves someone already signed in to the workspace of the test', async () => {
+  // T7b: a link is answered at its test's workspace's address, never in the workspace someone is signed in to.
+  it('is answered only at the address of the test’s workspace', async () => {
     const user = await makeUser({ presets: ['teacher'] });
     const token = `link-${String(newId())}`;
     const test = await withWorkspace(b.id, async () => {
@@ -256,12 +259,15 @@ describe('a test link of another workspace', () => {
     });
     await signInAs(user);
     expect((await getViewer())?.workspace?.slug).toBe(aSlug);
-    expect(await openLink({ token })).toEqual({ ok: true, data: { next: `/tests/${String(test._id)}` } });
-    expect(await getViewer()).toMatchObject({ workspace: { slug: b.slug }, membership: { candidate: true } });
-    // There already: straight to the test.
+    expect(await openLink({ token })).toMatchObject({ code: 'NOT_FOUND' });
+    await joinB(user, 'student');
+    await signInAtAddress(user, b.slug);
     await expect(openLink({ token })).rejects.toMatchObject({
       digest: expect.stringContaining(`;/tests/${String(test._id)};`),
     });
+    expect(
+      await withWorkspace(b.id, () => TestGrant.exists({ assessmentId: test._id, userId: user._id })),
+    ).not.toBeNull();
   });
 });
 

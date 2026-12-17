@@ -95,7 +95,7 @@ This codebase is handed over to other teams. Every file must earn its place.
 | DAL | `lib/data/` | models, domain, integrations, auth, tenancy | `next/navigation` redirects other than `notFound`/`redirect('/login')` |
 | Actions | `app/**/actions.ts` | `lib/action`, DAL, models, domain, queue | rendering |
 | Routes/UI | `app/**`, `components/**` | DAL, actions, components | models, integrations, vendor SDKs |
-| Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens` | `app/`, `components/`, `next/*` |
+| Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens`, `lib/auth/address`, `lib/auth/meeting-link` | `app/`, `components/`, `next/*` |
 
 ## Contracts
 

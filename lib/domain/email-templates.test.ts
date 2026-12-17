@@ -9,6 +9,7 @@ import {
   resetEmail,
   learnerCodeEmail,
   signupCodeEmail,
+  studentInvitationEmail,
 } from '@/lib/domain/email-templates';
 
 describe('email templates', () => {
@@ -79,6 +80,23 @@ describe('email templates', () => {
     expect(mail.html).toContain('Powered by Aaksharkul');
     expect(mail.html).toMatch(/user-select:all">482913</);
     expect(mail.text).toContain('Back to sign-in: http://asha.localhost:3000/login?otp=1');
+  });
+
+  it('invites a student from their workspace to its address, with no password to choose (M19 T7b)', () => {
+    const mail = studentInvitationEmail({
+      to: 'meera@example.com',
+      name: 'Meera',
+      school: { name: 'Demo University', kind: 'university' },
+      inviter: 'Hema Mishra',
+      link: 'http://demo-university.localhost:3000/login',
+    });
+    expect(mail.fromName).toBe('Demo University');
+    expect(mail.subject).toBe('You were added to Demo University');
+    expect(mail.text).toContain('Hema Mishra added you to Demo University.');
+    expect(mail.text).toContain('Sign in: http://demo-university.localhost:3000/login');
+    expect(mail.text).not.toMatch(/password to choose|expires/);
+    expect(mail.html).toContain('http://demo-university.localhost:3000/art/tile-university.webp');
+    expect(mail.html).toContain('Powered by Aaksharkul');
   });
 
   it('confirms a sign-up with the code in the subject and the box, and says no account is made without it (M19, J1)', () => {

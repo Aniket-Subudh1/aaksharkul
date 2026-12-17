@@ -9,6 +9,7 @@ import { Role } from '@/lib/models/role';
 import { User, type UserDoc } from '@/lib/models/user';
 import { loadViewer, signIn, signInAt, type Viewer } from '@/lib/auth/session';
 import { giveIds } from '@/lib/data/student-ids';
+import { workspacesOf } from '@/lib/data/workspaces';
 import type { PresetKey } from '@/lib/schemas/permissions';
 import { MAIN_HOST, switchBrowser } from './next-request';
 
@@ -79,9 +80,11 @@ export async function makeIdStudent(name = `Student ${next()}`) {
   return { user, loginId: slip.loginId, pin: slip.pin };
 }
 
-// The viewer lib/auth/session reads for this person: their workspace, membership and permissions.
+// The viewer lib/auth/session reads for this person: their workspace, membership and permissions; at their school's
+// address for someone who only studies.
 export async function viewerOf(user: { _id: Types.ObjectId; sessionVersion: number }): Promise<Viewer> {
-  const viewer = await loadViewer(String(user._id), user.sessionVersion);
+  const slug = await studentAddress(user);
+  const viewer = await loadViewer(String(user._id), user.sessionVersion, slug ? { slug } : {});
   if (!viewer) throw new Error(`No viewer for ${String(user._id)}: is the account active?`);
   return viewer;
 }
@@ -145,8 +148,19 @@ export function enroll(offeringId: Types.ObjectId, studentId: Types.ObjectId, st
   return Enrollment.create({ offeringId, studentId, status });
 }
 
-// Signs the user in on a fresh browser, so the next action call runs as them.
+// T7b (§8.2): the address of the workspace this person used last, when the main site gives them none because they only
+// study (or only take tests) wherever they are a member; null for anyone who works somewhere.
+async function studentAddress(user: { _id: Types.ObjectId; sessionVersion: number }): Promise<string | null> {
+  const main = await loadViewer(String(user._id), user.sessionVersion);
+  if (!main || main.workspace) return null;
+  return (await workspacesOf(String(user._id))).at(0)?.slug ?? null;
+}
+
+// Signs the user in on a fresh browser, so the next action call runs as them: on the main site, or, for someone who
+// only studies, at their school's address, where a student signs in.
 export async function signInAs(user: { _id: Types.ObjectId; sessionVersion: number }): Promise<void> {
+  const slug = await studentAddress(user);
+  if (slug) return signInAtAddress(user, slug);
   switchBrowser(new Map());
   await signIn({ id: String(user._id), sessionVersion: user.sessionVersion });
 }

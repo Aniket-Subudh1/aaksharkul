@@ -79,7 +79,7 @@ describe('a session made on a workspace address', () => {
   });
 
   it('is not made by the main site: a main-site session counts on no address', async () => {
-    const person = await makeUser();
+    const person = await makeUser({ presets: ['teacher'] });
     await signInAs(person);
     expect(await getViewer()).not.toBeNull();
     browser.host = addressHost(slug);

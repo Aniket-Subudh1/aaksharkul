@@ -105,11 +105,5 @@ export const VerifyGuestCode = z.object({
 });
 // TP-03: someone who joined through the link asks for a code to sign in again.
 export const ReturnAsGuest = z.object({ token: linkToken, email: Email });
-// TP-01: an LMS user signs in on the link's own page, or continues when already signed in.
-export const SignInToTest = z.object({
-  token: linkToken,
-  email: Email,
-  password: z.string().min(1, 'Enter your password.').max(128),
-  accessCode,
-});
+// TP-01: someone already signed in continues to the test.
 export const OpenLink = z.object({ token: linkToken, accessCode });

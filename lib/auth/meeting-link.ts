@@ -1,5 +1,6 @@
 import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { workspaceUrl } from '@/lib/auth/address';
 import { env } from '@/lib/env';
 
 // M03c T4, T14 (decision 9): everyone invited to a meeting has a personal link. A guest's names their guest id
@@ -20,7 +21,11 @@ const sign = (holder: LinkHolder) =>
 export const meetingLinkToken = (holder: LinkHolder) =>
   `${holder.kind === 'guest' ? holder.guestId : `${holder.sessionId}.${holder.userId}`}.${sign(holder)}`;
 
-export const meetingLinkUrl = (holder: LinkHolder) => new URL(`/m/${meetingLinkToken(holder)}`, env().APP_URL).href;
+// T7b (§8.8): a host's link is on the main site, where they work; anyone else's (`slug` given) on the workspace's address.
+export const meetingLinkUrl = (holder: LinkHolder, slug?: string) => {
+  const path = `/m/${meetingLinkToken(holder)}`;
+  return slug ? workspaceUrl(slug, path) : new URL(path, env().APP_URL).href;
+};
 
 // Whom a token names, or null when its signature does not match (a typed or altered link).
 export function linkHolderOf(token: string): LinkHolder | null {

@@ -37,7 +37,8 @@ export const startGithubLink = action({ input: z.object({}), can: 'account' }, a
   await db();
   const user = await User.findById(viewer.id, { sessionVersion: 1 }).lean();
   if (!user) throw new AppError('NOT_FOUND', 'Your account no longer exists.');
-  redirect(oauthAuthorizeUrl(await createToken({ uid: viewer.id, sv: user.sessionVersion, purpose: 'github' })));
+  const slug = viewer.learner ? viewer.workspace?.slug : undefined;
+  redirect(oauthAuthorizeUrl(await createToken({ uid: viewer.id, sv: user.sessionVersion, purpose: 'github', slug })));
 });
 
 export const unlinkGithub = action({ input: z.object({}), can: 'account' }, async (_input, viewer) => {

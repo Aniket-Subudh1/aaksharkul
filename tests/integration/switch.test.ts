@@ -50,7 +50,7 @@ describe('/switch', () => {
       { id: String(owner._id), name: owner.name, email: owner.email },
       'Private club',
     );
-    const stranger = await makeUser();
+    const stranger = await makeUser({ presets: ['teacher'] });
     await signInAs(stranger);
     const before = (await getViewer())?.workspace?.id;
     expect(location(await open(`w=${theirs.slug}`))).toBe(`/not-a-member?w=${theirs.slug}`);
@@ -65,9 +65,17 @@ describe('/switch', () => {
     expect(location(await open('w=abc&next=%2Fcourses'))).toBe(
       `/login?next=${encodeURIComponent('/switch?w=abc&next=%2Fcourses')}`,
     );
-    const user = await makeUser();
+    const user = await makeUser({ presets: ['teacher'] });
     await signInAs(user);
     const slug = (await Workspace.findOne({ slug: { $regex: /^test-/ } }, { slug: 1 }).lean())?.slug;
     expect(location(await open(`w=${slug}&next=%2F%2Fevil.example`))).toBe('/home');
+  });
+
+  // T7b: the switch is the main site's; at a workspace's address it hands the request over to it, unchanged.
+  it('runs on the main site only', async () => {
+    const student = await makeUser();
+    await signInAs(student);
+    const res = await open('w=elsewhere&next=%2Fcourses');
+    expect(res.headers.get('location')).toBe('http://localhost:3000/switch?w=elsewhere&next=%2Fcourses');
   });
 });

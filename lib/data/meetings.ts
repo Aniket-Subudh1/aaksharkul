@@ -335,13 +335,17 @@ export async function getMeeting(meetingId: string): Promise<MeetingDetail> {
         ? {
             passcode: doc.meeting.passcode ?? null,
             links: Object.fromEntries([
-              ...[...doc.meeting.hostIds, ...doc.meeting.memberIds].map((id) => [
+              ...doc.meeting.hostIds.map((id) => [
                 String(id),
                 meetingLinkUrl({ kind: 'member', sessionId, userId: String(id) }),
               ]),
+              ...doc.meeting.memberIds.map((id) => [
+                String(id),
+                meetingLinkUrl({ kind: 'member', sessionId, userId: String(id) }, viewer.workspace?.slug),
+              ]),
               ...doc.meeting.guests.map((g) => [
                 String(g._id),
-                meetingLinkUrl({ kind: 'guest', guestId: String(g._id) }),
+                meetingLinkUrl({ kind: 'guest', guestId: String(g._id) }, viewer.workspace?.slug),
               ]),
             ]),
           }

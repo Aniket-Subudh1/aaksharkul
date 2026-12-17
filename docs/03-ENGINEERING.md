@@ -505,7 +505,7 @@ Staff sending a password link (`sendResetLink`, admin and support) is not limite
 
 ### 5.4 Uploads and downloads
 
-- The bucket is private: no public ACL or policy. Its CORS rule allows `GET`, `PUT`, `HEAD` from `APP_URL` only (`scripts/s3-setup.ts`). A presigned PUT lives 300 s, bound to the content type and size; a presigned GET 600 s; `/api/files` re-checks access on every request and a browser may reuse its redirect for 300 s.
+- The bucket is private: no public ACL or policy. Its CORS rule allows `GET`, `PUT`, `HEAD` from `APP_URL` and, from M19 T7b, from every workspace's address, `<scheme>://*.<SITE_DOMAIN>[:port]` (`scripts/s3-setup.ts`; R2 takes one `*`, which matches any name under the domain but not the domain itself). A presigned PUT lives 300 s, bound to the content type and size; a presigned GET 600 s; `/api/files` re-checks access on every request and a browser may reuse its redirect for 300 s.
 - Pictures are JPEG, PNG or WebP, never SVG, which can carry script; the browser re-encodes them as JPEG and the server still accepts only picture types.
 - Downloads send `Content-Disposition: inline; filename="<ASCII>"; filename*=UTF-8''<encoded name>`. User files are never served from the app's own origin.
 - Only the worker writes `test-file/…` objects. A certificate code is 10 characters from 32 (50 bits); `/v/<code>` shows only what the certificate prints.
@@ -818,7 +818,7 @@ Needs Node.js 24 and Docker with Compose. `compose.yaml` runs `mongo:8.0` (repli
 
 1. `npm ci` (its `postinstall` copies MediaPipe's wasm), then `docker compose up -d` and wait for `mongo` to be healthy (`docker compose ps`).
 2. `cp .env.example .env.local` and fill it in; connect to MongoDB with `?replicaSet=rs0&directConnection=true`.
-3. `npm run s3:setup` (bucket and CORS for `APP_URL`), then `npm run db:indexes`.
+3. `npm run s3:setup` (bucket and CORS for `APP_URL` and the addresses under `SITE_DOMAIN`), then `npm run db:indexes`.
 4. `npm run admin:create -- --email <you> --name "<name>"` prints a one-time invitation link. Or `npm run db:seed` for development data, with every account active when `SEED_PASSWORD` is set; the seed refuses production and any hosted database unless given `--allow-remote`.
 5. `npm run dev`, and `npm run worker:dev` in another terminal. Mail at http://localhost:8025, the storage console at http://localhost:9001.
 

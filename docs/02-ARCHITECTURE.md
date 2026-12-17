@@ -131,7 +131,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 | DAL | `lib/data/` | models, domain, integrations, auth, tenancy | redirects other than `notFound()` and `redirect('/login')` |
 | Actions | `app/**/actions.ts` | `lib/action`, DAL, models, domain, queue | rendering |
 | Routes and UI | `app/**`, `components/**` | DAL, actions, components | models, integrations, vendor SDKs |
-| Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens` | `app/`, `components/`, `next/*` |
+| Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens`, `lib/auth/address`, `lib/auth/meeting-link` | `app/`, `components/`, `next/*` |
 
 ## 5. Request flows
 

@@ -1,4 +1,6 @@
 import { writeAudit } from '@/lib/audit';
+import { workspaceUrl } from '@/lib/auth/address';
+import { requestHost } from '@/lib/auth/host';
 import { getViewer } from '@/lib/auth/session';
 import { readToken } from '@/lib/auth/tokens';
 import { db } from '@/lib/db';
@@ -9,14 +11,24 @@ import { User } from '@/lib/models/user';
 
 // M07 T4: GitHub sends the user back here with a code and the state startGithubLink sealed. The state must name
 // this browser's user at their current session version; the account's id and login are kept, unless another LMS user
-// has already linked that account.
-const back = (result: 'linked' | 'taken' | 'failed') =>
-  Response.redirect(new URL(`/profile?github=${result}`, env().APP_URL), 302);
-
+// has already linked that account. T7b: GitHub knows only the main site; a link started at a workspace's address (the
+// state names it) is passed on there, where the student is signed in, and ends on that address's profile.
 export async function GET(request: Request): Promise<Response> {
-  const params = new URL(request.url).searchParams;
+  const asked = new URL(request.url);
+  const params = asked.searchParams;
   const code = params.get('code');
   const state = await readToken(params.get('state') ?? '', ['github', 'github-app']);
+  const place = await requestHost();
+  const slug = state?.purpose === 'github' ? state.slug : undefined;
+  if (slug && place?.kind.at === 'main') {
+    return Response.redirect(workspaceUrl(slug, `${asked.pathname}${asked.search}`), 302);
+  }
+  const back = (result: 'linked' | 'taken' | 'failed') =>
+    Response.redirect(
+      slug ? workspaceUrl(slug, `/profile?github=${result}`) : new URL(`/profile?github=${result}`, env().APP_URL),
+      302,
+    );
+  if (slug && (place?.kind.at !== 'address' || place.kind.slug !== slug)) return back('failed');
   // M16 (MOB-03): a link started in the mobile app comes back in a browser without
   // the LMS cookie, so its sealed state alone names the student (still checked against their sessionVersion below).
   let userId: string;

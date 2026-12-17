@@ -8,7 +8,7 @@ import { isValidObjectId, type Types } from 'mongoose';
 import { requestHost } from '@/lib/auth/host';
 import { db } from '@/lib/db';
 import { sessionCookie } from '@/lib/domain/hosts';
-import { permissionsOf, type Scope } from '@/lib/domain/permissions';
+import { permissionsOf, visibleInSwitcher, type Scope } from '@/lib/domain/permissions';
 import { ADDRESS_SESSION_SEC, sessionAge } from '@/lib/domain/session-age';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
@@ -173,8 +173,30 @@ const WORKSPACE_FIELDS = { slug: 1, name: 1, kind: 1, modules: 1, status: 1 } as
 const rolesOf = (workspaceId: string, roleIds: readonly Types.ObjectId[]) =>
   withWorkspace(workspaceId, () => Role.find({ _id: { $in: roleIds } }, { preset: 1, name: 1, permissions: 1 }).lean());
 
-// On the main site: the membership `ws` names, else the one used last; nothing in a suspended workspace.
-async function mainPlace(uid: string, ws: string | undefined) {
+// A membership with its workspace and roles; nothing in a suspended workspace.
+async function placeOf<M extends { workspaceId: Types.ObjectId; roleIds: Types.ObjectId[] }>(membership: M) {
+  const id = String(membership.workspaceId);
+  const [workspace, roles] = await Promise.all([
+    Workspace.findById(id, WORKSPACE_FIELDS).lean(),
+    rolesOf(id, membership.roleIds),
+  ]);
+  return workspace?.status === 'active' ? { workspace, membership, roles } : null;
+}
+
+// Does more there than study or take a test: the main site is for such a membership.
+const works = (
+  membership: { candidate: boolean; roleIds: Types.ObjectId[] },
+  presetOf: ReadonlyMap<string, PresetKey | null | undefined>,
+) =>
+  visibleInSwitcher({ candidate: membership.candidate, roleIds: membership.roleIds.map(String) }, (id) =>
+    presetOf.get(id),
+  );
+
+// On the main site: the membership `ws` names, else the one used last; nothing in a suspended workspace. T7b: the main
+// site is where people work, so a workspace where someone only studies or only takes a test is never theirs there, whatever
+// `ws` says: the next one where they do more, or none (they study at the address). The student app's token (`learner`)
+// is exactly such a membership, and keeps it.
+async function mainPlace(uid: string, ws: string | undefined, learner: boolean) {
   const own = { userId: uid, status: 'active' as const };
   const pick = (filter: typeof own & { workspaceId?: string }) =>
     Membership.findOne(filter, MEMBER_FIELDS).sort({ lastUsedAt: -1 }).lean();
@@ -182,12 +204,20 @@ async function mainPlace(uid: string, ws: string | undefined) {
     async () => (ws && isValidObjectId(ws) ? await pick({ ...own, workspaceId: ws }) : null) ?? pick(own),
   );
   if (!membership) return null;
-  const id = String(membership.workspaceId);
-  const [workspace, roles] = await Promise.all([
-    Workspace.findById(id, WORKSPACE_FIELDS).lean(),
-    rolesOf(id, membership.roleIds),
-  ]);
-  return workspace?.status === 'active' ? { workspace, membership, roles } : null;
+  const place = await placeOf(membership);
+  if (learner || !place || works(membership, new Map(place.roles.map((r) => [String(r._id), r.preset])))) return place;
+  const others = await acrossWorkspaces(() =>
+    Membership.find({ ...own, _id: { $ne: membership._id } }, MEMBER_FIELDS)
+      .sort({ lastUsedAt: -1 })
+      .limit(100)
+      .lean(),
+  );
+  const roles = await acrossWorkspaces(() =>
+    Role.find({ _id: { $in: others.flatMap((m) => m.roleIds) } }, { preset: 1 }).lean(),
+  );
+  const presetOf = new Map(roles.map((r) => [String(r._id), r.preset]));
+  const staff = others.find((m) => works(m, presetOf));
+  return staff ? placeOf(staff) : null;
 }
 
 // T7b: on a workspace's address, that workspace, and only while it is active and the person is an active member of it.
@@ -212,7 +242,7 @@ export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {
   const onAddress = 'slug' in where;
   const [user, place] = await Promise.all([
     User.findById(uid, { name: 1, email: 1, sessionVersion: 1, status: 1 }).lean(),
-    onAddress ? addressPlace(uid, where.slug) : mainPlace(uid, where.ws),
+    onAddress ? addressPlace(uid, where.slug) : mainPlace(uid, where.ws, where.learner === true),
   ]);
   if (!user || user.status !== 'active' || user.sessionVersion !== sv) return null;
   const learner = onAddress || where.learner === true;
@@ -266,12 +296,16 @@ export async function inViewerWorkspace<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // Pages and DAL reads start here. Signed out: to sign in. Without a workspace, a page that needs one offers to create
-// it (sign-up's last step, M19 §7.1). Without the permission: home.
+// it (sign-up's last step, M19 §7.1); T7b: someone who is a member somewhere, so only studies, goes to their schools
+// instead. Without the permission: home.
 export async function requireViewer(can: Gate): Promise<Viewer> {
   const viewer = await getViewer();
   if (!viewer) redirect('/login');
   if (can === 'account') return viewer;
-  if (!viewer.workspace) redirect('/signup?step=workspace');
+  if (!viewer.workspace) {
+    const studies = await acrossWorkspaces(() => Membership.exists({ userId: viewer.id, status: 'active' }));
+    redirect(studies ? '/learning' : '/signup?step=workspace');
+  }
   if (can !== 'member' && !viewer.permissions.has(can)) redirect('/home');
   return viewer;
 }

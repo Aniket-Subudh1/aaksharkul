@@ -287,6 +287,33 @@ export function learnerCodeEmail(mail: { to: string; code: string; school: Schoo
   };
 }
 
+// M19 T7b (§8.8, J9): a student added to a workspace. It comes from the school's name and points to its address, where
+// they sign in with a code sent to this e-mail: there is no password to choose, and nothing in it expires.
+export function studentInvitationEmail(mail: Recipient & { school: School; inviter: string | null }): MailSend {
+  const { name } = mail.school;
+  const added = mail.inviter ? `${mail.inviter} added you to ${name}` : `You were added to ${name}`;
+  const how = 'To sign in, type this e-mail on the sign-in page: we send you a 6-digit code. There is no password.';
+  return {
+    to: mail.to,
+    fromName: name,
+    subject: subjectOf(`You were added to ${name}`),
+    text: `Hello ${mail.name},\n\n${added}. ${how}\n\nSign in: ${mail.link}\n\n—\n${name} · Powered by ${BRAND.product}\n`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: 'Sign in with a code sent to this e-mail.',
+      label: 'Invitation',
+      heading: name,
+      school: mail.school,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(`${added}.`) +
+        paragraph(how) +
+        button('Sign in', mail.link) +
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
 // TP-03: the one-time code a guest confirms. It is in the subject too, so a phone's notification shows it.
 export function guestCodeEmail(mail: { to: string; name: string; code: string; test: string; link: string }): MailSend {
   return {

@@ -3,9 +3,9 @@
 import { redirect } from 'next/navigation';
 import mongoose from 'mongoose';
 import { action, fromMobileApi, publicAction } from '@/lib/action';
+import { hostSchool } from '@/lib/auth/host';
 import { codeHash, codeMatches, newCode, OTP_TRIES, OTP_TTL_MS, sameSecret } from '@/lib/auth/otp';
-import { setWorkspace, signIn, signOut, type Viewer } from '@/lib/auth/session';
-import { passwordSignIn } from '@/lib/auth/sign-in';
+import { signInAt, signOut, type Viewer } from '@/lib/auth/session';
 import { linkUrl } from '@/lib/data/test-links';
 import { db } from '@/lib/db';
 import { windowState } from '@/lib/domain/attempts';
@@ -19,8 +19,7 @@ import { TestLink } from '@/lib/models/test-link';
 import { User } from '@/lib/models/user';
 import { CODE_FIRST, mailQueue } from '@/lib/queue';
 import { clientIp, limit } from '@/lib/rate-limit';
-import { BRAND } from '@/lib/schemas/common';
-import { linkToken, OpenLink, RegisterGuest, ReturnAsGuest, SignInToTest, VerifyGuestCode } from '@/lib/schemas/tests';
+import { linkToken, OpenLink, RegisterGuest, ReturnAsGuest, VerifyGuestCode } from '@/lib/schemas/tests';
 import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { Membership } from '@/lib/models/membership';
 
@@ -32,10 +31,6 @@ const NOT_OPEN: Record<Exclude<LinkState, 'open'>, string> = {
   full: 'This link has been used as many times as it allows. Ask whoever sent it for a new one.',
 };
 
-// M19: only an account without a password (a guest's, made by a link) signs in with an e-mailed code, so a link is
-// never a way into an account that has one.
-const codeOnly = (user: { passwordHash?: string | null }) => !user.passwordHash;
-
 async function findLink(token: string) {
   await db();
   const link = await TestLink.findOne({ token }).lean();
@@ -44,16 +39,26 @@ async function findLink(token: string) {
 }
 type LinkRead = Awaited<ReturnType<typeof findLink>>;
 
-// M19: a link's token is unique on the platform; everything a link does happens in the workspace of its test.
+// T7b: the address the visitor is at, which the guests' steps sign them in at.
+async function here() {
+  const place = await hostSchool();
+  if (!place) throw new AppError('NOT_FOUND', 'This link is not valid.');
+  return place;
+}
+
+// M19: a link's token is unique on the platform; everything a link does happens in the workspace of its test. T7b: and
+// at that workspace's address, where the page sends whoever opens the link (the app names its workspace by its token).
 async function inLinkWorkspace<T>(token: string, work: (link: LinkRead) => Promise<T>): Promise<T> {
   await db();
   const found = await acrossWorkspaces(() => TestLink.findOne({ token }, { workspaceId: 1 }).lean());
   if (!found) throw new AppError('NOT_FOUND', 'This link is not valid.');
+  if (!fromMobileApi.getStore() && (await hostSchool())?.school.id !== String(found.workspaceId)) {
+    throw new AppError('NOT_FOUND', 'This link is not valid.');
+  }
   return withWorkspace(String(found.workspaceId), async () => work(await findLink(token)));
 }
 
-// Whoever a link lets in is a member of its workspace (a candidate, when new there), and it becomes their current
-// workspace, so the test's pages open in it.
+// Whoever a link lets in is a member of its workspace (a candidate, when new there).
 async function admit(userId: string): Promise<void> {
   const user = await User.findById(userId, { name: 1, email: 1 }).lean();
   if (!user) return;
@@ -65,8 +70,6 @@ async function admit(userId: string): Promise<void> {
     },
     { upsert: true },
   );
-  // The app has no cookie; its token names its workspace.
-  if (!fromMobileApi.getStore()) await setWorkspace(await workspaceInScope());
 }
 
 // Sends someone already signed in to their test. From another workspace it opens as a page load (ActionForm): a redirect
@@ -169,9 +172,10 @@ async function sendCode(link: LinkRead, test: string, email: string, name: strin
   ).lean();
   if (!otp) throw new AppError('INTERNAL', 'The code could not be saved. Try again.');
   const page = `/t/${link.token}?otp=${String(otp._id)}`;
+  const { school } = await here();
   await mailQueue().add(
     'send',
-    guestCodeEmail({ to: email, name, code, test, link: `${linkUrl(link.token)}?otp=${String(otp._id)}` }),
+    guestCodeEmail({ to: email, name, code, test, link: `${linkUrl(school.slug, link.token)}?otp=${String(otp._id)}` }),
     {
       jobId: `mail-otp-${String(otp._id)}-${Date.now()}`,
       ...CODE_FIRST,
@@ -195,27 +199,8 @@ export const openLink = action({ input: OpenLink, can: 'account' }, async ({ tok
   }),
 );
 
-// TP-01: an LMS user signs in with their password on the link's page and goes straight on.
-export const signInToTest = publicAction(SignInToTest, async ({ token, email, password, accessCode }) =>
-  inLinkWorkspace(token, async (link) => {
-    const known = await User.findOne({ email }, { _id: 1 }).lean();
-    const back = known ? await alreadyIn(link, String(known._id)) : null;
-    if (back && known) {
-      await passwordSignIn(email, password);
-      await admit(String(known._id));
-      redirect(back);
-    }
-    const usable = await usableLink(link);
-    await requireCode(link, accessCode);
-    requireDomain(link, email);
-    await passwordSignIn(email, password);
-    if (!known) throw new AppError('UNAUTHENTICATED', 'Please sign in again.');
-    return redirect(await enter(usable, String(known._id)));
-  }),
-);
-
-// TP-03: a guest gives a name and email, and a code goes to that email. An LMS account's email signs in with its
-// password instead, so a guest link is never a way into a staff or student account.
+// TP-03: a guest gives a name and email, and a code goes to that email. T7b: whoever has an account gets a code too,
+// as at the address's sign-in: a session made here holds no staff permission, so a code is enough.
 export const registerGuest = publicAction(RegisterGuest, async ({ token, name, email, accessCode }) => {
   await limit('guest-email', email, 5, 15 * MINUTE);
   return inLinkWorkspace(token, async (link) => {
@@ -225,18 +210,10 @@ export const registerGuest = publicAction(RegisterGuest, async ({ token, name, e
 });
 
 async function registerWith(link: LinkRead, name: string, email: string, accessCode: string | undefined) {
-  if (link.audience !== 'guests')
-    throw new AppError('FORBIDDEN', `This link is for ${BRAND.product} users. Sign in instead.`);
-  const existing = await User.findOne({ email }, { passwordHash: 1, status: 1, name: 1 }).lean();
-  if (existing && !codeOnly(existing)) {
-    throw new AppError(
-      'CONFLICT',
-      `This email has an ${BRAND.product} account. Sign in with your password below instead.`,
-      {
-        email: [`This email has an ${BRAND.product} account.`],
-      },
-    );
+  if (link.audience !== 'guests') {
+    throw new AppError('FORBIDDEN', `This link is for the students of ${(await here()).school.name}. Sign in first.`);
   }
+  const existing = await User.findOne({ email }, { status: 1, name: 1 }).lean();
   if (existing?.status === 'disabled') throw new AppError('FORBIDDEN', 'This account has been turned off.');
   if (existing && (await alreadyIn(link, String(existing._id)))) {
     const test = await Assessment.findById(link.assessmentId, { title: 1 }).lean();
@@ -259,8 +236,8 @@ export const returnAsGuest = publicAction(ReturnAsGuest, async ({ token, email }
 });
 
 async function returnWith(link: LinkRead, email: string) {
-  const user = await User.findOne({ email, status: 'active' }, { passwordHash: 1, name: 1 }).lean();
-  if (!user || !codeOnly(user) || !(await alreadyIn(link, String(user._id)))) {
+  const user = await User.findOne({ email, status: 'active' }, { name: 1 }).lean();
+  if (!user || !(await alreadyIn(link, String(user._id)))) {
     throw new AppError('NOT_FOUND', 'No one has joined this test through this link with that email.', {
       email: ['Use the email you registered with.'],
     });
@@ -292,10 +269,8 @@ async function verifyWith(link: LinkRead, otpId: string, code: string, right: ()
   }
   await right();
   await Otp.deleteOne({ _id: otp._id });
-  const existing = await User.findOne({ email: otp.email }, { passwordHash: 1, status: 1, sessionVersion: 1 }).lean();
-  if (existing && (!codeOnly(existing) || existing.status !== 'active')) {
-    throw new AppError('FORBIDDEN', 'This email cannot sign in with a code. Sign in with your password instead.');
-  }
+  const existing = await User.findOne({ email: otp.email }, { status: 1, sessionVersion: 1 }).lean();
+  if (existing?.status === 'disabled') throw new AppError('FORBIDDEN', 'This account has been turned off.');
   const back = existing ? await alreadyIn(link, String(existing._id)) : null;
   // The access code and domains were checked when the code was sent; whether the link still lets people in is not.
   const usable = back ? null : await usableLink(link);
@@ -307,8 +282,12 @@ async function verifyWith(link: LinkRead, otpId: string, code: string, right: ()
       { upsert: true, returnDocument: 'after', projection: { status: 1, sessionVersion: 1 } },
     ).lean());
   if (!user) throw new AppError('INTERNAL', 'The account could not be made. Try again.');
-  await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
-  await signIn({ id: String(user._id), sessionVersion: user.sessionVersion });
+  // An invited account is finished by its confirmed e-mail, as at the address's sign-in.
+  await User.updateOne({ _id: user._id }, { $set: { status: 'active', lastLoginAt: new Date() } });
+  await signInAt(
+    { id: String(user._id), sessionVersion: user.sessionVersion },
+    { host: (await here()).host, shared: false },
+  );
   if (usable) return redirect(await enter(usable, String(user._id)));
   await admit(String(user._id));
   return redirect(back ?? '/tests');

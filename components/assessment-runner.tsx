@@ -700,8 +700,10 @@ export function AssessmentRunner({
     proctor.stop();
     setHandingIn(true);
     startTransition(async () => {
-      await submitAttempt({ submissionId: attempt.submissionId });
+      const handed = await submitAttempt({ submissionId: attempt.submissionId });
       writeStore(backupKey, null);
+      // T7b: on a shared computer the browser was signed out; the sign-in page opens as a page load.
+      if (handed.ok) window.location.assign(handed.data.next);
     });
   }
 

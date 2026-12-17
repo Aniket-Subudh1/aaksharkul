@@ -2,25 +2,27 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types } from 'mongoose';
 import { requireManage } from '@/lib/auth/access';
+import { workspaceUrl } from '@/lib/auth/address';
 import { getViewer, requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { windowState } from '@/lib/domain/attempts';
 import { contactOf } from '@/lib/domain/student-id';
 import { assessmentPath, linkState, maskEmail, type LinkState } from '@/lib/domain/test-links';
-import { env } from '@/lib/env';
 import { Assessment } from '@/lib/models/assessment';
 import { Offering } from '@/lib/models/offering';
 import { Otp } from '@/lib/models/otp';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestLink } from '@/lib/models/test-link';
 import { User } from '@/lib/models/user';
+import { Workspace } from '@/lib/models/workspace';
 import type { AssessmentMode } from '@/lib/schemas/assessment';
 import { TEST_LIMITS, type LinkAudience } from '@/lib/schemas/tests';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
-// The address people open (TP-01); the token is the link's only secret.
-export function linkUrl(token: string): string {
-  return new URL(`/t/${token}`, env().APP_URL).href;
+// The address people open (TP-01); the token is the link's only secret. T7b: on the address of the test's workspace,
+// where its students and its guests sign in.
+export function linkUrl(slug: string, token: string): string {
+  return workspaceUrl(slug, `/t/${token}`);
 }
 
 export type ShareLink = {
@@ -40,6 +42,8 @@ export type ShareLink = {
 export async function listLinks(assessmentId: string): Promise<ShareLink[]> {
   const viewer = await requireViewer('member');
   await requireManage(viewer, assessmentId);
+  const slug = viewer.workspace?.slug;
+  if (!slug) notFound();
   await db();
   const links = await TestLink.find({ assessmentId }).sort({ createdAt: -1 }).limit(TEST_LIMITS.linksPerTest).lean();
   const now = new Date();
@@ -47,7 +51,7 @@ export async function listLinks(assessmentId: string): Promise<ShareLink[]> {
     id: String(link._id),
     label: link.label,
     audience: link.audience,
-    url: linkUrl(link.token),
+    url: linkUrl(slug, link.token),
     accessCode: link.accessCode ?? null,
     expiresAt: link.expiresAt ?? null,
     maxUses: link.maxUses ?? null,
@@ -61,6 +65,8 @@ export type LandingState = LinkState | 'draft' | 'closed';
 
 export type LinkLanding = {
   token: string;
+  // T7b: the workspace whose address the link belongs to; the page is opened there.
+  school: { slug: string; name: string };
   audience: LinkAudience;
   state: LandingState;
   needsCode: boolean;
@@ -89,10 +95,13 @@ export async function getLinkLanding(token: string, otpId: string | undefined): 
   // M19: a link's token is unique on the platform; the link says which workspace its test is in.
   const found = await acrossWorkspaces(() => TestLink.findOne({ token }, { workspaceId: 1 }).lean());
   if (!found) notFound();
-  return withWorkspace(String(found.workspaceId), () => landing(token, otpId));
+  const workspace = await Workspace.findOne({ _id: found.workspaceId, status: 'active' }, { slug: 1, name: 1 }).lean();
+  if (!workspace) notFound();
+  const school = { slug: workspace.slug, name: workspace.name };
+  return withWorkspace(String(found.workspaceId), () => landing(token, otpId, school));
 }
 
-async function landing(token: string, otpId: string | undefined): Promise<LinkLanding> {
+async function landing(token: string, otpId: string | undefined, school: LinkLanding['school']): Promise<LinkLanding> {
   const link = await TestLink.findOne({ token }).lean();
   if (!link) notFound();
   const [test, viewer, otp] = await Promise.all([
@@ -150,6 +159,7 @@ async function landing(token: string, otpId: string | undefined): Promise<LinkLa
         : linkState({ ...link, expiresAt: link.expiresAt ?? null, maxUses: link.maxUses ?? null }, now);
   return {
     token,
+    school,
     audience: link.audience,
     state,
     needsCode: Boolean(link.accessCode),
