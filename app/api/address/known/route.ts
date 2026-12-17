@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { addressClosed, schoolOf } from '@/lib/auth/host';
 import { classifyHost, normalizeHost } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
@@ -6,6 +7,7 @@ import { env } from '@/lib/env';
 // (on-demand TLS under the wildcard record), so a certificate is only ever asked for a workspace that exists, a
 // suspended one included (J14 says it is closed). Any other name is refused and costs nothing.
 export async function GET(request: Request): Promise<Response> {
+  await connection();
   const { APP_URL, SITE_DOMAIN } = env();
   const host = normalizeHost(new URL(request.url).searchParams.get('domain'));
   const place = host && classifyHost(host, new URL(APP_URL).hostname, SITE_DOMAIN);
