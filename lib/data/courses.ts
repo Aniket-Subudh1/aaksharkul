@@ -65,7 +65,8 @@ export async function listProgramsForSelect(): Promise<{ id: string; label: stri
 
 export type CatalogRow = {
   id: string;
-  code: string;
+  // M20: null for a course made by New course.
+  code: string | null;
   title: string;
   credits: Credits;
   coordinator: string | null;
@@ -144,7 +145,7 @@ export async function listCatalog(
   return {
     rows: docs.map((c) => ({
       id: String(c._id),
-      code: c.code,
+      code: c.code ?? null,
       title: c.title,
       credits: c.credits,
       coordinator: c.coordinatorId ? (names.get(String(c.coordinatorId)) ?? null) : null,
@@ -156,7 +157,7 @@ export async function listCatalog(
 
 export type CourseDetail = {
   id: string;
-  code: string;
+  code: string | null;
   title: string;
   credits: Credits;
   mode: 'credit' | 'noncredit';
@@ -180,7 +181,7 @@ async function detailOf(course: CourseDoc & { _id: unknown }): Promise<CourseDet
   const coordinator = course.coordinatorId ? await User.findById(course.coordinatorId, { name: 1 }).lean() : null;
   return {
     id: String(course._id),
-    code: course.code,
+    code: course.code ?? null,
     title: course.title,
     credits: course.credits,
     mode: courseMode(course.credits),

@@ -20,6 +20,12 @@ export const NOTIFICATION_KINDS = [
   'meeting.changed',
   'meeting.cancelled',
   'meeting.started',
+  // M20: announcements and notices, a student added to a course, questions under a lesson.
+  'announcement.posted',
+  'course.enrolled',
+  'notice.posted',
+  'question.asked',
+  'question.answered',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -38,6 +44,8 @@ const notificationSchema = new Schema(
 
 tenantScoped(notificationSchema);
 notificationSchema.index({ userId: 1, readAt: 1, createdAt: -1 });
+// M20 (SMP-11): the bell's newest few, read or not.
+notificationSchema.index({ userId: 1, createdAt: -1 });
 notificationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export type NotificationDoc = InferSchemaType<typeof notificationSchema>;

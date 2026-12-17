@@ -405,6 +405,10 @@ Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.
 | `task.assigned` | The assignee | A project task is assigned | the project |
 | `gradeSheet.published` | Learners in the term | Grade sheets are published | `/results` |
 | `meeting.invited`, `meeting.changed`, `meeting.cancelled`, `meeting.started` | People invited, not the host who acted | A meeting is scheduled or they are added; changed; cancelled; started | `/meetings/<id>` |
+| `announcement.posted` (M20) | The course's active students | A teacher posts an announcement | `/courses/<id>?announcement=<announcementId>` |
+| `course.enrolled` (M20) | An account that already existed, added by a teacher | Added to a course by e-mail | `/courses/<id>` |
+| `notice.posted` (M20) | Everyone in the workspace, or its chosen groups | A notice of the workspace is posted | `/home?notice=<announcementId>` |
+| `question.asked`, `question.answered` (M20) | The course's teachers and assistants; who asked | A question under a lesson; its answer | the lesson, `?question=<questionId>` |
 
 ### 4.7 Settings registry — `lib/schemas/settings.ts`, `lib/data/settings.ts`
 

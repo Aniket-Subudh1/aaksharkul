@@ -16,6 +16,7 @@ import {
   FilePdfIcon,
   ImageIcon,
   LinkSimpleIcon,
+  ListChecksIcon,
   ListNumbersIcon,
   PencilSimpleIcon,
   PlayIcon,
@@ -72,6 +73,7 @@ const KIND: Record<LessonKind, { label: string; icon: PageIconName; glyph: Icon 
   video: { label: 'Video', icon: 'video', glyph: VideoCameraIcon },
   document: { label: 'PDF notes', icon: 'document', glyph: FilePdfIcon },
   link: { label: 'Link', icon: 'link', glyph: LinkSimpleIcon },
+  quiz: { label: 'Quiz', icon: 'quiz', glyph: ListChecksIcon },
 };
 
 export default function LessonPage({ params }: PageProps<'/courses/[offeringId]/content/[lessonId]'>) {

@@ -233,7 +233,7 @@ export const suggestCoMap = action({ input: SuggestCoMap, can: 'member' }, async
   if (offeringId) {
     const offering = await Offering.findOne({ _id: offeringId, courseId }, { programId: 1 }).lean();
     if (!offering) throw new AppError('NOT_FOUND', 'Class not found.');
-    programIds = [offering.programId];
+    programIds = offering.programId ? [offering.programId] : [];
   } else {
     programIds = await CurriculumEntry.distinct('programId', { courseId });
   }

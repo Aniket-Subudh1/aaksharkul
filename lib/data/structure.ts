@@ -243,7 +243,7 @@ export async function getProgram(id: string): Promise<ProgramDetail> {
 
 export type CurriculumRow = {
   courseId: string;
-  code: string;
+  code: string | null;
   title: string;
   credits: Credits;
   basket: string | null;
@@ -277,7 +277,7 @@ export async function listCurriculum(
         ? [
             {
               courseId: String(course._id),
-              code: course.code,
+              code: course.code ?? null,
               title: course.title,
               credits: course.credits,
               basket: e.basket ?? null,

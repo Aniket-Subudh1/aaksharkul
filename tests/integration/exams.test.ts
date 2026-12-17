@@ -117,7 +117,7 @@ async function course(w: World, credits: ReturnType<typeof c>, code?: string) {
     evaluation: POLICY,
   });
   await Promise.all(w.students.map((s) => enroll(offering._id, s._id)));
-  return { code: made.code, offering, id: String(offering._id) };
+  return { code: made.code ?? '', offering, id: String(offering._id) };
 }
 
 const rubric = (offeringId: Types.ObjectId, studentId: Types.ObjectId, criteria: Partial<typeof FULL>) =>

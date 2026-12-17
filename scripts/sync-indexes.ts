@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { db } from '@/lib/db';
 import { log } from '@/lib/log';
 import { ActivityDay } from '@/lib/models/activity-day';
+import { Announcement } from '@/lib/models/announcement';
 import { Assessment } from '@/lib/models/assessment';
 import { Attainment } from '@/lib/models/attainment';
 import { Attendance } from '@/lib/models/attendance';
@@ -63,6 +64,9 @@ const retired: Readonly<Record<string, readonly string[]>> = {
     'workspaceId_1_moved.to_1',
   ],
   Role: ['workspaceId_1_preset_1'],
+  // M20 (§5.2, §5.3): a course's code and a class's term are optional, so their unique indexes count only the set ones.
+  Course: ['workspaceId_1_code_1'],
+  Offering: ['courseId_1_termId_1_batchId_1_section_1'],
   Project: ['workspaceId_1_repo.owner_1_repo.name_1'],
   Submission: ['certificateCode_1'],
   TestFile: ['key_1'],
@@ -111,6 +115,7 @@ const models = [
   Notification,
   Setting,
   SyncRun,
+  Announcement,
 ];
 
 await db();

@@ -128,7 +128,7 @@ export async function getExamsTerm(termId: string | undefined, page: number): Pr
       published,
     },
     rows: shown.map((b) => {
-      const mine = shownOfferings.filter((o) => o.batchId.equals(b._id));
+      const mine = shownOfferings.filter((o) => b._id.equals(o.batchId));
       const sum = (counts: Map<string, number>) => mine.reduce((n, o) => n + (counts.get(String(o._id)) ?? 0), 0);
       return {
         id: String(b._id),

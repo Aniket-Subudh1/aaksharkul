@@ -1,5 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
-import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
+import { NO_ID, tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { creditsSchema } from '@/lib/models/course';
 import { CATEGORIES, OFFERING_STATUSES, PROJECT_MODES, SESSION_KINDS } from '@/lib/schemas/structure';
 
@@ -34,13 +34,14 @@ const offeringSchema = new Schema(
   {
     workspaceId: workspaceKey,
     courseId: { type: Schema.Types.ObjectId, required: true },
-    termId: { type: Schema.Types.ObjectId, required: true },
-    batchId: { type: Schema.Types.ObjectId, required: true },
+    // M20: the university chain, set only with the academic structure on; `createOfferings` still asks for it.
+    termId: { type: Schema.Types.ObjectId, default: null },
+    batchId: { type: Schema.Types.ObjectId, default: null },
     // null = the whole batch; stored explicitly so the unique index treats it as one value.
     section: { type: String, trim: true, maxlength: 10, default: null },
     // denorm from the batch's programme (A-56).
-    programId: { type: Schema.Types.ObjectId, required: true },
-    departmentId: { type: Schema.Types.ObjectId, required: true },
+    programId: { type: Schema.Types.ObjectId, default: null },
+    departmentId: { type: Schema.Types.ObjectId, default: null },
     // `ugc` for a credit course, `skill` for a non-credit one (A-55), from the credits copied below.
     category: { type: String, enum: CATEGORIES, required: true },
     title: { type: String, required: true, trim: true },
@@ -61,12 +62,29 @@ const offeringSchema = new Schema(
     lockedAt: { type: Date },
     lockedBy: { type: Schema.Types.ObjectId },
     lastPushedAt: { type: Date },
+    // M20 (SMP-05): the join link, 18 random bytes as base64url; a new one stops the old at once.
+    joinToken: { type: String, default: null },
+    joinOpen: { type: Boolean, default: false },
   },
   { timestamps: true },
 );
 
 tenantScoped(offeringSchema);
-offeringSchema.index({ courseId: 1, termId: 1, batchId: 1, section: 1 }, { unique: true });
+// Two classes of a course in the same term, batch and section are refused; a course without the structure has runs
+// that name no term (and M23's batches). A range, as on `courses`.
+offeringSchema.index(
+  { courseId: 1, termId: 1, batchId: 1, section: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { termId: { $gt: NO_ID } },
+    name: 'courseId_1_termId_1_batchId_1_section_1_set',
+  },
+);
+// The join page finds the run, and so its workspace, from the token alone, as a test link's.
+offeringSchema.index(
+  { joinToken: 1 },
+  { unique: true, partialFilterExpression: { joinToken: { $gt: '' } }, name: 'joinToken_1_set' },
+);
 offeringSchema.index({ facultyIds: 1, status: 1 });
 // A teaching assistant's courses (M14).
 offeringSchema.index({ assistantIds: 1, status: 1 });

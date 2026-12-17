@@ -137,8 +137,8 @@ describe('suggestCoMap', () => {
       outcomeTitles: [{ code: 'PO2', title: 'Problem analysis' }],
     });
     await CurriculumEntry.create([
-      { programId: w.program._id, courseId: w.course._id, courseCode: w.course.code, basket: 'Core' },
-      { programId: earlier._id, courseId: w.course._id, courseCode: w.course.code, basket: 'Core' },
+      { programId: w.program._id, courseId: w.course._id, courseCode: w.course.code ?? '', basket: 'Core' },
+      { programId: earlier._id, courseId: w.course._id, courseCode: w.course.code ?? '', basket: 'Core' },
     ]);
     await signInAs(await makeUser({ presets: ['admin'] }));
     ai.map.mockResolvedValue(null);

@@ -37,19 +37,19 @@ const schoolOf = cache(async (departmentId: string): Promise<string | null> => {
   return department?.schoolId ? String(department.schoolId) : null;
 });
 
+// A run's place in the academic structure. M20: a course made by New course has none, so only an unscoped membership
+// reaches it.
+type RunPlace = { departmentId?: Types.ObjectId | string | null; batchId?: Types.ObjectId | string | null };
+
 // `can` for a course run: its department, that department's school (read only when the scope names schools) and its
 // batch.
-export async function canAtRun(
-  viewer: Viewer,
-  permission: Permission,
-  run: { departmentId: Types.ObjectId | string; batchId: Types.ObjectId | string },
-): Promise<boolean> {
+export async function canAtRun(viewer: Viewer, permission: Permission, run: RunPlace): Promise<boolean> {
   if (!viewer.permissions.has(permission)) return false;
   const scope = viewer.membership?.scope;
   if (!scope || isUnscoped(scope)) return true;
-  const departmentId = String(run.departmentId);
-  const schoolId = scope.schoolIds.length > 0 ? await schoolOf(departmentId) : null;
-  return inScope(scope, { departmentId, batchId: String(run.batchId), schoolId });
+  const departmentId = run.departmentId ? String(run.departmentId) : null;
+  const schoolId = departmentId && scope.schoolIds.length > 0 ? await schoolOf(departmentId) : null;
+  return inScope(scope, { departmentId, batchId: run.batchId ? String(run.batchId) : null, schoolId });
 }
 
 // The departments a scope reaches: its own and those of its schools (at most a few hundred, one bounded read).
@@ -94,9 +94,7 @@ export const scopeDepartments = cache(async (viewer: Viewer, permission: Permiss
 
 // For a list of runs: whether the viewer oversees or runs each one (`courses.view` or `courses.manage` in scope),
 // without a read per run.
-export async function overseer(
-  viewer: Viewer,
-): Promise<(run: { departmentId: Types.ObjectId; batchId: Types.ObjectId }) => boolean> {
+export async function overseer(viewer: Viewer): Promise<(run: RunPlace) => boolean> {
   const [views, manages] = await Promise.all([
     scopeDepartments(viewer, 'courses.view'),
     scopeDepartments(viewer, 'courses.manage'),
@@ -105,7 +103,9 @@ export async function overseer(
   if (views === null || manages === null) return () => true;
   const departments = new Set([...views, ...manages]);
   const batches = new Set(viewer.membership?.scope.batchIds);
-  return (run) => departments.has(String(run.departmentId)) || batches.has(String(run.batchId));
+  return (run) =>
+    Boolean(run.departmentId && departments.has(String(run.departmentId))) ||
+    Boolean(run.batchId && batches.has(String(run.batchId)));
 }
 
 // M14 (ROL-03), M19: what a report covers. An unscoped viewer picks any department or none (all); a scope of schools

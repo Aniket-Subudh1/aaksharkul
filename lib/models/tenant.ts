@@ -26,6 +26,7 @@ const FILTERED: MongooseDefaultQueryMiddleware[] = [
 // known, and names a vendor keeps globally (02 §7.4).
 export const GLOBAL_UNIQUE: Readonly<Record<string, readonly string[]>> = {
   LiveSession: ['roomName'],
+  Offering: ['joinToken'],
   Submission: ['certificateCode'],
   TestLink: ['token'],
 };

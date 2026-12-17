@@ -26,6 +26,9 @@ const enrollmentSchema = new Schema(
     studentId: { type: Schema.Types.ObjectId, required: true },
     status: { type: String, enum: ['active', 'dropped'], required: true, default: 'active' },
     engagement: { type: engagementSchema },
+    // M20 (SMP-08): the first time every published step was done (lib/domain/completion.ts). Never cleared, never set
+    // by a person; M21's certificate reads it.
+    completedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

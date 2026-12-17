@@ -424,7 +424,7 @@ What someone may do inside one course comes from the course, not from a role (01
 
 ### 9.4 Scope
 
-A membership may name schools or departments (University) or batches (Institute); naming none is the whole workspace. A permission held through a scoped membership applies only to records inside its scope: `can(viewer, 'courses.manage', { departmentId })`, or for a course run `canAtRun(viewer, permission, run)`; lists use `scopeFilter(viewer, permission)` (a filter on the department and batch that offerings and memberships both record) and `scopeDepartments`. A record that belongs to no department, such as a catalogue course, is reached only by an unscoped membership. A Dean is a membership with the Dean preset scoped to a school; a head of department is the Head of department preset scoped to a department (01 §7.4).
+A membership may name schools or departments (University) or batches (Institute); naming none is the whole workspace. A permission held through a scoped membership applies only to records inside its scope: `can(viewer, 'courses.manage', { departmentId })`, or for a course run `canAtRun(viewer, permission, run)`; lists use `scopeFilter(viewer, permission)` (a filter on the department and batch that offerings and memberships both record) and `scopeDepartments`. A record that belongs to no department, such as a catalogue course or a course made by New course (M20, with no department or batch), is reached only by an unscoped membership. A Dean is a membership with the Dean preset scoped to a school; a head of department is the Head of department preset scoped to a department (01 §7.4).
 
 ### 9.5 The superadmin
 

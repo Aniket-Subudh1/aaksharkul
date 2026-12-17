@@ -89,7 +89,7 @@ describe('who edits a course (CRS-07, AC-M01b-04)', () => {
       await saveCourse(
         form({
           id: courseId,
-          code: course.code,
+          code: course.code ?? '',
           title: 'Mine now',
           theory: '3',
           practice: '0',
@@ -104,7 +104,7 @@ describe('who edits a course (CRS-07, AC-M01b-04)', () => {
       await saveCourse(
         form({
           id: courseId,
-          code: course.code,
+          code: course.code ?? '',
           title: 'Not mine',
           theory: '3',
           practice: '0',

@@ -71,7 +71,7 @@ export type ProgramAttainment = {
   tooMany: boolean;
   courses: {
     courseId: string;
-    code: string;
+    code: string | null;
     title: string;
     terms: string;
     sections: number;
@@ -146,7 +146,7 @@ export async function getProgramAttainment(input: {
         const mine = offerings.filter((o) => o.courseId.equals(c._id));
         return {
           courseId: String(c._id),
-          code: c.code,
+          code: c.code ?? null,
           title: c.title,
           terms: [...new Set(mine.map((o) => termCode.get(String(o.termId)) ?? ''))].sort().join(', '),
           sections: mine.length,
@@ -154,7 +154,7 @@ export async function getProgramAttainment(input: {
           outcomes: merged.courses.find((m) => m.courseId === String(c._id))?.outcomes ?? null,
         };
       })
-      .sort((a, b) => a.code.localeCompare(b.code)),
+      .sort((a, b) => (a.code ?? a.title).localeCompare(b.code ?? b.title)),
     outcomes: merged.outcomes,
   };
 }

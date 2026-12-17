@@ -201,7 +201,7 @@ describe('saveBaskets', () => {
     await CurriculumEntry.create({
       programId: program._id,
       courseId: course._id,
-      courseCode: course.code,
+      courseCode: course.code ?? '',
       basket: 'Basket I',
     });
     const rows = (over: Record<string, string>) =>

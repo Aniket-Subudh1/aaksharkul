@@ -130,7 +130,7 @@ async function coursePlanPublished(offeringId: string, version: number): Promise
   const plan = {
     // T7b: students open their course, and its files, at the workspace's address.
     courseHref: workspaceUrl(school.slug, `/courses/${offeringId}`),
-    courseCode: course.code,
+    courseCode: course.code ?? null,
     courseTitle: course.title,
     credits: formatCredits(offering.credits),
     calendar: offering.calendar.map((row) => ({

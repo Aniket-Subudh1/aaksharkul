@@ -84,7 +84,7 @@ async function setup(opts: { credits?: Credits; listed?: boolean; withDepartment
     modules: [{ title: 'Residues' }, { title: 'Harmonic functions' }],
   });
   if (opts.listed !== false) {
-    await CurriculumEntry.create({ programId: program._id, courseId: course._id, courseCode: course.code });
+    await CurriculumEntry.create({ programId: program._id, courseId: course._id, courseCode: course.code ?? '' });
   }
   const faculty = await makeUser({
     presets: ['teacher'],

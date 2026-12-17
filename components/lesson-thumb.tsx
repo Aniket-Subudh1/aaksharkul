@@ -3,7 +3,7 @@ import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { cn } from '@/lib/cn';
 import type { LessonKind } from '@/lib/schemas/content';
 
-const MARK: Record<LessonKind, PageIconName> = { video: 'video', document: 'books', link: 'globe' };
+const MARK: Record<LessonKind, PageIconName> = { video: 'video', document: 'books', link: 'globe', quiz: 'quiz' };
 
 // A lesson's picture (M03b): the teacher's upload, else the worker's video frame, else its type's mark. Pictures come
 // through /api/files, which checks access and redirects to storage, so no bytes pass through Next (S6).

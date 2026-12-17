@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import { istDate, objectId, richText } from '@/lib/schemas/common';
+import { courseTitle } from '@/lib/schemas/course';
 import { SESSION_KINDS } from '@/lib/schemas/structure';
 import { uploadedFiles } from '@/lib/schemas/uploads';
 
 const title = z.string().trim().min(1, 'Enter a title.').max(160, 'Use at most 160 characters.');
 const oneFile = (missing: string) => uploadedFiles(1).refine((files) => files.length === 1, missing);
 
-export const LESSON_KINDS = ['video', 'document', 'link'] as const;
+// M20 (SMP-07): `quiz` is a step made by `createQuizStep`, never through `CreateLesson`.
+export const LESSON_KINDS = ['video', 'document', 'link', 'quiz'] as const;
 export type LessonKind = (typeof LESSON_KINDS)[number];
 
 // A lesson carries at most this many PDF notes beside its main file (M03b).
@@ -24,6 +26,8 @@ export const SaveModule = z.object({
 });
 
 export const ModuleRef = z.object({ offeringId: objectId, moduleId: objectId });
+// M20 (SMP-07): a quiz between lessons, made in one step with its quiz.
+export const CreateQuizStep = z.object({ offeringId: objectId, moduleId: objectId, title: courseTitle });
 export const SetModulePublished = z.object({ ...ModuleRef.shape, published: z.stringbool() });
 
 // A drag or a Move menu sends the whole new order; the action checks it is the same members (lib/domain/order.ts).

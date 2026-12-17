@@ -1,5 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
-import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
+import { NO_ID, tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { LESSON_KINDS } from '@/lib/schemas/content';
 
 // A PDF of notes beside the lesson (a lesson-doc upload); at most five per lesson (M03b).
@@ -34,6 +34,8 @@ const lessonSchema = new Schema(
     attachments: { type: [attachmentSchema], default: [] },
     published: { type: Boolean, required: true, default: false },
     publishedAt: { type: Date },
+    // M20 (SMP-07): a quiz step's quiz, of the same run; its file, link and duration stay empty.
+    assessmentId: { type: Schema.Types.ObjectId, default: null },
   },
   { timestamps: true },
 );
@@ -41,6 +43,11 @@ const lessonSchema = new Schema(
 tenantScoped(lessonSchema);
 lessonSchema.index({ offeringId: 1, moduleId: 1, order: 1 });
 lessonSchema.index({ offeringId: 1, published: 1 });
+// One step per quiz: the hand-in finds its step, the builder whether a quiz is one. A range, as on `courses`.
+lessonSchema.index(
+  { workspaceId: 1, assessmentId: 1 },
+  { unique: true, partialFilterExpression: { assessmentId: { $gt: NO_ID } }, name: 'workspaceId_1_assessmentId_1_set' },
+);
 
 export type LessonDoc = InferSchemaType<typeof lessonSchema>;
 export const Lesson: Model<LessonDoc> = mongoose.models.Lesson ?? mongoose.model('Lesson', lessonSchema);

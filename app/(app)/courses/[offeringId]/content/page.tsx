@@ -74,6 +74,7 @@ const KIND: Record<LessonKind, { label: string; add: string }> = {
   video: { label: 'Video', add: 'Video' },
   document: { label: 'PDF notes', add: 'PDF notes' },
   link: { label: 'Link', add: 'Link' },
+  quiz: { label: 'Quiz', add: 'Quiz' },
 };
 
 const Search = z.object({

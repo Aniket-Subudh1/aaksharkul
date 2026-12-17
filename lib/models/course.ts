@@ -45,9 +45,10 @@ const text = (max: number) => ({ type: String, trim: true, maxlength: max });
 const courseSchema = new Schema(
   {
     workspaceId: workspaceKey,
-    code: { type: String, required: true, uppercase: true, trim: true, maxlength: 20 },
+    // M20: asked for only with the academic structure on; a course made from its title alone has none.
+    code: { type: String, uppercase: true, trim: true, maxlength: 20, default: null },
     title: { type: String, required: true, trim: true, maxlength: 160 },
-    credits: { type: creditsSchema, required: true },
+    credits: { type: creditsSchema, required: true, default: () => ({ theory: 0, practice: 0, project: 0 }) },
     status: { type: String, enum: ['draft', 'active', 'archived'], required: true, default: 'draft' },
     coordinatorId: { type: Schema.Types.ObjectId, default: null },
     objectives: { type: [text(CATALOG_LIMITS.objective)], default: [] },
@@ -66,8 +67,12 @@ const courseSchema = new Schema(
 );
 
 tenantScoped(courseSchema);
-// M19: codes are unique within a workspace (WSP-08); the catalogue's lists and search stay inside one.
-courseSchema.index({ workspaceId: 1, code: 1 }, { unique: true });
+// M19: codes are unique within a workspace (WSP-08); the catalogue's lists and search stay inside one. M20: only the
+// courses that have one, so courses without a code never collide. A range: the planner never uses a `$type` filter.
+courseSchema.index(
+  { workspaceId: 1, code: 1 },
+  { unique: true, partialFilterExpression: { code: { $gt: '' } }, name: 'workspaceId_1_code_1_set' },
+);
 courseSchema.index({ workspaceId: 1, status: 1, code: 1 });
 courseSchema.index({ workspaceId: 1, coordinatorId: 1, code: 1 });
 courseSchema.index({ workspaceId: 1, code: 'text', title: 'text' });

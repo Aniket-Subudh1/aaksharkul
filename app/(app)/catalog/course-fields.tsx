@@ -8,7 +8,7 @@ export function CourseFields({
   course,
   codeLocked = false,
 }: {
-  course?: { code: string; title: string; credits: Credits; status: string };
+  course?: { code: string | null; title: string; credits: Credits; status: string };
   codeLocked?: boolean;
 }) {
   return (
@@ -19,7 +19,7 @@ export function CourseFields({
           label="Code"
           hint={codeLocked ? 'Fixed: the course has been offered.' : 'As in the course list, such as CSE2101.'}
         >
-          <Input name="code" required maxLength={20} defaultValue={course?.code} readOnly={codeLocked} />
+          <Input name="code" required maxLength={20} defaultValue={course?.code ?? undefined} readOnly={codeLocked} />
         </Field>
         <Field name="title" label="Title">
           <Input name="title" required maxLength={160} defaultValue={course?.title} />

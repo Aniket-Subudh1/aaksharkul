@@ -35,6 +35,11 @@ const KIND: Record<NotificationKind, { label: string; icon: PageIconName }> = {
   'bank.drafted': { label: 'AI drafts', icon: 'sparkle' },
   'task.assigned': { label: 'Project task', icon: 'task' },
   'gradeSheet.published': { label: 'Grade sheet published', icon: 'results' },
+  'announcement.posted': { label: 'Announcement', icon: 'notifications' },
+  'course.enrolled': { label: 'Added to a course', icon: 'courses' },
+  'notice.posted': { label: 'Notice', icon: 'envelope' },
+  'question.asked': { label: 'New question', icon: 'chat' },
+  'question.answered': { label: 'Question answered', icon: 'chat' },
 };
 
 // One of another workspace opens as a page load, through the switch (./open/route.ts).

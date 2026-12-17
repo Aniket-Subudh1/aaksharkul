@@ -95,7 +95,7 @@ async function Course({
                   </Button>
                 }
                 icon={<PageIcon name="course" className="size-8" />}
-                title={`Edit ${course.code}`}
+                title={`Edit ${course.code ?? course.title}`}
                 description="Offerings keep the credits they were created with; a change applies to new offerings."
                 action={saveCourse}
                 submitLabel="Save changes"

@@ -703,7 +703,8 @@ export type CoursePlanMail = {
   to: string;
   name: string;
   courseHref: string;
-  courseCode: string;
+  // M20: null for a course made by New course.
+  courseCode: string | null;
   courseTitle: string;
   // T-P-Pj: theory, practice and project credits ("3-0-1").
   credits: string;
@@ -749,7 +750,7 @@ const moduleHeading = (m: CoursePlanMail['modules'][number]) => `${m.title}${m.h
 // COM-01: calendar, syllabus, objectives, course outcomes and programme outcomes, emailed to each student. Since
 // M01b the syllabus is the catalogue course's modules, projects and books.
 export function coursePlanEmail(mail: CoursePlanMail): MailSend {
-  const course = `${mail.courseCode} ${mail.courseTitle}`;
+  const course = mail.courseCode ? `${mail.courseCode} ${mail.courseTitle}` : mail.courseTitle;
   const calendar = mail.calendar.map((row) => [dateFormat.format(row.date), row.topic, row.cos.join(', ') || '–']);
   const cos = mail.cos.map((co) => [co.code, co.statement, co.bloomLevels.map(capital).join(', ') || '–']);
   const outcomes = mail.outcomes.map((o) => [o.code, o.title]);

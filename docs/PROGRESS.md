@@ -1101,3 +1101,23 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — none new.
 
 **Verification** — `npx vitest run lib/domain/modules.test.ts`: 26 of 26 (the 22 cases of M20 §10.1's table and four more; every job listed by a module, every course tab and settings section by exactly one, no kind starting with live classes). `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 798 of 798. `npm run test:integration`: 574 of 574 (a first full run lost two tests to timing, `profile` and `code`, which passed alone and in the second full run).
+
+### 2026-12-18 · M20/T2 · Claude Code
+
+**Created** — New: `lib/models/announcement.ts` (an announcement of a course, or with no course a notice of the workspace; at most 10 groups; one index for the newest first), `lib/schemas/course.ts` (`CreateCourse`, `RenameCourse`, `AddStudentsByEmail`, `SetJoinLink`, `JoinCourse`, `PostAnnouncement`, `AnnouncementRef`) and `course.test.ts`. Changed:
+- `lib/models/course.ts`: `code` is optional (null); `credits` default to zeros; the code index counts only courses that have one (`workspaceId_1_code_1_set`).
+- `lib/models/offering.ts`: `termId`, `batchId`, `programId` and `departmentId` are optional (null); `joinToken` and `joinOpen`; the class index counts only runs with a term (`courseId_1_termId_1_batchId_1_section_1_set`); `joinToken_1_set`. `lib/models/tenant.ts`: `joinToken` is unique across the platform, as a test link's token.
+- `lib/models/lesson.ts`: `assessmentId` and `workspaceId_1_assessmentId_1_set`; `lib/schemas/content.ts`: the kind `quiz` and `CreateQuizStep` (3–160 characters).
+- `lib/models/enrollment.ts`: `completedAt`. `lib/models/notification.ts`: five new kinds and the index `{ userId: 1, createdAt: -1 }` for the bell.
+- `scripts/sync-indexes.ts`: `Announcement`; the two old index names retired.
+- Where a run may now have no department or batch, or a course no code: `lib/auth/access.ts` (`canAtRun` and `overseer`: only an unscoped membership reaches a run with neither), `lib/data/{courses,structure,attainment-views,exams}.ts`, `app/(app)/catalog/{actions.ts,course-fields.tsx,[id]/page.tsx}`, `lib/domain/email-templates.ts` and `worker/jobs/mail.ts` (the course plan's e-mail without a code). The kind maps of Lessons, a lesson, `components/lesson-thumb.tsx` and Notifications have their new entries; no menu offers a quiz yet.
+- Tests that read a factory course's code: `tests/integration/{ai-suggestions,catalog,exams,offerings,structure}.test.ts`.
+- `docs/03-ENGINEERING.md` §4.6 (the new kinds), `docs/02-ARCHITECTURE.md` §9 (a course of New course is reached only by an unscoped membership).
+
+**Not done** — The groups, the brand and the old address (§5.7–5.9) come with T11 to T11d. Nothing writes a quiz step, a join token, an announcement or `completedAt` yet: T5 to T9.
+
+**Assumptions** — `canAtRun` reads a run with no department as one no scoped membership reaches, the rule already written for a catalogue course. A notice's limit of 10 groups lives in `lib/schemas/course.ts` beside the announcement's inputs, since both are stored in `announcements`.
+
+**Open questions** — none new.
+
+**Verification** — `MONGODB_URI=<a new local database> npx tsx --env-file=.env.e2e --conditions=react-server scripts/sync-indexes.ts` on an empty database: every index built, 43 collections; the five new indexes are there with their partial filters (the two id filters are ObjectIds, not strings), and `explain()` picks each one for its lookup (a code, a join token, a quiz step, a class, a course's announcements). `npm run db:indexes:e2e` on `lms_e2e`: `workspaceId_1_code_1` and `courseId_1_termId_1_batchId_1_section_1` dropped, the new names built. `npx vitest run lib/schemas/course.test.ts`: 9 of 9. `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 807 of 807. `npm run test:integration`: 574 of 574, including `lib/models/tenant.test.ts`'s unique-key rule.
