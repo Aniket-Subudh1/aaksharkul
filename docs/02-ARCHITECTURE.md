@@ -278,6 +278,7 @@ With no workspace in scope, a query on a tenant-owned collection **throws**. Not
 - "My learning" (`lib/data/learning.ts`), the notification list (`lib/data/notifications.ts`) and the workspace switcher (`lib/data/workspaces.ts`), which read the signed-in person's own memberships, enrolments and notices in every workspace, always filtered by their account id;
 - the marketplace and public pages (M21), which read only published listings of active workspaces;
 - the session, which finds the signed-in person's own memberships to know their workspace (`lib/auth/session.ts`), and accepting an invitation, which writes the name the person chose on their own memberships, as changing their e-mail writes that (`lib/auth/sign-in.ts`);
+- the platform's daily summary (`lib/data/activity.ts`), which adds up every workspace's day, and the superadmin console's reads (`lib/data/platform.ts`);
 - moving a student to another e-mail, which counts the account's memberships, and no more, to know whether the account itself may change (`lib/auth/move.ts`);
 - a webhook that must find a record's workspace by an id the vendor gave, and a public link that must find its workspace by its token (a test's share link `t/[token]`, a meeting guest's link `m/[token]`, a certificate check `v/[code]`), each reading only that workspace id.
 
@@ -331,6 +332,8 @@ Built in M19 (WSP-01–WSP-04, WSP-13).
 | `memberships` | account × workspace: role ids, scope (schools, departments or batches), status, an optional last day, the ID and the hash of the PIN of a student who signs in with them, and the workspace's details about the person: roll number, employee id, programme, batch and section, department (each only when its module is on), groups (M20); a candidate's membership marks them as let in by a test link | tenant-owned; one per account and workspace |
 | `roles` | name, one line saying who it is for, permissions, whether it is a preset | tenant-owned |
 | `workspaces` | name, slug, kind, modules, status, who may join, owner, created by | platform-wide |
+| `activityDays` (M19 T9) | how many people learned in a workspace on a day; today's row also its members and kind. Written by the worker from the engagement rows, so a year's chart reads 365 rows | per workspace |
+| `platformDays` (M19 T9) | the same, added up for the platform, by day | platform-wide |
 
 ### 8.2 Signing in and signing up
 
@@ -416,7 +419,7 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 | Queue | Jobs | Concurrency per process | Producers |
 |---|---|---|---|
 | `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-in and sign-up codes, invitations, notices, announcements (M20), receipts (M21) |
-| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly` | 4 | actions, schedulers, webhooks |
+| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40) | 4 | actions, schedulers, webhooks |
 | `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
 | `media` | `transcodeLesson` (packaging for streaming in M22) | 1, CPU-bound; scale by adding processes | lesson upload |
 

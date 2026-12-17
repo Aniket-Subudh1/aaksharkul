@@ -97,6 +97,10 @@ export type TestStatsJob = z.infer<typeof TestStatsJob>;
 export const MoveRecordsJob = z.object({ membershipId: objectId });
 export type MoveRecordsJob = z.infer<typeof MoveRecordsJob>;
 
+// `compute/activityDay` (a sweep, per workspace) and `compute/platformDay` (M19 T9): the daily summaries charts read.
+export const ActivityDayJob = z.object({});
+export type ActivityDayJob = z.infer<typeof ActivityDayJob>;
+
 // `compute/internalMarks` (M06): one credit offering's internal marks worked out again; and the
 // nightly job that queues it for every active credit offering.
 export const InternalMarksJob = z.object({ offeringId: objectId });

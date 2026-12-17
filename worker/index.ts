@@ -42,6 +42,17 @@ await computeQueue().upsertJobScheduler(
   { pattern: '30 2 * * *', tz: 'Asia/Kolkata' },
   { name: 'engagementNightly', data: {} },
 );
+// T9: the daily summaries charts read, every half hour; the platform's ten minutes after the workspaces'.
+await computeQueue().upsertJobScheduler(
+  'activityDay',
+  { pattern: '*/30 * * * *', tz: 'Asia/Kolkata' },
+  { name: 'activityDay', data: {} },
+);
+await computeQueue().upsertJobScheduler(
+  'platformDay',
+  { pattern: '10,40 * * * *', tz: 'Asia/Kolkata' },
+  { name: 'platformDay', data: {} },
+);
 await syncQueue().upsertJobScheduler(
   'githubNightly',
   { pattern: '30 1 * * *', tz: 'Asia/Kolkata' },

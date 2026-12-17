@@ -23,6 +23,9 @@ const engagementDailySchema = new Schema(
 tenantScoped(engagementDailySchema);
 engagementDailySchema.index({ offeringId: 1, studentId: 1, day: 1 }, { unique: true });
 engagementDailySchema.index({ offeringId: 1, day: 1 });
+// T9: who learned on a day in a workspace (the daily summary), and one student's days (their streak and year).
+engagementDailySchema.index({ workspaceId: 1, day: 1, studentId: 1 });
+engagementDailySchema.index({ workspaceId: 1, studentId: 1, day: 1 });
 engagementDailySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export type EngagementDailyDoc = InferSchemaType<typeof engagementDailySchema>;

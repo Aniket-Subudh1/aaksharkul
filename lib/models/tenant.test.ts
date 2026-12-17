@@ -5,7 +5,7 @@ import { GLOBAL_UNIQUE } from './tenant';
 
 // M19 (WSP-07, WSP-08): every collection is either the platform's or a workspace's, and a workspace's unique keys
 // are unique within the workspace.
-const PLATFORM_WIDE = ['AuditLog', 'Device', 'Otp', 'User', 'Workspace'];
+const PLATFORM_WIDE = ['AuditLog', 'Device', 'Otp', 'PlatformDay', 'User', 'Workspace'];
 
 const NOT_MODELS = new Set(['tenant.ts', 'person-fields.ts']);
 const files = readdirSync('lib/models').filter((f) => !f.endsWith('.test.ts') && !NOT_MODELS.has(f));

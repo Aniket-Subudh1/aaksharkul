@@ -2,6 +2,7 @@ import { Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import mongoose, { type Types } from 'mongoose';
 import { handInAttempts, totalOf } from '@/lib/data/attempts';
+import { rollUpPlatformDay, rollUpWorkspaceDay } from '@/lib/data/activity';
 import { recomputeAttainment } from '@/lib/data/attainment';
 import { workOutGradeSheets } from '@/lib/data/grade-sheets';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
@@ -66,6 +67,7 @@ import {
   MakeTestFileJob,
   ProctorRetentionJob,
   MoveRecordsJob,
+  ActivityDayJob,
   TestStatsJob,
 } from '@/lib/schemas/jobs';
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
@@ -83,6 +85,8 @@ type ComputeName =
   | 'gradeCode'
   | 'testStats'
   | 'moveRecords'
+  | 'activityDay'
+  | 'platformDay'
   | 'makeTestFile'
   | 'draftQuestions'
   | 'internalMarks'
@@ -101,6 +105,7 @@ type ComputeData =
   | GradeCodeJob
   | TestStatsJob
   | MoveRecordsJob
+  | ActivityDayJob
   | MakeTestFileJob
   | DraftQuestionsJob
   | InternalMarksJob
@@ -867,6 +872,7 @@ const SWEEPS: ReadonlySet<ComputeName> = new Set([
   'proctorRetention',
   'internalMarksNightly',
   'engagementNightly',
+  'activityDay',
 ]);
 
 async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
@@ -875,6 +881,8 @@ async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
       computeQueue().add(job.name, {}, { jobId: `${job.name}-${workspaceId}-${job.timestamp}` }),
     );
   }
+  // T9: the platform's day reads every workspace's summary; it runs in none.
+  if (job.name === 'platformDay') return rollUpPlatformDay(new Date());
   return inJobWorkspace(job.data, () => runIn(job));
 }
 
@@ -887,6 +895,10 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   }
   if (job.name === 'gradeCode') return gradeCode(GradeCodeJob.parse(job.data));
   if (job.name === 'testStats') return testStats(TestStatsJob.parse(job.data));
+  if (job.name === 'activityDay') {
+    ActivityDayJob.parse(job.data);
+    return rollUpWorkspaceDay(new Date());
+  }
   if (job.name === 'moveRecords') return moveRecords(MoveRecordsJob.parse(job.data), new Date());
   if (job.name === 'draftQuestions') return draftBankQuestions(DraftQuestionsJob.parse(job.data));
   if (job.name === 'makeTestFile') {

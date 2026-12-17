@@ -26,6 +26,7 @@ import type {
   MailSend,
   MediaJob,
   MoveRecordsJob,
+  ActivityDayJob,
   ProctorRetentionJob,
   PushJob,
   PushSend,
@@ -75,6 +76,7 @@ type ComputeData =
   | GradeCodeJob
   | TestStatsJob
   | MoveRecordsJob
+  | ActivityDayJob
   | MakeTestFileJob
   | DraftQuestionsJob
   | InternalMarksJob
@@ -93,6 +95,8 @@ type ComputeName =
   | 'gradeCode'
   | 'testStats'
   | 'moveRecords'
+  | 'activityDay'
+  | 'platformDay'
   | 'makeTestFile'
   | 'draftQuestions'
   | 'internalMarks'

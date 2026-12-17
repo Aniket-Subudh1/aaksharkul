@@ -56,6 +56,17 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --shadow-elevated: var(--elevation-raised);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-heat-0: var(--heat-0);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
+  --color-welcome: var(--welcome);
+  --color-welcome-ink: var(--welcome-ink);
+  --color-up: var(--up);
 }
 
 @theme {
@@ -139,6 +150,20 @@
   --sidebar-border: #f2e6db;
   --sidebar-ring: #1e1e1e;
   --elevation-raised: 0 18px 44px -16px rgb(30 30 30 / 0.22);
+  /* The new look (17 Dec 2026, mock-ups approved): charts in three hues checked for colour-blind readers on the card
+     (orange, green, violet), the day-by-day calendar in five saffron steps, the welcome banner's peach and the text on
+     it, and the green of a number that went up. */
+  --chart-1: #eb6a12;
+  --chart-2: #008c72;
+  --chart-3: #6d4bc3;
+  --heat-0: #f8eee5;
+  --heat-1: #ffd9bc;
+  --heat-2: #ffb27a;
+  --heat-3: #f98331;
+  --heat-4: #b34a0d;
+  --welcome: #ffd9bc;
+  --welcome-ink: #4a2a12;
+  --up: #006b57;
   color-scheme: light;
 }
 

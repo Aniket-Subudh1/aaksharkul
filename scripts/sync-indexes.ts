@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { db } from '@/lib/db';
 import { log } from '@/lib/log';
+import { ActivityDay } from '@/lib/models/activity-day';
 import { Assessment } from '@/lib/models/assessment';
 import { Attainment } from '@/lib/models/attainment';
 import { Attendance } from '@/lib/models/attendance';
@@ -24,6 +25,7 @@ import { PollAnswer } from '@/lib/models/poll-answer';
 import { Notification } from '@/lib/models/notification';
 import { Otp } from '@/lib/models/otp';
 import { Offering } from '@/lib/models/offering';
+import { PlatformDay } from '@/lib/models/platform-day';
 import { Program } from '@/lib/models/program';
 import { Project } from '@/lib/models/project';
 import { ProjectReview } from '@/lib/models/project-review';
@@ -55,6 +57,8 @@ const retired: Readonly<Record<string, readonly string[]>> = {
 };
 const models = [
   Workspace,
+  ActivityDay,
+  PlatformDay,
   User,
   Membership,
   Role,
