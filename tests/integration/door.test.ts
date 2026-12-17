@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { login } from '@/app/(auth)/actions';
 import { confirmLearnerCode, resendLearnerCode, sendLearnerCode } from '@/app/(auth)/sign-in/actions';
+import { GET as addressKnown } from '@/app/api/address/known/route';
 import { POST as appCode } from '@/app/api/mobile/v1/auth/code/route';
 import { POST as appConfirm } from '@/app/api/mobile/v1/auth/confirm/route';
 import { assessmentAccess, offeringAccess } from '@/lib/auth/access';
@@ -472,5 +473,23 @@ describe('the student app signs in with a code', () => {
   it('knows no school by a slug nobody has', async () => {
     switchBrowser(new Map(), '198.51.100.204');
     expect((await appCode(post({ school: 'nobody-here', email: nextEmail() }))).status).toBe(404);
+  });
+});
+
+describe('the certificate check for addresses (Q12)', () => {
+  const asks = async (domain: string) =>
+    (await addressKnown(new Request(`http://127.0.0.1:3100/api/address/known?domain=${domain}`))).status;
+
+  it('answers yes for a workspace’s address, open or suspended, and no for anything else', async () => {
+    const school = await newSchool(`Certificate School ${Date.now()}`);
+    expect(await asks(`${school.slug}.localhost`)).toBe(200);
+    expect(await asks(`${school.slug.toUpperCase()}.localhost.`)).toBe(200);
+    await Workspace.updateOne({ _id: school.id }, { $set: { status: 'suspended' } });
+    expect(await asks(`${school.slug}.localhost`)).toBe(200);
+    expect(await asks('nobody-has-this.localhost')).toBe(404);
+    expect(await asks('localhost')).toBe(404);
+    expect(await asks(`a.${school.slug}.localhost`)).toBe(404);
+    expect(await asks('example.com')).toBe(404);
+    expect(await asks('')).toBe(404);
   });
 });

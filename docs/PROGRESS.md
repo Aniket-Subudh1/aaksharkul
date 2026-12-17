@@ -51,7 +51,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Q-P10 | Behind Cloudflare a client can forge the address the rate limits key on: `lib/rate-limit.ts` takes the first `X-Forwarded-For` entry, which Cloudflare appends to. Fix before production traffic goes through Cloudflare? | @dev | Yes: the origin proxy sets the address from `CF-Connecting-IP` and accepts only Cloudflare (M26) | production behind Cloudflare |
 | M19 Q1 | The switcher at the top of the menu and the superadmin's banner change the shell. Approve a mock-up first? | @owner | Settled 17 Dec 2026: approved as drawn, with the school artwork | — |
 | M19 Q2 | Kind chosen at sign-up? | @owner | No: Individual; the superadmin sets the others | — |
-| M19 Q3 | When may the test server's database and storage bucket be wiped and reseeded? | @owner | At the first deploy of M19, in a quiet hour | deploying M19 |
+| M19 Q3 | When may the test server's database and storage bucket be wiped and reseeded? | @owner | Settled 17 Dec 2026: now, with the server rebuilt; a backup of the Atlas `test` database is kept on the server | — |
 | M19 Q4 | Who updates the student app for the workspace in its token? | @owner | The app's maintainer, after M19 T7 | the app's release |
 | M19 Q5 | Daily invitation limits: 100 for Individual, 10,000 for Institute and University? | @owner | Yes | M19 T8 |
 | M19 Q6 | One scope per membership, or one per role? | @owner | One per membership | — |
@@ -59,7 +59,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q8 | Rename the GitHub repository and the local folder, which carry the old customer's name? | @owner | Yes, when convenient; point the test server's deploy at the new name | — |
 | M19 Q10 | "Forgot your password?" says whether an e-mail is registered ("This email does not exist in the database."), which undoes sign-up's care never to say it (M19 §11). Answer the same either way, as the app's route already does? | @dev | Settled 17 Dec 2026: yes, done | — |
 | M19 Q11 | Mock-ups of the students' door: sign-in on an address (code, and ID with PIN), Home with courses and with only tests, "Choose your school", "What will you do here?", the ID sheet, the address in the switcher | @owner | Settled 17 Dec 2026: approved ("yes start M19 T7b") | — |
-| M19 Q12 | Which domain carries the addresses (with Q-P4, and M25 Q3: a second domain for them?) | @owner | The platform's own domain; for the test server until then, a wildcard record `*.lms` with Caddy's certificates | students signing in off this machine |
+| M19 Q12 | Which domain carries the addresses (with Q-P4, and M25 Q3: a second domain for them?) | @owner | For the test server, settled 17 Dec 2026: `*.lms.devsomeware.com`, which Aniket adds, with Caddy fetching each address's certificate when it is first used after asking `/api/address/known`; the platform's own domain is still Q-P4 | — |
 | M19 Q13 | The proxy in front of the test server overwrites `X-Forwarded-Host` and sets the client's address from `CF-Connecting-IP` | @dev | With the first deploy of T7b | the limits that count by network |
 | M19 Q14 | How long the student app stays signed in (12 hours today) | @owner | 30 days, as on an address, when the app adds sign-in by code | the app's release |
 | M19 Q15 | The milestone deletes `admin/integrations`, but it holds the workspace's GitHub and exam-section settings, which have no other home until M20's Settings. Kept, with the workspace's own failed jobs (M19-A13); the platform's are on `/platform/health` | @dev | Move its two sections into Settings in M20, then delete it | M20 Settings |
@@ -642,4 +642,14 @@ Asked: "Next" (M19 T10, continued).
 - 300 a second for 10 min, two web processes: 166 a second served, 77,817 dropped, p95 42.6 s, no failures. Four processes: 156 a second, p95 60 s, 9.8 % failed. Six, two minutes: 101 a second. 200 a second for 30 s with four: p95 114 ms.
 - During a burst at 300 a second each web process was above 100 % of a core and MongoDB at 110 %; the slow-query profiler (over 20 ms) found no collection scan, only single-record reads queued. A CPU profile at 40 a second: about 10 ms of server time a page, most of it rendering; no one function stands out.
 - M18 measured the same script on this laptop at 300 a second with four processes: p95 36 ms. M19's pages cost about twice as much, and this laptop, shared as it was, could not settle the bar.
+
+### 2026-12-17 · M19/address check · Claude Code
+
+Asked: "clean the complete remove all deployment and data there and then test properly full fleged", with the answers: wipe and reseed the Atlas `test` database, push main, files on RustFS on the server, Aniket adds `*.lms.devsomeware.com`.
+
+**Created** — this commit: `app/api/address/known/route.ts` (new): the server's Caddy asks it before fetching a certificate for an address it has not served (on-demand TLS under the wildcard record). Yes for a workspace's address, open or suspended; no for anything else, so nobody can make the server ask for certificates for names no workspace has. A test in `tests/integration/door.test.ts`.
+
+**Not done** — the server's rebuild and its test follow in the next entry. Nothing is pushed yet.
+**Assumptions** — none new. **Open questions** — Q3 and Q12 settled (§3).
+**Verification** — `npx vitest run --project integration tests/integration/door.test.ts -t "certificate check"`: 1 of 1; types and lint clean.
 
