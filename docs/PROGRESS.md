@@ -677,3 +677,20 @@ Asked: "clean the complete remove all deployment and data there and then test pr
 - As the fixture teacher on https://lms.devsomeware.com: Home, My courses, Meetings, Tests, Notifications, Profile, the catalogue, and a course's overview, lessons, assessments, live classes and people: every page 200 and signed in, no page error, no answer of 500 or more.
 - Since the deploy: no error in the logs of the web, the worker, Caddy or RustFS; memory 1.1 of 3.3 GB in use.
 
+### 2026-12-17 · M19/test server, the addresses · Claude Code
+
+Asked: "Check I have added the record".
+
+**Found and done**
+- The record `*.lms.devsomeware.com` is there, DNS only: Cloudflare's own nameserver and Google's resolver answer 65.20.89.9 (1.1.1.1 still held, for a while, the "no such name" it had cached for two names looked up earlier).
+- Certificates: `files.lms.devsomeware.com` has its own; each workspace's address got one at its first visit (about 10 s, once); `nobody-has-this.lms.devsomeware.com` is refused at the handshake, as the address check says no.
+- **Fault, fixed on the server:** every page at an address answered 500. The web service set `HOSTNAME=127.0.0.1`, so Next named itself `127.0.0.1` in its router and `localhost` in the URL `proxy.ts` rewrites from; the rewrite of `/login` to `/sign-in` looked like another server's and was fetched over https from itself. The service now runs without HOSTNAME, as the browser tests do, and port 3100 stays closed by the firewall (default deny incoming; refused from outside).
+
+**Verification**, on the real addresses:
+- A student with an ID and a PIN signs in at demo-university.lms.devsomeware.com on a computer and a phone ("Good evening, Ritika"); My courses, Tests, Results and Notifications answer; Evening Coding Club's address asks them to sign in again.
+- Storage through files.lms.devsomeware.com: an upload signed by the app's adapter on the server went in (200) and came back by its signed download; the browser check (CORS) allows a PUT from a workspace's address. The test file was removed.
+- The live engine answers the app's key (an empty room has 0 people); the recording service answers and recording is on.
+- The worker ran its first scheduled jobs (3 done, none failed); no error in its log.
+
+**Not done**: an Owner's, an Admin's and the superadmin's sign-in need the code their e-mail gets; a live class with cameras needs people in it. Nothing is pushed.
+
