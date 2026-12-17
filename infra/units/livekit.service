@@ -1,0 +1,14 @@
+[Unit]
+Description=LiveKit, the live classes' media server (bootstrap.sh --live)
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+User=livekit
+ExecStart=/usr/local/bin/livekit-server --config /etc/livekit/livekit.yaml
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

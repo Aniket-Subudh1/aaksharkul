@@ -1,0 +1,228 @@
+{
+  "apps": {
+    "tls": {
+      "certificates": {
+        "automate": ["live.devsomeware.com", "turn.devsomeware.com", "files.lms.devsomeware.com"]
+      },
+      "automation": {
+        "policies": [
+          {
+            "subjects": ["files.lms.devsomeware.com"]
+          },
+          {
+            "subjects": ["*.lms.devsomeware.com"],
+            "on_demand": true
+          }
+        ],
+        "on_demand": {
+          "permission": {
+            "module": "http",
+            "endpoint": "http://127.0.0.1:3100/api/address/known"
+          }
+        }
+      }
+    },
+    "layer4": {
+      "servers": {
+        "main": {
+          "listen": [":443"],
+          "routes": [
+            {
+              "match": [
+                {
+                  "tls": {
+                    "sni": ["turn.devsomeware.com"]
+                  }
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "tls"
+                },
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": ["127.0.0.1:5349"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "match": [
+                {
+                  "tls": {
+                    "sni": ["live.devsomeware.com"]
+                  }
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "tls",
+                  "connection_policies": [
+                    {
+                      "alpn": ["http/1.1"]
+                    }
+                  ]
+                },
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": ["127.0.0.1:7880"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "match": [
+                {
+                  "tls": {
+                    "sni": ["lms.devsomeware.com"]
+                  }
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "proxy_protocol": "v2",
+                  "upstreams": [
+                    {
+                      "dial": ["127.0.0.1:8443"]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "match": [
+                {
+                  "tls": {
+                    "sni": ["*.lms.devsomeware.com"]
+                  }
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "proxy_protocol": "v2",
+                  "upstreams": [
+                    {
+                      "dial": ["127.0.0.1:8443"]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "http": {
+      "http_port": 80,
+      "https_port": 8443,
+      "servers": {
+        "sites": {
+          "listen": ["127.0.0.1:8443"],
+          "listener_wrappers": [
+            {
+              "wrapper": "proxy_protocol",
+              "allow": ["127.0.0.1/32"]
+            },
+            {
+              "wrapper": "tls"
+            }
+          ],
+          "routes": [
+            {
+              "match": [
+                {
+                  "host": ["files.lms.devsomeware.com"]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "reverse_proxy",
+                  "upstreams": [
+                    {
+                      "dial": "127.0.0.1:9000"
+                    }
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": ["lms.devsomeware.com", "*.lms.devsomeware.com"]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "encode",
+                  "encodings": {
+                    "zstd": {},
+                    "gzip": {}
+                  },
+                  "prefer": ["zstd", "gzip"]
+                },
+                {
+                  "handler": "reverse_proxy",
+                  "upstreams": [
+                    {
+                      "dial": "127.0.0.1:3100"
+                    },
+                    {
+                      "dial": "127.0.0.1:3101"
+                    }
+                  ],
+                  "load_balancing": {
+                    "selection_policy": {
+                      "policy": "round_robin"
+                    },
+                    "try_duration": "10s",
+                    "try_interval": "250ms"
+                  },
+                  "health_checks": {
+                    "active": {
+                      "uri": "/api/health",
+                      "interval": "2s",
+                      "timeout": "2s"
+                    },
+                    "passive": {
+                      "fail_duration": "10s"
+                    }
+                  }
+                }
+              ],
+              "terminal": true
+            }
+          ],
+          "automatic_https": {
+            "disable_redirects": true,
+            "skip_certificates": ["*.lms.devsomeware.com"]
+          }
+        },
+        "redirect": {
+          "listen": [":80"],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 308,
+                  "headers": {
+                    "Location": ["https://{http.request.host}{http.request.uri}"]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

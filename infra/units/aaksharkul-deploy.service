@@ -1,0 +1,10 @@
+[Unit]
+Description=Deploy the newest commit on GitHub main to Aaksharkul
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/aaksharkul-deploy
+TimeoutStartSec=30min
+Nice=10

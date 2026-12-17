@@ -23,8 +23,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T9, the new look and T10's isolation and permissions tests committed. Left: Integrations (Q15). The load bar (Q18) moved to M19b (EDG-07) |
-| M19b The edge and the bill | In progress | T0 to T5 done; T6 moved to M21; unused indexes a task of their own. T7 next; T8 to T11 need the Cloudflare account (M19b Q1) |
+| M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3. Left: Integrations (Q15) |
+| M19b The edge and the bill | In progress | T0 to T5, T7 and the first half of T12 done; T6 moved to M21. Left: unused indexes; T7 applied to the test server (the owner's word); T8 to T11 (the Cloudflare account, M19b Q1); T12's deploy under load |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
@@ -69,10 +69,11 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q15 | The milestone deletes `admin/integrations`, but it holds the workspace's GitHub and exam-section settings, which have no other home until M20's Settings. Kept, with the workspace's own failed jobs (M19-A13); the platform's are on `/platform/health` | @dev | Move its two sections into Settings in M20, then delete it | M20 Settings |
 | M19 Q16 | The test server's Redis has no worker reading its mail queue: e-mails waiting there since 12 Oct 2026, a password reset for a real person among them, go out when one starts. Dev left it on 17 Dec 2026 for Squarely's Valkey. Delete the waiting mail jobs first? | @owner | Yes, before any worker reads that Redis | the M19 deploy |
 | M19 Q17 | The integration and browser suites need a Redis and Mailpit of their own: they wipe their data, so they can never use production. Since local ones are not to be used, where do they run? | @owner | Settled 17 Dec 2026: "yes use local for tests only" (the local MongoDB, Redis and Mailpit); the dev server stays on production | — |
-| M19 Q18 | The load bar (300 pages a second, p95 under 800 ms) is not met on the development laptop since M19: a page costs about 10 ms of server time where M18's cost about half, and the laptop, shared with the browser and the dev server, tops out near 200–265 a second whatever the number of processes. Measure on a quiet machine or the server, cut what a page costs (most of it is rendering pages of 150–260 KB), or accept the measured limit in writing? | @owner | Moved 17 Dec 2026 to M19b: T2 cuts a page's cost and T3 measures again (EDG-07) | M19b T3 |
+| M19 Q18 | The load bar (300 pages a second, p95 under 800 ms) is not met on the development laptop since M19: a page costs about 10 ms of server time where M18's cost about half, and the laptop, shared with the browser and the dev server, tops out near 200–265 a second whatever the number of processes. Measure on a quiet machine or the server, cut what a page costs (most of it is rendering pages of 150–260 KB), or accept the measured limit in writing? | @owner | Settled 17 Dec 2026: met after M19b T1 and T2, on this laptop: 300 a second for ten minutes, p95 33 ms, none failed (M19b T3) | — |
 | M19 Q9 | A standalone test is its owners' alone, so an Admin no longer sees or edits a teacher's. Keep? | @owner | Settled 17 Dec 2026: `tests.manage`, helpers and a shared question bank, in M20b (TST-03) | — |
 | M19b Q1 | The Cloudflare account: an R2 bucket for files and one for copies with their tokens, a token that may clear the cache, the origin certificate, the proxy turned on for the main site | @owner | Create them, or give a token that may | M19b T8 to T11 |
-| M19b Q2–Q4 | Dropping an unused index from the Atlas database; who gets the alerts and how; whether a recorded limit is enough for the load bar until M26 | @owner | Yes, each named first; e-mail and a push to the owner's phone; yes, if a page meets its aims | M19b T1, T11, T3 |
+| M19b Q2–Q3 | Dropping an unused index from the Atlas database; who gets the alerts and how | @owner | Yes, each named first; e-mail and a push to the owner's phone | M19b T1's indexes, T11 |
+| M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | M19b T12's deploy under load; T8 |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
 | M20 Q15–Q17 | Others see a question and its answer without a name; students never see who else is in a group; the brand's colour never changes the buttons | @owner | Yes; yes; yes | M20 T11d, T19b |
@@ -901,3 +902,66 @@ One commit for both: they change the same files (`lib/env.ts`, `next.config.ts`,
 - `curl` on the same build: a `.wasm` of `/mediapipe` answers `Access-Control-Allow-Origin: *`, `Cache-Control: public, max-age=86400, s-maxage=31536000`, `Cache-Tag: deploy`, `Content-Type: application/wasm`; a script of `/_next/static` keeps `public, max-age=31536000, immutable` and gains `Access-Control-Allow-Origin: *`.
 - Without the host (a normal build): browser specs auth, home, workspaces, platform, navigation and ux on a fresh `lms_e2e`, 16 of 16.
 - `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 768 of 768. `npm run test:integration`: 574 of 574. `npm run check:bundle`: clean.
+
+### 2026-12-17 · M19b/T3 · Claude Code
+
+T3, T7 and the first half of T12 share one commit: they change the same documents.
+
+**Created** — Documents only: M19 Q18 settled; M19b Q4 dropped (answered by the measurement); the status rows.
+
+**Not done** — The bar on the real servers is M26's (LCH-02).
+
+**Assumptions** — none new.
+
+**Open questions** — none new.
+
+**Verification** — on this laptop (Apple M5, 10 cores; the browser and other work running, as in M19's runs), the production build of `1dd0a57` plus T4 and T5 (`npm run build`, no static-file host), four web processes on ports 3200 to 3203, `MONGODB_URI` naming the local `lms_load` (30,221 students in 221 workspaces), Redis local, the 2,294 sealed sessions:
+
+`k6 run -e BASE_URLS=http://127.0.0.1:3200,http://127.0.0.1:3201,http://127.0.0.1:3202,http://127.0.0.1:3203 -e SITE_PORT=3100 -e RATE=300 -e DURATION=10m tests/load/pages.js`
+
+| | M19 (17 Dec, before M19b) | Now |
+|---|---|---|
+| Served | 166 a second, 77,817 dropped | 300 a second: 180,001 of 180,001 |
+| p95 | 42.6 s | 32.9 ms |
+| Median · max | — | 16.2 ms · 733 ms |
+| Failed | 0 (two processes), 9.8 % (four) | 0 |
+| Every page signed in | yes | yes (360,002 checks) |
+
+A one-minute run at the same rate first gave a p95 of 433 ms while the processes and their caches warmed. The four processes were stopped afterwards.
+
+### 2026-12-17 · M19b/T7 · Claude Code
+
+**Created** — New: `infra/README.md`, `infra/bootstrap.sh`, `infra/deploy.sh`, `infra/caddy.json`, `infra/caddy.service.d/json.conf`, `infra/units/aaksharkul-web@.service`, `aaksharkul-worker.service`, `aaksharkul-deploy.service`, `aaksharkul-deploy.timer`, `livekit.service`, `infra/livekit.example.yaml`. Changed: `02-ARCHITECTURE.md` §3 (`infra/`, `scripts/clear-edge.ts`), `M19b-edge.md` §8.6.
+
+What differs from the test server as it runs today:
+- **Two web processes** (`aaksharkul-web@3100`, `@3101`) instead of one, behind one name in Caddy with an active health check every 2 seconds on `/api/health` and, for a request that finds one restarting, 10 seconds of trying the other.
+- **The deploy restarts them one at a time**, each waited for; it goes back to the previous release if one is unhealthy; it builds with `NEXT_PUBLIC_ASSET_URL` read from the settings (nothing else of them is read for the build); it ends with `npm run edge:clear`'s script.
+- `livekit.example.yaml` has placeholders where the server's file has keys, and names no old customer.
+- RustFS is left out: T9 replaces it with R2.
+
+**Not done**
+- **Not applied to the test server.** Doing so restarts its services and moves it to two web processes; the owner's word comes first (a demonstration may be running). Until then the server runs as before, and these files describe it plus the second process.
+- **Not run on a fresh machine** (AC-M19b-11): that needs a server to rent.
+- `shellcheck` is not installed here; the scripts were checked with `bash -n` only.
+
+**Assumptions** — The test server's Caddy came with the layer-4 module from an earlier session; the script adds it the documented way (`caddy add-package github.com/mholt/caddy-l4`, then `apt-mark hold caddy`), and installs Caddy, Node and LiveKit from the sources their own documentation names (fetched 17 Dec 2026).
+
+**Open questions** — M19b Q5 (§3): applying it to the test server.
+
+**Verification** — `bash -n` on both scripts: clean. `prettier --check infra`: clean. `infra/caddy.json` was made from the server's own `/etc/caddy/caddy.json` (which holds no secret) plus the second upstream and the health checks, copied to the server's `/tmp` and checked with its Caddy (the build with the layer-4 module): `caddy validate` answers "Valid configuration"; the copy was removed. The service files are the server's, read over SSH with every line naming a secret left out; nothing on the server was changed.
+
+### 2026-12-17 · M19b/T12, nothing personal at the edge · Claude Code
+
+**Created** — New: `tests/e2e/edge.spec.ts`. Changed: `M19b-edge.md` §8.1 (the cache rule's Edge TTL, two rows for a route's frames), `02-ARCHITECTURE.md` §6.5.
+
+**What the first run found.** Not every response a signed-in browser receives is marked private. A route's frame loaded ahead of a click (a segment prefetch) comes with `s-maxage=31536000` on routes without an id in their path (843 such responses in one walk), and with no `Cache-Control` at all on routes with one (554). Next does this on purpose for the first kind (its `cdn-caching.md`). Comparing the bodies a teacher and a head of department received for the same frames: identical, naming nobody. So nothing personal was ever cacheable, but **the edge must not keep a response that has no `Cache-Control`**: Cloudflare's cache rule is to use "Use cache-control header if present, bypass cache if not"; its other choice would keep the frames of course pages for a default time, which a later change could make unsafe.
+
+**The test.** It walks every page of the menu and every tab of a course as two people, on the main site (a teacher and a head of department) and at a school's address (two students). It fails if any page, or any page data that is not a frame, is not private or no-store, and if any frame differs between the two.
+
+**Not done** — T12's other half (a deploy during a running load test with no failed request) needs the two web processes on the server: after T7 is applied.
+
+**Assumptions** — none new.
+
+**Open questions** — none new.
+
+**Verification** — `npx playwright test tests/e2e/edge.spec.ts` on a fresh `lms_e2e` (the browser-test build): 2 of 2. Its first version, which counted only headers, failed with the 1,397 frames listed above; that is what showed the rule. `npm run lint`, `npm run typecheck`: clean.

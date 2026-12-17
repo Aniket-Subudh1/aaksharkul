@@ -93,6 +93,8 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   ├── index.ts                 starts the processors and registers the schedulers
 │   └── jobs/                    one file per queue: mail, compute, sync, media, test-files
 ├── scripts/                     seed · seed-load · create-admin · create-superadmin · sync-indexes · s3-setup · check-bundle
+│                                · clear-edge (M19b)
+├── infra/                       the server as scripts: bootstrap, deploy, Caddy, the services (M19b, infra/README.md)
 ├── tests/
 │   ├── setup.ts · server-only.ts · factories.ts · next-request.ts
 │   ├── integration/             DAL, actions and jobs against MongoDB (isolation.test.ts from M19)
@@ -235,7 +237,7 @@ An unknown record, or one the viewer may not see, is `notFound()`: existence is 
 
 ### 6.5 What the CDN may hold (M19b, D29)
 
-Cloudflare's CDN does not charge for traffic, so whatever it serves costs nothing and never loads a server. One cache rule makes every response eligible and lets the origin's `Cache-Control` decide. Next sends `s-maxage` for a static page and `private, no-cache, no-store` for anything rendered for a request (the bundled `cdn-caching.md`), and Cloudflare never caches a response that sets a cookie.
+Cloudflare's CDN does not charge for traffic, so whatever it serves costs nothing and never loads a server. One cache rule makes every response eligible and lets the origin's `Cache-Control` decide; a response without one is not kept (Edge TTL "bypass cache if not" present). Next sends `s-maxage` for a static page and `private, no-cache, no-store` for anything rendered for a request (the bundled `cdn-caching.md`), and Cloudflare never caches a response that sets a cookie.
 
 | Served from the CDN | How it gets there | Cleared |
 |---|---|---|
@@ -249,6 +251,7 @@ Rules:
 
 - **Never a record, and nothing about one person** (D1, §6.2): marks, attendance, attempts, orders, a name, a session. Such a page reads a cookie, so Next marks it private, and no rule of ours may override the origin's header. A browser test walks every signed-in route and fails on one that may be cached (EDG-04).
 - A static page writes nothing of a workspace or a person into itself (§6.1). What it needs from the request it reads in the browser or in its action.
+- **A route's frame loaded ahead of a click is the one piece of page data Next marks cacheable** (`s-maxage`, on routes without an id in their path). It must stay the same for everyone: `tests/e2e/edge.spec.ts` walks every page as two different people and fails if a frame differs, or if anything else is not private. Frames of routes with an id come with no `Cache-Control`, and the edge keeps nothing without one.
 - Next cannot clear a CDN. `lib/integrations/cdn.ts` does, and only it.
 - The cache key keeps the query string: Next tells a page from its data by `_rsc`.
 - What is shared inside a signed-in page (a course's outline, a lesson's text) stays in the server's memory (§6.3), not on the CDN: the page around it is one person's.

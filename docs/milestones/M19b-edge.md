@@ -104,7 +104,7 @@ None.
 
 ### 8.1 What may be cached at the edge
 
-One Cloudflare cache rule for the main site: every request is eligible; the origin's `Cache-Control` decides. Then:
+One Cloudflare cache rule for the main site: every request is eligible; Edge TTL **"Use cache-control header if present, bypass cache if not"**. The second half matters: Next sends no `Cache-Control` at all on the frames of routes with an id in their path (below), and Cloudflare's other choice would keep such a response for its own default time. Then:
 
 | Response | Header the app sends | At the edge |
 |---|---|---|
@@ -112,6 +112,8 @@ One Cloudflare cache rule for the main site: every request is eligible; the orig
 | `/mediapipe/**`, `/excalidraw/**` | `public, max-age=86400, s-maxage=31536000` and `Cache-Tag: deploy`, set in `next.config.ts`: their names carry no hash, so a browser keeps one a day | Kept until a deploy clears the tag |
 | A static page (from M21) | `s-maxage` and the page's tags | Kept until cleared |
 | Any page or data that read a cookie, a header or `connection()` | `private, no-cache, no-store` | Never |
+| A route's frame loaded ahead of a click (a segment prefetch: `?_rsc=…` with `next-router-segment-prefetch`), route without an id | `s-maxage=31536000` | Kept: the same for everyone (02 §6.1), as `tests/e2e/edge.spec.ts` checks |
+| The same, route with an id (`/courses/[offeringId]/…`) | none | Never, by the rule's second half |
 | Any response with `Set-Cookie` | | Never |
 | `/api/**` | none or `no-store` | Never |
 
@@ -153,7 +155,7 @@ Both run from `infra/` timers on the server. A failed run exits non-zero and the
 
 ### 8.6 The server as scripts (EDG-08)
 
-`infra/bootstrap.sh` (firewall, keys-only SSH, Node, Caddy with the layer-4 module, Redis, LiveKit, the journal's cap), `infra/Caddyfile`, `infra/units/*.service` and `*.timer`, `infra/deploy.sh` (build beside the running release; swap; restart web processes one at a time, each waited for on `/api/health`; keep two releases; clear the edge), `infra/README.md` (first setup, a second server, restore). They are the files on the test server today, read from it and made repeatable; no secret is in them.
+`infra/bootstrap.sh` (firewall, keys-only SSH, swap, Node, Redis, Caddy with the layer-4 module, the app's user and folders, the services; LiveKit with `--live`), `infra/caddy.json` and `infra/caddy.service.d/json.conf` (the layer-4 routes cannot be written as a Caddyfile), `infra/units/` (one web process per port, `aaksharkul-web@3100` and `@3101`; the worker; the deploy timer; LiveKit), `infra/livekit.example.yaml`, `infra/deploy.sh` (build beside the running release; restart the worker, then each web process, each waited for on `/api/health`; go back if one is unhealthy; keep two releases; clear the edge), `infra/README.md` (first setup, changing what runs, the recorder by hand). They are the files on the test server, read from it and made repeatable, with a second web process added; no secret is in them. RustFS is not in them: T9 replaces it with R2.
 
 Caddy, for the main site's host only: refuse a caller that is not in Cloudflare's published ranges, and set `X-Forwarded-For` to `CF-Connecting-IP`. Addresses keep today's rule.
 
@@ -264,4 +266,5 @@ A person walks these on the test server:
 | Q1 | The Cloudflare account: an R2 bucket for files and one for copies with their tokens, a token that may clear the cache, the origin certificate, the proxy turned on for the main site | @owner | Create them, or give a token that may | T8 to T11 |
 | Q2 | Dropping an unused index from the Atlas database | @owner | Yes, each one named in `PROGRESS.md` first | T1's last step |
 | Q3 | Who gets the alerts, and how (e-mail, a phone call) | @owner | E-mail and a push to the owner's phone from a free uptime service | T11 |
-| Q4 | Is the bar to be met on the laptop, or is a recorded limit enough until M26? | @owner | A recorded limit is enough if a page meets its aims | T3 |
+| Q4 | Is the bar to be met on the laptop, or is a recorded limit enough until M26? | @owner | Settled 17 Dec 2026: met on the laptop (T3) | — |
+| Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | T12's deploy under load; T8 |

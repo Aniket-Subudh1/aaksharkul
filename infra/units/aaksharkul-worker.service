@@ -1,0 +1,17 @@
+[Unit]
+Description=Aaksharkul worker (BullMQ jobs)
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+User=lms
+Group=lms
+WorkingDirectory=/opt/aaksharkul/current
+EnvironmentFile=/etc/aaksharkul/app.env
+ExecStart=/opt/aaksharkul/current/node_modules/.bin/tsx --conditions=react-server worker/index.ts
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

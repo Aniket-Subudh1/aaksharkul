@@ -1,0 +1,18 @@
+[Unit]
+Description=Aaksharkul web on port %i (Next.js standalone; the firewall keeps the port inside the server)
+After=network-online.target redis-server.service
+Wants=network-online.target
+
+[Service]
+User=lms
+Group=lms
+WorkingDirectory=/opt/aaksharkul/current/.next/standalone
+EnvironmentFile=/etc/aaksharkul/app.env
+# No HOSTNAME: with 127.0.0.1 the rewrites of proxy.ts look external and loop back to the server itself.
+Environment=PORT=%i NEXT_TELEMETRY_DISABLED=1
+ExecStart=/usr/local/bin/node server.js
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
