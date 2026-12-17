@@ -603,3 +603,21 @@ Asked: "Next" (M19 T10).
 - Probes, each restored after: `listSchools` reading every workspace fails the owner's check ("structure.listSchools (A's records) showed School"); "this workspace only" in the notifications reaching every workspace fails "changed nothing of B".
 - `npx vitest run --project unit lib/tenancy.test.ts`: 6 of 6.
 
+### 2026-12-17 · M19/T10 permissions · Claude Code
+
+Asked: "Next" (M19 T10, continued).
+
+**Created** — this commit: **the permissions test** (§15.2, WSP-05).
+- `tests/integration/permissions.test.ts` (new): see M19 T10 note 2. 217 actions read from their source: 136 for any member, 8 for the account, 20 public, 11 the superadmin's, and 42 behind one of 9 permissions.
+- Docs: M19 T10 note 2.
+
+**Not done**
+- "A candidate gets NOT_FOUND or FORBIDDEN from every member action" is proved for the actions behind a permission only. The 136 member actions decide by the record they are given, which needs a valid input for each; their own tests check that (`access.test.ts` and each feature's).
+- The load test: the next commit. Nothing is pushed.
+
+**Assumptions** — none new.
+**Open questions** — none new.
+**Verification**
+- `npx vitest run --project integration tests/integration/permissions.test.ts`: 13 of 13.
+- Probe, restored after: with the wrapper's permission check switched off, 11 of the 13 fail.
+
