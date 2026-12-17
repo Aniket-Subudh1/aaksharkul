@@ -1,0 +1,14 @@
+[Unit]
+Description=A copy of the database to the bucket of copies (scripts/db-copy.ts)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=lms
+Group=lms
+WorkingDirectory=/opt/aaksharkul/current
+EnvironmentFile=/etc/aaksharkul/app.env
+EnvironmentFile=/etc/aaksharkul/backup.env
+ExecStart=/opt/aaksharkul/current/node_modules/.bin/tsx --conditions=react-server scripts/db-copy.ts
+Nice=10

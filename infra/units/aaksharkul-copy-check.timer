@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the newest copy of the database every Sunday
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

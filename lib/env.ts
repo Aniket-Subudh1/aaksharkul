@@ -56,6 +56,12 @@ const Env = z
     // the CDN. Read when the app is built (it is written into the pages), so a change needs a new build. Without it,
     // each page's own host.
     NEXT_PUBLIC_ASSET_URL: z.url().optional(),
+    // M19b (EDG-06): where the database's copies are made, and only there: a database user that may only read, and the
+    // bucket of copies with keys of its own (same store and region as S3_*).
+    BACKUP_MONGODB_URI: z.string().min(1).optional(),
+    BACKUP_S3_BUCKET: z.string().min(1).optional(),
+    BACKUP_S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    BACKUP_S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     // M19b (EDG-03): the main site's zone at Cloudflare and a token that may purge its cache. Both or neither: without
     // them nothing is cleared, as on a development machine with no edge in front.
     CLOUDFLARE_ZONE_ID: z.string().min(1).optional(),

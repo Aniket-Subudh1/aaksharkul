@@ -1,0 +1,14 @@
+[Unit]
+Description=Restore the newest copy of the database into a temporary MongoDB and count it (scripts/db-copy-check.ts)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=lms
+Group=lms
+WorkingDirectory=/opt/aaksharkul/current
+EnvironmentFile=/etc/aaksharkul/app.env
+EnvironmentFile=/etc/aaksharkul/backup.env
+ExecStart=/opt/aaksharkul/current/node_modules/.bin/tsx --conditions=react-server scripts/db-copy-check.ts
+Nice=10

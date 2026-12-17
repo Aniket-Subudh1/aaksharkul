@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { gzipSync } from 'node:zlib';
-import { MongoClient } from 'mongodb';
+import mongoose from 'mongoose';
 
 // M19b T0 (EDG-07, EDG-10): what one page costs the server and the database, for a signed-in student of the load
 // database. It reads only; the profiler it turns on for `--list` is the local load database's own.
@@ -30,7 +30,8 @@ const pages = {
 };
 const KINDS = ['find', 'aggregate', 'count', 'distinct', 'update', 'insert', 'delete', 'findAndModify', 'getMore'];
 
-const client = await MongoClient.connect(uri.href);
+// The driver mongoose carries: `mongodb` is not a dependency of its own (03 §1).
+const client = await mongoose.mongo.MongoClient.connect(uri.href);
 const db = client.db();
 
 function get(path, session) {

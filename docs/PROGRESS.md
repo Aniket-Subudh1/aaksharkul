@@ -77,6 +77,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | M19b T12's deploy under load; T8 |
 | M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
 | M19b Q7 | The DNS record `*.lms.devsomeware.com` was switched to proxied, and every school's address fails (Cloudflare's free certificate stops at one level). Back to "DNS only"? | @owner | Yes, now | students signing in at their address |
+| M19b Q8 | The database user's password was printed in the conversation of 18 Dec 2026 (M19b T10's entry). Change it in Atlas, and the address on the server and in the laptop's `.env` and `.env.local`? | @owner | Yes, now; put the new address in `/etc/aaksharkul/pending.env` as `MONGODB_URI_NEW` | — |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
 | M20 Q15–Q17 | Others see a question and its answer without a name; students never see who else is in a group; the brand's colour never changes the buttons | @owner | Yes; yes; yes | M20 T11d, T19b |
@@ -1023,3 +1024,28 @@ What differs from the test server as it runs today:
 - On the server after the switch: `systemctl restart aaksharkul-worker aaksharkul-web`; `/api/health` ok (Mongo 3 ms, Redis 2 ms). Through the app's own `lib/integrations/storage.ts`, run with the server's settings: upload 200, download 200 with the same bytes and `inline; filename="roundtrip.txt"`, delete, then 404.
 - RustFS: `systemctl is-active rustfs` inactive; nothing listens on 9000; memory in use 835 MB of 3,391.
 - `infra/caddy.json`: `caddy validate` with the server's Caddy, "Valid configuration".
+
+### 2026-12-18 · M19b/T10, the scripts · Claude Code
+
+Asked: "yes push it and start the database copies". The push (`3671658..bf75431`) deployed: `deployed bf75431`, `/api/health` ok.
+
+**Created** — New: `scripts/db-copy.ts`, `scripts/db-copy-check.ts` (`npm run db:copy`, `npm run db:copy-check`), `lib/integrations/storage-backup.test.ts`, `infra/units/aaksharkul-copy.{service,timer}`, `infra/units/aaksharkul-copy-check.{service,timer}`. Changed: `lib/integrations/storage.ts` (a `backup` target with its own bucket and keys for `downloadToFile`, `uploadFromFile`, `deleteObjects`; `listObjects`), `lib/env.ts` and `.env.example` (`BACKUP_MONGODB_URI`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`), `infra/bootstrap.sh` (MongoDB's tools 100.16.1 and `mongod` 8.0.40 from MongoDB's downloads; the timers once `/etc/aaksharkul/backup.env` exists), `infra/README.md`, `tests/load/page-cost.mjs` (the driver that comes with mongoose, `mongodb` not being a dependency of its own). Documents: `M19b-edge.md` §8.5 and T10's row, `M26-launch.md`'s note, `02-ARCHITECTURE.md` §3, `03-ENGINEERING.md` §1.1.
+
+**Not done**
+- On the server: the tools, `backup.env` and the timers (next entry).
+- A failed copy alerts nobody yet: T11.
+- The read-only database user (M19b Q1's last item) is not made; until it is, the copy reads with the app's user.
+
+**A mistake of mine, to act on.** Checking whether the server's database address names a database, my parser misread the quoted value in `/etc/aaksharkul/app.env` and printed the whole address, password included, into the conversation. The database user's password is to be changed in Atlas and the new address put on the server and in the laptop's `.env` and `.env.local` (M19b Q8). The address names no database; that is why `db-copy.ts` refuses one that does not.
+
+**Assumptions** — none new.
+
+**Open questions** — M19b Q8.
+
+**Verification**
+- `mongodump --config=<file with uri:>` works with tools 100.16.1, and reports ``done dumping `db.coll` (N documents)`` for each collection; an address with a database in its path copies only that database.
+- Against the local `lms_e2e` and the R2 bucket `aaksharkul-backups` (keys passed without being printed): `db-copy.ts` made `db/2026-12-17T18.archive.gz` (30,267 bytes, 43 collections, 700 documents) and its summary in 1 s. `db-copy-check.ts` restored it into a temporary `mongod` and found every count equal, in 6 s, leaving no process and no folder.
+- **Its first run hung**: the temporary `mongod` wrote its log to a pipe the script never read, and stopped when the pipe was full. Its log now goes to a file in the temporary folder, the tools' output that is not read is not kept, and shutdown no longer waits on a process already gone. The two stuck processes were stopped and their folder removed.
+- Probe: one count changed by one in the stored summary; the check failed with exit 1, "db/2026-12-17T18: lms_e2e.users: 38 restored, 39 copied". The test copy was removed afterwards; the bucket holds nothing.
+- `curl -I` on MongoDB's downloads: tools 100.16.1 and server 8.0.40 for `ubuntu2404-x86_64`, 200.
+- `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 772 of 772 (with the 2 new). `npm run test:integration`: 574 of 574. `bash -n infra/bootstrap.sh`: clean.

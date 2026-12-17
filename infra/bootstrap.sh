@@ -5,6 +5,10 @@
 # paid extra. Every step checks first, so it can be run again at any time. Read infra/README.md before the first run.
 set -euo pipefail
 NODE_VERSION=24.22.0
+# MongoDB's dump tools, and its server for the weekly restore check only (never run as a service); the same version as
+# Atlas.
+TOOLS_VERSION=100.16.1
+MONGOD_VERSION=8.0.40
 WEBS=(3100 3101)
 here=$(cd "$(dirname "$0")" && pwd)
 live=false
@@ -43,6 +47,17 @@ if [ "$(/usr/local/bin/node -v 2>/dev/null)" != "v$NODE_VERSION" ]; then
   arch=$(dpkg --print-architecture | sed 's/amd64/x64/')
   curl -fsSL "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-$arch.tar.xz" |
     tar -xJ -C /usr/local --strip-components=1
+fi
+
+# MongoDB's tools and server from MongoDB's own downloads, for the database's copies (scripts/db-copy*.ts).
+arch=$(uname -m)
+if [ "$(mongodump --version 2>/dev/null | head -1)" != "mongodump version: $TOOLS_VERSION" ]; then
+  curl -fsSL "https://fastdl.mongodb.org/tools/db/mongodb-database-tools-ubuntu2404-$arch-$TOOLS_VERSION.tgz" |
+    tar -xz -C /usr/local --strip-components=1 --wildcards '*/bin/*'
+fi
+if [ "$(mongod --version 2>/dev/null | head -1)" != "db version v$MONGOD_VERSION" ]; then
+  curl -fsSL "https://fastdl.mongodb.org/linux/mongodb-linux-$arch-ubuntu2404-$MONGOD_VERSION.tgz" |
+    tar -xz -C /usr/local --strip-components=1 --wildcards '*/bin/mongod'
 fi
 
 # Redis holds the job queues: it never evicts and writes every change down.
@@ -89,6 +104,12 @@ fi
 systemctl daemon-reload
 for port in "${WEBS[@]}"; do systemctl enable "aaksharkul-web@$port"; done
 systemctl enable aaksharkul-worker aaksharkul-deploy.timer caddy
+# The database's copies start once their settings are written (infra/README.md).
+if [ -f /etc/aaksharkul/backup.env ]; then
+  chown root:lms /etc/aaksharkul/backup.env
+  chmod 640 /etc/aaksharkul/backup.env
+  systemctl enable --now aaksharkul-copy.timer aaksharkul-copy-check.timer
+fi
 $live && systemctl enable --now livekit
 systemctl reload-or-restart caddy
 systemctl start aaksharkul-deploy.timer

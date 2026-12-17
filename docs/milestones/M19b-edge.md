@@ -149,10 +149,10 @@ No look changes; the browser suite's screenshots decide.
 
 | Script | Does |
 |---|---|
-| `scripts/backup.ts` | `mongodump --uri $BACKUP_MONGODB_URI --archive --gzip` with a read-only database user; sha256; counts of every collection; uploads both files with the storage adapter's backup target; removes copies older than 30 days. No `--oplog`: Free and Flex refuse it, so a copy is as of the minutes it took |
-| `scripts/restore-check.ts` | Downloads the newest copy, checks the sha256, restores it into a `mongod` it starts on `127.0.0.1` in a temporary folder, compares every collection's count with the copy's own list, prints the time taken, stops the `mongod`. Refuses any `--uri` that is not `127.0.0.1` |
+| `scripts/db-copy.ts` (`npm run db:copy`) | `mongodump --archive --gzip` with a read-only database user, the address given in a file only that user reads (never on the command line); refuses an address that names no database (without one mongodump copies `admin` too, which Atlas refuses below a dedicated plan); sha256; the documents of every collection as mongodump counted them; `db/<YYYY-MM-DDTHH>.archive.gz` and `.json` to the bucket of copies; removes copies older than 30 days; refuses a copy above 4.5 GB (one upload; R2's limit for one, 5 GiB, not verified). No `--oplog`: Free and Flex refuse it, so a copy is as of the minutes it took |
+| `scripts/db-copy-check.ts` (`npm run db:copy-check`) | Downloads the newest copy, checks its sha256, restores it into a `mongod` it starts on `127.0.0.1` in a temporary folder (its log in a file there), counts every collection against the copy's summary, prints the time taken, stops the `mongod` and removes the folder. It takes no address, so it can name no other database. Any difference: exit 1 |
 
-Both run from `infra/` timers on the server. A failed run exits non-zero and the uptime service's heartbeat is missed (EDG-09). M26 adds the record on the console and the locked bucket.
+Both run from `infra/` timers on the server (`aaksharkul-copy.timer` every six hours, `aaksharkul-copy-check.timer` every Sunday), with `/etc/aaksharkul/backup.env`. `bootstrap.sh` installs MongoDB's tools and its server (8.0.40, Atlas's version) from MongoDB's own downloads; the server never runs as a service. A failed run exits non-zero and the uptime service's heartbeat is missed (EDG-09). M26 adds the record on the console and the locked bucket.
 
 ### 8.6 The server as scripts (EDG-08)
 
@@ -212,7 +212,7 @@ One commit each. T8 to T11 need the owner's Cloudflare and Atlas accounts (§19 
 | T7 | The server as scripts | `infra/**`, `02-ARCHITECTURE.md` §3 | a fresh virtual machine reaches `/api/health` from the scripts alone | `M19b(ops): the server as scripts` |
 | T8 | Cloudflare in front | the server; `infra/Caddyfile` | §16's edge criteria | `M19b(ops): the main site behind Cloudflare` |
 | T9 | Files on R2 | the server's settings; `scripts/s3-setup.ts` run | upload and download from a school's address; RustFS stopped | `M19b(ops): files on R2` |
-| T10 | Copies of the database | `scripts/backup.ts`, `scripts/restore-check.ts`, `lib/integrations/storage.ts`, `infra/units/` | two copies six hours apart; one restore check passed | `M19b(ops): a copy of the database every six hours` |
+| T10 | Copies of the database | `scripts/db-copy.ts`, `scripts/db-copy-check.ts`, `lib/integrations/storage.ts`, `infra/units/`, `infra/bootstrap.sh` | two copies six hours apart; one restore check passed | `M19b(ops): a copy of the database every six hours` |
 | T11 | Alerts | `infra/README.md` | the owner's phone rings when the site is stopped for the test | `M19b(ops): alerts` |
 | T12 | Proof | `tests/e2e/edge.spec.ts` | EDG-04's test; a deploy during a k6 run with no failed request | `M19b(proof): nothing personal at the edge` |
 
@@ -270,4 +270,5 @@ A person walks these on the test server:
 | Q4 | Is the bar to be met on the laptop, or is a recorded limit enough until M26? | @owner | Settled 17 Dec 2026: met on the laptop (T3) | — |
 | Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Two of "Object Read & Write", one for each bucket? | @owner | Yes | — |
 | Q7 | `*.lms.devsomeware.com` is proxied, and every school's address fails. Back to "DNS only"? | @owner | Yes, now | students at their address |
+| Q8 | The database user's password was printed in the conversation (T10's entry). Change it? | @owner | Yes, now | — |
 | Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | T12's deploy under load; T8 |

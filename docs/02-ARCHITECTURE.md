@@ -93,7 +93,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   ├── index.ts                 starts the processors and registers the schedulers
 │   └── jobs/                    one file per queue: mail, compute, sync, media, test-files
 ├── scripts/                     seed · seed-load · create-admin · create-superadmin · sync-indexes · s3-setup · check-bundle
-│                                · clear-edge (M19b)
+│                                · clear-edge · db-copy · db-copy-check (M19b)
 ├── infra/                       the server as scripts: bootstrap, deploy, Caddy, the services (M19b, infra/README.md)
 ├── tests/
 │   ├── setup.ts · server-only.ts · factories.ts · next-request.ts

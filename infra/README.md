@@ -13,6 +13,8 @@ live classes, `/etc/livekit/livekit.yaml`).
 | `units/aaksharkul-web@.service` | `/etc/systemd/system/` | One web process per port: `aaksharkul-web@3100`, `aaksharkul-web@3101` |
 | `units/aaksharkul-worker.service` | `/etc/systemd/system/` | The job worker |
 | `units/aaksharkul-deploy.{service,timer}` | `/etc/systemd/system/` | The deploy, every minute |
+| `units/aaksharkul-copy.{service,timer}` | `/etc/systemd/system/` | A copy of the database every six hours to the bucket of copies (`scripts/db-copy.ts`) |
+| `units/aaksharkul-copy-check.{service,timer}` | `/etc/systemd/system/` | Every Sunday, the newest copy restored into a temporary MongoDB and counted (`scripts/db-copy-check.ts`) |
 | `units/livekit.service`, `livekit.example.yaml` | with `--live` | The live classes' media server and its settings, to fill in |
 
 The domains in `caddy.json` and `livekit.example.yaml` are the test server's (`lms.devsomeware.com`, its addresses
@@ -31,6 +33,14 @@ The domains in `caddy.json` and `livekit.example.yaml` are the test server's (`l
 The recorder of live classes (LiveKit Egress) runs in Docker beside LiveKit and is set up by hand when a workspace pays
 for recordings: `docker run -d --name livekit-egress --restart unless-stopped --network host -e
 EGRESS_CONFIG_FILE=/etc/egress/egress.yaml -v /etc/livekit/egress.yaml:/etc/egress/egress.yaml livekit/egress:v1.15.0`.
+
+## The database's copies
+
+`/etc/aaksharkul/backup.env`, written by hand (root, readable by the `lms` group), holds `BACKUP_MONGODB_URI` (a
+database user that may only read, with the database named in the address, as in `…/test`), `BACKUP_S3_BUCKET` and that
+bucket's own keys. `bootstrap.sh` then starts both timers. By hand: `systemctl start aaksharkul-copy` and
+`journalctl -u aaksharkul-copy`. To restore a copy for real, read `scripts/db-copy-check.ts`: it shows the
+`mongorestore` call; point it at a new, empty database, never over the live one.
 
 ## Changing what runs
 

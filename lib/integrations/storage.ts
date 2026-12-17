@@ -3,25 +3,44 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { DeleteObjectsCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { log } from '@/lib/log';
 
 let client: S3Client | undefined;
+let backupClient: S3Client | undefined;
 
-function s3(): S3Client {
-  client ??= new S3Client({
+const clientWith = (accessKeyId: string, secretAccessKey: string) =>
+  new S3Client({
     region: env().S3_REGION,
     endpoint: env().S3_ENDPOINT,
     forcePathStyle: env().S3_FORCE_PATH_STYLE,
-    credentials: {
-      accessKeyId: env().S3_ACCESS_KEY_ID,
-      secretAccessKey: env().S3_SECRET_ACCESS_KEY,
-    },
+    credentials: { accessKeyId, secretAccessKey },
   });
+
+function s3(): S3Client {
+  client ??= clientWith(env().S3_ACCESS_KEY_ID, env().S3_SECRET_ACCESS_KEY);
   return client;
+}
+
+// M19b (EDG-06): the bucket of the database's copies, with keys of its own, set only where the copies are made. Same
+// store and region as the app's bucket.
+export type StorageTarget = 'app' | 'backup';
+
+function bucketOf(target: StorageTarget): { s3: S3Client; bucket: string } {
+  if (target === 'app') return { s3: s3(), bucket: env().S3_BUCKET };
+  const { BACKUP_S3_BUCKET: bucket, BACKUP_S3_ACCESS_KEY_ID: id, BACKUP_S3_SECRET_ACCESS_KEY: secret } = env();
+  if (!bucket || !id || !secret) throw new Error('BACKUP_S3_BUCKET and its keys are not set');
+  backupClient ??= clientWith(id, secret);
+  return { s3: backupClient, bucket };
 }
 
 function integrationFailure(operation: string, fields: Record<string, unknown>, error: unknown): never {
@@ -71,14 +90,15 @@ export async function presignDownload(key: string, fileName: string): Promise<st
   }
 }
 
-export async function deleteObjects(keys: string[]): Promise<void> {
+export async function deleteObjects(keys: string[], target: StorageTarget = 'app'): Promise<void> {
   if (keys.length === 0) return;
+  const { s3: store, bucket } = bucketOf(target);
   try {
     for (let index = 0; index < keys.length; index += 1000) {
       const chunk = keys.slice(index, index + 1000);
-      await s3().send(
+      await store.send(
         new DeleteObjectsCommand({
-          Bucket: env().S3_BUCKET,
+          Bucket: bucket,
           Delete: { Objects: chunk.map((Key) => ({ Key })) },
         }),
       );
@@ -88,10 +108,12 @@ export async function deleteObjects(keys: string[]): Promise<void> {
   }
 }
 
-// Worker only (transcode). Both stream through the disk: a lecture original can be 2 GB.
-export async function downloadToFile(key: string, path: string): Promise<void> {
+// Worker and scripts only (transcode, the database's copies). Both stream through the disk: a lecture original can be
+// 2 GB.
+export async function downloadToFile(key: string, path: string, target: StorageTarget = 'app'): Promise<void> {
+  const { s3: store, bucket } = bucketOf(target);
   try {
-    const { Body } = await s3().send(new GetObjectCommand({ Bucket: env().S3_BUCKET, Key: key }));
+    const { Body } = await store.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
     // Under Node the SDK returns the HTTP response stream (a Readable).
     if (!(Body instanceof Readable)) throw new Error('The object body is not a Node stream.');
     await pipeline(Body, createWriteStream(path));
@@ -100,12 +122,18 @@ export async function downloadToFile(key: string, path: string): Promise<void> {
   }
 }
 
-export async function uploadFromFile(key: string, path: string, contentType: string): Promise<void> {
+export async function uploadFromFile(
+  key: string,
+  path: string,
+  contentType: string,
+  target: StorageTarget = 'app',
+): Promise<void> {
+  const { s3: store, bucket } = bucketOf(target);
   try {
     const { size } = await stat(path);
-    await s3().send(
+    await store.send(
       new PutObjectCommand({
-        Bucket: env().S3_BUCKET,
+        Bucket: bucket,
         Key: key,
         Body: createReadStream(path),
         ContentLength: size,
@@ -115,4 +143,29 @@ export async function uploadFromFile(key: string, path: string, contentType: str
   } catch (error) {
     integrationFailure('uploadFromFile', { key, path, contentType }, error);
   }
+}
+
+export type StoredObject = { key: string; size: number; modifiedAt: Date };
+
+// Every object under a prefix, for the scripts that keep the database's copies (a few hundred at most).
+export async function listObjects(prefix: string, target: StorageTarget): Promise<StoredObject[]> {
+  const { s3: store, bucket } = bucketOf(target);
+  const found: StoredObject[] = [];
+  try {
+    let token: string | undefined;
+    do {
+      const page = await store.send(
+        new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }),
+      );
+      for (const object of page.Contents ?? []) {
+        if (object.Key && object.LastModified) {
+          found.push({ key: object.Key, size: object.Size ?? 0, modifiedAt: object.LastModified });
+        }
+      }
+      token = page.NextContinuationToken;
+    } while (token);
+  } catch (error) {
+    integrationFailure('listObjects', { prefix }, error);
+  }
+  return found;
 }
