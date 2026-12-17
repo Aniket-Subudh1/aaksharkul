@@ -12,6 +12,7 @@ import { RecordingList } from '@/components/recording-list';
 import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { requireModule } from '@/lib/auth/modules';
 import { getMeeting, type GuestState, type Person } from '@/lib/data/meetings';
 import { formatDay, formatTime } from '@/lib/format';
 import { BRAND } from '@/lib/schemas/common';
@@ -56,6 +57,7 @@ function People({ people, empty, share }: { people: Person[]; empty: string; sha
 // M03c T4: one meeting — when, who, and for its hosts the guests and where each stands; the room opens in a new tab.
 async function Meeting({ params }: { params: PageProps<'/meetings/[meetingId]'>['params'] }) {
   await connection();
+  await requireModule('live');
   const { meetingId } = await params;
   const meeting = await getMeeting(meetingId);
   const { session } = meeting;

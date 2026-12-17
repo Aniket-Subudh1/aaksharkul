@@ -303,7 +303,7 @@ type ActionResult<T> =
 | `VALIDATION` | Input failed Zod or a rule about the input | "Please correct the highlighted fields." | 400 |
 | `UNAUTHENTICATED` | No valid session | "Please sign in again." | 401 |
 | `FORBIDDEN` | Role not allowed | "You do not have access to this action." | 403 |
-| `NOT_FOUND` | Record missing (actions only; pages use `notFound()`) | "User not found." | 404 |
+| `NOT_FOUND` | Record missing (actions only; pages use `notFound()`), or the action's module is off (M20) | "User not found."; "This is not available in this workspace." | 404 |
 | `CONFLICT` | Uniqueness, a reference, or a state that forbids it | "This account is disabled. Enable it first." | 409 (the mobile API sends code `CLOSED`) |
 | `LOCKED` | The class's marks are locked | "Marks for this course are locked." | 423 |
 | `CLOSED` | Outside an allowed time window | "This assessment closed at 5:00 PM." | 409 |
@@ -389,7 +389,7 @@ Queues, their jobs and the six schedulers: `02-ARCHITECTURE.md` §11. Concurrenc
 | `compute/lockOffering`, `compute/gradeSheets` | `lock-<runId>-<offeringId>`, `gs-<runId>` |
 | `compute/liveControl` | none, each control its own job; 3 tries, 2 s apart |
 
-Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.ts`). Ids are built from record ids, which are unique on the platform, joined with `-`: BullMQ 6 rejects `:`. A sweep's per-workspace job is `<name>-<workspaceId>-<run>`.
+Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.ts`). Ids are built from record ids, which are unique on the platform, joined with `-`: BullMQ 6 rejects `:`. A sweep's per-workspace job is `<name>-<workspaceId>-<run>`. M20: a job of a module the workspace does not have is skipped (`runInWorkspace`, `worker/gate.ts`: logged as `job.skipped`, completed, never retried), and a sweep visits only the workspaces that store one of its modules (02 §10).
 
 ### 4.6 Notification kinds — `lib/models/notification.ts`, `notify` in `lib/data/notify.ts`
 

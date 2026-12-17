@@ -12,6 +12,7 @@ import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { requireModule } from '@/lib/auth/modules';
 import { listTests, type TestList } from '@/lib/data/assessments';
 import { formatDateTime, formatDuration, MODE_LABEL, statusTone } from '@/lib/format';
 import { ASSESSMENT_MODES, ASSESSMENT_STATES } from '@/lib/schemas/assessment';
@@ -35,6 +36,7 @@ export default function TestsPage({ searchParams }: PageProps<'/tests'>) {
 // TP-02: tests outside any course. Staff make and run their own; everyone sees the tests a share link let them into.
 async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['searchParams'] }) {
   await connection();
+  await requireModule('tests');
   const { page, view, q, mode, state, new: open } = Search.parse(await searchParams);
   const list = await listTests(view ?? 'own', { q, mode, state }, page);
   const query = {

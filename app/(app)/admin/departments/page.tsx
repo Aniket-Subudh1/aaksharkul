@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { requireModule } from '@/lib/auth/modules';
 import { listDepartments, listSchools, type DepartmentRow, type SchoolRow } from '@/lib/data/structure';
 import { statusTone } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -31,6 +32,7 @@ export default function DepartmentsPage({ searchParams }: PageProps<'/admin/depa
 
 async function Departments({ searchParams }: { searchParams: PageProps<'/admin/departments'>['searchParams'] }) {
   'use cache: private';
+  await requireModule('structure');
   cacheLife('screen');
   const { page } = Search.parse(await searchParams);
   const [{ rows, total }, schools] = await Promise.all([listDepartments(page), listSchools()]);

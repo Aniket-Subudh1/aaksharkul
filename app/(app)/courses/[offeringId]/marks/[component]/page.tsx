@@ -12,6 +12,7 @@ import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { requireModule } from '@/lib/auth/modules';
 import { getRubricSheet, type RubricSheet } from '@/lib/data/marks';
 import { addedUp } from '@/lib/domain/evaluation';
 import { formatMarks, formatPct } from '@/lib/format';
@@ -45,6 +46,7 @@ async function Rubric({
   searchParams: PageProps<'/courses/[offeringId]/marks/[component]'>['searchParams'];
 }) {
   await connection();
+  await requireModule('evaluation');
   const { offeringId, component: raw } = await params;
   const component = z.enum(RUBRIC_COMPONENTS).safeParse(raw);
   if (!component.success) notFound();

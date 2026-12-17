@@ -674,6 +674,9 @@ const TABLE: Record<string, Entry> = {
   },
   'workspaces.workspacesOf': { a: (c) => workspaces.workspacesOf(id(c.shared)), own: true },
   'workspaces.landingOf': { a: (c) => workspaces.landingOf(id(c.shared)) },
+  'workspaces.modulesOf': {
+    skip: 'a workspace’s modules by its id, for a link opened signed out and a job (modules.test.ts)',
+  },
 };
 
 const MODULES: Record<string, Record<string, unknown>> = {

@@ -73,42 +73,45 @@ async function tellStudents(offeringId: string, kind: NotificationKind, title: s
 }
 
 // CRS-04, T3.
-export const scheduleSession = action({ input: ScheduleSession, can: 'member' }, async (input, viewer) => {
-  await requireInstructor(viewer, input.offeringId);
-  await db();
-  const offering = await getOffering(input.offeringId);
-  if (offering.status !== 'active') {
-    throw new AppError('CLOSED', 'Live classes can be scheduled once the course is active.');
-  }
-  const { start, end } = slot(input);
-  notInPast(start, new Date());
-  if ((await LiveSession.countDocuments({ offeringId: input.offeringId })) >= MAX_SESSIONS) {
-    throw new AppError('CONFLICT', `A course holds at most ${MAX_SESSIONS} live classes.`);
-  }
-  const _id = new Types.ObjectId();
-  await LiveSession.create({
-    _id,
-    offeringId: input.offeringId,
-    kind: 'class',
-    title: input.title,
-    scheduledStart: start,
-    scheduledEnd: end,
-    roomName: `ls-${_id}`,
-    // ATT-03: attendance on a skill course is always derived from time in class.
-    attendanceMode: offering.category === 'skill' ? 'derived' : input.attendanceMode,
-    createdBy: viewer.id,
-  });
-  await tellStudents(
-    input.offeringId,
-    'live.scheduled',
-    `${input.title} — ${when(start)} (${offering.title})`,
-    String(_id),
-  );
-  refresh();
-});
+export const scheduleSession = action(
+  { input: ScheduleSession, can: 'member', module: 'live' },
+  async (input, viewer) => {
+    await requireInstructor(viewer, input.offeringId);
+    await db();
+    const offering = await getOffering(input.offeringId);
+    if (offering.status !== 'active') {
+      throw new AppError('CLOSED', 'Live classes can be scheduled once the course is active.');
+    }
+    const { start, end } = slot(input);
+    notInPast(start, new Date());
+    if ((await LiveSession.countDocuments({ offeringId: input.offeringId })) >= MAX_SESSIONS) {
+      throw new AppError('CONFLICT', `A course holds at most ${MAX_SESSIONS} live classes.`);
+    }
+    const _id = new Types.ObjectId();
+    await LiveSession.create({
+      _id,
+      offeringId: input.offeringId,
+      kind: 'class',
+      title: input.title,
+      scheduledStart: start,
+      scheduledEnd: end,
+      roomName: `ls-${_id}`,
+      // ATT-03: attendance on a skill course is always derived from time in class.
+      attendanceMode: offering.category === 'skill' ? 'derived' : input.attendanceMode,
+      createdBy: viewer.id,
+    });
+    await tellStudents(
+      input.offeringId,
+      'live.scheduled',
+      `${input.title} — ${when(start)} (${offering.title})`,
+      String(_id),
+    );
+    refresh();
+  },
+);
 
 // M03 decision 1: a class can be changed until it starts; students are told when its title or time changes.
-export const updateSession = action({ input: UpdateSession, can: 'member' }, async (input, viewer) => {
+export const updateSession = action({ input: UpdateSession, can: 'member', module: 'live' }, async (input, viewer) => {
   await requireInstructor(viewer, input.offeringId);
   await db();
   const [offering, current] = await Promise.all([
@@ -144,30 +147,33 @@ export const updateSession = action({ input: UpdateSession, can: 'member' }, asy
   refresh();
 });
 
-export const cancelSession = action({ input: SessionRef, can: 'member' }, async ({ offeringId, sessionId }, viewer) => {
-  await requireInstructor(viewer, offeringId);
-  await db();
-  const [offering, session] = await Promise.all([getOffering(offeringId), findSession(offeringId, sessionId)]);
-  const written = await LiveSession.updateOne(
-    { _id: sessionId, status: 'scheduled' },
-    { $set: { status: 'cancelled' } },
-  );
-  if (written.matchedCount === 1) {
-    await tellStudents(
-      offeringId,
-      'live.cancelled',
-      `${session.title} on ${when(session.scheduledStart)} is cancelled (${offering.title})`,
-      sessionId,
+export const cancelSession = action(
+  { input: SessionRef, can: 'member', module: 'live' },
+  async ({ offeringId, sessionId }, viewer) => {
+    await requireInstructor(viewer, offeringId);
+    await db();
+    const [offering, session] = await Promise.all([getOffering(offeringId), findSession(offeringId, sessionId)]);
+    const written = await LiveSession.updateOne(
+      { _id: sessionId, status: 'scheduled' },
+      { $set: { status: 'cancelled' } },
     );
-  } else if (session.status !== 'cancelled') {
-    throw new AppError('CLOSED', 'This class has already started. End it instead.');
-  }
-  refresh();
-});
+    if (written.matchedCount === 1) {
+      await tellStudents(
+        offeringId,
+        'live.cancelled',
+        `${session.title} on ${when(session.scheduledStart)} is cancelled (${offering.title})`,
+        sessionId,
+      );
+    } else if (session.status !== 'cancelled') {
+      throw new AppError('CLOSED', 'This class has already started. End it instead.');
+    }
+    refresh();
+  },
+);
 
 // M03b T6: a cancelled class goes back on the timetable while its start is still ahead; students are told.
 export const restoreSession = action(
-  { input: SessionRef, can: 'member' },
+  { input: SessionRef, can: 'member', module: 'live' },
   async ({ offeringId, sessionId }, viewer) => {
     await requireInstructor(viewer, offeringId);
     await db();
@@ -195,93 +201,102 @@ export const restoreSession = action(
 
 // M03b T6: a class that never ran — cancelled, or not held by its end — and has no attendance row can be
 // removed for good, audited. A class that is still ahead is cancelled first, so its students are told.
-export const deleteSession = action({ input: SessionRef, can: 'member' }, async ({ offeringId, sessionId }, viewer) => {
-  await requireInstructor(viewer, offeringId);
-  await db();
-  const session = await findSession(offeringId, sessionId);
-  const now = new Date();
-  const neverRan =
-    !session.startedAt &&
-    (session.status === 'cancelled' || (session.status === 'scheduled' && session.scheduledEnd < now));
-  if (!neverRan) {
-    throw new AppError(
-      'CLOSED',
-      session.status === 'scheduled'
-        ? 'Cancel the class first, so its students are told.'
-        : 'A class that ran is kept with its attendance.',
-    );
-  }
-  if (await Attendance.exists({ sessionId })) {
-    throw new AppError('CLOSED', 'This class has attendance, so it is kept.');
-  }
-  await mongoose.connection.transaction(async (txn) => {
-    const removed = await LiveSession.deleteOne(
-      {
-        _id: sessionId,
-        startedAt: null,
-        $or: [{ status: 'cancelled' }, { status: 'scheduled', scheduledEnd: { $lt: now } }],
-      },
-      { session: txn },
-    );
-    if (removed.deletedCount === 0) throw new AppError('CONFLICT', 'The class changed meanwhile. Reload the page.');
-    await writeAudit(
-      {
-        actorId: viewer.id,
-        action: 'live.deleted',
-        entity: 'live_session',
-        entityId: sessionId,
-        offeringId,
-        before: { title: session.title, status: session.status, scheduledStart: session.scheduledStart },
-      },
-      txn,
-    );
-  });
-  refresh();
-});
+export const deleteSession = action(
+  { input: SessionRef, can: 'member', module: 'live' },
+  async ({ offeringId, sessionId }, viewer) => {
+    await requireInstructor(viewer, offeringId);
+    await db();
+    const session = await findSession(offeringId, sessionId);
+    const now = new Date();
+    const neverRan =
+      !session.startedAt &&
+      (session.status === 'cancelled' || (session.status === 'scheduled' && session.scheduledEnd < now));
+    if (!neverRan) {
+      throw new AppError(
+        'CLOSED',
+        session.status === 'scheduled'
+          ? 'Cancel the class first, so its students are told.'
+          : 'A class that ran is kept with its attendance.',
+      );
+    }
+    if (await Attendance.exists({ sessionId })) {
+      throw new AppError('CLOSED', 'This class has attendance, so it is kept.');
+    }
+    await mongoose.connection.transaction(async (txn) => {
+      const removed = await LiveSession.deleteOne(
+        {
+          _id: sessionId,
+          startedAt: null,
+          $or: [{ status: 'cancelled' }, { status: 'scheduled', scheduledEnd: { $lt: now } }],
+        },
+        { session: txn },
+      );
+      if (removed.deletedCount === 0) throw new AppError('CONFLICT', 'The class changed meanwhile. Reload the page.');
+      await writeAudit(
+        {
+          actorId: viewer.id,
+          action: 'live.deleted',
+          entity: 'live_session',
+          entityId: sessionId,
+          offeringId,
+          before: { title: session.title, status: session.status, scheduledStart: session.scheduledStart },
+        },
+        txn,
+      );
+    });
+    refresh();
+  },
+);
 
 // T3: from 15 minutes before the start until the scheduled end; a second click finds the class live.
-export const startSession = action({ input: SessionRef, can: 'member' }, async ({ offeringId, sessionId }, viewer) => {
-  await requireInstructor(viewer, offeringId);
-  await db();
-  const [offering, session] = await Promise.all([getOffering(offeringId), findSession(offeringId, sessionId)]);
-  if (session.status === 'live') return refresh();
-  if (session.status !== 'scheduled') throw new AppError('CLOSED', 'This class has already ended or was cancelled.');
-  const now = new Date();
-  if (now.getTime() < session.scheduledStart.getTime() - START_EARLY_MS) {
-    throw new AppError(
-      'CLOSED',
-      `You can start this class from ${formatDateTime(new Date(session.scheduledStart.getTime() - START_EARLY_MS))}.`,
+export const startSession = action(
+  { input: SessionRef, can: 'member', module: 'live' },
+  async ({ offeringId, sessionId }, viewer) => {
+    await requireInstructor(viewer, offeringId);
+    await db();
+    const [offering, session] = await Promise.all([getOffering(offeringId), findSession(offeringId, sessionId)]);
+    if (session.status === 'live') return refresh();
+    if (session.status !== 'scheduled') throw new AppError('CLOSED', 'This class has already ended or was cancelled.');
+    const now = new Date();
+    if (now.getTime() < session.scheduledStart.getTime() - START_EARLY_MS) {
+      throw new AppError(
+        'CLOSED',
+        `You can start this class from ${formatDateTime(new Date(session.scheduledStart.getTime() - START_EARLY_MS))}.`,
+      );
+    }
+    if (now > session.scheduledEnd) {
+      throw new AppError('CLOSED', 'The time for this class has passed. Schedule it again.');
+    }
+    const written = await LiveSession.updateOne(
+      { _id: sessionId, status: 'scheduled' },
+      { $set: { status: 'live', startedAt: now } },
     );
-  }
-  if (now > session.scheduledEnd) {
-    throw new AppError('CLOSED', 'The time for this class has passed. Schedule it again.');
-  }
-  const written = await LiveSession.updateOne(
-    { _id: sessionId, status: 'scheduled' },
-    { $set: { status: 'live', startedAt: now } },
-  );
-  if (written.matchedCount === 1) {
-    await tellStudents(
-      offeringId,
-      'live.started',
-      `${session.title} has started — join now (${offering.title})`,
-      sessionId,
-    );
-  }
-  refresh();
-});
+    if (written.matchedCount === 1) {
+      await tellStudents(
+        offeringId,
+        'live.started',
+        `${session.title} has started — join now (${offering.title})`,
+        sessionId,
+      );
+    }
+    refresh();
+  },
+);
 
 // T3: from the class page; the room's own "End class for everyone" is endRoom (app/(room)/actions.ts).
-export const endSession = action({ input: SessionRef, can: 'member' }, async ({ offeringId, sessionId }, viewer) => {
-  await requireInstructor(viewer, offeringId);
-  await db();
-  await endLiveSession(await findSession(offeringId, sessionId));
-  refresh();
-});
+export const endSession = action(
+  { input: SessionRef, can: 'member', module: 'live' },
+  async ({ offeringId, sessionId }, viewer) => {
+    await requireInstructor(viewer, offeringId);
+    await db();
+    await endLiveSession(await findSession(offeringId, sessionId));
+    refresh();
+  },
+);
 
 // ATT-01, T7: only the students whose mark changes are written, with one audit entry for the save.
 export const markAttendance = action(
-  { input: MarkAttendance, can: 'member' },
+  { input: MarkAttendance, can: 'member', module: 'live' },
   async ({ offeringId, sessionId, marks }, viewer) => {
     await requireInstructor(viewer, offeringId);
     await db();

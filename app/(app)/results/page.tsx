@@ -4,6 +4,7 @@ import { EmptyState } from '@/components/data-table';
 import { GradeSheetCard } from '@/components/grade-sheet';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
+import { requireModule } from '@/lib/auth/modules';
 import { getMyResults } from '@/lib/data/exams';
 
 export const metadata: Metadata = { title: 'Results' };
@@ -15,6 +16,7 @@ export default function ResultsPage() {
 // DSH-07 (mock-up E5 B): a student's published grade sheets, newest term first.
 async function Results() {
   await connection();
+  await requireModule('evaluation');
   const sheets = await getMyResults();
   return (
     <>

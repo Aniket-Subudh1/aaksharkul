@@ -356,7 +356,7 @@ export const addFromBank = action({ input: AddFromBank, can: 'member' }, async (
 // draft until the teacher saves it in its dialog or approves them all, and publishing is refused meanwhile, so only a
 // draft test takes them.
 // Only the topic, the chosen outcomes' statements and the level are sent. Limited as AI suggestions.
-export const draftIntoTest = action({ input: DraftIntoTest, can: 'member' }, async (input, viewer) => {
+export const draftIntoTest = action({ input: DraftIntoTest, can: 'member', module: 'ai' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (assessment.status !== 'draft') {
     throw new AppError('CONFLICT', 'AI drafts go into a test before it is published. Draft into the bank instead.');
@@ -936,7 +936,7 @@ const textOf = (doc: unknown) => {
 // Nothing is stored and no mark changes: the grader accepts a suggestion into the mark box and saves the form, which
 // `gradeSubmission` checks and audits as always. Sent: the questions, model answers, criteria and the answers' text,
 // never the student's name, roll number or email. A suggestion outside the question's marks is dropped.
-export const suggestMarks = action({ input: SuggestMarks, can: 'member' }, async (input, viewer) => {
+export const suggestMarks = action({ input: SuggestMarks, can: 'member', module: 'ai' }, async (input, viewer) => {
   await db();
   const attempt = await Submission.findById(input.submissionId, {
     assessmentId: 1,

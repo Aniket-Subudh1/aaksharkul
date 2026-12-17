@@ -2,6 +2,7 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId } from 'mongoose';
 import { instructs, offeringAccess, scopeDepartments } from '@/lib/auth/access';
+import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { attainmentSettings } from '@/lib/data/attainment';
 import { db } from '@/lib/db';
@@ -32,6 +33,7 @@ export type OfferingAttainmentView = { canRecompute: boolean; record: Attainment
 // someone with no access to the offering a 404.
 export async function getOfferingAttainment(offeringId: string): Promise<OfferingAttainmentView | null> {
   const viewer = await requireViewer('member');
+  await requireModule('outcomes');
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') return null;
   const [offering, doc] = await Promise.all([
@@ -91,6 +93,7 @@ export async function getProgramAttainment(input: {
   termId?: string;
 }): Promise<ProgramAttainment> {
   const viewer = await requireViewer('reports.view');
+  await requireModule('outcomes');
   if (![input.programId, input.batchId, input.termId ?? input.batchId].every(isValidObjectId)) notFound();
   await db();
   const program = await Program.findById(input.programId, {
@@ -177,6 +180,7 @@ export async function getAttainmentFilters(filter: {
   termId?: string;
 }): Promise<AttainmentFilters> {
   const viewer = await requireViewer('reports.view');
+  await requireModule('outcomes');
   await db();
   const departments = await scopeDepartments(viewer, 'reports.view');
   const [programs, terms] = await Promise.all([

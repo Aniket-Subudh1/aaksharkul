@@ -9,6 +9,7 @@ import { GradeSheetCard } from '@/components/grade-sheet';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { Button } from '@/components/ui/button';
+import { requireModule } from '@/lib/auth/modules';
 import { getBatchSheet } from '@/lib/data/exams';
 import { objectId } from '@/lib/schemas/common';
 
@@ -33,6 +34,7 @@ async function BatchSheet({
   searchParams: PageProps<'/admin/exams/[batchId]/[studentId]'>['searchParams'];
 }) {
   await connection();
+  await requireModule('evaluation');
   const { batchId, studentId } = await params;
   const { term } = Search.parse(await searchParams);
   const sheet = await getBatchSheet(batchId, studentId, term);

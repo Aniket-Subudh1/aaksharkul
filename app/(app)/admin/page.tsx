@@ -6,6 +6,7 @@ import { ArrowRightIcon } from '@phosphor-icons/react/ssr';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
+import { requireModule } from '@/lib/auth/modules';
 import { getStructureCounts } from '@/lib/data/structure';
 
 export const metadata: Metadata = { title: 'Academic structure' };
@@ -44,6 +45,7 @@ export default function AdminPage() {
 
 async function Admin() {
   'use cache: private';
+  await requireModule('structure');
   cacheLife('screen');
   const counts = await getStructureCounts();
   return (

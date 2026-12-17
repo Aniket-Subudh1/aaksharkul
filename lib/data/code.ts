@@ -1,4 +1,5 @@
 import 'server-only';
+import { requireModule } from '@/lib/auth/modules';
 import { getSettings } from '@/lib/data/settings';
 import { testStatus } from '@/lib/domain/code';
 import { AppError } from '@/lib/errors';
@@ -26,6 +27,7 @@ export async function runSamples(
   limits: { runnerLanguageId: number; timeLimitSec: number; memoryKb: number },
   source: string,
 ): Promise<SampleRun[]> {
+  await requireModule('lab');
   const runs = await runBatch(samples.map((sample) => ({ ...limits, source, stdin: sample.input })));
   return samples.map((sample, i) => {
     const run = runs[i];

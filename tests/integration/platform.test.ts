@@ -214,7 +214,7 @@ describe('workspaces (J8 steps 1 to 3)', () => {
     expect(owner).toMatchObject({ workspace: null, suspended: { name: 'Closed For Now' } });
     expect(await loadViewer(String(school.owner._id), school.owner.sessionVersion, { slug: school.slug })).toBeNull();
     const swept: string[] = [];
-    await forEachWorkspace(async (id) => swept.push(id));
+    await forEachWorkspace('activityDay', async (id) => swept.push(id));
     expect(swept).not.toContain(school.id);
     expect(await platformRestore(form(ref))).toMatchObject({ ok: true });
     expect(await Workspace.findById(school.id).lean()).not.toHaveProperty('suspendedReason');

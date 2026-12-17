@@ -25,6 +25,7 @@ import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { requireModule } from '@/lib/auth/modules';
 import { cn } from '@/lib/cn';
 import { START_EARLY_MS, listSessions, type LiveSessionRow, type PastSession, type SessionList } from '@/lib/data/live';
 import { attendancePct } from '@/lib/domain/attendance';
@@ -51,6 +52,7 @@ async function Live({
   searchParams: PageProps<'/courses/[offeringId]/live'>['searchParams'];
 }) {
   await connection();
+  await requireModule('live');
   const { offeringId } = await params;
   const { page, up } = Search.parse(await searchParams);
   const list = await listSessions(offeringId, page, up);

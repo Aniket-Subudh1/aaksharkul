@@ -10,6 +10,7 @@ import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { requireModule } from '@/lib/auth/modules';
 import { listMeetings, type MeetingRow } from '@/lib/data/meetings';
 import { formatDay, formatTime } from '@/lib/format';
 import { BRAND, page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -34,6 +35,7 @@ const STATE: Record<MeetingRow['state'], string> = {
 // M03c T4, mock-up R2-A: the meetings the viewer hosts or is invited to; staff schedule new ones.
 async function Meetings({ searchParams }: { searchParams: PageProps<'/meetings'>['searchParams'] }) {
   await connection();
+  await requireModule('live');
   const { page, up } = Search.parse(await searchParams);
   const list = await listMeetings(up, page);
   const columns = (past: boolean) => [

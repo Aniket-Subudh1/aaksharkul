@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { can } from '@/lib/auth/access';
+import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { listTermsForSelect } from '@/lib/data/offerings';
 import { listDepartmentsForSelect } from '@/lib/data/structure';
@@ -34,6 +35,7 @@ export default function CoursesPage({ searchParams }: PageProps<'/courses'>) {
 
 async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['searchParams'] }) {
   'use cache: private';
+  await requireModule('courses');
   cacheLife('screen');
   const viewer = await requireViewer('member');
   const { page, q, term, department } = Search.parse(await searchParams);

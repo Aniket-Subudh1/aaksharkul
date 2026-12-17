@@ -31,6 +31,7 @@ import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { requireModule } from '@/lib/auth/modules';
 import { getPlanView, type CalendarRow, type CoursePlan } from '@/lib/data/classroom';
 import { istDateToDate, istWeekStart } from '@/lib/domain/time';
 import { cn } from '@/lib/cn';
@@ -69,6 +70,7 @@ async function Plan({
   searchParams: PageProps<'/courses/[offeringId]/plan'>['searchParams'];
 }) {
   'use cache: private';
+  await requireModule('structure');
   cacheLife('screen');
   const { offeringId } = await params;
   const open = Search.parse(await searchParams).new;

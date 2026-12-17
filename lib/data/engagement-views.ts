@@ -2,6 +2,7 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
 import { departmentScope, offeringAccess, scopeFilter, type DepartmentScope } from '@/lib/auth/access';
+import { hasModule, requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import {
@@ -60,6 +61,7 @@ export type StudentEngagementView = {
 // signal. A student never opens it (engagement is not shown to students), nor anyone outside the class.
 export async function getStudentEngagement(offeringId: string, studentId: string): Promise<StudentEngagementView> {
   const viewer = await requireViewer('member');
+  await requireModule('engagement');
   if ((await offeringAccess(viewer, offeringId)) === 'learn' || !isValidObjectId(studentId)) notFound();
   await db();
   const [offering, enrolment, user] = await Promise.all([
@@ -228,6 +230,7 @@ export async function getEngagementReport(
   page: number,
 ): Promise<EngagementReport> {
   const viewer = await requireViewer('reports.view');
+  await requireModule('engagement');
   await db();
   const [terms, scope] = await Promise.all([
     Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean(),
@@ -360,6 +363,7 @@ export type EngagementCourse = { id: string; title: string; students: number; sc
 // { offeringId, status }). Whoever oversees every course has the reports instead.
 export async function getHomeEngagement(): Promise<{ teaching: EngagementCourse[]; department: EngagementCourse[] }> {
   const viewer = await requireViewer('member');
+  if (!(await hasModule('engagement'))) return { teaching: [], department: [] };
   const reach = (
     await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')])
   ).flatMap((filter) => filter?.$or ?? []);
@@ -435,6 +439,7 @@ export async function explainStudentEngagement(
   view: StudentEngagementView,
 ): Promise<{ text: string } | { text: null; reason: string }> {
   const viewer = await requireViewer('member');
+  await requireModule('engagement');
   if (!view.live?.band) return { text: null, reason: 'There is no score to explain yet.' };
   try {
     await limit('ai', viewer.id, 30, 60 * 60_000);

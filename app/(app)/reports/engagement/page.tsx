@@ -11,6 +11,7 @@ import { PageIcon } from '@/components/page-icon';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
+import { requireModule } from '@/lib/auth/modules';
 import { getEngagementReport, type EngagementReport } from '@/lib/data/engagement-views';
 import { cn } from '@/lib/cn';
 import { formatPct } from '@/lib/format';
@@ -39,6 +40,7 @@ const one = (value: number) => String(Math.round(value * 10) / 10);
 // any department for an admin — each linking to its People tab (its low band when it has one).
 async function Report({ searchParams }: { searchParams: PageProps<'/reports/engagement'>['searchParams'] }) {
   await connection();
+  await requireModule('engagement');
   const { page, term, department, category } = Search.parse(await searchParams);
   const report = await getEngagementReport({ termId: term, departmentId: department, category }, page);
   const query = {

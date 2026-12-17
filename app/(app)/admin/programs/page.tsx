@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { requireModule } from '@/lib/auth/modules';
 import { getStructureCounts, listDepartmentsForSelect, listPrograms } from '@/lib/data/structure';
 import { statusTone } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -38,6 +39,7 @@ export default function ProgramsPage({ searchParams }: PageProps<'/admin/program
 
 async function Programs({ searchParams }: { searchParams: PageProps<'/admin/programs'>['searchParams'] }) {
   'use cache: private';
+  await requireModule('structure');
   cacheLife('screen');
   const { page, q, department, status } = Search.parse(await searchParams);
   const [{ rows, total }, departments, counts] = await Promise.all([

@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { z } from 'zod';
 import { CourseSyllabus } from '@/components/course-syllabus';
 import { Fact } from '@/components/section';
+import { requireModule } from '@/lib/auth/modules';
 import { getOfferingCourse } from '@/lib/data/courses';
 import { creditTotal, formatCredits, syllabusHours } from '@/lib/domain/catalog';
 
@@ -28,6 +29,7 @@ async function Syllabus({
   searchParams: PageProps<'/courses/[offeringId]/syllabus'>['searchParams'];
 }) {
   'use cache: private';
+  await requireModule('structure');
   cacheLife('screen');
   const { offeringId } = await params;
   const { new: open } = Search.parse(await searchParams);

@@ -12,6 +12,7 @@ import { log } from '@/lib/log';
 import { Lesson } from '@/lib/models/lesson';
 import { MediaJob } from '@/lib/schemas/jobs';
 import { inJobWorkspace } from '@/lib/tenancy';
+import { runInWorkspace } from '@/worker/gate';
 
 // NFR-07, ADR-19: H.264 Main, yuv420p, ~0.7 Mbps cap, moov atom first, so phones on mobile data start quickly.
 const ARGS = (input: string, output: string) => [
@@ -84,7 +85,7 @@ export function startMediaWorker(redisUrl: string): Worker<MediaJob, void, 'tran
   const worker = new Worker<MediaJob, void, 'transcodeLesson'>(
     'media',
     (job: Job<MediaJob, void, 'transcodeLesson'>) =>
-      inJobWorkspace(job.data, () => transcodeLesson(MediaJob.parse(job.data))),
+      runInWorkspace('transcodeLesson', job.data, () => transcodeLesson(MediaJob.parse(job.data))),
     // CPU-bound: one transcode at a time per worker instance.
     { connection: new Redis(redisUrl, { maxRetriesPerRequest: null }), concurrency: 1 },
   );

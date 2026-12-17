@@ -33,6 +33,7 @@ import {
   type CurriculumRow,
   type ProgramDetail,
 } from '@/lib/data/structure';
+import { requireModule } from '@/lib/auth/modules';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
 import { statusTone } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -62,6 +63,7 @@ async function Program({
   searchParams: PageProps<'/admin/programs/[id]'>['searchParams'];
 }) {
   'use cache: private';
+  await requireModule('structure');
   cacheLife('screen');
   const { id } = await params;
   const { page, cpage, basket } = Search.parse(await searchParams);

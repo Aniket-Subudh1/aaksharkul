@@ -4,6 +4,7 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
 import { enrolledOfferingIds, instructs, type OfferingAccess, offeringAccess } from '@/lib/auth/access';
+import { hasModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
@@ -318,6 +319,7 @@ export type ContinueRow = {
 // T10: up to five videos the student has started and not finished, most recently watched first.
 export async function listContinueLearning(): Promise<ContinueRow[]> {
   const viewer = await requireViewer('member');
+  if (!(await hasModule('courses'))) return [];
   await db();
   const enrolled = await enrolledOfferingIds(viewer.id);
   const progress = await LessonProgress.find(

@@ -9,6 +9,7 @@ import { AutoRefresh } from '@/components/auto-refresh';
 import { LiveRoom } from '@/components/live-room';
 import { RoomNotice } from '@/components/room-notice';
 import { Button } from '@/components/ui/button';
+import { requireModule } from '@/lib/auth/modules';
 import { getSession, type SessionDetail } from '@/lib/data/live';
 import { istDayKey } from '@/lib/domain/time';
 import { formatDay, formatPct, formatTime } from '@/lib/format';
@@ -32,6 +33,7 @@ export default function RoomPage({ params }: PageProps<'/courses/[offeringId]/li
 
 async function Room({ params }: { params: PageProps<'/courses/[offeringId]/live/[sessionId]/room'>['params'] }) {
   await connection();
+  await requireModule('live');
   const { offeringId, sessionId } = await params;
   const detail = await getSession(offeringId, sessionId);
   const { session } = detail;

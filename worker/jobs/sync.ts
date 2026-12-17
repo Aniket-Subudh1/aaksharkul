@@ -3,7 +3,8 @@ import { Redis } from 'ioredis';
 import { log } from '@/lib/log';
 import { forEachWorkspace, syncQueue } from '@/lib/queue';
 import { GithubNightlyJob, GithubProjectJob } from '@/lib/schemas/jobs';
-import { inJobWorkspace, jobWorkspace } from '@/lib/tenancy';
+import { jobWorkspace } from '@/lib/tenancy';
+import { runInWorkspace } from '@/worker/gate';
 import { githubNightly, githubProject } from './github';
 
 type SyncData = GithubProjectJob | GithubNightlyJob;
@@ -12,11 +13,11 @@ type SyncJob = Job<SyncData, void, 'githubProject' | 'githubNightly'>;
 async function run(job: SyncJob): Promise<void> {
   // M19: the nightly run is per workspace; the scheduler's own run (no workspace) adds one for each active one.
   if (job.name === 'githubNightly' && !jobWorkspace(job.data)) {
-    return forEachWorkspace((workspaceId) =>
+    return forEachWorkspace('githubNightly', (workspaceId) =>
       syncQueue().add('githubNightly', {}, { jobId: `githubNightly-${workspaceId}-${job.timestamp}` }),
     );
   }
-  return inJobWorkspace(job.data, async () => {
+  return runInWorkspace(job.name, job.data, async () => {
     if (job.name === 'githubProject') return githubProject(GithubProjectJob.parse(job.data));
     GithubNightlyJob.parse(job.data);
     return githubNightly();

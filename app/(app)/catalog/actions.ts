@@ -92,7 +92,7 @@ async function saveContent(
 }
 
 export const saveObjectives = action(
-  { input: SaveObjectives, can: 'member' },
+  { input: SaveObjectives, can: 'member', module: 'structure' },
   async ({ courseId, objectives }, viewer) => {
     const course = await loadCourse(viewer, courseId, ['objectives']);
     await saveContent(viewer, courseId, 'objectives', { set: { objectives } }, course.objectives, objectives);
@@ -120,7 +120,7 @@ const outcomesChanged = () =>
 
 // A new outcome gets the next code, CO7 after CO6 even if CO6 was deleted (`coSeq`). The filter refuses a second add
 // made from the same reading, and a course already at the limit.
-export const addCo = action({ input: AddCo, can: 'member' }, async (input, viewer) => {
+export const addCo = action({ input: AddCo, can: 'member', module: 'structure' }, async (input, viewer) => {
   const { courseId, statement } = input;
   const course = await loadCourse(viewer, courseId, ['credits', 'cos', 'coSeq']);
   requireCredit(course.credits);
@@ -152,7 +152,7 @@ export const addCo = action({ input: AddCo, can: 'member' }, async (input, viewe
 });
 
 // Saving an outcome confirms its Bloom levels: the import's guess is cleared even when nothing else changed.
-export const updateCo = action({ input: UpdateCo, can: 'member' }, async (input, viewer) => {
+export const updateCo = action({ input: UpdateCo, can: 'member', module: 'structure' }, async (input, viewer) => {
   const { courseId, coId, statement } = input;
   const course = await loadCourse(viewer, courseId, ['credits', 'cos']);
   requireCredit(course.credits);
@@ -177,102 +177,108 @@ export const updateCo = action({ input: UpdateCo, can: 'member' }, async (input,
 
 // The outcome's mapping links go with it, and so do the calendar tags that point at it in the course's offerings.
 // Its number stays in `coSeq`, so its code is never given to another outcome.
-export const deleteCo = action({ input: CoRef, can: 'member' }, async ({ courseId, coId }, viewer) => {
-  const course = await loadCourse(viewer, courseId, ['cos', 'coMap']);
-  const co = course.cos.find((c) => String(c._id) === coId);
-  if (!co) throw new AppError('NOT_FOUND', 'That outcome was already deleted.');
-  const links = course.coMap.filter((cell) => cell.coId.equals(co._id)).length;
-  let untagged = 0;
-  await commit(
-    async (session) => {
-      // (M04): a CO that questions are tagged with stays; CO ids are unique, so the index on the tags answers.
-      const used = await Assessment.find({ 'items.coIds': co._id }, { title: 1 }).limit(3).session(session).lean();
-      if (used.length > 0) {
-        const names = used.map((a) => a.title).join(', ');
-        throw new AppError(
-          'CONFLICT',
-          `${co.code} is used by questions in ${names}${used.length === 3 ? ' and others' : ''}. Take it off those questions first.`,
+export const deleteCo = action(
+  { input: CoRef, can: 'member', module: 'structure' },
+  async ({ courseId, coId }, viewer) => {
+    const course = await loadCourse(viewer, courseId, ['cos', 'coMap']);
+    const co = course.cos.find((c) => String(c._id) === coId);
+    if (!co) throw new AppError('NOT_FOUND', 'That outcome was already deleted.');
+    const links = course.coMap.filter((cell) => cell.coId.equals(co._id)).length;
+    let untagged = 0;
+    await commit(
+      async (session) => {
+        // (M04): a CO that questions are tagged with stays; CO ids are unique, so the index on the tags answers.
+        const used = await Assessment.find({ 'items.coIds': co._id }, { title: 1 }).limit(3).session(session).lean();
+        if (used.length > 0) {
+          const names = used.map((a) => a.title).join(', ');
+          throw new AppError(
+            'CONFLICT',
+            `${co.code} is used by questions in ${names}${used.length === 3 ? ' and others' : ''}. Take it off those questions first.`,
+          );
+        }
+        const { matchedCount } = await Course.updateOne(
+          { _id: courseId, 'cos._id': co._id },
+          { $pull: { cos: { _id: co._id }, coMap: { coId: co._id } }, $max: { coSeq: coNumber(co.code) } },
+          { session },
         );
-      }
-      const { matchedCount } = await Course.updateOne(
-        { _id: courseId, 'cos._id': co._id },
-        { $pull: { cos: { _id: co._id }, coMap: { coId: co._id } }, $max: { coSeq: coNumber(co.code) } },
-        { session },
-      );
-      if (matchedCount === 0) return false;
-      const tagged = await Offering.updateMany(
-        { courseId, 'calendar.coIds': co._id },
-        { $pull: { 'calendar.$[].coIds': co._id } },
-        { session },
-      );
-      untagged = tagged.modifiedCount;
-      return true;
-    },
-    new AppError('NOT_FOUND', 'That outcome was already deleted.'),
-    () => ({
-      actorId: viewer.id,
-      action: 'course.cos_changed',
-      entity: 'course',
-      entityId: courseId,
-      before: coSummary(co),
-      after: { deleted: co.code, mappingLinksRemoved: links, offeringsUntagged: untagged },
-    }),
-  );
-  await queueCourseAttainment(courseId);
-});
+        if (matchedCount === 0) return false;
+        const tagged = await Offering.updateMany(
+          { courseId, 'calendar.coIds': co._id },
+          { $pull: { 'calendar.$[].coIds': co._id } },
+          { session },
+        );
+        untagged = tagged.modifiedCount;
+        return true;
+      },
+      new AppError('NOT_FOUND', 'That outcome was already deleted.'),
+      () => ({
+        actorId: viewer.id,
+        action: 'course.cos_changed',
+        entity: 'course',
+        entityId: courseId,
+        before: coSummary(co),
+        after: { deleted: co.code, mappingLinksRemoved: links, offeringsUntagged: untagged },
+      }),
+    );
+    await queueCourseAttainment(courseId);
+  },
+);
 
 // M09 (CPP-07, decision 2): levels for the course's map, suggested from its outcomes and the programme outcomes that
 // have a title — the offering's programme's on its Outcomes tab, else, for each code, the first title among the
 // programmes listing the course (by programme code). Nothing is stored: the editor shows the cells as unsaved changes.
-export const suggestCoMap = action({ input: SuggestCoMap, can: 'member' }, async ({ courseId, offeringId }, viewer) => {
-  const course = await loadCourse(viewer, courseId, ['credits', 'cos']);
-  requireCredit(course.credits);
-  if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
-  if (course.cos.length === 0) throw new AppError('CONFLICT', 'Add the course’s outcomes first.');
-  let programIds: Types.ObjectId[];
-  if (offeringId) {
-    const offering = await Offering.findOne({ _id: offeringId, courseId }, { programId: 1 }).lean();
-    if (!offering) throw new AppError('NOT_FOUND', 'Class not found.');
-    programIds = offering.programId ? [offering.programId] : [];
-  } else {
-    programIds = await CurriculumEntry.distinct('programId', { courseId });
-  }
-  const programs = await Program.find({ _id: { $in: programIds } }, { code: 1, outcomeTitles: 1 })
-    .sort({ code: 1 })
-    .limit(50)
-    .lean();
-  const titleOf = (code: string) =>
-    programs
-      .flatMap((p) => p.outcomeTitles.filter((t) => t.code === code && t.title.trim()))
-      .at(0)
-      ?.title.trim();
-  const outcomes = OUTCOME_CODES.flatMap((code) => {
-    const title = titleOf(code);
-    return title ? [{ code, title }] : [];
-  });
-  const untitled = OUTCOME_CODES.filter((code) => !titleOf(code));
-  if (outcomes.length === 0) {
-    throw new AppError('CONFLICT', 'The programme outcomes have no titles yet, so there is nothing to map to.');
-  }
-  await limit('ai', viewer.id, 30, 60 * 60_000);
-  const cells = await askCoMap({
-    cos: course.cos.map((co) => ({ code: co.code, statement: co.statement })),
-    outcomes,
-  });
-  if (!cells) return null;
-  const idOf = new Map(course.cos.map((co) => [co.code, String(co._id)]));
-  return {
-    cells: cells.flatMap((cell) => {
-      const coId = idOf.get(cell.co);
-      return coId ? [{ coId, outcome: cell.outcome, level: cell.level, rationale: cell.rationale }] : [];
-    }),
-    untitled,
-    // Where the untitled codes get their titles (M09 decision 2): the programmes' pages, open to `structure.manage`.
-    titlesAt: viewer.permissions.has('structure.manage')
-      ? programs.map((p) => ({ id: String(p._id), code: p.code }))
-      : [],
-  };
-});
+export const suggestCoMap = action(
+  { input: SuggestCoMap, can: 'member', module: ['structure', 'outcomes', 'ai'] },
+  async ({ courseId, offeringId }, viewer) => {
+    const course = await loadCourse(viewer, courseId, ['credits', 'cos']);
+    requireCredit(course.credits);
+    if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
+    if (course.cos.length === 0) throw new AppError('CONFLICT', 'Add the course’s outcomes first.');
+    let programIds: Types.ObjectId[];
+    if (offeringId) {
+      const offering = await Offering.findOne({ _id: offeringId, courseId }, { programId: 1 }).lean();
+      if (!offering) throw new AppError('NOT_FOUND', 'Class not found.');
+      programIds = offering.programId ? [offering.programId] : [];
+    } else {
+      programIds = await CurriculumEntry.distinct('programId', { courseId });
+    }
+    const programs = await Program.find({ _id: { $in: programIds } }, { code: 1, outcomeTitles: 1 })
+      .sort({ code: 1 })
+      .limit(50)
+      .lean();
+    const titleOf = (code: string) =>
+      programs
+        .flatMap((p) => p.outcomeTitles.filter((t) => t.code === code && t.title.trim()))
+        .at(0)
+        ?.title.trim();
+    const outcomes = OUTCOME_CODES.flatMap((code) => {
+      const title = titleOf(code);
+      return title ? [{ code, title }] : [];
+    });
+    const untitled = OUTCOME_CODES.filter((code) => !titleOf(code));
+    if (outcomes.length === 0) {
+      throw new AppError('CONFLICT', 'The programme outcomes have no titles yet, so there is nothing to map to.');
+    }
+    await limit('ai', viewer.id, 30, 60 * 60_000);
+    const cells = await askCoMap({
+      cos: course.cos.map((co) => ({ code: co.code, statement: co.statement })),
+      outcomes,
+    });
+    if (!cells) return null;
+    const idOf = new Map(course.cos.map((co) => [co.code, String(co._id)]));
+    return {
+      cells: cells.flatMap((cell) => {
+        const coId = idOf.get(cell.co);
+        return coId ? [{ coId, outcome: cell.outcome, level: cell.level, rationale: cell.rationale }] : [];
+      }),
+      untitled,
+      // Where the untitled codes get their titles (M09 decision 2): the programmes' pages, open to `structure.manage`.
+      titlesAt: viewer.permissions.has('structure.manage')
+        ? programs.map((p) => ({ id: String(p._id), code: p.code }))
+        : [],
+    };
+  },
+);
 
 // M09 (A-181): a change to the course's outcomes or map is worked into its active credit offerings; a completed one keeps
 // the map its record was worked out with.
@@ -281,41 +287,44 @@ async function queueCourseAttainment(courseId: string) {
   for (const offering of offerings) await queueAttainment(String(offering._id));
 }
 
-export const saveCoMap = action({ input: SaveCoMap, can: 'member' }, async ({ courseId, 'cell[]': raw }, viewer) => {
-  const course = await loadCourse(viewer, courseId, ['credits', 'cos', 'coMap']);
-  requireCredit(course.credits);
-  const coCodes = new Map(course.cos.map((co) => [String(co._id), co.code]));
-  const cells = new Map<string, { coId: Types.ObjectId; outcome: string; level: number }>();
-  for (const entry of raw) {
-    const [coId, outcome, level] = entry.split(':');
-    if (!coCodes.has(coId)) {
-      throw new AppError('CONFLICT', 'The outcomes changed while you were editing. Reload the page and try again.');
+export const saveCoMap = action(
+  { input: SaveCoMap, can: 'member', module: 'structure' },
+  async ({ courseId, 'cell[]': raw }, viewer) => {
+    const course = await loadCourse(viewer, courseId, ['credits', 'cos', 'coMap']);
+    requireCredit(course.credits);
+    const coCodes = new Map(course.cos.map((co) => [String(co._id), co.code]));
+    const cells = new Map<string, { coId: Types.ObjectId; outcome: string; level: number }>();
+    for (const entry of raw) {
+      const [coId, outcome, level] = entry.split(':');
+      if (!coCodes.has(coId)) {
+        throw new AppError('CONFLICT', 'The outcomes changed while you were editing. Reload the page and try again.');
+      }
+      cells.set(`${coId}:${outcome}`, { coId: new Types.ObjectId(coId), outcome, level: Number(level) });
     }
-    cells.set(`${coId}:${outcome}`, { coId: new Types.ObjectId(coId), outcome, level: Number(level) });
-  }
-  const before = new Map(course.coMap.map((m) => [`${m.coId}:${m.outcome}`, m.level]));
-  const changed = [...new Set([...before.keys(), ...cells.keys()])]
-    .filter((key) => before.get(key) !== cells.get(key)?.level)
-    .map((key) => {
-      const [coId, outcome] = key.split(':');
-      return {
-        co: coCodes.get(coId) ?? coId,
-        outcome,
-        from: before.get(key) ?? null,
-        to: cells.get(key)?.level ?? null,
-      };
+    const before = new Map(course.coMap.map((m) => [`${m.coId}:${m.outcome}`, m.level]));
+    const changed = [...new Set([...before.keys(), ...cells.keys()])]
+      .filter((key) => before.get(key) !== cells.get(key)?.level)
+      .map((key) => {
+        const [coId, outcome] = key.split(':');
+        return {
+          co: coCodes.get(coId) ?? coId,
+          outcome,
+          from: before.get(key) ?? null,
+          to: cells.get(key)?.level ?? null,
+        };
+      });
+    if (changed.length === 0) return;
+    await mongoose.connection.transaction(async (session) => {
+      await Course.updateOne({ _id: courseId }, { $set: { coMap: [...cells.values()] } }, { session });
+      await writeAudit(
+        { actorId: viewer.id, action: 'course.map_changed', entity: 'course', entityId: courseId, after: changed },
+        session,
+      );
     });
-  if (changed.length === 0) return;
-  await mongoose.connection.transaction(async (session) => {
-    await Course.updateOne({ _id: courseId }, { $set: { coMap: [...cells.values()] } }, { session });
-    await writeAudit(
-      { actorId: viewer.id, action: 'course.map_changed', entity: 'course', entityId: courseId, after: changed },
-      session,
-    );
-  });
-  await queueCourseAttainment(courseId);
-  refresh();
-});
+    await queueCourseAttainment(courseId);
+    refresh();
+  },
+);
 
 const moduleSummary = (m: { title: string; hours?: string | null; topics: string; practicals: readonly string[] }) => ({
   title: m.title,
@@ -335,7 +344,7 @@ const moduleGone = () => new AppError('NOT_FOUND', 'That module was deleted mean
 
 // One syllabus module: edited in place, or added at the end while the course has room.
 export const saveCourseModule = action(
-  { input: SaveCourseModule, can: 'member' },
+  { input: SaveCourseModule, can: 'member', module: 'structure' },
   async ({ courseId, moduleId, ...fields }, viewer) => {
     const course = await loadCourse(viewer, courseId, ['modules']);
     const existing = moduleId ? course.modules.find((m) => String(m._id) === moduleId) : undefined;
@@ -370,7 +379,7 @@ export const saveCourseModule = action(
 );
 
 export const deleteCourseModule = action(
-  { input: CourseModuleRef, can: 'member' },
+  { input: CourseModuleRef, can: 'member', module: 'structure' },
   async ({ courseId, moduleId }, viewer) => {
     const course = await loadCourse(viewer, courseId, ['modules']);
     const existing = course.modules.find((m) => String(m._id) === moduleId);
@@ -393,7 +402,7 @@ export const deleteCourseModule = action(
 // The whole new order, which must hold the same modules. The array is written back from this reading, so the filter
 // on `updatedAt` refuses it if anything in the course changed since.
 export const reorderCourseModules = action(
-  { input: ReorderCourseModules, can: 'member' },
+  { input: ReorderCourseModules, can: 'member', module: 'structure' },
   async ({ courseId, 'ids[]': ids }, viewer) => {
     const course = await loadCourse(viewer, courseId, ['modules', 'updatedAt']);
     const current = course.modules.map((m) => String(m._id));
@@ -425,52 +434,66 @@ export const reorderCourseModules = action(
 
 // The official PDF. Its key must have been issued for this course to this person; the file it replaces is
 // deleted once the change is saved.
-export const setSyllabusFile = action({ input: SetSyllabusFile, can: 'member' }, async (input, viewer) => {
-  const { courseId } = input;
-  const key = input['syllabusFile[]'][0].key;
-  const owner = parseKey(key);
-  if (!owner || owner.purpose !== 'syllabus' || owner.contextId !== courseId || owner.userId !== viewer.id) {
-    throw new AppError('VALIDATION', 'Upload the PDF again.', { 'syllabusFile[]': ['Upload the PDF again.'] });
-  }
-  await loadCourse(viewer, courseId, ['syllabusFileKey']);
-  let previous: string | null = null;
-  await commit(
-    async (session) => {
-      const before = await Course.findOneAndUpdate(
-        { _id: courseId },
-        { $set: { syllabusFileKey: key } },
-        { projection: { syllabusFileKey: 1 }, session },
-      ).lean();
-      previous = before?.syllabusFileKey ?? null;
-      return Boolean(before);
-    },
-    new AppError('NOT_FOUND', 'Course not found.'),
-    () => syllabusEntry(viewer, courseId, 'syllabus PDF', previous, key),
-  );
-  if (previous && previous !== key) await deleteObjects([previous]);
-});
+export const setSyllabusFile = action(
+  { input: SetSyllabusFile, can: 'member', module: 'structure' },
+  async (input, viewer) => {
+    const { courseId } = input;
+    const key = input['syllabusFile[]'][0].key;
+    const owner = parseKey(key);
+    if (!owner || owner.purpose !== 'syllabus' || owner.contextId !== courseId || owner.userId !== viewer.id) {
+      throw new AppError('VALIDATION', 'Upload the PDF again.', { 'syllabusFile[]': ['Upload the PDF again.'] });
+    }
+    await loadCourse(viewer, courseId, ['syllabusFileKey']);
+    let previous: string | null = null;
+    await commit(
+      async (session) => {
+        const before = await Course.findOneAndUpdate(
+          { _id: courseId },
+          { $set: { syllabusFileKey: key } },
+          { projection: { syllabusFileKey: 1 }, session },
+        ).lean();
+        previous = before?.syllabusFileKey ?? null;
+        return Boolean(before);
+      },
+      new AppError('NOT_FOUND', 'Course not found.'),
+      () => syllabusEntry(viewer, courseId, 'syllabus PDF', previous, key),
+    );
+    if (previous && previous !== key) await deleteObjects([previous]);
+  },
+);
 
-export const clearSyllabusFile = action({ input: CourseRef, can: 'member' }, async ({ courseId }, viewer) => {
-  const course = await loadCourse(viewer, courseId, ['syllabusFileKey']);
-  const key = course.syllabusFileKey;
-  if (!key) return;
-  await commit(
-    async (session) =>
-      (await Course.updateOne({ _id: courseId, syllabusFileKey: key }, { $unset: { syllabusFileKey: 1 } }, { session }))
-        .matchedCount > 0,
-    new AppError('CONFLICT', 'The PDF changed meanwhile. Reload the page.'),
-    () => syllabusEntry(viewer, courseId, 'syllabus PDF', key, null),
-  );
-  await deleteObjects([key]);
-});
+export const clearSyllabusFile = action(
+  { input: CourseRef, can: 'member', module: 'structure' },
+  async ({ courseId }, viewer) => {
+    const course = await loadCourse(viewer, courseId, ['syllabusFileKey']);
+    const key = course.syllabusFileKey;
+    if (!key) return;
+    await commit(
+      async (session) =>
+        (
+          await Course.updateOne(
+            { _id: courseId, syllabusFileKey: key },
+            { $unset: { syllabusFileKey: 1 } },
+            { session },
+          )
+        ).matchedCount > 0,
+      new AppError('CONFLICT', 'The PDF changed meanwhile. Reload the page.'),
+      () => syllabusEntry(viewer, courseId, 'syllabus PDF', key, null),
+    );
+    await deleteObjects([key]);
+  },
+);
 
-export const saveProjects = action({ input: SaveProjects, can: 'member' }, async ({ courseId, projects }, viewer) => {
-  const course = await loadCourse(viewer, courseId, ['projects']);
-  await saveContent(viewer, courseId, 'projects', { set: { projects } }, course.projects, projects);
-});
+export const saveProjects = action(
+  { input: SaveProjects, can: 'member', module: 'structure' },
+  async ({ courseId, projects }, viewer) => {
+    const course = await loadCourse(viewer, courseId, ['projects']);
+    await saveContent(viewer, courseId, 'projects', { set: { projects } }, course.projects, projects);
+  },
+);
 
 export const saveBooks = action(
-  { input: SaveBooks, can: 'member' },
+  { input: SaveBooks, can: 'member', module: 'structure' },
   async ({ courseId, textbooks, references }, viewer) => {
     const course = await loadCourse(viewer, courseId, ['textbooks', 'references']);
     await saveContent(
@@ -485,7 +508,7 @@ export const saveBooks = action(
 );
 
 export const saveSessionPlan = action(
-  { input: SaveSessionPlan, can: 'member' },
+  { input: SaveSessionPlan, can: 'member', module: 'structure' },
   async ({ courseId, sessions: raw }, viewer) => {
     const sessions = parseSessionLines(raw.join('\n'));
     const long = sessions.findIndex((s) => s.topic.length > CATALOG_LIMITS.sessionTopic);
@@ -503,7 +526,7 @@ export const saveSessionPlan = action(
 // been offered (A-62); renaming it before that renames it in every programme's list too. M19: someone who does not run
 // every course coordinates the course they create, so it stays theirs to keep.
 export const saveCourse = action(
-  { input: SaveCourse, can: 'member' },
+  { input: SaveCourse, can: 'member', module: 'structure' },
   async ({ id, code: typed, theory, practice, project, ...fields }, viewer) => {
     if (id) await requireCourseEditor(viewer, id);
     else if (!viewer.permissions.has('courses.create')) {
@@ -572,7 +595,7 @@ export const saveCourse = action(
 // Who coordinates a catalogue course: chosen by whoever runs every course (a catalogue course has no department, so a
 // scoped `courses.manage` does not reach it), among the workspace's teachers.
 export const setCoordinator = action(
-  { input: SetCoordinator, can: 'courses.manage' },
+  { input: SetCoordinator, can: 'courses.manage', module: 'structure' },
   async ({ courseId, coordinatorId }, viewer) => {
     if (!can(viewer, 'courses.manage', {})) throw new AppError('FORBIDDEN', 'You do not have access to this action.');
     await db();

@@ -14,6 +14,7 @@ import { PageIcon } from '@/components/page-icon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { getCatalogStats, listCatalog, listProgramsForSelect, type CatalogRow } from '@/lib/data/courses';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
@@ -46,6 +47,7 @@ export default function CatalogPage({ searchParams }: PageProps<'/catalog'>) {
 
 async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['searchParams'] }) {
   'use cache: private';
+  await requireModule('structure');
   cacheLife('screen');
   const search = Search.parse(await searchParams);
   const viewer = await requireViewer('member');

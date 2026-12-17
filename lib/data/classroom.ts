@@ -13,6 +13,7 @@ import {
   overseer,
   scopeFilter,
 } from '@/lib/auth/access';
+import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
@@ -105,6 +106,7 @@ export async function listMyOfferings(
   filters: { q?: string; termId?: string; departmentId?: string; status?: 'active' | 'completed' },
 ): Promise<{ rows: MyOfferingRow[]; total: number }> {
   const viewer = await requireViewer('member');
+  await requireModule('courses');
   await db();
   const [scope, oversees] = await Promise.all([offeringScope(viewer), overseer(viewer)]);
   const q = filters.q?.trim();
@@ -245,7 +247,10 @@ export const getViewerFacts = cache(async (): Promise<{ teaches: boolean; learns
 export async function getHomeSummary(): Promise<HomeSummary> {
   const viewer = await requireViewer('member');
   await db();
-  const facts = await getViewerFacts();
+  // M20: a workspace without courses has none to count (its course permissions are gone with the module).
+  const facts = viewerHas(viewer, 'courses')
+    ? await getViewerFacts()
+    : { teaches: false, learns: false, takesTests: false };
   // Whoever oversees or runs every course has the workspace's tiles instead of a count of their own.
   const seesAll = can(viewer, 'courses.manage', {}) || can(viewer, 'courses.view', {});
   const oversees = viewer.permissions.has('courses.view') || viewer.permissions.has('courses.manage');
@@ -261,7 +266,7 @@ export async function getHomeSummary(): Promise<HomeSummary> {
           )
       : null,
     facts.learns ? studentSummary(viewer.id) : null,
-    facts.teaches ? handIns(viewer.id) : null,
+    facts.teaches && viewerHas(viewer, 'assessments') ? handIns(viewer.id) : null,
     viewer.permissions.has('workspace.settings') ? adminSummary(viewer) : null,
   ]);
   return {
@@ -534,6 +539,7 @@ export type PlanRequestRow = { id: string; title: string };
 // CRS-06, T10: the faculty home's "publish your plan" list, active offerings the viewer teaches without a plan.
 export async function listPlanRequests(): Promise<PlanRequestRow[]> {
   const viewer = await requireViewer('member');
+  if (!(await hasModule('structure'))) return [];
   await db();
   const docs = await Offering.find(
     { facultyIds: viewer.staffId, status: 'active', 'plan.publishedAt': null },
@@ -606,6 +612,7 @@ async function readPlan(offeringId: string): Promise<CoursePlan> {
 // a student reads it once a version is published (null before).
 export async function getPlanView(offeringId: string): Promise<{ plan: CoursePlan | null; canTeach: boolean }> {
   const viewer = await requireViewer('member');
+  await requireModule('structure');
   const access = await offeringAccess(viewer, offeringId);
   const plan = await readPlan(offeringId);
   if (access === 'learn' && !plan.publishedAt) return { plan: null, canTeach: false };
@@ -624,6 +631,7 @@ export type CourseSetup = {
 // The teacher's checklist on Overview: what students need before and while the course runs, in order.
 export async function getCourseSetup(offeringId: string): Promise<CourseSetup | null> {
   const viewer = await requireViewer('member');
+  if (!(await hasModule('structure'))) return null;
   if ((await offeringAccess(viewer, offeringId)) === 'learn') return null;
   await db();
   const offering = await Offering.findById(offeringId, { plan: 1, 'calendar._id': 1 }).lean();

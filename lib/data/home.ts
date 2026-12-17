@@ -1,6 +1,7 @@
 import 'server-only';
 import { Types } from 'mongoose';
 import { enrolledOfferingIds } from '@/lib/auth/access';
+import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { dayPoints, daysAgo, streakOfDays, streakOfWeeks, weekDots, weekOf } from '@/lib/domain/activity';
@@ -51,34 +52,39 @@ const titles = (offerings: { _id: Types.ObjectId; title: string }[]) =>
   new Map(offerings.map((o) => [String(o._id), o.title]));
 
 // The week's classes (not cancelled) and its tests in these courses: a test at its opening for whoever teaches, at its
-// closing for whoever takes it, and at the other when only that falls in the week.
+// closing for whoever takes it, and at the other when only that falls in the week. M20: each only with its module.
 async function courseEvents(
   offerings: { _id: Types.ObjectId; title: string }[],
   range: { start: Date; end: Date },
   testAt: 'opens' | 'closes',
+  on: { live: boolean; assessments: boolean },
 ): Promise<WeekEvent[]> {
   const ids = offerings.map((o) => o._id);
   if (ids.length === 0) return [];
   const titleOf = titles(offerings);
   const within = { $gte: range.start, $lt: range.end };
   const [classes, tests] = await Promise.all([
-    LiveSession.find(
-      { offeringId: { $in: ids }, kind: { $ne: 'meeting' }, scheduledStart: within, status: { $ne: 'cancelled' } },
-      { offeringId: 1, title: 1, status: 1, scheduledStart: 1, scheduledEnd: 1 },
-    )
-      .sort({ scheduledStart: 1 })
-      .limit(100)
-      .lean(),
-    Assessment.find(
-      {
-        offeringId: { $in: ids },
-        status: { $in: ['published', 'results_published'] },
-        $or: [{ opensAt: within }, { closesAt: within }],
-      },
-      { offeringId: 1, title: 1, opensAt: 1, closesAt: 1 },
-    )
-      .limit(100)
-      .lean(),
+    on.live
+      ? LiveSession.find(
+          { offeringId: { $in: ids }, kind: { $ne: 'meeting' }, scheduledStart: within, status: { $ne: 'cancelled' } },
+          { offeringId: 1, title: 1, status: 1, scheduledStart: 1, scheduledEnd: 1 },
+        )
+          .sort({ scheduledStart: 1 })
+          .limit(100)
+          .lean()
+      : [],
+    on.assessments
+      ? Assessment.find(
+          {
+            offeringId: { $in: ids },
+            status: { $in: ['published', 'results_published'] },
+            $or: [{ opensAt: within }, { closesAt: within }],
+          },
+          { offeringId: 1, title: 1, opensAt: 1, closesAt: 1 },
+        )
+          .limit(100)
+          .lean()
+      : [],
   ]);
   const inWeek = (at: Date) => at >= range.start && at < range.end;
   return [
@@ -130,12 +136,12 @@ export async function getTeachingBoard(): Promise<TeachingBoard> {
   const staff = new Types.ObjectId(viewer.staffId);
   const now = new Date();
   const week = thisWeek(now);
-  const offerings = await Offering.find(
-    { $or: [{ facultyIds: staff }, { assistantIds: staff }], status: 'active' },
-    { title: 1 },
-  )
-    .limit(100)
-    .lean();
+  const on = { live: viewerHas(viewer, 'live'), assessments: viewerHas(viewer, 'assessments') };
+  const offerings = viewerHas(viewer, 'courses')
+    ? await Offering.find({ $or: [{ facultyIds: staff }, { assistantIds: staff }], status: 'active' }, { title: 1 })
+        .limit(100)
+        .lean()
+    : [];
   const ids = offerings.map((o) => o._id);
   const since = daysAgo(week.monday, WEEK_DAYS * (STREAK_WEEKS - 1));
   const tenWeeks = Array.from({ length: WEEKS_SHOWN }, (_, i) =>
@@ -143,18 +149,20 @@ export async function getTeachingBoard(): Promise<TeachingBoard> {
   );
   const mine = { offeringId: { $in: ids } };
   const [events, meetings, handIns, learners, thisWeekRows, audited, held] = await Promise.all([
-    courseEvents(offerings, week, 'opens'),
-    LiveSession.find(
-      {
-        kind: 'meeting',
-        'meeting.hostIds': staff,
-        scheduledStart: { $gte: week.start, $lt: week.end },
-        status: { $ne: 'cancelled' },
-      },
-      { title: 1, status: 1, scheduledStart: 1, scheduledEnd: 1 },
-    )
-      .limit(50)
-      .lean(),
+    courseEvents(offerings, week, 'opens', on),
+    on.live
+      ? LiveSession.find(
+          {
+            kind: 'meeting',
+            'meeting.hostIds': staff,
+            scheduledStart: { $gte: week.start, $lt: week.end },
+            status: { $ne: 'cancelled' },
+          },
+          { title: 1, status: 1, scheduledStart: 1, scheduledEnd: 1 },
+        )
+          .limit(50)
+          .lean()
+      : [],
     EngagementDaily.aggregate<{ _id: string; n: number }>([
       { $match: { ...mine, day: { $gte: week.monday, $lte: week.today } } },
       { $group: { _id: '$day', n: { $sum: '$submissions' } } },
@@ -187,12 +195,14 @@ export async function getTeachingBoard(): Promise<TeachingBoard> {
       },
       { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$at', timezone: 'Asia/Kolkata' } } } },
     ]),
-    LiveSession.find(
-      { ...mine, scheduledStart: { $gte: istDateToDate(since) }, startedAt: { $exists: true } },
-      { startedAt: 1 },
-    )
-      .limit(2000)
-      .lean(),
+    on.live
+      ? LiveSession.find(
+          { ...mine, scheduledStart: { $gte: istDateToDate(since) }, startedAt: { $exists: true } },
+          { startedAt: 1 },
+        )
+          .limit(2000)
+          .lean()
+      : [],
   ]);
   const days = new Set([
     ...audited.map((row) => row._id),
@@ -247,15 +257,15 @@ export async function getLearningBoard(): Promise<LearningBoard> {
   const me = new Types.ObjectId(viewer.id);
   const now = new Date();
   const week = thisWeek(now);
-  const offerings = await Offering.find(
-    { _id: { $in: await enrolledOfferingIds(viewer.id) }, status: 'active' },
-    { title: 1 },
-  )
-    .limit(100)
-    .lean();
+  const on = { live: viewerHas(viewer, 'live'), assessments: viewerHas(viewer, 'assessments') };
+  const offerings = viewerHas(viewer, 'courses')
+    ? await Offering.find({ _id: { $in: await enrolledOfferingIds(viewer.id) }, status: 'active' }, { title: 1 })
+        .limit(100)
+        .lean()
+    : [];
   const ids = offerings.map((o) => o._id);
   const [events, year, published, lessons, done] = await Promise.all([
-    courseEvents(offerings, week, 'closes'),
+    courseEvents(offerings, week, 'closes', on),
     EngagementDaily.aggregate<{
       _id: string;
       videoSec: number;
@@ -276,13 +286,15 @@ export async function getLearningBoard(): Promise<LearningBoard> {
         },
       },
     ]),
-    Assessment.find(
-      { offeringId: { $in: ids }, status: 'results_published' },
-      { title: 1, maxMarks: 1, attemptPolicy: 1, closesAt: 1 },
-    )
-      .sort({ closesAt: -1 })
-      .limit(20)
-      .lean(),
+    on.assessments
+      ? Assessment.find(
+          { offeringId: { $in: ids }, status: 'results_published' },
+          { title: 1, maxMarks: 1, attemptPolicy: 1, closesAt: 1 },
+        )
+          .sort({ closesAt: -1 })
+          .limit(20)
+          .lean()
+      : [],
     Lesson.aggregate<{ _id: Types.ObjectId; n: number }>([
       { $match: { offeringId: { $in: ids }, published: true } },
       { $group: { _id: '$offeringId', n: { $sum: 1 } } },

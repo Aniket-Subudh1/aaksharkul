@@ -9,6 +9,7 @@ import {
   leads,
   offeringAccess,
 } from '@/lib/auth/access';
+import { hasModule, requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { SAVE_GRACE_MS } from '@/lib/data/attempts';
 import { bankTopics, sectionPools, shortfallMessages } from '@/lib/data/papers';
@@ -209,6 +210,7 @@ export async function listOfferingAssessments(
   page: number,
 ): Promise<AssessmentList> {
   const { viewer, access, canTeach } = await viewerAccess(offeringId);
+  await requireModule('assessments');
   await db();
   const now = new Date();
   const learn = access === 'learn';
@@ -306,6 +308,7 @@ export type TestList =
 // everyone sees the tests a share link let them into, newest first.
 export async function listTests(view: TestListView, filter: AssessmentListFilter, page: number): Promise<TestList> {
   const viewer = await requireViewer('member');
+  await requireModule('tests');
   const canCreate = viewer.permissions.has('tests.create');
   await db();
   const now = new Date();
@@ -1690,6 +1693,7 @@ export type RecordsGrid = {
 // student's latest attempt.
 export async function getRecordsGrid(offeringId: string, page: number, q?: string): Promise<RecordsGrid> {
   const { access, canTeach } = await viewerAccess(offeringId);
+  await requireModule('evaluation');
   if (access === 'learn') notFound();
   await db();
   const now = new Date();
@@ -1783,6 +1787,7 @@ export type DueSoonRow = {
 // handed in, soonest first.
 export async function listDueSoon(): Promise<DueSoonRow[]> {
   const viewer = await requireViewer('member');
+  if (!(await hasModule('assessments'))) return [];
   await db();
   const now = new Date();
   const offerings = await Offering.find(
@@ -1835,6 +1840,7 @@ export type ToGradeRow = {
 // most waiting first, with how many are already marked.
 export async function listToGrade(): Promise<ToGradeRow[]> {
   const viewer = await requireViewer('member');
+  if (!(await hasModule('assessments'))) return [];
   await db();
   const offerings = await Offering.find(
     { $or: [{ facultyIds: viewer.staffId }, { assistantIds: viewer.staffId }], status: { $ne: 'completed' } },

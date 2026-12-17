@@ -11,6 +11,7 @@ import { DataTable } from '@/components/data-table';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
+import { requireModule } from '@/lib/auth/modules';
 import { getProject, listProjects, type GithubView, type ProjectView, type TaskView } from '@/lib/data/projects';
 import { cn } from '@/lib/cn';
 import { formatDate, formatDateTime, formatPct } from '@/lib/format';
@@ -34,6 +35,7 @@ async function Project({
   searchParams: PageProps<'/courses/[offeringId]/projects/[projectId]'>['searchParams'];
 }) {
   await connection();
+  await requireModule('projects');
   const { offeringId, projectId } = await params;
   const { new: open } = Search.parse(await searchParams);
   const view = await getProject(offeringId, projectId);

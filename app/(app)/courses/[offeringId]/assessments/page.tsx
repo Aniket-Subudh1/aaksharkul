@@ -12,6 +12,7 @@ import { AssessmentMenu, ModeChip, STATE_LABEL, StudentList } from '@/components
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { requireModule } from '@/lib/auth/modules';
 import { listOfferingAssessments, type AssessmentList } from '@/lib/data/assessments';
 import { getClassroom } from '@/lib/data/classroom';
 import { formatDateTime, formatDuration, MODE_LABEL, statusTone } from '@/lib/format';
@@ -41,6 +42,7 @@ async function Assessments({
   searchParams: PageProps<'/courses/[offeringId]/assessments'>['searchParams'];
 }) {
   await connection();
+  await requireModule('assessments');
   const { offeringId } = await params;
   const { page, q, mode, state, new: open } = Search.parse(await searchParams);
   const [list, classroom] = await Promise.all([

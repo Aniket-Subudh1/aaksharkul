@@ -2,6 +2,7 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types } from 'mongoose';
 import { instructs, leads, offeringAccess } from '@/lib/auth/access';
+import { requireModule } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { policyOf } from '@/lib/data/internal-marks';
 import { getSettings } from '@/lib/data/settings';
@@ -94,6 +95,7 @@ export type ProjectsView = {
 // (at most 200) for the counts and for who is already in a team; the reviews only for the page's.
 export async function listProjects(offeringId: string, page = 1): Promise<ProjectsView> {
   const viewer = await requireViewer('member');
+  await requireModule('projects');
   const { access, offering, canTeach, mode } = await projectOffering(viewer, offeringId);
   const learn = access === 'learn';
   const projects = await Project.find(learn ? { offeringId, memberIds: viewer.id } : { offeringId })
@@ -247,6 +249,7 @@ async function readProject(viewer: Viewer, offeringId: string, projectId: string
 // M07 T6, T7 (P2 A, P3 A): one project — a GitHub project's metrics or a tracker project's board — and its reviews.
 export async function getProject(offeringId: string, projectId: string): Promise<ProjectView> {
   const viewer = await requireViewer('member');
+  await requireModule('projects');
   const { project, isMember, canTeach, offering } = await readProject(viewer, offeringId, projectId);
   const names = await people([...project.memberIds, project.guideId]);
   const members = project.memberIds.flatMap((m) => names.get(String(m)) ?? []);
@@ -391,6 +394,7 @@ export type ReviewSheet = {
 // suggested score or tracker on-time rate beside them for the teacher to weigh. Students read their own marks on Marks.
 export async function getReviewSheet(offeringId: string, projectId: string, reviewId: string): Promise<ReviewSheet> {
   const viewer = await requireViewer('member');
+  await requireModule('projects');
   const { project, offering, access } = await readProject(viewer, offeringId, projectId);
   if (access === 'learn' || !Types.ObjectId.isValid(reviewId)) notFound();
   const review = await ProjectReview.findOne({ _id: reviewId, projectId }).lean();

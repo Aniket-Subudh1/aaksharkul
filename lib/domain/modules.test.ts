@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { effectiveModules, hrefOn, jobRuns, moduleOn, permissionOn, settingsOn, tabOn } from '@/lib/domain/modules';
+import {
+  effectiveModules,
+  hrefOn,
+  jobModules,
+  jobRuns,
+  moduleOn,
+  permissionOn,
+  settingsOn,
+  tabOn,
+} from '@/lib/domain/modules';
 import { JOB_NAMES } from '@/lib/schemas/jobs';
 import { COURSE_TABS, KIND_MODULES, MODULE_KEYS, MODULE_PARTS } from '@/lib/schemas/modules';
 import { settingsKey } from '@/lib/schemas/settings';
@@ -50,6 +59,13 @@ describe('the module rules', () => {
 });
 
 describe('the registry', () => {
+  // M20 T4: a sweep visits the workspaces that store one of these.
+  it('names the modules that list a job', () => {
+    expect(jobModules('assessmentSweep')).toEqual(['assessments', 'tests']);
+    expect(jobModules('send')).toEqual(['core']);
+    expect(jobModules('engagementNightly')).toEqual(['engagement']);
+  });
+
   const listing = (pick: (key: (typeof MODULE_KEYS)[number]) => readonly string[], item: string) =>
     MODULE_KEYS.filter((key) => pick(key).includes(item));
 

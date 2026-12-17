@@ -6,6 +6,7 @@ import { workspaceUrl } from '@/lib/auth/address';
 import { getViewer, requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { windowState } from '@/lib/domain/attempts';
+import { effectiveModules, moduleOn } from '@/lib/domain/modules';
 import { contactOf } from '@/lib/domain/student-id';
 import { assessmentPath, linkState, maskEmail, type LinkState } from '@/lib/domain/test-links';
 import { Assessment } from '@/lib/models/assessment';
@@ -95,8 +96,12 @@ export async function getLinkLanding(token: string, otpId: string | undefined): 
   // M19: a link's token is unique on the platform; the link says which workspace its test is in.
   const found = await acrossWorkspaces(() => TestLink.findOne({ token }, { workspaceId: 1 }).lean());
   if (!found) notFound();
-  const workspace = await Workspace.findOne({ _id: found.workspaceId, status: 'active' }, { slug: 1, name: 1 }).lean();
-  if (!workspace) notFound();
+  const workspace = await Workspace.findOne(
+    { _id: found.workspaceId, status: 'active' },
+    { slug: 1, name: 1, modules: 1 },
+  ).lean();
+  // M20: a link of a workspace without tests leads nowhere.
+  if (!workspace || !moduleOn(effectiveModules(workspace.modules), 'tests')) notFound();
   const school = { slug: workspace.slug, name: workspace.name };
   return withWorkspace(String(found.workspaceId), () => landing(token, otpId, school));
 }

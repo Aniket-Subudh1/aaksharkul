@@ -11,6 +11,7 @@ import { PageIcon } from '@/components/page-icon';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
+import { requireModule } from '@/lib/auth/modules';
 import { getCeReport } from '@/lib/data/marks';
 import { cn } from '@/lib/cn';
 import { formatPct } from '@/lib/format';
@@ -36,6 +37,7 @@ export default function CeReportPage({ searchParams }: PageProps<'/reports/ce'>)
 // any department for an admin — each linking to its Marks tab.
 async function CeReport({ searchParams }: { searchParams: PageProps<'/reports/ce'>['searchParams'] }) {
   await connection();
+  await requireModule('evaluation');
   const { page, term, department } = Search.parse(await searchParams);
   const report = await getCeReport({ termId: term, departmentId: department }, page);
   // The page links keep the term, and an admin's department.

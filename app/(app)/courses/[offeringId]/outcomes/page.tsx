@@ -13,6 +13,7 @@ import { PageIcon } from '@/components/page-icon';
 import { PrintButton } from '@/components/print-button';
 import { Section } from '@/components/section';
 import { Progress } from '@/components/ui/progress';
+import { requireModule } from '@/lib/auth/modules';
 import { getOfferingAttainment, type AttainmentRecord, type OfferingAttainmentView } from '@/lib/data/attainment-views';
 import { getOfferingCourse, type OfferingCourse } from '@/lib/data/courses';
 import { cn } from '@/lib/cn';
@@ -35,6 +36,7 @@ async function Outcomes({
   searchParams: PageProps<'/courses/[offeringId]/outcomes'>['searchParams'];
 }) {
   await connection();
+  await requireModule('outcomes');
   const { offeringId } = await params;
   const { new: open } = Search.parse(await searchParams);
   const [course, attainment] = await Promise.all([getOfferingCourse(offeringId), getOfferingAttainment(offeringId)]);

@@ -2,6 +2,7 @@ import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { scopeDepartments, scopeFilter } from '@/lib/auth/access';
+import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { rolesGranting } from '@/lib/data/members';
@@ -65,6 +66,7 @@ async function managed() {
 
 export async function listCurriculumForSelect(programId: string): Promise<CourseOption[]> {
   const { departments } = await managed();
+  await requireModule('structure');
   if (departments) {
     await db();
     if (!isValidObjectId(programId)) return [];
@@ -83,6 +85,7 @@ export type BatchOption = Option & {
 // Active batches of every programme, for the first step of the New offering dialog.
 export async function listBatchesForSelect(): Promise<BatchOption[]> {
   const { departments } = await managed();
+  await requireModule('structure');
   return readBatchOptions(await workspaceInScope(), departments);
 }
 
@@ -126,6 +129,7 @@ async function readBatchOptions(workspaceId: string, departments: string[] | nul
 
 export async function listTermsForSelect(): Promise<(Option & { current: boolean })[]> {
   await managed();
+  await requireModule('structure');
   return readTermOptions(await workspaceInScope());
 }
 
@@ -149,6 +153,7 @@ async function readTermOptions(workspaceId: string): Promise<(Option & { current
 // its members whose roles let them teach or assist.
 export async function listDepartmentFaculty(departmentId: string | null): Promise<Option[]> {
   const { departments } = await managed();
+  await requireModule('structure');
   if (!departmentId || (departments && !departments.includes(departmentId))) return [];
   await db();
   const docs = await Membership.find(
@@ -265,6 +270,7 @@ export type OfferingStats = { total: number; active: number; draft: number; comp
 // The tiles above the admin offering list, each a count on the { status, _id } index.
 export async function getOfferingStats(): Promise<OfferingStats> {
   const { filter: own } = await managed();
+  await requireModule('structure');
   await db();
   const [total, active, draft, completed] = await Promise.all([
     Offering.countDocuments(own),
@@ -280,6 +286,7 @@ export async function listOfferings(
   filters: OfferingFilter,
 ): Promise<{ rows: OfferingRow[]; total: number }> {
   const { viewer, filter: own } = await managed();
+  await requireModule('structure');
   await db();
   const q = filters.q?.trim();
   const filter = {

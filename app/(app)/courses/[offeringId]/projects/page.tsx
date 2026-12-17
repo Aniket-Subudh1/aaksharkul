@@ -11,6 +11,7 @@ import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { requireModule } from '@/lib/auth/modules';
 import { listProjects, type ProjectRow } from '@/lib/data/projects';
 import { cn } from '@/lib/cn';
 import { formatDate, formatDateTime, initials } from '@/lib/format';
@@ -42,6 +43,7 @@ async function Projects({
   searchParams: PageProps<'/courses/[offeringId]/projects'>['searchParams'];
 }) {
   'use cache: private';
+  await requireModule('projects');
   cacheLife('screen');
   const { offeringId } = await params;
   const { page, new: open } = Search.parse(await searchParams);

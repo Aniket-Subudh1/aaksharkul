@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
+import { requireModule } from '@/lib/auth/modules';
 import { getExamBatch, type BatchCourse, type ExamBatch } from '@/lib/data/exams';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
@@ -63,6 +64,7 @@ async function BatchExams({
   searchParams: PageProps<'/admin/exams/[batchId]'>['searchParams'];
 }) {
   await connection();
+  await requireModule('evaluation');
   const { batchId } = await params;
   const { term, sheets, page } = Search.parse(await searchParams);
   const view = await getExamBatch(batchId, { termId: term, status: sheets, page });

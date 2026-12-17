@@ -15,6 +15,7 @@ import {
   type AttainmentFilters,
   type ProgramAttainment,
 } from '@/lib/data/attainment-views';
+import { requireModule } from '@/lib/auth/modules';
 import { cn } from '@/lib/cn';
 import { formatMarks } from '@/lib/format';
 import { objectId } from '@/lib/schemas/common';
@@ -40,6 +41,7 @@ export default function AttainmentReportPage({ searchParams }: PageProps<'/repor
 // (M09 decision 4).
 async function AttainmentReport({ searchParams }: { searchParams: PageProps<'/reports/attainment'>['searchParams'] }) {
   await connection();
+  await requireModule('outcomes');
   const { program, batch, term } = Search.parse(await searchParams);
   const filters = await getAttainmentFilters({ programId: program, batchId: batch, termId: term });
   const report =

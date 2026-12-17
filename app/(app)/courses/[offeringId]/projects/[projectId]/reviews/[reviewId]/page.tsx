@@ -9,6 +9,7 @@ import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { requireModule } from '@/lib/auth/modules';
 import { getReviewSheet, type ReviewSheet } from '@/lib/data/projects';
 import { addedUp } from '@/lib/domain/evaluation';
 import { formatDateTime, formatMarks } from '@/lib/format';
@@ -29,6 +30,7 @@ async function Review({
   params: PageProps<'/courses/[offeringId]/projects/[projectId]/reviews/[reviewId]'>['params'];
 }) {
   await connection();
+  await requireModule('projects');
   const { offeringId, projectId, reviewId } = await params;
   const sheet = await getReviewSheet(offeringId, projectId, reviewId);
   const table = <Grid sheet={sheet} />;

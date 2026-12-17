@@ -34,5 +34,9 @@ export const settingsOn = (section: SettingsKey, modules: readonly ModuleKey[]):
 export const jobRuns = (job: JobName, modules: readonly ModuleKey[]): boolean =>
   partOn(job, modules, (key) => MODULE_PARTS[key].jobs);
 
+// The modules that list a job: a sweep visits only the workspaces that store one of them.
+export const jobModules = (job: JobName): ModuleKey[] =>
+  MODULE_KEYS.filter((key) => MODULE_PARTS[key].jobs.includes(job));
+
 export const permissionOn = (permission: Permission, modules: readonly ModuleKey[]): boolean =>
   moduleOn(modules, PERMISSIONS[permission].module);

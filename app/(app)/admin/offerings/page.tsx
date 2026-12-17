@@ -32,6 +32,7 @@ import {
   type OfferingRow,
 } from '@/lib/data/offerings';
 import { can } from '@/lib/auth/access';
+import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { listDepartmentsForSelect } from '@/lib/data/structure';
 import { contactOf } from '@/lib/domain/student-id';
@@ -63,6 +64,7 @@ export default function OfferingsPage({ searchParams }: PageProps<'/admin/offeri
 
 async function Offerings({ searchParams }: { searchParams: PageProps<'/admin/offerings'>['searchParams'] }) {
   'use cache: private';
+  await requireModule('structure');
   cacheLife('screen');
   const { page, q, term, department, status, need, batch } = Search.parse(await searchParams);
   // M14 (ROL-02), M19: a scoped viewer (a head of department) sets up their scope's offerings, so there is no

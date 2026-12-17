@@ -2,6 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
+import { viewerHas } from '@/lib/auth/modules';
 import { db } from '@/lib/db';
 import { inScope, type Scope } from '@/lib/domain/permissions';
 import { AppError } from '@/lib/errors';
@@ -13,6 +14,7 @@ import { LiveSession } from '@/lib/models/live-session';
 import { Offering } from '@/lib/models/offering';
 import { TestGrant } from '@/lib/models/test-grant';
 import type { Viewer } from '@/lib/auth/session';
+import type { ModuleKey } from '@/lib/schemas/modules';
 import type { Permission } from '@/lib/schemas/permissions';
 
 // What the viewer is to one course run. `teach`: listed as its teacher. `manage`: runs it through `courses.manage`
@@ -21,6 +23,11 @@ import type { Permission } from '@/lib/schemas/permissions';
 export type OfferingAccess = 'teach' | 'manage' | 'assist' | 'oversee' | 'learn';
 
 export type Place = { schoolId?: string | null; departmentId?: string | null; batchId?: string | null };
+
+// M20 (SMP-01): a record of a module the workspace does not have is not found, as one the viewer has no right to.
+function requireOn(viewer: Viewer, key: ModuleKey): void {
+  if (!viewerHas(viewer, key)) notFound();
+}
 
 const isUnscoped = (scope: Scope) => scope.schoolIds.length + scope.departmentIds.length + scope.batchIds.length === 0;
 
@@ -170,6 +177,7 @@ export const enrolledOfferingIds = cache(async (studentId: string): Promise<Type
 });
 
 export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess> => {
+  requireOn(viewer, 'courses');
   const offering = await offeringFacts(offeringId);
   if (!offering) notFound();
   if (offering.facultyIds.some((id) => id.equals(viewer.staffId))) return 'teach';
@@ -211,6 +219,7 @@ export type RoomRole = 'host' | 'participant' | 'watch';
 export type RoomAccess = { role: RoomRole; kind: 'class' | 'review' | 'meeting'; offeringId: string | null };
 
 export const roomAccess = cache(async (viewer: Viewer, sessionId: string): Promise<RoomAccess> => {
+  requireOn(viewer, 'live');
   if (!isValidObjectId(sessionId)) notFound();
   await db();
   const session = await LiveSession.findById(sessionId, { kind: 1, offeringId: 1, meeting: 1 }).lean();
@@ -266,6 +275,8 @@ export const assessmentAccess = cache(
     const assessment = await Assessment.findById(assessmentId, { offeringId: 1, ownerIds: 1, status: 1 }).lean();
     if (!assessment) notFound();
     const offeringId = assessment.offeringId ? String(assessment.offeringId) : null;
+    // M20: a course's quiz or assignment is of `assessments`, a test on its own of `tests`.
+    requireOn(viewer, offeringId ? 'assessments' : 'tests');
     let access: AssessmentAccess;
     if (offeringId) {
       const via = await offeringAccess(viewer, offeringId);
@@ -302,6 +313,7 @@ export async function bankAccess(viewer: Viewer, offeringId: string | undefined)
     if (!can(viewer, 'tests.create')) notFound();
     return { filter: { ownerId: new Types.ObjectId(viewer.staffId) }, courseId: null, canEdit: true };
   }
+  requireOn(viewer, 'assessments');
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') notFound();
   const offering = await offeringFacts(offeringId);

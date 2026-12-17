@@ -1,6 +1,7 @@
 import 'server-only';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
+import { jobModules } from '@/lib/domain/modules';
 import { istDayKey } from '@/lib/domain/time';
 import { env } from '@/lib/env';
 import { Workspace } from '@/lib/models/workspace';
@@ -32,6 +33,7 @@ import type {
   PushSend,
   TestStatsJob,
   JOB_NAMES,
+  JobName,
 } from '@/lib/schemas/jobs';
 
 // MOB-08: the mail queue carries every message that leaves the LMS, push to the student app included.
@@ -46,8 +48,12 @@ async function stamped<D>(data: D): Promise<D> {
 }
 
 // M19: a scheduler's run carries no workspace; it becomes one job per active workspace, added (and so run) there.
-export async function forEachWorkspace(add: (workspaceId: string) => Promise<unknown>): Promise<void> {
-  for await (const workspace of Workspace.find({ status: 'active' }, { _id: 1 }).lean().cursor()) {
+// M20: only the workspaces that store a module listing the job; a job of the workspace's own (`core`) goes to all.
+export async function forEachWorkspace(job: JobName, add: (workspaceId: string) => Promise<unknown>): Promise<void> {
+  const modules = jobModules(job);
+  const everywhere = modules.length === 0 || modules.includes('core');
+  const filter = { status: 'active' as const, ...(everywhere ? {} : { modules: { $in: modules } }) };
+  for await (const workspace of Workspace.find(filter, { _id: 1 }).lean().cursor()) {
     const workspaceId = String(workspace._id);
     await withWorkspace(workspaceId, () => add(workspaceId));
   }

@@ -20,6 +20,7 @@ import { Fact, Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { requireModule } from '@/lib/auth/modules';
 import { getCatalogCourse, listFacultyMatches, type CatalogCourse } from '@/lib/data/courses';
 import { creditTotal, formatCredits, type ReadinessKey } from '@/lib/domain/catalog';
 import { contactOf } from '@/lib/domain/student-id';
@@ -73,6 +74,7 @@ async function Course({
   searchParams: PageProps<'/catalog/[id]'>['searchParams'];
 }) {
   'use cache: private';
+  await requireModule('structure');
   cacheLife('screen');
   const course = await getCatalogCourse((await params).id);
   const { coord, new: open } = Search.parse(await searchParams);

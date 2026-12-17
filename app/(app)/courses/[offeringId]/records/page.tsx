@@ -11,6 +11,7 @@ import { Section } from '@/components/section';
 import { StudentList } from '@/components/assessment-lists';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { requireModule } from '@/lib/auth/modules';
 import { getRecordsGrid, listOfferingAssessments, type RecordCell } from '@/lib/data/assessments';
 import { getClassroom } from '@/lib/data/classroom';
 import { formatDateTime, MODE_LABEL } from '@/lib/format';
@@ -39,6 +40,7 @@ async function Records({
   searchParams: PageProps<'/courses/[offeringId]/records'>['searchParams'];
 }) {
   await connection();
+  await requireModule('evaluation');
   const { offeringId } = await params;
   const { page, q, new: open } = Search.parse(await searchParams);
   const classroom = await getClassroom(offeringId);

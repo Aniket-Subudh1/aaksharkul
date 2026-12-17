@@ -5,13 +5,14 @@ import mongoose, { Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { db, isDuplicateKey } from '@/lib/db';
 import { activeOn } from '@/lib/domain/membership';
+import { effectiveModules } from '@/lib/domain/modules';
 import { presetsOf, visibleInSwitcher } from '@/lib/domain/permissions';
 import { slugFromName } from '@/lib/domain/workspace';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
 import { Workspace } from '@/lib/models/workspace';
-import { KIND_MODULES, type WorkspaceKind } from '@/lib/schemas/modules';
+import { KIND_MODULES, type ModuleKey, type WorkspaceKind } from '@/lib/schemas/modules';
 import { PRESETS } from '@/lib/schemas/permissions';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
@@ -98,6 +99,14 @@ export async function createWorkspaceFor(
 // M19 (§7.2, J6): the workspace a link names, for the account opening it. A member enters (the membership moves to the
 // top of the switcher); anyone else gets the workspace's name, for the page that says they are not a member. Null when
 // no active workspace has the address.
+// M20 (SMP-01): the modules that have effect in a workspace, for what runs without a viewer: a link opened signed out,
+// a background job. None for a workspace that does not exist.
+export async function modulesOf(workspaceId: string): Promise<ModuleKey[]> {
+  await db();
+  const workspace = await Workspace.findById(workspaceId, { modules: 1 }).lean();
+  return workspace ? effectiveModules(workspace.modules) : [];
+}
+
 export async function enterWorkspace(userId: string, slug: string): Promise<{ id: string } | { name: string } | null> {
   if (!SLUG_PATTERN.test(slug)) return null;
   await db();

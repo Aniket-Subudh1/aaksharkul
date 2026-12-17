@@ -4,6 +4,7 @@ import { isValidObjectId, Types } from 'mongoose';
 import { can, roomAccess, scopeFilter, type RoomRole } from '@/lib/auth/access';
 import { meetingPassHolder } from '@/lib/auth/meeting-pass';
 import { linkHolderOf, meetingLinkUrl } from '@/lib/auth/meeting-link';
+import { requireModule } from '@/lib/auth/modules';
 import { getViewer, requireViewer, type Viewer } from '@/lib/auth/session';
 import {
   roomBreakout,
@@ -20,7 +21,9 @@ import {
   type RoomPoll,
 } from '@/lib/data/live';
 import { rolesGranting } from '@/lib/data/members';
+import { modulesOf } from '@/lib/data/workspaces';
 import { activeOn } from '@/lib/domain/membership';
+import { moduleOn } from '@/lib/domain/modules';
 import { contactOf } from '@/lib/domain/student-id';
 import { db } from '@/lib/db';
 import { joinToken, recordingEnabled } from '@/lib/integrations/live';
@@ -212,6 +215,7 @@ async function rows(docs: MeetingDoc[], viewer: Viewer, now: Date): Promise<Meet
 // (indexes meeting.hostIds and meeting.memberIds with scheduledStart).
 export async function listMeetings(upcomingPage: number, pastPage: number): Promise<MeetingList> {
   const viewer = await requireViewer('member');
+  await requireModule('live');
   await db();
   const now = new Date();
   const mine = {
@@ -299,6 +303,7 @@ async function findMeeting(viewer: Viewer, meetingId: string) {
 // The meeting's own page (and the edit dialog): when, who, and for hosts the guests.
 export async function getMeeting(meetingId: string): Promise<MeetingDetail> {
   const viewer = await requireViewer('member');
+  await requireModule('live');
   const { doc, role } = await findMeeting(viewer, meetingId);
   const now = new Date();
   const session = toRow(doc, now);
@@ -375,6 +380,7 @@ export type MeetingRoom = {
 // controls with the waiting guests.
 export async function getMeetingRoom(meetingId: string): Promise<MeetingRoom> {
   const viewer = await requireViewer('member');
+  await requireModule('live');
   const { doc, role } = await findMeeting(viewer, meetingId);
   const session = toRow(doc, new Date());
   const host = role === 'host';
@@ -427,7 +433,8 @@ export async function meetingWorkspaceOf(ref: { token: string } | { sessionId: s
   if (!filter || !id || !isValidObjectId(id)) return null;
   await db();
   const doc = await acrossWorkspaces(() => LiveSession.findOne(filter, { workspaceId: 1 }).lean());
-  return doc ? String(doc.workspaceId) : null;
+  // M20: a meeting of a workspace without live classes is not found, whoever holds its link.
+  return doc && moduleOn(await modulesOf(String(doc.workspaceId)), 'live') ? String(doc.workspaceId) : null;
 }
 
 export async function findLinkedMeeting(token: string) {

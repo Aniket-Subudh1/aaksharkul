@@ -3,10 +3,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { refresh, updateTag } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import { z } from 'zod';
+import { viewerHas } from '@/lib/auth/modules';
 import { getViewer, renewAddressSession, type Gate, type Viewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { AppError, TAB_WORKSPACE, type ActionResult } from '@/lib/errors';
 import { log } from '@/lib/log';
+import type { ModuleKey } from '@/lib/schemas/modules';
 import { withWorkspace } from '@/lib/tenancy';
 
 function formDataToObject(fd: FormData): Record<string, unknown> {
@@ -52,9 +54,10 @@ async function validated<S extends z.ZodType, R>(
 }
 
 // M19 (WSP-05): every action names what it needs (lib/auth/session `Gate`). A permission or 'member' needs a
-// workspace, and the work runs in it; 'account' needs only a signed-in person (the profile).
+// workspace, and the work runs in it; 'account' needs only a signed-in person (the profile). M20 (SMP-01): an action
+// of a module names it, and is not found where the workspace does not have it; with several, it needs every one.
 export function action<S extends z.ZodType, R>(
-  config: { input: S; can: Gate },
+  config: { input: S; can: Gate; module?: ModuleKey | readonly ModuleKey[] },
   run: (input: z.infer<S>, viewer: Viewer) => Promise<R>,
 ) {
   return async (raw: z.input<S> | FormData): Promise<ActionResult<R>> =>
@@ -74,6 +77,12 @@ export function action<S extends z.ZodType, R>(
           code: 'CONFLICT',
           message: 'This page belongs to another workspace. Reload it to continue.',
         };
+      }
+      // A module that is off is answered first: what it names does not exist here, so no permission is asked for.
+      const modules =
+        config.module === undefined ? [] : typeof config.module === 'string' ? [config.module] : config.module;
+      if (!modules.every((key) => viewerHas(viewer, key))) {
+        return { ok: false, code: 'NOT_FOUND', message: 'This is not available in this workspace.' };
       }
       if (config.can !== 'account' && config.can !== 'member' && !viewer.permissions.has(config.can)) {
         return { ok: false, code: 'FORBIDDEN', message: 'You do not have access to this action.' };

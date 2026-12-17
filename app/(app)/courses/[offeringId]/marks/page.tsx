@@ -14,6 +14,7 @@ import { TrendChart } from '@/components/trend-chart';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
+import { requireModule } from '@/lib/auth/modules';
 import { getMarksSheet, getMyMarks, type MarksSheet, type MyMarks } from '@/lib/data/marks';
 import { getClassroom } from '@/lib/data/classroom';
 import { cn } from '@/lib/cn';
@@ -43,6 +44,7 @@ async function Marks({
   searchParams: PageProps<'/courses/[offeringId]/marks'>['searchParams'];
 }) {
   await connection();
+  await requireModule('evaluation');
   const { offeringId } = await params;
   const classroom = await getClassroom(offeringId);
   if (classroom.access === 'learn') return <MyMarksView marks={await getMyMarks(offeringId)} />;

@@ -1,8 +1,10 @@
 import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
+import { notFound } from 'next/navigation';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
+import { settingsOn } from '@/lib/domain/modules';
 import { listLanguages } from '@/lib/integrations/code-runner';
 import { Setting } from '@/lib/models/setting';
 import { User } from '@/lib/models/user';
@@ -73,7 +75,9 @@ export type SettingsPage<K extends SettingsKey> = {
 };
 
 export async function getSettingsPage<K extends SettingsKey>(key: K): Promise<SettingsPage<K>> {
-  await requireViewer('workspace.settings');
+  const viewer = await requireViewer('workspace.settings');
+  // M20: a section of a module the workspace does not have is not found.
+  if (!settingsOn(key, viewer.workspace?.modules ?? [])) notFound();
   await db();
   const doc = await Setting.findOne({ key }, { value: 1, updatedBy: 1, updatedAt: 1 }).lean();
   const by = doc ? await User.findById(doc.updatedBy, { name: 1 }).lean() : null;

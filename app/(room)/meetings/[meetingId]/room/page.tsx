@@ -9,6 +9,7 @@ import { AutoRefresh } from '@/components/auto-refresh';
 import { LiveRoom } from '@/components/live-room';
 import { RoomNotice } from '@/components/room-notice';
 import { Button } from '@/components/ui/button';
+import { requireModule } from '@/lib/auth/modules';
 import { getMeetingRoom } from '@/lib/data/meetings';
 import { istDayKey } from '@/lib/domain/time';
 import { formatDay, formatTime } from '@/lib/format';
@@ -32,6 +33,7 @@ export default function MeetingRoomPage({ params }: PageProps<'/meetings/[meetin
 
 async function Room({ params }: { params: PageProps<'/meetings/[meetingId]/room'>['params'] }) {
   await connection();
+  await requireModule('live');
   const { meetingId } = await params;
   const room = await getMeetingRoom(meetingId);
   const { session } = room;

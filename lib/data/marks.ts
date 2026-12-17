@@ -2,6 +2,7 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types, type QueryFilter } from 'mongoose';
 import { departmentScope, leads, offeringAccess, type DepartmentScope } from '@/lib/auth/access';
+import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
@@ -140,6 +141,7 @@ export type MarksFilter = { q?: string; show?: 'dropping' | 'incomplete' };
 // M06 T4 (CE-09, DSH-02): the class's internal marks for whoever teaches or oversees it, ten students a page.
 export async function getMarksSheet(offeringId: string, filter: MarksFilter, page: number): Promise<MarksSheet> {
   const viewer = await requireViewer('member');
+  await requireModule('evaluation');
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') notFound();
   await db();
@@ -256,6 +258,7 @@ export async function getRubricSheet(
   page: number,
 ): Promise<RubricSheet> {
   const viewer = await requireViewer('member');
+  await requireModule('evaluation');
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') notFound();
   await db();
@@ -328,6 +331,7 @@ export type MyMarks = {
 // M06 T4 (M3): a student's own internal marks, with the assessments and classes behind each part (their own only).
 export async function getMyMarks(offeringId: string): Promise<MyMarks> {
   const viewer = await requireViewer('member');
+  await requireModule('evaluation');
   if ((await offeringAccess(viewer, offeringId)) !== 'learn') notFound();
   await db();
   const { offering, policy } = await creditOffering(offeringId);
@@ -431,6 +435,7 @@ const totalsBy = (offeringIds: Types.ObjectId[], perOffering: boolean) =>
 // any for an admin. Ten offerings a page; the tiles count the whole selection (A-80).
 export async function getCeReport(filter: { termId?: string; departmentId?: string }, page: number): Promise<CeReport> {
   const viewer = await requireViewer('reports.view');
+  await requireModule('evaluation');
   await db();
   const [terms, scope] = await Promise.all([
     Term.find({}, { code: 1, name: 1, status: 1 }).sort({ code: -1 }).limit(100).lean(),

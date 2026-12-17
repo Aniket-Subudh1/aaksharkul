@@ -7,8 +7,10 @@ import { hostSchool } from '@/lib/auth/host';
 import { codeHash, codeMatches, newCode, OTP_TRIES, OTP_TTL_MS, sameSecret } from '@/lib/auth/otp';
 import { signInAt, signOut, type Viewer } from '@/lib/auth/session';
 import { linkUrl } from '@/lib/data/test-links';
+import { modulesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { windowState } from '@/lib/domain/attempts';
+import { moduleOn } from '@/lib/domain/modules';
 import { guestCodeEmail } from '@/lib/domain/email-templates';
 import { assessmentPath, emailAllowed, linkState, type LinkState } from '@/lib/domain/test-links';
 import { AppError } from '@/lib/errors';
@@ -48,10 +50,13 @@ async function here() {
 
 // M19: a link's token is unique on the platform; everything a link does happens in the workspace of its test. T7b: and
 // at that workspace's address, where the page sends whoever opens the link (the app names its workspace by its token).
+// M20: and only while the workspace has tests.
 async function inLinkWorkspace<T>(token: string, work: (link: LinkRead) => Promise<T>): Promise<T> {
   await db();
   const found = await acrossWorkspaces(() => TestLink.findOne({ token }, { workspaceId: 1 }).lean());
-  if (!found) throw new AppError('NOT_FOUND', 'This link is not valid.');
+  if (!found || !moduleOn(await modulesOf(String(found.workspaceId)), 'tests')) {
+    throw new AppError('NOT_FOUND', 'This link is not valid.');
+  }
   if (!fromMobileApi.getStore() && (await hostSchool())?.school.id !== String(found.workspaceId)) {
     throw new AppError('NOT_FOUND', 'This link is not valid.');
   }

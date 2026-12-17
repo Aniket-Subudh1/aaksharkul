@@ -36,6 +36,7 @@ import {
   type SessionState,
   type SheetRow,
 } from '@/lib/data/live';
+import { requireModule } from '@/lib/auth/modules';
 import { istDayKey, istTimeOfDay } from '@/lib/domain/time';
 import { formatDay, formatDuration, formatPct, formatTime, statusTone } from '@/lib/format';
 import { page as pageParam } from '@/lib/schemas/common';
@@ -65,6 +66,7 @@ async function LiveSessionView({
   searchParams: PageProps<'/courses/[offeringId]/live/[sessionId]'>['searchParams'];
 }) {
   await connection();
+  await requireModule('live');
   const { offeringId, sessionId } = await params;
   const { page } = Search.parse(await searchParams);
   const detail = await getSession(offeringId, sessionId);

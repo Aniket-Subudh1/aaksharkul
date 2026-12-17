@@ -2,6 +2,7 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types } from 'mongoose';
 import { can, canAtRun, enrolledOfferingIds, instructs, offeringAccess, scopeFilter } from '@/lib/auth/access';
+import { hasModule, requireModule } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { asPerson } from '@/lib/data/members';
 import { getSettings } from '@/lib/data/settings';
@@ -136,6 +137,7 @@ export type SessionList = {
 // offeringId, scheduledStart).
 export async function listSessions(offeringId: string, page: number, upcomingPage = 1): Promise<SessionList> {
   const viewer = await requireViewer('member');
+  await requireModule('live');
   const { offering, view, canManage } = await liveAccess(viewer, offeringId);
   const now = new Date();
   const notOver = ['scheduled', 'cancelled'] satisfies SessionStatus[];
@@ -442,6 +444,7 @@ export async function endLiveSession(session: {
 // T4, T9: one class, for whoever may see it; a student sees only their own attendance.
 export async function getSession(offeringId: string, sessionId: string): Promise<SessionDetail> {
   const viewer = await requireViewer('member');
+  await requireModule('live');
   const { offering, view, canManage, hosts } = await liveAccess(viewer, offeringId);
   if (!Types.ObjectId.isValid(sessionId)) notFound();
   const doc = await LiveSession.findOne(
@@ -569,6 +572,7 @@ export async function getAttendanceSheet(
   page: number,
 ): Promise<AttendanceSheet> {
   const viewer = await requireViewer('member');
+  await requireModule('live');
   const { view } = await liveAccess(viewer, offeringId);
   if (view === 'student' || !Types.ObjectId.isValid(sessionId)) notFound();
   const doc = await LiveSession.findOne(
@@ -645,6 +649,7 @@ export type TodayClass = {
 // now across the workspace, the earliest to end first (index status, scheduledEnd).
 export async function listTodaysLiveSessions(): Promise<TodayClass[]> {
   const viewer = await requireViewer('member');
+  if (!(await hasModule('live'))) return [];
   await db();
   if (can(viewer, 'courses.manage', {})) {
     const running = await LiveSession.find(
@@ -745,6 +750,7 @@ export type RecentClass = {
 // (index offeringId, scheduledStart).
 export async function listRecentClassAttendance(): Promise<RecentClass[]> {
   const viewer = await requireViewer('member');
+  if (!(await hasModule('live'))) return [];
   await db();
   const offerings = await Offering.find(
     { $or: [{ facultyIds: viewer.staffId }, { assistantIds: viewer.staffId }], status: 'active' },

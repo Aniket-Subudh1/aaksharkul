@@ -67,7 +67,7 @@ export const saveBankItem = action({ input: SaveBankItem, can: 'member' }, async
 
 // TP-10: the AI drafts questions into the bank, in the worker; they wait there as AI drafts until reviewed.
 // Only the topic, the chosen outcomes' statements and the level are sent. Limited as AI suggestions.
-export const draftWithAi = action({ input: DraftQuestions, can: 'member' }, async (input, viewer) => {
+export const draftWithAi = action({ input: DraftQuestions, can: 'member', module: 'ai' }, async (input, viewer) => {
   const bank = await requireBankEditor(viewer, input.offeringId);
   if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
   await db();
@@ -107,34 +107,37 @@ export const approveBankDrafts = action({ input: ApproveBankDrafts, can: 'member
 // M09 (CPP-07): outcomes and a Bloom level for the question being written, from the dialog's unsaved text; nothing is
 // stored, the teacher reviews and saves. In the builder the test gives the class (whoever manages it), in a course bank
 // the class gives the course. Only the question's words and the course's outcomes are sent.
-export const suggestItemTags = action({ input: SuggestItemTags, can: 'member' }, async (input, viewer) => {
-  let offeringId = input.offeringId;
-  if (input.assessmentId) {
-    await requireManage(viewer, input.assessmentId);
-    const test = await Assessment.findById(input.assessmentId, { offeringId: 1 }).lean();
-    offeringId = test?.offeringId ? String(test.offeringId) : undefined;
-  }
-  if (!offeringId) throw new AppError('CONFLICT', 'Only a course’s questions have course outcomes.');
-  const bank = await requireBankEditor(viewer, offeringId);
-  if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
-  await db();
-  const course = await Course.findById(bank.courseId, { 'cos._id': 1, 'cos.code': 1, 'cos.statement': 1 }).lean();
-  const cos = course?.cos ?? [];
-  if (cos.length === 0) throw new AppError('CONFLICT', 'This course has no outcomes yet.');
-  await limit('ai', viewer.id, 30, 60 * 60_000);
-  const options = input['option[]'].map((o) => o.trim()).filter(Boolean);
-  const answer = await askItemTags({
-    promptText: [plainText(input.prompt), ...options.map((o, i) => `Option ${i + 1}: ${o}`)].join('\n'),
-    cos: cos.map((co) => ({ code: co.code, statement: co.statement })),
-  });
-  if (!answer) return null;
-  const idOf = new Map(cos.map((co) => [co.code, String(co._id)]));
-  return {
-    coIds: answer.coCodes.flatMap((code) => idOf.get(code) ?? []),
-    bloomLevel: answer.bloomLevel,
-    rationale: answer.rationale,
-  };
-});
+export const suggestItemTags = action(
+  { input: SuggestItemTags, can: 'member', module: 'ai' },
+  async (input, viewer) => {
+    let offeringId = input.offeringId;
+    if (input.assessmentId) {
+      await requireManage(viewer, input.assessmentId);
+      const test = await Assessment.findById(input.assessmentId, { offeringId: 1 }).lean();
+      offeringId = test?.offeringId ? String(test.offeringId) : undefined;
+    }
+    if (!offeringId) throw new AppError('CONFLICT', 'Only a course’s questions have course outcomes.');
+    const bank = await requireBankEditor(viewer, offeringId);
+    if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
+    await db();
+    const course = await Course.findById(bank.courseId, { 'cos._id': 1, 'cos.code': 1, 'cos.statement': 1 }).lean();
+    const cos = course?.cos ?? [];
+    if (cos.length === 0) throw new AppError('CONFLICT', 'This course has no outcomes yet.');
+    await limit('ai', viewer.id, 30, 60 * 60_000);
+    const options = input['option[]'].map((o) => o.trim()).filter(Boolean);
+    const answer = await askItemTags({
+      promptText: [plainText(input.prompt), ...options.map((o, i) => `Option ${i + 1}: ${o}`)].join('\n'),
+      cos: cos.map((co) => ({ code: co.code, statement: co.statement })),
+    });
+    if (!answer) return null;
+    const idOf = new Map(cos.map((co) => [co.code, String(co._id)]));
+    return {
+      coIds: answer.coCodes.flatMap((code) => idOf.get(code) ?? []),
+      bloomLevel: answer.bloomLevel,
+      rationale: answer.rationale,
+    };
+  },
+);
 
 // Papers keep their own copies, so a deleted bank question changes no attempt (TP-05).
 export const deleteBankItem = action({ input: BankItemRef, can: 'member' }, async (input, viewer) => {

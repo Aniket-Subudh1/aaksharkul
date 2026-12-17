@@ -1,6 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
+import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { incompleteByOffering, type Incomplete } from '@/lib/data/locks';
 import { asPerson } from '@/lib/data/members';
@@ -89,6 +90,7 @@ export type ExamsTerm = {
 // /admin/exams: every batch with credit courses in the term, ten a page by name.
 export async function getExamsTerm(termId: string | undefined, page: number): Promise<ExamsTerm> {
   await requireViewer('evaluation.manage');
+  await requireModule('evaluation');
   await db();
   const { options, term } = await terms(termId);
   const empty = { terms: options, termId: term ? String(term._id) : null, rows: [], total: 0 };
@@ -198,6 +200,7 @@ export async function getExamBatch(
   filter: { termId?: string; status?: GradeSheetStatus; page: number },
 ): Promise<ExamBatch> {
   await requireViewer('evaluation.manage');
+  await requireModule('evaluation');
   if (!isValidObjectId(batchId)) notFound();
   await db();
   const [batch, { options, term }] = await Promise.all([
@@ -446,6 +449,7 @@ export async function getBatchSheet(
   termId: string | undefined,
 ): Promise<SheetView> {
   await requireViewer('evaluation.manage');
+  await requireModule('evaluation');
   if (!isValidObjectId(batchId) || !isValidObjectId(studentId) || !termId || !isValidObjectId(termId)) notFound();
   await db();
   const [sheet, term, student, batch] = await Promise.all([
@@ -461,6 +465,7 @@ export async function getBatchSheet(
 // DSH-07: a student's own published sheets, newest term first (`studentId = me`, `published`).
 export async function getMyResults(): Promise<SheetView[]> {
   const viewer = await requireViewer('member');
+  await requireModule('evaluation');
   await db();
   const sheets = await GradeSheet.find({ studentId: viewer.id, status: 'published' }).limit(20).lean();
   const [found, me, batches] = await Promise.all([

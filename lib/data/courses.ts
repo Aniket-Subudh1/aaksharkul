@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { isValidObjectId } from 'mongoose';
 import { can, canEditCourse, offeringAccess, offeringFacts } from '@/lib/auth/access';
+import { requireModule } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { rolesGranting } from '@/lib/data/members';
 import { db } from '@/lib/db';
@@ -60,6 +61,7 @@ async function readProgramOptions(workspaceId: string) {
 
 export async function listProgramsForSelect(): Promise<{ id: string; label: string; baskets: string[] }[]> {
   await catalogReader();
+  await requireModule('structure');
   return readProgramOptions(await workspaceInScope());
 }
 
@@ -89,6 +91,7 @@ export type CatalogStats = { total: number; active: number; unassigned: number }
 // The tiles above the catalogue, each served by one of the course indexes.
 export async function getCatalogStats(): Promise<CatalogStats> {
   await catalogReader();
+  await requireModule('structure');
   await db();
   const [total, active, unassigned] = await Promise.all([
     Course.countDocuments(),
@@ -103,6 +106,7 @@ export async function listCatalog(
   filters: CatalogFilter,
 ): Promise<{ rows: CatalogRow[]; total: number }> {
   const viewer = await catalogReader();
+  await requireModule('structure');
   await db();
   const q = filters.q?.trim() ?? '';
   // "PHY15" or "phy 1535" is the start of a code; anything else searches codes and titles by word.
@@ -244,6 +248,7 @@ export type CatalogCourse = CourseDetail & {
 
 export async function getCatalogCourse(id: string): Promise<CatalogCourse> {
   const viewer = await catalogReader();
+  await requireModule('structure');
   if (!isValidObjectId(id)) notFound();
   await db();
   const course = await Course.findById(id).lean();
@@ -310,6 +315,7 @@ export type FacultyMatch = { id: string; name: string; email: string | null };
 // The coordinator picker: the workspace's teachers whose name or e-mail matches what was typed (20 at most).
 export async function listFacultyMatches(q: string): Promise<FacultyMatch[]> {
   await requireViewer('courses.manage');
+  await requireModule('structure');
   const text = q.trim();
   if (text.length < 2) return [];
   await db();

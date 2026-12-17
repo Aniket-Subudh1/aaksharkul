@@ -73,9 +73,10 @@ import {
 } from '@/lib/schemas/jobs';
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
+import { jobWorkspace } from '@/lib/tenancy';
+import { runInWorkspace } from '@/worker/gate';
 import { moveRecords } from '@/worker/jobs/move-records';
 import { makeTestFile } from '@/worker/jobs/test-files';
-import { inJobWorkspace, jobWorkspace } from '@/lib/tenancy';
 
 type ComputeData =
   | FinalizeLiveJob
@@ -858,13 +859,13 @@ const SWEEPS: ReadonlySet<ComputeName> = new Set([
 
 async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (SWEEPS.has(job.name) && !jobWorkspace(job.data)) {
-    return forEachWorkspace((workspaceId) =>
+    return forEachWorkspace(job.name, (workspaceId) =>
       computeQueue().add(job.name, {}, { jobId: `${job.name}-${workspaceId}-${job.timestamp}` }),
     );
   }
   // T9: the platform's day reads every workspace's summary; it runs in none.
   if (job.name === 'platformDay') return rollUpPlatformDay(new Date());
-  return inJobWorkspace(job.data, () => runIn(job));
+  return runInWorkspace(job.name, job.data, () => runIn(job));
 }
 
 async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
