@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T9 committed. Next: the homes and the rest of the app in the new look, then T10 |
+| M19 Workspaces and roles | In progress | T0 to T9 and the homes committed. Next: the rest of the app in the new look, then T10 |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -64,7 +64,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q14 | How long the student app stays signed in (12 hours today) | @owner | 30 days, as on an address, when the app adds sign-in by code | the app's release |
 | M19 Q15 | The milestone deletes `admin/integrations`, but it holds the workspace's GitHub and exam-section settings, which have no other home until M20's Settings. Kept, with the workspace's own failed jobs (M19-A13); the platform's are on `/platform/health` | @dev | Move its two sections into Settings in M20, then delete it | M20 Settings |
 | M19 Q16 | The test server's Redis has no worker reading its mail queue: e-mails waiting there since 12 Oct 2026, a password reset for a real person among them, go out when one starts. Dev left it on 17 Dec 2026 for Squarely's Valkey. Delete the waiting mail jobs first? | @owner | Yes, before any worker reads that Redis | the M19 deploy |
-| M19 Q17 | The integration and browser suites need a Redis and Mailpit of their own: they wipe their data, so they can never use production. Since local ones are not to be used, where do they run? | @owner | A local Redis and Mailpit for the suites only | every task's verification |
+| M19 Q17 | The integration and browser suites need a Redis and Mailpit of their own: they wipe their data, so they can never use production. Since local ones are not to be used, where do they run? | @owner | Settled 17 Dec 2026: "yes use local for tests only" (the local MongoDB, Redis and Mailpit); the dev server stays on production | — |
 | M19 Q9 | A standalone test is its owners' alone, so an Admin no longer sees or edits a teacher's. Keep? | @owner | Settled 17 Dec 2026: `tests.manage`, helpers and a shared question bank, in M20b (TST-03) | — |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -120,6 +120,10 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A32 | Health shows each queue's counts now, without the small trend of the mock-up: no history of queue sizes is kept | M19 T9 | — |
 | M19-A33 | The overview's accounts are the collection's estimated count, and each week's new accounts are counted by the range of their ids, so an account made and deleted in a week is not counted | M19 T9 | — |
 | M19-A34 | The test seed's superadmin, `platform@seed.example.test`, belongs to no workspace, so signing in opens the console | M19 T9 | — |
+| M19-A35 | A teacher's streak counts weeks with a class of theirs held or a row of theirs in the activity log (work marked, a lesson published, a change) | the new look | the owner, on seeing it |
+| M19-A36 | A student learned on a day when the day has any engagement row (video, a live class, a lesson finished, a quiz, a hand-in); their hours are video and live seconds | the new look | — |
+| M19-A37 | A student's marks chart shows their last five tests whose results are published and that they handed in; one they did not hand in is left out, not shown as 0 | the new look | — |
+| M19-A38 | A course's ring on a teacher's home is the share of its students who learned this week | the new look | — |
 | M20b-A1 | A paper is stored once (`papers`) and an attempt keeps references with its own order of options, instead of a copy of every question | M20b §5.2 | T3's measurement |
 | M20b-A2 | "Only courses" turns `tests` off; quizzes and assignments inside a course (`assessments`) stay; turning tests off is refused while a test is open | M20b §4 J1 | the owner, when reviewing the mock-up |
 | M21-A1 | The gateway's window opens on the main site's `/pay/[ref]` only: the gateway checks the site it was opened from, and addresses appear in an instant | M21 §9.2 | M21 T5 step 1 |
@@ -532,4 +536,28 @@ Asked: "yes build it, and give the whole app this look" (T9 in order); then "use
 - Browser suite on a recreated `lms_e2e`, before the last two corrections: 34 passed, 9 failed. Four fail on this machine as before (`bank`, `content`, `live`, `results`). The other five were the specs that typed an Admin's or Owner's password by hand, and the five-codes limit, reached because every test opens a new browser; both corrected (above). The run after them stopped when the local Redis went.
 - A first version asked for the code on `/login?otp=`; while that page streamed, two sign-in forms were on it at once and most specs failed, so the step became a page of its own.
 - A person still has to: sign in on the dev server as an Owner after restarting it, and check the code arrives.
+
+### 2026-12-17 · M19/homes · Claude Code
+
+Asked: "yes build it, and give the whole app this look"; then "yes use local for tests only, start the homes".
+
+**Created** — this commit: **the homes in the new look**, as in the mock-ups approved on 17 Dec 2026.
+- `lib/data/home.ts` (new): `getTeachingBoard` (the week's classes, tests and meetings; the teaching streak; hand-ins each day from the daily engagement rows; students learning each week; who learned this week in each course), `getLearningBoard` (the week; the year and streak of days; the last published marks; lessons done of those published, per course), `getWorkspaceLearning` (the daily summary, for `workspace.settings`).
+- `app/(app)/home/page.tsx`: everyone gets the welcome beside the workspace's building, with the quick actions in it. A teacher: the week as a calendar (a day per link, `?day=`), students learning, attendance per class, the teaching streak, "Waiting for you" (answers to mark, plans to publish, low engagement), hand-ins, and each course with its ring. A student: the streak, the week, how far they are, their marks, their attendance (with the courses below the minimum) and their year; on a phone in that order. Whoever runs the workspace: the four counts as tiles, learning each day and day by day, then the cards they had. A head of department keeps theirs.
+- Dropped from the old homes, as the mock-ups did: a student's list of videos to continue (the first is the welcome's button) and "Due soon" (tests closing this week are in the week), and a teacher's "Your students" meter (low engagement is in "Waiting for you" and on each course).
+- `tests/integration/home.test.ts` (new, 4 tests); four browser specs click the menu's "My courses", now that Home has another link with that name.
+
+**Not done**
+- The rest of the app in the new look: the next commit.
+- An admin's charts are flat until the worker's half-hourly summary has run.
+- Nothing is pushed.
+
+**Assumptions** — M19-A35 to M19-A38 (§4).
+**Open questions** — none new.
+**Verification**
+- `npm run check`: lint 0 errors with the 2 known warnings, types clean, 763 unit tests pass.
+- `npm run test:integration`: 46 files, 553 of 553. Probe, restored after: letting marks through before their results are published fails the student's test.
+- Browser suite on a recreated `lms_e2e`: 35 passed, 8 failed. Four fail on this machine as before (`bank`, `content`, `live`, `results`); four clicked "My courses" and found three links (corrected; with `home`, `auth`, `people` and `platform`, 22 of 22 on a fresh database).
+- Screenshots at 1366×768 of the teacher's, the student's and the admin's homes, and the student's at 390×844, compared with the mock-ups. Corrected after looking: an empty week of hand-ins drew an empty chart, the area chart's labels were too small at half width, and a course with no lessons said "0 of 0 lessons".
+- A person still has to look at: the homes with a real term's data, which the test data does not have.
 

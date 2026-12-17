@@ -79,7 +79,11 @@ test('a learner of two schools chooses one, and arrives at its address signed in
   await page.getByRole('link', { name: /Open Evening Coding Club/ }).click();
   await expect(page).toHaveURL('http://evening-coding-club.localhost:3100/home');
   await expect(page.locator('[data-sidebar=sidebar]').getByText('Evening Coding Club')).toBeVisible();
-  await page.getByRole('link', { name: 'My courses', exact: true }).click();
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'My courses' })
+    .getByRole('link', { name: 'My courses', exact: true })
+    .click();
   await expect(page.getByRole('link', { name: /Python for Beginners/ })).toBeVisible();
 });
 

@@ -18,9 +18,12 @@ async function signIn(page: Page, email: string) {
   await expect(page).toHaveURL(/\/(home|learning)$/);
 }
 
-// Resting on a link starts its pre-load; the network going quiet is that request done.
+// The menu's link (Home has others to the same pages). Resting on it starts its pre-load; the network going quiet is
+// that request done.
+const menuLink = (page: Page, name: string) =>
+  page.getByRole('listitem').filter({ hasText: name }).getByRole('link', { name, exact: true });
 async function restOn(page: Page, name: string) {
-  const link = page.getByRole('link', { name, exact: true });
+  const link = menuLink(page, name);
   await page.waitForLoadState('networkidle');
   await link.hover();
   await page.waitForLoadState('networkidle');
@@ -57,7 +60,7 @@ test('a click between pages shows no skeleton', async ({ page }) => {
       if (document.querySelector('[data-slot="skeleton"]')) document.documentElement.dataset.sawSkeleton = 'yes';
     }).observe(document.body, { childList: true, subtree: true });
   });
-  await page.getByRole('link', { name: 'My courses', exact: true }).click();
+  await menuLink(page, 'My courses').click();
   await expect(page.getByRole('heading', { name: 'My courses' })).toBeVisible();
   await page.getByRole('link', { name: ETHICS, exact: true }).click();
   await expect(page).toHaveURL(/\/courses\/[a-f0-9]{24}$/);

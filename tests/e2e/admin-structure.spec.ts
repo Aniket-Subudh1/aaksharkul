@@ -122,7 +122,11 @@ test('admin offers a course to two sections at once and a student of one sees it
 // The CSV path; dropping and adding one student from a row is people.spec.ts.
 test('faculty drops and re-adds a student with a CSV of changes', async ({ page }) => {
   await signIn(page, 'faculty1@seed.example.test');
-  await page.getByRole('link', { name: 'My courses', exact: true }).click();
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'My courses' })
+    .getByRole('link', { name: 'My courses', exact: true })
+    .click();
   await expect(page).toHaveURL(/\/courses$/);
   await findCourse(page, 'DEMO1602 · Programming in C · 2026-ODD · A');
   await page.getByRole('link', { name: 'DEMO1602 · Programming in C · 2026-ODD · A' }).click();
@@ -154,7 +158,11 @@ test('faculty drops and re-adds a student with a CSV of changes', async ({ page 
 test('a student sees only their own course and cannot open administration', async ({ page }) => {
   await signIn(page, 'student01@seed.example.test');
   await expect(page.getByRole('link', { name: 'Departments', exact: true })).toHaveCount(0);
-  await page.getByRole('link', { name: 'My courses', exact: true }).click();
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'My courses' })
+    .getByRole('link', { name: 'My courses', exact: true })
+    .click();
   await expect(page).toHaveURL(/\/courses$/);
   await findCourse(page, 'DEMO1602 · Programming in C · 2026-ODD · A');
   await expect(page.getByRole('link', { name: 'DEMO1602 · Programming in C · 2026-ODD · A' })).toBeVisible();

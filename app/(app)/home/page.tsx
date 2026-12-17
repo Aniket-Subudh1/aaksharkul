@@ -4,8 +4,6 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import {
-  ArrowRightIcon,
-  ArrowUpRightIcon,
   BooksIcon,
   CalendarBlankIcon,
   CalendarPlusIcon,
@@ -13,7 +11,6 @@ import {
   CaretRightIcon,
   ChartBarIcon,
   CheckIcon,
-  CircleHalfIcon,
   CircleIcon,
   ClipboardTextIcon,
   GearIcon,
@@ -26,9 +23,20 @@ import {
   WarningCircleIcon,
 } from '@phosphor-icons/react/ssr';
 import type { Icon } from '@phosphor-icons/react';
+import { z } from 'zod';
+import {
+  AreaChart,
+  ColumnChart,
+  DayCalendar,
+  HeatLegend,
+  ProgressRing,
+  Sparkline,
+  StatTile,
+  Streak,
+} from '@/components/charts';
 import { LinkSpinner } from '@/components/link-spinner';
 import { OfferingCard } from '@/components/offering-card';
-import { PageIcon, type PageIconName } from '@/components/page-icon';
+import { PageIcon } from '@/components/page-icon';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,11 +45,21 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
+import { Welcome } from '@/components/welcome';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
-import { listDueSoon, listToGrade, type DueSoonRow, type ToGradeRow } from '@/lib/data/assessments';
-import { listContinueLearning, type ContinueRow } from '@/lib/data/content';
+import { listToGrade, type ToGradeRow } from '@/lib/data/assessments';
+import { listContinueLearning } from '@/lib/data/content';
 import { getHomeEngagement, type EngagementCourse } from '@/lib/data/engagement-views';
+import {
+  getLearningBoard,
+  getTeachingBoard,
+  getWorkspaceLearning,
+  type LearningBoard,
+  type TeachingBoard,
+  type Week,
+  type WeekEvent,
+  type WorkspaceLearning,
+} from '@/lib/data/home';
 import {
   listRecentClassAttendance,
   listTodaysLiveSessions,
@@ -59,18 +77,29 @@ import {
   type PlanRequestRow,
   getViewerFacts,
 } from '@/lib/data/classroom';
+import { calendarGrid, heatOf, heatScaled, niceTicks } from '@/lib/domain/activity';
+import { istDayKey } from '@/lib/domain/time';
 import { cn } from '@/lib/cn';
 import { env } from '@/lib/env';
 import type { Permission } from '@/lib/schemas/permissions';
 import { OFFERING_NEEDS, type OfferingNeed } from '@/lib/schemas/structure';
-import { formatDue, formatLongDate, formatTime, NEED_LABEL } from '@/lib/format';
+import { formatDate, formatLongDate, formatTime, NEED_LABEL } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
 const count = new Intl.NumberFormat('en-IN');
 const istHour = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', hourCycle: 'h23' });
-const dayMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
-const DAY_MS = 86_400_000;
+const clock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const dayMonth = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const weekday = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: 'UTC' });
+const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const dayOf = (day: string) => new Date(`${day}T00:00:00Z`);
+const plural = (n: number, one: string, many = `${one}s`) => `${count.format(n)} ${n === 1 ? one : many}`;
 const SHOWN = 5;
 
 // FleetYo's outlined pill (as in the top bar): the quick actions, and a card's link in its smaller size.
@@ -79,12 +108,6 @@ const PILL =
 // Swaraloka's rows: a pale box per item inside a card, the whole box the link.
 const ROW =
   'border-border/70 bg-muted/50 hover:bg-muted focus-visible:ring-ring/50 group flex rounded-xl border transition-colors outline-none focus-visible:ring-[3px]';
-// The small square at the start of a lesson or hand-in row, in the three tones of the course covers.
-const THUMBS = [
-  'bg-foreground text-brand',
-  'bg-card text-foreground ring-border ring-1 ring-inset',
-  'bg-brand-soft text-brand-ink',
-] as const;
 
 type QuickAction = { label: string; icon: Icon; href: string } | { label: string; icon: Icon; pick: Pick[] };
 type Pick = { label: string; href: string };
@@ -98,15 +121,17 @@ type Attention = {
   badge: string;
 };
 
-export default function HomePage() {
-  return <Home />;
+// `day`: the day of this week the calendar shows.
+const Search = z.object({ day: z.iso.date().optional().catch(undefined) });
+
+export default function HomePage({ searchParams }: PageProps<'/home'>) {
+  return <Home searchParams={searchParams} />;
 }
 
-// Home redesign (Swaraloka's dashboard in the FleetYo shell, Aniket's pick of 15 Dec 2026): a student sees their
-// live or next class, the videos they started, their progress, what is due and their attendance per course; a teacher
-// their next class, the hand-ins to grade, their students, what needs them and attendance in their last classes. The
-// other roles keep their cards in the same look.
-async function Home() {
+// The homes in the new look (mock-ups approved 17 Dec 2026, "give the whole app this look"): a welcome beside the
+// workspace's building with what the day turns on; a teacher's week, streak and charts; a student's week, streak,
+// marks, progress and year; the workspace's learning for whoever runs it. The other roles keep their cards.
+async function Home({ searchParams }: { searchParams: PageProps<'/home'>['searchParams'] }) {
   await connection();
   const viewer = await requireViewer('member');
   // M04b (TP-03): a candidate has only their tests.
@@ -121,24 +146,39 @@ async function Home() {
   const faculty = facts.teaches;
   const learns = facts.learns && !faculty;
   const oversees = scoped && (viewer.permissions.has('courses.view') || viewer.permissions.has('courses.manage'));
-  const [summary, offerings, continueLearning, planRequests, unread, today, dueSoon, toGrade, recent, engagement] =
-    await Promise.all([
-      admin || learns || faculty ? getHomeSummary() : null,
-      admin ? listMyOfferings(1, {}) : null,
-      learns ? listContinueLearning() : [],
-      faculty ? listPlanRequests() : [],
-      unreadCount(),
-      learns || faculty || oversees || admin ? listTodaysLiveSessions() : [],
-      learns ? listDueSoon() : [],
-      faculty ? listToGrade() : [],
-      faculty ? listRecentClassAttendance() : [],
-      getHomeEngagement(),
-    ]);
+  const { day } = Search.parse(await searchParams);
+  const [
+    summary,
+    offerings,
+    continueLearning,
+    planRequests,
+    unread,
+    today,
+    toGrade,
+    recent,
+    engagement,
+    teachingBoard,
+    learningBoard,
+    workspace,
+  ] = await Promise.all([
+    admin || learns || faculty ? getHomeSummary() : null,
+    admin ? listMyOfferings(1, {}) : null,
+    learns ? listContinueLearning() : [],
+    faculty ? listPlanRequests() : [],
+    unreadCount(),
+    learns || faculty || oversees || admin ? listTodaysLiveSessions() : [],
+    faculty ? listToGrade() : [],
+    faculty ? listRecentClassAttendance() : [],
+    getHomeEngagement(),
+    faculty ? getTeachingBoard() : null,
+    learns ? getLearningBoard() : null,
+    admin && !faculty && !learns ? getWorkspaceLearning() : null,
+  ]);
   // A teacher's board needs a course to teach; a head of department who teaches none keeps the department's cards.
-  const teaches = faculty && engagement.teaching.length > 0;
+  const teaches = faculty && engagement.teaching.length > 0 && teachingBoard !== null;
   const now = new Date();
   const hour = Number(istHour.format(now));
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const greeting = `${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, ${viewer.name.split(' ')[0]}`;
   const actions = quickActions(viewer, { teaches: faculty, learns: facts.learns, oversees }, engagement.teaching);
   // M19 T7b (J11): at a workspace's address everyone is a student; someone who holds a role here beyond Student is told
   // so, with the way to their own desk on the main site.
@@ -146,8 +186,15 @@ async function Home() {
   const teachesHere =
     viewer.learner && member && member.roleNames.length > member.presets.filter((p) => p === 'student').length;
   const school = viewer.workspace;
+  const week = teachingBoard?.week ?? learningBoard?.week;
+  const shown = day && week?.days.includes(day) ? day : istDayKey(now);
+  const hero = teaches
+    ? teacherHero(today, engagement.teaching, greeting)
+    : learns && learningBoard
+      ? studentHero(today, continueLearning[0], greeting)
+      : { eyebrow: formatLongDate(now), title: greeting };
   return (
-    <div className="grid gap-4.5">
+    <div className="grid grid-cols-1 gap-4">
       {teachesHere && school && (
         <div className="bg-brand-soft flex flex-wrap items-center gap-3 rounded-2xl py-2 pr-2.5 pl-5">
           <p className="min-w-0 flex-1 text-[0.9375rem] font-medium">
@@ -158,32 +205,39 @@ async function Home() {
           </Button>
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="grid">
-          <h1 className="font-display text-[1.75rem] leading-tight">
-            {greeting}, {viewer.name.split(' ')[0]}
-          </h1>
-          <p className="text-muted-foreground text-sm lg:hidden">{formatLongDate(now)}</p>
-        </div>
+      <Welcome
+        scene={school?.kind ?? 'individual'}
+        name={school?.name}
+        eyebrow={hero.eyebrow}
+        title={hero.title}
+        text={hero.text}
+      >
+        {hero.go && (
+          <Button asChild className="h-10.5 rounded-full px-5">
+            <Link href={hero.go.href} target={hero.go.newTab ? '_blank' : undefined}>
+              {hero.go.label}
+            </Link>
+          </Button>
+        )}
+        {learns && (
+          <Button asChild variant="outline" className="bg-card h-10.5 rounded-full px-5">
+            <Link href="/courses">My courses</Link>
+          </Button>
+        )}
         {actions.length > 0 && <QuickActions actions={actions} />}
-      </div>
-      {teaches && summary ? (
-        <TeacherHome
-          summary={summary}
-          today={today}
-          toGrade={toGrade}
-          recent={recent}
-          planRequests={planRequests}
-          teaching={engagement.teaching}
-        />
-      ) : learns && summary?.student ? (
-        <StudentHome
-          student={summary.student}
-          today={today}
-          continueLearning={continueLearning}
-          dueSoon={dueSoon}
+      </Welcome>
+      {teaches && teachingBoard ? (
+        <TeacherBoard
+          board={teachingBoard}
+          shown={shown}
           now={now}
+          teaching={engagement.teaching}
+          toGrade={toGrade}
+          planRequests={planRequests}
+          recent={recent}
         />
+      ) : learns && learningBoard ? (
+        <StudentBoard board={learningBoard} student={summary?.student ?? null} shown={shown} now={now} />
       ) : null}
       {teaches && oversees && <DepartmentLow rows={engagement.department} />}
       {viewer.learner && !learns && school && (
@@ -192,344 +246,636 @@ async function Home() {
         </p>
       )}
       {!teaches && !learns && !viewer.learner && (
-        <div className="grid items-start gap-4.5 lg:grid-cols-[minmax(0,1fr)_24rem]">
-          <div className="grid min-w-0 gap-4.5">
-            {summary?.admin && <Tiles admin={summary.admin} />}
-            {oversees && <NeedsAttention rows={[]} hod />}
-            {oversees && <DepartmentLow rows={engagement.department} />}
-            {offerings && offerings.rows.length > 0 && (
-              <OfferingList rows={offerings.rows.slice(0, 3)} total={offerings.total} />
-            )}
-            {summary?.admin?.readiness && <ReadinessChart readiness={summary.admin.readiness} />}
+        <>
+          {summary?.admin && <Tiles admin={summary.admin} members={workspace?.members ?? []} />}
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+            <div className="grid min-w-0 gap-4">
+              {workspace && <WorkspaceLearningCards learning={workspace} today={istDayKey(now)} />}
+              {oversees && <NeedsAttention rows={[]} hod />}
+              {oversees && <DepartmentLow rows={engagement.department} />}
+              {offerings && offerings.rows.length > 0 && (
+                <OfferingList rows={offerings.rows.slice(0, 3)} total={offerings.total} />
+              )}
+              {summary?.admin?.readiness && <ReadinessChart readiness={summary.admin.readiness} />}
+            </div>
+            <div className="grid min-w-0 gap-4">
+              {(oversees || today.length > 0) && <Today rows={today} hod={oversees} />}
+              {/* The top bar's bell carries the count too; the boards of students and teachers leave it there. */}
+              <Notifications unread={unread} />
+              {summary?.admin && <People admin={summary.admin} />}
+              {summary?.admin?.readiness && <NeedsSettingUp readiness={summary.admin.readiness} />}
+            </div>
           </div>
-          <div className="grid min-w-0 gap-4.5">
-            {(oversees || today.length > 0) && <Today rows={today} hod={oversees} />}
-            {/* The top bar's bell carries the count too; the boards of students and teachers leave it there. */}
-            <Notifications unread={unread} />
-            {summary?.admin && <People admin={summary.admin} />}
-            {summary?.admin?.readiness && <NeedsSettingUp readiness={summary.admin.readiness} />}
-          </div>
-        </div>
+        </>
       )}
     </div>
   );
 }
+
+type Hero = {
+  eyebrow: string;
+  title: string;
+  text?: string;
+  go?: { label: string; href: string; newTab?: boolean };
+};
 
 const lowBand = (offeringId: string) => `/courses/${offeringId}/people?band=low&status=active`;
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((100 * part) / whole) : 0);
 const classHref = (c: TodayClass) =>
   `/courses/${c.offeringId}/live/${c.id}${c.status === 'live' && c.join ? '/room' : ''}`;
 
-// Three columns from 1280 px: the hero and the first list, then the chart under both, and a column of two cards on
-// the right (a long right column lengthens the chart's row, not the hero's); two columns from 1024 px; one below.
-function Board({
-  hero,
-  list,
-  side,
-  chart,
-}: {
-  hero: ReactNode;
-  list: ReactNode;
-  side: [ReactNode, ReactNode];
-  chart: ReactNode;
-}) {
-  return (
-    <div className="grid gap-4.5 lg:grid-cols-2 xl:grid-cols-[minmax(0,0.82fr)_minmax(0,1fr)_minmax(0,1.02fr)] xl:grid-rows-[auto_1fr]">
-      {hero}
-      {list}
-      <div className="grid content-start gap-4.5 lg:col-span-2 lg:grid-cols-2 xl:col-span-1 xl:row-span-2 xl:grid-cols-1 xl:grid-rows-[auto_1fr]">
-        {side}
-      </div>
-      {chart}
-    </div>
-  );
+// A teacher's day turns on their next class; joining a live one opens the room in its own tab (M03b).
+function teacherHero(today: TodayClass[], teaching: EngagementCourse[], eyebrow: string): Hero {
+  const taught = new Set(teaching.map((c) => c.id));
+  const mine = today.filter((c) => c.join && taught.has(c.offeringId));
+  const next = mine.find((c) => c.status === 'live') ?? mine[0];
+  if (!next) {
+    return {
+      eyebrow,
+      title: 'No classes today',
+      text: 'Your week, what is waiting for you and your students are below.',
+    };
+  }
+  const live = next.status === 'live';
+  return {
+    eyebrow,
+    title: live ? `${next.title} is live` : `${next.title} at ${formatTime(next.scheduledStart)}`,
+    text: live
+      ? `${next.offeringTitle}. Join it and take attendance there.`
+      : `${next.offeringTitle}. You can start it from ${formatTime(new Date(next.scheduledStart.getTime() - START_EARLY_MS))}.`,
+    go: { label: live ? 'Join the class' : 'Open the class', href: classHref(next), newTab: live },
+  };
 }
 
-function StudentHome({
-  student,
-  today,
-  continueLearning,
-  dueSoon,
-  now,
-}: {
-  student: NonNullable<HomeSummary['student']>;
-  today: TodayClass[];
-  continueLearning: ContinueRow[];
-  dueSoon: DueSoonRow[];
-  now: Date;
-}) {
-  const next = today.find((c) => c.join && c.status === 'live') ?? today.find((c) => c.join);
-  const later = today.filter((c) => c.join && c !== next).length;
-  const done = Math.min(student.completed, student.published);
-  const started = Math.min(student.started, student.published - done);
-  return (
-    <Board
-      hero={
-        next ? (
-          <Hero
-            href={classHref(next)}
-            newTab={next.status === 'live'}
-            badge={next.status === 'live' ? 'Live now' : `Next class · ${formatTime(next.scheduledStart)}`}
-            title={next.title}
-            detail={`${next.offeringTitle}. ${
-              next.status === 'live'
-                ? `Started at ${formatTime(next.scheduledStart)}. Tap to join; the class opens in a new tab.`
-                : `${formatTime(next.scheduledStart)} to ${formatTime(next.scheduledEnd)} today.`
-            }${later > 0 ? ` ${later} more ${later === 1 ? 'class' : 'classes'} later today.` : ''}`}
-          />
-        ) : (
-          <Hero
-            href="/courses"
-            badge="Today"
-            title="No live classes today"
-            detail="Your courses, their lessons and tests are in My courses."
-          />
-        )
+// A student's: a class that is live, else the lesson they stopped in, else their next class today.
+function studentHero(
+  today: TodayClass[],
+  lesson: { lessonId: string; offeringId: string; lessonTitle: string; progressPct: number } | undefined,
+  eyebrow: string,
+): Hero {
+  const live = today.find((c) => c.join && c.status === 'live');
+  if (live) {
+    return {
+      eyebrow,
+      title: `${live.title} is live`,
+      text: `${live.offeringTitle}. The class opens in a new tab.`,
+      go: { label: 'Join', href: classHref(live), newTab: true },
+    };
+  }
+  if (lesson) {
+    return {
+      eyebrow,
+      title: lesson.lessonTitle,
+      text: `You are ${Math.floor(lesson.progressPct)}% through it. Finish it to keep your streak.`,
+      go: { label: 'Continue', href: `/courses/${lesson.offeringId}/content/${lesson.lessonId}` },
+    };
+  }
+  const next = today.find((c) => c.join);
+  return next
+    ? {
+        eyebrow,
+        title: `${next.title} at ${formatTime(next.scheduledStart)}`,
+        text: `${next.offeringTitle}, today.`,
+        go: { label: 'Open the class', href: classHref(next) },
       }
-      list={
-        <Card title="Continue learning" more={{ href: '/courses', label: 'All courses' }} className="xl:min-h-86">
-          {continueLearning.length === 0 ? (
-            <Empty text="Videos you start appear here, so you can pick up where you left off." />
+    : { eyebrow, title: 'Nothing is due today', text: 'Your courses, their lessons and tests are in My courses.' };
+}
+
+function TeacherBoard({
+  board,
+  shown,
+  now,
+  teaching,
+  toGrade,
+  planRequests,
+  recent,
+}: {
+  board: TeachingBoard;
+  shown: string;
+  now: Date;
+  teaching: EngagementCourse[];
+  toGrade: ToGradeRow[];
+  planRequests: PlanRequestRow[];
+  recent: RecentClass[];
+}) {
+  const waiting = [
+    ...toGrade.slice(0, 3).map((row) => ({
+      key: `grade-${row.id}`,
+      n: row.toGrade,
+      what: row.toGrade === 1 ? 'answer to mark' : 'answers to mark',
+      detail: row.title,
+      href: `/courses/${row.offeringId}/assessments/${row.id}/grade?status=to_grade`,
+    })),
+    ...planRequests.map((row) => ({
+      key: `plan-${row.id}`,
+      n: 1,
+      what: 'course plan to publish',
+      detail: `${row.title} · the course has started`,
+      href: `/courses/${row.id}/plan`,
+    })),
+    ...teaching
+      .filter((course) => course.low > 0)
+      .map((course) => ({
+        key: `low-${course.id}`,
+        n: course.low,
+        what: course.low === 1 ? 'student with low engagement' : 'students with low engagement',
+        detail: course.title,
+        href: lowBand(course.id),
+      })),
+  ];
+  const most = Math.max(1, ...board.learners.counts);
+  const todayIndex = board.week.days.indexOf(board.week.today);
+  return (
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-4">
+        <Card title="Your week" aside={<KindKey kinds={['class', 'test', 'meeting']} />}>
+          <DayStrip week={board.week} shown={shown} />
+          <DayTimeline events={eventsOn(board.week, shown)} now={shown === board.week.today ? now : null} />
+        </Card>
+        <Card title="Students learning" aside={<span className="text-muted-foreground text-xs">Last 10 weeks</span>}>
+          <AreaChart
+            values={board.learners.counts}
+            labels={[0, 4, 9].map((i): [number, string] => [i, dayMonth.format(dayOf(board.learners.weeks[i] ?? ''))])}
+            ticks={niceTicks(most)}
+            label="Students who learned in your courses each week, over the last 10 weeks"
+            width={520}
+            height={210}
+          />
+        </Card>
+        <Card title="Attendance per class" aside={<span className="text-muted-foreground text-xs">Present</span>}>
+          {recent.length === 0 ? (
+            <Empty text="Shown once one of your classes has ended and its attendance is worked out." />
           ) : (
-            <ul className="mt-auto grid gap-3">
-              {continueLearning.slice(0, 3).map((row, i) => (
-                <li key={row.lessonId}>
-                  <Link
-                    href={`/courses/${row.offeringId}/content/${row.lessonId}`}
-                    className={cn(ROW, 'min-h-17.5 items-center gap-2.5 py-2 pr-3 pl-2')}
-                  >
-                    <Thumb index={i}>
-                      <PlayIcon weight="fill" />
-                    </Thumb>
-                    <span className="grid min-w-0 flex-1 gap-1.5">
-                      <span className="truncate font-medium tracking-[-0.01em]">{row.lessonTitle}</span>
-                      <span className="text-muted-foreground flex items-center gap-2 text-sm">
-                        <Progress
-                          value={row.progressPct}
-                          className="h-1.75 max-w-52 flex-1"
-                          aria-label={`${Math.floor(row.progressPct)}% watched`}
-                        />
-                        <span className="tabular-nums">{Math.floor(row.progressPct)}%</span>
-                      </span>
+            <ColumnChart
+              values={recent.map((c) => pct(c.present, c.recorded))}
+              labels={recent.map((c) => dayMonth.format(c.scheduledStart))}
+              max={100}
+              unit="%"
+              highlight={recent.length - 1}
+              label="The share of students present in each of your last classes"
+            />
+          )}
+        </Card>
+      </div>
+      <div className="grid min-w-0 gap-4">
+        <Card
+          title="Teaching streak"
+          aside={<span className="text-muted-foreground text-xs">Best: {plural(board.streak.best, 'week')}</span>}
+        >
+          <Streak
+            value={board.streak.current}
+            unit="week"
+            note="in a row with a class held or work marked"
+            dots={board.dots}
+          />
+        </Card>
+        <Card title="Waiting for you">
+          {waiting.length === 0 ? (
+            <CaughtUp text="Nothing is waiting for you." />
+          ) : (
+            <ul className="grid gap-2">
+              {waiting.slice(0, SHOWN).map((w) => (
+                <li key={w.key}>
+                  <Link href={w.href} className={cn(ROW, 'items-center gap-3.5 border-0 px-3 py-2.5')}>
+                    <b className="bg-card grid size-9.5 shrink-0 place-items-center rounded-xl text-[1.0625rem] font-semibold tabular-nums">
+                      {count.format(w.n)}
+                    </b>
+                    <span className="grid min-w-0 flex-1">
+                      <span className="text-[0.9375rem] font-semibold">{w.what}</span>
+                      <span className="text-muted-foreground truncate text-[0.8125rem]">{w.detail}</span>
                     </span>
-                    <Go icon={PlayIcon} />
+                    <CaretRightIcon className="size-4 shrink-0" />
                   </Link>
                 </li>
               ))}
             </ul>
           )}
         </Card>
-      }
-      side={[
-        <Meter
-          key="progress"
-          title="Your progress"
-          value={student.published === 0 ? '—' : `${pct(student.completed, student.published)}%`}
-          chip={`${count.format(student.courses)} ${student.courses === 1 ? 'course' : 'courses'}`}
-          segments={[
-            { label: 'Lessons done', value: done },
-            { label: 'Started', value: started },
-            { label: 'Not started', value: student.published - done - started },
-          ]}
-          actions={[
-            { label: `${count.format(done)}/${count.format(student.published)} lessons done`, href: '/courses' },
-            { label: `${count.format(dueSoon.length)} due this week`, href: '#due-soon' },
-          ]}
-        />,
-        <Card key="due" id="due-soon" title="Due soon">
-          {dueSoon.length === 0 ? (
-            <CaughtUp text="Nothing is due in the next seven days." />
+        <Card title="Hand-ins" aside={<span className="text-muted-foreground text-xs">This week</span>}>
+          {board.handIns.every((n) => !n) ? (
+            <Empty text="Nothing handed in yet this week." />
           ) : (
-            <ul className="grid gap-3">
-              {dueSoon.map((row) => {
-                const soon = row.closesAt.getTime() - now.getTime() < DAY_MS;
+            <ColumnChart
+              values={board.handIns}
+              labels={board.week.days.map((d) => weekday.format(dayOf(d)))}
+              max={niceTicks(Math.max(1, ...board.handIns.map((n) => n ?? 0))).at(-1) ?? 1}
+              highlight={todayIndex >= 0 ? todayIndex : undefined}
+              label="Hand-ins in your courses each day this week"
+            />
+          )}
+        </Card>
+        <Card title="Your courses" more={{ href: '/courses', label: 'All courses' }}>
+          <ul className="grid gap-3.5">
+            {teaching.slice(0, 6).map((c) => {
+              const learned = board.learnedThisWeek[c.id] ?? 0;
+              return (
+                <li key={c.id}>
+                  <Link
+                    href={c.low > 0 ? lowBand(c.id) : `/courses/${c.id}`}
+                    className="group flex items-center gap-3.5"
+                  >
+                    <ProgressRing
+                      value={pct(learned, c.students)}
+                      size={54}
+                      label={`${learned} of ${c.students} students learned this week`}
+                    />
+                    <span className="grid min-w-0 flex-1 gap-0.5">
+                      <span className="truncate text-[0.9375rem] font-semibold group-hover:underline">{c.title}</span>
+                      <span className="text-muted-foreground text-[0.8125rem]">
+                        {plural(c.students, 'student')} · {count.format(learned)} learned this week
+                      </span>
+                    </span>
+                    {c.low > 0 && <Chip tone="danger">{count.format(c.low)} low engagement</Chip>}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+// One page on a computer, two columns; on a phone one, in the order of the mock-up: the streak first, then the week,
+// the courses, the marks and the year.
+function StudentBoard({
+  board,
+  student,
+  shown,
+  now,
+}: {
+  board: LearningBoard;
+  student: HomeSummary['student'];
+  shown: string;
+  now: Date;
+}) {
+  const ahead = eventsOn(board.week, shown).filter((e) => shown !== board.week.today || e.end > now);
+  const learnedToday = board.dots.some((d) => d.today && d.done);
+  const attendance = student?.attendance.filter((c) => c.held > 0) ?? [];
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+      <div className="grid min-w-0 gap-4 max-lg:contents">
+        <Card title="This week" aside={<KindKey kinds={['class', 'test']} />} className="max-lg:order-2">
+          <DayStrip week={board.week} shown={shown} />
+          {ahead.length === 0 ? (
+            <Empty text={shown === board.week.today ? 'Nothing more today.' : 'Nothing on this day.'} />
+          ) : (
+            <ul className="grid gap-2">
+              {ahead.map((e) => (
+                <li key={e.id} className="bg-muted/70 flex items-center gap-3 rounded-2xl px-3 py-2.5">
+                  <i className={cn('h-8.5 w-1 shrink-0 rounded-full', KIND_DOT[e.kind])} />
+                  <span className="grid min-w-0 flex-1">
+                    <span className="truncate text-[0.9375rem] font-semibold">{e.title}</span>
+                    <span className="text-muted-foreground truncate text-[0.8125rem]">
+                      {formatTime(e.start)} · {e.detail}
+                    </span>
+                  </span>
+                  <Button asChild size="sm" variant={e.live ? 'default' : 'outline'} className="h-9 rounded-full px-4">
+                    <Link href={e.live ? `${e.href}/room` : e.href} target={e.live ? '_blank' : undefined}>
+                      {e.live ? 'Join' : 'Open'}
+                    </Link>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card
+          title="Your marks"
+          aside={<span className="text-muted-foreground text-xs">Last tests, out of 100</span>}
+          className="max-lg:order-4"
+        >
+          {board.marks.length === 0 ? (
+            <Empty text="Your marks show here once a teacher publishes a test's results." />
+          ) : (
+            <ColumnChart
+              values={board.marks.map((m) => m.pct)}
+              labels={board.marks.map((m) => (m.title.length > 12 ? `${m.title.slice(0, 11)}…` : m.title))}
+              max={100}
+              highlight={board.marks.length - 1}
+              label="Your percentage in each of your last tests whose results are out"
+            />
+          )}
+        </Card>
+        {attendance.length > 0 && (
+          <Card
+            title="Your attendance"
+            aside={<span className="text-muted-foreground text-xs">Live classes attended</span>}
+            className="max-lg:order-6"
+          >
+            <ColumnChart
+              values={attendance.map((c) => pct(c.attended, c.held))}
+              labels={attendance.map((c) => c.code)}
+              max={100}
+              unit="%"
+              label="The share of live classes you attended in each course"
+            />
+            {attendance.some((c) => c.short) && (
+              <p className="text-destructive text-[0.8125rem] font-medium">
+                Below the minimum in{' '}
+                {attendance
+                  .filter((c) => c.short)
+                  .map((c) => c.code)
+                  .join(', ')}
+                .
+              </p>
+            )}
+          </Card>
+        )}
+      </div>
+      <div className="grid min-w-0 gap-4 max-lg:contents">
+        <Card
+          title="Your streak"
+          aside={<span className="text-muted-foreground text-xs">Best: {plural(board.streak.best, 'day')}</span>}
+          className="max-lg:order-1"
+        >
+          <Streak
+            value={board.streak.current}
+            unit="day"
+            note={learnedToday ? 'You learned today.' : `One lesson today makes it ${board.streak.current + 1}.`}
+            dots={board.dots}
+          />
+        </Card>
+        <Card title="How far you are" more={{ href: '/courses', label: 'All courses' }} className="max-lg:order-3">
+          {board.courses.length === 0 ? (
+            <Empty text="Your courses show here once you are in one." />
+          ) : (
+            <ul className="grid gap-3.5">
+              {board.courses.map((c) => {
+                const share = pct(c.done, c.published);
                 return (
-                  <CheckRow
-                    key={row.id}
-                    href={`/courses/${row.offeringId}/assessments/${row.id}`}
-                    icon={
-                      row.started ? (
-                        <CircleHalfIcon weight="fill" className="text-brand" />
-                      ) : (
-                        <CircleIcon className="text-muted-foreground" />
-                      )
-                    }
-                    title={row.title}
-                    detail={`${row.offeringTitle} · ${row.started ? 'in progress' : 'not started'}`}
-                    chip={<Chip tone={soon ? 'danger' : 'warning'}>{formatDue(row.closesAt, now)}</Chip>}
-                  />
+                  <li key={c.id}>
+                    <Link href={`/courses/${c.id}/content`} className="group flex items-center gap-3.5">
+                      <ProgressRing
+                        value={share}
+                        size={56}
+                        tone={share === 100 ? 'green' : 'brand'}
+                        text={share === 100 ? 'Done' : undefined}
+                        label={`${c.done} of ${c.published} lessons done`}
+                      />
+                      <span className="grid min-w-0 gap-0.5">
+                        <span className="truncate text-[0.9375rem] font-semibold group-hover:underline">{c.title}</span>
+                        <span className="text-muted-foreground text-[0.8125rem]">
+                          {c.published === 0
+                            ? 'No lessons published yet'
+                            : `${count.format(c.done)} of ${plural(c.published, 'lesson')}`}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
                 );
               })}
             </ul>
           )}
-        </Card>,
-      ]}
-      chart={
-        <ColumnChart
-          title="Your attendance"
-          legend={['Attended', 'Classes held']}
-          empty="Shown once a live class of yours has its attendance taken."
-          columns={student.attendance.map((c) => ({
-            key: c.id,
-            href: `/courses/${c.id}/live`,
-            label: c.code,
-            value: c.attended,
-            of: c.held,
-            note: `${c.code} · ${pct(c.attended, c.held)}%${c.short ? ', below the minimum' : ''}`,
-            alert: c.short,
-          }))}
-        />
-      }
-    />
+        </Card>
+      </div>
+      <Card title="Your year" aside={<HeatLegend />} className="max-lg:order-5 lg:col-span-2">
+        <Scroller min="min-w-[46rem]">
+          <DayCalendar
+            grid={calendarGrid(board.week.today, 52)}
+            heatOf={(d) => heatOf(board.days[d] ?? 0, d in board.days)}
+            titleOf={(d) => `${formatDate(dayOf(d))}: ${d in board.days ? 'learned' : 'nothing'}`}
+            label="The days you learned in the last year"
+            cell={15}
+            gap={4.6}
+          />
+        </Scroller>
+        <p className="text-muted-foreground flex flex-wrap gap-x-7 gap-y-1 text-[0.8125rem]">
+          <span>
+            <b className="text-foreground">{plural(board.learnedDays, 'day')}</b> learned
+          </span>
+          <span>
+            <b className="text-foreground">{plural(board.hours, 'hour')}</b> of lessons and classes
+          </span>
+          {board.bestMonth && (
+            <span>
+              <b className="text-foreground">{monthName.format(dayOf(`${board.bestMonth}-01`))}</b> was your best month
+            </span>
+          )}
+        </p>
+      </Card>
+    </div>
   );
 }
 
-function TeacherHome({
-  summary,
-  today,
-  toGrade,
-  recent,
-  planRequests,
-  teaching,
-}: {
-  summary: HomeSummary;
-  today: TodayClass[];
-  toGrade: ToGradeRow[];
-  recent: RecentClass[];
-  planRequests: PlanRequestRow[];
-  teaching: EngagementCourse[];
-}) {
-  const taught = new Set(teaching.map((c) => c.id));
-  const mine = today.filter((c) => c.join && taught.has(c.offeringId));
-  const next = mine.find((c) => c.status === 'live') ?? mine[0];
-  const students = teaching.reduce((sum, c) => sum + c.students, 0);
-  const scored = teaching.reduce((sum, c) => sum + c.scored, 0);
-  const low = teaching.reduce((sum, c) => sum + c.low, 0);
-  const lowest = [...teaching].sort((a, b) => b.low - a.low)[0];
-  const attention: Attention[] = [
-    ...planRequests.map((row) => ({
-      key: `plan-${row.id}`,
-      href: `/courses/${row.id}/plan`,
-      title: 'Publish your course plan',
-      detail: `${row.title} · the course has started`,
-      tone: 'danger' as const,
-      badge: 'Overdue',
-    })),
-    ...teaching
-      .filter((course) => course.low > 0)
-      .map((course) => ({
-        key: `low-${course.id}`,
-        href: lowBand(course.id),
-        title: 'Low engagement',
-        detail: course.title,
-        tone: 'warning' as const,
-        badge: `${count.format(course.low)} ${course.low === 1 ? 'student' : 'students'}`,
-      })),
-  ];
+// Whoever runs the workspace: how many learned each day, and the year day by day.
+function WorkspaceLearningCards({ learning, today }: { learning: WorkspaceLearning; today: string }) {
+  const last = learning.daily.length - 1;
   return (
     <>
-      <Board
-        hero={
-          next ? (
-            <Hero
-              href={classHref(next)}
-              newTab={next.status === 'live'}
-              badge={next.status === 'live' ? 'Live now' : `Next class · ${formatTime(next.scheduledStart)}`}
-              title={next.title}
-              detail={`${next.offeringTitle}. ${
-                next.status === 'live'
-                  ? 'Your class is running; join it in a new tab and take attendance there.'
-                  : `You can start it from ${formatTime(new Date(next.scheduledStart.getTime() - START_EARLY_MS))}; attendance is taken once it begins.`
-              }`}
-            />
-          ) : (
-            <Hero
-              href="/courses"
-              badge="Today"
-              title="No classes today"
-              detail="Schedule one from a course's Live tab, or use Schedule a class above."
-            />
-          )
+      <Card
+        title="Learning each day"
+        aside={
+          <span className="text-muted-foreground text-xs">
+            {plural(learning.learnersToday, 'person', 'people')} today · last 12 weeks
+          </span>
         }
-        list={
-          <Card title="To grade" id="to-grade" className="xl:min-h-86">
-            {toGrade.length === 0 ? (
-              <CaughtUp text="No hand-in is waiting for marks." />
-            ) : (
-              <ul className="mt-auto grid gap-3">
-                {toGrade.slice(0, 3).map((row, i) => {
-                  const handedIn = row.graded + row.toGrade;
-                  return (
-                    <li key={row.id}>
-                      <Link
-                        href={`/courses/${row.offeringId}/assessments/${row.id}/grade?status=to_grade`}
-                        className={cn(ROW, 'min-h-17.5 items-center gap-2.5 py-2 pr-3 pl-2')}
-                      >
-                        <Thumb index={i}>
-                          <ClipboardTextIcon />
-                        </Thumb>
-                        <span className="grid min-w-0 flex-1 gap-1.5">
-                          <span className="truncate font-medium tracking-[-0.01em]">{row.title}</span>
-                          <span className="text-muted-foreground flex items-center gap-2 text-sm">
-                            <Progress
-                              value={pct(row.graded, handedIn)}
-                              className="h-1.75 max-w-52 flex-1"
-                              aria-label={`${pct(row.graded, handedIn)}% graded`}
-                            />
-                            <span className="whitespace-nowrap tabular-nums">
-                              <b className="text-foreground font-semibold">{count.format(row.graded)}</b>/
-                              {count.format(handedIn)} graded
-                            </span>
-                          </span>
-                        </span>
-                        <Go icon={ArrowRightIcon} />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Card>
-        }
-        side={[
-          <Meter
-            key="students"
-            title="Your students"
-            value={count.format(students)}
-            chip={`${count.format(teaching.length)} ${teaching.length === 1 ? 'course' : 'courses'}`}
-            segments={[
-              { label: 'Engaged', value: scored - low },
-              { label: 'Low', value: low },
-              { label: 'Not scored yet', value: students - scored },
-            ]}
-            actions={[
-              lowest && lowest.low > 0
-                ? { label: `${count.format(low)} low engagement`, href: lowBand(lowest.id) }
-                : { label: scored === 0 ? 'No scores yet' : 'No one low' },
-              { label: `${count.format(summary.toGrade ?? 0)} to grade`, href: toGrade[0] ? '#to-grade' : undefined },
-            ]}
-          />,
-          <NeedsAttention key="attention" rows={attention} hod={false} />,
-        ]}
-        chart={
-          <ColumnChart
-            title="Attendance per class"
-            legend={['Present', 'Marked']}
-            empty="Shown once one of your classes has ended and its attendance is worked out."
-            columns={recent.map((c) => ({
-              key: c.id,
-              href: `/courses/${c.offeringId}/live/${c.id}`,
-              label: dayMonth.format(c.scheduledStart),
-              value: c.present,
-              of: c.recorded,
-              note: `${c.title} · ${pct(c.present, c.recorded)}%`,
-              alert: false,
-            }))}
+      >
+        <AreaChart
+          values={learning.daily.map((d) => d.learners)}
+          labels={[0, 28, 56, last].map((i): [number, string] => [
+            i,
+            dayMonth.format(dayOf(learning.daily[i]?.day ?? today)),
+          ])}
+          ticks={niceTicks(Math.max(1, ...learning.daily.map((d) => d.learners)))}
+          label="People who learned in this workspace each day over the last 12 weeks"
+          height={200}
+        />
+      </Card>
+      <Card title="Day by day" aside={<HeatLegend />}>
+        <Scroller min="min-w-[40rem]">
+          <DayCalendar
+            grid={calendarGrid(today, 40)}
+            heatOf={(d) => heatScaled(learning.days[d] ?? 0, learning.busiest)}
+            titleOf={(d) => `${formatDate(dayOf(d))}: ${plural(learning.days[d] ?? 0, 'person', 'people')}`}
+            label="People who learned in this workspace on each day of the last 40 weeks"
           />
-        }
-      />
-      {teaching.length > 0 && <YourCourses rows={teaching} />}
+        </Scroller>
+        <p className="text-muted-foreground text-[0.8125rem]">
+          <b className="text-foreground">{plural(learning.streak.current, 'day')}</b> in a row with someone learning ·
+          best {plural(learning.streak.best, 'day')}
+        </p>
+      </Card>
     </>
+  );
+}
+
+// Too narrow for the whole calendar (a phone), it scrolls, and opens at today's end.
+function Scroller({ min, children }: { min: string; children: ReactNode }) {
+  return (
+    <div className="overflow-x-auto [direction:rtl]">
+      <div className={cn('[direction:ltr]', min)}>{children}</div>
+    </div>
+  );
+}
+
+const ADMIN_TILES: {
+  href: string;
+  label: string;
+  value: (a: NonNullable<HomeSummary['admin']>) => number;
+}[] = [
+  { href: '/people', label: 'People', value: (a) => a.users },
+  { href: '/admin/offerings?status=active', label: 'Active offerings', value: (a) => a.activeOfferings },
+  { href: '/catalog', label: 'Courses', value: (a) => a.courses },
+  { href: '/admin/programs', label: 'Programmes', value: (a) => a.programs },
+];
+
+// An admin's four counts, each to the page that lists them; people with their last 12 weeks.
+function Tiles({ admin, members }: { admin: NonNullable<HomeSummary['admin']>; members: number[] }) {
+  return (
+    <ul className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      {ADMIN_TILES.map((t) => (
+        <li key={t.label}>
+          <Link href={t.href} className="block rounded-[1.25rem] hover:[&>section]:ring-2">
+            <StatTile
+              label={t.label}
+              value={count.format(t.value(admin))}
+              trend={
+                t.label === 'People' && members.some((n) => n > 0) ? (
+                  <Sparkline values={members} label="Members over the last 12 weeks" />
+                ) : undefined
+              }
+            />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// The week's calendar: a kind's colour is the chart colour in its order (class, test, meeting).
+const KIND_DOT = { class: 'bg-chart-1', test: 'bg-chart-2', meeting: 'bg-chart-3' } as const;
+const KIND_TINT = { class: 'bg-chart-1/12', test: 'bg-chart-2/12', meeting: 'bg-chart-3/12' } as const;
+const KIND_NAME = { class: 'Class', test: 'Test', meeting: 'Meeting' } as const;
+type Kind = WeekEvent['kind'];
+
+const eventsOn = (week: Week, day: string) => week.events.filter((e) => istDayKey(e.start) === day);
+
+function KindKey({ kinds }: { kinds: Kind[] }) {
+  return (
+    <span className="text-muted-foreground flex gap-3.5 text-xs">
+      {kinds.map((k) => (
+        <span key={k} className="flex items-center gap-1.5">
+          <i className={cn('size-2.5 rounded-[3px]', KIND_DOT[k])} />
+          {KIND_NAME[k]}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// Monday to Sunday, each a link that shows that day; dots for what it holds.
+function DayStrip({ week, shown }: { week: Week; shown: string }) {
+  return (
+    <ol className="grid grid-cols-7 gap-1.5" aria-label="This week">
+      {week.days.map((day) => {
+        const kinds = [...new Set(eventsOn(week, day).map((e) => e.kind))];
+        const on = day === shown;
+        return (
+          <li key={day}>
+            <Link
+              href={`/home?day=${day}`}
+              scroll={false}
+              replace
+              aria-current={on ? 'date' : undefined}
+              className={cn(
+                'grid justify-items-center gap-0.5 rounded-xl pt-2 pb-1.5',
+                on ? 'bg-foreground text-background' : 'bg-muted/70 hover:bg-muted',
+              )}
+            >
+              <span className={cn('text-xs', !on && 'text-muted-foreground')}>{weekday.format(dayOf(day))}</span>
+              <b className="text-[1.0625rem] font-semibold tabular-nums">{Number(day.slice(8))}</b>
+              <span className="flex h-1.5 gap-0.5">
+                {kinds.map((k) => (
+                  <i key={k} className={cn('size-1.5 rounded-full', KIND_DOT[k])} />
+                ))}
+              </span>
+              <span className="sr-only">
+                {kinds.length > 0 ? kinds.map((k) => KIND_NAME[k]).join(', ') : 'nothing'}
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const HOUR_PX = 44;
+const hoursOf = (at: Date) => {
+  const [h = 0, m = 0] = clock.format(at).split(':').map(Number);
+  return h + m / 60;
+};
+const hourName = (h: number) => `${h % 12 || 12} ${h < 12 || h === 24 ? 'AM' : 'PM'}`;
+
+// A day's events against its hours, two side by side where they overlap, and a red line at now on today.
+function DayTimeline({ events, now }: { events: WeekEvent[]; now: Date | null }) {
+  if (events.length === 0) return <Empty text="Nothing on this day." />;
+  const spans = events.map((e) => {
+    const from = hoursOf(e.start);
+    return { e, from, to: istDayKey(e.end) === istDayKey(e.start) ? Math.max(from + 0.5, hoursOf(e.end)) : 24 };
+  });
+  const first = Math.min(8, Math.floor(Math.min(...spans.map((s) => s.from))));
+  const last = Math.max(18, Math.ceil(Math.max(...spans.map((s) => s.to))));
+  const overlaps = (a: (typeof spans)[number], b: (typeof spans)[number]) => a !== b && a.from < b.to && b.from < a.to;
+  const laneEnd = [0, 0];
+  const placed = spans.map((s) => {
+    const lane = laneEnd[0] <= s.from ? 0 : 1;
+    laneEnd[lane] = s.to;
+    return { ...s, lane, shared: spans.some((o) => overlaps(s, o)) };
+  });
+  const nowAt = now ? hoursOf(now) : null;
+  return (
+    <div className="relative mt-2" style={{ height: (last - first) * HOUR_PX + 8 }}>
+      {Array.from({ length: last - first + 1 }, (_, i) => (
+        <div
+          key={i}
+          aria-hidden="true"
+          className="absolute inset-x-0 flex items-center gap-2.5"
+          style={{ top: i * HOUR_PX }}
+        >
+          <span className="text-muted-foreground w-11.5 text-right text-xs">{hourName(first + i)}</span>
+          <span className="flex-1 border-t" />
+        </div>
+      ))}
+      {placed.map(({ e, from, to, lane, shared }) => (
+        <Link
+          key={e.id}
+          href={e.live && e.kind !== 'test' ? `${e.href}${e.kind === 'class' ? '/room' : ''}` : e.href}
+          target={e.live ? '_blank' : undefined}
+          className={cn(
+            'absolute flex flex-col justify-center overflow-hidden rounded-xl py-1.5 pr-3 pl-4.5 hover:brightness-95',
+            KIND_TINT[e.kind],
+          )}
+          style={{
+            top: (from - first) * HOUR_PX + 2,
+            height: Math.max(26, (to - from) * HOUR_PX - 4),
+            left: shared && lane === 1 ? 'calc(3.5rem + (100% - 3.5rem) / 2 + 2px)' : '3.5rem',
+            width: shared ? 'calc((100% - 3.5rem) / 2 - 2px)' : 'calc(100% - 3.5rem)',
+          }}
+        >
+          <i className={cn('absolute inset-y-2 left-1.75 w-1 rounded-full', KIND_DOT[e.kind])} />
+          <span className="truncate text-sm font-semibold">
+            {e.title}
+            {e.live && ' · live now'}
+          </span>
+          <span className="text-muted-foreground truncate text-xs">
+            {formatTime(e.start)}
+            {e.kind !== 'test' && ` to ${formatTime(e.end)}`} · {e.detail}
+          </span>
+        </Link>
+      ))}
+      {nowAt !== null && nowAt >= first && nowAt <= last && (
+        <div
+          aria-label={now ? `Now, ${formatTime(now)}` : undefined}
+          className="border-destructive absolute right-0 left-12.5 border-t-2"
+          style={{ top: (nowAt - first) * HOUR_PX }}
+        >
+          <i className="bg-destructive absolute -top-1.5 -left-1.5 size-2.5 rounded-full" />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -615,44 +961,6 @@ function QuickActions({ actions }: { actions: QuickAction[] }) {
   );
 }
 
-// Swaraloka's dark hero: what the viewer's day turns on, as one link.
-function Hero({
-  href,
-  newTab = false,
-  badge,
-  title,
-  detail,
-}: {
-  href: string;
-  newTab?: boolean;
-  badge: string;
-  title: string;
-  detail: string;
-}) {
-  return (
-    <Link
-      href={href}
-      target={newTab ? '_blank' : undefined}
-      className="ink-hero focus-visible:ring-ring/50 relative flex min-h-64 flex-col justify-between gap-10 overflow-hidden rounded-2xl p-5 text-white outline-none focus-visible:ring-[3px] sm:min-h-86"
-    >
-      <span className="flex items-center justify-between gap-3">
-        <span className="bg-card text-foreground flex h-7.5 items-center gap-1.75 rounded-full px-3.5 text-xs font-medium">
-          <span className="bg-brand size-1.75 rounded-full" />
-          {badge}
-        </span>
-        <span className="grid size-8.5 place-items-center rounded-full border border-white/45 *:col-start-1 *:row-start-1">
-          <ArrowUpRightIcon className="size-4" />
-          <LinkSpinner className="bg-foreground" />
-        </span>
-      </span>
-      <span className="grid gap-3">
-        <span className="font-display line-clamp-3 text-[2.1875rem] leading-[1.22] text-balance">{title}</span>
-        <span className="max-w-80 text-sm leading-normal text-white/70">{detail}</span>
-      </span>
-    </Link>
-  );
-}
-
 // A card of Home: its title, then what is on the right of it (a link, a legend), then its body.
 function Card({
   title,
@@ -675,41 +983,22 @@ function Card({
     <section id={id} aria-label={title} className={cn('surface flex min-w-0 flex-col gap-4 p-5', className)}>
       <div className="flex min-h-7.5 flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="min-w-0">
-          <h2 className="font-display text-[1.375rem] leading-tight tracking-[-0.04em]">{title}</h2>
+          <h2 className="font-semibold">{title}</h2>
           {description && <p className="text-muted-foreground text-[0.8125rem]">{description}</p>}
         </div>
         {aside}
         {more && (
-          <Link href={more.href} className={`${PILL} h-7.5 gap-1.5 pr-3 pl-3.5 text-xs`}>
+          <Link
+            href={more.href}
+            className="text-brand-ink flex items-center gap-1 text-sm font-semibold hover:underline"
+          >
             {more.label}
             <LinkSpinner />
-            <CaretRightIcon className="size-3" />
           </Link>
         )}
       </div>
       {children}
     </section>
-  );
-}
-
-function Thumb({ index, children }: { index: number; children: ReactNode }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn('grid size-12.5 shrink-0 place-items-center rounded-[0.4375rem] [&_svg]:size-5', THUMBS[index % 3])}
-    >
-      {children}
-    </span>
-  );
-}
-
-// The black round button at the end of a lesson or hand-in row.
-function Go({ icon: Glyph }: { icon: Icon }) {
-  return (
-    <span className="bg-foreground text-background grid size-8.25 shrink-0 place-items-center rounded-full *:col-start-1 *:row-start-1">
-      <Glyph weight="fill" className="size-3.5" />
-      <LinkSpinner className="bg-foreground" />
-    </span>
   );
 }
 
@@ -778,202 +1067,6 @@ function CaughtUp({ text }: { text: string }) {
   );
 }
 
-// Swaraloka's progress card: one large number, a bar split into its parts with their names under it, and two pills.
-function Meter({
-  title,
-  value,
-  chip,
-  segments,
-  actions,
-}: {
-  title: string;
-  value: string;
-  chip: string;
-  segments: [{ label: string; value: number }, { label: string; value: number }, { label: string; value: number }];
-  actions: { label: string; href?: string }[];
-}) {
-  const shown = segments.map((s, i) => ({ ...s, tone: ['bg-brand', 'bg-foreground', 'bg-muted'][i] }));
-  const total = segments.reduce((sum, s) => sum + s.value, 0);
-  return (
-    <section aria-label={title} className="surface flex min-w-0 flex-col p-5">
-      <h2 className="font-display min-h-7.5 text-[1.375rem] leading-tight tracking-[-0.04em]">{title}</h2>
-      <div className="mt-6 flex items-center justify-between gap-3">
-        <span className="font-display text-[2.5rem] leading-none tabular-nums">{value}</span>
-        <span className="bg-muted flex h-8 items-center rounded-full px-4 text-xs font-medium">{chip}</span>
-      </div>
-      <div className="mt-5.5 flex gap-0.75" aria-hidden="true">
-        {total === 0 ? (
-          <span className="bg-muted h-3 flex-1 rounded-full" />
-        ) : (
-          shown.map((s) =>
-            s.value > 0 ? (
-              <span key={s.label} className={cn('h-3 rounded-full', s.tone)} style={{ flexGrow: s.value }} />
-            ) : null,
-          )
-        )}
-      </div>
-      <dl className="text-muted-foreground mt-2.5 flex justify-between gap-3 text-[0.8125rem]">
-        {shown.map((s) => (
-          <div key={s.label} className="flex gap-1 last:text-right">
-            <dt>{s.label}</dt>
-            <dd className="sr-only">{count.format(s.value)}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="mt-6 flex gap-1.5">
-        {actions.map((a, i) => {
-          const className = cn(
-            'flex h-12 min-w-0 flex-1 items-center justify-center rounded-full px-3 text-sm font-medium',
-            i === 0 ? 'bg-foreground text-background' : 'bg-muted text-foreground',
-          );
-          return a.href ? (
-            <Link
-              key={a.label}
-              href={a.href}
-              className={cn(className, 'focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px]')}
-            >
-              <span className="truncate">{a.label}</span>
-            </Link>
-          ) : (
-            <span key={a.label} className={className}>
-              <span className="truncate">{a.label}</span>
-            </span>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-type Column = { key: string; href: string; label: string; value: number; of: number; note: string; alert: boolean };
-
-// Swaraloka's column chart, drawn on the server: each column a pale pill of the total with the part filled inside it,
-// lit in saffron with its numbers while pointed at (the `lit` variant). At rest the chart points at the column
-// with the lowest share. A screen reader hears each column as its link's name.
-function ColumnChart({
-  title,
-  legend,
-  empty,
-  columns,
-}: {
-  title: string;
-  legend: [string, string];
-  empty: string;
-  columns: Column[];
-}) {
-  const top = Math.max(4, Math.ceil((Math.max(0, ...columns.map((c) => c.of)) * 1.2) / 4) * 4);
-  const lowest = columns.reduce<Column | null>(
-    (low, c) => (low && low.value * c.of <= c.value * low.of ? low : c),
-    null,
-  );
-  const swatch = (tone: string, label: string) => (
-    <span className="flex items-center gap-2">
-      <span className={cn('size-4 rounded-[0.25rem]', tone)} />
-      {label}
-    </span>
-  );
-  return (
-    <Card
-      title={title}
-      className="lg:col-span-2"
-      aside={
-        columns.length > 0 && (
-          <div className="text-muted-foreground flex items-center gap-5 text-[0.9375rem]">
-            {swatch('bg-brand', legend[0])}
-            {swatch('bg-brand-soft', legend[1])}
-          </div>
-        )
-      }
-    >
-      {columns.length === 0 ? (
-        <Empty text={empty} />
-      ) : (
-        <div className="-mx-1 overflow-x-auto px-1">
-          <div
-            data-chart
-            className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 pt-24"
-            style={{ minWidth: `${3 + 5 * columns.length}rem` }}
-          >
-            <ol
-              aria-hidden="true"
-              className="text-muted-foreground -my-2.5 flex h-[19.25rem] flex-col justify-between text-right text-sm tabular-nums"
-            >
-              {[4, 3, 2, 1, 0].map((i) => (
-                <li key={i}>{count.format((top / 4) * i)}</li>
-              ))}
-            </ol>
-            <div className="relative">
-              <div aria-hidden="true" className="absolute inset-x-0 top-0 flex h-72 flex-col justify-between">
-                {[4, 3, 2, 1, 0].map((i) => (
-                  <span key={i} className="border-border border-t border-dashed" />
-                ))}
-              </div>
-              <ol className="relative flex">
-                {columns.map((c, i) => (
-                  <li key={c.key} className="min-w-0 flex-1">
-                    <Link
-                      href={c.href}
-                      data-col
-                      data-lit={c === lowest || undefined}
-                      aria-label={`${c.note}: ${legend[0].toLowerCase()} ${c.value} of ${c.of}`}
-                      className="flex flex-col items-center gap-3 rounded-2xl outline-none"
-                    >
-                      <span className="flex h-72 w-2/3 max-w-20 items-end">
-                        <span
-                          className={cn(
-                            'lit:bg-brand-soft lit:ring-1 lit:ring-brand relative w-full rounded-[1.25rem] transition-colors ring-inset',
-                            c.alert ? 'bg-brand-soft' : 'bg-muted',
-                          )}
-                          style={{ height: `max(${(c.of / top) * 100}%, 2.5rem)` }}
-                        >
-                          <span
-                            className={cn(
-                              'lit:bg-brand absolute inset-x-1 bottom-1 rounded-2xl transition-colors',
-                              c.alert ? 'bg-brand/60' : 'bg-border',
-                            )}
-                            style={{ height: `calc((100% - 0.5rem) * ${c.of === 0 ? 0 : c.value / c.of})` }}
-                          />
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              'bg-popover border-border/70 lit:grid shadow-elevated absolute bottom-full z-10 mb-2 hidden w-48 gap-2.5 rounded-xl border px-4 py-3.5',
-                              // Narrow columns at the edges keep their numbers inside the card.
-                              columns.length > 3 && i === 0
-                                ? 'left-0'
-                                : columns.length > 3 && i === columns.length - 1
-                                  ? 'right-0'
-                                  : 'left-1/2 -translate-x-1/2',
-                            )}
-                          >
-                            <span className="text-muted-foreground text-[0.8125rem]">{c.note}</span>
-                            {[
-                              ['bg-brand', legend[0], c.value],
-                              ['bg-brand-soft', legend[1], c.of],
-                            ].map(([tone, label, n]) => (
-                              <span key={label} className="flex items-center gap-2 text-[0.9375rem]">
-                                <span className={cn('size-3 rounded-[0.1875rem]', tone)} />
-                                <span className="flex-1">{label}</span>
-                                <span className="tabular-nums">{count.format(Number(n))}</span>
-                              </span>
-                            ))}
-                          </span>
-                        </span>
-                      </span>
-                      <span className="text-muted-foreground lit:text-foreground lit:font-medium w-full truncate text-center text-[0.9375rem]">
-                        {c.label}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          </div>
-        </div>
-      )}
-    </Card>
-  );
-}
-
 // The most urgent first: overdue and closing within a day, then the rest; five rows, the others behind "Show all".
 function NeedsAttention({ rows, hod }: { rows: Attention[]; hod: boolean }) {
   const sorted = [...rows].sort((a, b) => Number(b.tone === 'danger') - Number(a.tone === 'danger'));
@@ -1004,38 +1097,6 @@ function NeedsAttention({ rows, hod }: { rows: Attention[]; hod: boolean }) {
           )}
         </>
       )}
-    </Card>
-  );
-}
-
-// M10 T7: the courses a teacher teaches now, each with how many students last night's scores put in the low band.
-function YourCourses({ rows }: { rows: EngagementCourse[] }) {
-  return (
-    <Card
-      title="Your courses"
-      description="Active this term, with last night's engagement."
-      more={{ href: '/courses', label: 'All courses' }}
-    >
-      <ul className="grid gap-3 md:grid-cols-2">
-        {rows.slice(0, 6).map((c) => (
-          <CheckRow
-            key={c.id}
-            href={c.low > 0 ? lowBand(c.id) : `/courses/${c.id}`}
-            icon={<BooksIcon className="text-muted-foreground" />}
-            title={c.title}
-            detail={`${count.format(c.students)} active students`}
-            chip={
-              c.scored === 0 ? (
-                <Chip tone="muted">No scores yet</Chip>
-              ) : c.low > 0 ? (
-                <Chip tone="danger">{count.format(c.low)} low engagement</Chip>
-              ) : (
-                <Chip tone="success">No one low</Chip>
-              )
-            }
-          />
-        ))}
-      </ul>
     </Card>
   );
 }
@@ -1131,45 +1192,6 @@ function Notifications({ unread }: { unread: number }) {
         />
       </ul>
     </Card>
-  );
-}
-
-const ADMIN_TILES: {
-  href: string;
-  label: string;
-  icon: PageIconName;
-  value: (a: NonNullable<HomeSummary['admin']>) => number;
-}[] = [
-  { href: '/people', label: 'People', icon: 'users', value: (a) => a.users },
-  {
-    href: '/admin/offerings?status=active',
-    label: 'Active offerings',
-    icon: 'offerings',
-    value: (a) => a.activeOfferings,
-  },
-  { href: '/catalog', label: 'Courses', icon: 'catalog', value: (a) => a.courses },
-  { href: '/admin/programs', label: 'Programmes', icon: 'programmes', value: (a) => a.programs },
-];
-
-// An admin's four platform counts, each to the page that lists them.
-function Tiles({ admin }: { admin: NonNullable<HomeSummary['admin']> }) {
-  return (
-    <ul className="grid grid-cols-2 gap-4.5 sm:grid-cols-4">
-      {ADMIN_TILES.map((t) => (
-        <li key={t.label}>
-          <Link href={t.href} className="surface-interactive relative flex h-full flex-col gap-3 p-5">
-            <span className="flex items-start justify-between gap-2">
-              <span className="text-muted-foreground min-h-10 text-[0.8125rem]">{t.label}</span>
-              <PageIcon name={t.icon} className="size-7" />
-            </span>
-            <span className="font-display text-[2.25rem] leading-none tabular-nums">
-              {count.format(t.value(admin))}
-            </span>
-            <LinkSpinner className="absolute right-3 bottom-3" />
-          </Link>
-        </li>
-      ))}
-    </ul>
   );
 }
 
