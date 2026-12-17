@@ -52,6 +52,23 @@ const workspaceSchema = new Schema(
     },
     // The owner, or the superadmin who made it for a customer.
     createdBy: { type: Schema.Types.ObjectId, required: true },
+    // M20 (SMP-11): what its students see of it beside its name: a logo (a `workspace-logo` upload), a colour, and how
+    // to reach it. Each part may be missing.
+    brand: {
+      type: new Schema(
+        {
+          logoKey: { type: String, maxlength: 500 },
+          colour: { type: String, match: /^#[0-9A-F]{6}$/ },
+          email: { type: String, maxlength: 254 },
+          whatsapp: { type: String, match: /^\+91[6-9]\d{9}$/ },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
+    // M20: the address before the last change, which leads to the new one until then and is nobody else's meanwhile.
+    previousSlug: { type: String, default: null },
+    previousSlugUntil: { type: Date, default: null },
   },
   { timestamps: true },
 );
@@ -61,6 +78,11 @@ workspaceSchema.index({ slug: 1 }, { unique: true });
 workspaceSchema.index({ status: 1, _id: -1 });
 workspaceSchema.index({ kind: 1, _id: -1 });
 workspaceSchema.index({ ownerId: 1 });
+// M20: an old address finds its workspace (a range: the planner never uses a `$type` filter).
+workspaceSchema.index(
+  { previousSlug: 1 },
+  { unique: true, partialFilterExpression: { previousSlug: { $gt: '' } }, name: 'previousSlug_1_set' },
+);
 workspaceSchema.index({ name: 'text', slug: 'text' });
 
 export type WorkspaceDoc = InferSchemaType<typeof workspaceSchema>;

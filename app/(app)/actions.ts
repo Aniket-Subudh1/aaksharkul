@@ -66,6 +66,12 @@ export const createUpload = action({ input: CreateUpload, can: 'member' }, async
       await limit('snapshot', viewer.id, 4, 60_000);
       break;
     }
+    case 'workspace-logo':
+      // M20 (SMP-11): the workspace's own logo, by whoever keeps its settings.
+      if (!viewer.permissions.has('workspace.settings') || input.contextId !== viewer.workspace?.id) {
+        throw new AppError('FORBIDDEN', 'You do not have access to this action.');
+      }
+      break;
     default:
       throw new AppError('FORBIDDEN', 'You do not have access to this action.');
   }

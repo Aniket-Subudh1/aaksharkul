@@ -1,5 +1,5 @@
 import { connection } from 'next/server';
-import { addressClosed, schoolOf } from '@/lib/auth/host';
+import { addressClosed, movedTo, schoolOf } from '@/lib/auth/host';
 import { classifyHost, normalizeHost } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 
@@ -12,6 +12,10 @@ export async function GET(request: Request): Promise<Response> {
   const host = normalizeHost(new URL(request.url).searchParams.get('domain'));
   const place = host && classifyHost(host, new URL(APP_URL).hostname, SITE_DOMAIN);
   if (!place || place.at !== 'address') return new Response(null, { status: 404 });
-  const known = (await schoolOf(place.slug)) !== null || (await addressClosed(place.slug));
+  const known =
+    (await schoolOf(place.slug)) !== null ||
+    (await addressClosed(place.slug)) ||
+    // M20: an old address still leads to the new one for 90 days, so it keeps its certificate.
+    (await movedTo(place.slug, new Date())) !== null;
   return new Response(null, { status: known ? 200 : 404 });
 }

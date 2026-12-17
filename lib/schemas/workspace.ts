@@ -4,6 +4,7 @@ import { istDate, objectId } from '@/lib/schemas/common';
 import { MODULE_KEYS, WORKSPACE_KINDS } from '@/lib/schemas/modules';
 import { isPermission, PERMISSION_KEYS, PRESET_KEYS, type Permission } from '@/lib/schemas/permissions';
 import { csvFile } from '@/lib/schemas/structure';
+import { uploadedFiles } from '@/lib/schemas/uploads';
 
 // M19 (WSP-02, WSP-04, WSP-05): the limits of a workspace, its memberships and its roles.
 
@@ -181,3 +182,45 @@ export const SaveRoleInput = z.object({
     .default([]),
 });
 export const RoleRef = z.object({ roleId: objectId });
+
+// --- M20 T11b: the brand, the address and deleting an empty workspace (SMP-11) ---
+
+// A field left empty, or not sent, is nothing.
+const blankToNull = (value: unknown) =>
+  value === undefined || (typeof value === 'string' && value.trim() === '') ? null : value;
+
+export const SaveBrandInput = z.object({
+  // A new logo when one was chosen; none keeps the one there is.
+  'logo[]': uploadedFiles(1),
+  colour: z.preprocess(
+    (value) => blankToNull(typeof value === 'string' ? value.toUpperCase() : value),
+    z
+      .string()
+      .regex(/^#[0-9A-F]{6}$/, 'Choose a colour.')
+      .nullable(),
+  ),
+  email: z.preprocess(blankToNull, Email.nullable()),
+  // Ten digits, with or without +91, spaces or dashes; kept as +91 and the ten.
+  whatsapp: z.preprocess(
+    (value) =>
+      blankToNull(typeof value === 'string' ? value.replace(/[\s-]/g, '').replace(/^(\+?91)(?=\d{10}$)/, '') : value),
+    z
+      .string()
+      .regex(/^[6-9]\d{9}$/, 'Enter a mobile number of ten digits.')
+      .transform((digits) => `+91${digits}`)
+      .nullable(),
+  ),
+});
+
+export const ChangeAddressInput = z.object({
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(WORKSPACE_LIMITS.slugMin, `Use at least ${WORKSPACE_LIMITS.slugMin} characters.`)
+    .max(WORKSPACE_LIMITS.slugMax, `Use at most ${WORKSPACE_LIMITS.slugMax} characters.`)
+    .regex(SLUG_PATTERN, 'Use small letters and digits, with single hyphens between words.')
+    .refine((slug) => !RESERVED_SLUGS.has(slug), 'This address is reserved. Choose another.'),
+});
+
+export const DeleteWorkspaceInput = z.object({ password: z.string().min(1, 'Enter your password.').max(128) });

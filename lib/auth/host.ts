@@ -31,7 +31,7 @@ export const activeWorkspaceAt = cache(async (slug: string) => {
   await db();
   return Workspace.findOne(
     { slug, status: 'active' },
-    { slug: 1, name: 1, kind: 1, modules: 1, status: 1, joining: 1 },
+    { slug: 1, name: 1, kind: 1, modules: 1, status: 1, joining: 1, brand: 1 },
   ).lean();
 });
 
@@ -40,6 +40,16 @@ export async function schoolOf(slug: string): Promise<School | null> {
   return (
     found && { id: String(found._id), slug: found.slug, name: found.name, kind: found.kind, joining: found.joining }
   );
+}
+
+// M20 (SMP-11): an address given up in the last 90 days leads to the one that replaced it; null otherwise.
+export async function movedTo(slug: string, now: Date): Promise<string | null> {
+  await db();
+  const found = await Workspace.findOne(
+    { previousSlug: slug, previousSlugUntil: { $gt: now }, status: 'active' },
+    { slug: 1 },
+  ).lean();
+  return found?.slug ?? null;
 }
 
 // J14: an address whose workspace is suspended says the school is closed, rather than that nobody has it.

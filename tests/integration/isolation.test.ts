@@ -12,6 +12,7 @@ import * as attainmentViews from '@/lib/data/attainment-views';
 import * as attempts from '@/lib/data/attempts';
 import * as audit from '@/lib/data/audit';
 import * as bank from '@/lib/data/bank';
+import * as brand from '@/lib/data/brand';
 import * as classroom from '@/lib/data/classroom';
 import * as code from '@/lib/data/code';
 import * as completion from '@/lib/data/completion';
@@ -712,6 +713,15 @@ const TABLE: Record<string, Entry> = {
   },
   'workspaces.workspacesOf': { a: (c) => workspaces.workspacesOf(id(c.shared)), own: true },
   'workspaces.landingOf': { a: (c) => workspaces.landingOf(id(c.shared)) },
+  'workspaces.addressTaken': {
+    skip: 'whether an address is free on the platform: names no workspace’s records (workspace-brand.test.ts)',
+  },
+  'workspaces.whatIsInside': { a: async () => workspaces.whatIsInside(await viewer()) },
+  'workspaces.deleteEmptyWorkspace': { skip: 'deletes the viewer’s own empty workspace (workspace-brand.test.ts)' },
+  'brand.getBrand': { a: () => brand.getBrand() },
+  'brand.logoUrlHere': {
+    skip: 'the logo of the address in the request, which names its own workspace (workspace-brand.test.ts)',
+  },
   'workspaces.modulesOf': {
     skip: 'a workspace’s modules by its id, for a link opened signed out and a job (modules.test.ts)',
   },
@@ -726,6 +736,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   attempts,
   audit,
   bank,
+  brand,
   classroom,
   code,
   completion,

@@ -3,12 +3,16 @@ import { randomInt } from 'node:crypto';
 import { cache } from 'react';
 import mongoose, { Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
+import type { Viewer } from '@/lib/auth/session';
+import { presetRoles } from '@/lib/data/members';
 import { db, isDuplicateKey } from '@/lib/db';
 import { activeOn } from '@/lib/domain/membership';
 import { effectiveModules } from '@/lib/domain/modules';
 import { presetsOf, visibleInSwitcher } from '@/lib/domain/permissions';
 import { slugFromName } from '@/lib/domain/workspace';
 import { AppError } from '@/lib/errors';
+import { Assessment } from '@/lib/models/assessment';
+import { Course } from '@/lib/models/course';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
 import { Workspace } from '@/lib/models/workspace';
@@ -33,7 +37,7 @@ export async function createWorkspaceFor(
   await db();
   for (let attempt = 0; attempt < 5; attempt++) {
     const slug = (attempt === 0 ? slugFromName(name) : null) ?? slugFromName(name, suffix());
-    if (!slug || (await Workspace.exists({ slug }))) continue;
+    if (!slug || (await addressTaken(slug, new Date()))) continue;
     const workspaceId = new Types.ObjectId();
     try {
       await mongoose.connection.transaction(async (session) => {
@@ -186,4 +190,52 @@ export const workspacesOf = cache(async (userId: string): Promise<MyWorkspace[]>
 export async function landingOf(userId: string): Promise<'/home' | '/learning'> {
   const mine = await workspacesOf(userId);
   return mine.length > 0 && mine.every((w) => w.learns && !w.listed) ? '/learning' : '/home';
+}
+
+// M20 (SMP-11): an address is taken while a workspace has it, or had it in the last 90 days (it still leads there);
+// a workspace may take back its own.
+export async function addressTaken(slug: string, now: Date, self?: string): Promise<boolean> {
+  await db();
+  const held = await Workspace.exists({
+    ...(self && { _id: { $ne: self } }),
+    $or: [{ slug }, { previousSlug: slug, previousSlugUntil: { $gt: now } }],
+  });
+  return held !== null;
+}
+
+export type Inside = { students: number; courses: number; tests: number };
+
+// What keeps a workspace from being deleted: any student, course or test in it. For its Owner; the caller passes the
+// viewer, as the worker reaches this file too and must not read a session.
+export async function whatIsInside(viewer: Viewer): Promise<Inside> {
+  if (!viewer.membership?.presets.includes('owner')) throw new AppError('FORBIDDEN', 'Only the Owner sees this.');
+  await db();
+  const [students, courses, tests] = await Promise.all([
+    Membership.countDocuments({ roleIds: { $in: await presetRoles('student') } }),
+    Course.countDocuments({}),
+    Assessment.countDocuments({ offeringId: null }),
+  ]);
+  return { students, courses, tests };
+}
+
+// M20 (SMP-11): an empty workspace deleted by its Owner, in one transaction: every record that names it, in every
+// collection, and the workspace itself. The entry that says so belongs to the account, as no workspace is left.
+export async function deleteEmptyWorkspace(workspaceId: string, actorId: string, name: string): Promise<void> {
+  await db();
+  const id = new Types.ObjectId(workspaceId);
+  const collections = await mongoose.connection.db?.collections();
+  if (!collections) throw new Error('No database connection.');
+  await mongoose.connection.transaction(async (session) => {
+    for (const collection of collections) {
+      if (collection.collectionName === 'workspaces') continue;
+      await collection.deleteMany({ workspaceId: id }, { session });
+    }
+    await Workspace.deleteOne({ _id: id }, { session });
+    await acrossWorkspaces(() =>
+      writeAudit(
+        { actorId, action: 'workspace.deleted', entity: 'workspace', entityId: workspaceId, before: { name } },
+        session,
+      ),
+    );
+  });
 }

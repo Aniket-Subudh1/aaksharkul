@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
+import { permanentRedirect, redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { z } from 'zod';
 import { pinSignIn, sendLearnerCode } from './actions';
@@ -10,7 +10,8 @@ import { ActionForm, Field } from '@/components/action-form';
 import { AUTH_INPUT, AuthHeading, AuthScreen, AuthSkeleton } from '@/components/auth-screen';
 import { PageIcon } from '@/components/page-icon';
 import { Input } from '@/components/ui/input';
-import { addressClosed, hostSchool, requestHost } from '@/lib/auth/host';
+import { workspaceUrl } from '@/lib/auth/address';
+import { addressClosed, hostSchool, movedTo, requestHost } from '@/lib/auth/host';
 import { codesBusy, pendingCode } from '@/lib/auth/learner-sign-in';
 import { getViewer, lostAccess } from '@/lib/auth/session';
 import { env } from '@/lib/env';
@@ -43,7 +44,14 @@ const host = (name: string) => /^(\p{L}+)['’]s\s/u.exec(name)?.[1] ?? 'us';
 async function SignIn({ searchParams }: { searchParams: PageProps<'/sign-in'>['searchParams'] }) {
   await connection();
   const place = await hostSchool();
-  if (!place) return <NotInUse />;
+  if (!place) {
+    // M20 (SMP-11): every page of an address nobody has comes here (`next` names it); an address changed in the last
+    // 90 days sends it on to the same page at the new one.
+    const typed = await requestHost();
+    const moved = typed?.kind.at === 'address' ? await movedTo(typed.kind.slug, new Date()) : null;
+    if (moved) permanentRedirect(workspaceUrl(moved, Steps.parse(await searchParams).next ?? '/login'));
+    return <NotInUse />;
+  }
   const { school } = place;
   if (await lostAccess(school)) redirect('/not-a-member');
   const { otp, id, handed, next } = Steps.parse(await searchParams);

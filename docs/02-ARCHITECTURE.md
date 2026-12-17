@@ -357,7 +357,7 @@ Built in M19 (WSP-01–WSP-04, WSP-13).
 | `users` (account) | name, e-mail (unique on the platform; none for a student who signs in with an ID), password hash (people who teach), session version, status, optional phone (M21 asks for it at checkout; M22 watermarks with it), platform roles (a list; `superadmin` is the only one), GitHub link, last sign-in | platform-wide |
 | `memberships` | account × workspace: role ids, scope (schools, departments or batches), status, an optional last day, the ID and the hash of the PIN of a student who signs in with them, and the workspace's details about the person: roll number, employee id, programme, batch and section, department (each only when its module is on), groups (M20); a candidate's membership marks them as let in by a test link | tenant-owned; one per account and workspace |
 | `roles` | name, one line saying who it is for, permissions, whether it is a preset | tenant-owned |
-| `workspaces` | name, slug, kind, modules, status, who may join, owner, created by | platform-wide |
+| `workspaces` | name, slug, kind, modules, status, who may join, owner, created by; M20: the brand (logo, colour, e-mail and WhatsApp for questions) and the address before the last change, which leads to the new one for 90 days and is nobody else's meanwhile | platform-wide |
 | `activityDays` (M19 T9) | how many people learned in a workspace on a day; today's row also its members and kind. Written by the worker from the engagement rows, so a year's chart reads 365 rows | per workspace |
 | `platformDays` (M19 T9) | the same, added up for the platform, by day | platform-wide |
 
