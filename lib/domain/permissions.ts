@@ -1,3 +1,4 @@
+import { permissionOn } from '@/lib/domain/modules';
 import { MODULE_KEYS, MODULE_NAMES, type ModuleKey, type WorkspaceKind } from '@/lib/schemas/modules';
 import {
   isPermission,
@@ -23,8 +24,7 @@ function grantedBy(role: RoleGrant): readonly Permission[] {
 // What a person may do in a workspace (M19 §6.2): every permission any of their roles gives, only for modules the
 // workspace has on (`core` always is). Grants only add; there are no deny rules. A candidate holds no roles.
 export function permissionsOf(roles: readonly RoleGrant[], modules: readonly ModuleKey[]): ReadonlySet<Permission> {
-  const on = new Set<ModuleKey>(['core', ...modules]);
-  return new Set(roles.flatMap(grantedBy).filter((p) => on.has(PERMISSIONS[p].module)));
+  return new Set(roles.flatMap(grantedBy).filter((p) => permissionOn(p, modules)));
 }
 
 // Everything the roles give, whatever modules are on: what giving or taking them away hands over (T8, `covers`).
@@ -99,14 +99,9 @@ export function covers(
 
 export type PermissionGroup = { title: string; permissions: { key: Permission; label: string }[] };
 
-// The permissions of these parts in the order and words of 01 §7.2, for Roles. The running of the workspace and of its
-// courses are one module until M20 (D20) and two headings here.
+// The permissions of these parts in the order and words of 01 §7.2, for Roles: one heading a module.
 export function permissionGroups(modules: readonly ModuleKey[]): PermissionGroup[] {
-  const titleOf = (key: Permission) => {
-    const { module } = PERMISSIONS[key];
-    if (module !== 'core') return MODULE_NAMES[module].name;
-    return key.startsWith('courses.') ? 'Courses' : 'The workspace';
-  };
+  const titleOf = (key: Permission) => MODULE_NAMES[PERMISSIONS[key].module].name;
   const groups = new Map<string, PermissionGroup>();
   for (const part of MODULE_KEYS) {
     if (!modules.includes(part)) continue;

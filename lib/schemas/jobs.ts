@@ -1,6 +1,36 @@
 import { z } from 'zod';
 import { objectId } from '@/lib/schemas/common';
 
+// M20 (SMP-01): every job by its queue. The queues' name types come from here (`lib/queue.ts`), and the module
+// registry says which modules run each one (`MODULE_PARTS`, `lib/schemas/modules.ts`), so no job runs without a module.
+export const JOB_NAMES = {
+  mail: ['send', 'fanout', 'push', 'pushSend'],
+  media: ['transcodeLesson'],
+  sync: ['githubProject', 'githubNightly'],
+  compute: [
+    'finalizeLiveSession',
+    'liveSweep',
+    'liveControl',
+    'assessmentSweep',
+    'proctorRetention',
+    'gradeCode',
+    'testStats',
+    'moveRecords',
+    'activityDay',
+    'platformDay',
+    'makeTestFile',
+    'draftQuestions',
+    'internalMarks',
+    'internalMarksNightly',
+    'lockOffering',
+    'gradeSheets',
+    'attainment',
+    'engagementSnapshot',
+    'engagementNightly',
+  ],
+} as const;
+export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES][number];
+
 export const MailSend = z.object({
   to: z.email(),
   subject: z.string().min(1).max(200),

@@ -176,7 +176,7 @@ describe('workspaces (J8 steps 1 to 3)', () => {
     expect(jobs.some((j) => j.name === 'fanout' && 'workspaceId' in j.data && j.data.workspaceId === id)).toBe(true);
   });
 
-  it('changes the kind with its starting modules and roles, then single modules; Courses stays', async () => {
+  it('changes the kind with its starting modules and roles, then single modules; the workspace part stays', async () => {
     const school = await makeSchool();
     await signInAs(await makeSuperadmin());
     const ref = { workspaceId: school.id };
@@ -184,7 +184,8 @@ describe('workspaces (J8 steps 1 to 3)', () => {
     expect(await platformSetKind(form({ ...ref, kind: 'university' }))).toMatchObject({ ok: true });
     expect(await Workspace.findById(school.id).lean()).toMatchObject({
       kind: 'university',
-      modules: ['core', 'assessments', 'live', 'tests', 'batches', 'structure'],
+      // M20: courses are a module of their own; live classes are in no starting set (D27).
+      modules: ['core', 'courses', 'assessments', 'tests', 'batches', 'structure'],
       joining: 'added',
     });
     const presets = await withWorkspace(school.id, async () =>

@@ -64,7 +64,8 @@ const dayOf = (day: string) => new Date(`${day}T00:00:00Z`);
 const DAY = 86_400_000;
 
 const MODULE_ICON: Record<ModuleKey, PageIconName> = {
-  core: 'courses',
+  core: 'settings',
+  courses: 'courses',
   assessments: 'handin',
   live: 'live',
   tests: 'tests',

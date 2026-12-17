@@ -9,6 +9,7 @@ import { activeWorkspaceAt, requestHost } from '@/lib/auth/host';
 import { db } from '@/lib/db';
 import { sessionCookie } from '@/lib/domain/hosts';
 import { accessOf, activeOn } from '@/lib/domain/membership';
+import { effectiveModules } from '@/lib/domain/modules';
 import { permissionsOf, visibleInSwitcher, type Scope } from '@/lib/domain/permissions';
 import { ADDRESS_SESSION_SEC, sessionAge } from '@/lib/domain/session-age';
 import { env } from '@/lib/env';
@@ -341,7 +342,7 @@ export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {
         presets: [],
         loginId: null,
       },
-      permissions: permissionsOf([{ preset: 'owner', permissions: [] }], visited.modules),
+      permissions: permissionsOf([{ preset: 'owner', permissions: [] }], effectiveModules(visited.modules)),
       entry: { id: visit.id, endsAt: new Date(visit.at + ENTRY_MS) },
     };
   }
@@ -372,7 +373,7 @@ export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {
       presets: roles.flatMap((r) => (r.preset ? [r.preset] : [])),
       loginId: membership.loginId ?? null,
     },
-    permissions: learner ? new Set<Permission>() : permissionsOf(roles, workspace.modules),
+    permissions: learner ? new Set<Permission>() : permissionsOf(roles, effectiveModules(workspace.modules)),
   };
 }
 
@@ -381,7 +382,8 @@ const workspaceOf = (w: Pick<WorkspaceDoc, 'slug' | 'name' | 'kind' | 'modules'>
   slug: w.slug,
   name: w.name,
   kind: w.kind,
-  modules: w.modules,
+  // M20 (§6.2): only the modules that have effect; the stored list keeps the rest.
+  modules: effectiveModules(w.modules),
 });
 
 // M19 T4 (02 §7.3): a request runs in the viewer's workspace. Registered with lib/tenancy, so a page's queries stay

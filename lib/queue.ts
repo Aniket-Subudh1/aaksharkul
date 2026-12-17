@@ -31,11 +31,12 @@ import type {
   PushJob,
   PushSend,
   TestStatsJob,
+  JOB_NAMES,
 } from '@/lib/schemas/jobs';
 
 // MOB-08: the mail queue carries every message that leaves the LMS, push to the student app included.
 export type MailData = MailSend | MailJob | PushJob | PushSend;
-export type MailName = 'send' | 'fanout' | 'push' | 'pushSend';
+export type MailName = (typeof JOB_NAMES.mail)[number];
 // M19 (02 §11): a job added inside a workspace carries it as `workspaceId`, and the worker runs it there
 // (inJobWorkspace). A job added outside one (a sign-in code, a scheduler's run) carries none. Job ids are built from
 // record ids, which are unique on the platform, so they need no workspace of their own.
@@ -63,9 +64,10 @@ class TenantQueue<D, N extends string> extends Queue<D, void, N> {
 }
 
 type MailQueue = TenantQueue<MailData, MailName>;
-type MediaQueue = TenantQueue<MediaJob, 'transcodeLesson'>;
+type MediaName = (typeof JOB_NAMES.media)[number];
+type MediaQueue = TenantQueue<MediaJob, MediaName>;
 type SyncData = GithubProjectJob | GithubNightlyJob;
-type SyncName = 'githubProject' | 'githubNightly';
+type SyncName = (typeof JOB_NAMES.sync)[number];
 type SyncQueue = TenantQueue<SyncData, SyncName>;
 type ComputeData =
   | FinalizeLiveJob
@@ -86,26 +88,7 @@ type ComputeData =
   | AttainmentJob
   | EngagementSnapshotJob
   | EngagementNightlyJob;
-type ComputeName =
-  | 'finalizeLiveSession'
-  | 'liveSweep'
-  | 'liveControl'
-  | 'assessmentSweep'
-  | 'proctorRetention'
-  | 'gradeCode'
-  | 'testStats'
-  | 'moveRecords'
-  | 'activityDay'
-  | 'platformDay'
-  | 'makeTestFile'
-  | 'draftQuestions'
-  | 'internalMarks'
-  | 'internalMarksNightly'
-  | 'lockOffering'
-  | 'gradeSheets'
-  | 'attainment'
-  | 'engagementSnapshot'
-  | 'engagementNightly';
+export type ComputeName = (typeof JOB_NAMES.compute)[number];
 type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {
   redis?: Redis;
@@ -139,7 +122,7 @@ export function mailQueue(): MailQueue {
 }
 
 export function mediaQueue(): MediaQueue {
-  globalForQueue.media ??= new TenantQueue<MediaJob, 'transcodeLesson'>('media', {
+  globalForQueue.media ??= new TenantQueue<MediaJob, MediaName>('media', {
     connection: redis(),
     defaultJobOptions: {
       attempts: 5,

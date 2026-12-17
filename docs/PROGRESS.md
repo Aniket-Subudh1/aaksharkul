@@ -1080,3 +1080,24 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — Q-P13: the design for heavy traffic on a small database, noted for later.
 
 **Verification** — Every fact of M20 §2 was looked up again in the code: still true, line numbers corrected. Five indexes of §5 were written with `$type` filters, which M19b found MongoDB never uses for an equality and which the index sync cannot change under the same name; all five are now ranges with new names. `grep '$type' docs/milestones/M20-simple-course.md`: only the header's rule.
+
+### 2026-12-18 · M20/T1 · Claude Code
+
+**Created** — New: `lib/domain/modules.ts` and `modules.test.ts`, `lib/auth/modules.ts`. Changed:
+- `lib/schemas/modules.ts`: the key `courses` (16 keys); `MODULE_NAMES` (`core` is "The workspace"); `KIND_MODULES` with `courses` and without `live` (D27); `NEEDS_COURSES`, `COURSE_TABS`, `ModuleParts`, `MODULE_PARTS`.
+- `lib/schemas/jobs.ts`: `JOB_NAMES` by queue and `JobName`; `lib/queue.ts` and `worker/jobs/compute.ts` take their name types from it (the compute worker had a copy of its own).
+- `lib/schemas/permissions.ts`: `courses.create`, `courses.build`, `courses.manage` and `courses.view` belong to `courses`.
+- `lib/domain/permissions.ts`: `permissionsOf` asks `permissionOn`; a role's permissions are headed by their module's name.
+- `lib/auth/session.ts`: the viewer carries `effectiveModules`, and its permissions are built from them.
+- `app/(platform)/platform/workspaces/page.tsx`: the icon of the new module.
+- `scripts/seed.ts`, `tests/setup.ts`: Demo University and the test workspace keep live classes; a new workspace, as the seed's Evening Coding Club, starts without.
+- Tests brought to the decided rules: `lib/domain/permissions.test.ts` (an Individual's Owner holds 20 permissions, without "Host meetings"; a Teacher gets it back when live classes are on), `tests/integration/platform.test.ts` (a University's starting set).
+- `docs/02-ARCHITECTURE.md` §10.
+
+**Not done** — No page, data function or job is gated yet: T4. Workspaces stored before M20 have no `courses` key, so until the one-time script of T4 runs their staff lose the four course permissions; nothing is pushed before it.
+
+**Assumptions** — The console's daily counts (`activityDay`, `platformDay`), which came with M19 after the milestone was written, run under `core`.
+
+**Open questions** — none new.
+
+**Verification** — `npx vitest run lib/domain/modules.test.ts`: 26 of 26 (the 22 cases of M20 §10.1's table and four more; every job listed by a module, every course tab and settings section by exactly one, no kind starting with live classes). `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 798 of 798. `npm run test:integration`: 574 of 574 (a first full run lost two tests to timing, `profile` and `code`, which passed alone and in the second full run).

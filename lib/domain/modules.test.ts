@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { effectiveModules, hrefOn, jobRuns, moduleOn, permissionOn, settingsOn, tabOn } from '@/lib/domain/modules';
+import { JOB_NAMES } from '@/lib/schemas/jobs';
+import { COURSE_TABS, KIND_MODULES, MODULE_KEYS, MODULE_PARTS } from '@/lib/schemas/modules';
+import { settingsKey } from '@/lib/schemas/settings';
+
+// M20 §10.1's table.
+describe('the module rules', () => {
+  it.each([
+    ['moduleOn([], core)', moduleOn([], 'core'), true],
+    ['moduleOn([core], live)', moduleOn(['core'], 'live'), false],
+    ['hrefOn(/tests, individual)', hrefOn('/tests', KIND_MODULES.individual), true],
+    ['hrefOn(/catalog, individual)', hrefOn('/catalog', KIND_MODULES.individual), false],
+    ['hrefOn(/reports, core+outcomes)', hrefOn('/reports', ['core', 'outcomes']), true],
+    ['hrefOn(/reports, individual)', hrefOn('/reports', KIND_MODULES.individual), false],
+    ['hrefOn(/profile, []), listed by no module', hrefOn('/profile', []), true],
+    ['hrefOn(/meetings, individual), live is in no starting set', hrefOn('/meetings', KIND_MODULES.individual), false],
+    ['tabOn(marks, university), evaluation is on request', tabOn('marks', KIND_MODULES.university), false],
+    ['tabOn(content, [core])', tabOn('content', ['core']), false],
+    ['tabOn(content, [core, courses])', tabOn('content', ['core', 'courses']), true],
+    ['tabOn(live, university)', tabOn('live', KIND_MODULES.university), false],
+    ['settingsOn(lessons, individual)', settingsOn('lessons', KIND_MODULES.individual), true],
+    ['settingsOn(grading, individual)', settingsOn('grading', KIND_MODULES.individual), false],
+    ['jobRuns(testStats, [core, tests])', jobRuns('testStats', ['core', 'tests']), true],
+    ['jobRuns(testStats, [core])', jobRuns('testStats', ['core']), false],
+    ['jobRuns(proctorRetention, [core]), M20 §6.4', jobRuns('proctorRetention', ['core']), true],
+    ['jobRuns(attainment, [core, evaluation])', jobRuns('attainment', ['core', 'evaluation']), false],
+    ['permissionOn(outcomes.manage, individual)', permissionOn('outcomes.manage', KIND_MODULES.individual), false],
+    ['permissionOn(courses.create, [core])', permissionOn('courses.create', ['core']), false],
+    ['permissionOn(courses.create, [core, courses])', permissionOn('courses.create', ['core', 'courses']), true],
+    ['permissionOn(members.view, [])', permissionOn('members.view', []), true],
+  ])('%s', (_case, got, expected) => {
+    expect(got).toBe(expected);
+  });
+
+  it('drops what needs courses while courses is off, and keeps the list as it is otherwise', () => {
+    expect(effectiveModules(['core', 'assessments', 'batches', 'live', 'tests', 'store'])).toEqual([
+      'core',
+      'live',
+      'tests',
+      'store',
+    ]);
+    expect(effectiveModules(['core', 'courses', 'assessments', 'tests'])).toEqual([
+      'core',
+      'courses',
+      'assessments',
+      'tests',
+    ]);
+  });
+});
+
+describe('the registry', () => {
+  const listing = (pick: (key: (typeof MODULE_KEYS)[number]) => readonly string[], item: string) =>
+    MODULE_KEYS.filter((key) => pick(key).includes(item));
+
+  it('runs every job for at least one module', () => {
+    for (const job of Object.values(JOB_NAMES).flat()) {
+      expect(
+        listing((key) => MODULE_PARTS[key].jobs, job),
+        job,
+      ).not.toEqual([]);
+    }
+  });
+
+  it('gives every course tab and every settings section to exactly one module', () => {
+    for (const tab of COURSE_TABS)
+      expect(
+        listing((key) => MODULE_PARTS[key].tabs, tab),
+        tab,
+      ).toHaveLength(1);
+    for (const section of settingsKey.options) {
+      expect(
+        listing((key) => MODULE_PARTS[key].settings, section),
+        section,
+      ).toHaveLength(1);
+    }
+  });
+
+  it('starts no kind with live classes, a paid extra (D27), and every kind with core and courses', () => {
+    for (const modules of Object.values(KIND_MODULES)) {
+      expect(modules).not.toContain('live');
+      expect(modules).toEqual(expect.arrayContaining(['core', 'courses']));
+    }
+  });
+});

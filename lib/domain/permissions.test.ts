@@ -59,11 +59,12 @@ describe('the permission and module lists', () => {
 describe('permissionsOf', () => {
   const individual = KIND_MODULES.individual;
 
-  it('gives an Individual workspace’s Owner the 21 permissions of core, live, tests and store', () => {
+  // M20: courses are a module of their own, and live classes are in no kind's starting set (D27).
+  it('gives an Individual workspace’s Owner the 20 permissions of core, courses, tests and store', () => {
     const owner = permissionsOf([{ preset: 'owner', permissions: [] }], individual);
-    expect(owner.size).toBe(21);
+    expect(owner.size).toBe(20);
     expect(sorted(owner)).toEqual(
-      PERMISSION_KEYS.filter((p) => ['core', 'live', 'tests', 'store'].includes(PERMISSIONS[p].module)).sort(),
+      PERMISSION_KEYS.filter((p) => ['core', 'courses', 'tests', 'store'].includes(PERMISSIONS[p].module)).sort(),
     );
   });
 
@@ -79,13 +80,17 @@ describe('permissionsOf', () => {
     expect(withStore.has('store.payouts')).toBe(false);
   });
 
-  it('gives a Teacher three permissions, and a custom role adds to them', () => {
+  it('gives a Teacher its permissions of the modules that are on, and a custom role adds to them', () => {
     const teacher = { preset: 'teacher' as const, permissions: [] };
-    expect(sorted(permissionsOf([teacher], individual))).toEqual(['courses.create', 'meetings.host', 'tests.create']);
+    expect(sorted(permissionsOf([teacher], individual))).toEqual(['courses.create', 'tests.create']);
+    expect(sorted(permissionsOf([teacher], [...individual, 'live']))).toEqual([
+      'courses.create',
+      'meetings.host',
+      'tests.create',
+    ]);
     const accounts = { preset: null, permissions: ['store.sales'] };
     expect(sorted(permissionsOf([teacher, accounts], individual))).toEqual([
       'courses.create',
-      'meetings.host',
       'store.sales',
       'tests.create',
     ]);
@@ -187,8 +192,8 @@ describe('covers', () => {
 });
 
 describe('permissionGroups', () => {
-  it('groups what is on under its part, the workspace and its courses apart', () => {
-    const groups = permissionGroups(['core', 'live', 'store']);
+  it('groups what is on under its module, the workspace and its courses apart', () => {
+    const groups = permissionGroups(['core', 'courses', 'live', 'store']);
     expect(groups.map((g) => g.title)).toEqual(['The workspace', 'Courses', 'Live classes', 'Selling']);
     expect(groups[1]?.permissions.map((p) => p.key)).toEqual([
       'courses.create',

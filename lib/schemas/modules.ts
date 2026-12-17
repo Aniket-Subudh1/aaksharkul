@@ -1,11 +1,16 @@
+import type { JobName } from '@/lib/schemas/jobs';
+import type { SettingsKey } from '@/lib/schemas/settings';
+
 // M19 (WSP-02, WSP-09): the kinds of workspace and the modules a workspace has or does not have (01 §6.2, §6.3).
 // A kind is only a starting set of modules and the words on screen; the superadmin changes a workspace's modules.
+// M20 (SMP-01): what each module owns, so that one list decides a workspace's menu, course tabs, settings and jobs.
 
 export const WORKSPACE_KINDS = ['individual', 'institute', 'university'] as const;
 export type WorkspaceKind = (typeof WORKSPACE_KINDS)[number];
 
 export const MODULE_KEYS = [
   'core',
+  'courses',
   'assessments',
   'live',
   'tests',
@@ -25,8 +30,12 @@ export type ModuleKey = (typeof MODULE_KEYS)[number];
 
 export const MODULE_NAMES: Record<ModuleKey, { name: string; line: string }> = {
   core: {
+    name: 'The workspace',
+    line: 'People and groups, roles, the brand, settings, notices, notifications, the activity log',
+  },
+  courses: {
     name: 'Courses',
-    line: 'Courses, lessons (video, PDF, link), students, announcements, notifications, the course checklist',
+    line: 'Courses, lessons (video, PDF, link), students in a course, join links, announcements, the course checklist',
   },
   assessments: {
     name: 'Quizzes and assignments',
@@ -34,9 +43,12 @@ export const MODULE_NAMES: Record<ModuleKey, { name: string; line: string }> = {
   },
   live: {
     name: 'Live classes',
-    line: 'Live classes, meetings, attendance from who was present, recordings; broadcast for large classes',
+    line: 'Live classes, meetings, attendance from who was present, recordings; broadcast for large classes (paid)',
   },
-  tests: { name: 'Tests', line: 'Tests shared by link, outside candidates, scorecards and test certificates' },
+  tests: {
+    name: 'Tests',
+    line: 'Tests for chosen people or anyone with a link; the shared question bank; test series; scorecards',
+  },
   store: {
     name: 'Selling',
     line: 'Price, course page, checkout, coupons, own-link tracking, earnings, reviews, course certificates',
@@ -59,9 +71,105 @@ export const MODULE_NAMES: Record<ModuleKey, { name: string; line: string }> = {
   site: { name: 'Own address', line: 'A sub-address or own domain, and the site builder (paid)' },
 };
 
-// A new workspace's modules by kind; the modules marked "on request" start off. `core` is always on.
+// A new workspace's modules by kind; the modules marked "on request" start off, and live classes are a paid extra in
+// no kind's set (D27). `core` is always on.
 export const KIND_MODULES: Record<WorkspaceKind, readonly ModuleKey[]> = {
-  individual: ['core', 'assessments', 'live', 'tests', 'store'],
-  institute: ['core', 'assessments', 'live', 'tests', 'store', 'batches'],
-  university: ['core', 'assessments', 'live', 'tests', 'batches', 'structure'],
+  individual: ['core', 'courses', 'assessments', 'tests', 'store'],
+  institute: ['core', 'courses', 'assessments', 'tests', 'store', 'batches'],
+  university: ['core', 'courses', 'assessments', 'tests', 'batches', 'structure'],
+};
+
+// These mean nothing without courses: while `courses` is off they have no effect, and come back with it (01 §6.3).
+export const NEEDS_COURSES: readonly ModuleKey[] = [
+  'assessments',
+  'batches',
+  'structure',
+  'evaluation',
+  'outcomes',
+  'projects',
+  'engagement',
+];
+
+export const COURSE_TABS = [
+  'overview',
+  'content',
+  'people',
+  'live',
+  'assessments',
+  'bank',
+  'outcomes',
+  'marks',
+  'records',
+  'projects',
+  'syllabus',
+  'plan',
+] as const;
+export type CourseTab = (typeof COURSE_TABS)[number];
+
+// What a module owns: the menu's links (hrefs of components/app-nav.tsx), the tabs of a course, the sections of
+// Settings and the jobs it runs. A link or a job several modules list is on when any of them is; one no module lists
+// (`/profile`, `/notifications`) is always on. Permissions name their module themselves (lib/schemas/permissions.ts).
+export type ModuleParts = {
+  menu: readonly string[];
+  tabs: readonly CourseTab[];
+  settings: readonly SettingsKey[];
+  jobs: readonly JobName[];
+};
+
+const none = { menu: [], tabs: [], settings: [], jobs: [] } as const;
+
+export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
+  core: {
+    menu: ['/home', '/learning', '/people', '/settings', '/admin/audit'],
+    tabs: [],
+    settings: [],
+    // Snapshots are deleted on time whatever the modules (03 §5.10); the console's daily counts cover every workspace.
+    jobs: ['send', 'fanout', 'push', 'pushSend', 'moveRecords', 'proctorRetention', 'activityDay', 'platformDay'],
+  },
+  courses: {
+    menu: ['/courses'],
+    tabs: ['overview', 'content', 'people'],
+    settings: ['lessons'],
+    jobs: ['transcodeLesson'],
+  },
+  assessments: {
+    menu: [],
+    tabs: ['assessments', 'bank'],
+    settings: [],
+    jobs: ['assessmentSweep', 'testStats', 'makeTestFile'],
+  },
+  live: {
+    menu: ['/meetings'],
+    tabs: ['live'],
+    settings: ['attendance'],
+    jobs: ['finalizeLiveSession', 'liveSweep', 'liveControl'],
+  },
+  tests: { menu: ['/tests'], tabs: [], settings: [], jobs: ['assessmentSweep', 'testStats', 'makeTestFile'] },
+  store: none,
+  batches: none,
+  // Syllabus and Course plan come from a university's course records (M20 §19 Q2).
+  structure: {
+    menu: ['/catalog', '/admin', '/admin/departments', '/admin/programs', '/admin/terms', '/admin/offerings'],
+    tabs: ['syllabus', 'plan'],
+    settings: [],
+    jobs: [],
+  },
+  evaluation: {
+    menu: ['/admin/exams', '/results', '/reports'],
+    tabs: ['marks', 'records'],
+    settings: ['evaluation', 'ceTrend', 'grading'],
+    jobs: ['internalMarks', 'internalMarksNightly', 'lockOffering', 'gradeSheets'],
+  },
+  outcomes: { menu: ['/reports'], tabs: ['outcomes'], settings: ['attainment'], jobs: ['attainment'] },
+  lab: { menu: [], tabs: [], settings: ['codeRunner'], jobs: ['gradeCode'] },
+  proctoring: { menu: [], tabs: [], settings: ['proctoring'], jobs: [] },
+  projects: { menu: [], tabs: ['projects'], settings: ['projects'], jobs: ['githubProject', 'githubNightly'] },
+  engagement: {
+    menu: ['/reports'],
+    tabs: [],
+    settings: ['engagement'],
+    jobs: ['engagementSnapshot', 'engagementNightly'],
+  },
+  ai: { menu: [], tabs: [], settings: [], jobs: ['draftQuestions'] },
+  site: none,
 };

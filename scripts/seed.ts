@@ -104,8 +104,11 @@ const workspace = found(
         kind: 'university',
         // T7b: a University adds its students; nobody joins by signing in at its address.
         joining: 'added',
+        // Every module, live classes included (a paid extra, D27): its specs walk them all. Evening Coding Club starts
+        // as a new institute does, without live classes.
         modules: [
           ...KIND_MODULES.university,
+          'live',
           'evaluation',
           'outcomes',
           'lab',

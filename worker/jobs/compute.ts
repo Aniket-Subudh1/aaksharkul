@@ -46,6 +46,7 @@ import {
   queueInternalMarks,
   queueLiveFinalize,
   queueTestStats,
+  type ComputeName,
 } from '@/lib/queue';
 import { ASSESSMENT_LIMITS, RESULT_LIMITS, type RunStatus } from '@/lib/schemas/assessment';
 import { BANK_LIMITS, BankCsvRow } from '@/lib/schemas/bank';
@@ -76,26 +77,6 @@ import { moveRecords } from '@/worker/jobs/move-records';
 import { makeTestFile } from '@/worker/jobs/test-files';
 import { inJobWorkspace, jobWorkspace } from '@/lib/tenancy';
 
-type ComputeName =
-  | 'finalizeLiveSession'
-  | 'liveSweep'
-  | 'liveControl'
-  | 'assessmentSweep'
-  | 'proctorRetention'
-  | 'gradeCode'
-  | 'testStats'
-  | 'moveRecords'
-  | 'activityDay'
-  | 'platformDay'
-  | 'makeTestFile'
-  | 'draftQuestions'
-  | 'internalMarks'
-  | 'internalMarksNightly'
-  | 'lockOffering'
-  | 'gradeSheets'
-  | 'attainment'
-  | 'engagementSnapshot'
-  | 'engagementNightly';
 type ComputeData =
   | FinalizeLiveJob
   | LiveSweepJob

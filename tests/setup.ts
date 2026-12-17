@@ -57,6 +57,7 @@ beforeAll(async () => {
     kind: 'university',
     modules: [
       ...KIND_MODULES.university,
+      'live',
       'evaluation',
       'outcomes',
       'lab',
