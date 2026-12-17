@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T9, the homes and the rest of the app in the new look committed. Next: T10 |
+| M19 Workspaces and roles | In progress | T0 to T9, the new look and T10's isolation and permissions tests committed. Left: the load bar (M19 Q18), and Integrations (Q15) |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -65,6 +65,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q15 | The milestone deletes `admin/integrations`, but it holds the workspace's GitHub and exam-section settings, which have no other home until M20's Settings. Kept, with the workspace's own failed jobs (M19-A13); the platform's are on `/platform/health` | @dev | Move its two sections into Settings in M20, then delete it | M20 Settings |
 | M19 Q16 | The test server's Redis has no worker reading its mail queue: e-mails waiting there since 12 Oct 2026, a password reset for a real person among them, go out when one starts. Dev left it on 17 Dec 2026 for Squarely's Valkey. Delete the waiting mail jobs first? | @owner | Yes, before any worker reads that Redis | the M19 deploy |
 | M19 Q17 | The integration and browser suites need a Redis and Mailpit of their own: they wipe their data, so they can never use production. Since local ones are not to be used, where do they run? | @owner | Settled 17 Dec 2026: "yes use local for tests only" (the local MongoDB, Redis and Mailpit); the dev server stays on production | — |
+| M19 Q18 | The load bar (300 pages a second, p95 under 800 ms) is not met on the development laptop since M19: a page costs about 10 ms of server time where M18's cost about half, and the laptop, shared with the browser and the dev server, tops out near 200–265 a second whatever the number of processes. Measure on a quiet machine or the server, cut what a page costs (most of it is rendering pages of 150–260 KB), or accept the measured limit in writing? | @owner | Cut the page cost in a task of its own, then measure again on a quiet machine | M19's close |
 | M19 Q9 | A standalone test is its owners' alone, so an Admin no longer sees or edits a teacher's. Keep? | @owner | Settled 17 Dec 2026: `tests.manage`, helpers and a shared question bank, in M20b (TST-03) | — |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -620,4 +621,25 @@ Asked: "Next" (M19 T10, continued).
 **Verification**
 - `npx vitest run --project integration tests/integration/permissions.test.ts`: 13 of 13.
 - Probe, restored after: with the wrapper's permission check switched off, 11 of the 13 fail.
+
+### 2026-12-17 · M19/T10 load · Claude Code
+
+Asked: "Next" (M19 T10, continued).
+
+**Created** — this commit: **the load seed and script over 221 workspaces** (§15.4, AC-M19-16).
+- `scripts/seed-load.ts` (rewritten): the seed from before workspaces wrote students no workspace held, which the app no longer shows. It now makes one University of 20,000 students, 20 Institutes of 400 and 200 Individual teachers with 10, each student in five classes of their workspace with lessons, finished live classes, attendance, notifications, lesson progress, a fortnight of daily engagement and an audit trail (about 2.2 million records, in about a minute). `--sessions <n>` seals sessions for each workspace's address, round every workspace.
+- `tests/load/pages.js`: each request names its student's address as the host; a page that is the sign-in page fails a check, with a threshold on checks, since a wrong host answers quickly and would pass.
+- Docs: M19 T10 note 3.
+
+**Not done**
+- **The load bar is not met** (M19 Q18). Nothing is pushed.
+
+**Assumptions** — none new.
+**Open questions** — M19 Q18 (§3).
+**Verification**, on this laptop (Apple M5, 10 cores), with MongoDB and Redis local, the 221 workspaces in `lms_load` and 2,294 sessions over all of them; the browser, the dev server and its worker were running too:
+- Every page type answers 200 as the signed-in student, for the University and an Individual teacher (checked with curl, which sends the host; Node's `fetch` silently drops it). Alone, a page takes 11–14 ms and is 86–263 KB.
+- 50 a second for 30 s: p95 19 ms, every page signed in.
+- 300 a second for 10 min, two web processes: 166 a second served, 77,817 dropped, p95 42.6 s, no failures. Four processes: 156 a second, p95 60 s, 9.8 % failed. Six, two minutes: 101 a second. 200 a second for 30 s with four: p95 114 ms.
+- During a burst at 300 a second each web process was above 100 % of a core and MongoDB at 110 %; the slow-query profiler (over 20 ms) found no collection scan, only single-record reads queued. A CPU profile at 40 a second: about 10 ms of server time a page, most of it rendering; no one function stands out.
+- M18 measured the same script on this laptop at 300 a second with four processes: p95 36 ms. M19's pages cost about twice as much, and this laptop, shared as it was, could not settle the bar.
 

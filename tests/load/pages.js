@@ -2,12 +2,15 @@ import http from 'k6/http';
 import { check } from 'k6';
 import { SharedArray } from 'k6/data';
 
-// M18 T6 / M11 T2 (a): signed-in students opening their commonest pages at 300 requests a second for ten
-// minutes. It passes if the 95th percentile is under 800 ms and under 0.5 % of requests fail.
+// M18 T6 / M11 T2 (a), M19 T10 (§15.4): signed-in students of many workspaces opening their commonest pages at 300
+// requests a second for ten minutes. It passes if the 95th percentile is under 800 ms and under 0.5 % of requests fail.
 //
-//   1. A local database named *_load: `scripts/seed.ts --e2e`, then `npm run db:seed:load -- --sessions 3000`.
+//   1. An empty local database named *_load: `npm run db:seed:load -- --sessions 3000` with MONGODB_URI naming it.
 //   2. The production build serving it, one process per core, e.g. on ports 3200 and 3201.
-//   3. k6 run -e BASE_URLS=http://localhost:3200,http://localhost:3201 tests/load/pages.js
+//   3. k6 run -e BASE_URLS=http://localhost:3200,http://localhost:3201 -e SITE_PORT=3100 tests/load/pages.js
+//
+// A student signs in at their workspace's address (M19 T7b), so each request names that address as its host, with the
+// port the app's own address has (SITE_PORT).
 //
 // RATE and DURATION shorten or scale a run (-e RATE=150 -e DURATION=1m). Signing in itself is not exercised: the
 // sessions are sealed by the seed script, so the login rate limit (Q-33) does not shape the result.
@@ -25,7 +28,8 @@ export const options = {
       maxVUs: 3000,
     },
   },
-  thresholds: { http_req_duration: ['p(95)<800'], http_req_failed: ['rate<0.005'] },
+  // A page for an address nobody has, or a session that no longer holds, is the sign-in page, and quick: it must fail.
+  thresholds: { http_req_duration: ['p(95)<800'], http_req_failed: ['rate<0.005'], checks: ['rate>0.995'] },
 };
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -43,9 +47,12 @@ export default function openPage() {
     ['tests', '/tests'],
   ]);
   const response = http.get(pick(bases) + path, {
-    headers: { Cookie: `lms_session=${session.cookie}` },
+    headers: { Cookie: `lms_session=${session.cookie}`, Host: `${session.host}:${__ENV.SITE_PORT || '3100'}` },
     redirects: 0,
     tags: { name },
   });
-  check(response, { 'the page came back': (r) => r.status === 200 });
+  check(response, {
+    'the page came back': (r) => r.status === 200,
+    'signed in': (r) => typeof r.body === 'string' && !r.body.includes('<title>Sign in</title>'),
+  });
 }
