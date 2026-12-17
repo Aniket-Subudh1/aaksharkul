@@ -1,6 +1,6 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
-import { Types, type QueryFilter } from 'mongoose';
+import mongoose, { Types, type QueryFilter } from 'mongoose';
 import {
   type AssessmentAccess,
   assessmentAccess,
@@ -9,6 +9,7 @@ import {
   leads,
   offeringAccess,
 } from '@/lib/auth/access';
+import { writeAudit } from '@/lib/audit';
 import { hasModule, requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { SAVE_GRACE_MS } from '@/lib/data/attempts';
@@ -25,7 +26,11 @@ import {
 import { getSettings } from '@/lib/data/settings';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
+import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
+import { rubricTotal } from '@/lib/domain/grading';
+import { AppError } from '@/lib/errors';
+import { formatDateTime } from '@/lib/format';
 import { aiConfigured } from '@/lib/integrations/ai';
 import {
   canStart,
@@ -50,6 +55,7 @@ import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import type { BankItemDoc } from '@/lib/models/bank-item';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Lesson } from '@/lib/models/lesson';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Submission, type SubmissionDoc } from '@/lib/models/submission';
@@ -599,6 +605,8 @@ export type BuilderSection = SectionSummary & {
 export type Builder = {
   // M14: setting the result rules; false for a teaching assistant.
   canRelease: boolean;
+  // M20 (SMP-07): a quiz between lessons, open as long as its course runs, so it has no window to set.
+  step: boolean;
   // M04b: null for a standalone test; `path` is where the test lives (its course's tab, or /tests).
   offeringId: string | null;
   path: string;
@@ -647,7 +655,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     readAssessment(assessmentId),
     offeringId ? Offering.findById(offeringId, { courseId: 1, category: 1, credits: 1, title: 1 }).lean() : null,
   ]);
-  const [course, statuses, pools, people, runner, topics] = await Promise.all([
+  const [course, statuses, pools, people, runner, topics, step] = await Promise.all([
     offering ? Course.findById(offering.courseId, { 'cos._id': 1, 'cos.code': 1, 'cos.statement': 1 }).lean() : null,
     Submission.aggregate<{ _id: string; n: number }>([
       { $match: { assessmentId: doc._id } },
@@ -662,6 +670,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
       .then((members) => members.map(asPerson)),
     getSettings('codeRunner'),
     bankTopics(doc),
+    offeringId ? Lesson.exists({ assessmentId: doc._id }) : null,
   ]);
   const n = (status: string) => statuses.find((s) => s._id === status)?.n ?? 0;
   const credit = offering?.category === 'ugc';
@@ -685,6 +694,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     path: assessmentPath(offeringId, assessmentId),
     canEdit: access === 'manage',
     canRelease: access === 'manage' && (await releases(offeringId)),
+    step: Boolean(step),
     locked: statuses.length > 0,
     credit,
     theory: credit && (offering?.credits.theory ?? 0) > 0,
@@ -1884,4 +1894,74 @@ export async function listToGrade(): Promise<ToGradeRow[]> {
         ]
       : [];
   });
+}
+
+// A notice's title, within the 160 characters it allows.
+const fitTitle = (title: string) => (title.length > 160 ? `${title.slice(0, 159)}…` : title);
+
+// M20 (SMP-07): publishing an assessment, from the Assessments tab and for a quiz step from Lessons: every check, the
+// write and its audit, and the course's students told unless asked not to. Callers check who may.
+export async function publishAssessmentRecord(
+  assessment: AssessmentDoc & { _id: Types.ObjectId },
+  actorId: string,
+  { notify: tell }: { notify: boolean },
+): Promise<void> {
+  if (assessment.status !== 'draft') throw new AppError('CONFLICT', 'This assessment is already published.');
+  if (assessment.items.length === 0 && !assessment.sections.some((section) => section.draw)) {
+    throw new AppError('VALIDATION', 'Add at least one question first.');
+  }
+  // M04b: every draw must be possible from the bank as it is now.
+  const short = shortfallMessages(assessment.sections, await sectionPools(assessment));
+  if (short.length > 0) throw new AppError('VALIDATION', `${short[0]}.`);
+  const offering = assessment.offeringId
+    ? await Offering.findById(assessment.offeringId, { category: 1, title: 1 }).lean()
+    : null;
+  const untagged = assessment.items.flatMap((item, i) => (item.coIds.length === 0 ? [i + 1] : []));
+  if (offering?.category === 'ugc' && untagged.length > 0) {
+    const list = untagged.length === 1 ? `question ${untagged[0]}` : `questions ${untagged.join(', ')}`;
+    throw new AppError('VALIDATION', `Tag ${list} with a course outcome before publishing.`);
+  }
+  const drafts = assessment.items.flatMap((item, i) => (item.aiDraft ? [i + 1] : []));
+  if (drafts.length > 0) {
+    const list = drafts.length === 1 ? `question ${drafts[0]}` : `questions ${drafts.join(', ')}`;
+    throw new AppError(
+      'VALIDATION',
+      `Review the AI draft${drafts.length === 1 ? '' : 's'} (${list}) before publishing.`,
+    );
+  }
+  const unbalanced = assessment.items.flatMap((item, i) =>
+    item.rubric && rubricTotal(item.rubric.map((row) => row.maxMarks)) !== item.maxMarks ? [i + 1] : [],
+  );
+  if (unbalanced.length > 0) {
+    throw new AppError('VALIDATION', `The rubric of question ${unbalanced.join(', ')} does not add up to its marks.`);
+  }
+  await mongoose.connection.transaction(async (session) => {
+    const written = await Assessment.updateOne(
+      { _id: assessment._id, status: 'draft' },
+      { $set: { status: 'published', publishedAt: new Date() } },
+      { session },
+    );
+    if (written.modifiedCount === 0) throw new AppError('CONFLICT', 'This assessment is already published.');
+    await writeAudit(
+      {
+        actorId,
+        action: 'assessment.published',
+        entity: 'assessment',
+        entityId: String(assessment._id),
+        offeringId: assessment.offeringId ? String(assessment.offeringId) : undefined,
+        before: { status: 'draft' },
+        after: { status: 'published' },
+      },
+      session,
+    );
+  });
+  // COM-03: a course's students are told; a standalone test reaches people through its share links.
+  if (offering && tell) {
+    const students = await Enrollment.distinct('studentId', { offeringId: offering._id, status: 'active' });
+    await notify(students.map(String), {
+      kind: 'assessment.published',
+      title: fitTitle(`${assessment.title} — open until ${formatDateTime(assessment.closesAt)} (${offering.title})`),
+      href: assessmentPath(assessment.offeringId ? String(assessment.offeringId) : null, String(assessment._id)),
+    });
+  }
 }

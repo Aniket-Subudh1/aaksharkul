@@ -9,8 +9,7 @@ import { assessmentAccess, requireInstructor, requireManage, requireTeach } from
 import type { Viewer } from '@/lib/auth/session';
 import { handInAttempts, totalOf } from '@/lib/data/attempts';
 import { assertUnlocked } from '@/lib/data/offerings';
-import { notify } from '@/lib/data/notify';
-import { sectionPools, shortfallMessages } from '@/lib/data/papers';
+import { publishAssessmentRecord } from '@/lib/data/assessments';
 import { requireOfferedLanguages } from '@/lib/data/code';
 import { questionOf, recountMarks, storedItem } from '@/lib/data/questions';
 import { releaseResults, rulesOf } from '@/lib/data/results';
@@ -30,7 +29,6 @@ import { formatDateTime } from '@/lib/format';
 import { Assessment } from '@/lib/models/assessment';
 import { BankItem } from '@/lib/models/bank-item';
 import { Course } from '@/lib/models/course';
-import { Enrollment } from '@/lib/models/enrollment';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestFile } from '@/lib/models/test-file';
@@ -76,10 +74,7 @@ import { SuggestMarks } from '@/lib/schemas/ai';
 import { marks as marksInput, RichTextDoc } from '@/lib/schemas/common';
 
 // These actions serve a course's assessments and standalone tests alike (M04b): access comes from the assessment.
-const fit = (title: string) => (title.length > 160 ? `${title.slice(0, 159)}…` : title);
 const questionsFixed = () => new AppError('CONFLICT', 'Questions cannot change after students have started.');
-const pathOf = (assessment: { _id: Types.ObjectId; offeringId?: Types.ObjectId | null }) =>
-  assessmentPath(assessment.offeringId ? String(assessment.offeringId) : null, String(assessment._id));
 
 async function manageAssessment(viewer: Viewer, assessmentId: string) {
   await requireManage(viewer, assessmentId);
@@ -704,64 +699,7 @@ export const waivePenalty = action({ input: WaivePenalty, can: 'member' }, async
 // T4: AC-M04-01, a credit course's assessment is published only when every question names a CO.
 export const publishAssessment = action({ input: AssessmentRef, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
-  if (assessment.status !== 'draft') throw new AppError('CONFLICT', 'This assessment is already published.');
-  if (assessment.items.length === 0 && !assessment.sections.some((section) => section.draw)) {
-    throw new AppError('VALIDATION', 'Add at least one question first.');
-  }
-  // M04b: every draw must be possible from the bank as it is now.
-  const short = shortfallMessages(assessment.sections, await sectionPools(assessment));
-  if (short.length > 0) throw new AppError('VALIDATION', `${short[0]}.`);
-  const offering = assessment.offeringId
-    ? await Offering.findById(assessment.offeringId, { category: 1, title: 1 }).lean()
-    : null;
-  const untagged = assessment.items.flatMap((item, i) => (item.coIds.length === 0 ? [i + 1] : []));
-  if (offering?.category === 'ugc' && untagged.length > 0) {
-    const list = untagged.length === 1 ? `question ${untagged[0]}` : `questions ${untagged.join(', ')}`;
-    throw new AppError('VALIDATION', `Tag ${list} with a course outcome before publishing.`);
-  }
-  const drafts = assessment.items.flatMap((item, i) => (item.aiDraft ? [i + 1] : []));
-  if (drafts.length > 0) {
-    const list = drafts.length === 1 ? `question ${drafts[0]}` : `questions ${drafts.join(', ')}`;
-    throw new AppError(
-      'VALIDATION',
-      `Review the AI draft${drafts.length === 1 ? '' : 's'} (${list}) before publishing.`,
-    );
-  }
-  const unbalanced = assessment.items.flatMap((item, i) =>
-    item.rubric && rubricTotal(item.rubric.map((row) => row.maxMarks)) !== item.maxMarks ? [i + 1] : [],
-  );
-  if (unbalanced.length > 0) {
-    throw new AppError('VALIDATION', `The rubric of question ${unbalanced.join(', ')} does not add up to its marks.`);
-  }
-  await mongoose.connection.transaction(async (session) => {
-    const written = await Assessment.updateOne(
-      { _id: assessment._id, status: 'draft' },
-      { $set: { status: 'published', publishedAt: new Date() } },
-      { session },
-    );
-    if (written.modifiedCount === 0) throw new AppError('CONFLICT', 'This assessment is already published.');
-    await writeAudit(
-      {
-        actorId: viewer.id,
-        action: 'assessment.published',
-        entity: 'assessment',
-        entityId: String(assessment._id),
-        offeringId: assessment.offeringId ? String(assessment.offeringId) : undefined,
-        before: { status: 'draft' },
-        after: { status: 'published' },
-      },
-      session,
-    );
-  });
-  // COM-03: a course's students are told; a standalone test reaches people through its share links.
-  if (offering) {
-    const students = await Enrollment.distinct('studentId', { offeringId: offering._id, status: 'active' });
-    await notify(students.map(String), {
-      kind: 'assessment.published',
-      title: fit(`${assessment.title} — open until ${formatDateTime(assessment.closesAt)} (${offering.title})`),
-      href: pathOf(assessment),
-    });
-  }
+  await publishAssessmentRecord(assessment, viewer.id, { notify: true });
   refresh();
 });
 

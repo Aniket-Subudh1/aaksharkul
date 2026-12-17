@@ -272,6 +272,9 @@ const TABLE: Record<string, Entry> = {
     a: async () => [await assessments.listTests('own', {}, 1), await assessments.listTests('take', {}, 1)],
   },
   'assessments.toStudentItem': { skip: pure },
+  'assessments.publishAssessmentRecord': {
+    skip: 'publishes an assessment its caller has read in scope and checked (quiz-steps.test.ts, assessments.test.ts)',
+  },
   'assessments.teacherItemOf': { skip: pure },
   'assessments.getBuilder': {
     a: (c) => assessments.getBuilder(id(c.A.assessment)),

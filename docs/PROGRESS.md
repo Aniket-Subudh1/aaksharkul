@@ -1198,3 +1198,19 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — none new.
 
 **Verification** — `npx vitest run --project integration tests/integration/completion.test.ts`: 4 of 4 (the last PDF by Mark as done, once; the last video by the beacon; the last quiz by hand-in, with its step's progress written, and Mark as done refused on it; the only missing step unpublished: the job queued, one learner finished, and a step added later takes nothing back). `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 830 of 830 (the guard that the worker never reaches Next included). `npm run test:integration`: 608 of 608.
+
+### 2026-12-18 · M20/T8 · Claude Code
+
+**Created** — New `tests/integration/quiz-steps.test.ts`. Changed:
+- `lib/data/assessments.ts`: `publishAssessmentRecord(assessment, actorId, { notify })`, the checks, write, audit and students' notice of `publishAssessment`, which now calls it; `getBuilder` gains `step` (the quiz is a step of Lessons, so it has no window to set).
+- `app/(app)/courses/[offeringId]/content/actions.ts`: `createQuizStep` (with `assessments` on: in one transaction a quiz open for ten years from now with the quiz defaults, and its draft step at the end of the module; the builder opens next; refused at 200 assessments or 300 lessons). Publishing a quiz step publishes its quiz first, with the Assessments tab's checks and no notice of its own; a published quiz step is never unpublished ("A published quiz stays published."); a draft quiz step is deleted with its quiz. Publishing or unpublishing a whole module leaves quiz steps alone.
+- `app/(app)/courses/[offeringId]/assessments/actions.ts`: `publishAssessment` calls the moved function.
+- `tests/integration/isolation.test.ts`.
+
+**Not done** — The Lessons tab's "Quiz" entry and the builder hiding its dates: T14.
+
+**Assumptions** — Module publishing skips quiz steps rather than publishing their quizzes in bulk, since each quiz is checked when it goes out and stays out once published.
+
+**Open questions** — none new.
+
+**Verification** — `npx vitest run --project integration tests/integration/quiz-steps.test.ts`: 4 of 4 (quiz and step made together, ten years of window to the day, `step` in the builder; NOT_FOUND without `assessments`, CONFLICT at 200 assessments; publishing refused with no question, then quiz and step published with one audit and no notice to students, unpublishing refused; a draft step deleted with its quiz, a published one refused). `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 830 of 830. `npm run test:integration`: 612 of 612.

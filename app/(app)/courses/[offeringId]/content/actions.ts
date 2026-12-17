@@ -2,18 +2,22 @@
 
 import { cacheTags } from '@/lib/cache-tags';
 import { refresh, updateTag } from 'next/cache';
-import mongoose from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { offeringAccess, requireInstructor } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
+import { publishAssessmentRecord } from '@/lib/data/assessments';
 import { settleCompletion } from '@/lib/data/completion';
 import { addEngagement } from '@/lib/data/engagement';
 import { db, isDuplicateKey } from '@/lib/db';
+import { stepWindow } from '@/lib/domain/attempts';
 import { isPermutation } from '@/lib/domain/order';
+import { assessmentPath } from '@/lib/domain/test-links';
 import { fileUuid, parseKey, sanitizeFileName } from '@/lib/domain/uploads';
 import { AppError } from '@/lib/errors';
 import { deleteObjects } from '@/lib/integrations/storage';
+import { Assessment } from '@/lib/models/assessment';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Offering } from '@/lib/models/offering';
@@ -35,7 +39,9 @@ import {
   SetModulePublished,
   UpdateLesson,
   MAX_LESSONS,
+  CreateQuizStep,
 } from '@/lib/schemas/content';
+import { ASSESSMENT_LIMITS, MODE_DEFAULTS } from '@/lib/schemas/assessment';
 import type { UploadedFile } from '@/lib/schemas/uploads';
 
 const MAX_MODULES = 40;
@@ -220,14 +226,57 @@ export const setModulePublished = action(
     await requireInstructor(viewer, offeringId);
     await db();
     await requireCourseModule(offeringId, moduleId);
+    // A quiz step is published on its own, as its questions are checked then, and once published it stays.
     const changed = await Lesson.updateMany(
-      { offeringId, moduleId, published: !published },
+      { offeringId, moduleId, published: !published, kind: { $ne: 'quiz' } },
       published ? { $set: { published: true, publishedAt: new Date() } } : { $set: { published: false } },
     );
     // M20 (SMP-08): a step taken away may have been the last one somebody had left.
     if (!published && changed.modifiedCount > 0) await queueCourseCompletion(offeringId);
     updateTag(cacheTags.content(offeringId));
     refresh();
+  },
+);
+
+// M20 (SMP-07): a quiz between lessons, made in one step: the quiz, open as long as the course runs, and its step, a
+// draft at the end of its module. The quiz's builder opens next.
+export const createQuizStep = action(
+  { input: CreateQuizStep, can: 'member', module: ['courses', 'assessments'] },
+  async ({ offeringId, moduleId, title }, viewer) => {
+    await requireInstructor(viewer, offeringId);
+    await db();
+    await requireCourseModule(offeringId, moduleId);
+    const [assessments, lessons] = await Promise.all([
+      Assessment.countDocuments({ offeringId }),
+      Lesson.countDocuments({ offeringId }),
+    ]);
+    if (assessments >= ASSESSMENT_LIMITS.perOffering) {
+      throw new AppError('CONFLICT', `This course already has ${ASSESSMENT_LIMITS.perOffering} assessments.`);
+    }
+    if (lessons >= MAX_LESSONS) throw new AppError('CONFLICT', `A course holds at most ${MAX_LESSONS} lessons.`);
+    const assessmentId = new Types.ObjectId();
+    const order = await nextLessonOrder(offeringId, moduleId);
+    await mongoose.connection.transaction(async (session) => {
+      await Assessment.create(
+        [
+          {
+            _id: assessmentId,
+            offeringId,
+            mode: 'quiz',
+            title,
+            ...stepWindow(new Date()),
+            ...MODE_DEFAULTS.quiz,
+            createdBy: viewer.id,
+          },
+        ],
+        { session },
+      );
+      await Lesson.create([{ offeringId, moduleId, order, kind: 'quiz', title, assessmentId, published: false }], {
+        session,
+      });
+    });
+    updateTag(cacheTags.content(offeringId));
+    return { next: `${assessmentPath(offeringId, String(assessmentId))}/edit` };
   },
 );
 
@@ -409,11 +458,19 @@ export const setLessonPublished = action(
   async ({ offeringId, lessonId, published }, viewer) => {
     await requireInstructor(viewer, offeringId);
     await db();
+    const lesson = await Lesson.findOne({ _id: lessonId, offeringId }, { kind: 1, assessmentId: 1 }).lean();
+    if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
+    // M20 (SMP-07): a quiz step goes out with its quiz, checked as the Assessments tab checks it; it never comes back.
+    if (lesson.kind === 'quiz') {
+      const quiz = await Assessment.findById(lesson.assessmentId).lean();
+      if (!quiz) throw new AppError('NOT_FOUND', 'Quiz not found.');
+      if (!published && quiz.status !== 'draft') throw new AppError('CONFLICT', 'A published quiz stays published.');
+      if (published && quiz.status === 'draft') await publishAssessmentRecord(quiz, viewer.id, { notify: false });
+    }
     const updated = await Lesson.updateOne(
       { _id: lessonId, offeringId },
       published ? { $set: { published: true, publishedAt: new Date() } } : { $set: { published: false } },
     );
-    if (updated.matchedCount === 0) throw new AppError('NOT_FOUND', 'Lesson not found.');
     if (!published && updated.modifiedCount > 0) await queueCourseCompletion(offeringId);
     updateTag(cacheTags.content(offeringId));
     refresh();
@@ -428,10 +485,14 @@ export const deleteLesson = action(
     await db();
     const lesson = await Lesson.findOne(
       { _id: lessonId, offeringId },
-      { title: 1, published: 1, fileKey: 1, lowKey: 1, frameKey: 1, thumbKey: 1, attachments: 1 },
+      { title: 1, published: 1, assessmentId: 1, fileKey: 1, lowKey: 1, frameKey: 1, thumbKey: 1, attachments: 1 },
     ).lean();
     if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
     if (lesson.published) throw new AppError('CONFLICT', 'Unpublish the lesson before deleting it.');
+    // M20 (SMP-07): a quiz step goes with its quiz, and only while the quiz is a draft.
+    if (lesson.assessmentId && (await Assessment.exists({ _id: lesson.assessmentId, status: { $ne: 'draft' } }))) {
+      throw new AppError('CONFLICT', 'A published quiz stays published.');
+    }
     if (await LessonProgress.exists({ lessonId })) {
       throw new AppError(
         'CONFLICT',
@@ -440,6 +501,7 @@ export const deleteLesson = action(
     }
     await mongoose.connection.transaction(async (session) => {
       await Lesson.deleteOne({ _id: lessonId }, { session });
+      if (lesson.assessmentId) await Assessment.deleteOne({ _id: lesson.assessmentId, status: 'draft' }, { session });
       await writeAudit(
         {
           actorId: viewer.id,
