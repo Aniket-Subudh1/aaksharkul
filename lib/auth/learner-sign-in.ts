@@ -8,6 +8,7 @@ import { renameEverywhere } from '@/lib/auth/sign-in';
 import { db, isDuplicateKey } from '@/lib/db';
 import { learnerCodeEmail } from '@/lib/domain/email-templates';
 import { addressUrl } from '@/lib/domain/hosts';
+import { maskEmail } from '@/lib/domain/test-links';
 import { cleanLoginId } from '@/lib/domain/student-id';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
@@ -59,6 +60,21 @@ async function mailCode(school: School, otpId: string, email: string, code: stri
 // Past the hour's codes to strangers the code step says so to everyone, so it never tells who is known.
 export async function codesBusy(school: School): Promise<boolean> {
   return (await tally('learner-code-new', school.id, HOUR, false)) > NEW_PEOPLE_AN_HOUR[school.kind];
+}
+
+// The code step's page (J9 step 2): where the code went, masked, and when, while it can still be typed. Nothing else, so
+// the page reads the same for everyone.
+export async function pendingCode(
+  school: School,
+  otpId: string,
+): Promise<{ otpId: string; email: string; sentAt: Date } | null> {
+  if (!/^[a-f\d]{24}$/.test(otpId)) return null;
+  await db();
+  const otp = await Otp.findOne(
+    { _id: otpId, purpose: 'learner', contextId: school.id, expiresAt: { $gt: new Date() } },
+    { email: 1, sentAt: 1 },
+  ).lean();
+  return otp?.sentAt ? { otpId, email: maskEmail(otp.email), sentAt: otp.sentAt } : null;
 }
 
 // The code step's row: only the code's hash, bound to this workspace; a new code may follow a minute after the last.

@@ -36,6 +36,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { listDueSoon, listToGrade, type DueSoonRow, type ToGradeRow } from '@/lib/data/assessments';
@@ -59,6 +60,7 @@ import {
   getViewerFacts,
 } from '@/lib/data/classroom';
 import { cn } from '@/lib/cn';
+import { env } from '@/lib/env';
 import type { Permission } from '@/lib/schemas/permissions';
 import { OFFERING_NEEDS, type OfferingNeed } from '@/lib/schemas/structure';
 import { formatDue, formatLongDate, formatTime, NEED_LABEL } from '@/lib/format';
@@ -138,8 +140,24 @@ async function Home() {
   const hour = Number(istHour.format(now));
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const actions = quickActions(viewer, { teaches: faculty, learns: facts.learns, oversees }, engagement.teaching);
+  // M19 T7b (J11): at a workspace's address everyone is a student; someone who holds a role here beyond Student is told
+  // so, with the way to their own desk on the main site.
+  const member = viewer.membership;
+  const teachesHere =
+    viewer.learner && member && member.roleNames.length > member.presets.filter((p) => p === 'student').length;
+  const school = viewer.workspace;
   return (
     <div className="grid gap-4.5">
+      {teachesHere && school && (
+        <div className="bg-brand-soft flex flex-wrap items-center gap-3 rounded-2xl py-2 pr-2.5 pl-5">
+          <p className="min-w-0 flex-1 text-[0.9375rem] font-medium">
+            You teach at {school.name}. This is what your students see.
+          </p>
+          <Button asChild className="rounded-full">
+            <a href={new URL(`/switch?w=${school.slug}&next=%2Fhome`, env().APP_URL).href}>Open your teaching desk</a>
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <div className="grid">
           <h1 className="font-display text-[1.75rem] leading-tight">
@@ -168,7 +186,12 @@ async function Home() {
         />
       ) : null}
       {teaches && oversees && <DepartmentLow rows={engagement.department} />}
-      {!teaches && !learns && (
+      {viewer.learner && !learns && school && (
+        <p className="surface text-muted-foreground p-6 text-sm">
+          You have no courses here yet. When {school.name} adds you to one, it will be here.
+        </p>
+      )}
+      {!teaches && !learns && !viewer.learner && (
         <div className="grid items-start gap-4.5 lg:grid-cols-[minmax(0,1fr)_24rem]">
           <div className="grid min-w-0 gap-4.5">
             {summary?.admin && <Tiles admin={summary.admin} />}

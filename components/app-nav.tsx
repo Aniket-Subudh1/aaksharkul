@@ -198,6 +198,31 @@ function WorkspacePanel({ current, line }: { current: SwitcherWorkspace | null; 
 
 export type SwitcherWorkspace = { slug: string; name: string; kind: WorkspaceKind; role: string };
 
+// T7b (§19 Q11): where the current workspace's students sign in, shown in the open switcher with a button that copies it.
+function StudentsAddress({ address }: { address: string }) {
+  const [copied, setCopied] = useState(false);
+  const host = new URL(address).host;
+  return (
+    <div className="bg-brand-soft mx-0.5 mb-1.5 grid gap-2 rounded-[0.875rem] p-3">
+      <span className="text-[0.8125rem] font-medium">Your students sign in at</span>
+      <span className="flex items-center gap-2">
+        <b className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">{host}</b>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="rounded-full"
+          onClick={() => {
+            void navigator.clipboard.writeText(address).then(() => setCopied(true));
+          }}
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+      </span>
+    </div>
+  );
+}
+
 // M19 (WSP-03, J6; design of 17 Dec 2026): the workspace the person is in, in a panel of its own under the logo. It opens
 // a picture of it with its name on the school's board, the other workspaces they work in, "Create a workspace" and My
 // learning. Each is a plain link: entering a workspace is always a page load (§7.2). Folded to the rail, only the
@@ -206,10 +231,12 @@ export function AppSwitcher({
   current,
   others,
   learner,
+  address,
 }: {
   current: SwitcherWorkspace | null;
   others: SwitcherWorkspace[];
   learner: boolean;
+  address: string | null;
 }) {
   const [creating, setCreating] = useState(false);
   // Someone who only learns did not come for a workspace: they see whose courses these are, and nothing to switch or make.
@@ -254,6 +281,7 @@ export function AppSwitcher({
                 </span>
                 <CheckIcon className="text-brand-ink size-4.5 shrink-0" />
               </DropdownMenuLabel>
+              {address && <StudentsAddress address={address} />}
               <DropdownMenuSeparator className="-mx-1.5" />
             </>
           )}

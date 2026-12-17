@@ -547,6 +547,8 @@ The workspace switcher sits at the top of the menu (J6); the shell changes only 
 - On an address, `/not-a-member` says J11's words for someone signed in without access, by what their membership says: suspended, or none. Button **Use another e-mail** (signs out).
 - An unknown address or a suspended workspace: J14's words, on every path, from the `(app)` and `(auth)` layouts; nothing of the workspace is shown.
 
+As built (T7b step 5): J14 is the address's sign-in page itself, which every path at an address ends on while nobody is signed in there (an address nobody has has no session, so the proxy and the pages send everything to `/login`, shown by `(auth)/sign-in`); a host that is neither the main site nor an address is shown the same page by the proxy, whatever its path. The layouts stay static. The sign-in page sends someone whose session here still holds but who was paused or taken out to `/not-a-member`, which reads that session (`lostAccess`). The code step keeps the code typed while it asks for the name (`ActionForm`'s `keepValues`). `/learning` lists `listMySchools` in place of the courses of T7; at an address the proxy sends it to `/home`.
+
 ## 8. Server
 
 ### 8.1 `lib/tenancy.ts` (T4)

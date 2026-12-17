@@ -2,25 +2,46 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { classifyHost, normalizeHost, sessionCookie } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 
+// Pages anyone opens signed out: signing in and up, the hop (M19 T7b), a test's share link (TP-01), a certificate check
+// (TP-12) and a meeting's personal link (M03c T4).
+const OPEN = /^\/(?:login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|t|v|m)(?:\/|$)/;
+// The main site's alone: someone at a workspace's address who opens one goes to the main site.
+const MAIN_ONLY = /^\/(?:signup|forgot-password|reset-password|switch|platform)(?:\/|$)/;
+// The tab's icons, which at an address are the workspace's building.
+const ICONS = new Set(['/icon.png', '/favicon.ico']);
 // They read `w` themselves.
 const OWN_W = new Set(['/switch', '/not-a-member']);
 
-// M03c T14: sign-in comes back to the page that asked for it.
+// M19 T7b (§8.8): the host decides. The main site is as before; a workspace's address shows its own sign-in for /login
+// and sends what belongs to the main site there; any other host shows "This address is not in use" (J14) for its pages,
+// while its files and API pass (a health check may use an internal name; no session counts there). No database here:
+// whether an address's workspace exists is for the pages.
 export function proxy(request: NextRequest) {
   const { APP_URL, SITE_DOMAIN } = env();
-  if (!request.cookies.has(sessionCookie(APP_URL))) {
+  const host = normalizeHost(request.headers.get('x-forwarded-host')?.split(',')[0] ?? request.headers.get('host'));
+  const kind = host && classifyHost(host, new URL(APP_URL).hostname, SITE_DOMAIN);
+  const { pathname } = request.nextUrl;
+  const file = /\.[a-z0-9]+$/i.test(pathname);
+  const passes = file || pathname.startsWith('/api/');
+  if (!kind) return passes ? NextResponse.next() : NextResponse.rewrite(new URL('/sign-in', request.url));
+  if (kind.at === 'address') return atAddress(request);
+  return passes ? NextResponse.next() : onMainSite(request);
+}
+
+function onMainSite(request: NextRequest) {
+  const { pathname, search, searchParams } = request.nextUrl;
+  if (pathname === '/sign-in' || pathname === '/hop' || pathname === '/hop/finish') {
+    return NextResponse.redirect(new URL('/login', request.url));
+  }
+  // M03c T14: sign-in comes back to the page that asked for it.
+  if (!OPEN.test(pathname) && !request.cookies.has(sessionCookie(env().APP_URL))) {
     const login = new URL('/login', request.url);
-    const { pathname, search } = request.nextUrl;
     if (pathname !== '/') login.searchParams.set('next', `${pathname}${search}`);
     return NextResponse.redirect(login);
   }
-  // M19 (J6): a link to a page of one workspace (`?w=<address>`) enters it first, then opens the page. On the main site
-  // only: a workspace's own address (T7b) already names its workspace.
-  const { pathname, searchParams } = request.nextUrl;
+  // M19 (J6): a link to a page of one workspace (`?w=<address>`) enters it first, then opens the page.
   const workspace = searchParams.get('w');
-  const host = normalizeHost(request.headers.get('x-forwarded-host')?.split(',')[0] ?? request.headers.get('host'));
-  const onMain = host !== null && classifyHost(host, new URL(APP_URL).hostname, SITE_DOMAIN)?.at === 'main';
-  if (onMain && workspace !== null && request.method === 'GET' && !OWN_W.has(pathname)) {
+  if (workspace !== null && request.method === 'GET' && !OWN_W.has(pathname)) {
     const rest = new URLSearchParams(searchParams);
     rest.delete('w');
     const enter = new URL('/switch', request.url);
@@ -31,11 +52,34 @@ export function proxy(request: NextRequest) {
   return NextResponse.next();
 }
 
+function atAddress(request: NextRequest) {
+  const { pathname, search, searchParams } = request.nextUrl;
+  if (ICONS.has(pathname)) return NextResponse.rewrite(new URL('/api/address/icon', request.url));
+  if (/\.[a-z0-9]+$/i.test(pathname) || pathname.startsWith('/api/')) return NextResponse.next();
+  const here = (path: string) => {
+    const to = request.nextUrl.clone();
+    const [route, query = ''] = path.split('?');
+    to.pathname = route ?? '/';
+    to.search = query;
+    return NextResponse.redirect(to);
+  };
+  if (MAIN_ONLY.test(pathname)) return NextResponse.redirect(new URL(`${pathname}${search}`, env().APP_URL));
+  if (pathname === '/' || pathname === '/learning') return here('/home');
+  // The address already names its workspace: `?w=` is dropped.
+  if (searchParams.has('w') && request.method === 'GET') {
+    const rest = new URLSearchParams(searchParams);
+    rest.delete('w');
+    return here(rest.size ? `${pathname}?${rest}` : pathname);
+  }
+  if (pathname === '/login') return NextResponse.rewrite(new URL(`/sign-in${search}`, request.url));
+  if (!OPEN.test(pathname) && !request.cookies.has(sessionCookie(env().APP_URL))) {
+    return here(`/login?next=${encodeURIComponent(`${pathname}${search}`)}`);
+  }
+  return NextResponse.next();
+}
+
 export const config = {
-  matcher: [
-    // `signup`: anyone creates an account (M19, WSP-01). `t/`: a test's share link opens signed out, to sign in or register there (M04b, TP-01). `v/`: anyone checks a
-    // certificate (TP-12). `m/`: a meeting guest's personal link (M03c T4), whose room, signed out, loads the
-    // whiteboard's fonts (`excalidraw/`, T8) and the blur's model (`mediapipe/`, T10).
-    '/((?!login|signup|forgot-password|reset-password|t/|v/|m/|excalidraw/|mediapipe/|api/|_next/|favicon.ico|icon.png|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
-  ],
+  // Everything but Next's own files and the room's whiteboard fonts (`excalidraw/`, M03c T8) and blur model
+  // (`mediapipe/`, T10). Other files pass straight through above, but for the tab's icons.
+  matcher: ['/((?!_next/|excalidraw/|mediapipe/).*)'],
 };

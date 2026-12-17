@@ -39,6 +39,7 @@ export function ActionForm({
   fullWidth = false,
   confirm,
   replaceOnSuccess = false,
+  keepValues = false,
   onSuccess,
   onPendingChange,
   secondary,
@@ -56,6 +57,8 @@ export function ActionForm({
   // Asks first: the submit button opens a dialog and only its confirm button submits the form.
   confirm?: { title: string; message: string };
   replaceOnSuccess?: boolean;
+  // Leaves the fields as typed after a success the caller answers by asking for more (T7b: the code, then the name).
+  keepValues?: boolean;
   onSuccess?: (data: unknown) => void;
   onPendingChange?: (pending: boolean) => void;
   secondary?: ReactNode;
@@ -65,7 +68,7 @@ export function ActionForm({
   const [state, formAction, pending] = useActionState<Result, FormData>(async (_prev, fd) => {
     const result = await action(fd);
     if (result.ok) {
-      form.current?.reset();
+      if (!keepValues) form.current?.reset();
       onSuccess?.(result.data);
       // Without a caller that handles it (FormDialog), `next` opens as a page load of its own: entering a workspace
       // (M19) must not reuse anything the browser or the action's own request read before.

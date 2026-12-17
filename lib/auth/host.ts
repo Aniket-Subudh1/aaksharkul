@@ -34,6 +34,12 @@ export async function schoolOf(slug: string): Promise<School | null> {
   );
 }
 
+// J14: an address whose workspace is suspended says the school is closed, rather than that nobody has it.
+export async function addressClosed(slug: string): Promise<boolean> {
+  await db();
+  return (await Workspace.exists({ slug, status: 'suspended' })) !== null;
+}
+
 // The workspace this address names, with the host as typed: null on the main site and for an address nobody has.
 export const hostSchool = cache(async (): Promise<{ school: School; host: string } | null> => {
   const place = await requestHost();

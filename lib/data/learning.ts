@@ -1,15 +1,15 @@
 import 'server-only';
 import { cache } from 'react';
 import { Types } from 'mongoose';
+import { workspaceUrl } from '@/lib/auth/address';
 import { requireViewer } from '@/lib/auth/session';
 import { workspacesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
-import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Offering } from '@/lib/models/offering';
-import { pageSize } from '@/lib/schemas/common';
+import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { acrossWorkspaces } from '@/lib/tenancy';
 
 // M19: a lookup reads a second collection the tenant plugin does not filter, so each keeps to its row's workspace.
@@ -72,36 +72,34 @@ export const learnsAnywhere = cache(async (): Promise<boolean> => {
   );
 });
 
-export type LearningRow = {
-  id: string;
-  title: string;
-  code: string;
-  coverKey: string | null;
-  workspace: { slug: string; name: string; current: boolean };
-  completed: number;
-  published: number;
+export type SchoolCard = {
+  slug: string;
+  name: string;
+  kind: WorkspaceKind;
+  // Where its students sign in, and the hop that takes this person there signed in (§8.10).
+  host: string;
+  href: string;
+  courses: string[];
+  more: number;
 };
 
-// M19 (WSP-11, §7.5): every course the viewer is enrolled in, in every workspace they are a member of, the one worked
-// on last first. A course shows once it is active, as in its own workspace.
-export async function listMyLearning(page: number): Promise<{ rows: LearningRow[]; total: number }> {
+// M19 T7b (§7.5, J7, J12): the schools a person studies at (the Student role, or a test a link let them into), the one
+// used last first, at most 100 (an account's memberships), each with its first three courses and how many more.
+// `onlyStudies`: they work in none, so the main site has nothing else for them.
+export async function listMySchools(): Promise<{ schools: SchoolCard[]; onlyStudies: boolean }> {
   const viewer = await requireViewer('account');
-  const mine = new Map((await workspacesOf(viewer.id)).map((w) => [w.id, w]));
-  const me = new Types.ObjectId(viewer.id);
+  const mine = await workspacesOf(viewer.id);
+  const studied = mine.filter((w) => w.learns || !w.listed);
+  const onlyStudies = mine.every((w) => !w.listed);
+  if (studied.length === 0) return { schools: [], onlyStudies };
   await db();
-  return acrossWorkspaces(async () => {
-    const [found] = await Enrollment.aggregate<{
-      rows: {
-        workspaceId: Types.ObjectId;
-        offering: { _id: Types.ObjectId; courseId: Types.ObjectId; title: string; coverKey?: string | null };
-      }[];
-      total: { count: number }[];
-    }>([
+  const found = await acrossWorkspaces(() =>
+    Enrollment.aggregate<{ _id: Types.ObjectId; titles: string[]; count: number }>([
       {
         $match: {
-          studentId: me,
+          studentId: new Types.ObjectId(viewer.id),
           status: 'active',
-          workspaceId: { $in: [...mine.keys()].map((id) => new Types.ObjectId(id)) },
+          workspaceId: { $in: studied.map((w) => new Types.ObjectId(w.id)) },
         },
       },
       {
@@ -112,66 +110,31 @@ export async function listMyLearning(page: number): Promise<{ rows: LearningRow[
           let: letWorkspace,
           pipeline: [
             { $match: { status: { $in: ['active', 'completed'] }, ...inSameWorkspace } },
-            { $project: { courseId: 1, title: 1, coverKey: 1 } },
+            { $project: { title: 1 } },
           ],
           as: 'offering',
         },
       },
       { $unwind: '$offering' },
-      {
-        $lookup: {
-          from: LessonProgress.collection.name,
-          localField: 'offeringId',
-          foreignField: 'offeringId',
-          let: letWorkspace,
-          pipeline: [
-            { $match: { studentId: me, ...inSameWorkspace } },
-            { $group: { _id: null, at: { $max: '$updatedAt' } } },
-          ],
-          as: 'worked',
-        },
-      },
-      { $set: { at: { $ifNull: [{ $first: '$worked.at' }, '$createdAt'] } } },
-      { $sort: { at: -1, _id: -1 } },
-      {
-        $facet: {
-          rows: [{ $skip: (page - 1) * pageSize }, { $limit: pageSize }, { $project: { workspaceId: 1, offering: 1 } }],
-          total: [{ $count: 'count' }],
-        },
-      },
-    ]);
-    const rows = found?.rows ?? [];
-    const [courses, counts] = await Promise.all([
-      Course.find({ _id: { $in: rows.map((r) => r.offering.courseId) } }, { code: 1, title: 1 }).lean(),
-      lessonCounts(
-        rows.map((r) => r.offering._id),
-        viewer.id,
-      ),
-    ]);
-    const courseOf = new Map(courses.map((c) => [String(c._id), c]));
-    return {
-      rows: rows.flatMap(({ workspaceId, offering }): LearningRow[] => {
-        const workspace = mine.get(String(workspaceId));
-        if (!workspace) return [];
-        const id = String(offering._id);
-        const course = courseOf.get(String(offering.courseId));
-        return [
-          {
-            id,
-            title: course?.title ?? offering.title,
-            code: course?.code ?? '',
-            coverKey: offering.coverKey ?? null,
-            workspace: {
-              slug: workspace.slug,
-              name: workspace.name,
-              current: workspace.id === viewer.workspace?.id,
-            },
-            completed: counts.get(id)?.completed ?? 0,
-            published: counts.get(id)?.published ?? 0,
-          },
-        ];
-      }),
-      total: found?.total[0]?.count ?? 0,
-    };
-  });
+      { $sort: { _id: -1 } },
+      { $group: { _id: '$workspaceId', titles: { $push: '$offering.title' }, count: { $sum: 1 } } },
+      { $project: { titles: { $slice: ['$titles', 3] }, count: 1 } },
+    ]),
+  );
+  const coursesOf = new Map(found.map((f) => [String(f._id), f]));
+  return {
+    onlyStudies,
+    schools: studied.map((w) => {
+      const courses = coursesOf.get(w.id);
+      return {
+        slug: w.slug,
+        name: w.name,
+        kind: w.kind,
+        host: new URL(workspaceUrl(w.slug, '/')).host,
+        href: workspaceUrl(w.slug, '/hop'),
+        courses: courses?.titles ?? [],
+        more: Math.max(0, (courses?.count ?? 0) - 3),
+      };
+    }),
+  };
 }

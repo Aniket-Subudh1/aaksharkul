@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { BrandMark } from '@/components/brand-mark';
+import { Lockup, PoweredBy } from '@/components/lockup';
 import { SchoolArt } from '@/components/school-art';
 import { Skeleton } from '@/components/ui/skeleton';
 import { BRAND } from '@/lib/schemas/common';
+import type { WorkspaceKind } from '@/lib/schemas/modules';
 
 // The picture is as wide as it can be while its whole height shows; its panel is the container it is measured against.
 export const AUTH_ART = {
@@ -17,15 +18,18 @@ const GRID = 'bg-card grid min-h-dvh max-lg:grid-rows-[auto_1fr] lg:grid-cols-[5
 
 // Signing up, signing in and choosing a password (design of 17 Dec 2026): the school on the left, the form on the right.
 // On a phone the school is a strip above the form, short enough to keep the form's button in view. It fills the screen:
-// the auth layout gives way to `data-wide`.
+// the auth layout gives way to `data-wide`. T7b: at a workspace's address (`school`), its building with its name on the
+// board, its name in place of ours, and "Powered by Aaksharkul" at the foot.
 export function AuthScreen({
-  art = <SchoolArt scene="individual" name={BRAND.product} {...AUTH_ART} />,
+  school = null,
+  art = <SchoolArt scene={school?.kind ?? 'individual'} name={school?.name ?? BRAND.product} {...AUTH_ART} />,
   words,
   strip = 'h-44',
   top,
   credit,
   children,
 }: {
+  school?: { name: string; kind: WorkspaceKind } | null;
   art?: ReactNode;
   words: [string, string];
   strip?: string;
@@ -37,10 +41,11 @@ export function AuthScreen({
     <div data-wide className={GRID}>
       <div className={`bg-brand-soft relative overflow-hidden lg:h-auto ${strip}`}>
         <div className="absolute top-4 left-5 z-10 flex items-center gap-2.5 lg:top-10 lg:left-12">
-          <BrandMark priority className="size-8 lg:size-9" />
-          <span className="font-wordmark pt-1 text-xl leading-none font-semibold tracking-[-0.01em] lg:text-[1.4375rem]">
-            {BRAND.product}
-          </span>
+          <Lockup
+            school={school}
+            markClassName={school ? 'bg-card size-9 lg:size-11' : 'size-8 lg:size-9'}
+            nameClassName={school ? 'text-base lg:text-[1.1875rem]' : 'text-xl lg:text-[1.4375rem]'}
+          />
         </div>
         <div className="[container-type:size] absolute inset-0 grid place-items-center max-lg:place-items-end lg:top-18 lg:bottom-32">
           {art}
@@ -59,10 +64,16 @@ export function AuthScreen({
           {top}
           <div className="grid flex-1 content-start gap-6 pt-6 lg:content-center lg:gap-7 lg:pt-0">{children}</div>
         </div>
-        <p className="text-muted-foreground mt-6 text-center text-xs">
-          © {BRAND.legal}
-          {credit}
-        </p>
+        {school ? (
+          <p className="mt-6 text-center">
+            <PoweredBy />
+          </p>
+        ) : (
+          <p className="text-muted-foreground mt-6 text-center text-xs">
+            © {BRAND.legal}
+            {credit}
+          </p>
+        )}
       </div>
     </div>
   );

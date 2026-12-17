@@ -120,6 +120,17 @@ export async function signInAt(
   await s.save();
 }
 
+// T7b (J11, S16): someone whose session at this address still holds, but who has been paused here or taken out. They
+// are no viewer, so the page that tells them reads the session itself.
+export async function lostAccess(school: { id: string }): Promise<'paused' | 'removed' | null> {
+  const [place, s] = await Promise.all([requestHost(), session()]);
+  if (!s.uid || !s.h || s.h !== place?.host) return null;
+  const uid = s.uid;
+  const member = await withWorkspace(school.id, () => Membership.findOne({ userId: uid }, { status: 1 }).lean());
+  if (!member) return 'removed';
+  return member.status === 'active' ? null : 'paused';
+}
+
 // T7b: an action on a workspace's address keeps its session going once it is old enough (`sessionAge`).
 export async function renewAddressSession(now: number): Promise<void> {
   const s = await session();

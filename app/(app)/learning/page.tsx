@@ -1,91 +1,74 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
-import { z } from 'zod';
-import { CourseCover } from '@/components/course-cover';
-import { EmptyState, PageNav } from '@/components/data-table';
+import { EmptyState } from '@/components/data-table';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
-import { Progress } from '@/components/ui/progress';
-import { listMyLearning, type LearningRow } from '@/lib/data/learning';
-import { formatPct } from '@/lib/format';
-import { page as pageParam, pageSize } from '@/lib/schemas/common';
+import { SchoolArt } from '@/components/school-art';
+import { listMySchools, type SchoolCard } from '@/lib/data/learning';
 
 export const metadata: Metadata = { title: 'My learning' };
 
-const Search = z.object({ page: pageParam.catch(1) });
-
-// M19 (WSP-11, J7): the courses a person takes, in every workspace. Progress is a record, so the page is live.
-export default async function LearningPage({ searchParams }: PageProps<'/learning'>) {
+// M19 T7b (§7.5, J7, J12): the schools a person studies at, each opening at its own address through the hop, so they
+// arrive signed in. Someone who only studies, at one school, goes straight there. Their courses are records: live.
+export default async function LearningPage() {
   await connection();
-  const { page } = Search.parse(await searchParams);
-  const { rows, total } = await listMyLearning(page);
+  const { schools, onlyStudies } = await listMySchools();
+  const [only] = schools;
+  if (onlyStudies && only && schools.length === 1) redirect(only.href);
   return (
     <>
       <PageHeader
         icon={<PageIcon name="lessons" />}
-        title="My learning"
-        description="Every course you take, in every workspace. The one you worked on last comes first."
+        title={onlyStudies ? 'Choose your school' : 'My learning'}
+        description="Each school opens at its own address; you stay signed in."
       />
-      {rows.length === 0 ? (
+      {schools.length === 0 ? (
         <EmptyState icon={<PageIcon name="lessons" />} text="Courses you join will appear here." />
       ) : (
-        <>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3 sm:gap-4">
-            {rows.map((row) => (
-              <li key={row.id}>
-                <Course row={row} />
-              </li>
-            ))}
-          </ul>
-          <PageNav
-            shown={rows.length}
-            total={total}
-            page={page}
-            pageSize={pageSize}
-            query={{}}
-            path="/learning"
-            className="mt-5"
-          />
-        </>
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-4.5">
+          {schools.map((school) => (
+            <li key={school.slug}>
+              <School school={school} />
+            </li>
+          ))}
+        </ul>
       )}
     </>
   );
 }
 
-// A course of another workspace opens through the switch, as a page load (§7.2), so it is a plain link.
-function Course({ row }: { row: LearningRow }) {
-  const href = `/courses/${row.id}`;
-  const props = {
-    'aria-label': `${row.title}, ${row.workspace.name}`,
-    className: 'surface-interactive flex h-full flex-col p-2',
-  };
-  const pct = row.published > 0 ? (100 * row.completed) / row.published : 0;
-  const body = (
-    <>
-      <CourseCover code={row.code} coverKey={row.coverKey} className="h-32 rounded-md px-4 py-3.5">
-        <span className="relative text-xl font-bold tracking-tight">{row.code}</span>
-      </CourseCover>
-      <span className="flex flex-1 flex-col gap-1.5 px-2 pt-3 pb-2">
-        <span className="line-clamp-2 text-base leading-snug font-semibold tracking-tight">{row.title}</span>
-        <span className="text-muted-foreground truncate text-sm">{row.workspace.name}</span>
-        <span className="mt-auto grid gap-1.5 pt-2 text-xs">
-          <span className="text-muted-foreground flex justify-between gap-2">
-            {row.published > 0 ? `${row.completed} of ${row.published} lessons` : 'No lessons yet'}
-            {row.published > 0 && <span className="text-foreground font-semibold">{formatPct(pct)}</span>}
-          </span>
-          <Progress value={pct} className="bg-muted h-1.5" aria-label="Lessons complete" />
+const coursesLine = ({ courses, more }: SchoolCard) =>
+  courses.length === 0
+    ? 'No courses yet.'
+    : more > 0
+      ? `${courses.join(', ')} and ${more} more`
+      : courses.length === 1
+        ? (courses[0] ?? '')
+        : `${courses.slice(0, -1).join(', ')} and ${courses.at(-1)}`;
+
+// Another address: a plain link, as entering one is a page load of its own.
+function School({ school }: { school: SchoolCard }) {
+  return (
+    <a href={school.href} className="surface-interactive flex h-full flex-col p-2">
+      <span className="bg-brand-soft relative block h-56 overflow-hidden rounded-[0.875rem]">
+        <SchoolArt
+          scene={school.kind}
+          name={school.name}
+          sizes="(min-width: 1024px) 40vw, 100vw"
+          className="absolute top-1/2 left-1/2 w-[118%] -translate-x-1/2 -translate-y-[41%]"
+        />
+      </span>
+      <span className="grid gap-2.5 px-3.5 pt-4 pb-3">
+        <span className="flex items-baseline gap-2.5">
+          <b className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight">{school.name}</b>
+          <span className="text-muted-foreground truncate text-[0.8125rem]">{school.host}</span>
+        </span>
+        <span className="text-sm leading-relaxed">{coursesLine(school)}</span>
+        <span className="bg-primary text-primary-foreground inline-flex h-10 items-center justify-self-start rounded-xl px-4.5 text-sm font-semibold">
+          Open {school.name}
         </span>
       </span>
-    </>
-  );
-  return row.workspace.current ? (
-    <Link href={href} {...props}>
-      {body}
-    </Link>
-  ) : (
-    <a href={`/switch?w=${row.workspace.slug}&next=${encodeURIComponent(href)}`} {...props}>
-      {body}
     </a>
   );
 }

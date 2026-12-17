@@ -10,7 +10,8 @@ const geistMono = Geist_Mono({ subsets: ['latin'], display: 'swap', variable: '-
 const eczar = Eczar({ subsets: ['latin'], display: 'swap', weight: ['500', '600'], variable: '--font-eczar' });
 
 export const metadata: Metadata = {
-  title: { default: BRAND.product, template: `%s · ${BRAND.product}` },
+  // M19 T7b (§7.11): a tab says only the page ("My courses"), on the main site and at every workspace's address.
+  title: { default: BRAND.product, template: '%s' },
   description: `Courses, live classes and tests on ${BRAND.product}.`,
 };
 

@@ -9,7 +9,7 @@ import { POST as moveApp } from '@/app/api/mobile/v1/me/workspace/route';
 import { GET as appNotifications } from '@/app/api/mobile/v1/notifications/route';
 import { hashPassword } from '@/lib/auth/password';
 import { getViewer } from '@/lib/auth/session';
-import { learnsAnywhere, listMyLearning } from '@/lib/data/learning';
+import { learnsAnywhere, listMySchools } from '@/lib/data/learning';
 import { listMyNotifications, readAllNotifications, unreadCount } from '@/lib/data/notifications';
 import { createWorkspaceFor, enterWorkspace, landingOf, workspacesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
@@ -155,16 +155,25 @@ describe('the workspaces of an account', () => {
   });
 });
 
+// T7b (§7.5, J7): one card for each school, opening at its own address through the hop.
 describe('My learning', () => {
-  it('shows the courses of every workspace, the one worked on last first, with the progress of each', async () => {
+  it('lists the schools a person studies at, the one used last first, with their first courses', async () => {
     const user = await makeUser();
     await joinB(user, 'student');
     await signInAs(user);
     expect(await learnsAnywhere()).toBe(false);
-    expect(await listMyLearning(1)).toEqual({ rows: [], total: 0 });
+    expect(await listMySchools()).toEqual({
+      onlyStudies: true,
+      schools: [
+        expect.objectContaining({ slug: aSlug, courses: [], more: 0 }),
+        expect.objectContaining({ slug: b.slug, courses: [], more: 0 }),
+      ],
+    });
 
-    const untouched = await courseWith(user._id, 'Algebra', 2, 0);
-    const inB = await withWorkspace(b.id, () => courseWith(user._id, 'Optics', 4, 1));
+    await courseWith(user._id, 'Algebra', 2, 0);
+    for (const title of ['Optics', 'Waves', 'Heat', 'Sound']) {
+      await withWorkspace(b.id, () => courseWith(user._id, title, 1, 0));
+    }
     // Not shown: a draft, a course dropped, and somebody else's.
     const draft = await courseWith(user._id, 'Draft', 1, 0);
     await draft.updateOne({ $set: { status: 'draft' } });
@@ -173,16 +182,21 @@ describe('My learning', () => {
     await courseWith((await makeUser())._id, 'Not mine', 1, 0);
 
     expect(await learnsAnywhere()).toBe(true);
-    const { rows, total } = await listMyLearning(1);
-    expect(total).toBe(2);
-    expect(rows).toMatchObject([
-      { id: String(inB._id), title: 'Optics', completed: 1, published: 4, workspace: { slug: b.slug, current: false } },
-      { id: String(untouched._id), title: 'Algebra', completed: 0, published: 2, workspace: { current: true } },
+    const { schools } = await listMySchools();
+    expect(schools).toEqual([
+      expect.objectContaining({
+        slug: aSlug,
+        courses: ['Algebra'],
+        more: 0,
+        host: `${aSlug}.localhost:3000`,
+        href: `http://${aSlug}.localhost:3000/hop`,
+      }),
+      expect.objectContaining({ slug: b.slug, courses: ['Sound', 'Heat', 'Waves'], more: 1 }),
     ]);
 
-    // Removed from B: its course goes from the list.
+    // Removed from B: it goes from the list.
     await withWorkspace(b.id, () => Membership.updateOne({ userId: user._id }, { $set: { status: 'suspended' } }));
-    expect((await listMyLearning(1)).rows.map((r) => r.title)).toEqual(['Algebra']);
+    expect((await listMySchools()).schools.map((s) => s.slug)).toEqual([aSlug]);
   });
 });
 

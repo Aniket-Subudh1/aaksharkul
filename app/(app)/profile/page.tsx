@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { requireViewer } from '@/lib/auth/session';
 import { getGithubLink } from '@/lib/data/users';
 import { formatDate, initials } from '@/lib/format';
-import { BRAND } from '@/lib/schemas/common';
+import { contactOf } from '@/lib/domain/student-id';
 
 export const metadata: Metadata = { title: 'Profile' };
 
@@ -25,7 +25,7 @@ const Search = z.object({ github: z.enum(['linked', 'taken', 'failed']).optional
 // What came back from GitHub after "Link GitHub account" (/api/auth/github/callback).
 const GITHUB_RESULT = {
   linked: 'GitHub linked. Your commits in project repositories now count as yours.',
-  taken: `That GitHub account is already linked to another ${BRAND.product} user. Sign in to GitHub as yourself and try again.`,
+  taken: 'That GitHub account is already linked to another person. Sign in to GitHub as yourself and try again.',
   failed: 'GitHub did not confirm the link. Try again.',
 } as const;
 
@@ -46,11 +46,7 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
   const github = viewer.membership?.presets.includes('student') ? await getGithubLink() : null;
   return (
     <>
-      <PageHeader
-        icon={<PageIcon name="profile" />}
-        title="Profile"
-        description="Name and email are set by the university."
-      />
+      <PageHeader icon={<PageIcon name="profile" />} title="Profile" description="Your name, and how you sign in." />
       <div className="grid gap-8">
         <section className="surface relative overflow-hidden">
           <div aria-hidden="true" className="ink-hero h-20 sm:h-24" />
@@ -63,7 +59,9 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
             </p>
             <div className="min-w-0 flex-1">
               <h2 className="text-xl font-semibold">{viewer.name}</h2>
-              <p className="text-muted-foreground text-sm break-all">{viewer.email}</p>
+              <p className="text-muted-foreground text-sm break-all">
+                {contactOf({ email: viewer.email, loginId: viewer.membership?.loginId })}
+              </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {viewer.membership?.roleNames.map((role) => (
@@ -109,8 +107,7 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
               <ActionForm action={startGithubLink} submitLabel="Link GitHub account" submitSize="sm" />
             )}
             <p className="text-muted-foreground text-xs">
-              “Link GitHub account” takes you to GitHub to confirm, then back here. {BRAND.product} reads only your
-              username and id.
+              “Link GitHub account” takes you to GitHub to confirm, then back here. We read only your username and id.
             </p>
           </Section>
         )}
@@ -121,8 +118,9 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
           description="Keep your account yours. Both actions are recorded in the audit log."
         >
           <ul className="grid gap-4 md:grid-cols-2">
-            {/* A candidate signs in with an email code and has no password (M04b, TP-03). */}
-            {!viewer.membership?.candidate && (
+            {/* A candidate signs in with an email code and has no password (M04b, TP-03); T7b: at a workspace's
+                address nobody changes the account's password (02 §8.5). */}
+            {!viewer.membership?.candidate && !viewer.learner && (
               <li className="surface flex flex-col gap-4 p-5">
                 <div className="flex items-start gap-3">
                   <span className="icon-chip size-10 [&_svg]:size-5">

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import { BellIcon, CalendarBlankIcon } from '@phosphor-icons/react/ssr';
 import { AppAccount, AppBreadcrumb, AppNav, AppSwitcher, WorkspaceTab, type Menu } from '@/components/app-nav';
-import { BrandMark } from '@/components/brand-mark';
+import { Lockup, PoweredBy } from '@/components/lockup';
 import { NavProgress } from '@/components/nav-progress';
 import { PageSkeleton } from '@/components/page-skeleton';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -19,14 +19,16 @@ import {
   SidebarRail,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
+import { workspaceUrl } from '@/lib/auth/address';
+import { hostSchool } from '@/lib/auth/host';
 import { getViewer, type Viewer } from '@/lib/auth/session';
 import { getViewerFacts } from '@/lib/data/classroom';
 import { learnsAnywhere } from '@/lib/data/learning';
 import { unreadCount } from '@/lib/data/notifications';
 import { workspacesOf } from '@/lib/data/workspaces';
+import { cn } from '@/lib/cn';
 import { contactOf } from '@/lib/domain/student-id';
 import { formatLongDate, initials } from '@/lib/format';
-import { BRAND } from '@/lib/schemas/common';
 import type { Permission } from '@/lib/schemas/permissions';
 
 // FleetYo's outlined controls in the top bar: the card's colour on a hairline, a faint tint on hover.
@@ -36,11 +38,12 @@ const PILL =
 const roleOf = (member: Viewer['membership']) =>
   member ? member.roleNames.join(', ') || (member.candidate ? 'Candidate' : '') : '';
 
-// M19 (J6, §10.3): the person's other workspaces, those they only learn in left out (My learning has them).
+// M19 (J6, §10.3): the person's other workspaces, those they only learn in left out (My learning has them). T7b: none at
+// a workspace's address, where the person is that workspace's student.
 async function Switcher() {
   await connection();
   const viewer = await getViewer();
-  if (!viewer) return null;
+  if (!viewer || viewer.learner) return null;
   const here = viewer.workspace;
   const mine = await workspacesOf(viewer.id);
   const others = mine.filter((w) => w.listed && w.id !== here?.id);
@@ -49,8 +52,32 @@ async function Switcher() {
       current={here && { slug: here.slug, name: here.name, kind: here.kind, role: roleOf(viewer.membership) }}
       learner={mine.length > 0 && !mine.some((w) => w.listed)}
       others={others.map(({ slug, name, kind, roles }) => ({ slug, name, kind, role: roles.join(', ') }))}
+      address={here && workspaceUrl(here.slug, '/')}
     />
   );
+}
+
+// M19 T7b (§7.11): our mark and name on the main site, the workspace's building and name at its address. The shell is
+// prerendered once for every host, so this reads the host in a boundary of its own.
+async function Top() {
+  await connection();
+  const place = await hostSchool();
+  return (
+    <Lockup
+      school={place?.school ?? null}
+      markClassName={place ? 'size-10' : 'size-8'}
+      nameClassName={cn(
+        place ? 'line-clamp-2 text-[0.9375rem]' : 'text-[1.4375rem]',
+        'group-data-[collapsible=icon]:sr-only',
+      )}
+    />
+  );
+}
+
+// At the foot of the menu at a workspace's address.
+async function Powered() {
+  await connection();
+  return (await hostSchool()) && <PoweredBy className="mt-auto px-2.5 pt-3 group-data-[collapsible=icon]:hidden" />;
 }
 
 async function Tab() {
@@ -167,14 +194,13 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
             href="/home"
             className="focus-visible:ring-ring/50 flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:ring-[3px] focus-visible:outline-none"
           >
-            <BrandMark priority className="size-8" />
-            <span className="font-wordmark pt-1 text-[1.4375rem] leading-none font-semibold tracking-[-0.01em] group-data-[collapsible=icon]:sr-only">
-              {BRAND.product}
-            </span>
+            <Suspense fallback={<Skeleton className="h-8 w-36 rounded-lg" />}>
+              <Top />
+            </Suspense>
           </Link>
           <SidebarTrigger className="text-muted-foreground ml-auto size-9 rounded-[0.625rem] group-data-[collapsible=icon]:hidden in-data-[mobile=true]:hidden" />
         </SidebarHeader>
-        <div className="mt-2.5 shrink-0 in-data-[mobile=true]:mx-3">
+        <div className="mt-2.5 shrink-0 empty:hidden in-data-[mobile=true]:mx-3">
           <Suspense fallback={<Skeleton className="h-15 rounded-2xl" />}>
             <Switcher />
           </Suspense>
@@ -190,6 +216,9 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
             }
           >
             <Nav />
+          </Suspense>
+          <Suspense>
+            <Powered />
           </Suspense>
         </SidebarContent>
         <SidebarFooter className="mt-2.5 p-0 in-data-[mobile=true]:mx-3 in-data-[mobile=true]:mb-3">
