@@ -151,6 +151,7 @@ export const offeringFacts = cache(async (offeringId: string) => {
     category: 1,
     termId: 1,
     courseId: 1,
+    programId: 1,
     facultyIds: 1,
     assistantIds: 1,
     departmentId: 1,
@@ -237,7 +238,8 @@ export async function requireRoomHost(viewer: Viewer, sessionId: string): Promis
 // those who run every course (`courses.manage` for the whole workspace: a catalogue course belongs to no department).
 export async function canEditCourse(viewer: Viewer, courseId: string): Promise<boolean> {
   if (can(viewer, 'courses.manage', {})) return true;
-  if (!isValidObjectId(courseId)) return false;
+  // A student's session at an address coordinates and teaches nothing (`staffId` is nobody's).
+  if (viewer.learner || !isValidObjectId(courseId)) return false;
   await db();
   const [coordinates, teaches] = await Promise.all([
     Course.exists({ _id: courseId, coordinatorId: viewer.staffId }),

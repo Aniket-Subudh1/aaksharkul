@@ -124,7 +124,8 @@ The edge is cleared by `lib/integrations/cdn.ts`: `purgeEverything()` at the end
 ### 8.3 Fewer database trips (EDG-10)
 
 - **Counted in T0** with `tests/load/page-cost.mjs`: 16 to 36 operations a page. Eleven or twelve are the same on every page: the address's workspace (read twice), the account, its membership here and that role, every membership with its roles and workspaces, and four reads for the menu (test grants, courses taught, enrolments, unread notices). The rest are the page's own, several of them the same read made twice or four times.
-- **Cut in T1**, in this order: one read of a thing in one request; the sign-in's reads in as few operations as the tenancy rules allow; the menu's four in one; each page's repeats. The aim is 8 a page or fewer. Every access check stays live (D1): nothing here is kept between requests.
+- **Cut in T1**: one read of a thing in one request, and no read whose answer is already known (a student's session teaches nothing, so it never asks). Every access check stays live (D1): nothing here is kept between requests.
+- **What is left, and why.** Seven reads are shared by every page and stay: the account, the workspace, the membership and its roles (the session, checked live), and the menu's test grants, enrolments and unread count. A course's tabs repeat three more (the course, the enrolment, the student's progress), because the header above them is a region of its own that a browser may load ahead of a click (`'use cache: private'`, 02 §6.2) and shares no read with the page; changing that is M18's design, not this milestone's. Home still reads a student's active courses in four places, each with other fields. The aim of 8 a page written before T0 cannot be met without folding the session's reads into one aggregation across collections, which is not worth its risk in the code that decides who may see what; the aim is now no read repeated within a page, and 12 or fewer on the commonest pages.
 - `getLesson` keeps its access check and its read of the viewer's own progress, and takes the lesson's document from a cached inner read (`'use cache'`, `facts`, tag `content:<offeringId>`, workspace id first: 02 §6.3). Other reads move the same way only if T0 shows them on a hot page and they hold no record.
 - **Compression is left off.** The driver's `compressors` option takes `zlib` without another package (`snappy` and `zstd` need one). Measured with `compressors=zlib` on the address: 20 to 42 % fewer bytes from the database on the heavier pages and 8 to 30 % on the lighter (a page pulls 3 to 14 KB), for 1 to 4.7 ms more processor time a page. Traffic is not charged on Free or Flex; it is looked at again at step 3 of the ladder.
 
@@ -179,7 +180,7 @@ None: no mark, attendance or money is touched.
 | Requests a first visit sends our server | 23 (sign-in) to 75 (lessons); 370–750 KB | the page itself and what the edge has not seen yet | a browser's network log in T0; Caddy's log in T8 |
 | Server time a page | 6–13 ms of CPU | 5 ms | `tests/load/page-cost.mjs` |
 | Page weight | 84–257 KB (lessons 176) | 100 KB | `tests/load/page-cost.mjs` |
-| Database operations a page | 16–36, 23 on average | 8 or fewer | `tests/load/page-cost.mjs` |
+| Database operations a page | 16–36, 23 on average; after T1 10–29, 17 on average | no read repeated in a page; 12 or fewer on the commonest | `tests/load/page-cost.mjs` |
 | The load bar | not met on the laptop | 300 a second, p95 under 800 ms | `tests/load/pages.js` |
 
 **Cost.** Cloudflare Free: $0. R2 under 10 GB: $0. The copies: a few MB each. The uptime check: a free plan. Nothing here adds to the bill.

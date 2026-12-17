@@ -2,7 +2,7 @@ import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { isValidObjectId } from 'mongoose';
-import { can, canEditCourse, offeringAccess } from '@/lib/auth/access';
+import { can, canEditCourse, offeringAccess, offeringFacts } from '@/lib/auth/access';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { rolesGranting } from '@/lib/data/members';
 import { db } from '@/lib/db';
@@ -286,7 +286,7 @@ export type OfferingCourse = CourseDetail & {
 export async function getOfferingCourse(offeringId: string): Promise<OfferingCourse> {
   const viewer = await requireViewer('member');
   await offeringAccess(viewer, offeringId);
-  const offering = await Offering.findById(offeringId, { courseId: 1, programId: 1 }).lean();
+  const offering = await offeringFacts(offeringId);
   if (!offering) notFound();
   const [course, program] = await Promise.all([
     Course.findById(offering.courseId).lean(),

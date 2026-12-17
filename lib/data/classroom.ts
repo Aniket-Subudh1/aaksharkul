@@ -235,10 +235,11 @@ export const getViewerFacts = cache(async (): Promise<{ teaches: boolean; learns
   const [teaches, learns, takesTests] = await Promise.all([
     // A student's session at an address teaches nothing (`staffId` is nobody's): no read for it.
     viewer.learner ? null : Offering.exists({ $or: [{ facultyIds: staff }, { assistantIds: staff }] }),
-    Enrollment.exists({ studentId: me, status: 'active' }),
+    // The list Home and My courses read anyway, once a request.
+    enrolledOfferingIds(viewer.id),
     TestGrant.exists({ userId: me }),
   ]);
-  return { teaches: Boolean(teaches), learns: Boolean(learns), takesTests: Boolean(takesTests) };
+  return { teaches: Boolean(teaches), learns: learns.length > 0, takesTests: Boolean(takesTests) };
 });
 
 export async function getHomeSummary(): Promise<HomeSummary> {
@@ -274,9 +275,8 @@ export async function getHomeSummary(): Promise<HomeSummary> {
 }
 
 async function studentSummary(studentId: string): Promise<NonNullable<HomeSummary['student']>> {
-  const enrolled = await Enrollment.find({ studentId, status: 'active' }, { offeringId: 1 }).limit(100).lean();
   const active = await Offering.find(
-    { _id: { $in: enrolled.map((e) => e.offeringId) }, status: 'active' },
+    { _id: { $in: await enrolledOfferingIds(studentId) }, status: 'active' },
     { courseId: 1, category: 1, evaluation: 1 },
   ).lean();
   const offeringId = { $in: active.map((o) => o._id) };
@@ -936,16 +936,18 @@ export async function getNextUp(offeringId: string): Promise<NextUp> {
   await db();
   const now = new Date();
   const today = istDateToDate(istDayKey(now));
-  const [live, offering, published] = await Promise.all([
+  const [live, offering] = await Promise.all([
     LiveSession.findOne(
       { offeringId, status: { $in: ['scheduled', 'live'] }, scheduledEnd: { $gte: now } },
       { title: 1, scheduledStart: 1, scheduledEnd: 1, status: 1 },
     )
       .sort({ scheduledStart: 1 })
       .lean(),
-    Offering.findById(offeringId, { calendar: 1, courseId: 1 }).lean(),
-    access === 'learn' ? Offering.exists({ _id: offeringId, 'plan.publishedAt': { $ne: null } }) : true,
+    Offering.findById(offeringId, { calendar: 1, courseId: 1, 'plan.publishedAt': 1 }).lean(),
   ]);
+  // A student sees the calendar once the plan is published. Offerings saved without a plan have none (a lean read
+  // applies no default).
+  const published = access !== 'learn' || Boolean(offering?.plan?.publishedAt);
   const row = published ? offering?.calendar.find((r) => r.date >= today) : undefined;
   const course = row?.coIds.length
     ? await Course.findById(offering?.courseId, { 'cos._id': 1, 'cos.code': 1 }).lean()

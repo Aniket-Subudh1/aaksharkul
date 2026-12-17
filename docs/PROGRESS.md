@@ -24,7 +24,7 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T9, the new look and T10's isolation and permissions tests committed. Left: Integrations (Q15). The load bar (Q18) moved to M19b (EDG-07) |
-| M19b The edge and the bill | In progress | T0 done; T1 begun (five reads fewer on every page). T2 to T7 need nothing from the owner; T8 to T11 need the Cloudflare account (M19b Q1) |
+| M19b The edge and the bill | In progress | T0 and T1 done (17 reads a page on average, from 23); unused indexes moved to a task of their own. T2 to T7 need nothing from the owner; T8 to T11 need the Cloudflare account (M19b Q1) |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
@@ -802,3 +802,38 @@ Sizes and server time did not change (84–257 KB; 6.6–12.8 ms of processor ti
 - Probe: with the published check taken out of `getLesson`, the new test fails ("promise resolved … instead of rejecting"); restored.
 - Every writer of a lesson was checked against the tag: the fifteen actions of `content/actions.ts` and the media worker's two writes each expire `content:<offeringId>`.
 - A person can repeat the table with `node tests/load/page-cost.mjs` and see a page's reads with `--list`.
+
+### 2026-12-17 · M19b/T1, a page's own repeats · Claude Code
+
+**Created** — Changed:
+- `lib/auth/access.ts`: `offeringFacts` also holds the programme; `canEditCourse` answers no for a student's session without reading (it coordinates and teaches nothing).
+- `lib/data/courses.ts`: `getOfferingCourse` takes the course and programme from `offeringFacts` instead of reading the offering again.
+- `lib/data/classroom.ts`: `getNextUp` reads the offering once, with the plan's publication beside the calendar; `studentSummary` and `getViewerFacts` take a student's enrolments from `enrolledOfferingIds`, read once a request.
+- `tests/integration/classroom.test.ts`: a student sees the next session once the plan is published (also when the offering has no plan at all), its teacher before.
+- `tests/load/page-cost.mjs`: a page whose region failed counts as wrong (its error is inside a 200).
+- Documents: `M19b-edge.md` §8.3 (what is left and why; the aim corrected) and §12; `02-ARCHITECTURE.md` §15.4 and ADR-39.
+
+**Not done**
+- **Indexes no query uses.** Finding them needs every page and job exercised against one database (the browser and integration suites as well as the load test, which opens only students' pages); a task of its own before T2's end, with M19b Q2 asked first.
+- The course header's three repeated reads and Home's four reads of a student's active courses (§8.3 says why).
+- **The aim of 8 a page is corrected**, not met: seven reads are shared by every page. The aim is now no read repeated in a page and 12 or fewer on the commonest pages; Home (28.7) and a course's overview (25) are above it.
+
+**Assumptions** — none new.
+
+**Open questions** — none new.
+
+**Verification** — the same setup as T0.
+
+| Page | T0 | After the first cuts | Now |
+|---|---|---|---|
+| Home | 35.7 | 30.7 | 28.7 |
+| My courses | 22 | 17 | 17 |
+| Course overview | 34 | 29 | 25 |
+| Lessons | 18 | 13 | 13 |
+| Assessments | 19 | 14 | 14 |
+| Notifications | 18 | 10 | 10 |
+| Tests | 16 | 11 | 11 |
+
+- **A fault found by the measurement, fixed before commit.** The first build of this change gave every student's course overview an error region (`TypeError: Cannot read properties of undefined (reading 'publishedAt')`): the load database's offerings have no `plan` field, which a lean read does not default, and the old code never touched it. The page still answered 200, so the script counted it as fine; it now looks for the error inside the page, and flagged all 60 views of the broken build. The test covers an offering without a plan. The server's log of the fixed build has no error.
+- Probe: with the publication check taken out of `getNextUp`, the new test fails ("expected { Object (date, topic, ...) } to be null"); restored.
+- `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 763 of 763. `npm run test:integration`: 48 files, 574 of 574. `npm run build`: passes.

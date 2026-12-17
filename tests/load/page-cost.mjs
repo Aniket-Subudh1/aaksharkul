@@ -88,7 +88,10 @@ async function table() {
       const session = sessions[(i * 7 + 50) % sessions.length];
       const answer = await get(path(session), session);
       times.push(answer.ms);
-      if (answer.status !== 200 || answer.body.includes('<title>Sign in</title>')) wrong += 1;
+      // A region that failed still answers 200: its error travels in the page's data as `E{"digest":…}`, quoted
+      // inside a script.
+      const text = answer.body.toString();
+      if (answer.status !== 200 || text.includes('<title>Sign in</title>') || /E\{\\?"digest/.test(text)) wrong += 1;
       if (i < 20) {
         bytes += answer.body.length;
         zipped += gzipSync(answer.body).length;
@@ -106,7 +109,7 @@ async function table() {
       operations: Number(byKind.reduce((sum, [, count]) => sum + count, 0).toFixed(1)),
       kinds: byKind.map(([kind, count]) => `${kind} ${count.toFixed(1)}`).join(', '),
       'KB from the database': Number(((after.sent - before.sent) / N / 1024).toFixed(1)),
-      'not the page': wrong,
+      'not the page, or an error': wrong,
     });
   }
   console.table(rows);

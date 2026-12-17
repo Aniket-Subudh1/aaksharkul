@@ -5,7 +5,7 @@ import { getOfferingCourse } from '@/lib/data/courses';
 import { db } from '@/lib/db';
 import { istDayKey } from '@/lib/domain/time';
 import { listOfferings, offeringNeeds } from '@/lib/data/offerings';
-import { getHomeSummary, getClassroom, listMyOfferings, listRoster } from '@/lib/data/classroom';
+import { getHomeSummary, getClassroom, getNextUp, listMyOfferings, listRoster } from '@/lib/data/classroom';
 import { Attendance } from '@/lib/models/attendance';
 import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
@@ -426,6 +426,37 @@ describe('getOfferingCourse', () => {
     });
     await signInAs(await makeUser({ presets: ['student'] }));
     await expect(getOfferingCourse(String(offering._id))).rejects.toMatchObject({ digest: NOT_FOUND });
+  });
+});
+
+describe('getNextUp', () => {
+  it('shows a student the next session once the plan is published, and its teacher before (EDG-10)', async () => {
+    const coId = newId();
+    const course = await makeCourse({ cos: [{ _id: coId, code: 'CO1', statement: 'Do things', bloomLevels: [] }] });
+    const teacher = await makeUser({ presets: ['teacher'] });
+    const date = new Date(Date.now() + 3 * 86_400_000);
+    const offering = await makeOffering({
+      courseId: course._id,
+      status: 'active',
+      facultyIds: [teacher._id],
+    });
+    await Offering.updateOne(
+      { _id: offering._id },
+      { $set: { calendar: [{ date, topic: 'Sorting', coIds: [coId] }] } },
+    );
+    const student = await makeUser({ presets: ['student'] });
+    await enroll(offering._id, student._id);
+    const next = { date, topic: 'Sorting', cos: ['CO1'] };
+
+    await Offering.collection.updateOne({ _id: offering._id }, { $unset: { plan: '' } });
+    await signInAs(student);
+    expect((await getNextUp(String(offering._id))).session).toBeNull();
+    await signInAs(teacher);
+    expect((await getNextUp(String(offering._id))).session).toEqual(next);
+
+    await Offering.updateOne({ _id: offering._id }, { $set: { 'plan.publishedAt': new Date(), 'plan.version': 1 } });
+    await signInAs(student);
+    expect((await getNextUp(String(offering._id))).session).toEqual(next);
   });
 });
 
