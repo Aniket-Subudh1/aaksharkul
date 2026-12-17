@@ -25,7 +25,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3. Left: Integrations (Q15) |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
-| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d first; screens wait for the mock-ups (T12) |
+| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12) wait for the owner's approval before any screen |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -78,6 +78,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
 | M19b Q7 | The DNS record `*.lms.devsomeware.com` was switched to proxied, and every school's address fails (Cloudflare's free certificate stops at one level). Back to "DNS only"? | @owner | Yes, now | students signing in at their address |
 | M19b Q8 | The database user's password was printed in the conversation of 18 Dec 2026 (M19b T10's entry). Change it in Atlas, and the address on the server and in the laptop's `.env` and `.env.local`? | @owner | Yes, now; put the new address in `/etc/aaksharkul/pending.env` as `MONGODB_URI_NEW` | — |
+| M20 Q-T12 | Approve the thirteen mock-ups of M20's screens (design canvas, link in the conversation), or say what to change | @owner | — | every M20 screen task (T13 to T19b) |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
 | Q-P13 | A design for heavy traffic on a small database (18 Dec 2026, not chosen yet): "who you are" and each student's few facts kept in Redis and cleared when they change, lesson progress written in batches, tests at the edge (M20c). It changes how D1's live access checks are made (clearing memory instead of a read each request) | @owner | Decide before a workspace expects thousands at once on Atlas Free or Flex; measure first on a spare free cluster | nothing now |
 | M20b Q1–Q5 | A question left out lowers the maximum; full marks also to those who left it; students see that a question was put right; a helper cannot publish; 5,000 starts in a minute is the promise | @owner | As written | M20b T2, T4, T10, T11 |
@@ -1301,3 +1302,15 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — none new.
 
 **Verification** — `npx vitest run --project integration tests/integration/lesson-questions.test.ts`: 3 of 3 (teachers told; another student sees nothing until it is answered, then the question with no name and no id of the asker anywhere in the answer, and the follow-up with no author; the asker sees it as theirs; taking back refused after an answer; hidden from students, shown again, both audited; another course's teacher 404; the eleventh of a day RATE_LIMITED; a teacher cannot ask). `build-and-preview.test.ts`: 2 of 2 (a Content editor reads and changes the lessons and the bank, gets the header without students or names, and finds the roster, live classes, the progress file and the questions not found, and cannot publish; a teacher's preview marks a right choice 2 and leaves a written answer to mark, every collection's count unchanged, a student 404). `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 839 of 839. `npm run test:integration`: 641 of 641.
+
+### 2026-12-18 · M20/T12 · Claude Code
+
+**Created** — Thirteen mock-up screens on a design canvas on claude.ai (private to the owner; the link is in the conversation, not in this public repository), in the look already built (saffron and white, the same sidebar and top bar, the app's own page icons), for an Individual teacher: 1 the Overview of a course just made, with its checklist; 2 the Overview once published (questions waiting, announcements, how the class is doing); 3 My courses with the New course box (one field); 4 Lessons with a quiz step and the Add a step menu (Video, PDF notes, Link, Quiz); 5 Students with a student's side panel; 6 Add students by e-mail (a bad line named) or by the join link; 7 Settings as one page with Your brand, the address and a picture of the sign-in page; 8 the bell's panel for a student; 9 Home's Notices and Post a notice (everyone or some groups); 10 a question under a lesson, the student's own and an answered one with no name; 11 Students · Groups with a group's side panel; 12 seeing a course as a student, with the line on top and a preview's marks; 13 the join page, open and turned off. Nothing in the repository: mock-ups are pictures (M20 §14, T12).
+
+**Not done** — Every screen task (T13 to T19b) waits for the approval, as the plan says.
+
+**Assumptions** — The menu only shows fewer items and the course header keeps its look; the brand colour marks headings and lines and never buttons (Q17); a solo teacher's People item and course tab read "Students" (01 §6.4).
+
+**Open questions** — M20 Q-T12 (@owner): approve the mock-ups, or say what to change.
+
+**Verification** — Read through each screen's layout against its frame (no overlap or cut-off text found). The owner's look at them is the check.
