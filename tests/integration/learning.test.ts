@@ -202,7 +202,8 @@ describe('My learning', () => {
 
 describe('notifications', () => {
   it('come from every workspace, each opening in its own; the app sees only the one it is in', async () => {
-    const user = await makeUser({ passwordHash: await hashPassword(PASSWORD) });
+    // T7b: the main site is for someone who works there; they teach and study in A.
+    const user = await makeUser({ presets: ['teacher', 'student'], passwordHash: await hashPassword(PASSWORD) });
     await joinB(user, 'student');
     const here = await notify(user._id, 'In A');
     const there = await withWorkspace(b.id, () => notify(user._id, 'In B'));
@@ -251,6 +252,21 @@ describe('notifications', () => {
     await signInAs(user);
     await readAllNotifications();
     expect(await unreadCount()).toBe(0);
+  });
+
+  // T7b (LRN-03): a workspace's address shows nothing of another workspace.
+  it('at a workspace’s address are that workspace’s only', async () => {
+    const user = await makeUser();
+    await joinB(user, 'student');
+    const here = await notify(user._id, 'In A');
+    await withWorkspace(b.id, () => notify(user._id, 'In B'));
+    await signInAtAddress(user, aSlug);
+    expect(await unreadCount()).toBe(1);
+    expect((await listMyNotifications(1)).rows).toEqual([
+      expect.objectContaining({ id: String(here._id), workspace: null }),
+    ]);
+    await readAllNotifications();
+    expect(await withWorkspace(b.id, () => Notification.countDocuments({ userId: user._id, readAt: null }))).toBe(1);
   });
 });
 

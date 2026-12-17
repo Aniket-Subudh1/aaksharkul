@@ -1,18 +1,13 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { signedInPage } from './sign-in';
 
 // M09 T7. `npm run db:seed:e2e` gives DEMO1602 A a published quiz with one question per outcome and end-semester marks,
 // and starts its attainment record over; Playwright starts the worker that works it out. Earlier specs publish their
 // own tests on this class, so the values are checked for being there, not for the seed's numbers.
-const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 
 async function signedIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/(home|learning)$/);
+  const page = await signedInPage(browser, email);
   return page;
 }
 

@@ -1,8 +1,8 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { signedInPage } from './sign-in';
 
 // M04 T10. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD. DEMO1602 is a credit course
 // with CO1–CO3, taught by faculty1 to student01–student20. Each run makes its own quiz, so runs never collide.
-const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 const QUIZ = `Quiz ${run}`;
@@ -10,12 +10,7 @@ const QUIZ = `Quiz ${run}`;
 const ist = (minutes: number) => new Date(Date.now() + (minutes + 330) * 60_000).toISOString().slice(0, 16);
 
 async function signedIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/(home|learning)$/);
+  const page = await signedInPage(browser, email);
   await page.goto('/courses');
   await page.getByLabel('Search courses', { exact: true }).fill(COURSE);
   await page.getByLabel('Search courses', { exact: true }).press('Enter');

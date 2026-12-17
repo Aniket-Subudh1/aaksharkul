@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T7 committed. Next: T7b, the students' door; its screens wait for the owner's answer to the mock-ups (M19 Q11) |
+| M19 Workspaces and roles | In progress | T0 to T7b committed. Next: T8, People and Roles |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -58,7 +58,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q7 | Changes made by the superadmin inside a workspace shown as "Platform support"? | @owner | Yes; the account in the activity log | M19 T9 |
 | M19 Q8 | Rename the GitHub repository and the local folder, which carry the old customer's name? | @owner | Yes, when convenient; point the test server's deploy at the new name | — |
 | M19 Q10 | "Forgot your password?" says whether an e-mail is registered ("This email does not exist in the database."), which undoes sign-up's care never to say it (M19 §11). Answer the same either way, as the app's route already does? | @dev | Settled 17 Dec 2026: yes, done | — |
-| M19 Q11 | Mock-ups of the students' door: sign-in on an address (code, and ID with PIN), Home with courses and with only tests, "Choose your school", "What will you do here?", the ID sheet, the address in the switcher | @owner | Shown on the canvas before T7b's screens | M19 T7b step 5 |
+| M19 Q11 | Mock-ups of the students' door: sign-in on an address (code, and ID with PIN), Home with courses and with only tests, "Choose your school", "What will you do here?", the ID sheet, the address in the switcher | @owner | Settled 17 Dec 2026: approved ("yes start M19 T7b") | — |
 | M19 Q12 | Which domain carries the addresses (with Q-P4, and M25 Q3: a second domain for them?) | @owner | The platform's own domain; for the test server until then, a wildcard record `*.lms` with Caddy's certificates | students signing in off this machine |
 | M19 Q13 | The proxy in front of the test server overwrites `X-Forwarded-Host` and sets the client's address from `CF-Connecting-IP` | @dev | With the first deploy of T7b | the limits that count by network |
 | M19 Q14 | How long the student app stays signed in (12 hours today) | @owner | 30 days, as on an address, when the app adds sign-in by code | the app's release |
@@ -93,7 +93,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A9 | A course run's access gains `manage` (`courses.manage` in scope), which may do what its teacher may; a head of department therefore changes their department's runs, marks included, and `oversee` (`courses.view`, a dean) only reads | M19 T5 | — |
 | M19-A10 | A teacher who creates a catalogue course coordinates it; its coordinator, the teachers of its runs and whoever runs every course change its details as well as its content | M19 T5 | — |
 | M19-A11 | Teachers in the pickers are members holding a role that gives `courses.create`, or the Assistant preset; those enrolled by roll number or e-mail hold the Student preset; a batch's students are the members with that batch | M19 T5 | T8 |
-| M19-A12 | A test link signs in with an e-mailed code only an account without a password (it was: an account whose only role was candidate) | M19 T5 | — |
+| M19-A12 | A test link signs in with an e-mailed code only an account without a password (it was: an account whose only role was candidate) | M19 T5 | Replaced by T7b: at the address anyone gets a code (M19-A21) |
 | M19-A13 | Until the superadmin's console (T9), Integrations is `workspace.settings` and shows and retries only the workspace's own failed jobs | M19 T5 | T9 |
 | M19-A14 | Sign-up's second step shows the address half hidden ("as••••@example.com"), not whole as J1 writes it: anyone with the page's address can open it | M19 T6 | — |
 | M19-A15 | "Send a new code" is always shown and refused within a minute of the last code, instead of appearing after a minute (which needs a timer in the browser) | M19 T6 | — |
@@ -103,6 +103,10 @@ Write it to help the person who walks the checklist, not to look complete.
 | A-P6 | `aaksharkul.com` in the documents is an example of the platform's domain until Q-P4 is answered | 01, M19–M26 | Q-P4 |
 | M19-A19 | A student's session on an address renews when an action runs and it is more than a day old (ten minutes on a shared computer), not on every action: a cookie set by an action makes Next draw the page again | M19 §8.3 | T7b |
 | M19-A20 | Staff are found in a record by `viewer.staffId`, an id that belongs to nobody on an address, rather than by a rule each check must remember | M19 §6.5 | T7b |
+| M19-A21 | At a workspace's address an account that has a password may sign in with an e-mailed code too, by the address's sign-in or a test link's: the session made there holds no staff permission (02 §8.5) | M19 T7b | — |
+| M19-A22 | The sign-in at an address says "Learn with Asha." for a name like "Asha's Physics Classes" (the word before 's), and "Learn with us." for any other | M19 T7b | the owner, on seeing it |
+| M19-A23 | The seed gives its students their roll numbers as IDs; with `--e2e` every student has one PIN, derived from `E2E_PASSWORD` by `tests/e2e/sign-in.ts` and the seed alike | M19 T7b | — |
+| M19-A24 | An address nobody has says J14's words on its sign-in page, where every path there ends while nobody is signed in, rather than from the layouts, which stay static | M19 §7.12 | — |
 | M20b-A1 | A paper is stored once (`papers`) and an attempt keeps references with its own order of options, instead of a copy of every question | M20b §5.2 | T3's measurement |
 | M20b-A2 | "Only courses" turns `tests` off; quizzes and assignments inside a course (`assessments`) stay; turning tests off is refused while a test is open | M20b §4 J1 | the owner, when reviewing the mock-up |
 | M21-A1 | The gateway's window opens on the main site's `/pay/[ref]` only: the gateway checks the site it was opened from, and addresses appear in an instant | M21 §9.2 | M21 T5 step 1 |
@@ -388,3 +392,39 @@ Asked, on seeing the mock-ups: "look it could be only course aswell".
 **Open questions** — none new.
 **Verification** — `grep -rn -i "only tests\|courses and tests"` over `docs/` read line by line: every place that offers the choice names all three.
 
+
+### 2026-12-17 · M19/T7b · Claude Code
+
+Asked: "yes start M19 T7b", which also approved the mock-ups (M19 Q11); then "Once this is finished automatically start doing next one by one".
+
+**Created** — six commits on local `main`, in the milestone's order.
+- `d186434` **Hosts and the session:** `lib/domain/{hosts,session-age}.ts` with tests; `SITE_DOMAIN` (`lib/env.ts`, `.env.example`, 03 §8.2); `lib/auth/host.ts`; the session's `h`, `at`, `shared` and the learner's viewer with `staffId` (`lib/auth/session.ts`, `lib/auth/access.ts` and its guard test, 11 data and action files, `app/api/files`); `proxy.ts` reads the cookie by host; `tests/integration/door.test.ts` (new).
+- `063ca76` **A code by e-mail:** `lib/auth/learner-sign-in.ts` (new), `app/(auth)/sign-in/actions.ts` (new), `app/api/mobile/v1/auth/{code,confirm}` (new); `otps.contextId` in place of `linkId`, `workspaces.joining`, the reserved names, codes ahead of all other mail (`lib/queue.ts`), the code's e-mail from the school's name (`fromName`), the limits of §11; `scripts/sync-indexes.ts` drops the indexes it lists as retired.
+- `0f0b300` **An ID and a PIN:** e-mail optional on `users` and `memberships`; `loginId`, `pinHash`, `lastStudentNo`; `lib/domain/student-id.ts` (`cleanLoginId`, `loginIdAt`, `contactOf`), `lib/data/student-ids.ts` (`giveIds`), `checkPin`, `app/api/mobile/v1/auth/pin` (new); every list shows the ID where it showed an e-mail, mail leaves such a person out, extra time finds a student by ID; the seed gives every student an ID and adds three without an e-mail; `tests/integration/student-ids.test.ts` (new).
+- `20831f7` **The hop and the links:** `lib/auth/{address,hop}.ts` and `app/(auth)/hop/**` (new); `/switch` hands a school where the person only studies to the hop; the main site gives someone who only studies no workspace; test links, a student's invitation (`studentInvitationEmail`, new), the course plan and the meeting links of those who do not host are on the school's address; `/t/[token]` answers only there and lost its password form; GitHub's callback passes a link started at an address on to it; storage CORS for every address; handing in on a shared computer signs the browser out; `tests/integration/hop.test.ts` (new).
+- `277c49a` **The screens:** `app/(auth)/sign-in/{page,code-step}.tsx` (new), `components/lockup.tsx` (new), `AuthScreen`'s address, the `(app)` shell (lockup, no switcher, "Powered by"), Home's line for someone who teaches there, the profile, `/not-a-member`, `/learning` as "Choose your school" (`listMySchools` in place of `listMyLearning`), tab titles without our name, the tab's icon (`app/api/address/icon`, new), the students' address in the switcher; `proxy.ts` follows §8.8; `tests/integration/proxy.test.ts` (new).
+- This commit: **Browser tests** `tests/e2e/door.spec.ts` and `tests/e2e/sign-in.ts` (new); the specs sign their students in at `demo-university.localhost:3100` with an ID and a PIN; with `--e2e` the seed gives every student the PIN `sign-in.ts` derives. At an address the notifications are that school's only (`lib/data/notifications.ts`), and My learning leaves the menu there.
+- Docs: AGENTS.md and 02 (the worker may use `lib/auth/address`, `lib/auth/meeting-link`), 03 §5, §6.4, §8; M19 §5.4, §8.8–§8.10, §10.5, §7.12 and the as-built notes.
+
+**Fixed on the way**
+- The hop's token lived up to two minutes, not one: its seal allows a minute of clock skew. It carries its own time now, checked exactly.
+- At an address the bell and the notifications page listed every school's notifications (LRN-03).
+- A test reused a hop's token only because the state cookie was gone; it now proves the one-use check itself (a probe that disables the check fails it).
+
+**Not done**
+- §15.2 in part: the Owner at their own address is checked for courses and standalone tests, not for every row of §6.4 and `/api/files`; a new PIN that lifts a lock and ends sessions is T8's (`giveNewPin`); lists, exports and e-mail jobs are checked over students without an e-mail for extra time, the mail job and result files only.
+- §15.3 in part: handing in on a shared computer is checked in `hop.test.ts`, not in the browser; the browser test would change the attempts other specs read.
+- The guest's code e-mail of a test link still comes from us, not the school (M20's `brandOf`).
+- The student app's contract changes (`email` may be null, `loginId`, `auth/code`, `auth/confirm`, `auth/pin`): its maintainer must update it (M19 Q4, Q14).
+- `npm run db:indexes` was run on the e2e database and a scratch one, not on `lms_local`: until it runs there, `npm run dev` logs that it cannot make the new text index.
+- Deploying: `SITE_DOMAIN`, a wildcard name and certificate (M19 Q12), `X-Forwarded-Host` (Q13), `npm run db:indexes` (drops `users.email_1`, the old People search index and two of `otps`, then creates the new ones), `npm run s3:setup` (CORS).
+
+**Assumptions** — M19-A21 to M19-A24 (§4); M19-A12 replaced.
+**Open questions** — M19 Q11 settled.
+**Verification**
+- Every step: `npm run check` (lint 0 errors with the 2 known warnings, types clean, unit tests 678 → 699, all passing), `npm run test:integration` (451 → 497, all passing), `npm run build` and `npm run check:bundle` clean.
+- Probes, each restored after: without the refund of a right code, the class test fails; without the refund of a right PIN, the network test fails; with the one-use check disabled, the hop test fails.
+- `scripts/sync-indexes.ts` on a scratch database holding the old indexes: the four were dropped and the new ones made; the seed run twice there gave 23 IDs once and nothing the second time.
+- Browser suite, `npm run build:e2e` and a recreated `lms_e2e` (`db:indexes:e2e`, `db:seed:e2e`): 35 passed, 4 failed. Three need what this machine lacks: an AI key (`bank`), LiveKit (`live`), file storage for the certificate (`results`, after its quiz passed at the address). `content` fails at the keyboard reorder of a module, before its video upload, in both runs here; nothing T7b changed touches that builder, but this was not traced to its cause. A first run had 7 failures: the door spec left faculty2 working in Evening Coding Club, which three later specs did not expect (it now switches back), and `projects.spec.ts` still signed its student in on the main site (now at the address).
+- Screenshots of the address's sign-in (e-mail and ID steps, on a computer and a phone), the student's Home, "Choose your school", the switcher with the students' address and J14, compared with the mock-ups: the switcher's Copy button was pushed out by a long address and someone who only studies saw an empty workspace panel; both corrected.
+- A person still has to look at: the sign-in on a real phone (the code's autofill), and the address under a real domain once M19 Q12 is answered.

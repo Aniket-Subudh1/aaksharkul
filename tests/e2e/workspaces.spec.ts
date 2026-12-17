@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { SCHOOL } from './sign-in';
 
 // M19 T7 (J6, J7). The seed puts faculty1 and student01 in two workspaces: Demo University, used last, and Evening
 // Coding Club, where faculty1 teaches and student01 takes CLUB101.
@@ -56,29 +57,33 @@ test('a link to a workspace opens in it after sign-in, and tells a stranger they
   await expect(switcher(page, 'Evening Coding Club')).toBeVisible();
   await expect(page.getByRole('link', { name: /Python for Beginners/ })).toBeVisible();
 
+  // T7b: someone who only studies, at one school, is taken from the main site straight to its address (J12).
   await page.context().clearCookies();
   await page.goto('/login');
   await signIn(page, 'student02@seed.example.test');
-  await expect(page).toHaveURL(/\/learning$/);
+  await expect(page).toHaveURL(`${SCHOOL}/home`);
   await page.goto('/courses?w=evening-coding-club');
   await expect(page.getByRole('heading', { name: 'You are not a member of Evening Coding Club' })).toBeVisible();
   await page.getByRole('link', { name: 'Open your workspace' }).click();
   await expect(page.locator('[data-sidebar=sidebar]').getByText('Demo University')).toBeVisible();
 });
 
-test('a learner finds the courses of both workspaces on My learning, each opening in its own', async ({ page }) => {
+// T7b (J7, J12): a student of two schools chooses one on the main site, and is signed in at its address.
+test('a learner of two schools chooses one, and arrives at its address signed in', async ({ page }) => {
   await page.goto('/login');
   await signIn(page, 'student01@seed.example.test');
   await expect(page).toHaveURL(/\/learning$/);
-  await expect(page.getByRole('link', { name: 'Programming in C, Demo University' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Choose your school' })).toBeVisible();
+  await expect(page.getByText('Python for Beginners')).toBeVisible();
   // Only a learner in both: nothing to switch, and no workspace to make.
   await expect(switcher(page, 'Demo University')).toHaveCount(0);
   await expect(page.getByText('Create a workspace')).toHaveCount(0);
 
-  await page.getByRole('link', { name: 'Python for Beginners, Evening Coding Club' }).click();
-  await expect(page).toHaveURL(/\/courses\/[a-f0-9]{24}$/);
+  await page.getByRole('link', { name: /Open Evening Coding Club/ }).click();
+  await expect(page).toHaveURL('http://evening-coding-club.localhost:3100/home');
   await expect(page.locator('[data-sidebar=sidebar]').getByText('Evening Coding Club')).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Python for Beginners/ })).toBeVisible();
+  await page.getByRole('link', { name: 'My courses', exact: true }).click();
+  await expect(page.getByRole('link', { name: /Python for Beginners/ })).toBeVisible();
 });
 
 test('a teacher makes another workspace from the menu and is in it at once', async ({ page }) => {

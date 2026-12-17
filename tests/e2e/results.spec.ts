@@ -1,11 +1,11 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { signedInPage } from './sign-in';
 
 // M04b phase E (TP-11, TP-12). faculty1 (from `npm run db:seed:e2e`) sets a quiz on DEMO1602 to show each person's
 // marks at once, with the right answers, explanations, a leaderboard, a band and certificates from 60 %; student07
 // hands in, reads the result at once and downloads a certificate that anyone can then check; the results page works out
 // the analysis and exports it to Excel. The files are made by the worker and stored in the e2e bucket (RustFS). Each run
 // makes its own quiz, so runs never collide.
-const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 const QUIZ = `Results quiz ${run}`;
@@ -23,12 +23,7 @@ async function download(page: Page, name: string): Promise<Buffer> {
 }
 
 async function signedIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/(home|learning)$/);
+  const page = await signedInPage(browser, email);
   await page.goto('/courses');
   await page.getByLabel('Search courses', { exact: true }).fill(COURSE);
   await page.getByLabel('Search courses', { exact: true }).press('Enter');

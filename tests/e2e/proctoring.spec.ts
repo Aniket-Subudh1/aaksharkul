@@ -1,21 +1,16 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { signedInPage } from './sign-in';
 
 // M04b phase C (TP-08). faculty1 (from `npm run db:seed:e2e`) proctors a quiz on DEMO1602; student03 takes it in full
 // screen, leaves it once and pastes once; the live monitor shows the warning and sends a message the runner shows;
 // the grader reads the log and waives the penalty. Each run makes its own quiz, so runs never collide.
-const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 const QUIZ = `Proctored quiz ${run}`;
 const ist = (minutes: number) => new Date(Date.now() + (minutes + 330) * 60_000).toISOString().slice(0, 16);
 
 async function signedIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/(home|learning)$/);
+  const page = await signedInPage(browser, email);
   await page.goto('/courses');
   await page.getByLabel('Search courses', { exact: true }).fill(COURSE);
   await page.getByLabel('Search courses', { exact: true }).press('Enter');

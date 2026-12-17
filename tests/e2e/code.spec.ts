@@ -1,22 +1,17 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { signedInPage } from './sign-in';
 
 // M04b phase D (TP-09). faculty1 (from `npm run db:seed:e2e`) builds a coding test on DEMO1602 with one code question,
 // a visible test and a hidden one; student04 runs the sample test and hands in; the worker runs every test and the
 // grader sees the hidden one pass. Code runs on tests/e2e/fake-runner.ts, which prints each test's input, so the tests
 // here expect their input back. Each run makes its own test, so runs never collide.
-const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 const TEST = `Coding test ${run}`;
 const ist = (minutes: number) => new Date(Date.now() + (minutes + 330) * 60_000).toISOString().slice(0, 16);
 
 async function signedIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/(home|learning)$/);
+  const page = await signedInPage(browser, email);
   await page.goto('/courses');
   await page.getByLabel('Search courses', { exact: true }).fill(COURSE);
   await page.getByLabel('Search courses', { exact: true }).press('Enter');

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import mongoose, { Types } from 'mongoose';
 import { hashPassword } from '@/lib/auth/password';
@@ -294,8 +295,9 @@ await withWorkspace(String(workspace._id), async () => {
     }),
   );
 
-  // T7b (LRN-07): three students in section B have no e-mail and sign in with an ID and a PIN; every student gets an ID.
-  // The PINs are shown once, here, as the teacher's sheet would show them.
+  // T7b (LRN-07): three students in section B have no e-mail and sign in with an ID and a PIN; every student gets one,
+  // their roll number. The PINs are shown once, here, as the teacher's sheet would show them; with --e2e every student's
+  // PIN is instead the one tests/e2e/sign-in.ts derives from E2E_PASSWORD.
   const studentRole = found(roleIds.get('student'), 'the Student role');
   for (const [i, name] of ['Ritika Behera', 'Sanjay Nayak', 'Pooja Pradhan'].entries()) {
     const rollNo = `2501CSE0${21 + i}`;
@@ -315,12 +317,24 @@ await withWorkspace(String(workspace._id), async () => {
   }
   const withoutId = await Membership.find(
     { roleIds: studentRole, loginId: { $exists: false } },
-    { userId: 1, email: 1 },
-  ).lean();
+    { userId: 1, email: 1, rollNo: 1 },
+  )
+    .sort({ _id: 1 })
+    .lean();
   const noEmail = new Set(withoutId.flatMap((m) => (m.email ? [] : [String(m.userId)])));
-  const sheet = withoutId.length > 0 ? await giveIds(withoutId.map((m) => ({ userId: String(m.userId) }))) : [];
-  for (const slip of sheet.filter((s) => noEmail.has(s.userId))) {
-    console.log(`Student without an e-mail: ${slip.name}, ID ${slip.loginId}, PIN ${slip.pin}`);
+  const sheet =
+    withoutId.length > 0
+      ? await giveIds(withoutId.map((m) => ({ userId: String(m.userId), ...(m.rollNo ? { ownId: m.rollNo } : {}) })))
+      : [];
+  if (e2e && password.success) {
+    const pin = String(
+      createHash('sha256').update(`pin:${password.data}`).digest().readUInt32BE(0) % 1_000_000,
+    ).padStart(6, '0');
+    await Membership.updateMany({ roleIds: studentRole }, { $set: { pinHash: await hashPassword(pin) } });
+  } else {
+    for (const slip of sheet.filter((s) => noEmail.has(s.userId))) {
+      console.log(`Student without an e-mail: ${slip.name}, ID ${slip.loginId}, PIN ${slip.pin}`);
+    }
   }
 
   const faculty1 = found(await User.findOne({ email: 'faculty1@seed.example.test' }, { _id: 1 }).lean(), 'faculty1');

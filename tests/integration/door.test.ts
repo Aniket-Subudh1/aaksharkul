@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { login } from '@/app/(auth)/actions';
 import { confirmLearnerCode, resendLearnerCode, sendLearnerCode } from '@/app/(auth)/sign-in/actions';
 import { POST as appCode } from '@/app/api/mobile/v1/auth/code/route';
 import { POST as appConfirm } from '@/app/api/mobile/v1/auth/confirm/route';
@@ -297,6 +298,26 @@ describe('a student signs in with a code (J9)', () => {
       status: 'active',
     });
     expect(await Membership.findOne({ userId: invited._id }, { name: 1 }).lean()).toMatchObject({ name: 'Meera Das' });
+    // The main site still asks for a password, which a code never set.
+    switchBrowser(new Map(), '198.51.100.249', MAIN_HOST);
+    expect(await login(form({ email: invited.email, password: 'anything at all' }))).toMatchObject({
+      code: 'UNAUTHENTICATED',
+    });
+  });
+
+  it('makes one account and one membership when the same code is confirmed twice at once', async () => {
+    const email = nextEmail();
+    atAddress(slug);
+    const otpId = await ask(email);
+    const code = await codeOf(email);
+    const both = await Promise.all([
+      confirmLearnerCode(form({ otpId, code, name: 'Twice' })),
+      confirmLearnerCode(form({ otpId, code, name: 'Twice' })),
+    ]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    const user = await User.findOne({ email }, { _id: 1 }).lean();
+    expect(await User.countDocuments({ email })).toBe(1);
+    expect(await Membership.countDocuments({ userId: user?._id })).toBe(1);
   });
 
   it('refuses, after the right code, someone suspended there and an account turned off', async () => {

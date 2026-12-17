@@ -205,13 +205,15 @@ function StudentsAddress({ address }: { address: string }) {
   return (
     <div className="bg-brand-soft mx-0.5 mb-1.5 grid gap-2 rounded-[0.875rem] p-3">
       <span className="text-[0.8125rem] font-medium">Your students sign in at</span>
-      <span className="flex items-center gap-2">
-        <b className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">{host}</b>
+      <span className="flex min-w-0 items-center gap-2">
+        <b className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold" title={host}>
+          {host}
+        </b>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          className="rounded-full"
+          className="shrink-0 rounded-full"
           onClick={() => {
             void navigator.clipboard.writeText(address).then(() => setCopied(true));
           }}
@@ -230,23 +232,13 @@ function StudentsAddress({ address }: { address: string }) {
 export function AppSwitcher({
   current,
   others,
-  learner,
   address,
 }: {
   current: SwitcherWorkspace | null;
   others: SwitcherWorkspace[];
-  learner: boolean;
   address: string | null;
 }) {
   const [creating, setCreating] = useState(false);
-  // Someone who only learns did not come for a workspace: they see whose courses these are, and nothing to switch or make.
-  if (learner) {
-    return (
-      <div className={cn(PANEL, 'surface')}>
-        <WorkspacePanel current={current} line={current?.role ?? ''} />
-      </div>
-    );
-  }
   return (
     <>
       <DropdownMenu>

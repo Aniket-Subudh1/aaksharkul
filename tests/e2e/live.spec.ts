@@ -1,8 +1,8 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { signedInPage } from './sign-in';
 
 // M03 T10. The LiveKit server runs with livekit.yaml, whose webhooks reach this build on port 3100;
 // Chromium fakes the camera and microphone (playwright.config.ts). Fixture users come from `npm run db:seed:e2e`.
-const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 
@@ -10,12 +10,7 @@ const run = String(Date.now()).slice(-6);
 const ist = (ms: number) => new Date(ms + 330 * 60_000).toISOString();
 
 async function signedIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/(home|learning)$/);
+  const page = await signedInPage(browser, email);
   // My courses shows ten a page and earlier runs leave offerings behind, so search for the seeded one.
   await page.goto('/courses');
   await page.getByLabel('Search courses', { exact: true }).fill(COURSE);

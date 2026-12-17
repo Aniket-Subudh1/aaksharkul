@@ -1,24 +1,14 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { signedInPage } from './sign-in';
 
 // M07 T10, on the task tracker only: there is no GitHub in CI. Fixture users come from `npm run db:seed:e2e`;
 // Playwright starts the worker that works the internal marks out. A student is in one project at a time, so each run
 // teams up the first student still free: a fresh seed has twenty.
-const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
 const run = String(Date.now()).slice(-6);
 
 // A date input's value, `days` from today in IST.
 const day = (days: number) => new Date(Date.now() + 19_800_000 + days * 86_400_000).toISOString().slice(0, 10);
-
-async function signedIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/(home|learning)$/);
-  return page;
-}
 
 async function openProjects(page: Page): Promise<void> {
   await page.goto(`/courses?q=${encodeURIComponent(COURSE)}`);
@@ -35,7 +25,7 @@ test('a teacher sets a team tasks and marks a review; the student moves a task a
   const tasks = [`Interview residents ${run}`, `Write the report ${run}`];
 
   // P1: the teacher makes a project of one free student.
-  const faculty = await signedIn(browser, 'faculty2@seed.example.test');
+  const faculty = await signedInPage(browser, 'faculty2@seed.example.test');
   await openProjects(faculty);
   await faculty.getByRole('link', { name: 'New project' }).click();
   const dialog = faculty.getByRole('dialog', { name: 'New project' });
@@ -66,7 +56,7 @@ test('a teacher sets a team tasks and marks a review; the student moves a task a
   }
 
   // The student starts their task and sends it for review; only the teacher may mark it done.
-  const student = await signedIn(browser, `student${name?.slice(-2)}@seed.example.test`);
+  const student = await signedInPage(browser, `student${name?.slice(-2)}@seed.example.test`);
   await openProjects(student);
   await expect(student.getByRole('heading', { name: 'Your project' })).toBeVisible();
   await student.getByRole('link', { name: 'Open' }).click();

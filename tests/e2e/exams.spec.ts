@@ -1,18 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { signedInPage } from './sign-in';
 
 // M08 T9: the whole exchange on the e2e seed's closed term 2025-EVEN, whose one course is LAB0201 (practice only, every
 // student's rubric filled: 40.5 of 50). The seed starts that term over each time; Playwright starts the worker that
 // works the grade sheets out.
-const password = process.env.E2E_PASSWORD ?? '';
 
 async function signedIn(browser: Browser, email: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/(home|learning)$/);
+  const page = await signedInPage(browser, email);
   return page;
 }
 

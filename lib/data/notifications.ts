@@ -8,7 +8,8 @@ import { pageSize } from '@/lib/schemas/common';
 import { acrossWorkspaces } from '@/lib/tenancy';
 
 // M19 (§7.6): on the web a person's notifications come from every workspace they are a member of. The mobile app works
-// in one workspace at a time (its token's) and can open nothing of another, so it asks for `here`.
+// in one workspace at a time (its token's) and can open nothing of another, so it asks for `here`. T7b: so is a
+// workspace's address, which shows no other workspace (LRN-03).
 export type Reach = 'everywhere' | 'here';
 
 export type NotificationRow = {
@@ -24,9 +25,8 @@ export type NotificationRow = {
 
 async function mine(reach: Reach) {
   const viewer = await requireViewer('member');
-  const workspaces = (await workspacesOf(viewer.id)).filter(
-    (w) => reach === 'everywhere' || w.id === viewer.workspace?.id,
-  );
+  const everywhere = reach === 'everywhere' && !viewer.learner;
+  const workspaces = (await workspacesOf(viewer.id)).filter((w) => everywhere || w.id === viewer.workspace?.id);
   await db();
   return { viewer, workspaces, filter: { userId: viewer.id, workspaceId: { $in: workspaces.map((w) => w.id) } } };
 }

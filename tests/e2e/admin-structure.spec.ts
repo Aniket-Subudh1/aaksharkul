@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { idOf, SCHOOL, signInWithId } from './sign-in';
 
 // Fixture users come from `npm run db:seed:e2e`; they all share E2E_PASSWORD from .env.e2e.
 const password = process.env.E2E_PASSWORD ?? '';
@@ -14,7 +15,10 @@ async function findCourse(page: Page, title: string) {
   await expect(page).toHaveURL((url) => url.searchParams.get('q') === title);
 }
 
+// M19 T7b: a student signs in at the school's address; the pages they then open are there.
 async function signIn(page: Page, email: string) {
+  const loginId = idOf(email);
+  if (loginId) return signInWithId(page, loginId);
   await page.goto('/login');
   await field(page, 'Email').fill(email);
   await field(page, 'Password').fill(password);
@@ -112,7 +116,7 @@ test('admin offers a course to two sections at once and a student of one sees it
 
   await page.context().clearCookies();
   await signIn(page, 'student01@seed.example.test');
-  await page.goto('/courses');
+  await page.goto(`${SCHOOL}/courses`);
   await expect(page.getByRole('link', { name: title })).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(`${term} · B`) })).toHaveCount(0);
 });
@@ -159,9 +163,9 @@ test('a student sees only their own course and cannot open administration', asyn
   await findCourse(page, 'Excel Basics');
   await expect(page.getByRole('link', { name: /Excel Basics/ })).toHaveCount(0);
 
-  await page.goto('/admin/users');
-  await expect(page).toHaveURL(/\/home$/);
-  await page.goto('/courses');
+  await page.goto(`${SCHOOL}/admin/users`);
+  await expect(page).toHaveURL(`${SCHOOL}/home`);
+  await page.goto(`${SCHOOL}/courses`);
   await findCourse(page, 'DEMO1602 · Programming in C · 2026-ODD · A');
   await page.getByRole('link', { name: 'DEMO1602 · Programming in C · 2026-ODD · A' }).click();
   await expect(page.getByRole('tab', { name: 'People' })).toHaveCount(0);

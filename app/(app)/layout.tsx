@@ -46,11 +46,12 @@ async function Switcher() {
   if (!viewer || viewer.learner) return null;
   const here = viewer.workspace;
   const mine = await workspacesOf(viewer.id);
+  // Someone who only studies has no workspace here (T7b): their schools are on My learning.
+  if (!here && !mine.some((w) => w.listed)) return null;
   const others = mine.filter((w) => w.listed && w.id !== here?.id);
   return (
     <AppSwitcher
       current={here && { slug: here.slug, name: here.name, kind: here.kind, role: roleOf(viewer.membership) }}
-      learner={mine.length > 0 && !mine.some((w) => w.listed)}
       others={others.map(({ slug, name, kind, roles }) => ({ slug, name, kind, role: roles.join(', ') }))}
       address={here && workspaceUrl(here.slug, '/')}
     />
@@ -125,7 +126,8 @@ async function Bell() {
 // has only their tests.
 async function menuOf(viewer: Viewer | null): Promise<Menu> {
   if (!viewer) return { shown: [], learner: true };
-  const learning = (await learnsAnywhere()) ? ['/learning'] : [];
+  // My learning is the main site's: at a workspace's address the person is that school's student.
+  const learning = !viewer.learner && (await learnsAnywhere()) ? ['/learning'] : [];
   if (!viewer.membership) return { shown: learning, learner: true };
   if (viewer.membership.candidate) return { shown: ['/tests', ...learning], learner: true };
   const facts = await getViewerFacts();
