@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T9 and the homes committed. Next: the rest of the app in the new look, then T10 |
+| M19 Workspaces and roles | In progress | T0 to T9, the homes and the rest of the app in the new look committed. Next: T10 |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -560,4 +560,25 @@ Asked: "yes build it, and give the whole app this look"; then "yes use local for
 - Browser suite on a recreated `lms_e2e`: 35 passed, 8 failed. Four fail on this machine as before (`bank`, `content`, `live`, `results`); four clicked "My courses" and found three links (corrected; with `home`, `auth`, `people` and `platform`, 22 of 22 on a fresh database).
 - Screenshots at 1366×768 of the teacher's, the student's and the admin's homes, and the student's at 390×844, compared with the mock-ups. Corrected after looking: an empty week of hand-ins drew an empty chart, the area chart's labels were too small at half width, and a course with no lessons said "0 of 0 lessons".
 - A person still has to look at: the homes with a real term's data, which the test data does not have.
+
+### 2026-12-17 · M19/look · Claude Code
+
+Asked: "give the whole app this look"; then "Next".
+
+**Created** — this commit: **the rest of the app in the new look**, through what every page shares. The menu and the top bar are unchanged.
+- `app/globals.css`: titles (`.font-display`) semibold and tracked −0.04em, as in the console and the homes; the dark banner (`ink-hero`) removed.
+- `components/page-header.tsx`: a list page's number tiles are the new look's, the label over a large figure.
+- The profile's banner and a course's "Live now" banner are peach, as the welcome (`app/(app)/profile/page.tsx`, `app/(app)/courses/[offeringId]/live/page.tsx`).
+- Docs: 03 §6.2 (type, utilities).
+
+**Not done**
+- The "Live now" banner was not seen with a class running: the test data has none, and the live spec needs LiveKit, which this machine lacks.
+- Nothing is pushed.
+
+**Assumptions** — none new.
+**Open questions** — none new.
+**Verification**
+- `npm run check`: lint 0 errors with the 2 known warnings, types clean, 763 unit tests pass.
+- Browser specs on a recreated `lms_e2e`: `auth`, `members`, `people`, `catalog`, `admin-structure`, `navigation`, `home`, `platform`, `workspaces`, `door`: 29 of 29.
+- Screenshots at 1366×768 of People, My courses, the audit log and Profile, and My courses at 390×844.
 

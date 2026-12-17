@@ -178,11 +178,11 @@
   body {
     @apply bg-background text-foreground antialiased;
   }
-  /* Swaraloka's headings: the text face at medium weight, tightly tracked. A `tracking-*` or `font-*` class at the
-     call site still wins, because utilities come after this layer. */
+  /* Titles in the new look (17 Dec 2026): the text face, semibold and tightly tracked. A `tracking-*` or `font-*` class
+     at the call site still wins, because utilities come after this layer. */
   .font-display {
-    font-weight: 500;
-    letter-spacing: -0.035em;
+    font-weight: 600;
+    letter-spacing: -0.04em;
   }
 }
 
@@ -220,34 +220,6 @@
 /* A small label above a heading or a number: the muted colour, sentence case (Swaraloka has no mono eyebrows). */
 @utility eyebrow {
   @apply text-muted-foreground text-[0.8125rem] font-normal;
-}
-
-/* Swaraloka's dark hero: an ink panel crossed by the outlines of three circles, one saffron. The dashboard's live or
-   next class, the live tab's banner and the profile banner. */
-@utility ink-hero {
-  background-color: var(--foreground);
-  background-image:
-    radial-gradient(
-      circle at calc(100% + 1.5rem) -1rem,
-      transparent 6.4rem,
-      var(--brand) 6.45rem,
-      var(--brand) 6.55rem,
-      transparent 6.6rem
-    ),
-    radial-gradient(
-      circle at calc(100% - 1rem) 2.5rem,
-      transparent 6.35rem,
-      rgb(255 255 255 / 0.32) 6.4rem,
-      rgb(255 255 255 / 0.32) 6.5rem,
-      transparent 6.55rem
-    ),
-    radial-gradient(
-      circle at 4rem calc(100% + 2.5rem),
-      transparent 7.35rem,
-      rgb(255 129 46 / 0.28) 7.4rem,
-      rgb(255 129 46 / 0.28) 7.5rem,
-      transparent 7.55rem
-    );
 }
 
 /* A small outlined square holding an icon in the primary colour, as on the reference dashboard's stat tiles. */

@@ -102,9 +102,9 @@ function LiveNow({ session, list, href }: { session: SessionList['live'][number]
   // follows the class from its page. Staff also keep the class page, where attendance is taken.
   const joins = list.view === 'student' || list.canManage;
   return (
-    <section className="ink-hero flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5 text-white sm:p-6">
+    <section className="bg-welcome flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5 sm:p-6">
       <div className="grid gap-1">
-        <span className="text-foreground inline-flex w-fit items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-medium">
+        <span className="bg-card inline-flex w-fit items-center gap-2 rounded-full px-3 py-1 text-xs font-medium">
           <span className="relative flex size-1.5">
             <span className="bg-brand absolute inset-0 rounded-full motion-safe:animate-ping" />
             <span className="bg-brand relative size-1.5 rounded-full" />
@@ -112,20 +112,20 @@ function LiveNow({ session, list, href }: { session: SessionList['live'][number]
           Live now
         </span>
         <h2 className="font-display text-xl">{session.title}</h2>
-        <p className="text-sm text-white/80">
+        <p className="text-welcome-ink text-sm">
           Started {formatTime(session.startedAt ?? session.scheduledStart)}
           {list.view !== 'student' && ` · ${session.inClass} of ${list.enrolled} students in class`}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
         {joins && list.view !== 'student' && (
-          <Button asChild variant="ghost" className="text-white hover:bg-white/15 hover:text-white">
+          <Button asChild variant="outline" className="bg-card">
             <Link href={href}>
               Attendance <LinkSpinner />
             </Link>
           </Button>
         )}
-        <Button asChild className="bg-white text-black hover:bg-white/90">
+        <Button asChild>
           {joins ? (
             <a href={`${href}/room`} target="_blank" rel="noopener">
               Join class <ArrowSquareOutIcon />
