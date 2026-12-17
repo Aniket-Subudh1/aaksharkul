@@ -6,6 +6,7 @@ import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { workspaceUrl } from '@/lib/auth/address';
 import { forgetPinTries } from '@/lib/auth/learner-sign-in';
+import { askMove } from '@/lib/auth/move';
 import { verifyPassword } from '@/lib/auth/password';
 import type { Viewer } from '@/lib/auth/session';
 import { queueResetLink } from '@/lib/auth/tokens';
@@ -44,6 +45,7 @@ import {
   RemoveMemberInput,
   SetJoiningInput,
   SetMemberStatusInput,
+  StartMoveInput,
   TransferOwnershipInput,
 } from '@/lib/schemas/workspace';
 
@@ -142,11 +144,13 @@ async function changeable(viewer: Viewer, userId: string) {
   const [member, holding] = await Promise.all([
     Membership.findOne(
       { userId },
-      { name: 1, email: 1, loginId: 1, status: 1, endsAt: 1, roleIds: 1, scope: 1 },
+      { name: 1, email: 1, loginId: 1, status: 1, endsAt: 1, moved: 1, roleIds: 1, scope: 1 },
     ).lean(),
     holdingOf(userId),
   ]);
   if (!member || !holding) throw new AppError('NOT_FOUND', 'This person is not in this workspace.');
+  // Their records went to another account; this one only goes on saying whose files are whose (§8.11).
+  if (member.moved) throw new AppError('CONFLICT', `${member.name} was moved to ${member.moved.email}.`);
   if (holding.owner) throw new AppError('FORBIDDEN', 'The owner of the workspace can only hand it over.');
   if (!(await mayActOn(viewer, { ...holding, userId }))) {
     throw new AppError('FORBIDDEN', `Only someone with the same permissions can change ${member.name}.`);
@@ -529,6 +533,19 @@ export const sendMemberReset = action({ input: MemberRef, can: 'members.reset' }
   if (!user.email) throw new AppError('CONFLICT', 'This person signs in with an ID and a PIN, and has no e-mail.');
   await queueResetLink({ id: memberId, name: user.name, email: user.email, sessionVersion: user.sessionVersion });
 });
+
+// J5 (WSP-17): writes to a student's new address; nothing changes until it is confirmed there (§8.11).
+export const startMove = action(
+  { input: StartMoveInput, can: 'members.manage' },
+  async ({ memberId, email, keep }, viewer) => {
+    await db();
+    const member = await changeable(viewer, memberId);
+    await limit('member-move', String(member._id), 5, HOUR);
+    const { id, slug, name, kind } = here(viewer);
+    await askMove({ id, slug, name, kind }, viewer.id, memberId, { email, keep });
+    refresh();
+  },
+);
 
 // J5: the Owner hands the workspace to someone in it, with their password; they become an Admin.
 export const transferOwnership = action(

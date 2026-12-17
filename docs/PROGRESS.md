@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T7b committed. Next: T8, People and Roles |
+| M19 Workspaces and roles | In progress | T0 to T8 committed. Next: T9, the superadmin console |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -107,6 +107,12 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A22 | The sign-in at an address says "Learn with Asha." for a name like "Asha's Physics Classes" (the word before 's), and "Learn with us." for any other | M19 T7b | the owner, on seeing it |
 | M19-A23 | The seed gives its students their roll numbers as IDs; with `--e2e` every student has one PIN, derived from `E2E_PASSWORD` by `tests/e2e/sign-in.ts` and the seed alike | M19 T7b | — |
 | M19-A24 | An address nobody has says J14's words on its sign-in page, where every path there ends while nobody is signed in, rather than from the layouts, which stay static | M19 §7.12 | — |
+| M19-A25 | A suspended teacher's questions and catalogue courses wait for them: each names one person, so nobody can be added beside them. Only what several people can share needs someone to take over | M19 T8 | — |
+| M19-A26 | Whoever takes over holds a role that gives `courses.create` and is active here | M19 T8 | — |
+| M19-A27 | In the list of names for IDs, an ID of the school's own has at least one digit, so "Kumar, Ravi" is refused rather than made the ID KUMAR | M19 T8 | — |
+| M19-A28 | IDs made in a day: 500 for an Individual workspace, 10,000 for the others | M19 T8 | the owner, with Q5's invitation limits |
+| M19-A29 | Changing one's e-mail ends the account's other sign-ins, as changing the password does | M19 T8 | — |
+| M19-A30 | Moving to another e-mail keeps or leaves all of a person's attempts at a test together, and a membership that was moved can no longer be changed, restored or removed | M19 T8 | — |
 | M20b-A1 | A paper is stored once (`papers`) and an attempt keeps references with its own order of options, instead of a copy of every question | M20b §5.2 | T3's measurement |
 | M20b-A2 | "Only courses" turns `tests` off; quizzes and assignments inside a course (`assessments`) stay; turning tests off is refused while a test is open | M20b §4 J1 | the owner, when reviewing the mock-up |
 | M21-A1 | The gateway's window opens on the main site's `/pay/[ref]` only: the gateway checks the site it was opened from, and addresses appear in an instant | M21 §9.2 | M21 T5 step 1 |
@@ -428,3 +434,40 @@ Asked: "yes start M19 T7b", which also approved the mock-ups (M19 Q11); then "On
 - Browser suite, `npm run build:e2e` and a recreated `lms_e2e` (`db:indexes:e2e`, `db:seed:e2e`): 35 passed, 4 failed. Three need what this machine lacks: an AI key (`bank`), LiveKit (`live`), file storage for the certificate (`results`, after its quiz passed at the address). `content` fails at the keyboard reorder of a module, before its video upload, in both runs here; nothing T7b changed touches that builder, but this was not traced to its cause. A first run had 7 failures: the door spec left faculty2 working in Evening Coding Club, which three later specs did not expect (it now switches back), and `projects.spec.ts` still signed its student in on the main site (now at the address).
 - Screenshots of the address's sign-in (e-mail and ID steps, on a computer and a phone), the student's Home, "Choose your school", the switcher with the students' address and J14, compared with the mock-ups: the switcher's Copy button was pushed out by a long address and someone who only studies saw an empty workspace panel; both corrected.
 - A person still has to look at: the sign-in on a real phone (the code's autofill), and the address under a real domain once M19 Q12 is answered.
+
+### 2026-12-17 · M19/T8 · Claude Code
+
+Asked: "Once this is finished automatically start doing next one by one"; then "Now continue with milestone work".
+
+**Created** — five commits on local `main`, in the milestone's order.
+- `d0ceff4` **People and Roles** (WSP-04, -05, -06, -14): `app/(app)/people/**` in place of `app/(app)/admin/users/**`; `lib/data/{people,roles}.ts` (new), `covers` and `grantsOf` (`lib/domain/permissions.ts`), six permissions and three ready-made roles, `parseMembersCsv`; `components/side-panel.tsx`, `components/ui/{checkbox,radio-group}.tsx` (new), `FormDialog` in steps; `lib/outside-next.test.ts` (new): the worker and the scripts never load the session.
+- `5fedb43` **Handing over and a last day** (WSP-15, -16): `lib/data/handover.ts`, `lib/domain/membership.ts` (new), the dialogs of Suspend and Remove, **Last day** in Edit roles; `tests/integration/handover.test.ts` (new).
+- `90d6b5e` **IDs and PINs** (WSP-04, LRN-07): `makeIds`, `giveNewPin`, `people/{add-people,new-pin}.tsx`, the slips at `/people/sheet` (new).
+- `b6277cd` **One's own e-mail** (WSP-17, J16): `lib/auth/email-change.ts` (new), the e-mail card on Profile; `tests/integration/email-change.test.ts` (new).
+- This commit: **Moving a student to another e-mail** (WSP-17, §8.11): `lib/auth/move.ts`, `app/(auth)/move/**`, `worker/jobs/move-records.ts`, `lib/models/person-fields.ts` with its guard test, `people/move-email.tsx`, `tests/integration/move.test.ts` (all new); `/api/files` follows the answer; the small pages of `(auth)` at an address show the school (`app/(auth)/layout.tsx`).
+- Docs: 02 §7.4, §11; 03 §4.5 (jobs), §5 (audit), §6.4; M19 J5, J16, §8.4, §8.5, §8.11, §11 and the as-built notes.
+
+**Fixed on the way**
+- A member's personal link to a meeting went on opening it after they were suspended or removed.
+- Finding a person by a roll number, or any words with a digit, in a people field failed with an error: MongoDB cannot run that text search inside an either-or query with the workspace in the index. It had since T4.
+- On a phone a long e-mail ran into the value beside it, wherever `Fact` is used.
+- `signup.spec.ts` still looked for **Users** in the menu, which the first commit renamed **People**.
+
+**Not done**
+- The import takes no roll number, batch or section: M24 T8 plans those columns.
+- A batch's grade sheet lists everyone active in it, whatever their last day.
+- Someone suspended or removed while in a live room is not put out of it: they came in with a pass given before.
+- A scorecard or certificate made before a move keeps the old e-mail or ID printed on it until it is made again.
+- `npm run db:indexes` has not been run on `lms_local`; it adds an index on `memberships.moved.to`. Deploying needs it too.
+- Nothing is pushed.
+
+**Assumptions** — M19-A25 to M19-A30 (§4).
+**Open questions** — none new. Q5 (invitation limits) now also covers M19-A28.
+**Verification**
+- `npm run check`: lint 0 errors with the 2 known warnings, types clean, 741 unit tests pass. `npm run check:bundle` clean.
+- `npm run test:integration`: 528 of 529. The one failure, "Work it out again … once a minute" in `attainment.test.ts`, is a test that fails when the clock's minute turns over while it runs; run again alone, the file's 14 pass. It is not corrected.
+- Probes on the job that moves records, each restored after: ignoring "keep the old", forgetting which fields are done, and leaving the old enrolments each fail the tests written for them.
+- Browser suite on a recreated `lms_e2e`: 35 passed, 6 failed. Two were tests to correct (`signup`, above, and `door`, where the words it looked for are now in the page twice and shown once); corrected, and 16 of 16 pass over `auth`, `door`, `members`, `signup` and `workspaces`. The other four fail on this machine as they did in T7b, two of them looked at again on a fresh database: `bank` expects a machine with no AI key; `content` stops where its video is uploaded, which needs file storage, and got past the keyboard reorder it failed at in the full run, so that step depends on timing. `live` needs LiveKit and `results` file storage.
+- `members.spec.ts` failed once, early on, out of some twenty runs, and the step was not recorded; five runs on a fresh server and five in a row passed.
+- The slips were printed to PDF on A4 and on Letter: ten to a page, two pages for twelve. Every new dialog was photographed at 1366×768 and on a phone; none scrolls.
+- A person still has to look at: the slips from a real printer, and the milestone's checklist for People.

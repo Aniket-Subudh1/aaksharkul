@@ -56,6 +56,6 @@ test('a teacher signs up, confirms the e-mailed code, names a workspace and is i
   // The Owner of an Individual workspace: its settings and people in the menu, and none of a university's structure.
   const menu = page.locator('[data-sidebar=content]');
   await expect(menu.getByRole('link', { name: 'Settings' })).toBeVisible();
-  await expect(menu.getByRole('link', { name: 'Users' })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'People', exact: true })).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Departments' })).toHaveCount(0);
 });

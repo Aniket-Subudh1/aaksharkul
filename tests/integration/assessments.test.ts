@@ -40,6 +40,7 @@ import { AuditLog } from '@/lib/models/audit-log';
 import { Course } from '@/lib/models/course';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
 import { Offering, type OfferingDoc } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
@@ -593,6 +594,18 @@ describe('attempting (T5)', () => {
     expect((await get(ticket.data.key)).status).toBe(302);
     await signInAs(w.second);
     expect((await get(ticket.data.key)).status).toBe(404);
+
+    // M19 T8 (§8.11): moved to another e-mail, the answer and its file are the new account's; the key still names the
+    // account that uploaded it.
+    await Submission.updateOne({ _id: submissionId }, { $set: { studentId: w.second._id } });
+    await Membership.updateOne(
+      { userId: w.student._id },
+      { $set: { moved: { to: w.second._id, email: 's••@example.test', keep: 'new', at: new Date(), steps: [] } } },
+    );
+    expect((await get(ticket.data.key)).status).toBe(302);
+    expect(presignDownload).toHaveBeenLastCalledWith(ticket.data.key, 'page 1.pdf');
+    await signInAs(w.faculty);
+    expect((await get(ticket.data.key)).status).toBe(302);
   });
 });
 

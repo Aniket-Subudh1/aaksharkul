@@ -279,6 +279,57 @@ export function emailCodeEmail(mail: Recipient & { code: string; newEmail: strin
   };
 }
 
+// M19 T8 (WSP-17): the link a school sends to a student's new address, and what both addresses are told once the
+// records have moved (`movedTo`, half hidden, for the old one).
+export function moveEmail(mail: Recipient & { school: School }): MailSend {
+  const { name } = mail.school;
+  const asks = `${name} asks to move ${mail.name} to this e-mail: the courses, tests and results there, and signing in.`;
+  const unasked = `If you don't know ${name}, ignore this e-mail: nothing moves without the button.`;
+  return {
+    to: mail.to,
+    fromName: name,
+    subject: subjectOf(`Use this e-mail at ${name}?`),
+    text: `Hello ${mail.name},\n\n${asks}\n\nUse this e-mail: ${mail.link}\n\nThe link works for 7 days. ${unasked}\n\n—\n${name} · Powered by ${BRAND.product}\n`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: 'Confirm that this is your e-mail. The link works for 7 days.',
+      label: 'Your new e-mail',
+      heading: `Use this e-mail at ${name}?`,
+      school: mail.school,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(asks) +
+        button('Use this e-mail', mail.link) +
+        note(`The link works for 7 days. ${unasked}`) +
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
+export function recordsMovedEmail(mail: Recipient & { school: School; movedTo: string | null }): MailSend {
+  const { name } = mail.school;
+  const said = mail.movedTo
+    ? `Your courses and results at ${name} now belong to ${mail.movedTo}. Sign in there with that e-mail.`
+    : `Your courses and results at ${name} are here now. Sign in with this e-mail.`;
+  const unasked = `If this is a mistake, tell ${name} at once.`;
+  return {
+    to: mail.to,
+    fromName: name,
+    subject: subjectOf(
+      mail.movedTo ? `You were moved to another e-mail at ${name}` : `Your records at ${name} are here`,
+    ),
+    text: `Hello ${mail.name},\n\n${said}\n\nSign in: ${mail.link}\n\n${unasked}\n\n—\n${name} · Powered by ${BRAND.product}\n`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Your records',
+      heading: mail.movedTo ? 'Moved to another e-mail' : 'Your records are here',
+      school: mail.school,
+      body: paragraph(`Hello ${mail.name},`) + paragraph(said) + button('Sign in', mail.link) + note(unasked),
+    }),
+  };
+}
+
 export function emailChangedEmail(mail: Recipient & { newEmail: string; school?: School }): MailSend {
   const now = `You now sign in with ${mail.newEmail}. This address no longer works for signing in.`;
   const unasked = `If you didn't do this, tell ${mail.school?.name ?? 'whoever runs your workspace'} at once.`;

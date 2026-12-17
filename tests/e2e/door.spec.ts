@@ -34,7 +34,7 @@ test('a new student signs in at a school with a code, gives a name once, and is 
   await page.goto(`${CLUB}/`);
   await expect(page).toHaveURL(`${CLUB}/login?next=%2Fhome`);
   await expect(page.getByRole('heading', { name: 'Sign in to Evening Coding Club' })).toBeVisible();
-  await expect(page.getByText('Powered by Aaksharkul')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Powered by Aaksharkul')).toBeVisible();
   await page.getByLabel('E-mail', { exact: true }).fill(email);
   await page.getByRole('button', { name: 'Send me a code' }).click();
   await expect(page.getByRole('heading', { name: 'Check your e-mail' })).toBeVisible();

@@ -92,6 +92,11 @@ export type MakeTestFileJob = z.infer<typeof MakeTestFileJob>;
 export const TestStatsJob = z.object({ assessmentId: objectId });
 export type TestStatsJob = z.infer<typeof TestStatsJob>;
 
+// `compute/moveRecords` (M19 T8): a student's records in this workspace given to another account; the membership says
+// which and how far it got.
+export const MoveRecordsJob = z.object({ membershipId: objectId });
+export type MoveRecordsJob = z.infer<typeof MoveRecordsJob>;
+
 // `compute/internalMarks` (M06): one credit offering's internal marks worked out again; and the
 // nightly job that queues it for every active credit offering.
 export const InternalMarksJob = z.object({ offeringId: objectId });

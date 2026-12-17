@@ -7,6 +7,7 @@ import {
   setMemberStatus,
   transferOwnership,
 } from './actions';
+import { MoveEmail } from './move-email';
 import { NewPin } from './new-pin';
 import { RoleChoice } from './role-choice';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
@@ -43,7 +44,9 @@ export async function MemberPanel({
   const manages = person.changeable && viewer.permissions.has('members.manage');
   const may = person.changeable && viewer.permissions.has('members.reset');
   const resets = may && person.email !== null;
-  const pins = may && person.student && (person.status === 'active' || person.status === 'invited');
+  const studies = person.student && (person.status === 'active' || person.status === 'invited');
+  const pins = may && studies;
+  const moves = manages && studies && person.roleIds.length === 1;
   const owns = viewer.membership?.presets.includes('owner') ?? false;
   const [places, holds, teaches] = await Promise.all([
     manages ? getMemberPlaces() : null,
@@ -61,9 +64,11 @@ export async function MemberPanel({
         {limits.length > 0 && <Fact label="Only in">{limits.join(', ')}</Fact>}
         {person.lastDay && <Fact label="Last day">{formatDate(istDateToDate(person.lastDay))}</Fact>}
       </Block>
-      <Block title="Signing in">
+      <Block title="Signing in" action={moves && <MoveEmail person={person} />}>
         <Fact label={person.email ? 'E-mail' : 'ID'}>{person.email ?? person.loginId}</Fact>
         {person.email && person.loginId && <Fact label="ID">{person.loginId}</Fact>}
+        {person.moveTo && <Fact label="Asked to confirm">{person.moveTo}</Fact>}
+        {person.movedTo && <Fact label="Moved to">{person.movedTo}</Fact>}
         <Fact label="Last signed in">{person.lastLoginAt ? formatDateTime(person.lastLoginAt) : 'Not yet'}</Fact>
       </Block>
       {structure && (
@@ -118,11 +123,13 @@ export async function MemberPanel({
       )}
       {!person.changeable && (
         <p className="text-muted-foreground border-t pt-5 text-sm">
-          {person.self
-            ? 'This is you. Someone else who runs this workspace changes your roles.'
-            : person.owner
-              ? `${person.name} owns this workspace. Only they can hand it over.`
-              : `Only someone with the same permissions can change ${person.name}.`}
+          {person.movedTo
+            ? `${person.name} was moved to ${person.movedTo}. Their courses and results are with that e-mail now.`
+            : person.self
+              ? 'This is you. Someone else who runs this workspace changes your roles.'
+              : person.owner
+                ? `${person.name} owns this workspace. Only they can hand it over.`
+                : `Only someone with the same permissions can change ${person.name}.`}
         </p>
       )}
     </>

@@ -197,4 +197,25 @@ test('a student without an e-mail signs in with the slip the admin prints, and w
   await type.getByRole('button', { name: 'Change e-mail' }).click();
   await expect(type).toBeHidden();
   await expect(again.getByRole('listitem').filter({ hasText: 'E-mail' })).toContainText(email);
+
+  // WSP-17: or the school writes to an address they were given, and nothing changes before it is confirmed there.
+  const uma = `uma.${run}@example.local`;
+  await admin.goto(`/people?q=Uma+${run}`);
+  await admin.getByRole('link', { name: `Uma ${run}` }).click();
+  const hers = admin.getByRole('dialog', { name: `Uma ${run}`, exact: true });
+  await hers.getByRole('button', { name: 'Add an e-mail' }).click();
+  const move = admin.getByRole('dialog', { name: `Add an e-mail for Uma ${run}` });
+  await move.getByLabel('New e-mail').fill(uma);
+  await move.getByRole('button', { name: 'Send the e-mail' }).click();
+  await expect(move).toBeHidden();
+  await expect(hers.getByText(uma)).toBeVisible();
+  const link = (await mailTo(uma, /^Use this e-mail at /)).text.match(/http\S+\/move\S+/)?.[0];
+  const phone = await (await browser.newContext()).newPage();
+  await phone.goto(link ?? '');
+  await expect(phone.getByRole('heading', { name: 'Use this e-mail from now on?' })).toBeVisible();
+  await phone.getByRole('button', { name: 'Use this e-mail' }).click();
+  await expect(phone.getByText(`Done. Sign in with ${uma} from now on.`)).toBeVisible();
+  await admin.reload();
+  await expect(hers.getByText('Asked to confirm')).toHaveCount(0);
+  await expect(hers.getByText(uma)).toBeVisible();
 });

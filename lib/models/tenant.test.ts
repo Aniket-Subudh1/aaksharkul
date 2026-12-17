@@ -7,9 +7,8 @@ import { GLOBAL_UNIQUE } from './tenant';
 // are unique within the workspace.
 const PLATFORM_WIDE = ['AuditLog', 'Device', 'Otp', 'User', 'Workspace'];
 
-const files = readdirSync('lib/models').filter(
-  (f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && f !== 'tenant.ts',
-);
+const NOT_MODELS = new Set(['tenant.ts', 'person-fields.ts']);
+const files = readdirSync('lib/models').filter((f) => !f.endsWith('.test.ts') && !NOT_MODELS.has(f));
 await Promise.all(files.map((f) => import(`./${f}`)));
 const models = mongoose.modelNames().map((name) => mongoose.model(name));
 

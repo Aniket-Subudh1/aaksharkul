@@ -65,10 +65,12 @@ import {
   LockOfferingJob,
   MakeTestFileJob,
   ProctorRetentionJob,
+  MoveRecordsJob,
   TestStatsJob,
 } from '@/lib/schemas/jobs';
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
+import { moveRecords } from '@/worker/jobs/move-records';
 import { makeTestFile } from '@/worker/jobs/test-files';
 import { inJobWorkspace, jobWorkspace } from '@/lib/tenancy';
 
@@ -80,6 +82,7 @@ type ComputeName =
   | 'proctorRetention'
   | 'gradeCode'
   | 'testStats'
+  | 'moveRecords'
   | 'makeTestFile'
   | 'draftQuestions'
   | 'internalMarks'
@@ -97,6 +100,7 @@ type ComputeData =
   | ProctorRetentionJob
   | GradeCodeJob
   | TestStatsJob
+  | MoveRecordsJob
   | MakeTestFileJob
   | DraftQuestionsJob
   | InternalMarksJob
@@ -883,6 +887,7 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   }
   if (job.name === 'gradeCode') return gradeCode(GradeCodeJob.parse(job.data));
   if (job.name === 'testStats') return testStats(TestStatsJob.parse(job.data));
+  if (job.name === 'moveRecords') return moveRecords(MoveRecordsJob.parse(job.data), new Date());
   if (job.name === 'draftQuestions') return draftBankQuestions(DraftQuestionsJob.parse(job.data));
   if (job.name === 'makeTestFile') {
     return makeTestFile(MakeTestFileJob.parse(job.data), job.attemptsMade + 1 >= (job.opts.attempts ?? 1));

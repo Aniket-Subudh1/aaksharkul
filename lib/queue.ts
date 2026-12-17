@@ -25,6 +25,7 @@ import type {
   MakeTestFileJob,
   MailSend,
   MediaJob,
+  MoveRecordsJob,
   ProctorRetentionJob,
   PushJob,
   PushSend,
@@ -73,6 +74,7 @@ type ComputeData =
   | ProctorRetentionJob
   | GradeCodeJob
   | TestStatsJob
+  | MoveRecordsJob
   | MakeTestFileJob
   | DraftQuestionsJob
   | InternalMarksJob
@@ -90,6 +92,7 @@ type ComputeName =
   | 'proctorRetention'
   | 'gradeCode'
   | 'testStats'
+  | 'moveRecords'
   | 'makeTestFile'
   | 'draftQuestions'
   | 'internalMarks'
@@ -222,6 +225,13 @@ export async function queueTestStats(assessmentId: string): Promise<void> {
     computeQueue(),
     `stats-${assessmentId}`,
   );
+}
+
+// M19 T8 (WSP-17): a student's records to another account. Added inside the transaction that says so, and run once it has
+// committed.
+export async function queueMoveRecords(membershipId: string): Promise<void> {
+  const data: MoveRecordsJob = { membershipId };
+  await computeQueue().add('moveRecords', data, { jobId: `move-${membershipId}-${Date.now()}`, delay: 3_000 });
 }
 
 // M06: a credit offering's internal marks.

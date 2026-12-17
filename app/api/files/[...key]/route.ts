@@ -8,6 +8,7 @@ import { Course } from '@/lib/models/course';
 import { Lesson } from '@/lib/models/lesson';
 import { LiveSession } from '@/lib/models/live-session';
 import { Assessment } from '@/lib/models/assessment';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestFile } from '@/lib/models/test-file';
@@ -45,6 +46,13 @@ async function assessmentStaff(viewer: Viewer, assessmentId: Types.ObjectId | st
   return assessment.offeringId
     ? (await reach(viewer, { _id: String(assessment.offeringId) })) === 'staff'
     : assessment.ownerIds.some((id) => id.equals(viewer.staffId));
+}
+
+// The account that uploaded a file and those its records moved to or came from (lib/models/membership `moved`).
+async function sameStudent(userId: string): Promise<string[]> {
+  const own = await Membership.findOne({ userId }, { moved: 1 }).lean();
+  const came = await Membership.find({ 'moved.to': userId }, { userId: 1 }).limit(10).lean();
+  return [userId, ...(own?.moved ? [String(own.moved.to)] : []), ...came.map((m) => String(m.userId))];
 }
 
 // "who may download", re-checked on every request; then a 10-minute presigned GET (S6: no bytes through Next).
@@ -101,12 +109,18 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
   }
 
   if (owner.purpose === 'submission') {
-    // The student who uploaded it and the assessment's staff. The name is the one kept with the answer (a
-    // student has at most 10 attempts, so the search is bounded).
+    // The student whose answer it is, the one who uploaded it, and the assessment's staff. The name is the one kept with
+    // the answer. M19 T8 (§8.11): a key goes on naming the account that uploaded it, so after a move to another e-mail
+    // the answer is looked for with the accounts of that move too (a student has at most 10 attempts, so the search is
+    // bounded).
     const staff = await assessmentStaff(viewer, owner.contextId);
-    if (staff === null || (owner.userId !== viewer.id && !staff)) return missing();
-    const attempts = await Submission.find({ assessmentId: owner.contextId, studentId: owner.userId }, { answers: 1 })
-      .limit(10)
+    if (staff === null) return missing();
+    const holders = staff ? await sameStudent(owner.userId) : [viewer.id];
+    const attempts = await Submission.find(
+      { assessmentId: owner.contextId, studentId: { $in: holders } },
+      { answers: 1 },
+    )
+      .limit(10 * holders.length)
       .lean();
     const file = attempts
       .flatMap((attempt) => Object.values(attempt.answers ?? {}))
@@ -119,7 +133,7 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
   if (owner.purpose === 'proctor-snapshot') {
     // M04b (TP-08): the assessment's staff only, never the person in the picture; the context is the attempt.
     const attempt = await Submission.findOne(
-      { _id: owner.contextId, studentId: owner.userId, 'proctor.snapshots.key': key },
+      { _id: owner.contextId, 'proctor.snapshots.key': key },
       { assessmentId: 1 },
     ).lean();
     if (!attempt || !(await assessmentStaff(viewer, attempt.assessmentId))) return missing();
@@ -128,14 +142,15 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
 
   if (owner.purpose === 'test-file') {
     // M04b (TP-12): a file made from a test's results, by its current key only. The Excel export and reports go to the
-    // test's staff; a scorecard or certificate to the person it is about (whose id the worker put in its key) as well.
+    // test's staff; a scorecard or certificate to the person it is about as well.
     const file = await TestFile.findOne(
       { key, assessmentId: owner.contextId },
       { submissionId: 1, fileName: 1 },
     ).lean();
     if (!file) return missing();
     const staff = await assessmentStaff(viewer, owner.contextId);
-    if (!staff && !(file.submissionId && owner.userId === viewer.id)) return missing();
+    const theirs = () => Submission.exists({ _id: file.submissionId, studentId: viewer.id });
+    if (!staff && !(file.submissionId && (await theirs()))) return missing();
     return redirect(await presignDownload(key, file.fileName ?? 'results'));
   }
 

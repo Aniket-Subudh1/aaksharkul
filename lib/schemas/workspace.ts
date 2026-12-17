@@ -132,6 +132,10 @@ export const SetMemberStatusInput = z.object({
   status: z.enum(MEMBERSHIP_STATUSES),
   heirId: objectId.optional(),
 });
+// T8 (WSP-17): whose result stays where both accounts have one for the same thing; asked only when both may.
+export const MOVE_KEEPS = ['new', 'old'] as const;
+export const StartMoveInput = z.object({ memberId: objectId, email: Email, keep: z.enum(MOVE_KEEPS).optional() });
+export const ConfirmMoveInput = z.object({ token: z.string().min(1).max(2_000) });
 export const TransferOwnershipInput = z.object({
   memberId: objectId,
   password: z.string().min(1, 'Enter your password.').max(128),

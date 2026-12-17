@@ -642,7 +642,7 @@ All inputs are Zod schemas in `lib/schemas/workspace.ts`. Each writes the audit 
 | `setJoining` (T8) | `app/(app)/people/actions.ts` | `workspace.settings` | `{ joining }` | who may join | `workspace.joining` |
 | `makeIds` (T8) | same | `members.manage` | `{ names: string (≤ 200 lines) }` | a name, or an ID of their own, a comma or a tab, and the name; a line whose first part has no digit is refused, so "Kumar, Ravi" never becomes an ID; an account, a membership with the Student role, an ID and a PIN for each, in one transaction; answers with the sheet | `member.ids` with the count |
 | `giveNewPin` (T8) | same | `members.reset` | `{ memberId }` | students only; a new PIN (an ID too, without one); raises `sessionVersion` when it replaces a PIN; clears that ID's counters; answers with the sheet | `member.pin` |
-| `startMove` (T8) | same | `members.manage` | `{ memberId, email, keep }` | students only; a sealed link to the new address, 7 days | `member.move_asked` |
+| `startMove` (T8) | same | `members.manage` | `{ memberId, email, keep? }` | students only; a sealed link to the new address, 7 days; only the last one sent works; 5 an hour; without `keep` it is refused when the e-mail's account has results here | `member.move_asked` |
 | `confirmMove` (T8) | `app/(auth)/move/actions.ts` (public, an address) | — | `{ token }` | §8.11 | `member.moved` with the counts |
 | `askEmailChange`, `confirmEmailChange` (T8) | `app/(app)/profile/actions.ts` | `'account'` | `{ email, password? }`; `{ otpId, code, oldCode? }` | J16; writes the account and its memberships' copies; raises `sessionVersion` | `user.email_changed` |
 | `platformCreateWorkspace` | `app/(platform)/platform/actions.ts` | superadmin | `{ name, kind, ownerEmail }` | as `createWorkspace` plus the owner's invitation | `workspace.create` |
@@ -746,6 +746,14 @@ As built: `lib/auth/hop.ts` and `app/(auth)/hop/{route,issue/route,finish/route}
 - One audit row with the counts for each collection and each clash; an e-mail to both addresses.
 
 Refused for anyone who is more than a student: they change their own e-mail (J16).
+
+As built: `lib/auth/move.ts` (asking, the link, confirming), `app/(auth)/move/**` (a page with a button, since mail scanners open links by themselves), `worker/jobs/move-records.ts`.
+
+- Confirming changes the two memberships at once, so the student can sign in with the new e-mail and the old one no longer opens anything here; the job then moves the records field by field, each in one transaction with its row in the old membership's `moved.steps`.
+- Two moves never overlap: a move to or from an account is refused until the last one is finished, in place of one job at a time for each workspace. It is also refused while either account is taking a test.
+- A test is one thing: all of a person's attempts at it are kept or left together, so nobody ends with more attempts than it allows. Someone enrolled on either account is enrolled on the new one, and the old one's enrolments are dropped.
+- A membership that was moved cannot be changed, restored or removed: `/api/files` finds by it whose answer an old key belongs to.
+- The small pages of `(auth)` at an address show the workspace's building and name, and "Powered by Aaksharkul", as its sign-in does.
 
 ### 8.12 A new browser (T9, WSP-19)
 
@@ -894,6 +902,7 @@ False for a candidate, and when every role is the Student preset; true otherwise
   | `ids-ws` (T8) | workspace | IDs made: Individual 500 a day; Institute and University 10,000 a day |
   | `member-reset` | membership | 3 an hour |
   | `email-change` (T8) | account | 5 an hour; 5 tries a change |
+  | `member-move`, `move-ip` (T8) | membership; IP | 5 an hour; 30 confirmations a quarter-hour |
   | `learner-code` (T7b) | e-mail | 5 a quarter-hour |
   | `learner-code-ip` | IP and workspace | 300 a quarter-hour: a whole class is on one network |
   | `learner-code-new` | workspace | codes to people it does not know: Individual 200 an hour; Institute and University 2,000 |

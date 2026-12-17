@@ -21,10 +21,11 @@ import type { Joining } from '@/lib/schemas/workspace';
 
 // M19 T8 (J2, J5, §7.3): People. Apart from lib/data/members.ts, which the worker reads and which therefore never
 // imports the session. An account's status shows beside the membership's: invited, until they sign in.
-export type MemberStatus = 'invited' | 'active' | 'suspended' | 'ended';
+export type MemberStatus = 'invited' | 'active' | 'suspended' | 'ended' | 'moved';
 
-// What the workspace says first (suspended, or past their last day), then whether they have ever signed in.
-function statusOf(member: { status: string; endsAt?: Date | null }, invited: boolean): MemberStatus {
+// What the workspace says first (moved to another e-mail, suspended, or past their last day), then whether they have ever signed in.
+function statusOf(member: { status: string; endsAt?: Date | null; moved?: unknown }, invited: boolean): MemberStatus {
+  if (member.moved) return 'moved';
   const access = accessOf(member, new Date());
   return access === 'active' && invited ? 'invited' : access;
 }
@@ -67,7 +68,16 @@ export async function listMembers(filter: {
     ...(filter.roleId && isValidObjectId(filter.roleId) ? { roleIds: new Types.ObjectId(filter.roleId) } : {}),
   };
   const [docs, total, roles] = await Promise.all([
-    Membership.find(query, { userId: 1, name: 1, email: 1, loginId: 1, roleIds: 1, status: 1, endsAt: 1 })
+    Membership.find(query, {
+      userId: 1,
+      name: 1,
+      email: 1,
+      loginId: 1,
+      roleIds: 1,
+      status: 1,
+      endsAt: 1,
+      'moved.at': 1,
+    })
       .sort('$text' in query ? { score: { $meta: 'textScore' }, _id: -1 } : { _id: -1 })
       .skip((filter.page - 1) * pageSize)
       .limit(pageSize)
@@ -143,6 +153,9 @@ export type MemberDetail = MemberRow & {
   departments: Named[];
   // YYYY-MM-DD in India (WSP-16).
   lastDay: string | null;
+  // WSP-17: the address asked to confirm, and once moved the one they went to, half hidden.
+  moveTo: string | null;
+  movedTo: string | null;
   // The workspace's details about them, shown when `structure` is on.
   details: {
     rollNo: string | null;
@@ -201,6 +214,8 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
     student: held.some((r) => r.preset === 'student'),
     status: statusOf(member, user.status === 'invited'),
     lastDay: member.endsAt ? lastDayOf(member.endsAt) : null,
+    moveTo: member.moveTo ?? null,
+    movedTo: member.moved?.email ?? null,
     schools: schools.map((s) => ({ id: String(s._id), name: s.name })),
     departments: departments.map((d) => ({ id: String(d._id), name: d.name })),
     details: {
@@ -218,7 +233,7 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
     }),
     courseCount,
     self: userId === viewer.id,
-    changeable,
+    changeable: changeable && !member.moved,
   };
 }
 

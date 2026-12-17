@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
-import { MEMBERSHIP_STATUSES, WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
+import { MEMBERSHIP_STATUSES, MOVE_KEEPS, WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
 
 const scopeIds = {
   type: [Schema.Types.ObjectId],
@@ -54,6 +54,34 @@ const membershipSchema = new Schema(
     // server drew, kept only as its argon2id hash.
     loginId: { type: String, maxlength: 30 },
     pinHash: { type: String, select: false },
+    // T8 (WSP-17): the e-mail a student was asked to confirm as their new one; only the link sent to it last works.
+    moveTo: { type: String },
+    // This person's records here went to another account (§8.11): which, its e-mail half hidden, whose result stays
+    // where both had one, and what is done, a row for each field of PERSON_FIELDS, so a job that stops goes on.
+    moved: {
+      type: new Schema(
+        {
+          to: { type: Schema.Types.ObjectId, required: true },
+          email: { type: String, required: true },
+          keep: { type: String, enum: MOVE_KEEPS, required: true },
+          at: { type: Date, required: true },
+          steps: {
+            type: [
+              {
+                _id: false,
+                field: { type: String, required: true },
+                moved: { type: Number, required: true },
+                clashes: { type: Number, required: true },
+              },
+            ],
+            default: [],
+          },
+          finishedAt: { type: Date, default: null },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     // When the person last switched to this workspace; the switcher lists the most recent first.
     lastUsedAt: { type: Date, required: true, default: () => new Date() },
     addedBy: { type: Schema.Types.ObjectId, required: true },
@@ -78,6 +106,11 @@ membershipSchema.index(
 membershipSchema.index(
   { workspaceId: 1, loginId: 1 },
   { unique: true, partialFilterExpression: { loginId: { $type: 'string' } } },
+);
+// Whose records an account was given: a file's key goes on naming who uploaded it.
+membershipSchema.index(
+  { workspaceId: 1, 'moved.to': 1 },
+  { partialFilterExpression: { 'moved.to': { $type: 'objectId' } } },
 );
 // People, newest first; the people holding a role.
 membershipSchema.index({ workspaceId: 1, _id: -1 });

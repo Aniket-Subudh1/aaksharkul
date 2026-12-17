@@ -381,6 +381,7 @@ Queues, their jobs and the six schedulers: `02-ARCHITECTURE.md` §11. Concurrenc
 | `media/transcodeLesson` | `transcode-<lessonId>-<file uuid>`: a replaced video is a new job |
 | `compute/finalizeLiveSession`, `compute/gradeCode` | `live-final-<sessionId>`, `code-<submissionId>` |
 | `compute/testStats`, `internalMarks`, `attainment`; `sync/githubProject` | `stats-<assessmentId>`, `ce-<offeringId>`, `att-<offeringId>`; `gh-<projectId>` (work it out again) |
+| `compute/moveRecords` | `move-<membershipId>-<ms>`; added inside the transaction that records the move, and run 3 s later |
 | `compute/engagementSnapshot` | `eng-<offeringId>-<IST day>` |
 | `compute/makeTestFile` | `file-<fileId>-<requestedAt ms>`; 3 tries, 10 s apart |
 | `compute/draftQuestions` | `draft-<userId>-<ms>`; one try, since a retry would save the drafts twice |
@@ -517,7 +518,7 @@ Every change to a mark, attendance record, scheme, lock or sync is audited, in t
 | Area | Actions | Before and after |
 |---|---|---|
 | Accounts | `user.sessions_revoked`, `user.password_changed`, `user.email_changed`, `user.github_linked`, `user.github_unlinked` | The GitHub login; the e-mail before and after; never the password |
-| People and roles (M19 T8) | `member.add`, `member.import` (one per file, with counts), `member.roles`, `member.details`, `member.status`, `member.remove`, `member.ids` (one per list, with the count), `member.pin`, `role.save`, `role.delete`, `workspace.owner`, `workspace.joining` | Roles with their scope and last day, details, status; who took over from someone suspended or removed, and how much; a role's name and permissions |
+| People and roles (M19 T8) | `member.add`, `member.import` (one per file, with counts), `member.roles`, `member.details`, `member.status`, `member.remove`, `member.ids` (one per list, with the count), `member.pin`, `member.move_asked`, `member.moved` (the records and clashes of each collection), `role.save`, `role.delete`, `workspace.owner`, `workspace.joining` | Roles with their scope and last day, details, status; who took over from someone suspended or removed, and how much; a role's name and permissions |
 | Settings | `settings.updated` (entity `<key>_settings`) | The changed fields |
 | Catalogue | `course.created`, `course.updated`, `course.coordinator_changed`, `course.content_changed`, `course.cos_changed`, `course.map_changed`, `programme.outcomes_changed`, `programme.curriculum_changed` | The changed part; a deleted outcome records what it took with it |
 | Classes | `offering.faculty_changed`, `offering.assistants_changed`, `offering.evaluation_refreshed`, `offering.deleted`, `enrollment.changed`, `plan.published`, `lesson.deleted` | Ids, counts, version, title |
