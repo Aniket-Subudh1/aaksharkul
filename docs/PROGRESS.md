@@ -653,3 +653,27 @@ Asked: "clean the complete remove all deployment and data there and then test pr
 **Assumptions** — none new. **Open questions** — Q3 and Q12 settled (§3).
 **Verification** — `npx vitest run --project integration tests/integration/door.test.ts -t "certificate check"`: 1 of 1; types and lint clean.
 
+### 2026-12-17 · M19/test server rebuilt · Claude Code
+
+Asked: "clean the complete remove all deployment and data there and then test properly full fleged" (answers in the address-check entry above).
+
+**Done on the test server** (lms.devsomeware.com), nothing of it in the repository but the address check's fix:
+- Backed up first, root-only on the server: the app's settings, Caddy's and LiveKit's configuration, the old service files and deploy script, an export of every collection of the Atlas `test` database (224 records), and the export of 11 Nov 2026 that lay in `/root/backups`.
+- Removed: the old deployment (`/opt/cutm-lms`, three releases, the build caches), the service files and deploy script under that name, the queues in Redis, RustFS's files, disabled snaps, the old kernel; the journal is capped at 300 MB. Disk in use: 27 GB → 18 GB before the new build, 22 GB after it.
+- Updated: every package but Caddy, which stays held because the server's own build carries the layer-4 module that shares port 443 with LiveKit and TURN; rebooted into the new kernel.
+- SSH takes keys only, and root only with a key (the password had been shared in a chat). Changed through a switch that would have put it back if a new key login had failed.
+- Set up again as Aaksharkul: `/opt/aaksharkul`, `/etc/aaksharkul/app.env` (the same services, a new session secret, the storage settings), the services `aaksharkul-web`, `aaksharkul-worker`, `aaksharkul-deploy` (every minute; two releases kept; caches in `/var/cache/aaksharkul`), RustFS with new keys and the bucket `aaksharkul` with its CORS. Mail now comes from "Aaksharkul". The deploy fetches the repository under its new name, Aniket-Subudh1/aaksharkul.
+- Caddy: pages compressed (zstd or gzip); `*.lms.devsomeware.com` sorted on port 443 to the app, each address's certificate fetched when first used after `/api/address/known` says yes; `files.lms.devsomeware.com` to RustFS with a certificate of its own.
+- Atlas `test` emptied collection by collection (the account may not drop the database), then seeded: Demo University and Evening Coding Club, the fixture accounts with a new seed password, three students with an ID and a PIN. A superadmin account was made for Aniket; he chooses its password from the link he was given.
+- Pushed local main (44 commits) to GitHub. The first build failed: `/api/address/known` was prerendered at build time, where the server has no settings. Fixed (`3671658`) after a clean copy with no settings files built here; deployed in three minutes.
+
+**Not done**
+- The workspaces' addresses and file uploads wait for the DNS record `*.lms.devsomeware.com`, which was not yet there.
+- Signing in as an Owner, an Admin or the superadmin needs the code their e-mail receives; the fixture accounts' addresses receive no mail, so those were not tried here.
+- The dev worker that was started for the dev server's e-mail was stopped: with the server's worker on the same database, both would run every scheduled job.
+
+**Verification**
+- `/api/health`: database and Redis up. The main site answers in 0.4 s, compressed; live.devsomeware.com answers.
+- As the fixture teacher on https://lms.devsomeware.com: Home, My courses, Meetings, Tests, Notifications, Profile, the catalogue, and a course's overview, lessons, assessments, live classes and people: every page 200 and signed in, no page error, no answer of 500 or more.
+- Since the deploy: no error in the logs of the web, the worker, Caddy or RustFS; memory 1.1 of 3.3 GB in use.
+
