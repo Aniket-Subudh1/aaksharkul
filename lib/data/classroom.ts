@@ -17,6 +17,7 @@ import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
+import { getContent } from '@/lib/data/content';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
 import { offeringNeeds, type OfferingNeeds } from '@/lib/data/offerings';
@@ -25,6 +26,7 @@ import { lessonCounts } from '@/lib/data/learning';
 import { getSettings } from '@/lib/data/settings';
 import { countedScore } from '@/lib/domain/attempts';
 import { attendancePct, shortOfAttendance } from '@/lib/domain/attendance';
+import { courseChecklist, type CourseChecklist } from '@/lib/domain/course-checklist';
 import { contactOf } from '@/lib/domain/student-id';
 import { quizAveragePct } from '@/lib/domain/grading';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
@@ -627,6 +629,28 @@ export type CourseSetup = {
   published: SetupStep;
   content: SetupStep;
 };
+
+// M20 (SMP-02): what a course made from its title still needs before students can open it, for whoever teaches, assists
+// in or oversees it; nothing for a learner, and nothing where the academic structure keeps its own checklist. A step is
+// a published lesson: the cached lesson tree the Lessons tab reads, and one count of the students.
+export async function getCourseChecklist(offeringId: string): Promise<CourseChecklist | null> {
+  const viewer = await requireViewer('member');
+  if (viewerHas(viewer, 'structure')) return null;
+  if ((await offeringAccess(viewer, offeringId)) === 'learn') return null;
+  await db();
+  const [offering, content, activeStudents] = await Promise.all([
+    offeringFacts(offeringId),
+    getContent(offeringId),
+    Enrollment.countDocuments({ offeringId, status: 'active' }),
+  ]);
+  if (!offering) notFound();
+  return courseChecklist({
+    publishedSteps: content.modules.reduce((n, m) => n + m.lessons.filter((lesson) => lesson.published).length, 0),
+    hasCover: Boolean(offering.coverKey),
+    activeStudents,
+    status: offering.status,
+  });
+}
 
 // The teacher's checklist on Overview: what students need before and while the course runs, in order.
 export async function getCourseSetup(offeringId: string): Promise<CourseSetup | null> {

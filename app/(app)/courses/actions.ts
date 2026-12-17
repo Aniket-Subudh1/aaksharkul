@@ -1,12 +1,15 @@
 'use server';
 
+import { randomBytes } from 'node:crypto';
 import { cacheTags } from '@/lib/cache-tags';
 import { refresh, updateTag } from 'next/cache';
 import { notFound } from 'next/navigation';
-import mongoose from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { canAtRun, requireTeach } from '@/lib/auth/access';
+import { viewerHas } from '@/lib/auth/modules';
+import { getCourseChecklist } from '@/lib/data/classroom';
 import { presetRoles, rolesGranting } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { formatCsvErrors, parseEnrollmentCsv, type CsvError } from '@/lib/domain/csv';
@@ -14,10 +17,12 @@ import { activeOn } from '@/lib/domain/membership';
 import { parseKey } from '@/lib/domain/uploads';
 import { AppError, csvRejected } from '@/lib/errors';
 import { deleteObjects } from '@/lib/integrations/storage';
+import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { queueInternalMarks } from '@/lib/queue';
+import { CreateCourse, RenameCourse } from '@/lib/schemas/course';
 import {
   AddStudent,
   ChangeEnrollments,
@@ -27,6 +32,122 @@ import {
   SetOfferingAssistants,
   SetOfferingCover,
 } from '@/lib/schemas/structure';
+
+// M20 (SMP-02): with the academic structure on, the catalogue makes courses and owns their titles.
+const CATALOGUE_OWNS = 'In this workspace, courses are set up from the catalogue.';
+
+// M20 (SMP-02): a course from its title alone. In one transaction, the course and its one run: a draft with no code,
+// credits or term, taught by whoever made it, with a first module and its join link open. They open it next.
+export const createCourse = action(
+  { input: CreateCourse, can: 'courses.create', module: 'courses' },
+  async ({ title }, viewer) => {
+    if (viewerHas(viewer, 'structure')) throw new AppError('CONFLICT', CATALOGUE_OWNS);
+    await db();
+    const courseId = new Types.ObjectId();
+    const offeringId = new Types.ObjectId();
+    await mongoose.connection.transaction(async (session) => {
+      await Course.create([{ _id: courseId, title, status: 'draft' }], { session });
+      await Offering.create(
+        [
+          {
+            _id: offeringId,
+            courseId,
+            title,
+            category: 'skill',
+            facultyIds: [viewer.staffId],
+            credits: { theory: 0, practice: 0, project: 0 },
+            modules: [{ title: 'Module 1', order: 0 }],
+            status: 'draft',
+            joinToken: randomBytes(18).toString('base64url'),
+            joinOpen: true,
+          },
+        ],
+        { session },
+      );
+      await writeAudit(
+        {
+          actorId: viewer.id,
+          action: 'course.created',
+          entity: 'course',
+          entityId: String(courseId),
+          offeringId: String(offeringId),
+          after: { title, offeringId: String(offeringId) },
+        },
+        session,
+      );
+    });
+    return { next: `/courses/${String(offeringId)}` };
+  },
+);
+
+// M20: the course and its runs take the new title together.
+export const renameCourse = action(
+  { input: RenameCourse, can: 'member', module: 'courses' },
+  async ({ offeringId, title }, viewer) => {
+    if (viewerHas(viewer, 'structure')) throw new AppError('CONFLICT', CATALOGUE_OWNS);
+    await requireTeach(viewer, offeringId);
+    await db();
+    const offering = await Offering.findById(offeringId, { courseId: 1, title: 1 }).lean();
+    if (!offering) notFound();
+    if (offering.title === title) return refresh();
+    await mongoose.connection.transaction(async (session) => {
+      await Course.updateOne({ _id: offering.courseId }, { $set: { title } }, { session });
+      await Offering.updateMany({ courseId: offering.courseId }, { $set: { title } }, { session });
+      await writeAudit(
+        {
+          actorId: viewer.id,
+          action: 'course.updated',
+          entity: 'course',
+          entityId: String(offering.courseId),
+          offeringId,
+          before: { title: offering.title },
+          after: { title },
+        },
+        session,
+      );
+    });
+    updateTag(cacheTags.classroom(offeringId));
+    updateTag(cacheTags.course(String(offering.courseId)));
+    refresh();
+  },
+);
+
+// M20 (SMP-02): students can open the course once its checklist allows: the same function the checklist on screen
+// reads. Run and course go from draft to active together, once.
+export const publishCourse = action(
+  { input: OfferingRef, can: 'member', module: 'courses' },
+  async ({ offeringId }, viewer) => {
+    if (viewerHas(viewer, 'structure')) throw new AppError('CONFLICT', CATALOGUE_OWNS);
+    await requireTeach(viewer, offeringId);
+    const checklist = await getCourseChecklist(offeringId);
+    const offering = await Offering.findById(offeringId, { courseId: 1, status: 1 }).lean();
+    if (!checklist || !offering) notFound();
+    if (offering.status !== 'draft') throw new AppError('CONFLICT', 'This course is already published.');
+    if (!checklist.canPublish) throw new AppError('VALIDATION', 'Publish at least one lesson first.');
+    await mongoose.connection.transaction(async (session) => {
+      const published = await Offering.updateOne(
+        { _id: offeringId, status: 'draft' },
+        { $set: { status: 'active' } },
+        { session },
+      );
+      if (published.modifiedCount === 0) throw new AppError('CONFLICT', 'This course is already published.');
+      await Course.updateOne({ _id: offering.courseId, status: 'draft' }, { $set: { status: 'active' } }, { session });
+      await writeAudit(
+        {
+          actorId: viewer.id,
+          action: 'course.published',
+          entity: 'course',
+          entityId: String(offering.courseId),
+          offeringId,
+        },
+        session,
+      );
+    });
+    updateTag(cacheTags.classroom(offeringId));
+    updateTag(cacheTags.course(String(offering.courseId)));
+    refresh();
+  },
+);
 
 // Marks locked for the offering freeze its enrolment.
 async function requireUnlocked(offeringId: string) {
