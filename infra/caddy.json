@@ -2,13 +2,10 @@
   "apps": {
     "tls": {
       "certificates": {
-        "automate": ["live.devsomeware.com", "turn.devsomeware.com", "files.lms.devsomeware.com"]
+        "automate": ["live.devsomeware.com", "turn.devsomeware.com"]
       },
       "automation": {
         "policies": [
-          {
-            "subjects": ["files.lms.devsomeware.com"]
-          },
           {
             "subjects": ["*.lms.devsomeware.com"],
             "on_demand": true
@@ -136,24 +133,6 @@
             }
           ],
           "routes": [
-            {
-              "match": [
-                {
-                  "host": ["files.lms.devsomeware.com"]
-                }
-              ],
-              "handle": [
-                {
-                  "handler": "reverse_proxy",
-                  "upstreams": [
-                    {
-                      "dial": "127.0.0.1:9000"
-                    }
-                  ]
-                }
-              ],
-              "terminal": true
-            },
             {
               "match": [
                 {

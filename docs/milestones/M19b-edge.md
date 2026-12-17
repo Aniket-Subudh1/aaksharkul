@@ -268,4 +268,6 @@ A person walks these on the test server:
 | Q2 | Dropping an unused index from the Atlas database | @owner | Yes, each one named in `PROGRESS.md` first | T1's last step |
 | Q3 | Who gets the alerts, and how (e-mail, a phone call) | @owner | E-mail and a push to the owner's phone from a free uptime service | T11 |
 | Q4 | Is the bar to be met on the laptop, or is a recorded limit enough until M26? | @owner | Settled 17 Dec 2026: met on the laptop (T3) | — |
+| Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Two of "Object Read & Write", one for each bucket? | @owner | Yes | — |
+| Q7 | `*.lms.devsomeware.com` is proxied, and every school's address fails. Back to "DNS only"? | @owner | Yes, now | students at their address |
 | Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | T12's deploy under load; T8 |

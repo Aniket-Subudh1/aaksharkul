@@ -24,7 +24,7 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3. Left: Integrations (Q15) |
-| M19b The edge and the bill | In progress | T0 to T5, T7 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 to T11 (the Cloudflare account, M19b Q1); T12's deploy under load |
+| M19b The edge and the bill | In progress | T0 to T5, T7, T9 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8, T10, T11 (a zone token, an Atlas read-only user, M19b Q1); T12's deploy under load |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
@@ -75,6 +75,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b Q2 | The next push replaces twelve indexes on the Atlas database (the index sync drops the retired names and builds the new ones; M19b T1's last entry names them). A minute without their uniqueness while each is rebuilt | @owner | Yes, with the next push | the next push |
 | M19b Q3 | Who gets the alerts, and how | @owner | E-mail and a push to the owner's phone from a free uptime service | M19b T11 |
 | M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | M19b T12's deploy under load; T8 |
+| M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
+| M19b Q7 | The DNS record `*.lms.devsomeware.com` was switched to proxied, and every school's address fails (Cloudflare's free certificate stops at one level). Back to "DNS only"? | @owner | Yes, now | students signing in at their address |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
 | M20 Q15–Q17 | Others see a question and its answer without a name; students never see who else is in a group; the brand's colour never changes the buttons | @owner | Yes; yes; yes | M20 T11d, T19b |
@@ -999,3 +1001,25 @@ What differs from the test server as it runs today:
 
 - The index sync on both local databases dropped exactly the twelve retired names and built the new ones.
 - `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 768 of 768. `npm run test:integration`: 574 of 574. `tests/integration/ai-drafts.test.ts` alone, three times: 8 of 8 each.
+
+### 2026-12-17 · M19b/T9 · Claude Code
+
+**Created** — On the test server: `/etc/aaksharkul/app.env`'s storage settings point at the R2 bucket `aaksharkul-files` (`S3_ENDPOINT` the account's R2 address, `S3_REGION=auto`, `S3_FORCE_PATH_STYLE=false`, the keys); the file before is kept as `app.env.bak-rustfs-20261217`. `/etc/aaksharkul/pending.env` (root only) holds the R2 values for the later steps. RustFS stopped and disabled; `/var/lib/rustfs` kept a week. In R2: the buckets `aaksharkul-files` and `aaksharkul-backups` (Asia-Pacific, made by the owner), and the files bucket's browser rule. In the repository: `infra/caddy.json` without the `files.lms.devsomeware.com` route and certificate.
+
+**Not done**
+- **The keys are Squarely's**, as the owner said: its `R2_*` settings. They reach every bucket of the account and may change a bucket's settings (they set the browser rule). Two tokens of "Object Read & Write", one for each bucket, would give this server only what it needs; M19b Q6.
+- The server's Caddy still has the `files.lms` route: it changes when `infra/` is applied (M19b Q5). Nothing is served there now.
+- No file was copied: RustFS held none (the rebuild's test file was deleted at the time, and the seed stores no files).
+
+**Found on the way: every school's address is down.** The DNS record `*.lms.devsomeware.com` now answers with Cloudflare's addresses (proxied), where this morning it answered 65.20.89.9. Cloudflare's free certificate covers one level (`*.devsomeware.com`), so a browser's connection to `demo-university.lms.devsomeware.com` fails before reaching the server (TLS handshake failure; `curl` exit 35). The main site, `live.` and `turn.` are unaffected. The fix is in Cloudflare's DNS: the record back to "DNS only" (M19b Q7). Students cannot sign in at their address until then.
+
+**Assumptions** — none new.
+
+**Open questions** — M19b Q6, Q7.
+
+**Verification**
+- From this laptop, with Squarely's keys passed without being printed: both buckets reachable and empty; an upload signed the way `presignUpload` signs one went through (200), read back the same bytes (200), and was removed.
+- `scripts/s3-setup.ts` against `aaksharkul-files` with the test server's `APP_URL`: "storage cors updated", origins `https://lms.devsomeware.com` and `https://*.lms.devsomeware.com`. A browser's pre-flight for a PUT: 204 with `Access-Control-Allow-Origin` from a school's address and from the main site; 403 from another site.
+- On the server after the switch: `systemctl restart aaksharkul-worker aaksharkul-web`; `/api/health` ok (Mongo 3 ms, Redis 2 ms). Through the app's own `lib/integrations/storage.ts`, run with the server's settings: upload 200, download 200 with the same bytes and `inline; filename="roundtrip.txt"`, delete, then 404.
+- RustFS: `systemctl is-active rustfs` inactive; nothing listens on 9000; memory in use 835 MB of 3,391.
+- `infra/caddy.json`: `caddy validate` with the server's Caddy, "Valid configuration".
