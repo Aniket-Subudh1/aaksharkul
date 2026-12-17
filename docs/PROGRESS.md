@@ -720,3 +720,44 @@ Asked: "Check I have added the record".
 **Open questions** — Q-P11 (the price of live), Q-P12 (who turns 720p on); M19b Q1 to Q4; M20c Q1 to Q5. The owner's are copied to §3.
 
 **Verification** — `npm run check`: lint, types, 763 of 763 unit tests. `grep -rniE` over `AGENTS.md`, `docs/` and `README.md` for another product's name: none. Prices and limits were fetched from Cloudflare's and MongoDB's own pages on 17 Dec 2026; a third party's figure or an estimate is marked as one where it is written. Sizes were read from `public/`, `.next/static`, the local `lms_load` database and the test server's response headers. A person still has to read D25 to D30 and say whether each says what he decided (D27's reading of "premium" and D30's default most of all), and answer M19b Q1.
+
+### 2026-12-17 · M19b/T0 · Claude Code
+
+**Created** — New: `tests/load/page-cost.mjs` (a row for each page: size, time, CPU, database operations; `--list <page>` names every operation behind one view). Changed: `docs/milestones/M19b-edge.md` (§8.3 says what was found and the order T1 cuts it in; §12's table holds the measured numbers; T0's row names the script), `docs/02-ARCHITECTURE.md` (§15.4 and ADR-39 give the learners a plan holds from the measured operations, not a guess).
+
+**Not done** — nothing of T0. The browser's count was made with a throwaway Playwright script, not kept: T8 counts the same from Caddy's log.
+
+**Assumptions** — none new.
+
+**Open questions** — none new.
+
+**Verification** — on this laptop, the production build (`npm run build`) as one process on port 3100, `MONGODB_URI` naming the local `lms_load` (30,221 students in 221 workspaces), Redis local, the sealed sessions of `tests/load/.sessions.json`.
+
+`node tests/load/page-cost.mjs`, 300 views of each page one after another, as a signed-in student at their workspace's address:
+
+| Page | KB | KB gzip | ms (median) | CPU ms | Database operations |
+|---|---|---|---|---|---|
+| Home | 257 | 29 | 12.9 | 13.1 | 35.7 (find 25.7, aggregate 9, distinct 1) |
+| My courses | 142 | 19 | 15.0 | 11.0 | 22 (find 15, aggregate 5, distinct 2) |
+| Course overview | 152 | 25 | 12.4 | 10.4 | 34 (find 31, aggregate 3) |
+| Lessons | 176 | 26 | 11.5 | 9.1 | 18 (find 17, aggregate 1) |
+| Assessments | 153 | 25 | 11.3 | 8.6 | 19 (find 16, aggregate 3) |
+| Notifications | 142 | 18 | 12.1 | 9.2 | 18 (find 15, aggregate 3) |
+| Tests | 84 | 14 | 7.9 | 5.8 | 16 (find 13, aggregate 3) |
+
+Every view was the page asked for (none the sign-in). `--list` shows the same eleven or twelve operations under every page: `workspaces` by slug twice, `users`, `memberships` twice, `roles` twice, `workspaces` by id, `testgrants`, `offerings`, `enrollments`, and the unread count on `notifications`. The pages' own reads repeat too: `offerings` by id four times on a course's overview, the enrolment and the progress twice on the lessons page.
+
+What that means for the database's plan: Atlas Free allows 100 operations a second, which is 3 to 6 pages a second, and Flex's 500 is 14 to 31. The test server is on Free today.
+
+A browser's first visit, counted from Chromium's network log (compressed bytes):
+
+| Visit | Requests to our server | KB | Of which |
+|---|---|---|---|
+| Sign-in | 23 | 370 | scripts 13 (218 KB), fonts 3 (77), resized pictures 3 (31), styles 2 (29), the page 1 (14) |
+| Home | 43 | 496 | scripts 18 (252), resized pictures 7 (82), fonts 3 (77), the page 1 (39), styles 2 (29), page data ahead of clicks 12 (16) |
+| Lessons, new browser | 75 | 750 | scripts 21 (318), resized pictures 19 (251), fonts 3 (77), page data ahead of clicks 29 (39), the page 1 (36), styles 2 (29) |
+| Lessons, same browser | 47 | 334 | resized pictures 13 (192), scripts 4 (67), page data 29 (39), the page 1 (36) |
+
+Of the 75 requests of a first visit to the lessons page, one needs the database. The load test (`pages.js`) asks for that one only, so none of M18's or M19's numbers counted the other 74.
+
+`npx eslint tests/load/page-cost.mjs` and `prettier --check`: clean. A person can repeat the table with the two commands at the top of the script.

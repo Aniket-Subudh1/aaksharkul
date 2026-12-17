@@ -123,7 +123,8 @@ The edge is cleared by `lib/integrations/cdn.ts`: `purgeEverything()` at the end
 
 ### 8.3 Fewer database trips (EDG-10)
 
-- **Count first** (T0): `serverStatus().opcounters` on the local database before and after a fixed number of pages of `tests/load/pages.js`, per kind of page.
+- **Counted in T0** with `tests/load/page-cost.mjs`: 16 to 36 operations a page. Eleven or twelve are the same on every page: the address's workspace (read twice), the account, its membership here and that role, every membership with its roles and workspaces, and four reads for the menu (test grants, courses taught, enrolments, unread notices). The rest are the page's own, several of them the same read made twice or four times.
+- **Cut in T1**, in this order: one read of a thing in one request; the sign-in's reads in as few operations as the tenancy rules allow; the menu's four in one; each page's repeats. The aim is 8 a page or fewer. Every access check stays live (D1): nothing here is kept between requests.
 - `getLesson` keeps its access check and its read of the viewer's own progress, and takes the lesson's document from a cached inner read (`'use cache'`, `facts`, tag `content:<offeringId>`, workspace id first: 02 §6.3). Other reads move the same way only if T0 shows them on a hot page and they hold no record.
 - `lib/db.ts` asks for compressed traffic. Read the installed driver's documentation for the option and for what each compressor needs; choose one that adds no package.
 
@@ -175,10 +176,10 @@ None: no mark, attendance or money is touched.
 
 | What | Before | Aim | Measured by |
 |---|---|---|---|
-| Requests a first visit sends our server | page + 15 or more files | the page only | Caddy's log, T0 and T8 |
-| Server time a page | about 10 ms | 5 ms | the CPU profile of T0, again in T3 |
-| Page weight (lessons) | 180 KB | 100 KB | `curl`, T0 and T3 |
-| Database operations a page | counted in T0 | fewer, each named | `opcounters` |
+| Requests a first visit sends our server | 23 (sign-in) to 75 (lessons); 370–750 KB | the page itself and what the edge has not seen yet | a browser's network log in T0; Caddy's log in T8 |
+| Server time a page | 6–13 ms of CPU | 5 ms | `tests/load/page-cost.mjs` |
+| Page weight | 84–257 KB (lessons 176) | 100 KB | `tests/load/page-cost.mjs` |
+| Database operations a page | 16–36, 23 on average | 8 or fewer | `tests/load/page-cost.mjs` |
 | The load bar | not met on the laptop | 300 a second, p95 under 800 ms | `tests/load/pages.js` |
 
 **Cost.** Cloudflare Free: $0. R2 under 10 GB: $0. The copies: a few MB each. The uptime check: a free plan. Nothing here adds to the bill.
@@ -196,7 +197,7 @@ One commit each. T8 to T11 need the owner's Cloudflare and Atlas accounts (§19 
 
 | # | Task | Files | Done when | Commit |
 |---|---|---|---|---|
-| T0 | Measure | none; numbers into `PROGRESS.md` | requests and bytes a page view, server time and operations a page for the five heaviest pages, are written down with their commands | `M19b(measure): what a page costs today` |
+| T0 | Measure | `tests/load/page-cost.mjs`; numbers into `PROGRESS.md` | requests and bytes a page view, server time and operations a page for the five heaviest pages, are written down with their commands | `M19b(measure): what a page costs today` |
 | T1 | Fewer database trips | `lib/data/content.ts`, `lib/db.ts`, models whose unused indexes go, `03-ENGINEERING.md` §4 | operations a page fall, each named; suites pass | `M19b(data): a lesson from memory, less traffic to the database` |
 | T2 | A lighter page | `components/page-icon.tsx`, `components/charts.tsx`, `app/(app)/layout.tsx`, `components/app-nav.tsx`, `app/globals.css` | weights and server time of T0's pages, again; the browser suite passes | `M19b(page): lighter pages` |
 | T3 | The load bar | `PROGRESS.md` | the bar met, or the measured limit written down with what holds it | `M19b(load): the bar measured again` |
