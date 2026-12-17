@@ -673,6 +673,7 @@ const TABLE: Record<string, Entry> = {
   'settings.listSettings': { a: () => settings.listSettings() },
   'settings.getRunnerLanguages': { skip: 'asks the code runner which languages it has; reads no record' },
   'settings.getSettingsPage': { a: () => settings.getSettingsPage('evaluation') },
+  'settings.getSettingsOverview': { a: () => settings.getSettingsOverview() },
   'structure.getStructureCounts': { a: () => structure.getStructureCounts() },
   'structure.listDepartments': { a: () => structure.listDepartments(1) },
   'structure.listSchools': { a: () => structure.listSchools() },

@@ -1238,3 +1238,15 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — none new.
 
 **Verification** — `npx vitest run --project integration tests/integration/course-progress.test.ts`: 2 of 2 (the file for staff, Riya Patel's line of §10.6 with her day in IST and 3 of 4 at 75, a dropped student with 0, the audit; no roll number column without the structure; a learner 404, a stranger 404). Timed on the local `lms_load` with a course raised to 1,000 students for the run (500 of the workspace's students added, then taken out again; the course is back to 500): the reads and the file take 9 ms at the median of seven runs and 117 ms the first time, 1,000 rows. `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 830 of 830. `npm run test:integration`: 619 of 620 in the full run, the one being the timing-bound code-runner test, which passed alone (9 of 9).
+
+### 2026-12-18 · M20/T11 · Claude Code
+
+**Created** — `app/(app)/settings/actions.ts` (moved from `app/(app)/admin/settings/actions.ts`, whose pages now import it from here until T17 deletes them): `saveSettings` refuses a section of a module the workspace does not have; `renameWorkspace` (2 to 80 characters, `workspace.settings`, audited `workspace.renamed`, the address unchanged). `lib/data/settings.ts`: `getSettingsOverview` (every section the modules allow, in the registry's order, with values, defaults and who changed it last, in two reads). `lib/schemas/settings.ts`: the sections are named as the Settings page will show them (Lessons, Live classes, Coding, Proctoring, Marking policy, Grades, Marks trend, Outcomes, Projects, Engagement) with plain one-line descriptions, and two help texts reworded. New `tests/integration/workspace-settings.test.ts`; `content.test.ts` and `isolation.test.ts`; `docs/03-ENGINEERING.md` §4.7.
+
+**Not done** — The fields' own labels are those of M20 §7.11's table and go on screen with Settings in T17; the brand, the address and deleting a workspace: T11b. The page itself, the old `/admin/settings` and `/admin/integrations`: T17.
+
+**Assumptions** — none new.
+
+**Open questions** — none new.
+
+**Verification** — `npx vitest run --project integration tests/integration/workspace-settings.test.ts`: 3 of 3 (sections follow the modules, with no "skill-course", "CE report" or "university" in a name or description; a section saved and shown with who changed it; an off module's section refused NOT_FOUND; a one-letter name VALIDATION, a rename audited, a teacher FORBIDDEN). `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 830 of 830. `npm run test:integration`: 623 of 623.

@@ -92,3 +92,31 @@ export async function getSettingsPage<K extends SettingsKey>(key: K): Promise<Se
     updated: doc ? { at: doc.updatedAt, by: by?.name ?? 'an administrator' } : null,
   };
 }
+
+// M20 (SMP-10): the one Settings page: each section of a module the workspace has, in the registry's order, with its
+// values, its defaults and who changed it last. One read of the stored sections and one of who changed them.
+export type SettingsOverview = SettingsPage<SettingsKey>[];
+
+export async function getSettingsOverview(): Promise<SettingsOverview> {
+  const viewer = await requireViewer('workspace.settings');
+  const keys = settingsKey.options.filter((key) => settingsOn(key, viewer.workspace?.modules ?? []));
+  await db();
+  const docs = await Setting.find({ key: { $in: keys } }, { key: 1, value: 1, updatedBy: 1, updatedAt: 1 }).lean();
+  const people = await User.find({ _id: { $in: docs.map((d) => d.updatedBy) } }, { name: 1 }).lean();
+  const nameOf = new Map(people.map((p) => [String(p._id), p.name]));
+  const docOf = new Map(docs.map((d) => [d.key, d]));
+  const pageOf = <K extends SettingsKey>(key: K): SettingsPage<K> => {
+    const doc = docOf.get(key);
+    const entry = SETTINGS[key];
+    return {
+      key,
+      label: entry.label,
+      description: entry.description,
+      value: PARSE[key](doc?.value),
+      defaults: PARSE[key](null),
+      fieldHelp: entry.fieldHelp,
+      updated: doc ? { at: doc.updatedAt, by: nameOf.get(String(doc.updatedBy)) ?? 'an administrator' } : null,
+    };
+  };
+  return keys.map(pageOf);
+}

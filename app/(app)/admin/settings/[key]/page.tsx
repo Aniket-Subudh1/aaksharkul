@@ -5,7 +5,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ssr';
-import { saveSettings } from '../actions';
+import { saveSettings } from '@/app/(app)/settings/actions';
 import { ChipInput } from '@/components/chip-input';
 import { ActionForm, Field } from '@/components/action-form';
 import { PageHeader } from '@/components/page-header';

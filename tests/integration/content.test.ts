@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AnyKeys, Types } from 'mongoose';
 import { createUpload } from '@/app/(app)/actions';
 import { setOfferingStatus } from '@/app/(app)/admin/offerings/actions';
-import { saveSettings } from '@/app/(app)/admin/settings/actions';
+import { saveSettings } from '@/app/(app)/settings/actions';
 import {
   addLessonNotes,
   clearLessonThumb,

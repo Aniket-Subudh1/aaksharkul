@@ -92,8 +92,8 @@ export const SETTINGS = {
   lessons: {
     // Q-17: 90 % is the proposed threshold until the client confirms it.
     schema: z.object({ completePct: percent(90) }),
-    label: 'Lesson completion',
-    description: 'When a video lesson counts as complete. Skill-course attendance is built on the same rule.',
+    label: 'Lessons',
+    description: 'When a video counts as watched, for a student’s progress.',
     fieldHelp: {
       completePct:
         'A video is complete once a student has watched this share of it. Each second counts once, so replaying a part does not add to it. Documents and links are complete when the student marks them done.',
@@ -180,16 +180,16 @@ export const SETTINGS = {
         if (project !== 100)
           fail('projectExtDefence', `The project rubrics add up to ${project}; they must add up to 100.`);
       }),
-    label: 'Evaluation policy',
+    label: 'Marking policy',
     description:
-      'How credit courses are marked: the marking policy. Each offering keeps the policy as it was when the offering was created.',
+      'How courses with credits are marked. Each class keeps the policy as it was when the class was set up.',
     fieldHelp: {},
   },
   attendance: {
     // Q-17: 75 % is the proposed threshold until the client confirms it.
     schema: z.object({ liveThresholdPct: percent(75) }),
-    label: 'Live-class attendance',
-    description: 'When a student counts as present in a live class whose attendance is taken automatically.',
+    label: 'Live classes',
+    description: 'When a student counts as present in a live class.',
     fieldHelp: {
       liveThresholdPct:
         'A student is present when they were in the class for at least this share of the time from its start to its end. Time in two tabs at once counts once. A teacher can still change any student by hand.',
@@ -223,8 +223,8 @@ export const SETTINGS = {
         .max(60, 'Use 1 to 60 seconds.')
         .default(3),
     }),
-    label: 'Code questions',
-    description: 'The languages code questions can use, and how often a student may run their code.',
+    label: 'Coding',
+    description: 'The languages coding questions can use, and how often a student may run their code.',
     fieldHelp: {
       languages:
         'The key is what questions keep (lower-case letters, like cpp), so remove a language only when no running test uses it. The runner id is the code runner’s number for the language.',
@@ -243,10 +243,10 @@ export const SETTINGS = {
         .default(90),
     }),
     label: 'Proctoring',
-    description: 'How long the camera snapshots of proctored tests are kept.',
+    description: 'How long the camera’s pictures of a watched test are kept.',
     fieldHelp: {
       snapshotRetentionDays:
-        "Snapshots are deleted this many days after a test's results are published. Until then only the test's teachers and owners see them; the person in them never does.",
+        'The camera’s pictures are deleted this many days after a test’s results are published. Until then only the test’s teachers and owners see them; the student in them never does.',
     },
   },
   ceTrend: {
@@ -276,8 +276,8 @@ export const SETTINGS = {
         path: ['minPoints'],
         message: 'Use at most the number of results looked at.',
       }),
-    label: 'Performance trend',
-    description: "How a student's results are read as rising, dropping or steady on the Marks tab and the CE report.",
+    label: 'Marks trend',
+    description: 'When a student’s marks count as rising, dropping or steady.',
     fieldHelp: {
       window: 'How many of the latest published results are looked at, oldest first.',
       minPoints: 'With fewer published results than this, the trend says "Too few results".',
@@ -314,8 +314,8 @@ export const SETTINGS = {
         )
         .default(['update', 'fix', 'changes', 'commit', 'wip', 'test', 'minor', 'asdf', '.']),
     }),
-    label: 'Project metrics',
-    description: "How a GitHub project's commits are read for the suggested score teachers see while marking a review.",
+    label: 'Projects',
+    description: 'How a project’s work on GitHub is read for the score suggested while marking a review.',
     fieldHelp: {
       lastMinuteHours: 'Commits this many hours before a project is due count as last-minute.',
       hugeCommitLines: 'A commit that adds and removes more lines than this together is flagged as huge.',
@@ -367,13 +367,13 @@ export const SETTINGS = {
         .preprocess((value) => (value === 'yes' ? true : value === 'no' ? false : value), z.boolean())
         .default(true),
     }),
-    label: 'Grading',
-    description: 'How a course’s percentage becomes a grade and grade points on the grade sheet.',
+    label: 'Grades',
+    description: 'How a course’s percentage becomes a grade and grade points.',
     fieldHelp: {
       scale:
         'Highest grade first; each runs from its own % up to the grade above it. The last grade starts at 0, so every mark gets one. The course percentage is rounded up before it is graded.',
       absentGrade:
-        'The grade of a course where the student is AB in any external part. Its credits still count in the SGPA.',
+        'The grade of a course where the student was absent (AB) from any end-of-term part. Its credits still count in the SGPA.',
       absentPoints: 'The grade points of that course.',
       showSgpa: 'Whether students see their SGPA on the grade sheet.',
     },
@@ -407,8 +407,8 @@ export const SETTINGS = {
           );
         }
       }),
-    label: 'Attainment',
-    description: 'How course outcomes, and then programme outcomes, are judged attained from the marks.',
+    label: 'Outcomes',
+    description: 'When a course’s outcomes, and then a programme’s, count as reached from the marks.',
     fieldHelp: {
       targetPct:
         'A student attains a course outcome when their marks on the questions tagged with it reach this share, and attains the end-semester part when their external marks do.',
@@ -442,7 +442,7 @@ export const SETTINGS = {
         if (e.mediumBand >= e.highBand) fail('mediumBand', `Use less than ${e.highBand}, where high starts.`);
       }),
     label: 'Engagement',
-    description: 'How a student’s engagement score, band and trend are worked out for their teachers each night.',
+    description: 'How each student’s engagement is worked out every night for their teachers.',
     fieldHelp: {
       windowDays: 'The score looks at this many days up to today; the trend compares it with the same number before.',
       attendanceWeight: 'Live classes attended out of those held in the window.',
