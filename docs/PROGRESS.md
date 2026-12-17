@@ -1214,3 +1214,15 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — none new.
 
 **Verification** — `npx vitest run --project integration tests/integration/quiz-steps.test.ts`: 4 of 4 (quiz and step made together, ten years of window to the day, `step` in the builder; NOT_FOUND without `assessments`, CONFLICT at 200 assessments; publishing refused with no question, then quiz and step published with one audit and no notice to students, unpublishing refused; a draft step deleted with its quiz, a published one refused). `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 830 of 830. `npm run test:integration`: 612 of 612.
+
+### 2026-12-18 · M20/T9 · Claude Code
+
+**Created** — New: `lib/data/announcements.ts` (`listAnnouncements`: newest first, without deleted ones, at most 10 a page, for anyone who may open the course, with who may delete each), `app/(app)/courses/[offeringId]/actions.ts` (`postAnnouncement` for whoever teaches or assists in a published course, 10 a day a course, audited, its fan-out queued as `announce-<id>`; `deleteAnnouncement` and `restoreAnnouncement` for its author while they still teach or assist, or whoever teaches or runs the course, both audited), `tests/integration/announcements.test.ts`. Changed: `lib/schemas/jobs.ts` (`MailJob` kind `announcement`), `worker/jobs/mail.ts` (the fan-out: active students 500 at a time; an e-mail from the workspace each, `mail-ann-<id>-<studentId>`, then the notice in the app, which marks who has been told so a second run tells nobody twice; a deleted post tells nobody), `tests/integration/mail-worker.test.ts`, `isolation.test.ts`, `docs/03-ENGINEERING.md` §4.5 and §5.
+
+**Not done** — The Overview's announcements and the composer: T13 and T14. A notice of the workspace (no course) comes with T11c.
+
+**Assumptions** — The fan-out sends the e-mail before the notice, so a run stopped between the two repeats an e-mail at most (each has its own job id), never a notice.
+
+**Open questions** — none new.
+
+**Verification** — `npx vitest run --project integration tests/integration/announcements.test.ts`: 5 of 5 (posted, audited and queued; a draft course CONFLICT; the 11th of a day RATE_LIMITED; a student 404; the list newest first with who may delete; a student cannot delete; delete hides and Undo brings back, both audited; another course's teacher 404). `mail-worker.test.ts`: one e-mail and one notice to each active student, none to a dropped one, nothing more on a second run, nothing for a deleted post. `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 830 of 830. `npm run test:integration`: 618 of 618.

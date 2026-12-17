@@ -119,6 +119,61 @@ describe('mail worker', () => {
     await expect(job.waitUntilFinished(events)).rejects.toThrow();
   });
 
+  // M20 T9 (SMP-06).
+  it('tells each active student of an announcement once, by e-mail and in the app, and nobody of a deleted one', async () => {
+    sendMail.mockClear();
+    const { Announcement } = await import('@/lib/models/announcement');
+    const { Notification } = await import('@/lib/models/notification');
+    const course = await m.Course.create({ title: 'Spoken English', status: 'active' });
+    const teacher = await m.User.create({ name: 'Meera Iyer', email: 'meera.ann@example.test', status: 'active' });
+    await m.Membership.create({
+      userId: teacher._id,
+      name: 'Meera Iyer',
+      email: teacher.email,
+      roleIds: [],
+      addedBy: teacher._id,
+    });
+    const offering = await m.Offering.create({
+      courseId: course._id,
+      category: 'skill',
+      credits: { theory: 0, practice: 0, project: 0 },
+      title: 'Spoken English',
+      facultyIds: [teacher._id],
+      status: 'active',
+    });
+    const [asha, ravi, gone] = await m.User.create([
+      { name: 'Asha', email: 'asha.ann@example.test', status: 'active' },
+      { name: 'Ravi', email: 'ravi.ann@example.test', status: 'active' },
+      { name: 'Gone', email: 'gone.ann@example.test', status: 'active' },
+    ]);
+    await m.Enrollment.create([
+      { offeringId: offering._id, studentId: asha._id, status: 'active' },
+      { offeringId: offering._id, studentId: ravi._id, status: 'active' },
+      { offeringId: offering._id, studentId: gone._id, status: 'dropped' },
+    ]);
+    const body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Friday at 5.' }] }] };
+    const [post, removed] = await Announcement.create([
+      { offeringId: offering._id, authorId: teacher._id, title: 'Class moved', body },
+      { offeringId: offering._id, authorId: teacher._id, title: 'Never mind', body, deletedAt: new Date() },
+    ]);
+    const run = async (id: string, jobId: string) =>
+      (await m.mailQueue().add('fanout', { kind: 'announcement', announcementId: id }, { jobId })).waitUntilFinished(
+        events,
+      );
+    await run(String(post._id), `announce-${post._id}-a`);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(2));
+    await run(String(post._id), `announce-${post._id}-b`);
+    await run(String(removed._id), `announce-${removed._id}`);
+    const sent = sendMail.mock.calls.map(([message]) => message);
+    expect(sent.map((s) => s.to).sort()).toEqual(['asha.ann@example.test', 'ravi.ann@example.test']);
+    expect(sent[0]).toMatchObject({ subject: 'Spoken English: Class moved' });
+    expect(sent[0].text).toContain('Meera Iyer posted in Spoken English:');
+    const notices = await Notification.find({ kind: 'announcement.posted' }, { userId: 1, href: 1 }).lean();
+    expect(notices.map((n) => String(n.userId)).sort()).toEqual([asha._id, ravi._id].map(String).sort());
+    expect(notices[0].href).toBe(`/courses/${offering._id}?announcement=${post._id}`);
+    expect(sendMail).toHaveBeenCalledTimes(2);
+  });
+
   it('emails the course plan once to each active student of the offering (COM-01, AC-M02-04)', async () => {
     sendMail.mockClear();
     const departmentId = new Types.ObjectId();

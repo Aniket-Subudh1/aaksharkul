@@ -377,7 +377,7 @@ Queues, their jobs and the six schedulers: `02-ARCHITECTURE.md` §11. Concurrenc
 | Job | Id |
 |---|---|
 | `mail/send` | `mail-<ref>`: `mail-reset-<userId>-<minute>`, `mail-invite-<userId>-<minute>`, `mail-otp-<otpId>-<ms>`, `mail-test-invite-<linkId>-<base64url email>-<day>`, `mail-plan-<offeringId>-<version>-<studentId>`, `mail-meeting-…` per recipient |
-| `mail/fanout` | `<kind>-<id>[-<version>]`, such as `invitation-<firstUserId>-<minute>` |
+| `mail/fanout` | `<kind>-<id>[-<version>]`, such as `invitation-<firstUserId>-<minute>`; M20's `announce-<announcementId>`, whose e-mails are `mail-ann-<announcementId>-<studentId>` |
 | `mail/push`, `mail/pushSend` | none; then `push-<pushJobId>-<n>` |
 | `media/transcodeLesson` | `transcode-<lessonId>-<file uuid>`: a replaced video is a new job |
 | `compute/finalizeLiveSession`, `compute/gradeCode` | `live-final-<sessionId>`, `code-<submissionId>` |
@@ -499,6 +499,7 @@ From M19: every tenant-owned record carries `workspaceId`; a query outside `with
 | `guest-link`, `guest-email`; `guest-access`, `guest-verify-ip` | IP and link, email; IP and link, IP | 300 and 5 per 15 min; 60 **wrong** per 15 min each (and 5 tries a code) | Guest registration and codes; access codes and code checks. A class shares one network, so a right answer gives its slot back |
 | `meeting-passcode`, `meeting-passcode-ip` | link; IP | 10 and 30 per 15 min; a right passcode refunds | Joining a meeting by link |
 | `join`, `join-ip` (M20) | user; IP and link | 30 per hour; 300 per 15 min | Joining a course by its link (a class joins from one network) |
+| `announce` (M20) | course | 10 per day | Announcements |
 | `meeting-resend` | meeting and person | 3 per hour | Sending an invitation again |
 | `test-invite` | user | 20 per day, ≤ 500 addresses each | Test invitations |
 | `upload`; `snapshot` | user | 60 per hour; 4 per minute (and 240 an attempt) | `createUpload`; camera snapshots, not counted in `upload` |
@@ -528,7 +529,7 @@ Every change to a mark, attendance record, scheme, lock or sync is audited, in t
 | People and roles (M19 T8) | `member.add`, `member.import` (one per file, with counts), `member.roles`, `member.details`, `member.status`, `member.remove`, `member.ids` (one per list, with the count), `member.pin`, `member.move_asked`, `member.moved` (the records and clashes of each collection), `role.save`, `role.delete`, `workspace.owner`, `workspace.joining`; T9, by the platform's support: `workspace.create`, `workspace.kind`, `workspace.modules`, `workspace.suspend`, `workspace.restore`, `workspace.enter`, `workspace.leave`, `workspace.transfer_asked`, `workspace.transfer_cancelled` | Roles with their scope and last day, details, status; who took over from someone suspended or removed, and how much; a role's name and permissions |
 | Settings | `settings.updated` (entity `<key>_settings`) | The changed fields |
 | Catalogue; M20's courses made from a title | `course.created`, `course.updated`, `course.published` (M20), `course.coordinator_changed`, `course.content_changed`, `course.cos_changed`, `course.map_changed`, `programme.outcomes_changed`, `programme.curriculum_changed` | The changed part; a deleted outcome records what it took with it |
-| Classes | `offering.faculty_changed`, `offering.assistants_changed`, `offering.join_link_changed` (M20), `offering.evaluation_refreshed`, `offering.deleted`, `enrollment.changed`, `plan.published`, `lesson.deleted` | Ids, counts, version, title |
+| Classes | `offering.faculty_changed`, `offering.assistants_changed`, `offering.join_link_changed` (M20), `offering.evaluation_refreshed`, `offering.deleted`, `enrollment.changed`, `plan.published`, `lesson.deleted`, `announcement.posted`, `announcement.deleted`, `announcement.restored` (M20) | Ids, counts, version, title |
 | Live | `attendance.marked`, `live.deleted`, `live.removed`, `live.allowed_back`, `live.recording_started`, `live.recording_stopped` | Status and source; the recording's key |
 | Assessments | `assessment.published`, `assessment.results_published`, `assessment.counts_toward`, `assessment.time_added`, `assessment.extra_time`, `submission.graded`, `submission.code_rerun`, `submission.ended`, `submission.penalty_waived`, `submission.penalty_restored` | Status, minutes, per-question marks, totals |
 | Marks | `marks.rubric_saved`, `marks.locked`, `marks.unlocked` (reason required), `endsem.imported`, `ce.exported`, `gradesheet.published`, `gradesheet.unpublished` (reason required) | Criteria, `lockedAt`, term, batch, counts |

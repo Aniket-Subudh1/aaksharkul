@@ -1,10 +1,13 @@
 import { Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
+import type { Types } from 'mongoose';
 import { workspaceUrl } from '@/lib/auth/address';
+import { notify } from '@/lib/data/notify';
 import { meetingLinkUrl } from '@/lib/auth/meeting-link';
 import { passwordLink } from '@/lib/auth/tokens';
 import { formatCredits } from '@/lib/domain/catalog';
 import {
+  announcementEmail,
   addedEmail,
   coursePlanEmail,
   invitationEmail,
@@ -13,15 +16,18 @@ import {
 } from '@/lib/domain/email-templates';
 import { visibleInSwitcher } from '@/lib/domain/permissions';
 import { meetingIcs } from '@/lib/domain/ics';
+import { docOf } from '@/lib/domain/rich-text';
 import { env } from '@/lib/env';
 import { sendMail } from '@/lib/integrations/mail';
 import { PUSH_BATCH, sendPush } from '@/lib/integrations/push';
 import { log } from '@/lib/log';
+import { Announcement } from '@/lib/models/announcement';
 import { Course } from '@/lib/models/course';
 import { Device } from '@/lib/models/device';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession } from '@/lib/models/live-session';
 import { Membership } from '@/lib/models/membership';
+import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
@@ -103,6 +109,68 @@ async function invite(userIds: string[], invitedBy: string | undefined): Promise
     })),
   );
   await mailQueue().addBulk(jobs);
+}
+
+// M20 (SMP-06): a course's announcement to its active students, 500 at a time: an e-mail from the workspace, then the
+// notice in the app, which also marks them as told, so a second run tells nobody twice. A deleted one tells nobody.
+async function announcementPosted(announcementId: string): Promise<void> {
+  const post = await Announcement.findOne(
+    { _id: announcementId, deletedAt: null },
+    { offeringId: 1, authorId: 1, title: 1, body: 1 },
+  ).lean();
+  const body = docOf(post?.body);
+  if (!post?.offeringId || !body) return;
+  const [offering, author, school] = await Promise.all([
+    Offering.findById(post.offeringId, { title: 1 }).lean(),
+    Membership.findOne({ userId: post.authorId }, { name: 1 }).lean(),
+    schoolOfJob(),
+  ]);
+  if (!offering || !school) return;
+  const href = `/courses/${String(post.offeringId)}?announcement=${announcementId}`;
+  let after: Types.ObjectId | null = null;
+  for (;;) {
+    const page: { _id: Types.ObjectId; studentId: Types.ObjectId }[] = await Enrollment.find(
+      { offeringId: post.offeringId, status: 'active', ...(after ? { _id: { $gt: after } } : {}) },
+      { studentId: 1 },
+    )
+      .sort({ _id: 1 })
+      .limit(500)
+      .lean();
+    if (page.length === 0) return;
+    after = page[page.length - 1]._id;
+    const ids = page.map((e) => e.studentId);
+    const told = new Set(
+      (await Notification.distinct('userId', { userId: { $in: ids }, kind: 'announcement.posted', href })).map(String),
+    );
+    const fresh = ids.filter((id) => !told.has(String(id)));
+    if (fresh.length === 0) continue;
+    const students = await User.find(
+      { _id: { $in: fresh }, status: { $ne: 'disabled' } },
+      { name: 1, email: 1 },
+    ).lean();
+    await mailQueue().addBulk(
+      withEmail(students).map((student) => ({
+        name: 'send' as const,
+        data: announcementEmail({
+          to: student.email,
+          name: student.name,
+          link: workspaceUrl(school.slug, href),
+          school,
+          course: offering.title,
+          author: author?.name ?? school.name,
+          title: post.title,
+          body,
+        }),
+        opts: { jobId: `mail-ann-${announcementId}-${String(student._id)}` },
+      })),
+    );
+    const notice = `${offering.title}: ${post.title}`;
+    await notify(fresh.map(String), {
+      kind: 'announcement.posted',
+      title: notice.length > 160 ? `${notice.slice(0, 159)}…` : notice,
+      href,
+    });
+  }
 }
 
 // COM-01: one `mail/send` per active student, each with a job id that makes a re-run of this version a no-op.
@@ -296,6 +364,7 @@ async function runIn(job: Job<MailData, void, MailName>): Promise<void> {
   const mail = MailJob.parse(job.data);
   if (mail.kind === 'invitation') return invite(mail.userIds, mail.invitedBy);
   if (mail.kind === 'meetingInvites') return meetingInvites(mail);
+  if (mail.kind === 'announcement') return announcementPosted(mail.announcementId);
   return coursePlanPublished(mail.offeringId, mail.version);
 }
 

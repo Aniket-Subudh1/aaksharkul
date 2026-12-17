@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { writeAudit } from '@/lib/audit';
 import { requireViewer, setWorkspace, signIn } from '@/lib/auth/session';
 import * as activity from '@/lib/data/activity';
+import * as announcements from '@/lib/data/announcements';
 import * as assessments from '@/lib/data/assessments';
 import * as attainment from '@/lib/data/attainment';
 import * as attainmentViews from '@/lib/data/attainment-views';
@@ -270,6 +271,10 @@ const TABLE: Record<string, Entry> = {
   },
   'assessments.listTests': {
     a: async () => [await assessments.listTests('own', {}, 1), await assessments.listTests('take', {}, 1)],
+  },
+  'announcements.listAnnouncements': {
+    a: (c) => announcements.listAnnouncements(id(c.A.offering), { page: 1, size: 10 }),
+    b: (c) => announcements.listAnnouncements(id(c.B.offering), { page: 1, size: 10 }),
   },
   'assessments.toStudentItem': { skip: pure },
   'assessments.publishAssessmentRecord': {
@@ -709,6 +714,7 @@ const TABLE: Record<string, Entry> = {
 
 const MODULES: Record<string, Record<string, unknown>> = {
   activity,
+  announcements,
   assessments,
   attainment,
   'attainment-views': attainmentViews,
