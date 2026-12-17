@@ -23,19 +23,21 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T9, the new look and T10's isolation and permissions tests committed. Left: the load bar (M19 Q18), and Integrations (Q15) |
+| M19 Workspaces and roles | In progress | T0 to T9, the new look and T10's isolation and permissions tests committed. Left: Integrations (Q15). The load bar (Q18) moved to M19b (EDG-07) |
+| M19b The edge and the bill | Not started | Planned 17 Dec 2026 (D25, D26, D29). T0 to T7 need nothing from the owner; T8 to T11 need the Cloudflare account (M19b Q1) |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
+| M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
 | M24 University pack | Not started | |
 | M25 Own domain and site builder | Not started | |
-| M26 Hardening and launch | Not started | |
+| M26 Hardening and launch | Not started | Hosting and the database settled 17 Dec 2026 (its Q1, Q2) |
 
 ## 3. Open questions
 
-`@owner`: the owner decides. `@dev`: the developer settles and records. Product-wide questions are `Q-P`. Each milestone file's §19 holds its own questions with a recommendation and what each blocks; those of M19 and the ones that block M20, M20b and M21 are copied here. Count on 17 Dec 2026: M19 14, M20 17, M20b 6, M21 33, M22 12, M23 12, M24 22, M25 13, M26 17.
+`@owner`: the owner decides. `@dev`: the developer settles and records. Product-wide questions are `Q-P`. Each milestone file's §19 holds its own questions with a recommendation and what each blocks; those of M19 and the ones that block M20, M20b and M21 are copied here. Count on 17 Dec 2026: M19 14, M19b 4, M20 17, M20b 6, M20c 5, M21 33, M22 12, M23 12, M24 22, M25 13, M26 17.
 
 | Id | Question | For | Recommendation | Blocks |
 |---|---|---|---|---|
@@ -48,7 +50,9 @@ Write it to help the person who walks the checklist, not to look complete.
 | Q-P7 | Open to teachers after M22 (video protected), before M23–M26? | @owner | Yes, after M26's "before the first paid sale" gate | launch |
 | Q-P8 | The price of the own-domain add-on (own domain, site builder, our name removed, mail from their domain); the address itself is free (D18) | @owner | Rs 2,999 a year + GST (M25 Q1) | M25 |
 | Q-P9 | Ask a learner's age (and a parent's consent under 18) from the first paid sale, rather than in M26? The research report advises it; the DPDP duties start 13 May 2027 | @owner | Yes: build M26's age step before the first paid sale | M21 launch |
-| Q-P10 | Behind Cloudflare a client can forge the address the rate limits key on: `lib/rate-limit.ts` takes the first `X-Forwarded-For` entry, which Cloudflare appends to. Fix before production traffic goes through Cloudflare? | @dev | Yes: the origin proxy sets the address from `CF-Connecting-IP` and accepts only Cloudflare (M26) | production behind Cloudflare |
+| Q-P10 | Behind Cloudflare a client can forge the address the rate limits key on: `lib/rate-limit.ts` takes the first `X-Forwarded-For` entry, which Cloudflare appends to. Fix before production traffic goes through Cloudflare? | @dev | Yes: the origin proxy sets the address from `CF-Connecting-IP` and accepts only Cloudflare. For the main site's host in M19b T8 (EDG-01); for addresses when they are behind Cloudflare (M26) | production behind Cloudflare |
+| Q-P11 | What a workspace pays for live classes and meetings, now a paid extra (D27) | @owner | A price for each participant-hour above the measured cost (the research has about $0.004 at 360p); decide before M23. Until then the superadmin turns `live` on by hand | charging for live; M23 |
+| Q-P12 | Who turns 720p on for a workspace (D30), and is it paid? | @owner | A setting the Owner turns on, free while the workspace is inside its storage allowance (M26) | M22 |
 | M19 Q1 | The switcher at the top of the menu and the superadmin's banner change the shell. Approve a mock-up first? | @owner | Settled 17 Dec 2026: approved as drawn, with the school artwork | — |
 | M19 Q2 | Kind chosen at sign-up? | @owner | No: Individual; the superadmin sets the others | — |
 | M19 Q3 | When may the test server's database and storage bucket be wiped and reseeded? | @owner | Settled 17 Dec 2026: now, with the server rebuilt; a backup of the Atlas `test` database is kept on the server | — |
@@ -60,17 +64,20 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q10 | "Forgot your password?" says whether an e-mail is registered ("This email does not exist in the database."), which undoes sign-up's care never to say it (M19 §11). Answer the same either way, as the app's route already does? | @dev | Settled 17 Dec 2026: yes, done | — |
 | M19 Q11 | Mock-ups of the students' door: sign-in on an address (code, and ID with PIN), Home with courses and with only tests, "Choose your school", "What will you do here?", the ID sheet, the address in the switcher | @owner | Settled 17 Dec 2026: approved ("yes start M19 T7b") | — |
 | M19 Q12 | Which domain carries the addresses (with Q-P4, and M25 Q3: a second domain for them?) | @owner | For the test server, settled 17 Dec 2026: `*.lms.devsomeware.com`, which Aniket adds, with Caddy fetching each address's certificate when it is first used after asking `/api/address/known`; the platform's own domain is still Q-P4 | — |
-| M19 Q13 | The proxy in front of the test server overwrites `X-Forwarded-Host` and sets the client's address from `CF-Connecting-IP` | @dev | With the first deploy of T7b | the limits that count by network |
+| M19 Q13 | The proxy in front of the test server overwrites `X-Forwarded-Host` and sets the client's address from `CF-Connecting-IP` | @dev | In M19b T8, for the main site's host (EDG-01) | the limits that count by network |
 | M19 Q14 | How long the student app stays signed in (12 hours today) | @owner | 30 days, as on an address, when the app adds sign-in by code | the app's release |
 | M19 Q15 | The milestone deletes `admin/integrations`, but it holds the workspace's GitHub and exam-section settings, which have no other home until M20's Settings. Kept, with the workspace's own failed jobs (M19-A13); the platform's are on `/platform/health` | @dev | Move its two sections into Settings in M20, then delete it | M20 Settings |
 | M19 Q16 | The test server's Redis has no worker reading its mail queue: e-mails waiting there since 12 Oct 2026, a password reset for a real person among them, go out when one starts. Dev left it on 17 Dec 2026 for Squarely's Valkey. Delete the waiting mail jobs first? | @owner | Yes, before any worker reads that Redis | the M19 deploy |
 | M19 Q17 | The integration and browser suites need a Redis and Mailpit of their own: they wipe their data, so they can never use production. Since local ones are not to be used, where do they run? | @owner | Settled 17 Dec 2026: "yes use local for tests only" (the local MongoDB, Redis and Mailpit); the dev server stays on production | — |
-| M19 Q18 | The load bar (300 pages a second, p95 under 800 ms) is not met on the development laptop since M19: a page costs about 10 ms of server time where M18's cost about half, and the laptop, shared with the browser and the dev server, tops out near 200–265 a second whatever the number of processes. Measure on a quiet machine or the server, cut what a page costs (most of it is rendering pages of 150–260 KB), or accept the measured limit in writing? | @owner | Cut the page cost in a task of its own, then measure again on a quiet machine | M19's close |
+| M19 Q18 | The load bar (300 pages a second, p95 under 800 ms) is not met on the development laptop since M19: a page costs about 10 ms of server time where M18's cost about half, and the laptop, shared with the browser and the dev server, tops out near 200–265 a second whatever the number of processes. Measure on a quiet machine or the server, cut what a page costs (most of it is rendering pages of 150–260 KB), or accept the measured limit in writing? | @owner | Moved 17 Dec 2026 to M19b: T2 cuts a page's cost and T3 measures again (EDG-07) | M19b T3 |
 | M19 Q9 | A standalone test is its owners' alone, so an Admin no longer sees or edits a teacher's. Keep? | @owner | Settled 17 Dec 2026: `tests.manage`, helpers and a shared question bank, in M20b (TST-03) | — |
+| M19b Q1 | The Cloudflare account: an R2 bucket for files and one for copies with their tokens, a token that may clear the cache, the origin certificate, the proxy turned on for the main site | @owner | Create them, or give a token that may | M19b T8 to T11 |
+| M19b Q2–Q4 | Dropping an unused index from the Atlas database; who gets the alerts and how; whether a recorded limit is enough for the load bar until M26 | @owner | Yes, each named first; e-mail and a push to the owner's phone; yes, if a page meets its aims | M19b T1, T11, T3 |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
 | M20 Q15–Q17 | Others see a question and its answer without a name; students never see who else is in a group; the brand's colour never changes the buttons | @owner | Yes; yes; yes | M20 T11d, T19b |
 | M20b Q1–Q5 | A question left out lowers the maximum; full marks also to those who left it; students see that a question was put right; a helper cannot publish; 5,000 starts in a minute is the promise | @owner | As written | M20b T2, T4, T10, T11 |
+| M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit; as written; 30 days | M20c T4, T6, T2 |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | 7 days; yes; 72 h; to supply; 7 days; Monday; Rs 50,000 | M21 |
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
@@ -125,6 +132,10 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A36 | A student learned on a day when the day has any engagement row (video, a live class, a lesson finished, a quiz, a hand-in); their hours are video and live seconds | the new look | — |
 | M19-A37 | A student's marks chart shows their last five tests whose results are published and that they handed in; one they did not hand in is left out, not shown as 0 | the new look | — |
 | M19-A38 | A course's ring on a teacher's home is the share of its students who learned this week | the new look | — |
+| A-P7 | "Live is a premium feature" (D27) is read as: `live` on request for every kind, turned on by the superadmin. Workspaces keep live classes until M20 builds the module registry | 01 §6.3 | the owner, on reading D27 |
+| A-P8 | The figures of 02 §15.3's plan and §15.4 are estimates from prices published on 17 Dec 2026 and the research's workload; none is a bill | 02 §15 | the first month's bills |
+| A-P9 | A new folder is added to 02 §3, and a new package to 03 §1.2, in the commit that creates or installs it (`infra/` in M19b T7, `edge/` and `wrangler` in M20c T2), so the documents never name what does not exist | 02 §3, 03 §1 | — |
+| A-P10 | The store on the test server moves to R2 as it is: its few files are test data | M19b §13 | — |
 | M20b-A1 | A paper is stored once (`papers`) and an attempt keeps references with its own order of options, instead of a copy of every question | M20b §5.2 | T3's measurement |
 | M20b-A2 | "Only courses" turns `tests` off; quizzes and assignments inside a course (`assessments`) stay; turning tests off is refused while a test is open | M20b §4 J1 | the owner, when reviewing the mock-up |
 | M21-A1 | The gateway's window opens on the main site's `/pay/[ref]` only: the gateway checks the site it was opened from, and addresses appear in an instant | M21 §9.2 | M21 T5 step 1 |
@@ -694,3 +705,18 @@ Asked: "Check I have added the record".
 
 **Not done**: an Owner's, an Admin's and the superadmin's sign-in need the code their e-mail gets; a live class with cameras needs people in it. Nothing is pushed.
 
+
+### 2026-12-17 · M19b/docs · Claude Code
+
+**Created** — New: `docs/milestones/M19b-edge.md`, `docs/milestones/M20c-sittings.md`. Changed: `AGENTS.md` (law 5's line on the CDN, law 8's list, a layer row for `edge/`); `docs/00-START-HERE.md` (two milestones); `docs/01-PRODUCT.md` (D25 to D30; `live` on request for every kind; two rows out of scope; M19b and M20c in the roadmap; EDG-01 to EDG-10, EXM-01 to EXM-08, VID-09 to VID-11; TST-08 and VID-01 reworded); `docs/02-ARCHITECTURE.md` (§1, §2, §4.2, new §6.5, §12 with new §12.5, §14, §15.1, the plan's table in §15.3, new §15.4, ADR-31 amended, ADR-38 to ADR-41); `docs/03-ENGINEERING.md` §1.1 (MongoDB's row); a note at the top of `M20`, `M22`, `M23`, `M25` and `M26`, in `M20b` §8.4 and §12, and in `M21` §8.1; M26's Q1 and Q2 settled; this file's status, questions and assumptions.
+
+**Not done**
+- `02-ARCHITECTURE.md` §3 and `03-ENGINEERING.md` §1.2 do not yet name `infra/`, `edge/` or `wrangler`. The plan had them in this step; they are added in the commits that create or install them, so the documents never name what does not exist (A-P9).
+- `M22-video.md` and `M23-institutes.md` carry a note of what changes, not rewritten sections. Each is rewritten before it starts.
+- No code. The registry that turns `live` off for a workspace is M20's.
+
+**Assumptions** — A-P7 to A-P10.
+
+**Open questions** — Q-P11 (the price of live), Q-P12 (who turns 720p on); M19b Q1 to Q4; M20c Q1 to Q5. The owner's are copied to §3.
+
+**Verification** — `npm run check`: lint, types, 763 of 763 unit tests. `grep -rniE` over `AGENTS.md`, `docs/` and `README.md` for another product's name: none. Prices and limits were fetched from Cloudflare's and MongoDB's own pages on 17 Dec 2026; a third party's figure or an estimate is marked as one where it is written. Sizes were read from `public/`, `.next/static`, the local `lms_load` database and the test server's response headers. A person still has to read D25 to D30 and say whether each says what he decided (D27's reading of "premium" and D30's default most of all), and answer M19b Q1.

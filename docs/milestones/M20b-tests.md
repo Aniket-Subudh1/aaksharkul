@@ -281,6 +281,8 @@ Each is `action({ input, can: 'member' }, …)` with the record check named, unl
 - **Handing in at the last second:** the answers are already saved, so the page waits between 0 and 20 seconds, by the attempt's id, before it sends the hand-in; the hand-in counts as made at the deadline however late it arrives (`handInAttempts`, today). Whoever closed the page is handed in by the sweep, as today.
 - **Codes:** a student signed in on any day of the last 30 needs none. The notice of the day before asks them to sign in early; on the day, codes go before every other e-mail (M19 LRN-08); in a hall, IDs and PINs need no e-mail.
 
+**From M20c** an objective test is started, saved and handed in on Cloudflare, and none of this section's work reaches the database while the test runs (`M20c-sittings.md`, D28). What is written here then stands for a test with a coding question, and for every test until M20c is built. T1 to T3 are what M20c depends on.
+
 ## 9. Integrations
 
 None, because nothing outside changes.
@@ -379,6 +381,8 @@ Released: T1 (100 marks), T2 (50), T3 (50); 200 together.
 **Storage.** At 3 KB a question, a 200-question test taken by 5,000 students: 600 KB of paper once and 22 KB an attempt, 110 MB; as built today it would be 3 GB.
 
 **The bar (TST-08)**, `tests/load/exam-start.js`, on the local stack and then on the real servers (M26): 5,000 students, already signed in, open the test and start within 60 seconds (83 a second), save an answer every 20 seconds for ten minutes (250 a second), and hand in. Starts p95 under 1.5 s, saves p95 under 800 ms, errors under 0.1 %, and every answer sent is there afterwards.
+
+The saves of this bar are database writes: 250 a second is past Atlas Free (100 operations a second) and near Flex's ceiling (500), so it is run on the local stack, and M20c's proof (EXM-07) replaces it for objective tests.
 
 **Cost.** Nothing new runs. The notice of the day before is one e-mail a student: $0.50 for 5,000.
 

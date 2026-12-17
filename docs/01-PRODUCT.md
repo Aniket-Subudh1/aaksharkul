@@ -33,7 +33,7 @@ Each request is quoted from the owner's messages of 16 Dec 2026 (R11 and R12: 17
 
 ## 3. Decisions
 
-Taken by the owner on 16 Dec 2026 (D18 to D24: 17 Dec), in answer to the questions shown. Where he wrote his own answer it is quoted in full. A milestone that implements a decision cites its number.
+Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec), in answer to the questions shown. Where he wrote his own answer it is quoted in full. A milestone that implements a decision cites its number.
 
 | # | Question | Decision | What it means |
 |---|---|---|---|
@@ -61,6 +61,12 @@ Taken by the owner on 16 Dec 2026 (D18 to D24: 17 Dec), in answer to the questio
 | D22 | Students a teacher adds by hand after taking the money elsewhere? | **"Free up to 100 by hand"** | Students who buy here never count. Above 100 added by hand, a small monthly price per student, set later (Q-P5) |
 | D23 | May a teacher see their students' phone numbers? | **"Yes, if the student agrees"** | A tick when buying or joining shares the number with that workspace only |
 | D24 | Which student features get a place in the plan? | **"Ask a question under a lesson"** | Questions and answers under a lesson (M20). Offered and not chosen: practising mistakes, a report for parents, an Android app of the teacher's own |
+| D25 | Where does the low cost come from? | "I want it to be reliable technically not by using some cheap cloud provider" | From how the system is built, on mainstream platforms that stay up. No bargain hosts. D4 stands among those platforms: cost at high load decides the technology |
+| D26 | Who runs the database? | "Self host will be problematic I guess I am using mongo db atlas free on rightnow" | MongoDB stays on Atlas, managed, and moves up a plan only when a limit is near (`02-ARCHITECTURE.md` §15.4). Running our own is looked at again when Atlas's large plans are needed, not before |
+| D27 | Is live teaching part of the base product? | "live class and meeting is premium feature which not every body will have so mostly recorded lectures is gonna be there" | Live classes and meetings are a paid extra: `live` is off until the superadmin turns it on, priced above its measured cost (Q-P11), and outside the base cost. Recorded lessons are the normal case |
+| D28 | How is a test taken when tens of thousands sit it together? | At the edge of the network, "more optimal and better", so that it "can still handle the scale" | The paper is on the device before the start, answers are stored on Cloudflare near the student, and hand-ins reach the database through a queue. The database takes no part while a test is taken (M20c) |
+| D29 | What is served from the CDN? | "we can also put many heavy things on cdns which will significantly make it cheaper" | Everything heavy or the same for everyone: video, files, pictures, scripts, the proctoring engine, test papers, and pages every visitor sees alike. Never a record, and nothing about one person (`02-ARCHITECTURE.md` §6.5) |
+| D30 | Which video qualities are kept? | Approved with the plan of 17 Dec 2026 | 240p, 360p and 480p for every video; 720p when the workspace turns it on. Half of what a video hour stores is its 720p copy |
 
 ## 4. Who it is for, and what the research says each needs
 
@@ -153,7 +159,7 @@ A module is a group of features that can be given to a workspace (R5). With a mo
 | `core` | The workspace | People and groups, roles, the brand, settings, notices, notifications, the activity log | always | always | always | yes; split from `courses` in M20 |
 | `courses` | Courses | Courses, lessons (video, PDF, link), students in a course, join links, announcements, questions under a lesson, the course checklist | on, or off with "Only tests" | on | on | yes; reshaped in M20 |
 | `assessments` | Quizzes and assignments | Quizzes, assignments, the question bank, grading with a simple score | on | on | on | yes |
-| `live` | Live classes | Live classes, meetings, attendance from who was present, recordings; broadcast for large classes | on | on | on | yes; broadcast in M23 |
+| `live` | Live classes | Live classes, meetings, attendance from who was present, recordings; broadcast for large classes | on request (paid) | on request (paid) | on request (paid) | yes; a paid extra from M20 (D27); broadcast in M23 |
 | `tests` | Tests | Tests for chosen people, groups or anyone with a link; the shared question bank; test series; scorecards and test certificates | on, or off with "Only courses" | on | on | yes; reshaped in M20b |
 | `store` | Selling | Price, a page for each course, test or series, checkout, coupons, own-link tracking, earnings, reviews, course certificates | on | on | off | M21 |
 | `batches` | Batches | A course run for a group of students, with dates; bulk invites; a series given to a batch | off | on | on | M23 |
@@ -167,7 +173,7 @@ A module is a group of features that can be given to a workspace (R5). With a mo
 | `ai` | AI help | Drafting questions; suggesting outcomes and levels (a person always confirms) | off | on request | on request | yes |
 | `site` | Own site | The workspace's own domain, the site builder, and our name removed (paid) | off | off | off | M25 |
 
-"On request" means off until the superadmin turns it on. Paid DRM (D15) becomes a module when it is built.
+"On request" means off until the superadmin turns it on. Live classes and meetings are on request for every kind and paid for (D27); their price is Q-P11. Paid DRM (D15) becomes a module when it is built.
 
 **What needs `courses`:** `assessments`, `batches`, `structure`, `evaluation`, `outcomes`, `projects` and `engagement` mean nothing without courses, so they are off while `courses` is. `live` (meetings), `tests`, `store`, `lab`, `proctoring`, `ai` and `site` stand on their own. Turning `courses` off hides courses and deletes nothing; it is refused while students have access to one. Turning `tests` off hides tests and test series in the same way; it is refused while a test is open, or a student's paid access to a test or a series runs (M21). Quizzes and assignments inside a course are `assessments`, not `tests`, and stay.
 
@@ -364,6 +370,8 @@ Nothing here is built without the owner's approval recorded in `PROGRESS.md`.
 | Branches as a thing of their own; moving a course between workspaces; paper tests read by machine | Nobody asked; a membership limited to batches covers a branch (`05-CASES.md`) |
 | WhatsApp and SMS sent by the platform | E-mail and in-app notices are the default; one marketing WhatsApp per learner would cost more than all infrastructure (`video-live-and-hosting-cost.md` §5). A workspace's own WhatsApp is its own cost |
 | AI that writes a mark, an attendance record or a grade; AI verdicts of cheating | Marks are sacred (AGENTS.md law 7) |
+| A server from a bargain host; a database we run ourselves | D25, D26. Our own database is looked at again only when Atlas's large plans are needed (`02-ARCHITECTURE.md` §15.4) |
+| The web application on Cloudflare Workers, or any other serverless rewrite | The adapter does not yet support `proxy.ts` and Cache Components fully, and a Worker opens a new database connection for every request (`02-ARCHITECTURE.md` §17, ADR-38). One small service at the edge takes the bursts instead (D28) |
 
 ## 11. Roadmap
 
@@ -372,8 +380,10 @@ Built in this order (D11). Each milestone has its own file in `milestones/`.
 | # | Milestone | What exists at the end |
 |---|---|---|
 | M19 | **Workspaces and roles** | Sign-up; a workspace in one step; memberships, presets and custom roles; every query scoped to its workspace; an address for each workspace where its students sign in; the superadmin console; the old customer's code and data gone |
+| M19b | **The edge and the bill** | The main site behind Cloudflare; scripts, styles and the proctoring engine from the CDN; files on R2; a copy of the database every six hours; lighter pages; the server as scripts |
 | M20 | **Simple course and modules** | The module registry gating menus, tabs, forms, settings and jobs; a course from one field and a checklist; announcements and notices; questions under a lesson; quizzes as steps in a course; the workspace's brand; plain words by kind |
 | M20b | **Tests on their own** | A workspace with only tests, or only courses; tests for chosen people and groups; helpers and a shared question bank; a wrong answer put right; 200 questions; a second chance; test series |
+| M20c | **Sittings at the edge** | An objective test is started, answered and handed in on Cloudflare, with our server and the database out of the way; 50,000 starts in one second |
 | M21 | **Store and marketplace** | Pages for courses, tests and series, and the marketplace; checkout with the platform as seller; orders and invoices; coupons and own-link tracking; refunds; earnings and payouts; reviews; course certificates; the legal pages; reports and takedown |
 | M22 | **Video delivery and protection** | Adaptive streaming from R2; expiring links; the moving watermark; a limit on simultaneous sign-ins |
 | M23 | **Institutes** | Batches with dates; bulk invites; large live classes by broadcast; a series for a batch; questions in two languages |
@@ -422,6 +432,21 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | LRN-07 | A student without an e-mail signs in with an ID and a PIN from the workspace | Must |
 | LRN-08 | Shared computers, a whole class on one network, and codes that leave before any other mail | Must |
 
+### 12.1b The edge and the bill (M19b)
+
+| ID | Requirement | Priority |
+|---|---|---|
+| EDG-01 | The main site is behind Cloudflare; for it the server answers Cloudflare only and takes the visitor's address from Cloudflare | Must |
+| EDG-02 | Scripts, styles, fonts, icons, artwork and the proctoring engine come from the CDN, for every address | Must |
+| EDG-03 | A page that is the same for everyone is cached at the edge and cleared when it changes; the main site's sign-in and sign-up are the first | Must |
+| EDG-04 | No signed-in page and no record can be cached at the edge, and a test proves it for every signed-in route | Must |
+| EDG-05 | Files are on R2 | Must |
+| EDG-06 | A copy of the database goes to R2 every six hours; every week one is restored and checked | Must |
+| EDG-07 | A page's cost is cut (aim: 5 ms of server time and 100 KB) and the load bar of `02-ARCHITECTURE.md` §15.2 is measured again | Must |
+| EDG-08 | The server is set up, doubled and deployed from scripts in the repository, and a deploy fails no request | Must |
+| EDG-09 | An alert when the site is down, and when the database reaches 70 % of its plan's size or speed | Should |
+| EDG-10 | Database operations a page are counted and cut; traffic to the database is compressed; indexes no query uses are removed | Should |
+
 ### 12.2 Simple course and modules (M20)
 
 | ID | Requirement | Priority |
@@ -453,7 +478,20 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | TST-05 | A test holds up to 200 questions | Must |
 | TST-06 | One person or a group gets a second chance, with dates of its own | Must |
 | TST-07 | A test series: tests in an order on a timetable, given or sold together, with a results summary | Must |
-| TST-08 | 5,000 students start a test within a minute, under load test | Must |
+| TST-08 | 5,000 students start a test within a minute, under load test (for objective tests, delivered and raised by EXM-07) | Must |
+
+### 12.2c Sittings at the edge (M20c)
+
+| ID | Requirement | Priority |
+|---|---|---|
+| EXM-01 | An objective test's paper, without answers, is packed once and is on the student's device, locked, before the start | Must |
+| EXM-02 | Starting, saving an answer and handing in need neither our web server nor the database | Must |
+| EXM-03 | An answer is shown as saved only once it is stored; no answer sent is lost, also while our server or the database is down | Must |
+| EXM-04 | The service's clock decides; the deadline hands in by itself; extra minutes and an early end reach a test in progress | Must |
+| EXM-05 | Hand-ins reach the database in batches through a queue, are marked by the same pure functions, and each is in the activity log | Must |
+| EXM-06 | The teacher sees how many have started and handed in while the test runs | Must |
+| EXM-07 | 50,000 students start in one second, under load test, and a sitting costs under Rs 0.01 | Must |
+| EXM-08 | Coding questions and proctoring events are taken through the service too | Could |
 
 ### 12.3 Store and marketplace (M21)
 
@@ -486,7 +524,7 @@ One line per requirement; the milestone file holds the detail and the acceptance
 
 | ID | Requirement | Priority |
 |---|---|---|
-| VID-01 | Each uploaded video is packaged as adaptive streaming at 240p, 360p, 480p and 720p (or the source's height if lower) | Must |
+| VID-01 | Each uploaded video is packaged as adaptive streaming at 240p, 360p and 480p, and at 720p when the workspace turns it on (D30), or up to the source's height if lower | Must |
 | VID-02 | The player picks the quality for the connection and lets the learner choose; phones start low | Must |
 | VID-03 | Playlists and segments are reached only by links that expire | Must |
 | VID-04 | A moving watermark shows the learner's name and phone number (or e-mail) over the video | Must |
@@ -494,6 +532,9 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | VID-06 | No downloadable file of a paid video is exposed to a learner | Must |
 | VID-07 | Existing videos are repackaged without a teacher doing anything | Must |
 | VID-08 | Originals are kept in cheaper storage for re-packaging only | Should |
+| VID-09 | Video pieces and files are cached at the edge, their links checked there (D29) | Should |
+| VID-10 | Pictures (covers, photos, logos) are sized once when uploaded and served from R2; the web server resizes none (D29) | Should |
+| VID-11 | Lesson progress goes through the edge service, not to the web server (D28) | Should |
 
 ### 12.5 Institutes (M23)
 

@@ -492,7 +492,7 @@ Inputs are Zod schemas in `lib/schemas/store.ts`; job payloads in `lib/schemas/j
 | `platform:<key>` | platform settings reads, legal pages, the store gate | `savePlatformSetting` |
 | `content:<offeringId>` (existing) | the outline | lesson actions as today, and `setLessonPreview` |
 
-The `public` cache profile is added to `next.config.ts`: `{ stale: 300, revalidate: 60, expire: 3600 }`. A tag expires the server copy at once; a CDN copy lives at most `s-maxage=60` more (the bundled `cdn-caching.md`: on-demand revalidation does not purge a CDN). Checkout reads the price live, so a stale page can never charge a stale price.
+The `public` cache profile is added to `next.config.ts`: `{ stale: 300, revalidate: 60, expire: 3600 }`. A tag expires the server copy at once; a CDN copy lives at most `s-maxage=60` more (the bundled `cdn-caching.md`: on-demand revalidation does not purge a CDN). Checkout reads the price live, so a stale page can never charge a stale price. Since M19b `lib/integrations/cdn.ts` clears the edge; this milestone adds clearing by tag to it, called where a public tag is expired, so a CDN copy goes with the server's and the 60 seconds are only the backstop (02 §6.5).
 
 ### 8.2 DAL functions
 

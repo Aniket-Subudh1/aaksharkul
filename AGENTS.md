@@ -41,7 +41,7 @@ The best code is the code not written. Use the platform (HTML forms, Server Comp
 The UI is built from **shadcn/ui** primitives vendored in `components/ui/` at a pinned version (`docs/03-ENGINEERING.md` §6.3); a primitive is added only in the commit that first uses it, never restyled per page, and never replaced by a hand-made look-alike. An app component lives in `components/` only if it is in the inventory (`docs/03-ENGINEERING.md` §6.4) **and** is used by two or more routes, or it is a required client boundary listed there. Everything else is written inline in the page that uses it.
 
 ### 5 · Build for a million learners from the first line
-Every tenant-owned record carries `workspaceId`, and every query runs inside a workspace; a query with no workspace in scope fails (`docs/02-ARCHITECTURE.md` §7). Every list is paginated (at most 100 a page) and backed by a declared index. No unbounded array in a document. No file bytes pass through Next.js: uploads and downloads use presigned URLs. Anything slower than about a second, or that fans out over many people, runs in the worker. The web process is stateless. Records are never cached; the rendering rules of `docs/02-ARCHITECTURE.md` §6 apply to every screen.
+Every tenant-owned record carries `workspaceId`, and every query runs inside a workspace; a query with no workspace in scope fails (`docs/02-ARCHITECTURE.md` §7). Every list is paginated (at most 100 a page) and backed by a declared index. No unbounded array in a document. No file bytes pass through Next.js: uploads and downloads use presigned URLs. Anything slower than about a second, or that fans out over many people, runs in the worker. The web process is stateless. Records are never cached, and nothing about one person is ever served from the CDN; the rendering rules of `docs/02-ARCHITECTURE.md` §6 apply to every screen.
 
 ### 6 · Authorize at the data, never at the screen
 Every Server Action, route handler and DAL function checks the session, the viewer's permission in the active workspace and their right to the specific record (`docs/02-ARCHITECTURE.md` §9). Hiding a button is not authorization. Secrets live only in server environment variables; nothing sensitive is ever `NEXT_PUBLIC_`. Answer keys and hidden test cases never reach the browser. Details: `docs/03-ENGINEERING.md` §5.
@@ -53,7 +53,7 @@ Every Server Action, route handler and DAL function checks the session, the view
 - Locked marks are immutable; unlocking needs a reason. Money is integer paise, and the earnings ledger is append-only: a correction is a new line.
 
 ### 8 · Vendors stay behind adapters
-Only `lib/integrations/<name>.ts` may import a vendor SDK or call a vendor API (storage, mail, push, LiveKit, the code runner, GitHub, AI, payments). If a vendor quirk forces a change anywhere else, the adapter's interface is wrong: **stop and report it** rather than special-casing.
+Only `lib/integrations/<name>.ts` may import a vendor SDK or call a vendor API (storage, mail, push, LiveKit, the code runner, GitHub, AI, payments, the CDN, the edge service). The service in `edge/` runs on Cloudflare by design and is reached only through `lib/integrations/edge.ts`. If a vendor quirk forces a change anywhere else, the adapter's interface is wrong: **stop and report it** rather than special-casing.
 
 ### 9 · Every screen follows the UX rules
 `docs/04-UX.md` is binding: details are read-only until **Edit** is pressed; new and edit open a modal, not a page; a row opens its details in a side panel; the control fits the data and pills are never controls; the main information and button are visible without scrolling. A milestone names each screen's pattern and each field's control; a screen that breaks a rule is not merged. New looks are shown to the owner as a mock-up before they are built, and the menu and header are not restyled without his word.
@@ -96,6 +96,7 @@ This codebase is handed over to other teams. Every file must earn its place.
 | Actions | `app/**/actions.ts` | `lib/action`, DAL, models, domain, queue | rendering |
 | Routes/UI | `app/**`, `components/**` | DAL, actions, components | models, integrations, vendor SDKs |
 | Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens`, `lib/auth/address`, `lib/auth/meeting-link` | `app/`, `components/`, `next/*` |
+| Edge (M20c) | `edge/` | `lib/schemas`, `lib/domain`, Cloudflare's Workers runtime | everything else of ours, Node-only modules, an answer key |
 
 ## Contracts
 

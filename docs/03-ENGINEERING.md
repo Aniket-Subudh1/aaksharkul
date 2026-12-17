@@ -11,7 +11,7 @@ The code is the truth. When this file and the code disagree, fix this file in th
 | Part | Version | Notes |
 |---|---|---|
 | Node.js | 24 (`engines: >=22.13`) | iron-session 9 needs 22.13 or later. The project is ESM. |
-| MongoDB | 8.0 | A replica set, for transactions. Locally a one-node set, `rs0`. |
+| MongoDB | 8.0 | A replica set, for transactions. Locally a one-node set, `rs0`. On the server MongoDB Atlas, raised a plan at a time (02 §15.4). |
 | Redis | 8.6 | `--appendonly yes --maxmemory-policy noeviction`: queues must never be evicted. |
 | Object storage | Any S3 API: Cloudflare R2 in production, `rustfs/rustfs:1.0.1` locally | A private bucket. Only presigned URLs reach a browser. |
 | Mail (local) | `axllent/mailpit:v1.31` | SMTP on 1025, web on 8025. |

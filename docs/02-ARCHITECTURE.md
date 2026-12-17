@@ -25,13 +25,13 @@ A section marked with a milestone (for example "M19") describes a design that mi
             │          └──────────► Redis (BullMQ) ◄─────│ worker: N processes            │
             │                       cache-tag expiry     │ mail, compute, sync, media     │
             ▼                                            └───┬──────────┬────────┬───────┘
-   MongoDB replica set ◄─────────────────────────────────────┘          │        │
+   MongoDB on Atlas    ◄─────────────────────────────────────┘          │        │
    (shared collections, every tenant record carries workspaceId)        │        └─► SMTP relay, Expo push
                                                                         └─► GitHub, OpenAI (suggestions only)
    web ──► code runner (Judge0) for coding questions          web ──► payment gateway, behind one adapter (M21)
 ```
 
-One web application and one worker, from one repository, on flat-priced servers in or near India with Cloudflare in front. Files and video never pass through the web processes. Live media runs on LiveKit; long or wide work runs in the worker.
+One web application and one worker, from one repository, on flat-priced servers in India with Cloudflare in front. Files and video never pass through the web processes. Whatever is heavy or the same for everyone is served by Cloudflare's CDN (§6.5), and from M20c a test in progress is held by one small service at Cloudflare's edge (§12.5). Live media runs on LiveKit; long or wide work runs in the worker.
 
 ## 2. Processes and services
 
@@ -39,15 +39,17 @@ One web application and one worker, from one repository, on flat-priced servers 
 |---|---|---|---|
 | **web** | Next.js 16.4 standalone server (`node .next/standalone/server.js`): pages, Server Actions, route handlers, `proxy.ts` | One process per core, more servers behind the load balancer | None. The session is a sealed cookie; server-side cache entries live in each process's memory and expire together (§6.3) |
 | **worker** | `worker/index.ts` under `tsx`: BullMQ processors and schedulers | Processes × per-queue concurrency | None |
-| MongoDB 8.0 | All application data | A three-node replica set in production; later, sharding on `{ workspaceId, _id }` (§7.8) | Durable |
+| MongoDB 8.0 on Atlas | All application data | Managed, three copies; raised a plan at a time (§15.4, D26); later, sharding on `{ workspaceId, _id }` (§7.8) | Durable |
 | Redis 8.6 | BullMQ queues, rate-limit counters, cache-tag expiry (§6.3), video playback sessions (M22) | A primary with a replica; `noeviction`, because queues are not a cache | Durable enough for queues |
-| Cloudflare R2 (any S3-compatible store; RustFS locally) | Uploaded files, video, recordings, certificates and invoices, database backups (M26), published sites (M25) | Provider-managed; **no egress charge** | Durable |
-| LiveKit, self-hosted | Live classes and meetings in the browser; egress to recordings and, from M23, to HLS broadcasts | More nodes; a room lives on one node | Ephemeral |
+| Cloudflare R2 (any S3-compatible store; RustFS locally) | Uploaded files, video, recordings, certificates and invoices, copies of the database (M19b, M26), packed test papers and sealed answer sheets (M20c), published sites (M25) | Provider-managed; **no egress charge** | Durable |
+| Cloudflare CDN | Scripts, styles, fonts, the proctoring engine and pages that are the same for everyone (M19b, §6.5); video and files from M22 | Provider-managed; **traffic is not charged** | A cache: everything in it can be made again |
+| Edge service (M20c) | `edge/`: one Cloudflare Worker, a Durable Object for each sitting and each test, one queue (§12.5) | Provider-managed, paid per use | A sitting's answers until they are marked, and 30 days after |
+| LiveKit, self-hosted | Live classes and meetings in the browser, a paid extra (D27); egress to recordings and, from M23, to HLS broadcasts | More nodes; a room lives on one node | Ephemeral |
 | Code runner (Judge0 CE) | Compiling and running learners' code (`lab` module) | Its own workers | Ephemeral |
 | SMTP relay | Outbound e-mail | Provider | — |
 | Payment gateway (M21) | Checkout, payment confirmation, refunds | Provider | — |
 
-Nothing else: no microservices, no separate API server, no websocket server of our own, no search cluster. LiveKit, the code runner and the payment gateway are systems we integrate with through adapters (§14), not services we write.
+Nothing else: no microservices, no separate API server, no search cluster. The one thing of ours that runs outside the two processes is the edge service, which holds a test while it is taken and nothing more (ADR-40). LiveKit, the code runner and the payment gateway are systems we integrate with through adapters (§14), not services we write.
 
 ## 3. Repository layout
 
@@ -132,6 +134,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 | Actions | `app/**/actions.ts` | `lib/action`, DAL, models, domain, queue | rendering |
 | Routes and UI | `app/**`, `components/**` | DAL, actions, components | models, integrations, vendor SDKs |
 | Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens`, `lib/auth/address`, `lib/auth/meeting-link` | `app/`, `components/`, `next/*` |
+| Edge (M20c) | `edge/` | `lib/schemas`, `lib/domain`, Cloudflare's Workers runtime | everything else of ours; Node-only modules; an answer key |
 
 ## 5. Request flows
 
@@ -229,6 +232,26 @@ The `'facts'` lifetime refreshes an entry in the background after five minutes a
 ### 6.4 Errors
 
 An unknown record, or one the viewer may not see, is `notFound()`: existence is never revealed. No session is `redirect('/login')`. A missing permission on a page is `redirect('/home')`; in an action it is `FORBIDDEN`. The experimental `forbidden()` and `unauthorized()` are not used.
+
+### 6.5 What the CDN may hold (M19b, D29)
+
+Cloudflare's CDN does not charge for traffic, so whatever it serves costs nothing and never loads a server. One cache rule makes every response eligible and lets the origin's `Cache-Control` decide. Next sends `s-maxage` for a static page and `private, no-cache, no-store` for anything rendered for a request (the bundled `cdn-caching.md`), and Cloudflare never caches a response that sets a cookie.
+
+| Served from the CDN | How it gets there | Cleared |
+|---|---|---|
+| Scripts, styles and fonts (`/_next/static`) | Named by their content; one host for every address (`ASSET_URL`) | Never: a new build has new names |
+| The proctoring engine, the whiteboard's fonts, icons, artwork (`public/`) | A header in `next.config.ts` | By the deploy |
+| Pages that are the same for everyone: sign-in and sign-up (M19b); the store, a course's page, a workspace's page (M21); a workspace's site (M25) | Built as static pages, with no read of a cookie or a header while rendering | By the deploy; by tag when their data changes (M21) |
+| Video pieces and files (M22) | R2 behind the CDN, the link checked at the edge | With the file |
+| A test's paper, locked (M20c) | Packed once into R2 | When the paper changes |
+
+Rules:
+
+- **Never a record, and nothing about one person** (D1, §6.2): marks, attendance, attempts, orders, a name, a session. Such a page reads a cookie, so Next marks it private, and no rule of ours may override the origin's header. A browser test walks every signed-in route and fails on one that may be cached (EDG-04).
+- A static page writes nothing of a workspace or a person into itself (§6.1). What it needs from the request it reads in the browser or in its action.
+- Next cannot clear a CDN. `lib/integrations/cdn.ts` does, and only it.
+- The cache key keeps the query string: Next tells a page from its data by `_rsc`.
+- What is shared inside a signed-in page (a course's outline, a lesson's text) stays in the server's memory (§6.3), not on the CDN: the page around it is one person's.
 
 ## 7. Tenancy
 
@@ -450,21 +473,26 @@ Rules:
 
 ### 12.1 Files
 
-Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and size limits per purpose (03 §4.4, §5.4). Per-workspace storage is counted when a file is stored, because R2 offers no cheap count per prefix (M26, LCH-07).
+Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and size limits per purpose (03 §4.4, §5.4). Per-workspace storage is counted when a file is stored, because R2 offers no cheap count per prefix (M26, LCH-07). From M19b the store on the server is R2; from M22 a file is read through the CDN, its link checked at the edge (D29).
 
 ### 12.2 Recorded video
 
 - **Today:** the media worker (`worker/jobs/media.ts`) makes one 480p MP4 and a poster frame per upload; the player (`components/video-player.tsx`) is a native `<video>` with an hd/low switch and a progress beacon every 30 s.
-- **M22 (VID-01–08):** each video is packaged as adaptive streaming (HLS) at 240p, 360p, 480p and 720p on R2; playlists and segments are reached only by links that expire; a moving watermark shows the learner's name and phone; a workspace limits how many devices play at once; no downloadable file of a paid video is exposed; originals move to cheaper storage. Research: an hour of lecture costs a learner about Rs 2 at 480p and Rs 0.8 at 240p on mobile data, and R2 delivery costs about $0.0013 per learner a month against $0.36 on Stream or Mux (`video-live-and-hosting-cost.md` §1, §6).
+- **M22 (VID-01–08):** each video is packaged as adaptive streaming (HLS) at 240p, 360p and 480p, with 720p when the workspace turns it on (D30), on R2; the pieces are cached at the edge once their links can be checked there (M22 Q9, brought forward by D29); playlists and segments are reached only by links that expire; a moving watermark shows the learner's name and phone; a workspace limits how many devices play at once; no downloadable file of a paid video is exposed; originals move to cheaper storage. Research: an hour of lecture costs a learner about Rs 2 at 480p and Rs 0.8 at 240p on mobile data, and R2 delivery costs about $0.0013 per learner a month against $0.36 on Stream or Mux (`video-live-and-hosting-cost.md` §1, §6).
 
 ### 12.3 Live classes
 
+- **A paid extra (D27).** `live` is off until the superadmin turns it on; its servers are paid from its price and are not in the base cost of §15.
 - **Interactive classes and meetings** run on self-hosted LiveKit (SFU). Attendance comes from who was present, through signed webhooks (`finalizeLiveSession`). Recordings are RoomComposite egress to MP4 on R2.
-- **Large one-to-many classes (M23, INS-04)** are broadcast: LiveKit egress writes HLS to R2 and viewers watch it like a recorded video, while the teacher and anyone brought on to speak stay in the room. LiveKit's published benchmark is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only (`video-live-and-hosting-cost.md` §3).
+- **Large one-to-many classes (M23, INS-04)** are broadcast: LiveKit egress writes HLS to R2 and viewers watch it like a recorded video, while the teacher and anyone brought on to speak stay in the room. LiveKit's published benchmark is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only (`video-live-and-hosting-cost.md` §3). The egress reserves 2 to 6 cores a class; a small relay that copies the teacher's stream into HLS without encoding it again may replace it, decided by a trial in M23.
 
 ### 12.4 Sites (M25)
 
 A workspace's address is free and finds it by host (§8.5, D18). With the paid add-on it also has its own domain, and its public site is static pages rendered from React templates and published to R2 (D14).
+
+### 12.5 A test being taken (M20c)
+
+An objective test is started, answered and handed in on Cloudflare (D28). Publishing packs the paper, without keys, into R2; the student's page downloads it, locked, and gets a signed ticket from the origin, which checks who they are as today. At the start the device connects to a Durable Object of its own, which gives the paper's key, keeps the clock, stores each save and answers "saved" only then. A hand-in, by the student or by the object's alarm at the deadline, seals the sheet into R2 and puts a notice on a queue. The job worker pulls a hundred notices at a time, writes the attempts in one go, and marks them with the pure functions of `lib/domain`, with their audit rows. Neither the web processes nor the database take part while the test runs; answer keys never leave the origin. Coding questions keep the origin's path.
 
 ## 13. Money
 
@@ -491,6 +519,8 @@ Only the adapter imports the vendor's SDK or calls its URL (AGENTS.md law 8). If
 | GitHub | `github.ts` | `octokit`: an App installation and OAuth for linking an account | first build |
 | AI | `ai.ts` | `openai`, structured output; suggestions only, a person always confirms | first build |
 | Payments | `payments.ts` | chosen and verified in M21 | M21 |
+| The CDN | `cdn.ts` | Cloudflare's cache API over `fetch`: clearing the edge | M19b |
+| The edge service | `edge.ts` | Our service in `edge/` and Cloudflare's queue API over `fetch`: tickets, rooms, pulling hand-ins | M20c |
 
 ## 15. Hosting, capacity and cost
 
@@ -498,15 +528,17 @@ Research: `video-live-and-hosting-cost.md` §4–§7. Prices are list prices of 
 
 ### 15.1 Shape
 
-- Cloudflare in front: DNS, TLS, CDN for static assets and public pages, firewall.
-- Flat-priced servers with pooled bandwidth in or near India. DigitalOcean has a Bangalore data centre (Basic 4 vCPU / 8 GiB at $48 a month with 5,000 GiB of transfer); Hetzner's nearest location is Singapore and its prices rose twice in 2026.
-- Web: one Node process per core. Measured in M18: about 165 signed-in pages a second per process (about 6 ms of CPU a page), and 300 requests a second at a 36 ms p95 on a laptop against a local database.
-- Database: the research's model uses Atlas Flex (capped at $30 a month) at the smallest size, then a self-run three-node replica set. MongoDB describes Flex as for development and testing, so production hosting is an open question (M26 Q2).
-- Redis or Valkey, primary and replica, self-run.
-- R2 for every file: storage $0.015 per GB-month, rising to $0.0185 in 2027; reads $0.36 per million; no egress charge.
-- LiveKit nodes for interactive classes; HLS from R2 for large ones (M23).
+Decided on 17 Dec 2026 (D25 to D29): the bill falls by serving less from our servers, not by renting cheaper ones.
 
-Workers on Cloudflare cost about the same per page as a server ($0.42 per million pages against $0.21–1.23), so the web stays on long-running servers, which suit MongoDB connections, BullMQ and the standalone server (note §4).
+- **Cloudflare in front:** DNS, TLS, the firewall, the CDN for everything heavy or the same for everyone (§6.5), R2, and the edge service (§12.5). CDN traffic is not charged.
+- **The web and worker processes** on a mainstream host in Mumbai. Today one Vultr server of 2 vCPU and 4 GB, about $24 a month with 5 TB of traffic (a third-party listing, unverified). A second server and a load balancer come before the first paying customer (M26); `infra/` (M19b) makes a server from scripts. DigitalOcean's Bangalore data centre is the alternative of the same kind (Basic 4 vCPU / 8 GiB at $48 with 5,000 GiB of transfer).
+- **Web:** one Node process per core. Measured in M18: about 165 signed-in pages a second per process (about 6 ms of CPU a page), and 300 requests a second at a 36 ms p95 on a laptop against a local database. Since M19 a page costs about 10 ms; M19b cuts it (EDG-07).
+- **Database:** MongoDB Atlas, raised a plan at a time (§15.4).
+- **Redis** on the servers, for the queues.
+- **R2 for every file:** storage $0.015 per GB-month, reads $0.36 per million, no egress charge. The research note expects $0.0185 from 2027; no announcement of it was found on 17 Dec 2026.
+- **Live classes** on LiveKit servers of their own, paid from the price of the extra (D27).
+
+The web application stays on long-running servers. Workers on Cloudflare cost about the same per page ($0.42 per million pages against $0.21–1.23, note §4), the adapter that runs Next.js there marks `proxy.ts` experimental and Cache Components not fully supported, and a Worker opens a new MongoDB connection for every request (ADR-38).
 
 ### 15.2 Capacity
 
@@ -533,6 +565,38 @@ The research's model, per month (assumptions in the note §6: 6 hours of 480p vi
 | **Per learner** | **$0.13** | **$0.020** | **$0.013** |
 
 The same video and live workload on managed services (Cloudflare Stream, LiveKit Cloud) would cost about $413,200 a month at a million learners, about 32 times the whole self-run bill. Four choices decide the bill: video on zero-egress storage; large live classes as HLS from R2; e-mail and in-app notices by default (one marketing WhatsApp per learner, $9,590 a month at a million, would cost more than everything else); flat-priced servers with static pages on the CDN. The platform sends no SMS or WhatsApp of its own (01 §10.2); the model's notification line is therefore an upper bound.
+
+**The plan of 17 Dec 2026**, for the same workload with live classes left out (D27) and e-mail only. Estimates, to be replaced by the bills as they come:
+
+| Line | Today | 1,000 learners | 100,000 | 1,000,000 |
+|---|---|---|---|---|
+| Web and worker servers | $24 | $24–53 | $100–150 | $450–680 |
+| Atlas (§15.4) | $0 | $8–30 | $170–450 | $900–1,850 |
+| Edge service: tests and lesson progress | $0 | $5 | $20–40 | $155–355 |
+| R2 | $0 | $2–4 | $93–188 | $555–1,125 |
+| Video delivery | $0 | $0 | about $35 | about $90 |
+| E-mail and other | — | $2–4 | $60–105 | $500–840 |
+| **Total** | **about $24** | **$40–95** | **$480–970** | **$2,650–4,950** |
+| The research's model, same lines | | about $92 | about $980 | about $5,670 |
+
+- The fixed cost is one small server. It does not fall further while courses, video and the store need a server that is always on; what falls is the cost of each learner and of each test sitting (about Rs 0.006, M20c §12).
+- Atlas is the line where convenience costs money, and only on its large plans: about $850 to $1,800 a month more than a database of our own at a million learners. §15.4 says when that is looked at.
+- The lines no CDN touches are the database's size, stored video and e-mail.
+
+### 15.4 The database ladder
+
+MongoDB stays on Atlas (D26). A plan is left when a limit is near, not before.
+
+| Step | When | Plan | A month |
+|---|---|---|---|
+| 1 | Now | Free: 0.5 GB, 100 operations a second; our own copy to R2 every six hours (EDG-06) | $0 |
+| 2 | Before the first real customer | Flex: 5 GB, 500 operations a second, one snapshot a day | $8–30, capped |
+| 3 | Before the store takes money or a university locks marks; or Flex at 70 % of either limit | M10, then M20, with restore to any minute | $57–146, plus backup and traffic |
+| 4 | When M30 is needed, about 100,000 learners (estimate) | Decided then: stay, or a database of our own. First, closed terms move to R2 | $394 and up (US prices) |
+
+Prices are MongoDB's of 29 Sep 2026; India's were not found. Dedicated plans charge $0.09–0.16 for each GB sent to a server outside the same cloud, which compression lowers (EDG-10).
+
+What keeps us low on the ladder: tests and lesson progress never touch the database (M20c, M22); few database trips a page (EDG-10); lean indexes (they are 40 % of what Atlas counts in the load data, which is 29 KB a learner); and one rule: **MongoDB holds what is searched and summed; R2 holds what is only read back whole** (files, video, a sealed answer sheet, a closed term). Nothing Atlas-only is used, so leaving is a changed address and a copy.
 
 ## 16. Conventions
 
@@ -580,10 +644,14 @@ Numbers are kept from the first build so that older references stay true. A deci
 | ADR-28 | **On the main site the active workspace lives in the session and links carry `?w=<slug>`** (M19). Amended 17 Dec 2026 by ADR-35: students come through their workspace's address, which names it by host | People who teach in several workspaces switch from the menu (D14). Every route and link keeps its path; the static shared shell stays one per route (§6.2). The research's worry about a session-held workspace (two tabs, Slack's lesson) is met by the tab guards in §8.4 and by "My learning" reading across workspaces | A path prefix `/w/<slug>/…` (every route and link changes, and the cross-workspace pages still need an escape); one account per workspace |
 | ADR-29 | **The platform is the seller; an append-only ledger in paise; manual payouts behind the payment adapter** (M21) | D12, D13: automatic splitting is closed below Rs 40 lakh of turnover; the ledger makes every rupee traceable | Pooling learners' money for teachers (unlicensed aggregation); auto-split from day one |
 | ADR-30 | **Video as an HLS ladder (240p–720p) on R2, reached by expiring links** (M22) | Adapts to weak connections (W9) and makes casual downloading harder (D15), at R2's read price | Managed video services (about 270 times the delivery cost at scale); one MP4 per quality |
-| ADR-31 | **Large live classes broadcast as HLS from R2 through LiveKit egress** (M23) | SFU capacity is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only | Everyone on the SFU; a paid streaming service |
+| ADR-31 | **Large live classes broadcast as HLS from R2 through LiveKit egress** (M23). Amended 17 Dec 2026: live is a paid extra (D27), and a relay that copies the stream may replace the egress | SFU capacity is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only | Everyone on the SFU; a paid streaming service |
 | ADR-32 | **Free deterrents before DRM** (D15, M22) | DRM costs about $100 a month and still cannot stop screen recording; expiring links, streaming segments, a watermark and a device limit are free and trace leaks | DRM at launch |
 | ADR-33 | **E-mail and in-app notices by default; WhatsApp only through a workspace's own account** | E-mail is almost free; a marketing WhatsApp per learner would cost more than all infrastructure (§15.3) | Platform-paid SMS or WhatsApp |
 | ADR-34 | **Workspace sites as static pages rendered from React templates and published to R2** (D14, M25) | Cheap to serve; no per-site server | A server-rendered page per site; customers' own code on our domain |
 | ADR-35 | **Two doors, one account: students sign in on their workspace's free address, with a session of its own that has no staff power** (M19 T7b) | R11, D18. A student comes for a teacher, not for a workspace. Wildcard names cost nothing: Cloudflare proxies them and its free certificate covers the first level. A long session is safe because it can do only what a student can. Kajabi, Teachable (since March 2021) and Shopify (since May 2025) sign people in on the customer's own address (`05-CASES.md` §10) | One student area on our site for every school (shows our name and other teachers); a cookie shared by all sub-domains (one stolen cookie opens every school, and it cannot reach own domains); one account per workspace (a student of two teachers would be two people) |
 | ADR-36 | **Students have no password: a code by e-mail, or an ID and a PIN from the workspace** (D19, M19 T7b) | Nothing to forget or reset, and nothing for a customer's own domain to collect. A code costs $0.10 per 1,000. An ID works in an exam hall, for a child, and for two children with one parent's e-mail | Passwords for students; codes by SMS (Rs 0.15–0.25 each plus registration with the operators); links that sign in by one click (opened by mail scanners, and forwarded) |
 | ADR-37 | **A separate sender record per workspace at the mail service** (M26, LCH-09) | Amazon SES reviews a sender at 5 % bounces and may pause it at 10 %; one teacher's bad list would stop everyone's sign-in codes. SES tenants cost $0.005 a month each | One sender for all; an e-mail account per customer |
+| ADR-38 | **Cheap by design on mainstream platforms; the web application stays on a server** (D25, 17 Dec 2026) | The bill falls by serving less from our servers. Next.js on Cloudflare Workers was looked at again: its adapter marks `proxy.ts` experimental and Cache Components not fully supported, and a Worker opens a new MongoDB connection for every request | Bargain hosts; the app on Workers; any serverless rewrite; PostgreSQL for the sake of a connection pooler |
+| ADR-39 | **MongoDB on Atlas, raised a plan at a time** (D26, §15.4) | No database to nurse. Free and Flex cost $0–30 a month and, with tests and progress kept off the database, hold roughly the first 50,000 to 100,000 learners (estimate). Nothing in the code is Atlas-only | A replica set of our own now; another managed MongoDB |
+| ADR-40 | **A test is taken at Cloudflare's edge: the paper on the device, a Durable Object for each sitting, hand-ins through a queue the worker pulls** (D28, M20c) | Starts and saves are the one load that arrives all at once. Held at the edge they cost about Rs 0.006 a sitting and need no database plan sized for the worst minute, and the server and the database can be down during a test | Every save a database write (M20b's 250 a second does not pass below Atlas M30); a larger database for exam hours; a collector of our own on a server |
+| ADR-41 | **Everything heavy or the same for everyone on the CDN; records never** (D29, M19b, §6.5) | Cloudflare does not charge CDN traffic; Next's own headers decide what may be cached, so nothing personal can be | Static files from the web processes; caching signed-in pages; a rule that overrides the origin's header |

@@ -15,6 +15,8 @@
 | Env vars | added `S3_SITES_BUCKET`, `SITES_ASSET_URL` (required once the `site` module is used), `CF_API_TOKEN`, `CF_ZONE_ID` (optional: without them own domains say "not set up") · removed none |
 | Components | `site-editor` (`SiteEditor`, a required client boundary, one call site; 03 §2.2, §6.4) |
 
+> **Changed on 17 Dec 2026** (the plan "Cheap by design", `01-PRODUCT.md` D25 to D30). `02-ARCHITECTURE.md` §6.5 is the rule for what a site's pages may cache, and the edge is cleared through `lib/integrations/cdn.ts` (M19b), not by a call of this milestone's own.
+
 ## 1. Goal
 
 A workspace that pays for the **Own domain and site** add-on gets **its own domain** (`learn.acme.com`) beside its free address, with a certificate issued for it automatically. Whoever opens that domain meets that workspace exactly as on its address: the same pages, the same sign-in by code or by ID and PIN, the same session rules (M19 T7b). "Powered by Aaksharkul" goes from both, and its e-mails can come from its own domain.

@@ -14,6 +14,8 @@
 | Env vars | — |
 | Components | Added to 03 §6.4: `NewCourseDialog` (`/courses`, `/home`), `SidePanel` (People tab, course Overview; if M19 already added a side panel for `/people`, that one is reused), `NotificationsPanel` (client boundary of the bell). Changed: `ActionForm` and `RowMenu` (Undo), `PeoplePicker` (chosen people as a list, not chips), `OfferingCard`, `Checklist`. `ChipInput` loses its builder and settings callers (programmes keep it until M24) |
 
+> **Changed on 17 Dec 2026** (the plan "Cheap by design", `01-PRODUCT.md` D25 to D30). Live classes and meetings are a paid extra (D27): `live` is on request for every kind. Wherever this file lists `live` among a kind's starting modules, or Meetings and Live in a starting menu or among a course's tabs, read it as shown only once the superadmin has turned `live` on. T1's registry takes its starting sets from `01-PRODUCT.md` §6.3 as it stands.
+
 ## 1. Goal
 
 A teacher who has just signed up names a course and is inside it, with a checklist that says what is left. They add a video, a PDF, a link or a quiz as steps in modules, publish, and add students by e-mail or by a join link. They post announcements that reach every student in the app and by e-mail, see each student's progress, and download it. A learner sees what to do next, and the course counts as complete when every published step is done. From sign-up to a published course takes 7 typed entries (§4.1), against 58 before a student saw one lesson and one quiz in the first build (01 §5 W8).

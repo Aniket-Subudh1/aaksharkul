@@ -13,6 +13,15 @@
 | Env vars | — |
 | Components | none added; `video-player` changes (its inventory row in `03-ENGINEERING.md` §6.4 is rewritten in T9); `AutoRefresh` gains one call site |
 
+> **Changed on 17 Dec 2026** (the plan "Cheap by design", `01-PRODUCT.md` D25 to D30). Four things change here, and this file's sections for them are written before M22 starts:
+>
+> - **The ladder (D30, VID-01):** 240p, 360p and 480p for every video; 720p only when the workspace turns it on. In this file's own measurement (one ffmpeg pass over 61.5 s) the 720p copy is 5.3 MB of 11.1 MB.
+> - **The edge (D29, VID-09):** option (c) of §9.2 is tried in this milestone instead of waiting for Q9's threshold: pieces and files from R2 through the CDN, their links checked at the edge. Still to confirm first: that Cloudflare allows video from R2 through the CDN on the chosen plan, and that a cached piece can ignore the token in its link below the Enterprise plan.
+> - **Pictures (VID-10)** are sized once at upload by the media worker.
+> - **Progress (VID-11)** goes through the edge service of M20c, not to `POST /api/beacon`.
+>
+> To measure, not yet a requirement: a rung whose height and bitrate the upload already meets is copied, not encoded again.
+
 ## 1. Goal
 
 A learner on an Android phone with a 1.5 GB daily data cap opens a paid lesson and it starts at once, at the lowest quality, then climbs as far as the connection and their data allow. The same video plays sharp on a laptop. The learner can always pick a quality, and the menu says what each one costs in data. Today one 480p copy and the full original are offered as two MP4 files that anyone holding the link can download.

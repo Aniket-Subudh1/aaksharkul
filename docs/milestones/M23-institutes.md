@@ -13,6 +13,8 @@
 | Env vars | — (`LIVEKIT_EGRESS=on` is already required for recording and is now required for broadcast) |
 | Components | `broadcast-view` (`BroadcastView`, client boundary: player, hand, question box, beacons; 03 §6.4 client-boundary exception) |
 
+> **Changed on 17 Dec 2026** (the plan "Cheap by design", `01-PRODUCT.md` D25 to D30). Live classes and meetings are a paid extra (D27): `live` is on request for every kind, priced above its measured cost (`PROGRESS.md` Q-P11), and its servers are outside the base cost. INS-04 is built within it. One RoomComposite egress reserves 2 to 6 cores a class; before INS-04 is built a two-day trial decides whether a small relay that copies the teacher's stream into HLS, without encoding it again, replaces it (02 §12.3). The relay ships only if a class needs under a tenth of a core, the delay is under 15 seconds, and it plays on Android, iPhone and desktop.
+
 ## 1. Goal
 
 A coaching or training institute runs the same course for many groups at once: a morning and an evening batch, a Hindi and an English batch, this year's and next year's. After M23 an Institute workspace creates a **batch** of a course with a name and dates, fills it with the lessons of an earlier batch in one step (the video files are shared, never copied), adds a few thousand students from a CSV file or a join link, and lets a person look after only the batches they are given.
