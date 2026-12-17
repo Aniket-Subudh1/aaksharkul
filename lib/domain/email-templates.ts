@@ -1,4 +1,5 @@
-import { BRAND } from '@/lib/schemas/common';
+import { plainText, renderRichText } from '@/lib/domain/rich-text';
+import { BRAND, type RichTextDoc } from '@/lib/schemas/common';
 import type { MailSend } from '@/lib/schemas/jobs';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 
@@ -483,6 +484,35 @@ export function studentInvitationEmail(mail: Recipient & { school: School; invit
         paragraph(`${added}.`) +
         paragraph(how) +
         button('Sign in', mail.link) +
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
+// M20 (SMP-06): a course's announcement, to each of its active students, from their workspace. The body is the
+// editor's document: rendered for the HTML part, its words only for the text part.
+export function announcementEmail(
+  mail: Recipient & { school: School; course: string; author: string; title: string; body: RichTextDoc },
+): MailSend {
+  const posted = `${mail.author} posted in ${mail.course}:`;
+  return {
+    to: mail.to,
+    fromName: mail.school.name,
+    subject: subjectOf(`${mail.course}: ${mail.title}`),
+    text:
+      `Hello ${mail.name},\n\n${posted}\n\n${mail.title}\n${plainText(mail.body)}\n\nOpen the course: ${mail.link}` +
+      `\n\n—\n${mail.school.name} · Powered by ${BRAND.product}\n`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: plainText(mail.body).slice(0, 140),
+      label: 'Announcement',
+      heading: mail.title,
+      school: mail.school,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(posted) +
+        `<div style="margin:0 0 14px">${renderRichText(mail.body)}</div>` +
+        button('Open the course', mail.link) +
         fallbackLink(mail.link),
     }),
   };

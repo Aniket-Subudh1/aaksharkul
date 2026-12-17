@@ -7,6 +7,7 @@ import {
   planSectionMove,
   sectionDeadline,
   sectionOpen,
+  stepWindow,
   windowState,
 } from './attempts';
 
@@ -150,5 +151,15 @@ describe('sections (TP-06)', () => {
     ],
   ] as const)('%s', (_, visits, from, to, now, expected) => {
     expect(planSectionMove(rules, visits, from, to, now, end)).toEqual(expected);
+  });
+});
+
+// M20 §10.5.
+describe('stepWindow', () => {
+  it('opens now and closes ten years later, to the minute', () => {
+    expect(stepWindow(new Date('2027-01-01T00:00:00Z'))).toEqual({
+      opensAt: new Date('2027-01-01T00:00:00Z'),
+      closesAt: new Date('2037-01-01T00:00:00Z'),
+    });
   });
 });

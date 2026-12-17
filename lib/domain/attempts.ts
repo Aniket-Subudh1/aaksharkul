@@ -12,6 +12,14 @@ export function windowState({ now, opensAt, closesAt, lateUntil }: Window & { no
   return 'closed';
 }
 
+// M20 (SMP-07): a quiz between lessons never closes while its course is published. Ten years (three leap days) keeps
+// every reader of `closesAt` as it is.
+const STEP_WINDOW_MS = 3653 * 24 * 60 * 60 * 1000;
+
+export function stepWindow(now: Date): { opensAt: Date; closesAt: Date } {
+  return { opensAt: now, closesAt: new Date(now.getTime() + STEP_WINDOW_MS) };
+}
+
 // The attempt ends at the time limit or when hand-ins end, whichever comes first. Extra time for one person
 // (M04b, TP-07) lengthens both.
 export function deadlineAt({

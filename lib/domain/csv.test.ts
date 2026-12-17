@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  buildCourseProgressCsv,
   buildInternalMarksCsv,
   checkEndSemRow,
   formatCsvErrors,
@@ -165,6 +166,41 @@ describe('buildInternalMarksCsv', () => {
       { rollNo: 'R1', name: '=HYPERLINK("x")', courseCode: 'C1', termCode: 'T', internals: {} },
     ]);
     expect(csv.split('\r\n')[1]).toBe(`R1,"'=HYPERLINK(""x"")",C1,T,,,,,,`);
+  });
+});
+
+// M20 §10.6.
+describe('buildCourseProgressCsv', () => {
+  const riya = {
+    name: 'Riya Patel',
+    email: 'riya@example.com',
+    rollNo: '2501CSE007',
+    status: 'active' as const,
+    joinedAt: new Date('2027-01-05T18:40:00Z'),
+    progress: { done: 3, total: 4, pct: 75 },
+    completedAt: null,
+    lastActiveAt: new Date('2027-02-02T04:00:00Z'),
+  };
+
+  it('writes IST days, blanks for missing dates, and no roll number without the structure', () => {
+    expect(buildCourseProgressCsv([riya], { rollNo: false }).split('\r\n')).toEqual([
+      'name,email,status,joined_on,steps_done,steps_total,progress_pct,completed_on,last_active',
+      'Riya Patel,riya@example.com,active,2027-01-06,3,4,75,,2027-02-02',
+    ]);
+  });
+
+  it('adds the roll number with the structure, and sorts by name', () => {
+    const asha = { ...riya, name: 'Asha Rao', rollNo: null, status: 'dropped' as const, completedAt: riya.joinedAt };
+    expect(buildCourseProgressCsv([riya, asha], { rollNo: true }).split('\r\n')).toEqual([
+      'name,email,rollno,status,joined_on,steps_done,steps_total,progress_pct,completed_on,last_active',
+      'Asha Rao,riya@example.com,,dropped,2027-01-06,3,4,75,2027-01-06,2027-02-02',
+      'Riya Patel,riya@example.com,2501CSE007,active,2027-01-06,3,4,75,,2027-02-02',
+    ]);
+  });
+
+  it('escapes a name a spreadsheet would run as a formula', () => {
+    const line = buildCourseProgressCsv([{ ...riya, name: '=SUM(A1)' }], { rollNo: false }).split('\r\n')[1];
+    expect(line.startsWith(`"'=SUM(A1)"`)).toBe(true);
   });
 });
 

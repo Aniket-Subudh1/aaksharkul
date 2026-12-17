@@ -1,7 +1,9 @@
 import Papa from 'papaparse';
 import type { Credits } from '@/lib/domain/catalog';
+import type { CourseProgress } from '@/lib/domain/completion';
 import type { External } from '@/lib/domain/grades';
 import { roundHalfUp } from '@/lib/domain/round';
+import { istDayKey } from '@/lib/domain/time';
 import { BANK_CSV_COLUMNS, BANK_LIMITS, BankCsvRow } from '@/lib/schemas/bank';
 import { COMPONENTS, EndSemCsvRow, EXAM_CSV_COLUMNS, EXAM_LIMITS, type Component } from '@/lib/schemas/exams';
 import { EnrollmentCsvRow } from '@/lib/schemas/structure';
@@ -261,6 +263,55 @@ export function buildInternalMarksCsv(rows: readonly InternalMarksRow[]): string
         '',
         '',
       ]),
+    },
+    { escapeFormulae: true },
+  );
+}
+
+export type CourseProgressRow = {
+  name: string;
+  email: string | null;
+  rollNo: string | null;
+  status: 'active' | 'dropped';
+  joinedAt: Date;
+  progress: Pick<CourseProgress, 'done' | 'total' | 'pct'>;
+  completedAt: Date | null;
+  lastActiveAt: Date | null;
+};
+
+// M20 (SMP-09): a course's students and how far each has got, sorted by name. Dates are IST days, blank when there is
+// none; the roll number only where the workspace has the academic structure. A cell a spreadsheet would run as a
+// formula is escaped.
+export function buildCourseProgressCsv(rows: readonly CourseProgressRow[], { rollNo }: { rollNo: boolean }): string {
+  const day = (date: Date | null) => (date ? istDayKey(date) : '');
+  return Papa.unparse(
+    {
+      fields: [
+        'name',
+        'email',
+        ...(rollNo ? ['rollno'] : []),
+        'status',
+        'joined_on',
+        'steps_done',
+        'steps_total',
+        'progress_pct',
+        'completed_on',
+        'last_active',
+      ],
+      data: [...rows]
+        .sort((a, b) => a.name.localeCompare(b.name, 'en'))
+        .map((r) => [
+          r.name,
+          r.email ?? '',
+          ...(rollNo ? [r.rollNo ?? ''] : []),
+          r.status,
+          day(r.joinedAt),
+          r.progress.done,
+          r.progress.total,
+          r.progress.pct,
+          day(r.completedAt),
+          day(r.lastActiveAt),
+        ]),
     },
     { escapeFormulae: true },
   );

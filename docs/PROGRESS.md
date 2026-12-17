@@ -1121,3 +1121,15 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — none new.
 
 **Verification** — `MONGODB_URI=<a new local database> npx tsx --env-file=.env.e2e --conditions=react-server scripts/sync-indexes.ts` on an empty database: every index built, 43 collections; the five new indexes are there with their partial filters (the two id filters are ObjectIds, not strings), and `explain()` picks each one for its lookup (a code, a join token, a quiz step, a class, a course's announcements). `npm run db:indexes:e2e` on `lms_e2e`: `workspaceId_1_code_1` and `courseId_1_termId_1_batchId_1_section_1` dropped, the new names built. `npx vitest run lib/schemas/course.test.ts`: 9 of 9. `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 807 of 807. `npm run test:integration`: 574 of 574, including `lib/models/tenant.test.ts`'s unique-key rule.
+
+### 2026-12-18 · M20/T3 · Claude Code
+
+**Created** — New, each with its test beside it: `lib/domain/words.ts` (`wordsFor`: a run, its teacher and the page of people named for an Individual, an Institute or a University), `lib/domain/course-checklist.ts` (`courseChecklist`: the five steps, what is missing, whether it can be published), `lib/domain/completion.ts` (`videoDone`, `courseProgress`, `completionDate`). Changed: `lib/domain/attempts.ts` (`stepWindow`: a quiz step opens now and closes ten years later), `lib/domain/csv.ts` (`buildCourseProgressCsv`), `lib/domain/email-templates.ts` (`announcementEmail`, from the workspace, the body rendered as on the lesson page and as plain words in the text part), their tests, `docs/03-ENGINEERING.md` §4.8 (the progress file).
+
+**Not done** — Nothing calls these yet: the checklist and the words reach screens in T13 to T15, `videoDone` replaces the beacon's own rule in T7, the e-mail is sent by T9's fan-out, the file is served by T10.
+
+**Assumptions** — A progress file's row carries its `courseProgress` result rather than the steps themselves, so the export reads counts once per student. The announcement e-mail's preview line is the first 140 characters of its words.
+
+**Open questions** — none new.
+
+**Verification** — Every vector of M20 §10.2 to §10.6 is a test case: `npx vitest run lib/domain/{words,course-checklist,completion,attempts,csv,email-templates}.test.ts`, 96 of 96 (Riya Patel's line, 200 ÷ 3 = 66.67, the leap days to 1 Jan 2037, a `<script>` in an announcement's title and body escaped). `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 828 of 828.

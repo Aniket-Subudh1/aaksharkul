@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   accountExistsEmail,
   addedEmail,
+  announcementEmail,
   coursePlanEmail,
   guestCodeEmail,
   invitationEmail,
@@ -240,5 +241,39 @@ describe('email templates', () => {
     expect(mail.html).not.toContain('<script>');
     expect(mail.text).toContain('Residue <script>alert(1)</script>');
     expect(mail.text).toContain('Practical: Plot <poles>');
+  });
+});
+
+// M20 T3.
+describe('announcementEmail', () => {
+  const mail = announcementEmail({
+    to: 'asha@example.org',
+    name: 'Asha',
+    link: 'https://physics.lms.example.org/courses/abc',
+    school: { name: "Asha's Physics Classes", kind: 'individual' },
+    course: 'Spoken English',
+    author: 'Meera Iyer',
+    title: 'Class moved <script>alert(1)</script>',
+    body: {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'We meet on <b>Friday</b> instead.' }] }],
+    },
+  });
+
+  it('escapes the title and the body in the HTML part', () => {
+    expect(mail.html).not.toContain('<script>');
+    expect(mail.html).toContain('Class moved &#60;script&#62;');
+    expect(mail.html).toContain('We meet on &lt;b&gt;Friday&lt;/b&gt; instead.');
+  });
+
+  it('comes from the workspace, with the words in the text part and a button to the course', () => {
+    expect(mail).toMatchObject({
+      fromName: "Asha's Physics Classes",
+      subject: 'Spoken English: Class moved <script>alert(1)</script>',
+    });
+    expect(mail.text).toContain('Meera Iyer posted in Spoken English:');
+    expect(mail.text).toContain('We meet on <b>Friday</b> instead.');
+    expect(mail.text).toContain('Open the course: https://physics.lms.example.org/courses/abc');
+    expect(mail.html).toContain('Open the course');
   });
 });
