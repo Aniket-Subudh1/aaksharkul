@@ -111,3 +111,12 @@ export function daysBetween(from: string, to: string): string[] {
 }
 
 export const daysAgo = (today: string, n: number) => shift(today, -n);
+
+// Round ticks for a chart's axis from 0 past `max`: four steps of 1, 2 or 5 times a power of ten.
+export function niceTicks(max: number, steps = 4): number[] {
+  if (max <= 0) return [0, 1];
+  const raw = max / steps;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = ([1, 2, 5, 10].find((m) => m * power >= raw) ?? 10) * power;
+  return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
+}

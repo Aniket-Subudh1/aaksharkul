@@ -64,7 +64,7 @@ export async function keepWorkspace(token: string): Promise<{ name: string }> {
   );
   const asker = await User.findById(found.transfer.askedBy, { name: 1, email: 1 }).lean();
   if (asker?.email) {
-    const link = new URL(`/platform?workspace=${id}`, env().APP_URL).href;
+    const link = new URL(`/platform/workspaces?workspace=${id}`, env().APP_URL).href;
     await mailQueue().add(
       'send',
       transferStoppedEmail({ to: asker.email, name: asker.name, workspace: found.name, link }),

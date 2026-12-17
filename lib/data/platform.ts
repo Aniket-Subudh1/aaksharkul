@@ -2,7 +2,12 @@ import 'server-only';
 import { isValidObjectId, Types } from 'mongoose';
 import { requirePlatform } from '@/lib/auth/session';
 import { db } from '@/lib/db';
+import { daysAgo, streakOfDays, weekOf } from '@/lib/domain/activity';
+import { istDateToDate, istDayKey } from '@/lib/domain/time';
+import { ActivityDay } from '@/lib/models/activity-day';
+import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Membership } from '@/lib/models/membership';
+import { PlatformDay } from '@/lib/models/platform-day';
 import { Offering } from '@/lib/models/offering';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
@@ -10,7 +15,7 @@ import { computeQueue, mailQueue, mediaQueue, syncQueue } from '@/lib/queue';
 import { pageSize } from '@/lib/schemas/common';
 import type { ModuleKey, WorkspaceKind } from '@/lib/schemas/modules';
 import type { WORKSPACE_STATUSES } from '@/lib/schemas/workspace';
-import { acrossWorkspaces, jobWorkspace } from '@/lib/tenancy';
+import { acrossWorkspaces, jobWorkspace, withWorkspace } from '@/lib/tenancy';
 
 // M19 T9 (WSP-09, J8, 02 §9.5): what the superadmin's console reads, over every workspace.
 
@@ -25,6 +30,9 @@ export type WorkspaceRow = {
   members: number;
   courses: number;
   createdAt: Date;
+  // People who learned there, today and in each of the last 12 weeks (a sum of each day's), oldest first.
+  learnersToday: number;
+  trend: number[];
 };
 
 // How many people (those let in only by a test's link left out) and courses each workspace has: a page's at a time.
@@ -39,6 +47,29 @@ async function countsOf(ids: Types.ObjectId[]) {
   );
   const by = (counts: Count[]) => new Map(counts.map((c) => [String(c._id), c.n]));
   return { members: by(members), courses: by(courses) };
+}
+
+const WEEKS = 12;
+
+// Each workspace's learners from its daily summary: today's, and the sum of each day's in each of the last 12 weeks.
+async function trendsOf(ids: Types.ObjectId[], today: string) {
+  const from = daysAgo(weekOf(today), 7 * (WEEKS - 1));
+  const rows = await acrossWorkspaces(() =>
+    ActivityDay.find(
+      { workspaceId: { $in: ids }, day: { $gte: from } },
+      { workspaceId: 1, day: 1, learners: 1 },
+    ).lean(),
+  );
+  const out = new Map<string, { today: number; trend: number[] }>();
+  for (const row of rows) {
+    const key = String(row.workspaceId);
+    const entry = out.get(key) ?? { today: 0, trend: Array<number>(WEEKS).fill(0) };
+    const week = Math.floor((Date.parse(row.day) - Date.parse(from)) / (7 * 86_400_000));
+    if (entry.trend[week] !== undefined) entry.trend[week] += row.learners;
+    if (row.day === today) entry.today = row.learners;
+    out.set(key, entry);
+  }
+  return out;
 }
 
 // Newest first; a word is looked for in names and addresses.
@@ -64,9 +95,12 @@ export async function listWorkspaces(filter: {
       .lean(),
     Workspace.countDocuments(query),
   ]);
-  const { members, courses } = await countsOf(docs.map((w) => w._id));
+  const ids = docs.map((w) => w._id);
+  const [{ members, courses }, trends] = await Promise.all([countsOf(ids), trendsOf(ids, istDayKey(new Date()))]);
   return {
     rows: docs.map((w) => ({
+      learnersToday: trends.get(String(w._id))?.today ?? 0,
+      trend: trends.get(String(w._id))?.trend ?? Array<number>(WEEKS).fill(0),
       id: String(w._id),
       name: w.name,
       slug: w.slug,
@@ -82,22 +116,51 @@ export async function listWorkspaces(filter: {
 
 export type WorkspaceDetail = WorkspaceRow & {
   modules: ModuleKey[];
+  joinedThisWeek: number;
+  learnedThisWeek: number;
+  // Learners each day over the last 12 weeks, oldest first; the day-by-day calendar's days, with its shade; the streak.
+  daily: { day: string; learners: number }[];
+  days: Record<string, number>;
+  busiest: number;
+  streak: { current: number; best: number };
   suspendedReason: string | null;
   owner: { name: string; email: string | null };
   transfer: { to: string; reason: string; askedAt: Date; readyAt: Date } | null;
 };
 
-// One workspace, for its side panel (`/platform?workspace=<id>`). Null when there is none.
+// One workspace, for its window (`/platform/workspaces?workspace=<id>`). Null when there is none.
 export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> {
   await requirePlatform();
   if (!isValidObjectId(id)) return null;
   await db();
   const w = await Workspace.findById(id).lean();
   if (!w) return null;
-  const [{ members, courses }, people] = await Promise.all([
+  const today = istDayKey(new Date());
+  const monday = Types.ObjectId.createFromTime(istDateToDate(weekOf(today)).getTime() / 1000);
+  const [{ members, courses }, people, trends, year, week] = await Promise.all([
     countsOf([w._id]),
     User.find({ _id: { $in: [w.ownerId, w.transfer?.toUserId ?? w.ownerId] } }, { name: 1, email: 1 }).lean(),
+    trendsOf([w._id], today),
+    withWorkspace(id, () =>
+      ActivityDay.find({ day: { $gte: daysAgo(today, 7 * 35) } }, { day: 1, learners: 1 }).lean(),
+    ),
+    withWorkspace(id, () =>
+      Promise.all([
+        Membership.countDocuments({ candidate: false, _id: { $gte: monday } }),
+        EngagementDaily.aggregate<{ n: number }>([
+          { $match: { day: { $gte: weekOf(today) } } },
+          { $group: { _id: '$studentId' } },
+          { $count: 'n' },
+        ]),
+      ]),
+    ),
   ]);
+  const byDay = new Map(year.map((r) => [r.day, r.learners]));
+  const busiest = Math.max(0, ...byDay.values());
+  const daily = Array.from({ length: 7 * WEEKS }, (_, i) => {
+    const day = daysAgo(today, 7 * WEEKS - 1 - i);
+    return { day, learners: byDay.get(day) ?? 0 };
+  });
   const who = (userId: Types.ObjectId) => people.find((p) => p._id.equals(userId));
   const owner = who(w.ownerId);
   return {
@@ -110,6 +173,14 @@ export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> 
     courses: courses.get(id) ?? 0,
     createdAt: w.createdAt,
     modules: w.modules,
+    learnersToday: trends.get(id)?.today ?? 0,
+    trend: trends.get(id)?.trend ?? Array<number>(WEEKS).fill(0),
+    joinedThisWeek: week[0],
+    learnedThisWeek: week[1][0]?.n ?? 0,
+    daily,
+    days: Object.fromEntries(byDay),
+    busiest,
+    streak: streakOfDays(new Set([...byDay].flatMap(([day, n]) => (n > 0 ? [day] : []))), today),
     suspendedReason: w.status === 'suspended' ? (w.suspendedReason ?? null) : null,
     owner: { name: owner?.name ?? 'An account that is gone', email: owner?.email ?? null },
     transfer: w.transfer
@@ -182,5 +253,85 @@ export async function queueHealth(): Promise<QueueHealth> {
           : [],
       ),
     ),
+  };
+}
+
+export type PlatformOverview = {
+  workspaces: { total: number; newThisMonth: number; weekly: number[] };
+  accounts: { total: number; newThisWeek: number; growth: number[]; weeks: string[] };
+  learnersToday: number;
+  activeToday: number;
+  members: Record<WorkspaceKind, number> & { workspaces: Record<WorkspaceKind, number> };
+  // Learners on each day of the last year, and the busiest day's count, which the calendar's shades are scaled to.
+  days: Record<string, number>;
+  busiest: number;
+  streak: { current: number; best: number };
+  bestDay: { day: string; learners: number } | null;
+  failed: { count: number; lastAt: Date | null };
+};
+
+const startOf = (day: string) => Types.ObjectId.createFromTime(istDateToDate(day).getTime() / 1000);
+
+// J8's overview: the platform at a glance, from counts that stay cheap at any size (accounts by the range of their ids,
+// learning from the daily summary).
+export async function getPlatformOverview(): Promise<PlatformOverview> {
+  await requirePlatform();
+  await db();
+  const today = istDayKey(new Date());
+  const weeks = Array.from({ length: WEEKS }, (_, i) => daysAgo(weekOf(today), 7 * (WEEKS - 1 - i)));
+  const between = (from: string, to?: string) => ({ _id: { $gte: startOf(from), ...(to && { $lt: startOf(to) }) } });
+  const [workspaceTotal, accountTotal, workspaceWeeks, accountWeeks, days, kinds, health] = await Promise.all([
+    Workspace.countDocuments({}),
+    User.estimatedDocumentCount(),
+    Promise.all(weeks.map((w, i) => Workspace.countDocuments(between(w, weeks[i + 1])))),
+    Promise.all(weeks.map((w, i) => User.countDocuments(between(w, weeks[i + 1])))),
+    PlatformDay.find({ _id: { $gte: daysAgo(today, 7 * 52) } }).lean(),
+    Workspace.aggregate<{ _id: WorkspaceKind; n: number }>([{ $group: { _id: '$kind', n: { $sum: 1 } } }]),
+    Promise.all(
+      QUEUE_NAMES.map(async (name) => ({
+        count: await queueOf(name).getFailedCount(),
+        last: await queueOf(name).getFailed(0, 0),
+      })),
+    ),
+  ]);
+  const newer = (list: number[], i: number) => list.slice(i + 1).reduce((a, b) => a + b, 0);
+  const byDay = new Map(days.map((d) => [d._id, d.learners]));
+  const busiest = Math.max(0, ...byDay.values());
+  const best = days.reduce<{ day: string; learners: number } | null>(
+    (top, d) => (d.learners > (top?.learners ?? 0) ? { day: d._id, learners: d.learners } : top),
+    null,
+  );
+  const todays = days.find((d) => d._id === today);
+  const lastAt = Math.max(0, ...health.flatMap((q) => q.last.map((job) => job?.finishedOn ?? 0)));
+  const kindCount = (k: WorkspaceKind) => kinds.find((x) => x._id === k)?.n ?? 0;
+  return {
+    workspaces: {
+      total: workspaceTotal,
+      newThisMonth: workspaceWeeks.slice(-4).reduce((a, b) => a + b, 0),
+      weekly: workspaceWeeks.map((_, i) => workspaceTotal - newer(workspaceWeeks, i)),
+    },
+    accounts: {
+      total: accountTotal,
+      newThisWeek: accountWeeks[accountWeeks.length - 1] ?? 0,
+      growth: accountWeeks.map((_, i) => Math.max(0, accountTotal - newer(accountWeeks, i))),
+      weeks,
+    },
+    learnersToday: todays?.learners ?? 0,
+    activeToday: todays?.workspaces ?? 0,
+    members: {
+      individual: todays?.members?.individual ?? 0,
+      institute: todays?.members?.institute ?? 0,
+      university: todays?.members?.university ?? 0,
+      workspaces: {
+        individual: kindCount('individual'),
+        institute: kindCount('institute'),
+        university: kindCount('university'),
+      },
+    },
+    days: Object.fromEntries(byDay),
+    busiest,
+    streak: streakOfDays(new Set(days.flatMap((d) => (d.learners > 0 ? [d._id] : []))), today),
+    bestDay: best,
+    failed: { count: health.reduce((a, q) => a + q.count, 0), lastAt: lastAt > 0 ? new Date(lastAt) : null },
   };
 }

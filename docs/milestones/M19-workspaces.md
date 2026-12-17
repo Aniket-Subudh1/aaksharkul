@@ -9,7 +9,7 @@
 | Modules | None gated yet. `lib/schemas/modules.ts` is created with the 15 keys, their names on screen and each kind's starting set (01 §6.3); M20 adds the rest of the registry and the gating |
 | Permissions | The 22 keys of T3 and the six of WSP-14 (T8), 28 in all (01 §7.2, `lib/schemas/permissions.ts`); the presets of 01 §7.3, three of them new in T8 |
 | Collections | New: `workspaces`, `memberships`, `roles`. Changed: `users` (loses roles and structure fields; its e-mail becomes optional; gains `platformRoles`, and `phone` in M21), `auditlogs` (gains `entryId`), `settings` (one per workspace and key), `otps` (gains `purpose` and `contextId`), and every tenant-owned collection (gains `workspaceId`) |
-| Routes | New: `(auth)/signup`, `(auth)/switch` (route handler), `(auth)/sign-in` (a workspace's address), `(auth)/hop` with `hop/issue` and `hop/finish` (route handlers), `(app)/people`, `(app)/people/roles`, `(app)/learning`, `(platform)/platform`, `(platform)/platform/health`. Changed: every page and action (permissions); `proxy.ts`; `/notifications`; `/api/mobile/v1/me`, `/api/mobile/v1/me/workspace` (new), `/api/mobile/v1/auth/{code,confirm,pin}` (new). Removed: `(app)/admin/users/**`, `(app)/admin/imports/**`, `(app)/admin/integrations` |
+| Routes | New: `(auth)/signup`, `(auth)/switch` (route handler), `(auth)/sign-in` (a workspace's address), `(auth)/hop` with `hop/issue` and `hop/finish` (route handlers), `(app)/people`, `(app)/people/roles`, `(app)/learning`, `(platform)/platform`, `(platform)/platform/workspaces`, `(platform)/platform/health`, `(auth)/keep`. Changed: every page and action (permissions); `proxy.ts`; `/notifications`; `/api/mobile/v1/me`, `/api/mobile/v1/me/workspace` (new), `/api/mobile/v1/auth/{code,confirm,pin}` (new). Removed: `(app)/admin/users/**`, `(app)/admin/imports/**`, `(app)/admin/integrations` |
 | Packages | — (`happy-dom` stays: `@tiptap/html`'s server renderer needs it) |
 | Env vars | Removed: `COURSEWARE_URL`. Added: `SITE_DOMAIN` (optional; the main site's host without it) |
 | Components | Primitives added on first use: `checkbox`, `radio-group` (shadcn/ui, pinned version in 03 §1). Inventory: `auth-screen`, `school-art`, `school-board` (T7), `lockup` (T7b), `side-panel` (T8); the switcher lives inside `components/app-nav.tsx` |
@@ -168,15 +168,15 @@ A row on **People** opens the person in a side panel: name, e-mail, roles, scope
 
 ### J8 · The superadmin
 
-1. `/platform`, tab **Workspaces**: name, kind, status label, members, courses, created. Search and filters by kind and status. Main button **New workspace**.
+1. `/platform` opens on **Overview**: the platform at a glance (workspaces, accounts, who learned today, failed jobs, a year of learning day by day, the newest workspaces). **Workspaces** (`/platform/workspaces`): name, kind, people, learning over 12 weeks, learned today, status label, created. Search and filters by kind and status. Main button **New workspace**.
 2. **New workspace** opens a modal: **Name** (1), **Kind** (2) as radio buttons (Individual, Institute, University, each with one line), **Owner's e-mail** (3). Button **Create workspace**. The owner gets an invitation.
-3. A row opens the workspace in a side panel: slug, kind, modules, status, owner, created, members, courses. Actions:
-   - **Change kind**: a modal with the three kinds; "The modules will be set to this kind's starting set. You can change them after."
-   - **Modules**: a modal with one checkbox per module and its line from 01 §6.3; Courses is always on.
-   - **Suspend**: a modal with **Reason** (text area). "Its members cannot use it and its public pages are hidden until you restore it." Button **Suspend workspace**. **Restore** reverses it.
-   - **Enter workspace**: a modal with **Reason**. Button **Enter Asha's Physics Classes**. Inside, every page shows the banner "You are inside Asha's Physics Classes as the platform's superadmin. This visit is recorded." with **Leave**. The visit ends after an hour.
-   - **Transfer to another owner** (WSP-18): a modal with **New owner's e-mail** (someone who already works in the workspace) and **Reason**. "The owner is told by e-mail and has 7 days to object. After that you can complete it here." Button **Tell the owner**. The panel then says "Transfer to Meera asked for on 17 Dec 2026. It can be completed from 24 Dec 2026." with **Cancel the transfer** and, from that day, **Complete the transfer**. The owner's e-mail has **Keep my workspace**, which cancels it and tells the superadmin.
-4. Tab **Health**: queues, waiting and failed jobs, with **Retry** on a failed job.
+3. A row opens the workspace in a window of its own (the look the owner approved on 17 Dec 2026; 04-UX UX-12): on the left its building, name, address, kind and status with **Enter workspace**, **Change kind** and **Suspend** or **Restore**; on the right its members, courses and learners, learning each day for 12 weeks, 34 weeks day by day with the streak, what it has, and its owner. Each action below opens inside the same window (UX-07) with **Back**, and returns to it when done:
+   - **Change kind**: the three kinds; "The modules will be set to this kind's starting set. You can change them after."
+   - **Modules** (**Change** beside "What it has"): one checkbox per module and its line from 01 §6.3; Courses is always on.
+   - **Suspend**: **Reason** (text area). "Its members cannot use it and its public pages are hidden until you restore it." Button **Suspend workspace**. **Restore** reverses it.
+   - **Enter workspace**: **Reason**. Button **Enter Asha's Physics Classes**. Inside, every page shows the banner "You are inside Asha's Physics Classes as the platform's superadmin. This visit is recorded." with **Leave**. The visit ends after an hour.
+   - **Transfer to another owner** (WSP-18): **New owner's e-mail** (someone who already works in the workspace) and **Reason**. "The owner is told by e-mail and has 7 days to object. After that you can complete it here." Button **Tell the owner**. The window then says "Transfer to Meera asked for on 17 Dec 2026. It can be completed from 24 Dec 2026." with **Cancel the transfer** and, from that day, **Complete the transfer**. The owner's e-mail has **Keep my workspace**, which cancels it and tells the superadmin.
+4. **Health**: queues, waiting and failed jobs, with **Retry** on a failed job.
 
 ### J9 · A new student at the teacher's address (3 entries)
 
@@ -493,9 +493,10 @@ M19 changes only what they read: the viewer's notifications from every workspace
 
 ### 7.7 `(platform)/platform` — superadmin only
 
-- Own layout without the workspace menu; title **Platform**; tabs **Workspaces** and **Health**.
-- **Workspaces**: list, a page at a time (04-UX §4); search; **Kind** and **Status** dropdowns; columns name, kind, status label, members, courses, created (UX-23). Main button **New workspace** (modal: text box, radio buttons, e-mail box; 3 fields).
-- A row opens the side panel of J8 step 3, address `/platform?workspace=<id>`. **Change kind** (radio modal), **Modules** (checkbox modal), **Suspend** (text area modal with a confirm-style button, UX-27), **Restore** (small confirm), **Enter workspace** (text area modal).
+- Own layout without the workspace menu; our name with **Platform**, and **Overview**, **Workspaces** and **Health** in the top bar.
+- **Overview** (`/platform`): J8 step 1, from counts that stay cheap at any size (accounts by the range of their ids, learning from the daily summary `PlatformDay`).
+- **Workspaces** (`/platform/workspaces`): list, a page at a time (04-UX §4); search; **Kind** and **Status** dropdowns; columns name, kind, people, the last 12 weeks, learned today, status label, created (UX-23). Main button **New workspace** (modal: text box, radio cards, e-mail box; 3 fields).
+- A row opens the window of J8 step 3, address `/platform/workspaces?workspace=<id>`; its changes open inside it at `&do=kind|modules|enter|suspend|restore|transfer` (radio cards, checkboxes, text areas; **Suspend workspace** is red, UX-27). Entering loads the workspace's home as a page of its own.
 - **Health** (`/platform/health`): today's `app/(app)/admin/integrations` content (queues and failed jobs) moved here; **Retry** per failed job.
 - Regions: **live** (status and counts are access and operational facts).
 
@@ -1054,7 +1055,7 @@ Vendor `checkbox` and `radio-group` from shadcn/ui at the pinned version (03 §6
 
 ### T9 · The superadmin console
 
-1. The console (J8), `platformRoles`, entering a workspace, the banner. As built so far, its server side: `lib/data/platform.ts`, `app/(platform)/platform/actions.ts`, `scripts/create-superadmin.ts`, `platformAction` and `requirePlatform`.
+1. The console (J8), `platformRoles`, entering a workspace, the banner. As built: `lib/data/platform.ts`, `app/(platform)/**`, `scripts/create-superadmin.ts`, `platformAction` and `requirePlatform`; the black bar with **Leave** in `app/(app)/layout.tsx`, and **Platform console** in the account menu for the superadmin. The screens follow the look approved on 17 Dec 2026: an overview, the list, and each workspace in a window whose changes open inside it (`?workspace=<id>&do=…`). The test seed (`--e2e`) has a superadmin, `platform@seed.example.test`, who belongs to no workspace; `tests/e2e/platform.spec.ts` walks J8.
    - A visit is the session's `entry`: the audit row that opened it, the workspace and when. It stands in for a membership, with every permission of the modules that are on; People weighs it as everything but being the owner. It may be to a suspended workspace. Switching workspace ends it.
    - Rows written during a visit carry `entryId`, and those and the console's own carry `support`: the activity log says "Platform support" (Q7, as recommended) and the row keeps whose account it was.
    - Someone whose workspace is suspended is told on `/not-a-member`, with their other workspaces; one they were not working in never holds them up.
@@ -1133,7 +1134,7 @@ Vendor `checkbox` and `radio-group` from shadcn/ui at the pinned version (03 §6
 | AC-M19-11 | My learning lists enrolments of every workspace and opens each in its own | e2e J7 |
 | AC-M19-12 | The grep of §T2 prints nothing; Imports and Integrations are gone | command |
 | AC-M19-13 | A mobile token carries the workspace; another workspace's records are not found through it | integration |
-| AC-M19-14 | People, Roles, My learning and the console follow 04-UX: no field open on load, new and edit in modals, row details in side panels, no pills as controls | a person, then M20's automated check |
+| AC-M19-14 | People, Roles, My learning and the console follow 04-UX: no field open on load, new and edit in modals, row details in side panels (the console's workspace in its window), no pills as controls | a person, then M20's automated check |
 | AC-M19-15 | No `roles` list or `roles.includes` remains; every action states `can` | command + typecheck |
 | AC-M19-16 | The load bar holds on the spread seed | k6 |
 | AC-M19-17 | A new student signs in at a workspace's address with an e-mail and a code and sees only that workspace: no other name, no switcher, no "Create a workspace", and our name only at the foot | e2e J9, a person |

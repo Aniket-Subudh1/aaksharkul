@@ -253,6 +253,17 @@ await withWorkspace(String(workspace._id), async () => {
       },
     })),
   );
+  // M19 T9 (tests/e2e/platform.spec.ts): the platform's superadmin, who belongs to no workspace.
+  if (e2e && passwordHash) {
+    await User.updateOne(
+      { email: 'platform@seed.example.test' },
+      {
+        $setOnInsert: { name: 'Sam Superadmin', email: 'platform@seed.example.test', sessionVersion: 1 },
+        $set: { passwordHash, status: 'active', platformRoles: ['superadmin'] },
+      },
+      { upsert: true },
+    );
+  }
   const accounts = await User.find({ email: { $in: people.map((p) => p.email) } }, { email: 1 }).lean();
   const accountOf = new Map(accounts.map((a) => [a.email, a._id]));
   const ownerOf = people.find((p) => p.presets.includes('admin')) ?? people.find((p) => p.presets.includes('hod'));

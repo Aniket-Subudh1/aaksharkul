@@ -52,6 +52,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     'lib/data/results.ts',
     'lib/data/test-links.ts',
     'lib/data/workspaces.ts',
+    'tests/integration/activity.test.ts',
     'tests/integration/tenancy.test.ts',
   ],
   setFallbackWorkspace: ['tests/setup.ts', 'tests/integration/tenancy.test.ts'],

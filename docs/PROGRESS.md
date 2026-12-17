@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T8 committed. Next: T9, the superadmin console |
+| M19 Workspaces and roles | In progress | T0 to T8 committed; T9's console committed in the new look. Next: T9's code on a new browser, then the homes and the rest of the app in the new look |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -62,6 +62,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q12 | Which domain carries the addresses (with Q-P4, and M25 Q3: a second domain for them?) | @owner | The platform's own domain; for the test server until then, a wildcard record `*.lms` with Caddy's certificates | students signing in off this machine |
 | M19 Q13 | The proxy in front of the test server overwrites `X-Forwarded-Host` and sets the client's address from `CF-Connecting-IP` | @dev | With the first deploy of T7b | the limits that count by network |
 | M19 Q14 | How long the student app stays signed in (12 hours today) | @owner | 30 days, as on an address, when the app adds sign-in by code | the app's release |
+| M19 Q15 | The milestone deletes `admin/integrations`, but it holds the workspace's GitHub and exam-section settings, which have no other home until M20's Settings. Kept, with the workspace's own failed jobs (M19-A13); the platform's are on `/platform/health` | @dev | Move its two sections into Settings in M20, then delete it | M20 Settings |
 | M19 Q9 | A standalone test is its owners' alone, so an Admin no longer sees or edits a teacher's. Keep? | @owner | Settled 17 Dec 2026: `tests.manage`, helpers and a shared question bank, in M20b (TST-03) | — |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -113,6 +114,10 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A28 | IDs made in a day: 500 for an Individual workspace, 10,000 for the others | M19 T8 | the owner, with Q5's invitation limits |
 | M19-A29 | Changing one's e-mail ends the account's other sign-ins, as changing the password does | M19 T8 | — |
 | M19-A30 | Moving to another e-mail keeps or leaves all of a person's attempts at a test together, and a membership that was moved can no longer be changed, restored or removed | M19 T8 | — |
+| M19-A31 | The console's workspace window shows members, courses and today's learners, and learning each day, not hand-ins: submissions have no index by workspace to count them cheaply | M19 T9 | the owner, on seeing it |
+| M19-A32 | Health shows each queue's counts now, without the small trend of the mock-up: no history of queue sizes is kept | M19 T9 | — |
+| M19-A33 | The overview's accounts are the collection's estimated count, and each week's new accounts are counted by the range of their ids, so an account made and deleted in a week is not counted | M19 T9 | — |
+| M19-A34 | The test seed's superadmin, `platform@seed.example.test`, belongs to no workspace, so signing in opens the console | M19 T9 | — |
 | M20b-A1 | A paper is stored once (`papers`) and an attempt keeps references with its own order of options, instead of a copy of every question | M20b §5.2 | T3's measurement |
 | M20b-A2 | "Only courses" turns `tests` off; quizzes and assignments inside a course (`assessments`) stay; turning tests off is refused while a test is open | M20b §4 J1 | the owner, when reviewing the mock-up |
 | M21-A1 | The gateway's window opens on the main site's `/pay/[ref]` only: the gateway checks the site it was opened from, and addresses appear in an instant | M21 §9.2 | M21 T5 step 1 |
@@ -471,3 +476,32 @@ Asked: "Once this is finished automatically start doing next one by one"; then "
 - `members.spec.ts` failed once, early on, out of some twenty runs, and the step was not recorded; five runs on a fresh server and five in a row passed.
 - The slips were printed to PDF on A4 and on Letter: ten to a page, two pages for twelve. Every new dialog was photographed at 1366×768 and on a phone; none scrolls.
 - A person still has to look at: the slips from a real printer, and the milestone's checklist for People.
+
+### 2026-12-17 · M19/T9 console · Claude Code
+
+Asked: "no start the next part"; on the mock-ups, a modal instead of the side panel, "much better and visually pleasing with import graphs, stats something like streak section and a work calender"; then "yes build it, and give the whole app this look".
+
+**Created** — three commits on local `main`.
+- `8e32b37` **The console's server side** (WSP-09, -10, -18): `platformRoles`, the visit (`entry`) in the session, `requirePlatform` and `platformAction`, `lib/data/platform.ts`, `lib/data/ownership.ts`, `app/(platform)/platform/actions.ts`, `lib/auth/keep.ts`, `app/(auth)/keep/actions.ts`, `scripts/create-superadmin.ts`, the transfer e-mails, the not-a-member page for a suspended workspace; `tests/integration/platform.test.ts` (new).
+- `9030f63` **The new look's shared pieces**: `components/charts.tsx` and `components/welcome.tsx` (new, 03 §6.4); `lib/domain/activity.ts` with its test; the daily summaries `ActivityDay` and `PlatformDay` with the jobs `activityDay` and `platformDay` (02 §7.4); the chart, heat and welcome colours in `app/globals.css`.
+- This commit: **The console's screens**. `app/(platform)/layout.tsx`, `platform-nav.tsx`; `platform/page.tsx` (the overview), `workspace-rows.tsx`, `new-workspace.tsx`, `kind-choice.tsx`; `platform/workspaces/page.tsx` with `workspace-window.tsx` (the workspace's window, its changes inside it); `platform/health/page.tsx`; `app/(auth)/keep/page.tsx` (all new). The black bar with **Leave** in `app/(app)/layout.tsx`; **Platform console** in the account menu (`components/app-nav.tsx`); `/keep` opens signed out, on the main site only (`proxy.ts`); the e-mail that says the owner kept their workspace links to its window. `niceTicks` in `lib/domain/activity.ts`. The test seed's superadmin (`scripts/seed.ts`, `--e2e` only); `tests/e2e/platform.spec.ts` (new).
+- Docs: M19 J8, §7.7 and the routes; 04-UX UX-12 (the window, an exception the owner approved); M26's references to the old side panel.
+
+**Fixed on the way**
+- `lib/tenancy.test.ts` had failed since `9030f63`: the activity integration test clears its summaries across workspaces and was not on the list of files allowed to.
+
+**Not done**
+- The code on a new browser (WSP-19, §8.12): the next commit, `M19(device)`.
+- `admin/integrations` is not deleted (M19 Q15).
+- Against the mock-ups: no hand-ins in the window (M19-A31), no trends on Health (M19-A32), and the list's "Last active" is "Learned today", from the daily summary.
+- The charts are flat until the worker has run once: its first sweep fills a year of each workspace's summary.
+- Nothing is pushed.
+
+**Assumptions** — M19-A31 to M19-A34 (§4).
+**Open questions** — M19 Q15 (§3).
+**Verification**
+- `npm run check`: lint 0 errors with the 2 known warnings, types clean, 762 unit tests pass.
+- `npm run test:integration`: 45 files, 545 of 545.
+- Browser suite on a recreated `lms_e2e`: `platform`, `workspaces`, `auth`, `door`, `members`, `signup` and `navigation`, 21 of 21. The new spec changes what Evening Coding Club has and suspends it, putting both back, and enters Demo University with a reason: the bar shows on every page, the activity log names "Platform support" and not the person, and **Leave** returns to the console.
+- Screenshots at 1366×768 and 390×844 of the overview, the list, the window and each of its forms, a waiting transfer, Health and the bar inside a workspace, compared with the mock-ups. Corrected after looking: the overview ran off the side of a phone, the year's calendar was too small to read there (it now scrolls, opening at today), and the window's owner row needed a scroll.
+- A person still has to look at: the console on a real phone, and a workspace with months of learning, which the test data does not have.

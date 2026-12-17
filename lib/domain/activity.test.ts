@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { calendarGrid, dayPoints, heatOf, heatScaled, streakOfDays, streakOfWeeks, weekDots } from './activity';
+import {
+  calendarGrid,
+  dayPoints,
+  heatOf,
+  heatScaled,
+  niceTicks,
+  streakOfDays,
+  streakOfWeeks,
+  weekDots,
+} from './activity';
 
 const set = (...days: string[]) => new Set(days);
 
@@ -79,5 +88,17 @@ describe('the calendar', () => {
       { column: 1, month: '2026-11' },
       { column: 6, month: '2026-12' },
     ]);
+  });
+});
+
+describe('an axis', () => {
+  it.each([
+    [6868, [0, 2000, 4000, 6000, 8000]],
+    [50, [0, 20, 40, 60]],
+    [7, [0, 2, 4, 6, 8]],
+    [1, [0, 0.5, 1]],
+    [0, [0, 1]],
+  ])('runs from 0 past %i in round steps', (max, ticks) => {
+    expect(niceTicks(max)).toEqual(ticks);
   });
 });

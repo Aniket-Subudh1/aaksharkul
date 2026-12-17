@@ -2,6 +2,8 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import { BellIcon, CalendarBlankIcon } from '@phosphor-icons/react/ssr';
+import { platformLeave } from '@/app/(platform)/platform/actions';
+import { ActionForm } from '@/components/action-form';
 import { AppAccount, AppBreadcrumb, AppNav, AppSwitcher, WorkspaceTab, type Menu } from '@/components/app-nav';
 import { Lockup, PoweredBy } from '@/components/lockup';
 import { NavProgress } from '@/components/nav-progress';
@@ -28,7 +30,7 @@ import { unreadCount } from '@/lib/data/notifications';
 import { workspacesOf } from '@/lib/data/workspaces';
 import { cn } from '@/lib/cn';
 import { contactOf } from '@/lib/domain/student-id';
-import { formatLongDate, initials } from '@/lib/format';
+import { formatLongDate, formatTime, initials } from '@/lib/format';
 import type { Permission } from '@/lib/schemas/permissions';
 
 // FleetYo's outlined controls in the top bar: the card's colour on a hairline, a faint tint on hover.
@@ -97,7 +99,27 @@ async function Account() {
       contact={contactOf({ email: viewer.email, loginId: viewer.membership?.loginId })}
       role={roleOf(viewer.membership)}
       initials={initials(viewer.name)}
+      platform={viewer.platformRoles.includes('superadmin')}
     />
+  );
+}
+
+// M19 T9 (WSP-10): while the superadmin is inside a workspace, every page says so, with the way out.
+async function Visit() {
+  await connection();
+  const viewer = await getViewer();
+  if (!viewer?.entry || !viewer.workspace) return null;
+  return (
+    <div
+      role="status"
+      className="bg-foreground text-background mb-4 flex min-h-15 flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl py-2 pr-2.5 pl-5"
+    >
+      <p className="flex-1 text-[0.9375rem] font-medium">
+        You are inside {viewer.workspace.name} as the platform’s superadmin. This visit is recorded and ends at{' '}
+        {formatTime(viewer.entry.endsAt)}.
+      </p>
+      <ActionForm action={platformLeave} submitLabel="Leave" submitVariant="outline" />
+    </div>
   );
 }
 
@@ -251,6 +273,9 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
             </div>
           </header>
         </div>
+        <Suspense>
+          <Visit />
+        </Suspense>
         <Suspense>
           <Tab />
         </Suspense>

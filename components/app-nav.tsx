@@ -3,7 +3,15 @@
 import { Fragment, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { BookOpenIcon, CaretUpDownIcon, CheckIcon, PlusIcon, SignOutIcon, UserCircleIcon } from '@phosphor-icons/react';
+import {
+  BookOpenIcon,
+  CaretUpDownIcon,
+  CheckIcon,
+  GlobeHemisphereEastIcon,
+  PlusIcon,
+  SignOutIcon,
+  UserCircleIcon,
+} from '@phosphor-icons/react';
 import { logout } from '@/app/(auth)/actions';
 import { createWorkspace } from '@/app/(auth)/signup/actions';
 import { ActionForm, Field } from '@/components/action-form';
@@ -389,11 +397,14 @@ export function AppAccount({
   contact,
   role,
   initials,
+  platform = false,
 }: {
   name: string;
   contact: string;
   role: string;
   initials: string;
+  // M19 T9: the superadmin's way to the console.
+  platform?: boolean;
 }) {
   const { setOpenMobile } = useSidebar();
   return (
@@ -422,6 +433,14 @@ export function AppAccount({
             Profile
           </Link>
         </DropdownMenuItem>
+        {platform && (
+          <DropdownMenuItem asChild>
+            <Link href="/platform" onClick={() => setOpenMobile(false)}>
+              <GlobeHemisphereEastIcon />
+              Platform console
+            </Link>
+          </DropdownMenuItem>
+        )}
         <form action={logout}>
           <DropdownMenuItem asChild variant="destructive">
             <button type="submit" className="w-full">
