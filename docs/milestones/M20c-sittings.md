@@ -104,7 +104,7 @@ A student removed from the test after opening its page holds a ticket. The test'
 | Object | One for | Holds |
 |---|---|---|
 | Sitting | an attempt | who, which test, started at, deadline, extra minutes, the sheet (one row), a count of saves, handed-in at |
-| Room | a test | the pack's key, opens and closes, minutes for everyone, minutes by person, the removed, counts |
+| Room | a test, in 64 parts | each part: the pack's key, opens and closes, minutes for everyone, minutes by person, the removed, and the counts of its own sittings |
 
 Attempt ids are made by the origin when it gives the ticket, so the id that orders the paper is the one the database will hold.
 
@@ -131,14 +131,16 @@ One Worker with two Durable Object classes and one queue, written against Cloudf
 | Request | Who | Does |
 |---|---|---|
 | `GET /sit/ws?ticket=…` (WebSocket) | the device | Checks the ticket; connects to that attempt's Sitting |
-| message `start` | the device | Asks the Room: open, not removed, minutes; notes the start on the object's clock; sets the alarm; answers with the pack's key, the deadline and any answers already held |
+| message `start` | the device | Asks its part of the Room: open, not removed, minutes; notes the start on the object's clock; sets the alarm; answers with the pack's key, the deadline and any answers already held |
 | message `save` `{ n, changes }` | the device | Refused after the deadline plus 15 seconds; merges into the sheet; stores it; answers `saved n` |
 | message `hand-in` | the device | As the alarm does |
-| the alarm | the service | Seals the sheet into R2; puts `{ submissionId, assessmentId, workspaceId, sheetKey, startedAt, handedInAt, by }` on the queue; closes |
-| `POST /sit/room/:assessmentId` | our server, signed | Opens a room with the pack's key and the window; changes minutes; removes a person; ends the test |
-| `GET /sit/room/:assessmentId/counts` | our server, signed | The three counts |
+| the alarm | the service | Seals the sheet into R2; puts `{ submissionId, assessmentId, workspaceId, sheetKey, startedAt, handedInAt, by }` on the queue; closes. A send the queue refuses (it takes 5,000 messages a second) is tried again by the alarm a few seconds later; the sheet is already in R2, so only the marking waits |
+| `POST /sit/room/:assessmentId` | our server, signed | Opens the room's 64 parts with the pack's key and the window; changes minutes, removes a person or ends the test in every part |
+| `GET /sit/room/:assessmentId/counts` | our server, signed | The three counts: the sum of the 64 parts |
 
-A sitting reports to its room when it starts and when it hands in, and reads minutes from it at its alarm before closing: a test extended at the last minute is extended.
+A sitting reports to its part of the room when it starts and when it hands in, and reads minutes from it at its alarm before closing: a test extended at the last minute is extended.
+
+**Why the room is in parts.** One Durable Object answers about 1,000 requests a second (Cloudflare's limits, fetched 17 Dec 2026). With one room for a test, 50,000 students pressing Start in one second would send it 50,000 questions and 50,000 reports, and the last Start would wait well over a minute. So a test's room is 64 objects, and a sitting talks only to the part its attempt id falls in: about 800 a second each at that peak. Our server writes a change (minutes, a removal, the end) to all 64; the teacher's counts are their sum. The number of parts is a setting of the service, raised if T0 or T8 shows a part near its limit.
 
 ### 8.2 Our side
 
@@ -186,7 +188,8 @@ Estimates until T0 and T8 measure them:
 | Start | 2 reads and 1 insert | no database operation |
 | Save | 1 read and 1 write | no database operation |
 | Hand-in | 1 write | one hundredth of a bulk write, afterwards |
-| 50,000 starts in a second | far past any plan below Atlas M30 | 50,000 small messages, each to its own object |
+| 50,000 starts in a second | far past any plan below Atlas M30 | 50,000 small messages, each to its own sitting; about 800 a second at each of the room's 64 parts |
+| Marking after a deadline for 50,000 | — | 500 pulls of 100 from the queue; the attempts written in bulk (on Atlas Flex, 500 operations a second, about two minutes: estimate). Results come minutes after the deadline, not seconds |
 | One sitting of 60 saves | — | about $0.00007 (₹0.006): 60 rows written, 5 requests, 3 queue operations, 1 R2 write |
 | A test for 5,000 | — | about ₹30 |
 
@@ -249,6 +252,7 @@ Estimates until T0 and T8 measure them:
 | Risk | Cover |
 |---|---|
 | Objects land far from India and saves are slow | T0 measures before anything is built |
+| One object becomes the bottleneck of a big test | Each student has a sitting of their own; the test's room is 64 parts; hand-ins at a deadline are spread over 20 seconds by attempt id (M20b §8.4) and a refused queue send is retried |
 | Cloudflare has an outage during a test | Answers stay on the device and are sent again; the teacher gives minutes; hand-ins already queued are safe |
 | The service and the origin disagree about a rule | Both import the same `lib/domain/sitting.ts` and `lib/schemas/sitting.ts` |
 | A second thing to deploy and watch | One Worker; `infra/deploy.sh` deploys it; its errors go to the same alert |
