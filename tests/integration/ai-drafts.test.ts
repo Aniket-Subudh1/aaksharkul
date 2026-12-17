@@ -114,7 +114,8 @@ describe('AI drafts in the question bank (TP-10)', () => {
       cos: [{ code: 'CO1', statement: 'Explain pointers.' }],
     });
 
-    const drafts = await BankItem.find({ courseId: w.course._id }).sort({ createdAt: 1 }).lean();
+    // Both are saved in one millisecond: the id keeps their order.
+    const drafts = await BankItem.find({ courseId: w.course._id }).sort({ createdAt: 1, _id: 1 }).lean();
     expect(drafts).toHaveLength(2);
     const [first, second] = drafts;
     // Only the outcomes the teacher picked are kept; an option's | cannot split it.

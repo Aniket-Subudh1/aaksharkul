@@ -41,9 +41,14 @@ const projectSchema = new Schema(
 tenantScoped(projectSchema);
 projectSchema.index({ offeringId: 1 });
 projectSchema.index({ memberIds: 1 });
+// M19b: a range, never `$type`, which the planner cannot match to an equality (scripts/sync-indexes.ts has the old name).
 projectSchema.index(
   { workspaceId: 1, 'repo.owner': 1, 'repo.name': 1 },
-  { unique: true, partialFilterExpression: { 'repo.owner': { $type: 'string' } } },
+  {
+    unique: true,
+    partialFilterExpression: { 'repo.owner': { $gt: '' } },
+    name: 'workspaceId_1_repo.owner_1_repo.name_1_set',
+  },
 );
 projectSchema.index({ workspaceId: 1, mode: 1, status: 1 });
 

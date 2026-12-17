@@ -24,8 +24,9 @@ const testFileSchema = new Schema(
 
 tenantScoped(testFileSchema);
 testFileSchema.index({ assessmentId: 1, kind: 1, submissionId: 1 }, { unique: true });
-// /api/files finds a file by its key.
-testFileSchema.index({ key: 1 }, { partialFilterExpression: { key: { $type: 'string' } } });
+// /api/files finds a file by its key. M19b: a range, never `$type`, which the planner cannot match to an equality
+// (scripts/sync-indexes.ts has the old name).
+testFileSchema.index({ key: 1 }, { partialFilterExpression: { key: { $gt: '' } }, name: 'key_1_set' });
 
 export type TestFileDoc = InferSchemaType<typeof testFileSchema>;
 export const TestFile: Model<TestFileDoc> =

@@ -1,5 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
-import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
+import { NO_ID, tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { itemDefinition } from '@/lib/models/assessment';
 
 // A question in a bank (M04b, TP-05): a catalogue course's, shared by every offering of it in any term, or one member
@@ -22,8 +22,16 @@ const bankItemSchema = new Schema(
 
 // The bank page, newest first; and a draw's candidates by type and level (bounded by BANK_LIMITS.perBank).
 tenantScoped(bankItemSchema);
-bankItemSchema.index({ courseId: 1, createdAt: -1 }, { partialFilterExpression: { courseId: { $type: 'objectId' } } });
-bankItemSchema.index({ ownerId: 1, createdAt: -1 }, { partialFilterExpression: { ownerId: { $type: 'objectId' } } });
+// M19b: each partial filter is a range, never `$type`, which the planner cannot match to an equality
+// (scripts/sync-indexes.ts has the old names).
+bankItemSchema.index(
+  { courseId: 1, createdAt: -1 },
+  { partialFilterExpression: { courseId: { $gt: NO_ID } }, name: 'courseId_1_createdAt_-1_set' },
+);
+bankItemSchema.index(
+  { ownerId: 1, createdAt: -1 },
+  { partialFilterExpression: { ownerId: { $gt: NO_ID } }, name: 'ownerId_1_createdAt_-1_set' },
+);
 bankItemSchema.index({ courseId: 1, type: 1, difficulty: 1 });
 bankItemSchema.index({ ownerId: 1, type: 1, difficulty: 1 });
 

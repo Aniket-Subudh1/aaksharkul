@@ -52,6 +52,10 @@ function stamp(doc: Record<string, unknown>, id: Types.ObjectId | null): void {
 // The field every tenant-owned schema declares first, so its type knows the workspace.
 export const workspaceKey = { type: Schema.Types.ObjectId, required: true, immutable: true } as const;
 
+// M19b: the smallest id. A partial index filtered by `$gt: NO_ID` holds every document whose field is an id, and the
+// planner can use it for `{ field: id }`, which it cannot with `$type: 'objectId'`.
+export const NO_ID = new Types.ObjectId('000000000000000000000000');
+
 export function tenantScoped(schema: Schema): void {
   if (!schema.path('workspaceId')) throw new Error('A tenant-owned schema declares workspaceId: workspaceKey.');
 

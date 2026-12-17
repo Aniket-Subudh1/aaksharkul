@@ -26,13 +26,15 @@ const userSchema = new Schema(
   { timestamps: true },
 );
 
-// Named apart from the old `email_1`, which was unique over every account and so allowed only one with no e-mail.
-userSchema.index(
-  { email: 1 },
-  { unique: true, partialFilterExpression: { email: { $type: 'string' } }, name: 'email_1_present' },
-);
+// Unique among accounts that have an e-mail; any number have none. M19b: the filter is a range, never `$type`, which the
+// planner cannot match to `{ email: value }` and so never used: every sign-in read every account. The old names are in
+// scripts/sync-indexes.ts.
+userSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { email: { $gt: '' } }, name: 'email_1_set' });
 userSchema.index({ platformRoles: 1 });
-userSchema.index({ 'github.id': 1 }, { unique: true, partialFilterExpression: { 'github.id': { $type: 'number' } } });
+userSchema.index(
+  { 'github.id': 1 },
+  { unique: true, partialFilterExpression: { 'github.id': { $gt: 0 } }, name: 'github.id_1_set' },
+);
 
 export type UserDoc = InferSchemaType<typeof userSchema>;
 export const User: Model<UserDoc> = mongoose.models.User ?? mongoose.model('User', userSchema);

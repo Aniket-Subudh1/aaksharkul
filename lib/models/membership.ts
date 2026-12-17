@@ -1,5 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
-import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
+import { NO_ID, tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { MEMBERSHIP_STATUSES, MOVE_KEEPS, WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
 
 const scopeIds = {
@@ -94,23 +94,25 @@ tenantScoped(membershipSchema);
 membershipSchema.index({ workspaceId: 1, userId: 1 }, { unique: true });
 // An account's own workspaces: the switcher, My learning, sign-in.
 membershipSchema.index({ userId: 1, lastUsedAt: -1 });
+// M19b: each partial filter is a range, never `$type`, which the planner cannot match to an equality and so never used
+// (an ID's sign-in read every membership of the workspace). The old names are in scripts/sync-indexes.ts.
 membershipSchema.index(
   { workspaceId: 1, rollNo: 1 },
-  { unique: true, partialFilterExpression: { rollNo: { $type: 'string' } } },
+  { unique: true, partialFilterExpression: { rollNo: { $gt: '' } }, name: 'workspaceId_1_rollNo_1_set' },
 );
 membershipSchema.index(
   { workspaceId: 1, employeeId: 1 },
-  { unique: true, partialFilterExpression: { employeeId: { $type: 'string' } } },
+  { unique: true, partialFilterExpression: { employeeId: { $gt: '' } }, name: 'workspaceId_1_employeeId_1_set' },
 );
 // Signing in with an ID.
 membershipSchema.index(
   { workspaceId: 1, loginId: 1 },
-  { unique: true, partialFilterExpression: { loginId: { $type: 'string' } } },
+  { unique: true, partialFilterExpression: { loginId: { $gt: '' } }, name: 'workspaceId_1_loginId_1_set' },
 );
 // Whose records an account was given: a file's key goes on naming who uploaded it.
 membershipSchema.index(
   { workspaceId: 1, 'moved.to': 1 },
-  { partialFilterExpression: { 'moved.to': { $type: 'objectId' } } },
+  { partialFilterExpression: { 'moved.to': { $gt: NO_ID } }, name: 'workspaceId_1_moved.to_1_set' },
 );
 // People, newest first; the people holding a role.
 membershipSchema.index({ workspaceId: 1, _id: -1 });

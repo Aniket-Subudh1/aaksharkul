@@ -24,7 +24,7 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3. Left: Integrations (Q15) |
-| M19b The edge and the bill | In progress | T0 to T5, T7 and the first half of T12 done; T6 moved to M21. Left: unused indexes; T7 applied to the test server (the owner's word); T8 to T11 (the Cloudflare account, M19b Q1); T12's deploy under load |
+| M19b The edge and the bill | In progress | T0 to T5, T7 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 to T11 (the Cloudflare account, M19b Q1); T12's deploy under load |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
@@ -72,7 +72,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q18 | The load bar (300 pages a second, p95 under 800 ms) is not met on the development laptop since M19: a page costs about 10 ms of server time where M18's cost about half, and the laptop, shared with the browser and the dev server, tops out near 200–265 a second whatever the number of processes. Measure on a quiet machine or the server, cut what a page costs (most of it is rendering pages of 150–260 KB), or accept the measured limit in writing? | @owner | Settled 17 Dec 2026: met after M19b T1 and T2, on this laptop: 300 a second for ten minutes, p95 33 ms, none failed (M19b T3) | — |
 | M19 Q9 | A standalone test is its owners' alone, so an Admin no longer sees or edits a teacher's. Keep? | @owner | Settled 17 Dec 2026: `tests.manage`, helpers and a shared question bank, in M20b (TST-03) | — |
 | M19b Q1 | The Cloudflare account: an R2 bucket for files and one for copies with their tokens, a token that may clear the cache, the origin certificate, the proxy turned on for the main site | @owner | Create them, or give a token that may | M19b T8 to T11 |
-| M19b Q2–Q3 | Dropping an unused index from the Atlas database; who gets the alerts and how | @owner | Yes, each named first; e-mail and a push to the owner's phone | M19b T1's indexes, T11 |
+| M19b Q2 | The next push replaces twelve indexes on the Atlas database (the index sync drops the retired names and builds the new ones; M19b T1's last entry names them). A minute without their uniqueness while each is rebuilt | @owner | Yes, with the next push | the next push |
+| M19b Q3 | Who gets the alerts, and how | @owner | E-mail and a push to the owner's phone from a free uptime service | M19b T11 |
 | M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | M19b T12's deploy under load; T8 |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -965,3 +966,36 @@ What differs from the test server as it runs today:
 **Open questions** — none new.
 
 **Verification** — `npx playwright test tests/e2e/edge.spec.ts` on a fresh `lms_e2e` (the browser-test build): 2 of 2. Its first version, which counted only headers, failed with the 1,397 frames listed above; that is what showed the rule. `npm run lint`, `npm run typecheck`: clean.
+
+### 2026-12-17 · M19b/T1, indexes the planner could never use · Claude Code
+
+**Created** — Changed:
+- `lib/models/{user,membership,role,project,submission,test-file,bank-item}.ts`: the twelve partial indexes are filtered by a range instead of `$type` (`{ $gt: '' }` for strings, `{ $gt: NO_ID }` for ids, `{ $gt: 0 }` for GitHub's numbers) and named `…_set`: `email_1_set`, `github.id_1_set`, `workspaceId_1_rollNo_1_set`, `workspaceId_1_employeeId_1_set`, `workspaceId_1_loginId_1_set`, `workspaceId_1_moved.to_1_set`, `workspaceId_1_preset_1_set`, `workspaceId_1_repo.owner_1_repo.name_1_set`, `certificateCode_1_set`, `key_1_set`, `courseId_1_createdAt_-1_set`, `ownerId_1_createdAt_-1_set`.
+- `lib/models/tenant.ts`: `NO_ID`, the smallest id.
+- `scripts/sync-indexes.ts`: the twelve old names retired (`email_1_present`, `github.id_1`, `workspaceId_1_rollNo_1`, `workspaceId_1_employeeId_1`, `workspaceId_1_loginId_1`, `workspaceId_1_moved.to_1`, `workspaceId_1_preset_1`, `workspaceId_1_repo.owner_1_repo.name_1`, `certificateCode_1`, `key_1`, `courseId_1_createdAt_-1`, `ownerId_1_createdAt_-1`). It still drops nothing else.
+- `tests/integration/ai-drafts.test.ts`: two drafts saved in one millisecond are read in the order of their ids. The test sorted by time alone; with the bank's index now usable the tie broke the other way and it failed every time.
+- Documents: `03-ENGINEERING.md` §4 (the rule), `M19b-edge.md` §8.3.
+
+**Not done**
+- **Nothing is dropped from Atlas yet.** The next push's deploy runs the index sync there: it drops the twelve old names and builds the new ones (M19b Q2).
+- Of the 23 indexes never used in the suites, the other eleven are kept: four expire documents (MongoDB uses them itself) and seven back queries the suites do not reach. Not reached is not unused.
+
+**Assumptions** — none new.
+
+**Open questions** — M19b Q2 (the next push replaces the twelve).
+
+**Verification**
+- Finding them: the local MongoDB (9.0.2) logged every operation with its plan (`profile` 0, `slowms` -1) while the integration suite ran against it (`TEST_MONGODB_URI`) and then the whole browser suite; 52,930 operations in the test databases; `slowms` put back to 100 afterwards. 23 of 129 declared indexes appeared in no plan. In that mode three integration tests timed out (the logging slows everything); in its normal mode the suite passes.
+- On a scratch database (the same server): an index filtered by `$type: 'string'` read all 3,000 documents for an equality and for `$in`; the same index filtered by `$exists`, `$gt: ''` or `$gte: ''` read one.
+- Before and after the index sync, on the local copies only (never Atlas):
+
+| Lookup | Before (browser-test data) | After |
+|---|---|---|
+| An account by e-mail (sign-in) | full scan, 38 read (30,221 in the load data) | `email_1_set`, 1 |
+| A member by ID (ID sign-in) | `workspaceId_1_userId_1`, 34 read: the whole workspace | `workspaceId_1_loginId_1_set`, 1 |
+| A member by roll number | the whole workspace, 34 | 1 |
+| A role by preset | 11 | 1 |
+| A certificate by its code | full scan, 25 | 0 (none such) |
+
+- The index sync on both local databases dropped exactly the twelve retired names and built the new ones.
+- `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 768 of 768. `npm run test:integration`: 574 of 574. `tests/integration/ai-drafts.test.ts` alone, three times: 8 of 8 each.

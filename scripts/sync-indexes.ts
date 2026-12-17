@@ -51,9 +51,22 @@ const retired: Readonly<Record<string, readonly string[]>> = {
   // empty and refuse a second code to one e-mail for another link or workspace.
   Otp: ['email_1_linkId_1', 'email_1_purpose_1_linkId_1'],
   // T7b: an account may have no e-mail, so its unique index counts only accounts that have one.
-  User: ['email_1'],
+  User: ['email_1', 'email_1_present', 'github.id_1'],
   // T7b: People's search also finds an ID; a collection has one text index.
-  Membership: ['workspaceId_1_name_text_email_text_rollNo_text'],
+  // M19b: partial indexes filtered by `$type`, which the planner never used for an equality, give way to the same keys
+  // filtered by a range, named `…_set`.
+  Membership: [
+    'workspaceId_1_name_text_email_text_rollNo_text',
+    'workspaceId_1_rollNo_1',
+    'workspaceId_1_employeeId_1',
+    'workspaceId_1_loginId_1',
+    'workspaceId_1_moved.to_1',
+  ],
+  Role: ['workspaceId_1_preset_1'],
+  Project: ['workspaceId_1_repo.owner_1_repo.name_1'],
+  Submission: ['certificateCode_1'],
+  TestFile: ['key_1'],
+  BankItem: ['courseId_1_createdAt_-1', 'ownerId_1_createdAt_-1'],
 };
 const models = [
   Workspace,

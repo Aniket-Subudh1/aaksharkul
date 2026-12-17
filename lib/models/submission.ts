@@ -235,10 +235,11 @@ submissionSchema.index({ offeringId: 1, studentId: 1 });
 submissionSchema.index({ assessmentId: 1, status: 1, submittedAt: 1 });
 // The hourly sweep's expired attempts.
 submissionSchema.index({ status: 1, deadlineAt: 1 });
-// The public certificate check (/v/<code>, M04b).
+// The public certificate check (/v/<code>, M04b). M19b: a range, never `$type`, which the planner cannot match to an
+// equality (scripts/sync-indexes.ts has the old name).
 submissionSchema.index(
   { certificateCode: 1 },
-  { unique: true, partialFilterExpression: { certificateCode: { $type: 'string' } } },
+  { unique: true, partialFilterExpression: { certificateCode: { $gt: '' } }, name: 'certificateCode_1_set' },
 );
 
 // Every read is lean, which returns `answers`, `spent` and `scores` as plain objects keyed by item id, not Maps.

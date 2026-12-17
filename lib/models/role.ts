@@ -29,9 +29,10 @@ const roleSchema = new Schema(
 // Names are unique in a workspace whatever their case: "Accounts" and "accounts" are one role.
 tenantScoped(roleSchema);
 roleSchema.index({ workspaceId: 1, name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+// M19b: a range, never `$type`, which the planner cannot match to an equality (scripts/sync-indexes.ts has the old name).
 roleSchema.index(
   { workspaceId: 1, preset: 1 },
-  { unique: true, partialFilterExpression: { preset: { $type: 'string' } } },
+  { unique: true, partialFilterExpression: { preset: { $gt: '' } }, name: 'workspaceId_1_preset_1_set' },
 );
 
 export type RoleDoc = InferSchemaType<typeof roleSchema>;
