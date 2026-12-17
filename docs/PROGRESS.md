@@ -24,7 +24,7 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3. Left: Integrations (Q15) |
-| M19b The edge and the bill | In progress | T0 to T5, T7, T9 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8, T10, T11 (a zone token, an Atlas read-only user, M19b Q1); T12's deploy under load |
+| M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
@@ -1049,3 +1049,21 @@ Asked: "yes push it and start the database copies". The push (`3671658..bf75431`
 - Probe: one count changed by one in the stored summary; the check failed with exit 1, "db/2026-12-17T18: lms_e2e.users: 38 restored, 39 copied". The test copy was removed afterwards; the bucket holds nothing.
 - `curl -I` on MongoDB's downloads: tools 100.16.1 and server 8.0.40 for `ubuntu2404-x86_64`, 200.
 - `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 772 of 772 (with the 2 new). `npm run test:integration`: 574 of 574. `bash -n infra/bootstrap.sh`: clean.
+
+### 2026-12-18 · M19b/T10, on the test server · Claude Code
+
+**Created** — On the server only: MongoDB's tools 100.16.1 and `mongod` 8.0.40 in `/usr/local/bin`; `/etc/aaksharkul/backup.env` (root:lms 640), written there from the server's own settings, printing only names; the four units of `infra/units/aaksharkul-copy*` in `/etc/systemd/system`; both timers enabled. The deploy of `683b87c` brought the scripts.
+
+**Not done**
+- The copy reads with the app's database user, its address given the database `test`, until a read-only user is made (M19b Q1). When the password changes (Q8), `backup.env` changes with `app.env`.
+- The bucket of copies is reached with Squarely's keys (Q6), as the files bucket is.
+
+**Assumptions** — none new.
+
+**Open questions** — none new.
+
+**Verification**
+- `systemctl start aaksharkul-copy`: success; "database copied", `db/2026-12-17T18.archive.gz`, 13,642 bytes, 43 collections, 159 documents, 2 s.
+- `systemctl start aaksharkul-copy-check`: success; "database copy restored and checked", every count equal, 2 s; afterwards no `mongod` running and no temporary folder.
+- `ldd /usr/local/bin/mongod`: no library missing on Ubuntu 26.10.
+- `systemctl list-timers`: the next copy at 00:21 UTC on 18 Dec, the next check on Sunday 20 Dec at 04:00 UTC.
