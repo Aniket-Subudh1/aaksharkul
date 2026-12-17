@@ -516,7 +516,7 @@ Every change to a mark, attendance record, scheme, lock or sync is audited, in t
 
 | Area | Actions | Before and after |
 |---|---|---|
-| Accounts | `user.sessions_revoked`, `user.password_changed`, `user.github_linked`, `user.github_unlinked` | The GitHub login; never the password |
+| Accounts | `user.sessions_revoked`, `user.password_changed`, `user.email_changed`, `user.github_linked`, `user.github_unlinked` | The GitHub login; the e-mail before and after; never the password |
 | People and roles (M19 T8) | `member.add`, `member.import` (one per file, with counts), `member.roles`, `member.details`, `member.status`, `member.remove`, `member.ids` (one per list, with the count), `member.pin`, `role.save`, `role.delete`, `workspace.owner`, `workspace.joining` | Roles with their scope and last day, details, status; who took over from someone suspended or removed, and how much; a role's name and permissions |
 | Settings | `settings.updated` (entity `<key>_settings`) | The changed fields |
 | Catalogue | `course.created`, `course.updated`, `course.coordinator_changed`, `course.content_changed`, `course.cos_changed`, `course.map_changed`, `programme.outcomes_changed`, `programme.curriculum_changed` | The changed part; a deleted outcome records what it took with it |

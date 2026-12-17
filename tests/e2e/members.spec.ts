@@ -11,20 +11,25 @@ const MessageList = z.object({
 });
 const Message = z.object({ Text: z.string() });
 
-async function invitationLink(to: string): Promise<string> {
-  let id: string | undefined;
+// The newest message to this address whose subject matches.
+async function mailTo(to: string, subject: RegExp): Promise<{ subject: string; text: string }> {
+  let found: { ID: string; Subject: string } | undefined;
   await expect
     .poll(
       async () => {
         const { messages } = MessageList.parse(await (await fetch(`${MAILPIT}/api/v1/messages`)).json());
-        id = messages.find((m) => m.To.some((t) => t.Address === to) && / invited you to /.test(m.Subject))?.ID;
-        return id;
+        found = messages.find((m) => m.To.some((t) => t.Address === to) && subject.test(m.Subject));
+        return found?.ID;
       },
       { timeout: 15_000 },
     )
     .toBeTruthy();
-  const { Text } = Message.parse(await (await fetch(`${MAILPIT}/api/v1/message/${id}`)).json());
-  const link = Text.match(/http\S+/)?.[0];
+  const { Text } = Message.parse(await (await fetch(`${MAILPIT}/api/v1/message/${found?.ID}`)).json());
+  return { subject: found?.Subject ?? '', text: Text };
+}
+
+async function invitationLink(to: string): Promise<string> {
+  const link = (await mailTo(to, / invited you to /)).text.match(/http\S+/)?.[0];
   if (!link) throw new Error('the invitation has no link');
   return link;
 }
@@ -176,5 +181,20 @@ test('a student without an e-mail signs in with the slip the admin prints, and w
   const second = await pinOf();
   await student.reload();
   await expect(student).toHaveURL(/\/login/);
-  await expect(await signIn(second)).toHaveURL(`${SCHOOL}/home`);
+  const again = await signIn(second);
+  await expect(again).toHaveURL(`${SCHOOL}/home`);
+
+  // J16: she gets an e-mail of her own, and adds it with the code sent there.
+  const email = `tara.${run}@example.local`;
+  await again.goto('/profile');
+  await again.getByRole('button', { name: 'Add an e-mail' }).click();
+  const edit = again.getByRole('dialog', { name: 'Add an e-mail' });
+  await edit.getByLabel('New e-mail').fill(email);
+  await edit.getByRole('button', { name: 'Send the code' }).click();
+  const type = again.getByRole('dialog', { name: 'Type the code' });
+  const { subject } = await mailTo(email, / is your code to change your e-mail$/);
+  await type.getByLabel(`Code sent to ${email}`).fill(subject.slice(0, 6));
+  await type.getByRole('button', { name: 'Change e-mail' }).click();
+  await expect(type).toBeHidden();
+  await expect(again.getByRole('listitem').filter({ hasText: 'E-mail' })).toContainText(email);
 });

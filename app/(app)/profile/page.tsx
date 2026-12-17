@@ -3,7 +3,14 @@ import { Preload } from '@/components/preload';
 import type { Metadata } from 'next';
 import { LockKeyIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { changePassword, signOutEverywhere, startGithubLink, unlinkGithub } from './actions';
+import {
+  askEmailChange,
+  changePassword,
+  confirmOwnEmail,
+  signOutEverywhere,
+  startGithubLink,
+  unlinkGithub,
+} from './actions';
 import { ActionForm, Field } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -13,14 +20,20 @@ import { Section } from '@/components/section';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { emailEditOf, pendingEmailChange, type EmailEdit } from '@/lib/auth/email-change';
 import { requireViewer } from '@/lib/auth/session';
 import { getGithubLink } from '@/lib/data/users';
 import { formatDate, initials } from '@/lib/format';
 import { contactOf } from '@/lib/domain/student-id';
+import { objectId } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Profile' };
 
-const Search = z.object({ github: z.enum(['linked', 'taken', 'failed']).optional().catch(undefined) });
+const Search = z.object({
+  github: z.enum(['linked', 'taken', 'failed']).optional().catch(undefined),
+  change: objectId.optional().catch(undefined),
+});
 
 // What came back from GitHub after "Link GitHub account" (/api/auth/github/callback).
 const GITHUB_RESULT = {
@@ -41,9 +54,13 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
   'use cache: private';
   cacheLife('screen');
   const viewer = await requireViewer('account');
-  const { github: result } = Search.parse(await searchParams);
+  const { github: result, change } = Search.parse(await searchParams);
   // A student's commits in a project repository count as theirs once GitHub is linked.
-  const github = viewer.membership?.presets.includes('student') ? await getGithubLink() : null;
+  const [github, emailEdit, pending] = await Promise.all([
+    viewer.membership?.presets.includes('student') ? getGithubLink() : null,
+    emailEditOf(viewer),
+    change ? pendingEmailChange(viewer, change) : null,
+  ]);
   return (
     <>
       <PageHeader icon={<PageIcon name="profile" />} title="Profile" description="Your name, and how you sign in." />
@@ -115,9 +132,29 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
         <Section
           icon={<PageIcon name="signin" className="size-8" />}
           title="Security"
-          description="Keep your account yours. Both actions are recorded in the audit log."
+          description="Keep your account yours. Every change is recorded in the audit log."
         >
           <ul className="grid gap-4 md:grid-cols-2">
+            <li className="surface flex flex-col gap-4 p-5">
+              <div className="flex items-start gap-3">
+                <span className="icon-chip size-10 [&_svg]:size-5">
+                  <PageIcon name="signin" className="size-8" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="font-medium">E-mail</h3>
+                  <p className="text-muted-foreground text-sm wrap-anywhere">
+                    {viewer.email ?? 'None yet. You sign in with your ID.'}
+                  </p>
+                </div>
+              </div>
+              {emailEdit === 'main-site' ? (
+                <p className="text-muted-foreground mt-auto text-sm">
+                  Change your e-mail on the main site, where you sign in with your password.
+                </p>
+              ) : (
+                <EditEmail how={emailEdit} />
+              )}
+            </li>
             {/* A candidate signs in with an email code and has no password (M04b, TP-03); T7b: at a workspace's
                 address nobody changes the account's password (02 §8.5). */}
             {!viewer.membership?.candidate && !viewer.learner && (
@@ -189,6 +226,73 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
           </ul>
         </Section>
       </div>
+      {pending && (
+        <FormDialog
+          icon={<PageIcon name="signin" className="size-8" />}
+          title="Type the code"
+          description={
+            pending.oldEmail
+              ? `We sent a code to each address: ${pending.oldEmail} and ${pending.email}.`
+              : `We sent a code to ${pending.email}. It works for 10 minutes.`
+          }
+          openParam="code"
+          action={confirmOwnEmail}
+          submitLabel="Change e-mail"
+          successMessage={`You now sign in with ${pending.email}.`}
+        >
+          <input type="hidden" name="otpId" value={pending.id} />
+          {pending.oldEmail && <CodeField name="oldCode" label={`Code sent to ${pending.oldEmail}`} />}
+          <CodeField name="code" label={`Code sent to ${pending.email}`} />
+        </FormDialog>
+      )}
     </>
   );
 }
+
+// J16's first step; the codes are asked on the page its answer opens.
+function EditEmail({ how }: { how: Exclude<EmailEdit, 'main-site'> }) {
+  const add = how === 'first';
+  return (
+    <FormDialog
+      trigger={
+        <Button variant="outline" size="sm" className="mt-auto self-start">
+          {add ? 'Add an e-mail' : 'Edit'}
+        </Button>
+      }
+      icon={<PageIcon name="signin" className="size-8" />}
+      title={add ? 'Add an e-mail' : 'Change your e-mail'}
+      description={
+        how === 'codes'
+          ? 'We send a code to your e-mail now, and another to the new one.'
+          : 'We send a code to the new e-mail to check that it is yours.'
+      }
+      openParam="email"
+      action={askEmailChange}
+      submitLabel={how === 'codes' ? 'Send the codes' : 'Send the code'}
+      successMessage="Sent. Look in your e-mail."
+    >
+      <Field name="email" label="New e-mail">
+        <Input name="email" type="email" autoComplete="email" required maxLength={254} />
+      </Field>
+      {how === 'password' && (
+        <Field name="password" label="Your password">
+          <PasswordInput name="password" autoComplete="current-password" required />
+        </Field>
+      )}
+    </FormDialog>
+  );
+}
+
+const CodeField = ({ name, label }: { name: string; label: string }) => (
+  <Field name={name} label={label}>
+    <Input
+      name={name}
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      pattern="\d{6}"
+      maxLength={6}
+      required
+      className="font-mono tracking-[0.2em] sm:w-40"
+    />
+  </Field>
+);

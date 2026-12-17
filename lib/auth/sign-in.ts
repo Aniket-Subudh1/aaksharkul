@@ -1,4 +1,5 @@
 import 'server-only';
+import type { ClientSession } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { hashPassword, verifyPassword } from '@/lib/auth/password';
 import { signIn } from '@/lib/auth/session';
@@ -51,9 +52,14 @@ export async function requestResetLink(email: string): Promise<void> {
   await queueResetLink({ id: String(user._id), name: user.name, email, sessionVersion: user.sessionVersion });
 }
 
-// The workspaces keep a copy of the name for their lists (M19 §5.2); an account's own are its memberships everywhere.
-export async function renameEverywhere(userId: string, name: string): Promise<void> {
-  await acrossWorkspaces(() => Membership.updateMany({ userId }, { $set: { name } }));
+// The workspaces keep a copy of the name and the e-mail for their lists (M19 §5.2); an account's own are its memberships
+// everywhere.
+export async function copyToMemberships(
+  userId: string,
+  changed: { name: string } | { email: string },
+  session?: ClientSession,
+): Promise<void> {
+  await acrossWorkspaces(() => Membership.updateMany({ userId }, { $set: changed }, { session }));
 }
 
 // Sets a password from a reset or invitation link (the page and, M16 MOB-02, the mobile app) and activates an invited
@@ -83,7 +89,7 @@ export async function setPasswordWithToken(
     { projection: { sessionVersion: 1 }, returnDocument: 'after' },
   ).lean();
   if (!updated) return null;
-  if (name) await renameEverywhere(data.uid, name);
+  if (name) await copyToMemberships(data.uid, { name });
   await writeAudit({
     actorId: data.uid,
     action: 'user.password_changed',

@@ -220,7 +220,7 @@ An Owner, an Admin, the superadmin, or anyone who may change the bank account si
 
 ### J16 · Changing one's own e-mail (3 entries; WSP-17)
 
-**Profile** → **E-mail** · **Edit**. On the main site: **New e-mail** (1) and **Your password** (2), then the code sent to the new address (3); the old address is told. On a workspace's address, for someone without a password: **New e-mail** (1), then the code sent to the old address (2) and the one sent to the new (3). A student with an ID and no e-mail adds one the same way, with one code. Someone who has a password is told on the address: "Change your e-mail on the main site, where you sign in with your password." When the new e-mail already has an account: "This e-mail is already in use. Ask Asha's Physics Classes to move you to it."
+**Profile** → **E-mail** · **Edit**. On the main site: **New e-mail** (1) and **Your password** (2), then the code sent to the new address (3); the old address is told. On a workspace's address, for someone without a password: **New e-mail** (1), then the code sent to the old address (2) and the one sent to the new (3). A student with an ID and no e-mail adds one the same way, with one code. Someone who has a password is told on the address: "Change your e-mail on the main site, where you sign in with your password." When the new e-mail already has an account: "This e-mail is already in use. Ask Asha's Physics Classes to move you to it.", said only after the code sent to it, so the page never tells who is registered. Once changed, every other sign-in ends and the old address is told.
 
 ## 5. Data model
 
@@ -893,6 +893,7 @@ False for a candidate, and when every role is the Student preset; true otherwise
   | `invite-ws` | workspace | Individual 100 a day; Institute and University 10,000 a day |
   | `ids-ws` (T8) | workspace | IDs made: Individual 500 a day; Institute and University 10,000 a day |
   | `member-reset` | membership | 3 an hour |
+  | `email-change` (T8) | account | 5 an hour; 5 tries a change |
   | `learner-code` (T7b) | e-mail | 5 a quarter-hour |
   | `learner-code-ip` | IP and workspace | 300 a quarter-hour: a whole class is on one network |
   | `learner-code-new` | workspace | codes to people it does not know: Individual 200 an hour; Institute and University 2,000 |
@@ -1040,7 +1041,7 @@ Vendor `checkbox` and `radio-group` from shadcn/ui at the pinned version (03 §6
 1. **People and Roles** (J2 steps 1 to 4 and 6, J4, J5): as designed, with `covers` (§10.2) in every action that gives, changes or takes away, and in what each screen offers. The six permissions and three presets go in here; a workspace gets the document of a new preset when it is made or when its kind changes; none is older than them outside a development database, which is seeded again.
 2. **Handing over** (WSP-15, WSP-16): `whatTheyHold`, `heirId`, the last day. As built: `lib/domain/membership.ts` holds the one rule for when a membership gives access (`accessOf`, and `activeOn` for a query), used by the session, both ways of signing in at an address, the switcher, every search for someone to add to something, and a member's personal link to a meeting, which until now went on working after they were suspended or removed. A batch's grade sheet still lists everyone active in it, whatever their last day.
 3. **IDs and PINs** (WSP-04, LRN-07; J2 step 5, J10 step 1): `makeIds`, `giveNewPin`, the sheet. As built: the slips travel from the action to the sheet in the tab's memory (`people/sheet/kept-sheet.ts`), so a reload has nothing to show; a slip prints the PIN in two threes, and the sign-in accepts it with the space; ten slips fit a page on A4 and on Letter.
-4. **E-mail addresses** (WSP-17): J16 and §8.11. Last, because it needs the student's door and People.
+4. **E-mail addresses** (WSP-17): J16 and §8.11. Last, because it needs the student's door and People. As built, J16 is `lib/auth/email-change.ts`, with the `email` purpose of `otps` (bound to the account, and to the old address too for someone without a password).
 
 ### T9 · The superadmin console
 

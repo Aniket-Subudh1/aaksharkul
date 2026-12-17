@@ -4,7 +4,7 @@ import { writeAudit } from '@/lib/audit';
 import type { School } from '@/lib/auth/host';
 import { codeHash, codeMatches, newCode, OTP_TRIES, OTP_TTL_MS, RESEND_AFTER_MS, SIGNUP_ROW_MS } from '@/lib/auth/otp';
 import { hashPassword, verifyPassword } from '@/lib/auth/password';
-import { renameEverywhere } from '@/lib/auth/sign-in';
+import { copyToMemberships } from '@/lib/auth/sign-in';
 import { db, isDuplicateKey } from '@/lib/db';
 import { learnerCodeEmail } from '@/lib/domain/email-templates';
 import { addressUrl } from '@/lib/domain/hosts';
@@ -215,7 +215,7 @@ async function accountFor(
     ).lean();
     if (!done) throw new AppError('CLOSED', 'This account changed meanwhile. Sign in again.');
     const id = String(done._id);
-    await renameEverywhere(id, name);
+    await copyToMemberships(id, { name });
     await writeAudit({ actorId: id, action: 'user.invitation_accepted', entity: 'user', entityId: id });
     return { id, sessionVersion: done.sessionVersion };
   }

@@ -4,14 +4,15 @@ import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { action } from '@/lib/action';
-import { signIn, signOut } from '@/lib/auth/session';
+import { confirmEmailChange, startEmailChange } from '@/lib/auth/email-change';
+import { keepSession, signIn, signOut } from '@/lib/auth/session';
 import { createToken } from '@/lib/auth/tokens';
 import { changeOwnPassword, revokeOwnSessions, unlinkOwnGithub } from '@/lib/data/users';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { githubConfigured, oauthAuthorizeUrl } from '@/lib/integrations/github';
 import { User } from '@/lib/models/user';
-import { ChangePasswordInput } from '@/lib/schemas/auth';
+import { ChangePasswordInput, ConfirmEmailChangeInput, StartEmailChangeInput } from '@/lib/schemas/auth';
 
 export const changePassword = action(
   { input: ChangePasswordInput, can: 'account' },
@@ -23,6 +24,16 @@ export const changePassword = action(
     await signIn({ id: viewer.id, sessionVersion });
   },
 );
+
+// J16: the new e-mail, then (on the page `next` opens) the codes that confirm it.
+export const askEmailChange = action({ input: StartEmailChangeInput, can: 'account' }, async (input, viewer) => ({
+  next: `/profile?new=code&change=${await startEmailChange(viewer, input)}`,
+}));
+
+export const confirmOwnEmail = action({ input: ConfirmEmailChangeInput, can: 'account' }, async (input, viewer) => {
+  await keepSession(await confirmEmailChange(viewer, input));
+  refresh();
+});
 
 export const signOutEverywhere = action({ input: z.object({}), can: 'account' }, async (_input, viewer) => {
   await revokeOwnSessions(viewer);

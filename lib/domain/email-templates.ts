@@ -247,6 +247,57 @@ export function resetEmail({ to, name, link }: Recipient): MailSend {
   };
 }
 
+// M19 T8 (J16): the code that confirms a new e-mail, sent to the new address and, for someone without a password, another
+// to the old one; then the note the old address gets. From the school's name for its students.
+export function emailCodeEmail(mail: Recipient & { code: string; newEmail: string; school?: School }): MailSend {
+  const asks =
+    mail.to === mail.newEmail
+      ? 'Use this code to make this your e-mail:'
+      : `You asked to sign in with ${mail.newEmail} instead of this e-mail. Use this code to agree:`;
+  const unasked = "If you didn't ask for this, ignore this e-mail: nothing changes without the code.";
+  return {
+    to: mail.to,
+    ...(mail.school && { fromName: mail.school.name }),
+    subject: `${mail.code} is your code to change your e-mail`,
+    text:
+      `Hello ${mail.name},\n\n${asks}\n\n    ${mail.code}\n\nType it on your Profile page. It works for 10 minutes.\n\n` +
+      `Back to Profile: ${mail.link}\n\n${unasked}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: `Your code is ${mail.code}. It works for 10 minutes.`,
+      label: 'E-mail',
+      heading: 'Change your e-mail',
+      school: mail.school,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(asks) +
+        codeBox('Your code', mail.code, 'It works for 10 minutes.') +
+        button('Back to Profile', mail.link) +
+        note(unasked) +
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
+export function emailChangedEmail(mail: Recipient & { newEmail: string; school?: School }): MailSend {
+  const now = `You now sign in with ${mail.newEmail}. This address no longer works for signing in.`;
+  const unasked = `If you didn't do this, tell ${mail.school?.name ?? 'whoever runs your workspace'} at once.`;
+  return {
+    to: mail.to,
+    ...(mail.school && { fromName: mail.school.name }),
+    subject: 'Your e-mail was changed',
+    text: `Hello ${mail.name},\n\n${now}\n\n${unasked}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: now,
+      label: 'E-mail',
+      heading: 'Your e-mail was changed',
+      school: mail.school,
+      body: paragraph(`Hello ${mail.name},`) + paragraph(now) + note(unasked),
+    }),
+  };
+}
+
 const dateTimeFormat = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata',
   weekday: 'short',

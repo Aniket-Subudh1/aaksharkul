@@ -244,7 +244,7 @@ Built in M19 (WSP-07, WSP-08). Research: `research/2026-12-notes/multi-tenant-ar
 |---|---|
 | `users` (accounts) | One account per e-mail across the platform (WSP-08). An account with no e-mail (a student with an ID and a PIN) is reached only through the membership of the workspace that made it |
 | `workspaces` | The tenants themselves |
-| `otps` | Codes sent before anyone is signed in; each is bound to what it was asked for (a link, a workspace, a browser) |
+| `otps` | Codes sent before anyone is signed in; each is bound to what it was asked for (a link, a workspace, a browser, the account whose e-mail changes) |
 | `devices` | The student app's push tokens belong to the person |
 | `auditlogs` | An entry names the workspace it happened in, or none for the account's own events (a password set, a GitHub account linked); the activity log reads only its workspace's entries (`lib/data/audit.ts`) |
 

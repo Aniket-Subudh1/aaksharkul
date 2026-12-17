@@ -37,8 +37,8 @@ export const ChangePasswordInput = z
   .refine(matching, mismatch);
 
 // M19 (WSP-01): what a code confirms. A guest's code belongs to a test's link; a sign-up's to a new account; T7b: a
-// learner's to the workspace whose address they sign in at.
-export const OTP_PURPOSES = ['guest', 'signup', 'learner'] as const;
+// learner's to the workspace whose address they sign in at; T8: a changed e-mail's to the account.
+export const OTP_PURPOSES = ['guest', 'signup', 'learner', 'email'] as const;
 
 export const SignupInput = z.object({
   name: z.string().trim().min(1, 'Enter your name.').max(120, 'Use at most 120 characters.'),
@@ -73,6 +73,9 @@ export const LearnerConfirmInput = z.object({
   name: z.string().trim().min(1, 'Enter your name.').max(120, 'Use at most 120 characters.').optional(),
   next: NextPath.optional().catch(undefined),
 });
+// T8 (WSP-17, J16): one's own e-mail. The password only on the main site, the old address's code only without one.
+export const StartEmailChangeInput = z.object({ email: Email, password: z.string().max(128).optional() });
+export const ConfirmEmailChangeInput = z.object({ otpId: objectId, code: Code, oldCode: Code.optional() });
 export const LearnerResendInput = z.object({ otpId: objectId, next: NextPath.optional().catch(undefined) });
 
 // T7b (LRN-07, J10): the ID and PIN printed on the teacher's sheet. The ID is cleaned where it is checked, so a

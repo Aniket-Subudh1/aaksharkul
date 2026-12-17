@@ -145,6 +145,14 @@ export async function renewAddressSession(now: number): Promise<void> {
   await s.save();
 }
 
+// After a change that ends every session of the account (a new e-mail): this browser goes on, on its own host.
+export async function keepSession(sessionVersion: number): Promise<void> {
+  const s = await session();
+  if (s.h) s.updateConfig(options(s.shared ? 'shared' : 'address'));
+  s.sv = sessionVersion;
+  await s.save();
+}
+
 // M19: the workspace this browser works in from now on.
 export async function setWorkspace(workspaceId: string): Promise<void> {
   const s = await session();
