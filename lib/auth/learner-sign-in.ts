@@ -9,14 +9,17 @@ import { db, isDuplicateKey } from '@/lib/db';
 import { learnerCodeEmail } from '@/lib/domain/email-templates';
 import { addressUrl } from '@/lib/domain/hosts';
 import { accessOf } from '@/lib/domain/membership';
+import { effectiveModules, moduleOn } from '@/lib/domain/modules';
 import { maskEmail } from '@/lib/domain/test-links';
 import { cleanLoginId } from '@/lib/domain/student-id';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
+import { Offering } from '@/lib/models/offering';
 import { Otp } from '@/lib/models/otp';
 import { Role } from '@/lib/models/role';
 import { User } from '@/lib/models/user';
+import { Workspace } from '@/lib/models/workspace';
 import { CODE_FIRST, mailQueue } from '@/lib/queue';
 import { clientIp, forget, limit, tally } from '@/lib/rate-limit';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
@@ -133,13 +136,24 @@ export async function resendCode(school: School, otpId: string, next?: string): 
 
 type Signed = { user: { id: string; sessionVersion: number }; shared: boolean };
 
+// M20 (SMP-05): an open join link of this workspace, as the page someone signs in to reach.
+async function opensJoinLink(workspaceId: string, next: string | undefined): Promise<boolean> {
+  const token = /^\/j\/([A-Za-z0-9_-]{24})$/.exec(next ?? '')?.[1];
+  if (!token) return false;
+  const [workspace, open] = await Promise.all([
+    Workspace.findById(workspaceId, { modules: 1 }).lean(),
+    withWorkspace(workspaceId, () => Offering.exists({ joinToken: token, joinOpen: true, status: 'active' })),
+  ]);
+  return Boolean(open) && Boolean(workspace) && moduleOn(effectiveModules(workspace?.modules ?? []), 'courses');
+}
+
 // The right code, then, in order (§8.9): a turned-off account is refused; someone suspended, or not added where only
-// added people may join, is told so; someone new gives their name with the code (the try is given back meanwhile);
+// added people may join (M20: unless they came by an open join link), is told so; someone new gives their name with the code (the try is given back meanwhile);
 // then the account is made or finished without a password, a student's membership is made where anyone may join, and
 // the caller signs the person in.
 export async function confirmCode(
   school: School,
-  input: { otpId: string; code: string; name?: string },
+  input: { otpId: string; code: string; name?: string; next?: string },
 ): Promise<Signed | { needsName: true }> {
   const tries = await limit('learner-verify-ip', `${await clientIp()}:${school.id}`, WRONG_PER_NETWORK, 15 * MINUTE);
   await db();
@@ -176,7 +190,7 @@ export async function confirmCode(
   if (membership && accessOf(membership, new Date()) !== 'active') {
     throw await refuse(`${school.name} has paused your access. Ask them about it.`);
   }
-  if (!membership && school.joining === 'added') {
+  if (!membership && school.joining === 'added' && !(await opensJoinLink(school.id, input.next))) {
     throw await refuse(`You have not been added to ${school.name} yet. Ask them to add ${otp.email}.`);
   }
   if (account?.status !== 'active' && !input.name) {

@@ -306,7 +306,7 @@ With no workspace in scope, a query on a tenant-owned collection **throws**. Not
 - the session, which finds the signed-in person's own memberships to know their workspace (`lib/auth/session.ts`), and accepting an invitation, which writes the name the person chose on their own memberships, as changing their e-mail writes that (`lib/auth/sign-in.ts`);
 - the platform's daily summary (`lib/data/activity.ts`), which adds up every workspace's day, and the superadmin console's reads (`lib/data/platform.ts`);
 - moving a student to another e-mail, which counts the account's memberships, and no more, to know whether the account itself may change (`lib/auth/move.ts`);
-- a webhook that must find a record's workspace by an id the vendor gave, and a public link that must find its workspace by its token (a test's share link `t/[token]`, a meeting guest's link `m/[token]`, a certificate check `v/[code]`), each reading only that workspace id.
+- a webhook that must find a record's workspace by an id the vendor gave, and a public link that must find its workspace by its token (a test's share link `t/[token]`, a course's join link `j/[token]` (M20, `lib/data/join.ts`), a meeting guest's link `m/[token]`, a certificate check `v/[code]`), each reading only that workspace id.
 
 Tokens and codes that are looked up before the workspace is known stay unique on the whole platform: they are random, and their unique index does not lead with `workspaceId`.
 

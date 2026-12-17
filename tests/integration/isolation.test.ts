@@ -23,6 +23,8 @@ import * as handover from '@/lib/data/handover';
 import * as home from '@/lib/data/home';
 import * as integrations from '@/lib/data/integrations';
 import * as internalMarks from '@/lib/data/internal-marks';
+import * as invitations from '@/lib/data/invitations';
+import * as join from '@/lib/data/join';
 import * as learning from '@/lib/data/learning';
 import * as live from '@/lib/data/live';
 import * as locks from '@/lib/data/locks';
@@ -537,10 +539,24 @@ const TABLE: Record<string, Entry> = {
     skip: 'a meeting’s public link: found by its token, any workspace (meetings.test.ts)',
   },
   'meetings.getMeetingLink': { skip: 'a meeting’s public link: found by its token, any workspace (meetings.test.ts)' },
+  'join.getJoinLink': {
+    a: (c) => join.getJoinLink(id(c.A.offering)),
+    b: (c) => join.getJoinLink(id(c.B.offering)),
+  },
+  'join.getJoinLanding': {
+    skip: 'a course’s public link: found by its token, any workspace (course-students.test.ts)',
+  },
   'members.rolesGranting': { a: () => members.rolesGranting('courses.view') },
   'members.canTeach': { b: (c) => members.canTeach(id(c.B.teacher)) },
   'members.asPerson': { skip: pure },
   'members.presetRoles': { a: () => members.presetRoles('student', 'teacher') },
+  'invitations.countNew': {
+    skip: 'counts the day’s new people of the workspace in scope; reads no record (people.test.ts)',
+  },
+  'invitations.enqueueInvitations': { skip: 'queues e-mails for accounts its caller has just added (people.test.ts)' },
+  'invitations.addMembersByEmail': {
+    skip: 'writes people into the workspace in scope (people.test.ts, course-students.test.ts)',
+  },
   'notifications.listMyNotifications': {
     a: async () => [
       await notifications.listMyNotifications(1, 'everywhere'),
@@ -703,6 +719,8 @@ const MODULES: Record<string, Record<string, unknown>> = {
   home,
   integrations,
   'internal-marks': internalMarks,
+  invitations,
+  join,
   learning,
   live,
   locks,

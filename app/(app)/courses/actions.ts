@@ -9,20 +9,25 @@ import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { canAtRun, requireTeach } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
+import type { Viewer } from '@/lib/auth/session';
 import { getCourseChecklist } from '@/lib/data/classroom';
+import { addMembersByEmail } from '@/lib/data/invitations';
 import { presetRoles, rolesGranting } from '@/lib/data/members';
+import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
 import { formatCsvErrors, parseEnrollmentCsv, type CsvError } from '@/lib/domain/csv';
 import { activeOn } from '@/lib/domain/membership';
 import { parseKey } from '@/lib/domain/uploads';
+import { wordsFor } from '@/lib/domain/words';
 import { AppError, csvRejected } from '@/lib/errors';
 import { deleteObjects } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
+import { User } from '@/lib/models/user';
 import { queueInternalMarks } from '@/lib/queue';
-import { CreateCourse, RenameCourse } from '@/lib/schemas/course';
+import { AddStudentsByEmail, CreateCourse, RenameCourse, SetJoinLink } from '@/lib/schemas/course';
 import {
   AddStudent,
   ChangeEnrollments,
@@ -149,6 +154,141 @@ export const publishCourse = action(
   },
 );
 
+// M20 (SMP-05): students by e-mail, one a line. Someone new to the workspace becomes one of its students and is told
+// (M19's invitation, or "you were added"); everyone is enrolled, a dropped student again. Whoever already had an
+// account is told in the app too. The cap counts the run's enrolments before anyone is added.
+export const addStudentsByEmail = action(
+  { input: AddStudentsByEmail, can: 'member', module: 'courses' },
+  async ({ offeringId, emails }, viewer) => {
+    await requireTeach(viewer, offeringId);
+    await db();
+    await requireUnlocked(offeringId);
+    const [student] = await presetRoles('student');
+    const offering = await Offering.findById(offeringId, { title: 1 }).lean();
+    if (!student || !offering) throw new AppError('INTERNAL', 'This workspace cannot take students right now.');
+    const accounts = await User.find({ email: { $in: emails } }, { _id: 1 }).lean();
+    const inRun = await Enrollment.countDocuments({ offeringId, studentId: { $in: accounts.map((a) => a._id) } });
+    if ((await Enrollment.countDocuments({ offeringId })) + emails.length - inRun > MAX_ENROLLMENTS) throw full(viewer);
+    const { added, invited, already } = await addMembersByEmail(viewer, emails, student);
+    const people = [...added, ...already];
+    const before = await Enrollment.find(
+      { offeringId, studentId: { $in: people } },
+      { studentId: 1, status: 1 },
+    ).lean();
+    const was = new Map(before.map((e) => [String(e.studentId), e.status]));
+    const joining = people.filter((id) => was.get(String(id)) !== 'active');
+    if (joining.length > 0) {
+      await mongoose.connection.transaction(async (session) => {
+        await Enrollment.bulkWrite(
+          joining.map((studentId) => ({
+            updateOne: {
+              filter: { offeringId, studentId },
+              update: { $set: { status: 'active' }, $setOnInsert: { offeringId, studentId } },
+              upsert: true,
+            },
+          })),
+          { session },
+        );
+        await writeAudit(
+          {
+            actorId: viewer.id,
+            action: 'enrollment.changed',
+            entity: 'offering',
+            entityId: offeringId,
+            offeringId,
+            after: {
+              added: joining.filter((id) => !was.has(String(id))).length,
+              again: joining.filter((id) => was.has(String(id))).length,
+              already: people.length - joining.length,
+              source: 'email',
+            },
+          },
+          session,
+        );
+      });
+      const fresh = new Set(invited.map(String));
+      await notify(
+        joining.map(String).filter((id) => !fresh.has(id)),
+        { kind: 'course.enrolled', title: `You were added to ${offering.title}`, href: `/courses/${offeringId}` },
+      );
+      await queueInternalMarks(offeringId);
+      updateTag(cacheTags.classroom(offeringId));
+    }
+    refresh();
+    const counted = (n: number) => `${n.toLocaleString('en-IN')} ${n === 1 ? 'student' : 'students'}`;
+    return {
+      message: [
+        `${counted(joining.length)} added.`,
+        people.length > joining.length &&
+          `${counted(people.length - joining.length)} ${people.length - joining.length === 1 ? 'was' : 'were'} in this ${runWord(viewer)} already.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    };
+  },
+);
+
+// M20 (SMP-05): the join link on or off; a link is made the first time it is turned on.
+export const setJoinLink = action(
+  { input: SetJoinLink, can: 'member', module: 'courses' },
+  async ({ offeringId, open }, viewer) => {
+    await requireTeach(viewer, offeringId);
+    await db();
+    const offering = await Offering.findById(offeringId, { joinToken: 1, joinOpen: 1 }).lean();
+    if (!offering) notFound();
+    if (offering.joinOpen === open && offering.joinToken) return refresh();
+    await mongoose.connection.transaction(async (session) => {
+      await Offering.updateOne(
+        { _id: offeringId },
+        { $set: { joinOpen: open, joinToken: offering.joinToken ?? randomBytes(18).toString('base64url') } },
+        { session },
+      );
+      await writeAudit(
+        {
+          actorId: viewer.id,
+          action: 'offering.join_link_changed',
+          entity: 'offering',
+          entityId: offeringId,
+          offeringId,
+          before: { open: offering.joinOpen },
+          after: { open },
+        },
+        session,
+      );
+    });
+    refresh();
+  },
+);
+
+// M20 (SMP-05): a new join link; the old one stops working at once.
+export const newJoinLink = action(
+  { input: OfferingRef, can: 'member', module: 'courses' },
+  async ({ offeringId }, viewer) => {
+    await requireTeach(viewer, offeringId);
+    await db();
+    await mongoose.connection.transaction(async (session) => {
+      const changed = await Offering.updateOne(
+        { _id: offeringId },
+        { $set: { joinToken: randomBytes(18).toString('base64url') } },
+        { session },
+      );
+      if (changed.matchedCount === 0) throw new AppError('NOT_FOUND', 'Course not found.');
+      await writeAudit(
+        {
+          actorId: viewer.id,
+          action: 'offering.join_link_changed',
+          entity: 'offering',
+          entityId: offeringId,
+          offeringId,
+          after: { newLink: true },
+        },
+        session,
+      );
+    });
+    refresh();
+  },
+);
+
 // Marks locked for the offering freeze its enrolment.
 async function requireUnlocked(offeringId: string) {
   const offering = await Offering.findById(offeringId, { lockedAt: 1 }).lean();
@@ -157,8 +297,14 @@ async function requireUnlocked(offeringId: string) {
     throw new AppError('LOCKED', 'Marks are locked for this offering, so enrollment cannot change.');
 }
 
-const full = () =>
-  new AppError('CONFLICT', `A class holds at most ${MAX_ENROLLMENTS} students, dropped ones included.`);
+// M20 (SMP-13): a run is named for the workspace's kind: a course, a batch or a class.
+const runWord = (viewer: Viewer) => wordsFor(viewer.workspace?.kind ?? 'university').run;
+
+const full = (viewer: Viewer) =>
+  new AppError(
+    'CONFLICT',
+    `A ${runWord(viewer)} holds at most ${MAX_ENROLLMENTS.toLocaleString('en-IN')} students, dropped ones included.`,
+  );
 
 // All or nothing: one bad row stops the whole file.
 export const changeEnrollments = action(
@@ -220,7 +366,7 @@ export const changeEnrollments = action(
     if (errors.length > 0) throw csvRejected(formatCsvErrors(errors));
     // A-83: students with no row yet add one each.
     const fresh = parsed.rows.filter((r) => r.action === 'add' && !status.has(String(studentIds.get(r.rollNo)))).length;
-    if (fresh > 0 && (await Enrollment.countDocuments({ offeringId })) + fresh > MAX_ENROLLMENTS) throw full();
+    if (fresh > 0 && (await Enrollment.countDocuments({ offeringId })) + fresh > MAX_ENROLLMENTS) throw full(viewer);
 
     if (ops.length > 0) {
       await mongoose.connection.transaction(async (session) => {
@@ -311,11 +457,10 @@ export const addStudent = action(
     }
     const current = await Enrollment.findOne({ offeringId, studentId: student._id }, { status: 1 }).lean();
     if (current?.status === 'active') {
-      throw new AppError('CONFLICT', `${student.name} is already in this class.`, {
-        who: [`${student.name} is already in this class.`],
-      });
+      const already = `${student.name} is already in this ${runWord(viewer)}.`;
+      throw new AppError('CONFLICT', already, { who: [already] });
     }
-    if (!current && (await Enrollment.countDocuments({ offeringId })) >= MAX_ENROLLMENTS) throw full();
+    if (!current && (await Enrollment.countDocuments({ offeringId })) >= MAX_ENROLLMENTS) throw full(viewer);
     await mongoose.connection.transaction(async (session) => {
       await Enrollment.updateOne(
         { offeringId, studentId: student._id },

@@ -11,8 +11,10 @@ import { getViewer, renewAddressSession, session } from '@/lib/auth/session';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { AuditLog } from '@/lib/models/audit-log';
+import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
+import { Offering } from '@/lib/models/offering';
 import { Otp } from '@/lib/models/otp';
 import { Role } from '@/lib/models/role';
 import { User } from '@/lib/models/user';
@@ -285,6 +287,41 @@ describe('a student signs in with a code (J9)', () => {
       data: { next: '/home' },
     });
     expect((await signedIn()).workspace?.id).toBe(closed.id);
+  });
+
+  // M20 T6 (SMP-05): an open join link brings a stranger in as a student; another page does not.
+  it('lets in a stranger who came by an open join link where only people added may join', async () => {
+    const closed = await newSchool('Closed but joinable');
+    await Workspace.updateOne({ _id: closed.id }, { $set: { joining: 'added' } });
+    const token = 'Ab3_-Ab3_-Ab3_-Ab3_-Ab3_';
+    await withWorkspace(closed.id, async () => {
+      const course = await Course.create({ title: 'Spoken English' });
+      await Offering.create({
+        courseId: course._id,
+        title: 'Spoken English',
+        category: 'skill',
+        facultyIds: [closed.owner._id],
+        credits: { theory: 0, practice: 0, project: 0 },
+        status: 'active',
+        joinToken: token,
+        joinOpen: true,
+      });
+    });
+    const stranger = nextEmail();
+    atAddress(closed.slug);
+    const elsewhere = await ask(stranger, { next: '/home' });
+    expect(
+      await confirmLearnerCode(form({ otpId: elsewhere, code: await codeOf(stranger), name: 'Riya', next: '/home' })),
+    ).toMatchObject({ code: 'FORBIDDEN' });
+    const otpId = await ask(stranger, { next: `/j/${token}` });
+    expect(
+      await confirmLearnerCode(form({ otpId, code: await codeOf(stranger), name: 'Riya', next: `/j/${token}` })),
+    ).toEqual({ ok: true, data: { next: `/j/${token}` } });
+    const user = await User.findOne({ email: stranger }, { _id: 1 }).lean();
+    const student = await withWorkspace(closed.id, () => Role.findOne({ preset: 'student' }, { _id: 1 }).lean());
+    expect(
+      await withWorkspace(closed.id, () => Membership.findOne({ userId: user?._id }, { roleIds: 1 }).lean()),
+    ).toMatchObject({ roleIds: [student?._id] });
   });
 
   it('finishes an invited account without a password, under the name the person types', async () => {

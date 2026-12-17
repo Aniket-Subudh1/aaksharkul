@@ -45,6 +45,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     'lib/data/activity.ts',
     'lib/auth/session.ts',
     'lib/auth/sign-in.ts',
+    'lib/data/join.ts',
     'lib/data/learning.ts',
     'lib/data/meetings.ts',
     'lib/data/notifications.ts',

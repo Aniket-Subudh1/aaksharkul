@@ -11,6 +11,7 @@ import { verifyPassword } from '@/lib/auth/password';
 import type { Viewer } from '@/lib/auth/session';
 import { queueResetLink } from '@/lib/auth/tokens';
 import { addBeside, putInPlace, takeOut, whatTheyHold } from '@/lib/data/handover';
+import { addMembersByEmail, countNew, enqueueInvitations } from '@/lib/data/invitations';
 import { canTeach, presetRoles } from '@/lib/data/members';
 import { passOwnership } from '@/lib/data/ownership';
 import { holdingOf, holdingOfViewer, mayActOn, roleOptions, schoolsOfDepartments } from '@/lib/data/people';
@@ -32,7 +33,6 @@ import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
-import { mailQueue } from '@/lib/queue';
 import { limit, tally } from '@/lib/rate-limit';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { PRESETS, type PresetKey } from '@/lib/schemas/permissions';
@@ -57,51 +57,16 @@ import {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const INVITE_CHUNK = 500;
-// §11: invitations carry a name a stranger chose, so a workspace sends a limited number a day.
-const INVITES_A_DAY: Record<WorkspaceKind, number> = { individual: 100, institute: 10_000, university: 10_000 };
-// An account each, with no e-mail to check them by.
-const IDS_A_DAY: Record<WorkspaceKind, number> = { individual: 500, institute: 10_000, university: 10_000 };
 const IMPORT_ROWS: Record<WorkspaceKind, number> = { individual: 500, institute: 5_000, university: 5_000 };
 const WHOLE = { schoolIds: [], departmentIds: [], batchIds: [] };
 
 const invalid = (fieldErrors: Record<string, string[]>) =>
   new AppError('VALIDATION', 'Please correct the highlighted fields.', fieldErrors);
 
-// The e-mails go out through the worker, 500 people a job, naming who added them.
-async function enqueueInvitations(userIds: string[], invitedBy: string): Promise<void> {
-  const bucket = Math.floor(Date.now() / MINUTE);
-  for (let i = 0; i < userIds.length; i += INVITE_CHUNK) {
-    const chunk = userIds.slice(i, i + INVITE_CHUNK);
-    await mailQueue().add(
-      'fanout',
-      { kind: 'invitation', userIds: chunk, invitedBy },
-      {
-        jobId: `invitation-${chunk[0]}-${bucket}`,
-      },
-    );
-  }
-}
-
 // The workspace the action runs in, which `action` has already required.
 function here(viewer: Viewer) {
   if (!viewer.workspace) throw new AppError('NOT_FOUND', 'Workspace not found.');
   return viewer.workspace;
-}
-
-// Counts the day's new people of this workspace, invited by e-mail or given an ID; a list that goes over is refused
-// whole and not counted.
-async function countNew(viewer: Viewer, how: 'invite-ws' | 'ids-ws', people: number): Promise<void> {
-  if (people === 0) return;
-  const { id, kind } = here(viewer);
-  const most = (how === 'invite-ws' ? INVITES_A_DAY : IDS_A_DAY)[kind];
-  if ((await tally(how, id, DAY, people)) <= most) return;
-  await tally(how, id, DAY, -people);
-  const does = how === 'invite-ws' ? 'invite' : 'give IDs to';
-  throw new AppError(
-    'RATE_LIMITED',
-    `A workspace can ${does} ${most.toLocaleString('en-IN')} people a day. Add fewer, or go on tomorrow.`,
-  );
 }
 
 const counted = (n: number) => `${n.toLocaleString('en-IN')} ${n === 1 ? 'person' : 'people'}`;
@@ -184,48 +149,9 @@ export const addMembers = action({ input: AddMembersInput, can: 'members.manage'
   if (!role) throw invalid({ roleId: ['Choose a role of this workspace.'] });
   if (needsScope(role)) throw invalid({ roleId: [SCOPE_LATER] });
   await requireCovers(viewer, { permissions: grantsOf([role]), scope: WHOLE }, `the role ${role.name}`);
-  const [accounts, members] = await Promise.all([
-    User.find({ email: { $in: input.emails } }, { email: 1, name: 1 }).lean(),
-    Membership.find({ email: { $in: input.emails } }, { email: 1 }).lean(),
-  ]);
-  const already = new Set(members.map((m) => m.email));
-  const adding = input.emails.filter((email) => !already.has(email));
-  await countNew(viewer, 'invite-ws', adding.length);
-  const known = new Map(accounts.map((a) => [a.email, a]));
-  const added = await mongoose.connection.transaction(async (session) => {
-    const people: { id: Types.ObjectId; name: string; email: string }[] = [];
-    for (const email of adding) {
-      const account = known.get(email);
-      // Someone new gives their name when they accept; until then the list shows what comes before the @.
-      const name = account?.name ?? email.slice(0, email.indexOf('@'));
-      const id = account?._id ?? (await User.create([{ name, email, status: 'invited' }], { session }))[0]?._id;
-      if (!id) throw new AppError('INTERNAL', 'An account could not be made. Try again.');
-      people.push({ id, name, email });
-    }
-    await Membership.insertMany(
-      people.map(({ id, name, email }) => ({ userId: id, name, email, roleIds: [role._id], addedBy: viewer.id })),
-      { session },
-    );
-    for (const { id } of people) {
-      await writeAudit(
-        {
-          actorId: viewer.id,
-          action: 'member.add',
-          entity: 'user',
-          entityId: String(id),
-          after: { roleIds: [String(role._id)] },
-        },
-        session,
-      );
-    }
-    return people;
-  });
-  await enqueueInvitations(
-    added.map((p) => String(p.id)),
-    viewer.id,
-  );
+  const { added, invited, already } = await addMembersByEmail(viewer, input.emails, role._id);
   refresh();
-  return { message: addedMessage(added.length, added.filter((p) => known.has(p.email)).length, already.size) };
+  return { message: addedMessage(added.length, added.length - invited.length, already.length) };
 });
 
 // What the sheet to print shows (J10 step 1), and where it opens. Nothing of it is kept: this answer is the only time the

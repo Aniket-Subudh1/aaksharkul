@@ -28,7 +28,7 @@ export const resendLearnerCode = publicAction(LearnerResendInput, async ({ otpId
 // The session is made for this host alone; the next page opens as a page load, as it reads who is signed in.
 export const confirmLearnerCode = publicAction(LearnerConfirmInput, async ({ otpId, code, name, next }) => {
   const { school, host } = await here();
-  const signed = await confirmCode(school, { otpId, code, name });
+  const signed = await confirmCode(school, { otpId, code, name, next });
   if ('needsName' in signed) return signed;
   await signInAt(signed.user, { host, shared: signed.shared });
   return { next: next ?? '/home' };
