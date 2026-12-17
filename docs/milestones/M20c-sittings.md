@@ -189,6 +189,7 @@ Estimates until T0 and T8 measure them:
 | Save | 1 read and 1 write | no database operation |
 | Hand-in | 1 write | one hundredth of a bulk write, afterwards |
 | 50,000 starts in a second | far past any plan below Atlas M30 | 50,000 small messages, each to its own sitting; about 800 a second at each of the room's 64 parts |
+| Opening the test's page and getting a ticket | — | about 20 database operations a student, once: the page (about 12) and the ticket's checks (the session, the test, who it is given to, chances left). Spread over the day before, nothing; 5,000 in the last ten minutes, about 170 a second (within Atlas Flex's 500, past Free's 100); 50,000 in the last ten minutes, about 1,700 a second (past Flex: a dedicated plan, or tickets taken earlier) |
 | Marking after a deadline for 50,000 | — | 500 pulls of 100 from the queue; the attempts written in bulk (on Atlas Flex, 500 operations a second, about two minutes: estimate). Results come minutes after the deadline, not seconds |
 | One sitting of 60 saves | — | about $0.00007 (₹0.006): 60 rows written, 5 requests, 3 queue operations, 1 R2 write |
 | A test for 5,000 | — | about ₹30 |
@@ -252,6 +253,7 @@ Estimates until T0 and T8 measure them:
 | Risk | Cover |
 |---|---|
 | Objects land far from India and saves are slow | T0 measures before anything is built |
+| Everyone opens the test's page in its last minutes, and the database is asked for tens of thousands of tickets at once | A ticket is valid from when it is given until the test closes, so it can be taken the day before: the notice of the day before says "Open the test once today on the phone you will use" (M20b J2), and the test's page shows "Ready on this phone." once it is. The test itself is read from the server's cache, not once a ticket. A test for tens of thousands is scheduled on a dedicated Atlas plan (02 §15.4) |
 | One object becomes the bottleneck of a big test | Each student has a sitting of their own; the test's room is 64 parts; hand-ins at a deadline are spread over 20 seconds by attempt id (M20b §8.4) and a refused queue send is retried |
 | Cloudflare has an outage during a test | Answers stay on the device and are sent again; the teacher gives minutes; hand-ins already queued are safe |
 | The service and the origin disagree about a rule | Both import the same `lib/domain/sitting.ts` and `lib/schemas/sitting.ts` |
