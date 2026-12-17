@@ -582,3 +582,24 @@ Asked: "give the whole app this look"; then "Next".
 - Browser specs on a recreated `lms_e2e`: `auth`, `members`, `people`, `catalog`, `admin-structure`, `navigation`, `home`, `platform`, `workspaces`, `door`: 29 of 29.
 - Screenshots at 1366×768 of People, My courses, the audit log and Profile, and My courses at 390×844.
 
+### 2026-12-17 · M19/T10 isolation · Claude Code
+
+Asked: "Next" (M19 T10).
+
+**Created** — this commit: **the isolation test** (§15.2, AC-M19-01).
+- `tests/integration/isolation.test.ts` (new): see M19 T10 note 1 for what it builds and checks. Its guard reads every module of `lib/data` and fails when a file or an exported function has no entry, or an entry names a function that is gone: 200 functions, 139 called and 61 left out with their reason.
+- `lib/tenancy.test.ts`: the test may use `acrossWorkspaces` (to read B's records) and `setFallbackWorkspace`.
+- Docs: M19 T10 note 1.
+
+**Not done**
+- The permissions test and the load test (§15.2, §15.4): the next commits.
+- Functions only a student of A reaches (their marks, progress, attempt) answered A's teacher and owner with a refusal, so their B side is proved but their own answer was not looked at. A student viewer needs a session at A's address; not added.
+- Nothing is pushed.
+
+**Assumptions** — none new.
+**Open questions** — none new.
+**Verification**
+- `npx vitest run --project integration tests/integration/isolation.test.ts`: 5 of 5. Of the 194 calls, A's owner got an answer to 136 and the shared teacher to 92; the rest were refusals, nearly all of them the calls with B's records.
+- Probes, each restored after: `listSchools` reading every workspace fails the owner's check ("structure.listSchools (A's records) showed School"); "this workspace only" in the notifications reaching every workspace fails "changed nothing of B".
+- `npx vitest run --project unit lib/tenancy.test.ts`: 6 of 6.
+

@@ -1066,6 +1066,8 @@ Vendor `checkbox` and `radio-group` from shadcn/ui at the pinned version (03 §6
 
 §15.2 and §15.4.
 
+1. The isolation test (`tests/integration/isolation.test.ts`). As built: two university workspaces alike (codes SOE, CSE, BTECH, 2026-ODD, CS101; roll numbers R001 and R002; a role named Reviewer), the shared account Teacher in A and Student in B. The test switches the tests' fallback workspace off, so every call finds its workspace from the signed-in viewer. Each function is called as the shared account and as A's owner, with A's records and with B's; besides B's records, B's own people may not appear. A function that answers no viewer (a pure calculation, a job's step, a public link found by its token, the superadmin's console) names why in the table and the test that covers it; the views of the account's own places (its workspaces, My learning, its notifications from everywhere) may show its own records in B and nothing else. B's records are compared before and after; the only change allowed is the switch marking the account's own membership in B as used.
+
 ## 15. Tests
 
 ### 15.1 Unit (with the vectors of §10)

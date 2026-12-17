@@ -1,0 +1,855 @@
+import { readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import mongoose, { type Types } from 'mongoose';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { writeAudit } from '@/lib/audit';
+import { requireViewer, setWorkspace, signIn } from '@/lib/auth/session';
+import * as activity from '@/lib/data/activity';
+import * as assessments from '@/lib/data/assessments';
+import * as attainment from '@/lib/data/attainment';
+import * as attainmentViews from '@/lib/data/attainment-views';
+import * as attempts from '@/lib/data/attempts';
+import * as audit from '@/lib/data/audit';
+import * as bank from '@/lib/data/bank';
+import * as classroom from '@/lib/data/classroom';
+import * as code from '@/lib/data/code';
+import * as content from '@/lib/data/content';
+import * as courses from '@/lib/data/courses';
+import * as engagement from '@/lib/data/engagement';
+import * as engagementViews from '@/lib/data/engagement-views';
+import * as exams from '@/lib/data/exams';
+import * as gradeSheets from '@/lib/data/grade-sheets';
+import * as handover from '@/lib/data/handover';
+import * as home from '@/lib/data/home';
+import * as integrations from '@/lib/data/integrations';
+import * as internalMarks from '@/lib/data/internal-marks';
+import * as learning from '@/lib/data/learning';
+import * as live from '@/lib/data/live';
+import * as locks from '@/lib/data/locks';
+import * as marks from '@/lib/data/marks';
+import * as meetings from '@/lib/data/meetings';
+import * as members from '@/lib/data/members';
+import * as notifications from '@/lib/data/notifications';
+import * as notifyModule from '@/lib/data/notify';
+import * as offerings from '@/lib/data/offerings';
+import * as ownership from '@/lib/data/ownership';
+import * as papers from '@/lib/data/papers';
+import * as people from '@/lib/data/people';
+import * as platform from '@/lib/data/platform';
+import * as projects from '@/lib/data/projects';
+import * as questions from '@/lib/data/questions';
+import * as recordings from '@/lib/data/recordings';
+import * as results from '@/lib/data/results';
+import * as roles from '@/lib/data/roles';
+import * as settings from '@/lib/data/settings';
+import * as structure from '@/lib/data/structure';
+import * as studentIds from '@/lib/data/student-ids';
+import * as testLinks from '@/lib/data/test-links';
+import * as users from '@/lib/data/users';
+import * as workspaces from '@/lib/data/workspaces';
+import { db } from '@/lib/db';
+import { istDayKey } from '@/lib/domain/time';
+import { AppError } from '@/lib/errors';
+import { Batch } from '@/lib/models/batch';
+import { Department } from '@/lib/models/department';
+import { EngagementDaily } from '@/lib/models/engagement-daily';
+import { Enrollment } from '@/lib/models/enrollment';
+import { Lesson } from '@/lib/models/lesson';
+import { LiveSession } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
+import { Notification } from '@/lib/models/notification';
+import { Role } from '@/lib/models/role';
+import { School } from '@/lib/models/school';
+import { Submission } from '@/lib/models/submission';
+import { Term } from '@/lib/models/term';
+import { TestLink } from '@/lib/models/test-link';
+import { User } from '@/lib/models/user';
+import { Workspace } from '@/lib/models/workspace';
+import { mailQueue } from '@/lib/queue';
+import { MODULE_KEYS } from '@/lib/schemas/modules';
+import type { PresetKey } from '@/lib/schemas/permissions';
+import { acrossWorkspaces, setFallbackWorkspace, withWorkspace } from '@/lib/tenancy';
+import {
+  enroll,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeProgram,
+  makeUser,
+  newId,
+  TEST_WORKSPACE_ID,
+} from '../factories';
+import { switchBrowser } from '../next-request';
+
+// M19 T10 (§15.2, AC-M19-01): two workspaces built alike, with the same course, department and programme codes, roll
+// numbers and role names, and one account in both (Teacher in A, Student in B). Every exported function of lib/data is
+// called as A's members, with A's records and with B's: nothing of B may come back, and nothing of B may change. The
+// tests' own fallback workspace is switched off, so each call finds its workspace from the signed-in viewer, as a page
+// does.
+
+const run = Date.now();
+const DAY = 86_400_000;
+const later = new Date(Date.now() + 30 * DAY);
+
+type Doc = { _id: Types.ObjectId };
+type World = Awaited<ReturnType<typeof world>>;
+type Ctx = { A: World; B: World; shared: Doc & { name: string; email: string } };
+// `a` runs with A's records, `b` with B's; `own` marks a view of the account's own places in every workspace (its
+// workspaces, My learning, its notifications: M19 J6, J7, A3), where its own records in B may appear and nothing else.
+// A function that answers no viewer says why it is left out, and which test covers it.
+type Entry = { a?: (c: Ctx) => Promise<unknown>; b?: (c: Ctx) => Promise<unknown>; own?: true } | { skip: string };
+
+const id = (doc: Doc) => String(doc._id);
+
+async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
+  const ownerEmail = `owner.${name}.${run}@example.test`;
+  const owner = await User.create({ name: `${name} Owner`, email: ownerEmail, status: 'active' });
+  const made = await workspaces.createWorkspaceFor(
+    { id: id(owner), name: owner.name, email: ownerEmail },
+    `${name} School ${run}`,
+    'university',
+  );
+  await Workspace.updateOne({ _id: made.id }, { $set: { modules: [...MODULE_KEYS] } });
+  return withWorkspace(made.id, async () => {
+    const role = await Role.findOne({ preset: sharedAs }, { _id: 1 }).lean();
+    const sharedMember = await Membership.create({
+      userId: shared._id,
+      name: shared.name,
+      email: shared.email,
+      roleIds: role ? [role._id] : [],
+      addedBy: owner._id,
+      ...(sharedAs === 'student' && { rollNo: 'R001' }),
+    });
+    const teacher = sharedAs === 'teacher' ? shared : await makeUser({ presets: ['teacher'] });
+    const student = await makeUser({ rollNo: 'R002' });
+    const studentMember = await Membership.findOne({ userId: student._id }, { _id: 1 }).lean();
+    const school = await School.create({ code: 'SOE', name: 'Engineering', status: 'active' });
+    const department = await Department.create({
+      code: 'CSE',
+      name: 'Computer Science',
+      status: 'active',
+      schoolId: school._id,
+    });
+    const program = await makeProgram({ code: 'BTECH', departmentId: department._id });
+    const batch = await Batch.create({ programId: program._id, name: '2025', startYear: 2025, status: 'active' });
+    const term = await Term.create({
+      code: '2026-ODD',
+      name: 'Odd 2026',
+      academicYear: '2026-27',
+      startsOn: new Date('2026-07-01'),
+      endsOn: new Date('2027-06-30'),
+      status: 'current',
+    });
+    const course = await makeCourse({ code: 'CS101', title: 'Programming' });
+    const offering = await makeOffering({
+      courseId: course._id,
+      termId: term._id,
+      batchId: batch._id,
+      programId: program._id,
+      departmentId: department._id,
+      facultyIds: [teacher._id],
+      title: 'CS101 · Programming · A',
+    });
+    await enroll(offering._id, student._id);
+    if (sharedAs === 'student') await enroll(offering._id, shared._id);
+    const lesson = await Lesson.create({
+      offeringId: offering._id,
+      moduleId: newId(),
+      order: 0,
+      kind: 'link',
+      title: 'Introduction',
+      url: 'https://example.com',
+      published: true,
+    });
+    const assessment = await makeAssessment({ offeringId: offering._id, title: 'Quiz 1', createdBy: teacher._id });
+    const submission = await Submission.create({
+      assessmentId: assessment._id,
+      offeringId: offering._id,
+      studentId: student._id,
+      attemptNo: 1,
+      status: 'graded',
+      total: 7,
+      startedAt: new Date(),
+      deadlineAt: new Date(),
+    });
+    const sessionId = newId();
+    const session = await LiveSession.create({
+      _id: sessionId,
+      offeringId: offering._id,
+      title: 'Pointers',
+      scheduledStart: new Date(Date.now() - 2 * DAY),
+      scheduledEnd: new Date(Date.now() - 2 * DAY + 3_600_000),
+      startedAt: new Date(Date.now() - 2 * DAY),
+      status: 'ended',
+      roomName: `ls-${String(sessionId)}`,
+      attendanceMode: 'derived',
+      createdBy: teacher._id,
+    });
+    const meetingId = newId();
+    const meeting = await LiveSession.create({
+      _id: meetingId,
+      kind: 'meeting',
+      title: 'Staff meeting',
+      scheduledStart: new Date(Date.now() + DAY),
+      scheduledEnd: new Date(Date.now() + DAY + 3_600_000),
+      roomName: `ls-${String(meetingId)}`,
+      attendanceMode: 'derived',
+      createdBy: teacher._id,
+      meeting: { hostIds: [teacher._id], memberIds: [student._id] },
+    });
+    const notification = await Notification.create({
+      userId: shared._id,
+      kind: 'plan.requested',
+      title: `From ${name}`,
+      href: '/home',
+      expiresAt: later,
+    });
+    const custom = await Role.create({
+      name: 'Reviewer',
+      description: 'Reads every course',
+      permissions: ['courses.view'],
+      createdBy: owner._id,
+    });
+    await writeAudit({ actorId: id(owner), action: 'course.create', entity: 'course', entityId: id(course) });
+    await EngagementDaily.create({
+      offeringId: offering._id,
+      studentId: student._id,
+      day: istDayKey(new Date()),
+      videoSec: 600,
+      expiresAt: later,
+    });
+    const link = await TestLink.create({
+      assessmentId: assessment._id,
+      token: `token-${name}-${run}`,
+      label: 'Class link',
+      audience: 'class',
+      uses: 0,
+      active: true,
+      createdBy: teacher._id,
+    });
+    const sharedEnrollment = await Enrollment.findOne({ studentId: shared._id }, { _id: 1 }).lean();
+    return {
+      ...made,
+      owner,
+      teacher,
+      student,
+      studentMember: studentMember ?? { _id: newId() },
+      sharedMember,
+      sharedEnrollment,
+      school,
+      department,
+      program,
+      batch,
+      term,
+      course,
+      offering,
+      lesson,
+      assessment,
+      submission,
+      session,
+      meeting,
+      notification,
+      custom,
+      link,
+    };
+  });
+}
+
+const pure = 'pure: computes from what it is given and reads nothing';
+const viewer = () => requireViewer('member');
+
+const TABLE: Record<string, Entry> = {
+  'activity.rollUpWorkspaceDay': { skip: 'a job: counts the workspace in scope only (activity.test.ts)' },
+  'activity.rollUpPlatformDay': { skip: 'platform-wide by design: the superadmin’s summary (activity.test.ts)' },
+  'assessments.listOfferingAssessments': {
+    a: (c) => assessments.listOfferingAssessments(id(c.A.offering), {}, 1),
+    b: (c) => assessments.listOfferingAssessments(id(c.B.offering), {}, 1),
+  },
+  'assessments.listTests': {
+    a: async () => [await assessments.listTests('own', {}, 1), await assessments.listTests('take', {}, 1)],
+  },
+  'assessments.toStudentItem': { skip: pure },
+  'assessments.teacherItemOf': { skip: pure },
+  'assessments.getBuilder': {
+    a: (c) => assessments.getBuilder(id(c.A.assessment)),
+    b: (c) => assessments.getBuilder(id(c.B.assessment)),
+  },
+  'assessments.getAssessmentPage': {
+    a: (c) => assessments.getAssessmentPage(id(c.A.assessment)),
+    b: (c) => assessments.getAssessmentPage(id(c.B.assessment)),
+  },
+  'assessments.getAttemptForStudent': {
+    a: (c) => assessments.getAttemptForStudent(id(c.A.assessment)),
+    b: (c) => assessments.getAttemptForStudent(id(c.B.assessment)),
+  },
+  'assessments.listSubmissions': {
+    a: (c) => assessments.listSubmissions(id(c.A.assessment), {}, 1),
+    b: (c) => assessments.listSubmissions(id(c.B.assessment), {}, 1),
+  },
+  'assessments.getSubmissionForGrading': {
+    a: (c) => assessments.getSubmissionForGrading(id(c.A.assessment), id(c.A.submission)),
+    b: async (c) => [
+      await settle(() => assessments.getSubmissionForGrading(id(c.B.assessment), id(c.B.submission))),
+      await settle(() => assessments.getSubmissionForGrading(id(c.A.assessment), id(c.B.submission))),
+    ],
+  },
+  'assessments.getTestResults': {
+    a: (c) => assessments.getTestResults(id(c.A.assessment)),
+    b: (c) => assessments.getTestResults(id(c.B.assessment)),
+  },
+  'assessments.getMonitor': {
+    a: (c) => assessments.getMonitor(id(c.A.assessment), 1),
+    b: (c) => assessments.getMonitor(id(c.B.assessment), 1),
+  },
+  'assessments.getRecordsGrid': {
+    a: (c) => assessments.getRecordsGrid(id(c.A.offering), 1),
+    b: (c) => assessments.getRecordsGrid(id(c.B.offering), 1),
+  },
+  'assessments.listDueSoon': { a: () => assessments.listDueSoon() },
+  'assessments.listToGrade': { a: () => assessments.listToGrade() },
+  'attainment-views.getOfferingAttainment': {
+    a: (c) => attainmentViews.getOfferingAttainment(id(c.A.offering)),
+    b: (c) => attainmentViews.getOfferingAttainment(id(c.B.offering)),
+  },
+  'attainment-views.getProgramAttainment': {
+    a: (c) => attainmentViews.getProgramAttainment({ programId: id(c.A.program), batchId: id(c.A.batch) }),
+    b: (c) => attainmentViews.getProgramAttainment({ programId: id(c.B.program), batchId: id(c.B.batch) }),
+  },
+  'attainment-views.getAttainmentFilters': {
+    a: (c) => attainmentViews.getAttainmentFilters({ programId: id(c.A.program) }),
+    b: (c) => attainmentViews.getAttainmentFilters({ programId: id(c.B.program), batchId: id(c.B.batch) }),
+  },
+  'attainment.attainmentSettings': { a: () => attainment.attainmentSettings() },
+  'attainment.recomputeAttainment': { b: (c) => attainment.recomputeAttainment(id(c.B.offering), new Date()) },
+  'attempts.gradableOf': { skip: pure },
+  'attempts.givenOf': { skip: pure },
+  'attempts.totalOf': { skip: pure },
+  'attempts.handInAttempts': { b: (c) => attempts.handInAttempts([id(c.B.submission)], new Date()) },
+  'audit.getAuditStats': { a: () => audit.getAuditStats() },
+  'audit.listAuditEntities': { a: () => audit.listAuditEntities() },
+  'audit.listAudit': { a: () => audit.listAudit(1, {}) },
+  'bank.getBank': {
+    a: (c) => bank.getBank(id(c.A.offering), {}, 1),
+    b: (c) => bank.getBank(id(c.B.offering), {}, 1),
+  },
+  'bank.getBankItem': { b: (c) => bank.getBankItem(id(c.B.offering), String(newId())) },
+  'bank.pickFromBank': {
+    a: (c) => bank.pickFromBank(id(c.A.offering), ['mcq'], {}),
+    b: (c) => bank.pickFromBank(id(c.B.offering), ['mcq'], {}),
+  },
+  'classroom.listMyOfferings': { a: () => classroom.listMyOfferings(1, {}) },
+  'classroom.getViewerFacts': { a: () => classroom.getViewerFacts() },
+  'classroom.getHomeSummary': { a: () => classroom.getHomeSummary() },
+  'classroom.getClassroom': {
+    a: (c) => classroom.getClassroom(id(c.A.offering)),
+    b: (c) => classroom.getClassroom(id(c.B.offering)),
+  },
+  'classroom.listPlanRequests': { a: () => classroom.listPlanRequests() },
+  'classroom.getPlanView': {
+    a: (c) => classroom.getPlanView(id(c.A.offering)),
+    b: (c) => classroom.getPlanView(id(c.B.offering)),
+  },
+  'classroom.getCourseSetup': {
+    a: (c) => classroom.getCourseSetup(id(c.A.offering)),
+    b: (c) => classroom.getCourseSetup(id(c.B.offering)),
+  },
+  'classroom.listRoster': {
+    a: (c) => classroom.listRoster(id(c.A.offering), 1),
+    b: (c) => classroom.listRoster(id(c.B.offering), 1),
+  },
+  'classroom.getNextUp': {
+    a: (c) => classroom.getNextUp(id(c.A.offering)),
+    b: (c) => classroom.getNextUp(id(c.B.offering)),
+  },
+  'classroom.getClassProgress': {
+    a: (c) => classroom.getClassProgress(id(c.A.offering)),
+    b: (c) => classroom.getClassProgress(id(c.B.offering)),
+  },
+  'code.runSamples': { skip: 'sends the viewer’s own code to the code runner and reads no record (code.test.ts)' },
+  'code.requireOfferedLanguages': { a: () => code.requireOfferedLanguages([]) },
+  'content.getContent': {
+    a: (c) => content.getContent(id(c.A.offering)),
+    b: (c) => content.getContent(id(c.B.offering)),
+  },
+  'content.getLesson': {
+    a: (c) => content.getLesson(id(c.A.offering), id(c.A.lesson)),
+    b: async (c) => [
+      await settle(() => content.getLesson(id(c.B.offering), id(c.B.lesson))),
+      await settle(() => content.getLesson(id(c.A.offering), id(c.B.lesson))),
+    ],
+  },
+  'content.getMyProgress': {
+    a: (c) => content.getMyProgress(id(c.A.offering)),
+    b: (c) => content.getMyProgress(id(c.B.offering)),
+  },
+  'content.listContinueLearning': { a: () => content.listContinueLearning() },
+  'content.getLessonActivity': {
+    a: (c) => content.getLessonActivity(id(c.A.offering), [id(c.A.lesson)]),
+    b: (c) => content.getLessonActivity(id(c.B.offering), [id(c.B.lesson)]),
+  },
+  'courses.listProgramsForSelect': { a: () => courses.listProgramsForSelect() },
+  'courses.getCatalogStats': { a: () => courses.getCatalogStats() },
+  'courses.listCatalog': { a: () => courses.listCatalog(1, {}) },
+  'courses.getCatalogCourse': {
+    a: (c) => courses.getCatalogCourse(id(c.A.course)),
+    b: (c) => courses.getCatalogCourse(id(c.B.course)),
+  },
+  'courses.getOfferingCourse': {
+    a: (c) => courses.getOfferingCourse(id(c.A.offering)),
+    b: (c) => courses.getOfferingCourse(id(c.B.offering)),
+  },
+  'courses.escapeRegex': { skip: pure },
+  'courses.listFacultyMatches': { a: () => courses.listFacultyMatches('User') },
+  'engagement-views.getStudentEngagement': {
+    a: (c) => engagementViews.getStudentEngagement(id(c.A.offering), id(c.A.student)),
+    b: async (c) => [
+      await settle(() => engagementViews.getStudentEngagement(id(c.B.offering), id(c.B.student))),
+      await settle(() => engagementViews.getStudentEngagement(id(c.A.offering), id(c.B.student))),
+    ],
+  },
+  'engagement-views.getEngagementReport': { a: () => engagementViews.getEngagementReport({}, 1) },
+  'engagement-views.getHomeEngagement': { a: () => engagementViews.getHomeEngagement() },
+  'engagement-views.engagementMetrics': { skip: pure },
+  'engagement-views.explainStudentEngagement': {
+    skip: 'explains a view getStudentEngagement already read in scope (engagement.test.ts)',
+  },
+  'engagement.addEngagement': { skip: 'writes the day’s counters in the workspace in scope (engagement.test.ts)' },
+  'engagement.engagementSettings': { a: () => engagement.engagementSettings() },
+  'engagement.computeOfferingEngagement': {
+    b: (c) => engagement.computeOfferingEngagement(id(c.B.offering), new Date()),
+  },
+  'engagement.readSnapshot': { skip: pure },
+  'engagement.snapshotEngagement': { b: (c) => engagement.snapshotEngagement(id(c.B.offering), new Date()) },
+  'exams.getExamsTerm': {
+    a: (c) => exams.getExamsTerm(id(c.A.term), 1),
+    b: (c) => exams.getExamsTerm(id(c.B.term), 1),
+  },
+  'exams.getExamBatch': {
+    a: (c) => exams.getExamBatch(id(c.A.batch), { page: 1 }),
+    b: (c) => exams.getExamBatch(id(c.B.batch), { page: 1 }),
+  },
+  'exams.getBatchSheet': {
+    a: (c) => exams.getBatchSheet(id(c.A.batch), id(c.A.student), id(c.A.term)),
+    b: (c) => exams.getBatchSheet(id(c.B.batch), id(c.B.student), id(c.B.term)),
+  },
+  'exams.getMyResults': { a: () => exams.getMyResults() },
+  'grade-sheets.workOutGradeSheets': { skip: 'a job: works in its payload’s workspace (exams.test.ts)' },
+  'handover.whatTheyHold': {
+    a: (c) => handover.whatTheyHold(id(c.A.studentMember)),
+    b: (c) => handover.whatTheyHold(id(c.B.studentMember)),
+  },
+  'handover.addBeside': { skip: 'inside the suspend and remove actions’ transaction (handover.test.ts)' },
+  'handover.putInPlace': { skip: 'inside the suspend and remove actions’ transaction (handover.test.ts)' },
+  'handover.takeOut': { skip: 'inside the suspend and remove actions’ transaction (handover.test.ts)' },
+  'home.getTeachingBoard': { a: () => home.getTeachingBoard() },
+  'home.getLearningBoard': { a: () => home.getLearningBoard() },
+  'home.getWorkspaceLearning': { a: () => home.getWorkspaceLearning() },
+  'integrations.queueOf': { skip: 'names one of the platform’s queues; reads no record' },
+  'integrations.getIntegrations': { a: () => integrations.getIntegrations() },
+  'internal-marks.policyOf': { a: () => internalMarks.policyOf(undefined) },
+  'internal-marks.classesOf': {
+    a: (c) => internalMarks.classesOf(id(c.A.offering)),
+    b: (c) => internalMarks.classesOf(id(c.B.offering)),
+  },
+  'internal-marks.gradedAttempts': {
+    skip: 'a step of recomputeInternalMarks, given the assessments it read in scope (internal-marks.test.ts)',
+  },
+  'internal-marks.recomputeInternalMarks': {
+    b: (c) => internalMarks.recomputeInternalMarks(id(c.B.offering), new Date()),
+  },
+  'learning.lessonCounts': {
+    a: (c) => learning.lessonCounts([c.A.offering._id], id(c.A.student)),
+    b: (c) => learning.lessonCounts([c.B.offering._id], id(c.B.student)),
+  },
+  'learning.learnsAnywhere': { a: () => learning.learnsAnywhere(), own: true },
+  'learning.listMySchools': { a: () => learning.listMySchools(), own: true },
+  'live.toRow': { skip: pure },
+  'live.listSessions': {
+    a: (c) => live.listSessions(id(c.A.offering), 1),
+    b: (c) => live.listSessions(id(c.B.offering), 1),
+  },
+  'live.savedRecordings': { skip: 'turns the recordings of a session already read in scope into links' },
+  'live.roomControls': { skip: 'shapes a session already read in scope' },
+  'live.answerPollAs': {
+    b: (c) => live.answerPollAs(id(c.B.session), String(newId()), String(newId()), id(c.shared)),
+  },
+  'live.roomPolls': { skip: 'shapes a session already read in scope' },
+  'live.roomBreakout': { skip: 'shapes a session already read in scope' },
+  'live.closeLiveRooms': { skip: 'tells the live engine to close a room already found in scope (live.test.ts)' },
+  'live.endLiveSession': { skip: 'ends a session already found in scope (live.test.ts)' },
+  'live.getSession': {
+    a: (c) => live.getSession(id(c.A.offering), id(c.A.session)),
+    b: async (c) => [
+      await settle(() => live.getSession(id(c.B.offering), id(c.B.session))),
+      await settle(() => live.getSession(id(c.A.offering), id(c.B.session))),
+    ],
+  },
+  'live.getAttendanceSheet': {
+    a: (c) => live.getAttendanceSheet(id(c.A.offering), id(c.A.session), 1),
+    b: (c) => live.getAttendanceSheet(id(c.B.offering), id(c.B.session), 1),
+  },
+  'live.listTodaysLiveSessions': { a: () => live.listTodaysLiveSessions() },
+  'live.listRecentClassAttendance': { a: () => live.listRecentClassAttendance() },
+  'locks.notesOf': { skip: pure },
+  'locks.incompleteStudents': {
+    a: (c) => locks.incompleteStudents(id(c.A.offering), 10),
+    b: (c) => locks.incompleteStudents(id(c.B.offering), 10),
+  },
+  'locks.incompleteByOffering': {
+    a: (c) => locks.incompleteByOffering([c.A.offering._id], 10),
+    b: (c) => locks.incompleteByOffering([c.B.offering._id], 10),
+  },
+  'locks.lockOffering': { b: (c) => locks.lockOffering(id(c.B.offering), id(c.shared), new Date()) },
+  'locks.lockForRun': { skip: 'a job: locks in its payload’s workspace (exams.test.ts)' },
+  'marks.getMarksSheet': {
+    a: (c) => marks.getMarksSheet(id(c.A.offering), {}, 1),
+    b: (c) => marks.getMarksSheet(id(c.B.offering), {}, 1),
+  },
+  'marks.getRubricSheet': {
+    a: (c) => marks.getRubricSheet(id(c.A.offering), 'practice', undefined, 1),
+    b: (c) => marks.getRubricSheet(id(c.B.offering), 'practice', undefined, 1),
+  },
+  'marks.getMyMarks': {
+    a: (c) => marks.getMyMarks(id(c.A.offering)),
+    b: (c) => marks.getMyMarks(id(c.B.offering)),
+  },
+  'marks.getCeReport': { a: () => marks.getCeReport({}, 1) },
+  'meetings.findPeople': { a: async () => meetings.findPeople(await viewer(), 'User', 'all') },
+  'meetings.matchPeople': { b: async (c) => meetings.matchPeople(await viewer(), [c.B.student.email]) },
+  'meetings.requireInvitable': { b: async (c) => meetings.requireInvitable(await viewer(), [], [id(c.B.student)]) },
+  'meetings.listMeetings': { a: () => meetings.listMeetings(1, 1) },
+  'meetings.getMeeting': {
+    a: (c) => meetings.getMeeting(id(c.A.meeting)),
+    b: (c) => meetings.getMeeting(id(c.B.meeting)),
+  },
+  'meetings.getMeetingRoom': {
+    a: (c) => meetings.getMeetingRoom(id(c.A.meeting)),
+    b: (c) => meetings.getMeetingRoom(id(c.B.meeting)),
+  },
+  'meetings.meetingWorkspaceOf': {
+    skip: 'routes a meeting’s public link to its workspace, which is what it is for (meetings.test.ts)',
+  },
+  'meetings.findLinkedMeeting': {
+    skip: 'a meeting’s public link: found by its token, any workspace (meetings.test.ts)',
+  },
+  'meetings.getMeetingLink': { skip: 'a meeting’s public link: found by its token, any workspace (meetings.test.ts)' },
+  'members.rolesGranting': { a: () => members.rolesGranting('courses.view') },
+  'members.canTeach': { b: (c) => members.canTeach(id(c.B.teacher)) },
+  'members.asPerson': { skip: pure },
+  'members.presetRoles': { a: () => members.presetRoles('student', 'teacher') },
+  'notifications.listMyNotifications': {
+    a: async () => [
+      await notifications.listMyNotifications(1, 'everywhere'),
+      await notifications.listMyNotifications(1, 'here'),
+    ],
+    own: true,
+  },
+  'notifications.unreadCount': { a: () => notifications.unreadCount('everywhere'), own: true },
+  'notifications.readNotification': { b: (c) => notifications.readNotification(id(c.B.notification), 'here') },
+  'notifications.readAllNotifications': { a: () => notifications.readAllNotifications('here') },
+  'notify.notify': { skip: 'called by actions and jobs with people they read in scope (classroom.test.ts)' },
+  'offerings.listCurriculumForSelect': {
+    a: (c) => offerings.listCurriculumForSelect(id(c.A.program)),
+    b: (c) => offerings.listCurriculumForSelect(id(c.B.program)),
+  },
+  'offerings.listBatchesForSelect': { a: () => offerings.listBatchesForSelect() },
+  'offerings.listTermsForSelect': { a: () => offerings.listTermsForSelect() },
+  'offerings.listDepartmentFaculty': {
+    a: (c) => offerings.listDepartmentFaculty(id(c.A.department)),
+    b: (c) => offerings.listDepartmentFaculty(id(c.B.department)),
+  },
+  'offerings.offeringNeeds': {
+    a: (c) => offerings.offeringNeeds(c.A.term._id),
+    b: (c) => offerings.offeringNeeds(c.B.term._id),
+  },
+  'offerings.getOfferingStats': { a: () => offerings.getOfferingStats() },
+  'offerings.listOfferings': { a: () => offerings.listOfferings(1, {}) },
+  'offerings.assertUnlocked': { b: (c) => offerings.assertUnlocked(id(c.B.offering)) },
+  'ownership.passOwnership': { skip: 'inside the transfer actions’ transaction (platform.test.ts, people.test.ts)' },
+  'papers.bankTopics': {
+    a: (c) => papers.bankTopics({ offeringId: c.A.offering._id, ownerIds: [] }),
+    b: (c) => papers.bankTopics({ offeringId: c.B.offering._id, ownerIds: [] }),
+  },
+  'papers.sectionPools': { skip: 'a step of building a paper from a test already read in scope (tests.test.ts)' },
+  'papers.shortfallMessages': { skip: pure },
+  'papers.buildPaper': { skip: 'builds a paper from a test already read in scope (tests.test.ts)' },
+  'people.roleOptions': { a: () => people.roleOptions() },
+  'people.listMembers': { a: () => people.listMembers({ page: 1 }) },
+  'people.holdingOf': { b: (c) => people.holdingOf(id(c.B.student)) },
+  'people.holdingOfViewer': { a: async () => people.holdingOfViewer(await viewer()) },
+  'people.schoolsOfDepartments': {
+    a: async (c) => {
+      const of = await people.schoolsOfDepartments({
+        schoolIds: [],
+        departmentIds: [id(c.A.department), id(c.B.department)],
+        batchIds: [],
+      });
+      return [of(id(c.A.department)), of(id(c.B.department))];
+    },
+  },
+  'people.mayActOn': { skip: 'decides on a holding already read in scope (people.test.ts)' },
+  'people.getMember': {
+    a: (c) => people.getMember(id(c.A.student)),
+    b: (c) => people.getMember(id(c.B.student)),
+  },
+  'people.givableRoles': { a: () => people.givableRoles() },
+  'people.getMemberPlaces': { a: () => people.getMemberPlaces() },
+  'people.getJoining': { a: () => people.getJoining() },
+  'platform.queueOf': { skip: 'names one of the platform’s queues; reads no record' },
+  'platform.listWorkspaces': { a: () => platform.listWorkspaces({ page: 1 }) },
+  'platform.getWorkspace': { b: (c) => platform.getWorkspace(c.B.id) },
+  'platform.queueHealth': { a: () => platform.queueHealth() },
+  'platform.getPlatformOverview': { a: () => platform.getPlatformOverview() },
+  'projects.listProjects': {
+    a: (c) => projects.listProjects(id(c.A.offering)),
+    b: (c) => projects.listProjects(id(c.B.offering)),
+  },
+  'projects.getProject': { b: (c) => projects.getProject(id(c.B.offering), String(newId())) },
+  'projects.getReviewSheet': {
+    b: (c) => projects.getReviewSheet(id(c.B.offering), String(newId()), String(newId())),
+  },
+  'questions.storedItem': { skip: pure },
+  'questions.questionOf': { skip: pure },
+  'questions.csvItem': { skip: pure },
+  'questions.paragraph': { skip: pure },
+  'questions.recountMarks': { b: (c) => questions.recountMarks(id(c.B.assessment)) },
+  'recordings.recordingEnded': {
+    skip: 'the live engine’s webhook: finds its session by the room name, which names the workspace (live.test.ts)',
+  },
+  'recordings.settleRecordings': { skip: 'a job: settles a session in its payload’s workspace (live.test.ts)' },
+  'results.givenText': { skip: pure },
+  'results.rulesOf': { skip: pure },
+  'results.correctText': { skip: pure },
+  'results.figuresOf': { skip: pure },
+  'results.releaseResults': {
+    b: (c) =>
+      results.releaseResults(
+        { _id: c.B.assessment._id, title: 'Quiz 1', offeringId: c.B.offering._id },
+        id(c.shared),
+        new Date(),
+      ),
+  },
+  'results.getCertificate': { skip: 'the public certificate check: by its code, any workspace (results.test.ts)' },
+  'roles.listRoles': { a: () => roles.listRoles() },
+  'roles.getRole': { a: (c) => roles.getRole(id(c.A.custom)), b: (c) => roles.getRole(id(c.B.custom)) },
+  'settings.getSettings': { a: () => settings.getSettings('evaluation') },
+  'settings.listSettings': { a: () => settings.listSettings() },
+  'settings.getRunnerLanguages': { skip: 'asks the code runner which languages it has; reads no record' },
+  'settings.getSettingsPage': { a: () => settings.getSettingsPage('evaluation') },
+  'structure.getStructureCounts': { a: () => structure.getStructureCounts() },
+  'structure.listDepartments': { a: () => structure.listDepartments(1) },
+  'structure.listSchools': { a: () => structure.listSchools() },
+  'structure.listDepartmentsForSelect': { a: () => structure.listDepartmentsForSelect() },
+  'structure.listPrograms': { a: () => structure.listPrograms(1, {}) },
+  'structure.getProgram': {
+    a: (c) => structure.getProgram(id(c.A.program)),
+    b: (c) => structure.getProgram(id(c.B.program)),
+  },
+  'structure.listCurriculum': {
+    a: (c) => structure.listCurriculum(id(c.A.program), 1, undefined),
+    b: (c) => structure.listCurriculum(id(c.B.program), 1, undefined),
+  },
+  'structure.listBatches': {
+    a: (c) => structure.listBatches(id(c.A.program), 1),
+    b: (c) => structure.listBatches(id(c.B.program), 1),
+  },
+  'structure.listTerms': { a: () => structure.listTerms(1) },
+  'student-ids.giveIds': { b: (c) => studentIds.giveIds([{ userId: id(c.B.student) }]) },
+  'student-ids.makeStudents': { skip: 'makes students in the workspace in scope (student-ids.test.ts)' },
+  'test-links.linkUrl': { skip: pure },
+  'test-links.listLinks': {
+    a: (c) => testLinks.listLinks(id(c.A.assessment)),
+    b: (c) => testLinks.listLinks(id(c.B.assessment)),
+  },
+  'test-links.getLinkLanding': { skip: 'a test’s public link: found by its token, any workspace (tests.test.ts)' },
+  'users.getPendingSignup': { skip: 'a sign-up’s code, before there is any workspace (signup.test.ts)' },
+  'users.getGithubLink': { a: () => users.getGithubLink() },
+  'users.changeOwnPassword': { skip: 'changes the viewer’s own account, which no workspace owns (profile.test.ts)' },
+  'users.revokeOwnSessions': { skip: 'changes the viewer’s own account, which no workspace owns (profile.test.ts)' },
+  'users.unlinkOwnGithub': { skip: 'changes the viewer’s own account, which no workspace owns (profile.test.ts)' },
+  'workspaces.createWorkspaceFor': { skip: 'makes a new workspace (workspaces.test.ts)' },
+  'workspaces.enterWorkspace': { a: (c) => workspaces.enterWorkspace(id(c.shared), c.B.slug), own: true },
+  'workspaces.getWorkspaceName': {
+    skip: 'a workspace’s name by its public address, for the not-a-member page (switch.test.ts)',
+  },
+  'workspaces.workspacesOf': { a: (c) => workspaces.workspacesOf(id(c.shared)), own: true },
+  'workspaces.landingOf': { a: (c) => workspaces.landingOf(id(c.shared)) },
+};
+
+const MODULES: Record<string, Record<string, unknown>> = {
+  activity,
+  assessments,
+  attainment,
+  'attainment-views': attainmentViews,
+  attempts,
+  audit,
+  bank,
+  classroom,
+  code,
+  content,
+  courses,
+  engagement,
+  'engagement-views': engagementViews,
+  exams,
+  'grade-sheets': gradeSheets,
+  handover,
+  home,
+  integrations,
+  'internal-marks': internalMarks,
+  learning,
+  live,
+  locks,
+  marks,
+  meetings,
+  members,
+  notifications,
+  notify: notifyModule,
+  offerings,
+  ownership,
+  papers,
+  people,
+  platform,
+  projects,
+  questions,
+  recordings,
+  results,
+  roles,
+  settings,
+  structure,
+  'student-ids': studentIds,
+  'test-links': testLinks,
+  users,
+  workspaces,
+};
+
+// A page, an action or a route refuses with notFound(), a redirect or an AppError; anything else is a fault.
+const refused = (error: unknown) =>
+  error instanceof AppError ||
+  (error instanceof Error && 'digest' in error && /^NEXT_(HTTP_ERROR_FALLBACK|REDIRECT)/.test(String(error.digest)));
+
+async function settle(run: () => Promise<unknown>): Promise<unknown> {
+  try {
+    return await run();
+  } catch (error) {
+    if (refused(error)) return null;
+    throw error;
+  }
+}
+
+const text = (value: unknown) =>
+  JSON.stringify(value, (_key, v: unknown) => (v instanceof Map ? [...v] : v instanceof Set ? [...v] : v)) ?? '';
+
+// Every record of a workspace, by model: what must not appear in A's answers, and must not change.
+async function recordsOf(workspaceId: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  await acrossWorkspaces(async () => {
+    for (const model of Object.values(mongoose.models)) {
+      if (!model.schema.path('workspaceId')) continue;
+      for (const doc of await model.find({ workspaceId }).lean())
+        out.set(String(doc._id), `${model.modelName} ${text(doc)}`);
+    }
+  });
+  return out;
+}
+
+let ctx: Ctx;
+let before: Map<string, string>;
+let forbidden: Map<string, string>;
+let ownInB: Set<string>;
+
+beforeAll(async () => {
+  await db();
+  const email = `shared.${run}@example.test`;
+  const account = await User.create({ name: 'Ravi Shared', email, status: 'active' });
+  const shared = { _id: account._id, name: account.name, email };
+  const A = await world('Alpha', shared, 'teacher');
+  const B = await world('Beta', shared, 'student');
+  ctx = { A, B, shared };
+  setFallbackWorkspace(null);
+  before = await recordsOf(B.id);
+  // B's own people as well as its records; the shared account belongs to both.
+  forbidden = new Map([...before].map(([key, value]) => [key, value.split(' ')[0] ?? '']));
+  forbidden.set(B.id, 'Workspace B');
+  for (const person of [B.owner, B.teacher, B.student]) forbidden.set(id(person), 'a person of B only');
+  ownInB = new Set([
+    B.id,
+    id(B.offering),
+    id(B.sharedMember),
+    id(B.notification),
+    ...(B.sharedEnrollment ? [id(B.sharedEnrollment)] : []),
+  ]);
+});
+
+afterAll(async () => {
+  setFallbackWorkspace(TEST_WORKSPACE_ID);
+  await mailQueue().close();
+});
+
+async function signInAs(user: Doc & { sessionVersion?: number }, workspaceId: string) {
+  const account = await User.findById(user._id, { sessionVersion: 1 }).lean();
+  switchBrowser(new Map());
+  await signIn({ id: id(user), sessionVersion: account?.sessionVersion ?? 1 });
+  await setWorkspace(workspaceId);
+}
+
+describe('every function of lib/data stays in the viewer’s workspace', () => {
+  it('has an entry for each exported function, and none for one that is gone', () => {
+    const files = readdirSync(resolve('lib/data')).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+    const exported = Object.entries(MODULES).flatMap(([file, mod]) =>
+      Object.entries(mod).flatMap(([name, value]) => (typeof value === 'function' ? [`${file}.${name}`] : [])),
+    );
+    expect(files.map((f) => f.slice(0, -3)).filter((f) => !(f in MODULES))).toEqual([]);
+    expect(exported.filter((key) => !(key in TABLE))).toEqual([]);
+    expect(Object.keys(TABLE).filter((key) => !exported.includes(key))).toEqual([]);
+  });
+
+  for (const who of ['teacher', 'owner'] as const) {
+    it(`answers A’s ${who} with nothing of B, given A’s records or B’s`, async () => {
+      await signInAs(who === 'teacher' ? ctx.shared : ctx.A.owner, ctx.A.id);
+      const faults: string[] = [];
+      for (const [key, entry] of Object.entries(TABLE)) {
+        if ('skip' in entry) continue;
+        for (const [side, call] of [
+          ['A', entry.a],
+          ['B', entry.b],
+        ] as const) {
+          if (!call) continue;
+          let out: unknown;
+          try {
+            out = await settle(() => call(ctx));
+          } catch (error) {
+            faults.push(`${key} (${side}'s records): ${error instanceof Error ? error.message : String(error)}`);
+            continue;
+          }
+          const body = text(out);
+          const leaked = [...forbidden].filter(([ref]) => body.includes(ref) && !(entry.own && ownInB.has(ref)));
+          if (leaked.length > 0) {
+            faults.push(`${key} (${side}'s records) showed ${leaked.map(([, what]) => what).join(', ')}`);
+          }
+        }
+      }
+      expect(faults).toEqual([]);
+    });
+  }
+
+  // The account's notifications from every workspace are its own (M19-A3); "this workspace only" shows none of B's.
+  it('keeps the account’s notifications of B out of this workspace’s list', async () => {
+    await signInAs(ctx.shared, ctx.A.id);
+    const here = text([await notifications.listMyNotifications(1, 'here'), await notifications.unreadCount('here')]);
+    expect([...ownInB].filter((ref) => here.includes(ref))).toEqual([]);
+    expect(text(await notifications.listMyNotifications(1, 'everywhere'))).toContain(id(ctx.B.notification));
+  });
+
+  it('changed nothing of B', async () => {
+    const after = await recordsOf(ctx.B.id);
+    // Entering B (`workspaces.enterWorkspace`) marks the account's own membership there as used last: its purpose.
+    const entered = (value: string | undefined) => value?.replace(/"(lastUsedAt|updatedAt)":"[^"]*",?/g, '');
+    const changed = [...before]
+      .filter(([key, value]) =>
+        key === id(ctx.B.sharedMember) ? entered(after.get(key)) !== entered(value) : after.get(key) !== value,
+      )
+      .map(([key, value]) => `${value.split(' ')[0]} ${key}: ${value} → ${after.get(key) ?? 'gone'}`);
+    expect(changed).toEqual([]);
+    expect([...after.keys()].filter((key) => !before.has(key))).toEqual([]);
+  });
+});

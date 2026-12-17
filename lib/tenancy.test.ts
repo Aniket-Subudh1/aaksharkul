@@ -53,9 +53,10 @@ const ALLOWED: Record<string, readonly string[]> = {
     'lib/data/test-links.ts',
     'lib/data/workspaces.ts',
     'tests/integration/activity.test.ts',
+    'tests/integration/isolation.test.ts',
     'tests/integration/tenancy.test.ts',
   ],
-  setFallbackWorkspace: ['tests/setup.ts', 'tests/integration/tenancy.test.ts'],
+  setFallbackWorkspace: ['tests/integration/isolation.test.ts', 'tests/setup.ts', 'tests/integration/tenancy.test.ts'],
 };
 
 describe('the one escape', () => {
