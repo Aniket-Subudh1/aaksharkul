@@ -22,7 +22,7 @@ declare global {
 }
 
 // M03c T8 (mock-up R3-E): Excalidraw on the stage, loaded only when a host opens a board. Its fonts come from our own
-// files (public/excalidraw), never a CDN. The drawing goes from browser to browser as text streams on the `whiteboard`
+// files (public/excalidraw), never Excalidraw's CDN; from M19b through the one host of our static files. The drawing goes from browser to browser as text streams on the `whiteboard`
 // topic and is not stored: each change sends the elements whose version moved, at most every 150 ms; someone who
 // arrives later asks, and the hosts' browsers send them the whole board. Changes from someone who may not draw are
 // ignored by everyone.
@@ -31,7 +31,8 @@ declare global {
 // until they choose to follow again. The pointer and laser of anyone who may draw reach everyone (lossy data messages,
 // drawn as Excalidraw's collaborators). While the room is recorded, the presenter's browser also sends the board as a
 // video, so the recording shows it (decision 11, A-227).
-if (typeof window !== 'undefined') window.EXCALIDRAW_ASSET_PATH = '/excalidraw/';
+if (typeof window !== 'undefined')
+  window.EXCALIDRAW_ASSET_PATH = `${process.env.NEXT_PUBLIC_ASSET_URL ?? ''}/excalidraw/`;
 
 const TOPIC = 'whiteboard';
 const POINTER_TOPIC = 'whiteboard-pointer';

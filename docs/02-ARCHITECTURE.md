@@ -42,7 +42,7 @@ One web application and one worker, from one repository, on flat-priced servers 
 | MongoDB 8.0 on Atlas | All application data | Managed, three copies; raised a plan at a time (§15.4, D26); later, sharding on `{ workspaceId, _id }` (§7.8) | Durable |
 | Redis 8.6 | BullMQ queues, rate-limit counters, cache-tag expiry (§6.3), video playback sessions (M22) | A primary with a replica; `noeviction`, because queues are not a cache | Durable enough for queues |
 | Cloudflare R2 (any S3-compatible store; RustFS locally) | Uploaded files, video, recordings, certificates and invoices, copies of the database (M19b, M26), packed test papers and sealed answer sheets (M20c), published sites (M25) | Provider-managed; **no egress charge** | Durable |
-| Cloudflare CDN | Scripts, styles, fonts, the proctoring engine and pages that are the same for everyone (M19b, §6.5); video and files from M22 | Provider-managed; **traffic is not charged** | A cache: everything in it can be made again |
+| Cloudflare CDN | Scripts, styles, fonts, the live room's background-blur engine and pages that are the same for everyone (M19b, §6.5); video and files from M22 | Provider-managed; **traffic is not charged** | A cache: everything in it can be made again |
 | Edge service (M20c) | `edge/`: one Cloudflare Worker, a Durable Object for each sitting and each test, one queue (§12.5) | Provider-managed, paid per use | A sitting's answers until they are marked, and 30 days after |
 | LiveKit, self-hosted | Live classes and meetings in the browser, a paid extra (D27); egress to recordings and, from M23, to HLS broadcasts | More nodes; a room lives on one node | Ephemeral |
 | Code runner (Judge0 CE) | Compiling and running learners' code (`lab` module) | Its own workers | Ephemeral |
@@ -239,9 +239,9 @@ Cloudflare's CDN does not charge for traffic, so whatever it serves costs nothin
 
 | Served from the CDN | How it gets there | Cleared |
 |---|---|---|
-| Scripts, styles and fonts (`/_next/static`) | Named by their content; one host for every address (`ASSET_URL`) | Never: a new build has new names |
-| The proctoring engine, the whiteboard's fonts, icons, artwork (`public/`) | A header in `next.config.ts` | By the deploy |
-| Pages that are the same for everyone: sign-in and sign-up (M19b); the store, a course's page, a workspace's page (M21); a workspace's site (M25) | Built as static pages, with no read of a cookie or a header while rendering | By the deploy; by tag when their data changes (M21) |
+| Scripts, styles, fonts, page icons and artwork (`/_next/static`) | Named by their content; one host for every address (`NEXT_PUBLIC_ASSET_URL`) | Never: a new build has new names |
+| The live room's background-blur engine and the whiteboard's fonts (`public/`) | `Cache-Control` and `Cache-Tag: deploy` from `next.config.ts` | By the deploy (`npm run edge:clear`) |
+| Pages that are the same for everyone: the store, a course's page, a workspace's page (M21); a workspace's site (M25) | Built as static pages, with no read of a cookie or a header while rendering | By the deploy; by tag when their data changes (M21) |
 | Video pieces and files (M22) | R2 behind the CDN, the link checked at the edge | With the file |
 | A test's paper, locked (M20c) | Packed once into R2 | When the paper changes |
 

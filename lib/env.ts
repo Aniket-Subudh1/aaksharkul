@@ -52,6 +52,14 @@ const Env = z
     // MOB-08: an Expo access token, only when "Enhanced push security" is on for the app's Expo project. Push works
     // without it otherwise.
     EXPO_ACCESS_TOKEN: z.string().min(1).optional(),
+    // M19b (EDG-02): the one host every address loads the build's files and the live room's large files from, behind
+    // the CDN. Read when the app is built (it is written into the pages), so a change needs a new build. Without it,
+    // each page's own host.
+    NEXT_PUBLIC_ASSET_URL: z.url().optional(),
+    // M19b (EDG-03): the main site's zone at Cloudflare and a token that may purge its cache. Both or neither: without
+    // them nothing is cleared, as on a development machine with no edge in front.
+    CLOUDFLARE_ZONE_ID: z.string().min(1).optional(),
+    CLOUDFLARE_API_TOKEN: z.string().min(1).optional(),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   })
   .transform((vars) => ({ ...vars, SITE_DOMAIN: vars.SITE_DOMAIN ?? new URL(vars.APP_URL).hostname }));

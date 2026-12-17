@@ -8,14 +8,14 @@
 | Modules | — |
 | Permissions | — |
 | Collections | None new. Indexes that no query uses are removed (T1) |
-| Routes | Changed: `/login` and `/signup` on the main site (static). Nothing new, nothing removed |
+| Routes | — |
 | Packages | — |
-| Env vars | `ASSET_URL` (optional: the one place static files are loaded from; without it, the page's own host). `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN` (optional, together: clearing the edge; without them nothing is cleared, as on a development machine). On the server only: `S3_*` point at R2; `BACKUP_MONGODB_URI` and `BACKUP_S3_*` for the copies |
+| Env vars | `NEXT_PUBLIC_ASSET_URL` (optional, read at build time: the one host static files are loaded from; without it, the page's own host). `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN` (optional, together: clearing the edge; without them nothing is cleared, as on a development machine). On the server only: `S3_*` point at R2; `BACKUP_MONGODB_URI` and `BACKUP_S3_*` for the copies |
 | Components | — |
 
 ## 1. Goal
 
-Today one server sends everything: every page, 16 MB of scripts and styles, a 19 MB proctoring engine, icons, artwork and every file. Nothing is on a CDN, files sit on the server's own disk, the database has no copy outside Atlas, and the server exists only as the commands typed into it on 17 Dec 2026.
+Today one server sends everything: every page, 16 MB of scripts and styles, a 19 MB engine that blurs a camera's background in a live class, icons, artwork and every file. Nothing is on a CDN, files sit on the server's own disk, the database has no copy outside Atlas, and the server exists only as the commands typed into it on 17 Dec 2026.
 
 After M19b the heavy and unchanging things come from Cloudflare's CDN, which does not charge for traffic; files are on R2; a page costs the server about half of what it costs now; the database has a copy outside Atlas every six hours; and the server can be rebuilt, or a second one added, from scripts in an hour. The monthly bill does not rise: every part used here is free at this size.
 
@@ -30,7 +30,7 @@ This milestone changes no screen. It is the ground M20c (tests at the edge), M21
 | D29 | "put many heavy things on cdns" | §3, EDG-02, EDG-03 |
 | Next's bundled guide `cdn-caching.md` | A static page is sent with `s-maxage=31536000`; a dynamically rendered page with `private, no-cache, no-store`. "CDN-level caching alone does not support on-demand revalidation." The `_rsc` search parameter "must be included in the cache key"; the `rsc` header must reach the server | One Cloudflare rule, "may be cached; obey the origin's headers", is safe by construction. We clear the edge ourselves. Cloudflare's default cache key keeps the query string |
 | Next's bundled guide `self-hosting.md` | Static files are sent `public, max-age=31536000, immutable` and "cannot be overridden"; `assetPrefix` hosts them on another domain | EDG-02 |
-| Cloudflare, default cache behaviour (fetched 17 Dec 2026) | Caches by file extension; `.wasm`, `.json` and HTML are not on the list. Never caches a response with `Set-Cookie`, or `Cache-Control: private`, `no-store`, `no-cache` or `max-age=0`. Largest cached file on the Free plan: 512 MB | The cache rule is needed for the proctoring engine and for pages; a signed-in page can never be cached |
+| Cloudflare, default cache behaviour (fetched 17 Dec 2026) | Caches by file extension; `.wasm`, `.json` and HTML are not on the list. Never caches a response with `Set-Cookie`, or `Cache-Control: private`, `no-store`, `no-cache` or `max-age=0`. Largest cached file on the Free plan: 512 MB | The cache rule is needed for the background-blur engine and for pages; a signed-in page can never be cached |
 | Cloudflare, tiered cache (same day) | Smart Tiered Cache is on the Free plan; on a miss only the upper tier asks the origin | Turned on |
 | Cloudflare, Universal SSL limits (same day) | The free certificate covers the domain and its first level | `*.lms.devsomeware.com` is one level too deep (Q-P4, M19 Q12): addresses on the test server stay direct, and load their static files through the main site (EDG-02) |
 | Atlas, Free cluster limits (same day) | 0.5 GB, 100 operations a second, 500 connections; `mongodump --oplog` is refused; backups are a private preview | Our own copy (EDG-06); operations counted (EDG-10) |
@@ -56,8 +56,8 @@ Facts from the code and the server (17 Dec 2026):
 | Id | What is built |
 |---|---|
 | EDG-01 | The main site behind Cloudflare with an origin certificate; for the main site's host the server answers Cloudflare only and takes the visitor's address from `CF-Connecting-IP` |
-| EDG-02 | `/_next/static`, `/mediapipe`, `/excalidraw`, `/icons` and `/art` served from the CDN for every address, through `ASSET_URL` |
-| EDG-03 | The main site's `/login` and `/signup` are static pages, cached at the edge; a deploy clears the edge |
+| EDG-02 | `/_next/static` (with the icons and artwork, which the build names by their content), `/mediapipe` and `/excalidraw` served from the CDN for every address, through `NEXT_PUBLIC_ASSET_URL` |
+| EDG-03 | The edge is cleared by tag; a deploy clears what keeps its name from build to build (`Cache-Tag: deploy`) |
 | EDG-04 | A browser test that fails if any signed-in route may be cached |
 | EDG-05 | Files on R2; RustFS stopped |
 | EDG-06 | A copy of the database to R2 every six hours, 30 days kept; every week the newest copy is restored into a throwaway database and its counts compared |
@@ -71,7 +71,7 @@ Facts from the code and the server (17 Dec 2026):
 | Out | Why |
 |---|---|
 | Addresses (`*.lms.devsomeware.com`) behind Cloudflare | Needs a paid certificate for the second level, or the platform's own domain (Q-P4), whose first level is free. M26 |
-| Public pages of the store and a workspace's site at the edge | M21 and M25 build those pages; they use what EDG-03 proves |
+| Public pages at the edge: the store, a workspace's site, and the main site's sign-in | M21 and M25 build their pages static from the start, with the tag of EDG-03. The sign-in was to come first (T6), and was moved: §14 |
 | Video and files through the CDN with checked links | M22 (its Q9) |
 | A second server and a load balancer | Before the first paying customer (M26). `infra/` makes it an hour's work |
 | Nightly locked backups with a record on the console; restore to a minute | M26 (LCH-03). EDG-06 is the copy that exists until then |
@@ -81,8 +81,8 @@ Facts from the code and the server (17 Dec 2026):
 
 Nobody sees a new screen. What a person can notice:
 
-1. **A student on a slow phone** opens their school's address. Scripts and styles arrive from a Cloudflare location near them instead of from Mumbai. A proctored test's camera check starts without a 9 MB download from our server.
-2. **The owner deploys.** Pages keep answering while the web processes restart one after another; the edge is cleared, so nobody holds a sign-in form of the old build.
+1. **A student on a slow phone** opens their school's address. Scripts and styles arrive from a Cloudflare location near them instead of from Mumbai. In a live class, blurring the camera's background starts without a 9 MB download from our server.
+2. **The owner deploys.** Pages keep answering while the web processes restart one after another; the edge is cleared of the files that keep their name, so nobody gets a background-blur engine that does not match the new build's scripts.
 3. **Atlas loses the data, or someone deletes a collection.** The owner runs `infra/restore.md`'s three commands and has the records of at most six hours ago in a new database.
 4. **The server is lost.** A new one is rented; `infra/bootstrap.sh` and one deploy bring the site back.
 
@@ -98,7 +98,7 @@ None.
 
 ## 7. Screens
 
-None change. `/login` and `/signup` on the main site look the same and become static: what they read from the request (`next`, the step of sign-up, a code's id) is read in the browser or in the action, not while rendering.
+None.
 
 ## 8. Server
 
@@ -109,17 +109,19 @@ One Cloudflare cache rule for the main site: every request is eligible; the orig
 | Response | Header the app sends | At the edge |
 |---|---|---|
 | `/_next/static/**` | `public, max-age=31536000, immutable` | Kept a year |
-| `/mediapipe/**`, `/excalidraw/**`, `/icons/**`, `/art/**` | `public, max-age=86400, s-maxage=31536000`, set in `next.config.ts`: their names carry no hash, so a browser keeps one a day | Kept until a deploy clears the edge |
-| A static page (`/login`, `/signup` on the main site) | `s-maxage=31536000` | Kept until cleared |
+| `/mediapipe/**`, `/excalidraw/**` | `public, max-age=86400, s-maxage=31536000` and `Cache-Tag: deploy`, set in `next.config.ts`: their names carry no hash, so a browser keeps one a day | Kept until a deploy clears the tag |
+| A static page (from M21) | `s-maxage` and the page's tags | Kept until cleared |
 | Any page or data that read a cookie, a header or `connection()` | `private, no-cache, no-store` | Never |
 | Any response with `Set-Cookie` | | Never |
 | `/api/**` | none or `no-store` | Never |
 
-The edge is cleared by `lib/integrations/cdn.ts`: `purgeEverything()` at the end of a deploy, because a cached form names the old build's actions. M21 adds clearing by tag for its public pages.
+The edge is cleared by `lib/integrations/cdn.ts`, by tag only: Cloudflare advises against clearing everything, which would also drop the build's files that never change. `npm run edge:clear` (`scripts/clear-edge.ts`) clears `deploy` at the end of a deploy. M21 clears its public pages' own tags in the actions that change them.
 
 ### 8.2 One place for static files (EDG-02)
 
-`next.config.ts` sets `assetPrefix` from `ASSET_URL` and sends `Access-Control-Allow-Origin: *` on the static folders (fonts and `.wasm` are refused across hosts without it). The three loaders of files in `public/` (the proctoring engine, the whiteboard's fonts, the artwork) take the same base. Read `assetPrefix.md` and `headers.md` in the installed docs first: if a header cannot be added to `/_next/static`, stop and report (law 8).
+`next.config.ts` sets `assetPrefix` from `NEXT_PUBLIC_ASSET_URL` and sends `Access-Control-Allow-Origin: *` on `/_next/static`, `/mediapipe` and `/excalidraw` (fonts, `.wasm` and the model file are refused across hosts without it). The two loaders of files in `public/` (the live room's background blur, the whiteboard's fonts) take the same base. The page icons and the artwork are imported, so the build names them by their content and they travel with `/_next/static`. Per `assetPrefix.md`, the prefix covers `/_next/static` only; files in `public/` need the prefix written in. Per `headers.md`, Next's `Cache-Control` on its own files cannot be changed, other headers can.
+
+Pictures: the logo and the three building tiles become 128-pixel files served as they are, like the page icons. The school artwork is shown at widths from 22rem to 57vw, so it stays resized; with a static-file host the build names it by that host, which `images.remotePatterns` must allow (Next's own approach for `assetPrefix`). A custom image loader that sends resizing to the static-file host was tried and dropped: with `loader: 'custom'` Next turns its own resizer off (404).
 
 ### 8.3 Fewer database trips (EDG-10)
 
@@ -159,7 +161,7 @@ Caddy, for the main site's host only: refuse a caller that is not in Cloudflare'
 
 | Adapter | Change |
 |---|---|
-| `lib/integrations/cdn.ts` (new) | `purgeEverything()`: one `POST` to Cloudflare's `purge_cache` for the zone. Does nothing when the two variables are absent. 02 §14 gains its row |
+| `lib/integrations/cdn.ts` (new) | `clearEdge(tags)`: `POST` to Cloudflare's `purge_cache` for the zone, at most 100 tags a request (every plan). Does nothing when the two variables are absent; throws when Cloudflare refuses, also inside a 200. 02 §14 has its row |
 | `lib/integrations/storage.ts` | `uploadFromFile` and `downloadToFile` gain a `target` of `'app'` or `'backup'`, the second using `BACKUP_S3_*` (as M26 §8.5 writes it) |
 
 ## 10. Rules and calculations
@@ -171,7 +173,6 @@ None: no mark, attendance or money is touched.
 - **Nothing personal at the edge.** Only the app's own headers make a response cacheable, and Next sends `private, no-store` for anything rendered for a request. EDG-04's test walks every signed-in route of the navigation spec and fails on a response without it.
 - **The origin trusts Cloudflare, not a header.** For the main site's host Caddy refuses other callers, so `CF-Connecting-IP` cannot be forged (settles Q-P10 and M19 Q13 for that host).
 - **The backup user reads only.** Its password is on the server alone. The bucket of copies has its own token.
-- **A static sign-in page holds no secret**: the form's action id is the build's, and the action checks everything again.
 
 ## 12. Performance and cost
 
@@ -203,8 +204,8 @@ One commit each. T8 to T11 need the owner's Cloudflare and Atlas accounts (§19 
 | T2 | A lighter page | `components/page-icon.tsx`, `components/charts.tsx`, `app/(app)/layout.tsx`, `components/app-nav.tsx`, `app/globals.css` | weights and server time of T0's pages, again; the browser suite passes | `M19b(page): lighter pages` |
 | T3 | The load bar | `PROGRESS.md` | the bar met, or the measured limit written down with what holds it | `M19b(load): the bar measured again` |
 | T4 | Clearing the edge | `lib/integrations/cdn.ts`, `lib/env.ts`, `.env.example`, `02-ARCHITECTURE.md` §14 | a unit test: one request to the right address with the token; nothing sent without the variables | `M19b(cdn): clear the edge` |
-| T5 | One place for static files | `next.config.ts`, the loaders of `public/` files, `lib/env.ts` | with `ASSET_URL` set, a page at a school's address loads every script, style, font and the proctoring engine from it; without it, as today | `M19b(cdn): static files from one place` |
-| T6 | Static sign-in and sign-up | `app/(auth)/layout.tsx`, `login/page.tsx`, `signup/page.tsx` | the build lists both as static; `curl` shows `s-maxage`; the auth specs pass | `M19b(auth): sign-in and sign-up as static pages` |
+| T5 | One place for static files | `next.config.ts`, the loaders of `public/` files, `lib/env.ts` | with `NEXT_PUBLIC_ASSET_URL` set, a page at a school's address loads every script, style, font and the background-blur engine from it; without it, as today | `M19b(cdn): static files from one place` |
+| T6 | *Moved to M21.* The main site's sign-in and sign-up were to be the first static pages at the edge. Sign-up's steps read a code from the database, so only the sign-in could be static, and only by moving it out of the layout that reads the host for every address: a change to the sign-in for one request a visit, whose other 22 requests (scripts, styles, fonts) reach the CDN anyway. M21 builds its public pages static from the start and proves the pattern there | — | — | — |
 | T7 | The server as scripts | `infra/**`, `02-ARCHITECTURE.md` §3 | a fresh virtual machine reaches `/api/health` from the scripts alone | `M19b(ops): the server as scripts` |
 | T8 | Cloudflare in front | the server; `infra/Caddyfile` | §16's edge criteria | `M19b(ops): the main site behind Cloudflare` |
 | T9 | Files on R2 | the server's settings; `scripts/s3-setup.ts` run | upload and download from a school's address; RustFS stopped | `M19b(ops): files on R2` |
@@ -224,7 +225,7 @@ One commit each. T8 to T11 need the owner's Cloudflare and Atlas accounts (§19 
 | Id | Criterion |
 |---|---|
 | AC-M19b-01 | On the main site a script, a style, a font and `vision_wasm_internal.wasm` answer with `cf-cache-status: HIT` on the second request |
-| AC-M19b-02 | `/login` and `/signup` on the main site answer `HIT`; after a deploy the first answer is `MISS` and carries the new build |
+| AC-M19b-02 | `vision_wasm_internal.wasm` answers `HIT` with `Cache-Tag` stripped by the edge; after `npm run edge:clear` the first answer is `MISS` |
 | AC-M19b-03 | Every signed-in route answers `cf-cache-status: DYNAMIC` or `BYPASS` and `cache-control` with `private` or `no-store` |
 | AC-M19b-04 | A request to the server's address with the main site's name, not from Cloudflare, is refused |
 | AC-M19b-05 | A page at a school's address loads no script, style, font or `.wasm` from that address |
@@ -252,8 +253,7 @@ A person walks these on the test server:
 | Risk | Cover |
 |---|---|
 | A header cannot be added to `/_next/static`, so fonts fail across hosts | Found in T5 before anything is deployed; then addresses keep loading from their own host until they are behind the CDN |
-| A cached sign-in form names actions of the old build | The deploy clears the edge last; the page's life at the edge is otherwise unbounded on purpose |
-| Making the sign-in static moves a check into the browser | Nothing is decided in the browser: `next` is validated by the action as today |
+| The live room's engine at the edge does not match a new build | The deploy clears `deploy` last; a browser keeps one at most a day |
 | The laptop still cannot reach the bar | T3 records the limit and its cause; M26 measures on the real servers (LCH-02) |
 | A copy without `--oplog` is not of one instant | Acceptable for the copy of last resort; restore to a minute comes with Atlas M10 (02 §15.4) |
 

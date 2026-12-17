@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { NextConfig } from 'next';
+import { DEPLOY_TAG } from './lib/schemas/common';
 
 const SECURITY_HEADERS = [
   {
@@ -15,7 +16,19 @@ const SECURITY_HEADERS = [
   { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
 ];
 
+// M19b (EDG-02, 02 §6.5): files of public/ that keep their name from build to build. A browser keeps one a day; the
+// CDN keeps it until a deploy clears the tag. Every address loads them, and the build's own files, from one host
+// (`NEXT_PUBLIC_ASSET_URL`), so a font or a wasm file must say that another host may read it.
+const SHARED_FILES = ['/mediapipe/:path*', '/excalidraw/:path*'];
+const ANY_HOST = { key: 'Access-Control-Allow-Origin', value: '*' };
+
 const nextConfig: NextConfig = {
+  // The school artwork is the one picture still resized, being shown at many widths. With a host for static files, the
+  // build names it by that host, which the resizer must be told it may fetch from.
+  ...(process.env.NEXT_PUBLIC_ASSET_URL && {
+    assetPrefix: process.env.NEXT_PUBLIC_ASSET_URL,
+    images: { remotePatterns: [new URL(`${process.env.NEXT_PUBLIC_ASSET_URL}/_next/static/media/**`)] },
+  }),
   cacheComponents: true,
   partialPrefetching: true,
   // M18: how long a browser may keep a page region it has loaded, and so may load it ahead of a click. Thirty
@@ -52,7 +65,18 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  headers: async () => [{ source: '/:path*', headers: SECURITY_HEADERS }],
+  headers: async () => [
+    { source: '/:path*', headers: SECURITY_HEADERS },
+    { source: '/_next/static/:path*', headers: [ANY_HOST] },
+    ...SHARED_FILES.map((source) => ({
+      source,
+      headers: [
+        ANY_HOST,
+        { key: 'Cache-Control', value: 'public, max-age=86400, s-maxage=31536000' },
+        { key: 'Cache-Tag', value: DEPLOY_TAG },
+      ],
+    })),
+  ],
 };
 
 export default nextConfig;

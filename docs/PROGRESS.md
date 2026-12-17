@@ -24,7 +24,7 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T9, the new look and T10's isolation and permissions tests committed. Left: Integrations (Q15). The load bar (Q18) moved to M19b (EDG-07) |
-| M19b The edge and the bill | In progress | T0 and T1 done (17 reads a page on average, from 23); unused indexes moved to a task of their own. T2 to T7 need nothing from the owner; T8 to T11 need the Cloudflare account (M19b Q1) |
+| M19b The edge and the bill | In progress | T0 to T5 done; T6 moved to M21; unused indexes a task of their own. T7 next; T8 to T11 need the Cloudflare account (M19b Q1) |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
@@ -873,3 +873,31 @@ A browser's first visit, as T0 counted it: the lessons page 75 requests and 546 
 - The calendar: 361 squares; a pointer over a square lands on it, and it carries its own text ("17 Dec 2026: learned").
 - Browser suite on a fresh `lms_e2e` (`npm run build:e2e`, then `npx playwright test`): 39 passed, 4 failed. The 4 are the ones that fail on this Mac every time (bank, content, live, results: an AI key, video encoding and the live engine are set up differently here).
 - `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 763 of 763. `npm run test:integration`: 574 of 574.
+
+### 2026-12-17 · M19b/T4 and T5 · Claude Code
+
+One commit for both: they change the same files (`lib/env.ts`, `next.config.ts`, the milestone file).
+
+**Created** — New: `lib/integrations/cdn.ts` and `cdn.test.ts` (`clearEdge(tags)`), `scripts/clear-edge.ts` and `npm run edge:clear`, `public/brand/mark.webp` (128 pixels; `mark.png`, 500 pixels, removed). Changed:
+- `lib/env.ts`, `.env.example`: `NEXT_PUBLIC_ASSET_URL`, `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN`, all optional.
+- `lib/schemas/common.ts`: `DEPLOY_TAG`, the one name `next.config.ts` and the script share.
+- `next.config.ts`: `assetPrefix` from `NEXT_PUBLIC_ASSET_URL`; `Access-Control-Allow-Origin: *` on `/_next/static`, `/mediapipe` and `/excalidraw`; on the last two `Cache-Control: public, max-age=86400, s-maxage=31536000` and `Cache-Tag: deploy`; `images.remotePatterns` for the static-file host.
+- `components/live-room.tsx`, `components/whiteboard.tsx`: the background-blur engine and the whiteboard's fonts load from the static-file host.
+- `components/brand-mark.tsx`, `components/school-art.tsx`, `public/art/tile-*.webp`: the logo and the three building tiles are 128-pixel files served as they are.
+- Documents: `M19b-edge.md` (EDG-02, EDG-03, §8.1, §8.2, §9, T6, AC-M19b-02, §18), `01-PRODUCT.md` EDG-03, `02-ARCHITECTURE.md` §6.5. The wording correction listed under T2 (the background-blur engine, not proctoring) is in this commit, not T2's.
+
+**Not done**
+- **T6 is moved to M21** (the milestone's T6 row says why): only the main site's sign-in could be static, by moving it out of the layout every address uses, for one request a visit.
+- The edge itself: nothing is cleared until Cloudflare is in front (T8, M19b Q1). `NEXT_PUBLIC_ASSET_URL` is not set on the test server yet; it goes in with T8, and is read when the app is built.
+- `components/test-lobby.tsx` checks the connection with `/brand/mark-black.png`, a file that does not exist; it was so before this task and is left (the check only times the answer).
+
+**Assumptions** — A custom image loader was tried and dropped: with `loader: 'custom'` Next's own resizer answers 404, so the artwork stays resized by each host, through `remotePatterns`.
+
+**Open questions** — none new.
+
+**Verification**
+- `npx vitest run lib/integrations/cdn.test.ts`: 4 of 4 (the request, at most 100 tags a request, nothing without the settings, a refusal also inside a 200). `npm run edge:clear` here: "edge not set up: nothing cleared".
+- Built with `NEXT_PUBLIC_ASSET_URL=http://localhost:3100` and opened a school's address (`load-institute-2.localhost:3100`) in Chromium: every script (39), style (4), font (6) and picture came from `localhost:3100`; the page's own host served only the documents, their data and the resized artwork; fonts loaded; no failed request, no console error. The main site's sign-in: the logo as a 128-pixel file and the artwork resized, nothing failed. That build carried `images.dangerouslyAllowLocalIP: true` so the resizer could fetch from `localhost`; the setting was taken out straight after and is not committed. On the test server the host is public and needs no such setting.
+- `curl` on the same build: a `.wasm` of `/mediapipe` answers `Access-Control-Allow-Origin: *`, `Cache-Control: public, max-age=86400, s-maxage=31536000`, `Cache-Tag: deploy`, `Content-Type: application/wasm`; a script of `/_next/static` keeps `public, max-age=31536000, immutable` and gains `Access-Control-Allow-Origin: *`.
+- Without the host (a normal build): browser specs auth, home, workspaces, platform, navigation and ux on a fresh `lms_e2e`, 16 of 16.
+- `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 768 of 768. `npm run test:integration`: 574 of 574. `npm run check:bundle`: clean.

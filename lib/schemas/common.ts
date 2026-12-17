@@ -4,6 +4,9 @@ export const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 export const page = z.coerce.number().int().min(1).max(10_000).default(1);
 export const pageSize = 10;
 
+// M19b (02 §6.5): the `Cache-Tag` of what the CDN keeps until a deploy clears it (`next.config.ts`, `scripts/clear-edge.ts`).
+export const DEPLOY_TAG = 'deploy';
+
 // Rich text is Tiptap JSON from StarterKit (ADR-11). Only these node and mark types are stored, so a document
 // that passes this schema always renders with @tiptap/html (which throws on an unknown type).
 const RICH_TEXT_NODES = [

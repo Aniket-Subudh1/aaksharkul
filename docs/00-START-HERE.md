@@ -24,7 +24,7 @@ Built in this order (01 §11, decision D11). Each depends on the ones before it.
 | # | File | What exists at the end | Status |
 |---|---|---|---|
 | M19 | `milestones/M19-workspaces.md` | Sign-up; workspaces; memberships, presets and custom roles; every query scoped; a free address for every workspace, where its students sign in by code or by ID and PIN; the superadmin console; the old customer gone | In progress (T0 to T7) |
-| M19b | `milestones/M19b-edge.md` | The main site behind Cloudflare; scripts, styles and the proctoring engine from the CDN; files on R2; a copy of the database every six hours; lighter pages; the server as scripts | Not started |
+| M19b | `milestones/M19b-edge.md` | The main site behind Cloudflare; scripts, styles and the large files of the live room from the CDN; files on R2; a copy of the database every six hours; lighter pages; the server as scripts | Not started |
 | M20 | `milestones/M20-simple-course.md` | Modules gating everything; a course from one field and a checklist; announcements; quizzes as steps; questions under a lesson; the workspace's brand; words by kind; screens brought in line with 04-UX | Not started |
 | M20b | `milestones/M20b-tests.md` | Tests on their own: a workspace with only tests, or only courses; a test for chosen people; a team and a shared question bank; a wrong answer put right; test series | Not started |
 | M20c | `milestones/M20c-sittings.md` | An objective test started, answered and handed in on Cloudflare, with our server and the database out of the way; 50,000 starts in one second | Not started |

@@ -210,8 +210,13 @@ const BLURS: { value: Blur; label: string }[] = [
   { value: 'strong', label: 'Blurred' },
 ];
 const BLUR_RADIUS: Record<Exclude<Blur, 'off'>, number> = { slight: 5, strong: 15 };
-// MediaPipe's files come from our own server (public/mediapipe; the wasm is copied there by `postinstall`).
-const BLUR_ASSETS = { tasksVisionFileSet: '/mediapipe/wasm', modelAssetPath: '/mediapipe/selfie_segmenter.tflite' };
+// MediaPipe's files come from our own server (public/mediapipe; the wasm is copied there by `postinstall`), through the
+// one host of our static files (M19b).
+const ASSETS = process.env.NEXT_PUBLIC_ASSET_URL ?? '';
+const BLUR_ASSETS = {
+  tasksVisionFileSet: `${ASSETS}/mediapipe/wasm`,
+  modelAssetPath: `${ASSETS}/mediapipe/selfie_segmenter.tflite`,
+};
 async function blurProcessor(blur: Exclude<Blur, 'off'>) {
   const { BackgroundProcessor } = await import('@livekit/track-processors');
   return BackgroundProcessor({ mode: 'background-blur', blurRadius: BLUR_RADIUS[blur], assetPaths: BLUR_ASSETS });

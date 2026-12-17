@@ -65,7 +65,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec), in answer to the questio
 | D26 | Who runs the database? | "Self host will be problematic I guess I am using mongo db atlas free on rightnow" | MongoDB stays on Atlas, managed, and moves up a plan only when a limit is near (`02-ARCHITECTURE.md` §15.4). Running our own is looked at again when Atlas's large plans are needed, not before |
 | D27 | Is live teaching part of the base product? | "live class and meeting is premium feature which not every body will have so mostly recorded lectures is gonna be there" | Live classes and meetings are a paid extra: `live` is off until the superadmin turns it on, priced above its measured cost (Q-P11), and outside the base cost. Recorded lessons are the normal case |
 | D28 | How is a test taken when tens of thousands sit it together? | At the edge of the network, "more optimal and better", so that it "can still handle the scale" | The paper is on the device before the start, answers are stored on Cloudflare near the student, and hand-ins reach the database through a queue. The database takes no part while a test is taken (M20c) |
-| D29 | What is served from the CDN? | "we can also put many heavy things on cdns which will significantly make it cheaper" | Everything heavy or the same for everyone: video, files, pictures, scripts, the proctoring engine, test papers, and pages every visitor sees alike. Never a record, and nothing about one person (`02-ARCHITECTURE.md` §6.5) |
+| D29 | What is served from the CDN? | "we can also put many heavy things on cdns which will significantly make it cheaper" | Everything heavy or the same for everyone: video, files, pictures, scripts, the background-blur engine, test papers, and pages every visitor sees alike. Never a record, and nothing about one person (`02-ARCHITECTURE.md` §6.5) |
 | D30 | Which video qualities are kept? | Approved with the plan of 17 Dec 2026 | 240p, 360p and 480p for every video; 720p when the workspace turns it on. Half of what a video hour stores is its 720p copy |
 
 ## 4. Who it is for, and what the research says each needs
@@ -380,7 +380,7 @@ Built in this order (D11). Each milestone has its own file in `milestones/`.
 | # | Milestone | What exists at the end |
 |---|---|---|
 | M19 | **Workspaces and roles** | Sign-up; a workspace in one step; memberships, presets and custom roles; every query scoped to its workspace; an address for each workspace where its students sign in; the superadmin console; the old customer's code and data gone |
-| M19b | **The edge and the bill** | The main site behind Cloudflare; scripts, styles and the proctoring engine from the CDN; files on R2; a copy of the database every six hours; lighter pages; the server as scripts |
+| M19b | **The edge and the bill** | The main site behind Cloudflare; scripts, styles and the large files of the live room from the CDN; files on R2; a copy of the database every six hours; lighter pages; the server as scripts |
 | M20 | **Simple course and modules** | The module registry gating menus, tabs, forms, settings and jobs; a course from one field and a checklist; announcements and notices; questions under a lesson; quizzes as steps in a course; the workspace's brand; plain words by kind |
 | M20b | **Tests on their own** | A workspace with only tests, or only courses; tests for chosen people and groups; helpers and a shared question bank; a wrong answer put right; 200 questions; a second chance; test series |
 | M20c | **Sittings at the edge** | An objective test is started, answered and handed in on Cloudflare, with our server and the database out of the way; 50,000 starts in one second |
@@ -437,8 +437,8 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | ID | Requirement | Priority |
 |---|---|---|
 | EDG-01 | The main site is behind Cloudflare; for it the server answers Cloudflare only and takes the visitor's address from Cloudflare | Must |
-| EDG-02 | Scripts, styles, fonts, icons, artwork and the proctoring engine come from the CDN, for every address | Must |
-| EDG-03 | A page that is the same for everyone is cached at the edge and cleared when it changes; the main site's sign-in and sign-up are the first | Must |
+| EDG-02 | Scripts, styles, fonts, icons, artwork and the live room's background-blur engine come from the CDN, for every address | Must |
+| EDG-03 | What the edge holds is cleared by tag the moment it changes; a deploy clears what keeps its name from build to build. Pages that are the same for everyone are cached by the same means from M21 | Must |
 | EDG-04 | No signed-in page and no record can be cached at the edge, and a test proves it for every signed-in route | Must |
 | EDG-05 | Files are on R2 | Must |
 | EDG-06 | A copy of the database goes to R2 every six hours; every week one is restored and checked | Must |

@@ -72,11 +72,12 @@ const TILES: Record<WorkspaceKind, StaticImageData> = {
   university: tileUniversity,
 };
 
-// A workspace's building, small, beside its name.
+// A workspace's building, small, beside its name. M19b (EDG-07): the file is 128 pixels, enough for the largest place
+// it is shown (52), and goes out as it is, like the page icons.
 export function WorkspaceTile({ kind, className }: { kind: WorkspaceKind; className?: string }) {
   return (
     <span className={cn('bg-brand-soft grid size-10 shrink-0 place-items-center rounded-xl', className)}>
-      <Image src={TILES[kind]} alt="" sizes="48px" className="size-[90%] object-contain" />
+      <Image src={TILES[kind].src} width={128} height={128} unoptimized alt="" className="size-[90%] object-contain" />
     </span>
   );
 }
