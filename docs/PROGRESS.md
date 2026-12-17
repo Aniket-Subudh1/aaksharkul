@@ -1226,3 +1226,15 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — none new.
 
 **Verification** — `npx vitest run --project integration tests/integration/announcements.test.ts`: 5 of 5 (posted, audited and queued; a draft course CONFLICT; the 11th of a day RATE_LIMITED; a student 404; the list newest first with who may delete; a student cannot delete; delete hides and Undo brings back, both audited; another course's teacher 404). `mail-worker.test.ts`: one e-mail and one notice to each active student, none to a dropped one, nothing more on a second run, nothing for a deleted post. `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 830 of 830. `npm run test:integration`: 618 of 618.
+
+### 2026-12-18 · M20/T10 · Claude Code
+
+**Created** — New: `app/api/exports/course-progress/route.ts` (the progress file for whoever teaches, assists in or oversees the course: 404 for a learner and without courses, `no-store`, audited as `enrollment.exported` with the number of rows), `tests/integration/course-progress.test.ts`. Changed: `lib/data/classroom.ts` (`readProgressRows`: every student of the run, dropped ones included, from the enrolments, the published steps, the students' names here and one count of done steps and last activity per student; the roll number only with the academic structure), `lib/domain/completion.ts` (`progressOf`, which `courseProgress` and the file share), `tests/integration/isolation.test.ts`.
+
+**Not done** — The People tab's download button: T15.
+
+**Assumptions** — "Last active" is the last change to any of the student's lesson progress in the course.
+
+**Open questions** — none new.
+
+**Verification** — `npx vitest run --project integration tests/integration/course-progress.test.ts`: 2 of 2 (the file for staff, Riya Patel's line of §10.6 with her day in IST and 3 of 4 at 75, a dropped student with 0, the audit; no roll number column without the structure; a learner 404, a stranger 404). Timed on the local `lms_load` with a course raised to 1,000 students for the run (500 of the workspace's students added, then taken out again; the course is back to 500): the reads and the file take 9 ms at the median of seven runs and 117 ms the first time, 1,000 rows. `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 830 of 830. `npm run test:integration`: 619 of 620 in the full run, the one being the timing-bound code-runner test, which passed alone (9 of 9).

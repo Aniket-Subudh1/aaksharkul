@@ -360,6 +360,10 @@ const TABLE: Record<string, Entry> = {
     a: (c) => classroom.getPlanView(id(c.A.offering)),
     b: (c) => classroom.getPlanView(id(c.B.offering)),
   },
+  'classroom.readProgressRows': {
+    a: (c) => classroom.readProgressRows(id(c.A.offering)),
+    b: (c) => classroom.readProgressRows(id(c.B.offering)),
+  },
   'classroom.getCourseChecklist': {
     a: (c) => classroom.getCourseChecklist(id(c.A.offering)),
     b: (c) => classroom.getCourseChecklist(id(c.B.offering)),

@@ -8,17 +8,20 @@ export function videoDone(progressPct: number, completePct: number): boolean {
 
 export type CourseProgress = { done: number; total: number; complete: boolean; pct: number };
 
-// Only published steps count: an unpublished one is neither owed nor credited.
-export function courseProgress(steps: readonly { published: boolean; done: boolean }[]): CourseProgress {
-  const published = steps.filter((s) => s.published);
-  const total = published.length;
-  const done = published.filter((s) => s.done).length;
+// Steps done of those there are; nothing of nothing is 0 %, never complete.
+export function progressOf(done: number, total: number): CourseProgress {
   return {
     done,
     total,
     complete: total > 0 && done === total,
     pct: total === 0 ? 0 : roundHalfUp((100 * done) / total, 2),
   };
+}
+
+// Only published steps count: an unpublished one is neither owed nor credited.
+export function courseProgress(steps: readonly { published: boolean; done: boolean }[]): CourseProgress {
+  const published = steps.filter((s) => s.published);
+  return progressOf(published.filter((s) => s.done).length, published.length);
 }
 
 // The first completion is kept: a step added later does not take it back.

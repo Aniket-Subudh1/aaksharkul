@@ -26,7 +26,9 @@ import { lessonCounts } from '@/lib/data/learning';
 import { getSettings } from '@/lib/data/settings';
 import { countedScore } from '@/lib/domain/attempts';
 import { attendancePct, shortOfAttendance } from '@/lib/domain/attendance';
+import { progressOf } from '@/lib/domain/completion';
 import { courseChecklist, type CourseChecklist } from '@/lib/domain/course-checklist';
+import type { CourseProgressRow } from '@/lib/domain/csv';
 import { contactOf } from '@/lib/domain/student-id';
 import { quizAveragePct } from '@/lib/domain/grading';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
@@ -50,6 +52,7 @@ import { User } from '@/lib/models/user';
 import { ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
 import type { EngagementBand, EngagementTrend } from '@/lib/schemas/engagement';
 import { pageSize, RichTextDoc } from '@/lib/schemas/common';
+import { MAX_LESSONS } from '@/lib/schemas/content';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { MAX_ENROLLMENTS, type OFFERING_STATUSES, type SESSION_KINDS } from '@/lib/schemas/structure';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
@@ -650,6 +653,74 @@ export async function getCourseChecklist(offeringId: string): Promise<CourseChec
     activeStudents,
     status: offering.status,
   });
+}
+
+// M20 (SMP-09): the progress file's rows, for whoever teaches, assists in or oversees the course; nothing for a learner.
+// Every student of the run, dropped ones included (at most the cap), in four reads: the enrolments, the published steps,
+// the students' names here, and one count of done steps and last activity per student.
+export async function readProgressRows(
+  offeringId: string,
+): Promise<{ title: string; rollNo: boolean; rows: CourseProgressRow[] } | null> {
+  const viewer = await requireViewer('member');
+  const access = await offeringAccess(viewer, offeringId);
+  if (access === 'learn') return null;
+  await db();
+  const run = new Types.ObjectId(offeringId);
+  const [offering, enrolments, steps] = await Promise.all([
+    offeringFacts(offeringId),
+    Enrollment.find({ offeringId }, { studentId: 1, status: 1, createdAt: 1, completedAt: 1 })
+      .limit(MAX_ENROLLMENTS)
+      .lean(),
+    Lesson.find({ offeringId, published: true }, { _id: 1 }).limit(MAX_LESSONS).lean(),
+  ]);
+  if (!offering) notFound();
+  const ids = enrolments.map((e) => e.studentId);
+  const [people, activity] = await Promise.all([
+    Membership.find({ userId: { $in: ids } }, { userId: 1, name: 1, email: 1, rollNo: 1 }).lean(),
+    LessonProgress.aggregate<{ _id: Types.ObjectId; done: number; last: Date | null }>([
+      { $match: { offeringId: run, studentId: { $in: ids } } },
+      {
+        $group: {
+          _id: '$studentId',
+          done: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $in: ['$lessonId', steps.map((s) => s._id)] },
+                    { $ne: [{ $ifNull: ['$completedAt', null] }, null] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          last: { $max: '$updatedAt' },
+        },
+      },
+    ]),
+  ]);
+  const personOf = new Map(people.map((p) => [String(p.userId), p]));
+  const activityOf = new Map(activity.map((a) => [String(a._id), a]));
+  return {
+    title: offering.title,
+    rollNo: viewerHas(viewer, 'structure'),
+    rows: enrolments.map((e) => {
+      const person = personOf.get(String(e.studentId));
+      const own = activityOf.get(String(e.studentId));
+      return {
+        name: person?.name ?? '',
+        email: person?.email ?? null,
+        rollNo: person?.rollNo ?? null,
+        status: e.status,
+        joinedAt: e.createdAt,
+        progress: progressOf(own?.done ?? 0, steps.length),
+        completedAt: e.completedAt ?? null,
+        lastActiveAt: own?.last ?? null,
+      };
+    }),
+  };
 }
 
 // The teacher's checklist on Overview: what students need before and while the course runs, in order.
