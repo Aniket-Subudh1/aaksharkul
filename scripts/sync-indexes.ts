@@ -21,6 +21,7 @@ import { Group } from '@/lib/models/group';
 import { InternalMark } from '@/lib/models/internal-mark';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
+import { LessonQuestion } from '@/lib/models/lesson-question';
 import { LiveSession } from '@/lib/models/live-session';
 import { Membership } from '@/lib/models/membership';
 import { PollAnswer } from '@/lib/models/poll-answer';
@@ -118,6 +119,7 @@ const models = [
   SyncRun,
   Announcement,
   Group,
+  LessonQuestion,
 ];
 
 await db();

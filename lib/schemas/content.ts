@@ -112,3 +112,23 @@ export const Beacon = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('live'), sessionId: objectId, focusedSec: z.number().int().min(0).max(120) }),
 ]);
+
+// M20 (SMP-12): a question under a lesson and its answers, in plain text.
+export const QUESTION_LIMITS = { text: 1000, reply: 2000, replies: 20, perLesson: 500 } as const;
+const questionText = z
+  .string()
+  .trim()
+  .min(3, 'Use at least 3 characters.')
+  .max(QUESTION_LIMITS.text, `Use at most ${QUESTION_LIMITS.text.toLocaleString('en-IN')} characters.`);
+const replyText = z
+  .string()
+  .trim()
+  .min(1, 'Write your answer.')
+  .max(QUESTION_LIMITS.reply, `Use at most ${QUESTION_LIMITS.reply.toLocaleString('en-IN')} characters.`);
+// A new question under a lesson, or the asker's follow-up under their own.
+export const AskQuestion = z.union([
+  z.object({ lessonId: objectId, text: questionText }),
+  z.object({ questionId: objectId, text: replyText }),
+]);
+export const AnswerQuestion = z.object({ questionId: objectId, text: replyText });
+export const QuestionRef = z.object({ questionId: objectId });

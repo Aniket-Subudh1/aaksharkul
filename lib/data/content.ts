@@ -3,7 +3,7 @@ import { cache } from 'react';
 import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
-import { enrolledOfferingIds, instructs, type OfferingAccess, offeringAccess } from '@/lib/auth/access';
+import { builds, contentAccess, enrolledOfferingIds, type ContentAccess } from '@/lib/auth/access';
 import { hasModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
@@ -33,7 +33,8 @@ export type ContentLesson = {
 export type ContentModule = { id: string; title: string; summary: string | null; lessons: ContentLesson[] };
 export type Content = {
   offeringId: string;
-  access: OfferingAccess;
+  // M20: `build` for whoever only builds the course's lessons.
+  access: ContentAccess;
   // Admin and the offering's faculty manage modules and lessons; a head of department only looks.
   canTeach: boolean;
   category: 'ugc' | 'skill';
@@ -106,7 +107,7 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
   // access check (and thrown away if the check refuses them or finds they teach).
   const onlyLearns = viewer.permissions.size === 0;
   const [access, tree, early] = await Promise.all([
-    offeringAccess(viewer, offeringId),
+    contentAccess(viewer, offeringId),
     // An id that is not one fails the access check; it must not reach the reads, which would throw on it.
     known ? readLessonTree(await workspaceInScope(), offeringId) : null,
     known && onlyLearns ? readProgress() : null,
@@ -141,7 +142,7 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
   return {
     offeringId,
     access,
-    canTeach: instructs(access),
+    canTeach: builds(access),
     category: tree.category,
     modules: learn ? modules.filter((m) => m.lessons.length > 0) : modules,
   };
@@ -229,7 +230,7 @@ async function readLesson(workspaceId: string, offeringId: string, lessonId: str
 
 export async function getLesson(offeringId: string, lessonId: string): Promise<LessonDetail> {
   const viewer = await requireViewer('member');
-  const learn = (await offeringAccess(viewer, offeringId)) === 'learn';
+  const learn = (await contentAccess(viewer, offeringId)) === 'learn';
   const lesson = await readLesson(await workspaceInScope(), offeringId, lessonId);
   if (!lesson || (learn && !lesson.published)) notFound();
   await db();
@@ -263,7 +264,7 @@ export type LearnerProgress = {
 // "continue" link on every course's Overview). Null for anyone who is not a student of the offering.
 export async function getMyProgress(offeringId: string): Promise<LearnerProgress | null> {
   const viewer = await requireViewer('member');
-  if ((await offeringAccess(viewer, offeringId)) !== 'learn') return null;
+  if ((await contentAccess(viewer, offeringId)) !== 'learn') return null;
   const [content, watched] = await Promise.all([
     getContent(offeringId),
     LessonProgress.find(
@@ -360,7 +361,9 @@ export async function getLessonActivity(
   lessonIds: readonly string[],
 ): Promise<Map<string, LessonActivity>> {
   const viewer = await requireViewer('member');
-  if ((await offeringAccess(viewer, offeringId)) === 'learn') return new Map();
+  // M20: whoever only builds the course reads nothing of its students.
+  const access = await contentAccess(viewer, offeringId);
+  if (access === 'learn' || access === 'build') return new Map();
   await db();
   const rows = await LessonProgress.aggregate<{ _id: Types.ObjectId; opened: number; done: number }>([
     { $match: { lessonId: { $in: lessonIds.map((id) => new Types.ObjectId(id)) } } },

@@ -198,7 +198,7 @@ export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): 
 
 // The class's set-up and its marks (the course plan, enrolments, rubric marks, publishing results, the cover): whoever
 // teaches it or runs it. M14: a teaching assistant is refused here.
-export const leads = (access: OfferingAccess): boolean => access === 'teach' || access === 'manage';
+export const leads = (access: ContentAccess): boolean => access === 'teach' || access === 'manage';
 
 export async function requireTeach(viewer: Viewer, offeringId: string): Promise<void> {
   if (!leads(await offeringAccess(viewer, offeringId))) notFound();
@@ -206,10 +206,38 @@ export async function requireTeach(viewer: Viewer, offeringId: string): Promise<
 
 // M14 (ROL-04): the class's day-to-day work — lessons, live classes and attendance, assessments and grading, projects,
 // the question bank — is open to its teaching assistants too.
-export const instructs = (access: OfferingAccess): boolean => leads(access) || access === 'assist';
+export const instructs = (access: ContentAccess): boolean => leads(access) || access === 'assist';
 
 export async function requireInstructor(viewer: Viewer, offeringId: string): Promise<void> {
   if (!instructs(await offeringAccess(viewer, offeringId))) notFound();
+}
+
+// M20 (§6.6): building a course, its lessons, files and question bank. Beside whoever instructs it, someone holding
+// `courses.build` over it with no closer tie builds it (`build`) and reads nothing of its people: every other read
+// answers them as `offeringAccess` does, not found. Ask this only where building happens.
+export type ContentAccess = OfferingAccess | 'build';
+
+export const contentAccess = cache(async (viewer: Viewer, offeringId: string): Promise<ContentAccess> => {
+  requireOn(viewer, 'courses');
+  if (viewer.permissions.has('courses.build')) {
+    const offering = await offeringFacts(offeringId);
+    if (!offering) notFound();
+    const tied = [...offering.facultyIds, ...(offering.assistantIds ?? [])].some((id) => id.equals(viewer.staffId));
+    if (
+      !tied &&
+      !(await canAtRun(viewer, 'courses.manage', offering)) &&
+      (await canAtRun(viewer, 'courses.build', offering))
+    ) {
+      return 'build';
+    }
+  }
+  return offeringAccess(viewer, offeringId);
+});
+
+export const builds = (access: ContentAccess): boolean => access === 'build' || instructs(access);
+
+export async function requireBuilder(viewer: Viewer, offeringId: string): Promise<void> {
+  if (!builds(await contentAccess(viewer, offeringId))) notFound();
 }
 
 // M03c T4: who may do what in a live session's room, worked out from the session. A class follows its course: whoever
@@ -314,14 +342,14 @@ export async function bankAccess(viewer: Viewer, offeringId: string | undefined)
     return { filter: { ownerId: new Types.ObjectId(viewer.staffId) }, courseId: null, canEdit: true };
   }
   requireOn(viewer, 'assessments');
-  const access = await offeringAccess(viewer, offeringId);
+  const access = await contentAccess(viewer, offeringId);
   if (access === 'learn') notFound();
   const offering = await offeringFacts(offeringId);
   if (!offering) notFound();
   return {
     filter: { courseId: offering.courseId },
     courseId: String(offering.courseId),
-    canEdit: instructs(access),
+    canEdit: builds(access),
   };
 }
 

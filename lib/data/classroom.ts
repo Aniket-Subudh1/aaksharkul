@@ -4,11 +4,12 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
 import {
+  contentAccess,
+  type ContentAccess,
   can,
   enrolledOfferingIds,
   leads,
   offeringAccess,
-  type OfferingAccess,
   offeringFacts,
   overseer,
   scopeFilter,
@@ -413,7 +414,7 @@ export type Classroom = {
   faculty: { id: string; name: string; email: string | null; coordinator: boolean }[];
   // M14 (ROL-04): the offering's teaching assistants.
   assistants: { id: string; name: string; email: string | null }[];
-  access: OfferingAccess;
+  access: ContentAccess;
   // Whoever teaches or runs the offering changes enrolment, the plan, the cover and its teaching assistants; whoever
   // oversees it only looks, and a teaching assistant (`access` assist) does the day-to-day work but not these.
   canTeach: boolean;
@@ -500,7 +501,7 @@ export const getClassroom = cache(async (offeringId: string): Promise<Classroom>
   const [viewer, offering] = await Promise.all([requireViewer('member'), offeringFacts(offeringId)]);
   if (!offering) notFound();
   const [access, facts] = await Promise.all([
-    offeringAccess(viewer, offeringId),
+    contentAccess(viewer, offeringId),
     readClassroomFacts(
       await workspaceInScope(),
       String(offering._id),
@@ -534,7 +535,8 @@ export const getClassroom = cache(async (offeringId: string): Promise<Classroom>
       modules: offering.modules.length,
       lessons: lessons.count,
       videoSec: lessons.videoSec,
-      students: facts.students,
+      // M20: whoever only builds the course is told nothing of its people.
+      students: access === 'build' ? 0 : facts.students,
     },
   };
 });

@@ -30,6 +30,7 @@ import * as internalMarks from '@/lib/data/internal-marks';
 import * as invitations from '@/lib/data/invitations';
 import * as join from '@/lib/data/join';
 import * as learning from '@/lib/data/learning';
+import * as lessonQuestions from '@/lib/data/lesson-questions';
 import * as live from '@/lib/data/live';
 import * as locks from '@/lib/data/locks';
 import * as marks from '@/lib/data/marks';
@@ -570,6 +571,13 @@ const TABLE: Record<string, Entry> = {
     skip: 'after a step its caller has checked: the learner’s own enrolment in that run (completion.test.ts)',
   },
   'completion.recomputeCompletion': { skip: 'a job: one run of the workspace in scope (completion.test.ts)' },
+  'lesson-questions.listLessonQuestions': {
+    skip: 'a lesson of the workspace in scope, by its id; the leak case is in lesson-questions.test.ts',
+  },
+  'lesson-questions.listWaitingQuestions': {
+    a: (c) => lessonQuestions.listWaitingQuestions(id(c.A.offering), 1),
+    b: (c) => lessonQuestions.listWaitingQuestions(id(c.B.offering), 1),
+  },
   'members.rolesGranting': { a: () => members.rolesGranting('courses.view') },
   'members.canTeach': { b: (c) => members.canTeach(id(c.B.teacher)) },
   'members.asPerson': { skip: pure },
@@ -760,6 +768,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   invitations,
   join,
   learning,
+  'lesson-questions': lessonQuestions,
   live,
   locks,
   marks,

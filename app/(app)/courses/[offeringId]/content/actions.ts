@@ -5,11 +5,12 @@ import { refresh, updateTag } from 'next/cache';
 import mongoose, { Types } from 'mongoose';
 import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
-import { offeringAccess, requireInstructor } from '@/lib/auth/access';
+import { instructs, offeringAccess, offeringFacts, requireBuilder, requireInstructor } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
 import { publishAssessmentRecord } from '@/lib/data/assessments';
 import { settleCompletion } from '@/lib/data/completion';
 import { addEngagement } from '@/lib/data/engagement';
+import { notify } from '@/lib/data/notify';
 import { db, isDuplicateKey } from '@/lib/db';
 import { stepWindow } from '@/lib/domain/attempts';
 import { isPermutation } from '@/lib/domain/order';
@@ -20,9 +21,15 @@ import { deleteObjects } from '@/lib/integrations/storage';
 import { Assessment } from '@/lib/models/assessment';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
+import { LessonQuestion } from '@/lib/models/lesson-question';
 import { Offering } from '@/lib/models/offering';
 import { mediaQueue, queueCourseCompletion } from '@/lib/queue';
+import { limit } from '@/lib/rate-limit';
 import {
+  AnswerQuestion,
+  AskQuestion,
+  QUESTION_LIMITS,
+  QuestionRef,
   AddLessonNotes,
   CreateLesson,
   LessonNoteRef,
@@ -97,7 +104,7 @@ function queueMedia(lessonId: string, fileKey: string) {
 }
 
 async function teachLesson(viewer: Viewer, offeringId: string, lessonId: string) {
-  await requireInstructor(viewer, offeringId);
+  await requireBuilder(viewer, offeringId);
   await db();
   const lesson = await Lesson.findOne({ _id: lessonId, offeringId }).lean();
   if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
@@ -107,7 +114,7 @@ async function teachLesson(viewer: Viewer, offeringId: string, lessonId: string)
 export const saveModule = action(
   { input: SaveModule, can: 'member', module: 'courses' },
   async ({ offeringId, moduleId, title, summary }, viewer) => {
-    await requireInstructor(viewer, offeringId);
+    await requireBuilder(viewer, offeringId);
     await db();
     if (moduleId) {
       const renamed = await Offering.updateOne(
@@ -136,7 +143,7 @@ export const saveModule = action(
 export const deleteModule = action(
   { input: ModuleRef, can: 'member', module: 'courses' },
   async ({ offeringId, moduleId }, viewer) => {
-    await requireInstructor(viewer, offeringId);
+    await requireBuilder(viewer, offeringId);
     await db();
     const lessons = await Lesson.countDocuments({ offeringId, moduleId });
     if (lessons > 0) {
@@ -155,7 +162,7 @@ export const deleteModule = action(
 export const reorderModules = action(
   { input: ReorderModules, can: 'member', module: 'courses' },
   async (input, viewer) => {
-    await requireInstructor(viewer, input.offeringId);
+    await requireBuilder(viewer, input.offeringId);
     await db();
     const offering = await Offering.findById(input.offeringId, { 'modules._id': 1 }).lean();
     const ids = input['ids[]'];
@@ -184,7 +191,7 @@ export const reorderModules = action(
 export const reorderLessons = action(
   { input: ReorderLessons, can: 'member', module: 'courses' },
   async (input, viewer) => {
-    await requireInstructor(viewer, input.offeringId);
+    await requireBuilder(viewer, input.offeringId);
     await db();
     const lessons = await Lesson.find({ offeringId: input.offeringId, moduleId: input.moduleId }, { _id: 1 }).lean();
     const ids = input['ids[]'];
@@ -223,7 +230,7 @@ export const moveLessonToModule = action(
 export const setModulePublished = action(
   { input: SetModulePublished, can: 'member', module: 'courses' },
   async ({ offeringId, moduleId, published }, viewer) => {
-    await requireInstructor(viewer, offeringId);
+    await requireBuilder(viewer, offeringId);
     await db();
     await requireCourseModule(offeringId, moduleId);
     // A quiz step is published on its own, as its questions are checked then, and once published it stays.
@@ -281,7 +288,7 @@ export const createQuizStep = action(
 );
 
 export const createLesson = action({ input: CreateLesson, can: 'member', module: 'courses' }, async (input, viewer) => {
-  await requireInstructor(viewer, input.offeringId);
+  await requireBuilder(viewer, input.offeringId);
   await db();
   await requireCourseModule(input.offeringId, input.moduleId);
   if ((await Lesson.countDocuments({ offeringId: input.offeringId })) >= MAX_LESSONS) {
@@ -325,7 +332,7 @@ export const createLesson = action({ input: CreateLesson, can: 'member', module:
 });
 
 export const updateLesson = action({ input: UpdateLesson, can: 'member', module: 'courses' }, async (input, viewer) => {
-  await requireInstructor(viewer, input.offeringId);
+  await requireBuilder(viewer, input.offeringId);
   await db();
   await requireCourseModule(input.offeringId, input.moduleId);
   const lesson = await Lesson.findOne(
@@ -456,7 +463,7 @@ export const removeLessonNote = action(
 export const setLessonPublished = action(
   { input: SetLessonPublished, can: 'member', module: 'courses' },
   async ({ offeringId, lessonId, published }, viewer) => {
-    await requireInstructor(viewer, offeringId);
+    await requireBuilder(viewer, offeringId);
     await db();
     const lesson = await Lesson.findOne({ _id: lessonId, offeringId }, { kind: 1, assessmentId: 1 }).lean();
     if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
@@ -481,7 +488,7 @@ export const setLessonPublished = action(
 export const deleteLesson = action(
   { input: LessonRef, can: 'member', module: 'courses' },
   async ({ offeringId, lessonId }, viewer) => {
-    await requireInstructor(viewer, offeringId);
+    await requireBuilder(viewer, offeringId);
     await db();
     const lesson = await Lesson.findOne(
       { _id: lessonId, offeringId },
@@ -553,6 +560,144 @@ export const completeLesson = action(
     }
     await addEngagement([{ offeringId, studentId: viewer.id, at: now, inc: { lessonsCompleted: 1 } }]);
     await settleCompletion(offeringId, viewer.id, now);
+    refreshPage();
+  },
+);
+
+// --- M20 (SMP-12): a question under a lesson, answered there ---
+
+const DAY = 24 * 60 * 60_000;
+const questionHref = (offeringId: string, lessonId: string, questionId: string) =>
+  `/courses/${offeringId}/content/${lessonId}?question=${questionId}`;
+
+// The course's teachers and assistants, who answer.
+async function tellStaff(offeringId: string, input: { title: string; href: string }) {
+  const offering = await offeringFacts(offeringId);
+  const staff = [...(offering?.facultyIds ?? []), ...(offering?.assistantIds ?? [])].map(String);
+  await notify(staff, { kind: 'question.asked', ...input });
+}
+
+// A student asks under a published lesson, or asks further under their own question. Ten a day in a course; at most
+// 500 questions a lesson.
+export const askQuestion = action({ input: AskQuestion, can: 'member', module: 'courses' }, async (input, viewer) => {
+  await db();
+  const question =
+    'questionId' in input
+      ? await LessonQuestion.findOne(
+          { _id: input.questionId, askedBy: viewer.id, hiddenAt: null },
+          { lessonId: 1, replies: 1 },
+        ).lean()
+      : null;
+  if ('questionId' in input && !question) throw new AppError('NOT_FOUND', 'Question not found.');
+  const lessonId = question ? String(question.lessonId) : 'lessonId' in input ? input.lessonId : '';
+  const lesson = await Lesson.findOne({ _id: lessonId, published: true }, { offeringId: 1, title: 1 }).lean();
+  if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
+  const offeringId = String(lesson.offeringId);
+  if ((await offeringAccess(viewer, offeringId)) !== 'learn') {
+    throw new AppError('FORBIDDEN', 'Questions here are asked by the course’s students.');
+  }
+  await limit('lesson-question', `${viewer.id}:${offeringId}`, 10, DAY);
+  let questionId: string;
+  if (question) {
+    if (question.replies.length >= QUESTION_LIMITS.replies) {
+      throw new AppError('CONFLICT', 'This question has many replies already. Ask a new one.');
+    }
+    await LessonQuestion.updateOne(
+      { _id: question._id },
+      {
+        $push: { replies: { by: viewer.id, staff: false, text: input.text, at: new Date() } },
+        $set: { waiting: true },
+      },
+    );
+    questionId = String(question._id);
+  } else {
+    if ((await LessonQuestion.countDocuments({ lessonId: lesson._id })) >= QUESTION_LIMITS.perLesson) {
+      throw new AppError('CONFLICT', 'This lesson has many questions already. Ask your teacher directly.');
+    }
+    const made = await LessonQuestion.create({ offeringId, lessonId, askedBy: viewer.id, text: input.text });
+    questionId = String(made._id);
+  }
+  await tellStaff(offeringId, {
+    title: `${viewer.name} asked about ${lesson.title}`.slice(0, 160),
+    href: questionHref(offeringId, lessonId, questionId),
+  });
+  refreshPage();
+});
+
+// Who teaches or assists in the course: the question is read by every student of it from now on, and its asker told.
+async function instructedQuestion(viewer: Viewer, questionId: string) {
+  await db();
+  const question = await LessonQuestion.findById(questionId, { offeringId: 1, lessonId: 1, askedBy: 1 }).lean();
+  if (!question) throw new AppError('NOT_FOUND', 'Question not found.');
+  if (!instructs(await offeringAccess(viewer, String(question.offeringId)))) {
+    throw new AppError('NOT_FOUND', 'Question not found.');
+  }
+  return question;
+}
+
+export const answerQuestion = action(
+  { input: AnswerQuestion, can: 'member', module: 'courses' },
+  async ({ questionId, text }, viewer) => {
+    const question = await instructedQuestion(viewer, questionId);
+    const answered = await LessonQuestion.updateOne(
+      { _id: question._id, [`replies.${QUESTION_LIMITS.replies - 1}`]: { $exists: false } },
+      { $push: { replies: { by: viewer.staffId, staff: true, text, at: new Date() } }, $set: { waiting: false } },
+    );
+    if (answered.modifiedCount === 0) throw new AppError('CONFLICT', 'This question has many replies already.');
+    await notify([String(question.askedBy)], {
+      kind: 'question.answered',
+      title: `${viewer.name} answered your question`.slice(0, 160),
+      href: questionHref(String(question.offeringId), String(question.lessonId), questionId),
+    });
+    refresh();
+  },
+);
+
+// A teacher hides any question, and shows it again.
+async function setHidden(viewer: Viewer, questionId: string, hidden: boolean) {
+  const question = await instructedQuestion(viewer, questionId);
+  await mongoose.connection.transaction(async (session) => {
+    const changed = await LessonQuestion.updateOne(
+      { _id: question._id, hiddenAt: hidden ? null : { $ne: null } },
+      { $set: hidden ? { hiddenAt: new Date(), hiddenBy: viewer.id } : { hiddenAt: null, hiddenBy: null } },
+      { session },
+    );
+    if (changed.modifiedCount === 0) return;
+    await writeAudit(
+      {
+        actorId: viewer.id,
+        action: hidden ? 'question.hidden' : 'question.shown',
+        entity: 'lesson_question',
+        entityId: questionId,
+        offeringId: String(question.offeringId),
+      },
+      session,
+    );
+  });
+  refresh();
+}
+
+export const hideQuestion = action({ input: QuestionRef, can: 'member', module: 'courses' }, ({ questionId }, viewer) =>
+  setHidden(viewer, questionId, true),
+);
+export const showQuestion = action({ input: QuestionRef, can: 'member', module: 'courses' }, ({ questionId }, viewer) =>
+  setHidden(viewer, questionId, false),
+);
+
+// Who asked takes it back, while nobody has answered it.
+export const takeBackQuestion = action(
+  { input: QuestionRef, can: 'member', module: 'courses' },
+  async ({ questionId }, viewer) => {
+    await db();
+    const mine = { _id: questionId, askedBy: viewer.id, hiddenAt: null };
+    if (!(await LessonQuestion.exists(mine))) throw new AppError('NOT_FOUND', 'Question not found.');
+    const taken = await LessonQuestion.updateOne(
+      { ...mine, 'replies.0': { $exists: false } },
+      { $set: { hiddenAt: new Date(), hiddenBy: viewer.id } },
+    );
+    if (taken.matchedCount === 0) {
+      throw new AppError('CONFLICT', 'A question that has an answer stays, so others can read it.');
+    }
     refreshPage();
   },
 );

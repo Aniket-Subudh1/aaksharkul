@@ -3,15 +3,16 @@
 import { redirect } from 'next/navigation';
 import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
-import { assessmentAccess } from '@/lib/auth/access';
+import { assessmentAccess, requireManage } from '@/lib/auth/access';
 import { session, signOut, type Viewer } from '@/lib/auth/session';
-import { handInAttempts, SAVE_GRACE_MS } from '@/lib/data/attempts';
+import { givenOf, gradableOf, handInAttempts, SAVE_GRACE_MS } from '@/lib/data/attempts';
 import { addEngagement } from '@/lib/data/engagement';
 import { runSamples } from '@/lib/data/code';
 import { buildPaper } from '@/lib/data/papers';
 import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { canStart, deadlineAt, planSectionMove, sectionOpen, type SectionRule } from '@/lib/domain/attempts';
+import { autoGrade } from '@/lib/domain/grading';
 import { isPermutation } from '@/lib/domain/order';
 import { connectionGap, recordEvent, sessionCheck } from '@/lib/domain/proctoring';
 import { assessmentPath } from '@/lib/domain/test-links';
@@ -20,12 +21,14 @@ import { AppError } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { Assessment } from '@/lib/models/assessment';
 import { BankItem } from '@/lib/models/bank-item';
-import { Submission } from '@/lib/models/submission';
+import { Submission, type SubmissionDoc } from '@/lib/models/submission';
 import { limit } from '@/lib/rate-limit';
 import {
   AddSnapshot,
+  type Answer,
   EnterSection,
   FlagItem,
+  GradePreview,
   PROCTOR_LIMITS,
   ProctorBeat,
   RunCode,
@@ -34,6 +37,8 @@ import {
   SubmissionRef,
   type ProctorEvent,
 } from '@/lib/schemas/assessment';
+
+type PaperItem = SubmissionDoc['paper'][number];
 
 // A course's students, and the candidates and LMS users a share link let into a standalone test (M04b).
 const RELOAD = 'Reload the page and answer again.';
@@ -181,13 +186,13 @@ async function runningAttempt(viewer: Viewer, submissionId: string) {
 // T5: one question's answer, an atomic $set on its key, checked against the question on this attempt's
 // paper. M04b: a section that closed (left for good, or out of time) takes no more answers; the seconds spent on the
 // question add up (TP-07). 60 saves a minute.
-export const saveAnswer = action({ input: SaveAnswer, can: 'member' }, async (input, viewer) => {
-  const { attempt, now, requireOpen } = await runningAttempt(viewer, input.submissionId);
-  await limit('autosave', viewer.id, 60, 60_000);
-  const item = attempt.paper.find((i) => String(i._id) === input.itemId);
-  const { answer } = input;
-  if (!item || item.type !== answer.type) throw new AppError('VALIDATION', RELOAD);
-  requireOpen(item);
+// An answer as it is kept, checked against the question it answers; null when it says nothing. A file must be the
+// person's own upload for this assessment.
+function storedAnswer(
+  item: PaperItem,
+  answer: Answer,
+  asker: { assessmentId: string; userId: string },
+): Record<string, unknown> | null {
   const options = (item.options ?? []).map((o) => String(o._id));
   let value: Record<string, unknown> | null = null;
   switch (answer.type) {
@@ -240,8 +245,8 @@ export const saveAnswer = action({ input: SaveAnswer, can: 'member' }, async (in
         if (
           !owner ||
           owner.purpose !== 'submission' ||
-          owner.contextId !== String(attempt.assessmentId) ||
-          owner.userId !== viewer.id
+          owner.contextId !== asker.assessmentId ||
+          owner.userId !== asker.userId
         ) {
           throw new AppError('VALIDATION', 'Upload the file again.');
         }
@@ -256,6 +261,17 @@ export const saveAnswer = action({ input: SaveAnswer, can: 'member' }, async (in
       break;
     }
   }
+  return value;
+}
+
+export const saveAnswer = action({ input: SaveAnswer, can: 'member' }, async (input, viewer) => {
+  const { attempt, now, requireOpen } = await runningAttempt(viewer, input.submissionId);
+  await limit('autosave', viewer.id, 60, 60_000);
+  const item = attempt.paper.find((i) => String(i._id) === input.itemId);
+  const { answer } = input;
+  if (!item || item.type !== answer.type) throw new AppError('VALIDATION', RELOAD);
+  requireOpen(item);
+  const value = storedAnswer(item, answer, { assessmentId: String(attempt.assessmentId), userId: viewer.id });
   const path = `answers.${input.itemId}`;
   const spent = input.spentSec > 0 ? { $inc: { [`spent.${input.itemId}`]: input.spentSec } } : {};
   const written = await Submission.updateOne(
@@ -487,3 +503,33 @@ export const submitAttempt = action({ input: SubmissionRef, can: 'member' }, asy
   }
   redirect(assessmentPath(offeringId, String(attempt.assessmentId)));
 });
+
+// M20 (SMP-13): whoever manages a test tries it as a student would and sees the marks their answers would get, from
+// the same rules as a hand-in. Nothing is kept: no attempt, no answer, no mark. Questions a person marks are counted
+// as waiting for marking.
+export const gradePreview = action(
+  { input: GradePreview, can: 'member' },
+  async ({ assessmentId, answers }, viewer) => {
+    await requireManage(viewer, assessmentId);
+    await db();
+    // A hand-in's paper is a copy of the test's own questions, so they are read as paper items.
+    const test = await Assessment.findById(assessmentId, { items: 1, maxMarks: 1 }).lean<{
+      items: PaperItem[];
+      maxMarks: number;
+    }>();
+    if (!test) throw new AppError('NOT_FOUND', 'Assessment not found.');
+    const given = new Map(answers.map((a) => [a.itemId, a.answer]));
+    const scores = test.items.map((item) => {
+      const answer = given.get(String(item._id));
+      const stored =
+        answer && answer.type === item.type ? storedAnswer(item, answer, { assessmentId, userId: viewer.id }) : null;
+      return { itemId: String(item._id), marks: autoGrade(gradableOf(item), givenOf(stored ?? undefined)) };
+    });
+    return {
+      scores,
+      marks: scores.reduce((sum, s) => sum + (s.marks ?? 0), 0),
+      maxMarks: test.maxMarks,
+      toMark: scores.filter((s) => s.marks === null).length,
+    };
+  },
+);

@@ -525,6 +525,11 @@ export const SaveAnswer = z.object({
   spentSec: z.number().int().min(0).max(ASSESSMENT_LIMITS.spentSec).default(0),
 });
 export const SubmissionRef = z.object({ submissionId: objectId });
+// M20 (SMP-13): a teacher's own answers to their test, marked and not kept.
+export const GradePreview = z.object({
+  assessmentId: objectId,
+  answers: z.array(z.object({ itemId: objectId, answer: Answer })).max(ASSESSMENT_LIMITS.items),
+});
 // TP-09: "Run sample tests" — the code as it stands is saved and run on the question's visible tests.
 export const RunCode = z.object({
   ...SubmissionRef.shape,

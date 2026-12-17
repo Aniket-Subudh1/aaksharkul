@@ -1,7 +1,7 @@
 'use server';
 
 import { action } from '@/lib/action';
-import { requireCourseEditor, requireInstructor, requireTeach } from '@/lib/auth/access';
+import { requireBuilder, requireCourseEditor, requireTeach } from '@/lib/auth/access';
 import { db } from '@/lib/db';
 import { buildKey } from '@/lib/domain/uploads';
 import { AppError } from '@/lib/errors';
@@ -29,8 +29,8 @@ export const createUpload = action({ input: CreateUpload, can: 'member' }, async
     case 'lesson-video':
     case 'lesson-doc':
     case 'lesson-thumb':
-      // M14 (ROL-04): a teaching assistant adds lessons too.
-      await requireInstructor(viewer, input.contextId);
+      // M14 (ROL-04): a teaching assistant adds lessons too; M20: so does whoever builds the course.
+      await requireBuilder(viewer, input.contextId);
       break;
     case 'offering-cover':
       await requireTeach(viewer, input.contextId);
