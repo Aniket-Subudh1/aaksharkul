@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { createContext, use, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ActionForm, nextOf } from '@/components/action-form';
 import { Button } from '@/components/ui/button';
@@ -33,6 +33,18 @@ const BODY = cn(
   '[&_[data-slot=form-footer]]:bg-background [&_[data-slot=form-footer]]:sticky [&_[data-slot=form-footer]]:bottom-0 [&_[data-slot=form-footer]]:z-10 [&_[data-slot=form-footer]]:-mx-6 [&_[data-slot=form-footer]]:mt-1 [&_[data-slot=form-footer]]:justify-end [&_[data-slot=form-footer]]:border-t [&_[data-slot=form-footer]]:px-6 [&_[data-slot=form-footer]]:py-3.5',
 );
 
+const Step = createContext(1);
+
+// One step of a modal in two or three (UX-05, `FormDialog`'s `steps`). Every step's fields stay in the form, so they go
+// together and Back loses nothing.
+export function DialogStep({ n, children }: { n: number; children: ReactNode }) {
+  return (
+    <div hidden={use(Step) !== n} className="grid gap-5">
+      {children}
+    </div>
+  );
+}
+
 export function FormDialog({
   trigger,
   title,
@@ -40,6 +52,7 @@ export function FormDialog({
   icon,
   size = 'default',
   openParam,
+  steps = 1,
   preface,
   action,
   submitLabel,
@@ -54,6 +67,8 @@ export function FormDialog({
   icon?: ReactNode;
   size?: keyof typeof SIZE;
   openParam?: string;
+  // How many `DialogStep`s the children have; the last one's button runs the action.
+  steps?: number;
   // Rendered above the form, outside it: a GET step (pick a programme) that reloads the options the form needs.
   preface?: ReactNode;
   action: (input: FormData) => Promise<ActionResult<unknown>>;
@@ -69,6 +84,7 @@ export function FormDialog({
   const [open, setOpen] = useState(wanted);
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
+  const [step, setStep] = useState(1);
   // Next keeps a visited page mounted but hidden and restores its state. A fresh navigation back to it (a `?new=`
   // link from Home, again) gets a new bfcacheId, and the dialog starts over from the URL.
   const [visit, setVisit] = useState(router.bfcacheId);
@@ -93,6 +109,7 @@ export function FormDialog({
         if (pending) return;
         if (!next) return close();
         setDone(false);
+        setStep(1);
         setOpen(true);
       }}
     >
@@ -109,13 +126,19 @@ export function FormDialog({
           <div className="grid min-w-0 gap-1">
             <DialogTitle className="text-lg leading-snug">{title}</DialogTitle>
             {description && <DialogDescription className="leading-relaxed">{description}</DialogDescription>}
+            {steps > 1 && (
+              <p className="text-muted-foreground text-xs">
+                Step {step} of {steps}
+              </p>
+            )}
           </div>
         </DialogHeader>
         <div className={BODY}>
           {!done && preface && <div className="border-b px-6 py-4">{preface}</div>}
           <ActionForm
             action={action}
-            submitLabel={submitLabel}
+            submitLabel={step < steps ? 'Next' : submitLabel}
+            onNext={step < steps ? () => setStep(step + 1) : undefined}
             successMessage={successMessage}
             submitVariant={submitVariant}
             replaceOnSuccess
@@ -129,14 +152,20 @@ export function FormDialog({
               }, SUCCESS_MS);
             }}
             secondary={
-              <DialogClose asChild>
-                <Button type="button" variant="outline" disabled={pending}>
-                  Cancel
+              step > 1 ? (
+                <Button type="button" variant="outline" disabled={pending} onClick={() => setStep(step - 1)}>
+                  Back
                 </Button>
-              </DialogClose>
+              ) : (
+                <DialogClose asChild>
+                  <Button type="button" variant="outline" disabled={pending}>
+                    Cancel
+                  </Button>
+                </DialogClose>
+              )
             }
           >
-            {children}
+            <Step value={step}>{children}</Step>
           </ActionForm>
         </div>
       </DialogContent>

@@ -7,17 +7,24 @@ export const PERMISSIONS = {
   'workspace.settings': { module: 'core', label: "Change the workspace's name, logo and settings" },
   'members.view': { module: 'core', label: 'See people and their enrolments' },
   'members.manage': { module: 'core', label: 'Invite, remove and change people' },
-  'members.reset': { module: 'core', label: 'Send someone a password reset link' },
+  'members.reset': { module: 'core', label: 'Send a password reset link; give a new PIN' },
   'roles.manage': { module: 'core', label: 'Create and change roles' },
+  'members.contact': { module: 'core', label: 'See the phone numbers students agreed to share' },
+  'notices.send': { module: 'core', label: 'Send a notice to everyone or to a group' },
   'audit.view': { module: 'core', label: 'See the activity log' },
   'courses.create': { module: 'core', label: 'Create courses and teach them' },
+  // In `core` until M20 makes courses a module of their own (D20), as the other course permissions are.
+  'courses.build': { module: 'core', label: 'Build the lessons of every course, without its students or marks' },
   'courses.manage': { module: 'core', label: 'Run every course: change it, choose its teachers, enrol students' },
   'courses.view': { module: 'core', label: 'See every course and its records without changing them' },
   'reports.view': { module: 'core', label: "See the workspace's reports" },
   'meetings.host': { module: 'live', label: 'Host meetings' },
   'tests.create': { module: 'tests', label: 'Create tests and share them' },
+  'tests.manage': { module: 'tests', label: 'Run every test: change it, watch it, mark it, publish its results' },
+  'bank.manage': { module: 'tests', label: 'Add and change questions in the shared question bank' },
   'store.manage': { module: 'store', label: 'Set prices, coupons and course pages' },
   'store.sales': { module: 'store', label: 'See sales and earnings' },
+  'store.refund': { module: 'store', label: 'Give a student their money back' },
   'store.payouts': { module: 'store', label: 'Change the bank account that payouts go to' },
   'batches.manage': { module: 'batches', label: 'Create batches and add students to them' },
   'structure.manage': { module: 'structure', label: 'Change schools, departments, programmes and terms' },
@@ -34,7 +41,19 @@ export type Permission = keyof typeof PERMISSIONS;
 export const isPermission = (key: string): key is Permission => key in PERMISSIONS;
 export const PERMISSION_KEYS: readonly Permission[] = Object.keys(PERMISSIONS).filter(isPermission);
 
-export const PRESET_KEYS = ['owner', 'admin', 'teacher', 'assistant', 'student', 'support', 'dean', 'hod'] as const;
+export const PRESET_KEYS = [
+  'owner',
+  'admin',
+  'teacher',
+  'assistant',
+  'student',
+  'support',
+  'content',
+  'frontdesk',
+  'accounts',
+  'dean',
+  'hod',
+] as const;
 export type PresetKey = (typeof PRESET_KEYS)[number];
 
 // The roles every workspace of a kind starts with (01 §7.3). They cannot be changed; a custom role starts as a copy
@@ -80,6 +99,25 @@ export const PRESETS: Record<
     line: "Answers people's questions",
     kinds: ['institute', 'university'],
     permissions: ['members.view', 'members.reset'],
+  },
+  // M19 T8 (WSP-14, 01 §7.3, 17 Dec 2026).
+  content: {
+    name: 'Content editor',
+    line: 'Builds lessons and questions, without students or marks',
+    kinds: ['institute', 'university'],
+    permissions: ['courses.build', 'bank.manage'],
+  },
+  frontdesk: {
+    name: 'Front desk',
+    line: 'Adds students and gives new PINs',
+    kinds: ['institute', 'university'],
+    permissions: ['members.view', 'members.manage', 'members.reset', 'members.contact', 'batches.manage'],
+  },
+  accounts: {
+    name: 'Accounts',
+    line: 'Looks after the sales',
+    kinds: ['institute'],
+    permissions: ['store.sales', 'store.refund'],
   },
   dean: {
     name: 'Dean',

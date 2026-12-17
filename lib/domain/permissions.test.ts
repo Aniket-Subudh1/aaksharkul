@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { KIND_MODULES, MODULE_KEYS } from '@/lib/schemas/modules';
-import { PERMISSION_KEYS, PERMISSIONS, PRESETS } from '@/lib/schemas/permissions';
-import { inScope, permissionsOf, presetsOf, visibleInSwitcher } from './permissions';
+import { PERMISSION_KEYS, PERMISSIONS, PRESETS, type PresetKey } from '@/lib/schemas/permissions';
+import {
+  covers,
+  grantsOf,
+  inScope,
+  permissionGroups,
+  permissionsOf,
+  presetsOf,
+  visibleInSwitcher,
+  type Holding,
+} from './permissions';
 
 const sorted = (set: ReadonlySet<string>) => [...set].sort();
 
 describe('the permission and module lists', () => {
-  it('has the 22 permissions of 01 §7.2, each in a module that exists', () => {
-    expect(PERMISSION_KEYS).toHaveLength(22);
+  it('has the 28 permissions of 01 §7.2, each in a module that exists', () => {
+    expect(PERMISSION_KEYS).toHaveLength(28);
     for (const key of PERMISSION_KEYS) expect(MODULE_KEYS).toContain(PERMISSIONS[key].module);
   });
 
@@ -20,7 +29,17 @@ describe('the permission and module lists', () => {
 
   it('gives each kind its presets (01 §7.3)', () => {
     expect(presetsOf('individual')).toEqual(['owner', 'admin', 'teacher', 'assistant', 'student']);
-    expect(presetsOf('institute')).toEqual(['owner', 'admin', 'teacher', 'assistant', 'student', 'support']);
+    expect(presetsOf('institute')).toEqual([
+      'owner',
+      'admin',
+      'teacher',
+      'assistant',
+      'student',
+      'support',
+      'content',
+      'frontdesk',
+      'accounts',
+    ]);
     expect(presetsOf('university')).toEqual([
       'owner',
       'admin',
@@ -28,6 +47,8 @@ describe('the permission and module lists', () => {
       'assistant',
       'student',
       'support',
+      'content',
+      'frontdesk',
       'dean',
       'hod',
     ]);
@@ -38,9 +59,9 @@ describe('the permission and module lists', () => {
 describe('permissionsOf', () => {
   const individual = KIND_MODULES.individual;
 
-  it('gives an Individual workspace’s Owner the 15 permissions of core, live, tests and store', () => {
+  it('gives an Individual workspace’s Owner the 21 permissions of core, live, tests and store', () => {
     const owner = permissionsOf([{ preset: 'owner', permissions: [] }], individual);
-    expect(owner.size).toBe(15);
+    expect(owner.size).toBe(21);
     expect(sorted(owner)).toEqual(
       PERMISSION_KEYS.filter((p) => ['core', 'live', 'tests', 'store'].includes(PERMISSIONS[p].module)).sort(),
     );
@@ -115,5 +136,70 @@ describe('visibleInSwitcher', () => {
   it('shows it when any role is not the Student preset', () => {
     expect(visibleInSwitcher({ candidate: false, roleIds: ['r-student', 'r-teacher'] }, presetOf)).toBe(true);
     expect(visibleInSwitcher({ candidate: false, roleIds: ['r-custom'] }, presetOf)).toBe(true);
+  });
+});
+
+// M19 §10.2: giving, changing or taking away (WSP-14).
+describe('covers', () => {
+  const none = { schoolIds: [], departmentIds: [], batchIds: [] };
+  const holding = (presets: PresetKey[], scope: Partial<Holding['scope']> = {}, extra: string[] = []): Holding => ({
+    permissions: grantsOf([...presets.map((preset) => ({ preset, permissions: [] })), { permissions: extra }]),
+    scope: { ...none, ...scope },
+    owner: presets.includes('owner'),
+  });
+  const schoolOf = (departmentId: string) => ({ cse: 'soet', math: 'soet', law: 'sol' })[departmentId];
+
+  it.each([
+    ['an Admin', holding(['admin']), 'a Teacher', holding(['teacher']), true],
+    ['an Admin', holding(['admin']), 'Support', holding(['support']), true],
+    ['an Admin', holding(['admin']), 'another Admin', holding(['admin']), true],
+    ['an Admin', holding(['admin']), 'a role with store.payouts', holding([], {}, ['store.payouts']), false],
+    ['the Owner', holding(['owner']), 'a role with store.payouts', holding([], {}, ['store.payouts']), true],
+    ['the Owner', holding(['owner']), 'an Admin', holding(['admin']), true],
+    ['the Owner', holding(['owner']), 'the Owner preset', holding(['owner']), false],
+    ['a Front desk', holding(['frontdesk']), 'a Student', holding(['student']), true],
+    ['a Front desk', holding(['frontdesk']), 'an Assistant', holding(['assistant']), true],
+    ['a Front desk', holding(['frontdesk']), 'a Teacher', holding(['teacher']), false],
+    [
+      'an Admin of the school S',
+      holding(['admin'], { schoolIds: ['soet'] }),
+      'a Head of department of a department of S',
+      holding(['hod'], { departmentIds: ['cse'] }),
+      true,
+    ],
+    [
+      'an Admin of the school S',
+      holding(['admin'], { schoolIds: ['soet'] }),
+      'a Head of department of another school',
+      holding(['hod'], { departmentIds: ['law'] }),
+      false,
+    ],
+    ['an Admin of the school S', holding(['admin'], { schoolIds: ['soet'] }), 'a Teacher', holding(['teacher']), false],
+  ])('%s, giving %s: %s', (_giver, giver, _needed, needed, allowed) => {
+    expect(covers(giver, needed, schoolOf)).toBe(allowed);
+  });
+
+  it('counts a permission of a module that is off', () => {
+    const custom = holding([], {}, ['evaluation.view']);
+    expect(covers(holding(['teacher']), custom, schoolOf)).toBe(false);
+    expect(covers(holding(['admin']), custom, schoolOf)).toBe(true);
+  });
+});
+
+describe('permissionGroups', () => {
+  it('groups what is on under its part, the workspace and its courses apart', () => {
+    const groups = permissionGroups(['core', 'live', 'store']);
+    expect(groups.map((g) => g.title)).toEqual(['The workspace', 'Courses', 'Live classes', 'Selling']);
+    expect(groups[1]?.permissions.map((p) => p.key)).toEqual([
+      'courses.create',
+      'courses.build',
+      'courses.manage',
+      'courses.view',
+    ]);
+  });
+
+  it('lists every permission once when everything is on', () => {
+    const keys = permissionGroups(MODULE_KEYS).flatMap((g) => g.permissions.map((p) => p.key));
+    expect(keys.sort()).toEqual([...PERMISSION_KEYS].sort());
   });
 });

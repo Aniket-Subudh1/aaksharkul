@@ -1,4 +1,4 @@
-import type { ModuleKey, WorkspaceKind } from '@/lib/schemas/modules';
+import { MODULE_KEYS, MODULE_NAMES, type ModuleKey, type WorkspaceKind } from '@/lib/schemas/modules';
 import {
   isPermission,
   PERMISSION_KEYS,
@@ -12,7 +12,7 @@ import {
 // A role as stored: a preset (its permissions come from PRESETS) or a custom role with its own list.
 export type RoleGrant = { preset?: PresetKey | null; permissions: readonly string[] };
 
-function granted(role: RoleGrant): readonly Permission[] {
+function grantedBy(role: RoleGrant): readonly Permission[] {
   if (!role.preset) return role.permissions.filter(isPermission);
   const { permissions } = PRESETS[role.preset];
   if (permissions === 'all') return PERMISSION_KEYS;
@@ -24,8 +24,11 @@ function granted(role: RoleGrant): readonly Permission[] {
 // workspace has on (`core` always is). Grants only add; there are no deny rules. A candidate holds no roles.
 export function permissionsOf(roles: readonly RoleGrant[], modules: readonly ModuleKey[]): ReadonlySet<Permission> {
   const on = new Set<ModuleKey>(['core', ...modules]);
-  return new Set(roles.flatMap(granted).filter((p) => on.has(PERMISSIONS[p].module)));
+  return new Set(roles.flatMap(grantedBy).filter((p) => on.has(PERMISSIONS[p].module)));
 }
+
+// Everything the roles give, whatever modules are on: what giving or taking them away hands over (T8, `covers`).
+export const grantsOf = (roles: readonly RoleGrant[]): ReadonlySet<Permission> => new Set(roles.flatMap(grantedBy));
 
 // The presets a workspace of this kind has (01 §7.3), in the order they are listed.
 export const presetsOf = (kind: WorkspaceKind): PresetKey[] =>
@@ -60,4 +63,59 @@ export function visibleInSwitcher(
 ): boolean {
   if (membership.candidate) return false;
   return membership.roleIds.some((id) => presetOf(id) !== 'student');
+}
+
+const whole = (scope: Scope) => scope.schoolIds.length + scope.departmentIds.length + scope.batchIds.length === 0;
+
+// Whether `inner` reaches nowhere `outer` does not: the whole workspace only within the whole workspace; a school only
+// where `outer` names it; a department where `outer` names it or its school; a batch only where `outer` names it.
+function within(inner: Scope, outer: Scope, schoolOf: (departmentId: string) => string | null | undefined): boolean {
+  if (whole(outer)) return true;
+  if (whole(inner)) return false;
+  return (
+    inner.schoolIds.every((id) => outer.schoolIds.includes(id)) &&
+    inner.departmentIds.every(
+      (id) => outer.departmentIds.includes(id) || outer.schoolIds.includes(schoolOf(id) ?? ''),
+    ) &&
+    inner.batchIds.every((id) => outer.batchIds.includes(id))
+  );
+}
+
+export type Holding = { permissions: ReadonlySet<Permission>; scope: Scope; owner?: boolean };
+
+// T8 (WSP-14, M19 §10.2): whether someone may give, change or take away what `needed` holds: every permission of it is
+// among theirs, over a scope at least as wide. Both sides count their roles' permissions before the filter by module
+// (`grantsOf`), so a permission of a module that is off still counts. The Owner preset passes only by a transfer, and
+// nobody acts on themselves: the callers check that.
+export function covers(
+  giver: Holding,
+  needed: Holding,
+  schoolOf: (departmentId: string) => string | null | undefined,
+): boolean {
+  if (needed.owner) return false;
+  for (const permission of needed.permissions) if (!giver.permissions.has(permission)) return false;
+  return within(needed.scope, giver.scope, schoolOf);
+}
+
+export type PermissionGroup = { title: string; permissions: { key: Permission; label: string }[] };
+
+// The permissions of these parts in the order and words of 01 §7.2, for Roles. The running of the workspace and of its
+// courses are one module until M20 (D20) and two headings here.
+export function permissionGroups(modules: readonly ModuleKey[]): PermissionGroup[] {
+  const titleOf = (key: Permission) => {
+    const { module } = PERMISSIONS[key];
+    if (module !== 'core') return MODULE_NAMES[module].name;
+    return key.startsWith('courses.') ? 'Courses' : 'The workspace';
+  };
+  const groups = new Map<string, PermissionGroup>();
+  for (const part of MODULE_KEYS) {
+    if (!modules.includes(part)) continue;
+    for (const key of PERMISSION_KEYS.filter((p) => PERMISSIONS[p].module === part)) {
+      const title = titleOf(key);
+      const group = groups.get(title) ?? { title, permissions: [] };
+      group.permissions.push({ key, label: PERMISSIONS[key].label });
+      groups.set(title, group);
+    }
+  }
+  return [...groups.values()];
 }

@@ -12,7 +12,7 @@
 | Routes | New: `(auth)/signup`, `(auth)/switch` (route handler), `(auth)/sign-in` (a workspace's address), `(auth)/hop` with `hop/issue` and `hop/finish` (route handlers), `(app)/people`, `(app)/people/roles`, `(app)/learning`, `(platform)/platform`, `(platform)/platform/health`. Changed: every page and action (permissions); `proxy.ts`; `/notifications`; `/api/mobile/v1/me`, `/api/mobile/v1/me/workspace` (new), `/api/mobile/v1/auth/{code,confirm,pin}` (new). Removed: `(app)/admin/users/**`, `(app)/admin/imports/**`, `(app)/admin/integrations` |
 | Packages | — (`happy-dom` stays: `@tiptap/html`'s server renderer needs it) |
 | Env vars | Removed: `COURSEWARE_URL`. Added: `SITE_DOMAIN` (optional; the main site's host without it) |
-| Components | Primitives added on first use: `checkbox`, `radio-group` (shadcn/ui, pinned version in 03 §1). Inventory: `auth-screen`, `school-art`, `school-board` (T7), `lockup` (T7b); the switcher lives inside `components/app-nav.tsx` |
+| Components | Primitives added on first use: `checkbox`, `radio-group` (shadcn/ui, pinned version in 03 §1). Inventory: `auth-screen`, `school-art`, `school-board` (T7), `lockup` (T7b), `side-panel` (T8); the switcher lives inside `components/app-nav.tsx` |
 
 ## 1. Goal
 
@@ -470,6 +470,7 @@ Every screen follows `04-UX.md`. "Live" and "pre-loadable" are the stages of 02 
 - **Edit roles** modal: checkboxes of roles; scope pickers (search with checkboxes, UX-15) only when the kind has scoped presets and the owning module is on.
 - **Edit details** modal: roll number, employee id, department, programme, batch, section — only fields whose module is on; in M19, with `structure` on, all six (UX-05).
 - Region: **live** (membership status and roles are access facts, D1).
+- As built (T8): the reads are in `lib/data/people.ts` and `lib/data/roles.ts`; `lib/data/members.ts` keeps only what the worker shares, as it may not import the session. `member` in the address is the account's id. The panel also lists the first ten courses the person takes, as the old screen did ("See people and their enrolments", 01 §7.2). Dean and Head of department are not offered in **Add people** nor taken from a file: they need their school or department, which **Edit roles** asks. `card` and `label` left `components/ui/` (03 §6.3).
 - Empty: "Only you are here. Add the people who teach or learn with you." with **Add people** (UX-28).
 - Errors: an e-mail line that is not an address — "Line 3: 'ravi@' is not an e-mail address."; over 50 lines — "Add up to 50 at a time, or import a file."
 
@@ -793,13 +794,15 @@ Reserved: `about admin api app assets auth blog cdn dashboard docs help home lea
 
 | Roles | Modules | Permissions |
 |---|---|---|
-| Owner | Individual set | the 15 permissions of core, live, tests and store |
+| Owner | Individual set | the 21 permissions of core, live, tests and store |
 | Admin | University set | all of its modules' permissions except `store.payouts` (store is off: none of store) |
 | Teacher | Individual set | `courses.create`, `meetings.host`, `tests.create` |
 | Teacher + custom "Accounts" (`store.sales`) | Individual set | Teacher's plus `store.sales` |
 | custom with `evaluation.view` | Individual set (no evaluation) | — |
 | Student | any | — |
 | candidate | any | — |
+
+`permissionGroups(modules)` (T8): the permissions of these modules under their part's name, for Roles; `core` shows as **The workspace** and **Courses** until M20 splits it.
 
 `covers(giver, needed)` (T8, WSP-14): every permission of `needed` is among `giver`'s, and `giver`'s scope is at least as wide. Both sides are the roles' permissions **before** the filter by module: otherwise an Admin could not see that a role holds something of a module that is off, and would hand it over unnoticed. `needed` is, for giving or taking a role, that role's; for a person, everything their roles give, with their scope.
 

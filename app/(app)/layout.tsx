@@ -147,7 +147,7 @@ async function menuOf(viewer: Viewer | null): Promise<Menu> {
     ['/admin/offerings', has('courses.manage')],
     ['/admin/exams', has('evaluation.manage')],
     ['/admin/audit', has('audit.view')],
-    ['/admin/users', has('members.view')],
+    ['/people', has('members.view')],
     ['/admin/settings', has('workspace.settings')],
     ['/admin/integrations', has('workspace.settings')],
   ];

@@ -22,13 +22,13 @@ export async function limit(name: string, subject: string, max: number, windowMs
   return { refund: () => redis().multi().decr(key).pexpire(key, windowMs).exec() };
 }
 
-// Counts in the same windows as `limit` without refusing: the caller decides what a count over its limit means. With
-// `add` false it only reads.
-export async function tally(name: string, subject: string, windowMs: number, add = true): Promise<number> {
+// Counts in the same windows as `limit` without refusing: the caller decides what a count over its limit means. `by`
+// counts a whole list at once; 0 only reads, and a negative number takes back what was not used.
+export async function tally(name: string, subject: string, windowMs: number, by = 1): Promise<number> {
   const key = `rl:${name}:${subject}:${Math.floor(Date.now() / windowMs)}`;
-  if (!add) return Number((await redis().get(key)) ?? 0);
-  const count = await redis().incr(key);
-  if (count === 1) await redis().pexpire(key, windowMs);
+  if (by === 0) return Number((await redis().get(key)) ?? 0);
+  const count = await redis().incrby(key, by);
+  if (count === by) await redis().pexpire(key, windowMs);
   return count;
 }
 

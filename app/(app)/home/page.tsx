@@ -565,13 +565,13 @@ function quickActions(
     );
   }
   if (has('meetings.host')) actions.push({ label: 'New meeting', icon: UsersThreeIcon, href: '/meetings?new=meeting' });
-  if (has('members.manage')) actions.push({ label: 'Add users', icon: UserPlusIcon, href: '/admin/users?new=user' });
+  if (has('members.manage')) actions.push({ label: 'Add people', icon: UserPlusIcon, href: '/people?new=people' });
   if (has('courses.manage')) {
     actions.push({ label: 'New offering', icon: PlusIcon, href: '/admin/offerings?new=offering' });
   }
   if (has('workspace.settings')) actions.push({ label: 'Settings', icon: GearIcon, href: '/admin/settings' });
   else if (has('members.view') && !has('members.manage')) {
-    actions.push({ label: 'Find a user', icon: MagnifyingGlassIcon, href: '/admin/users' });
+    actions.push({ label: 'Find a person', icon: MagnifyingGlassIcon, href: '/people' });
   }
   return actions.filter((a, i) => actions.findIndex((b) => b.label === a.label) === i);
 }
@@ -1140,7 +1140,7 @@ const ADMIN_TILES: {
   icon: PageIconName;
   value: (a: NonNullable<HomeSummary['admin']>) => number;
 }[] = [
-  { href: '/admin/users', label: 'Users', icon: 'users', value: (a) => a.users },
+  { href: '/people', label: 'People', icon: 'users', value: (a) => a.users },
   {
     href: '/admin/offerings?status=active',
     label: 'Active offerings',
@@ -1306,11 +1306,11 @@ function NeedsSettingUp({ readiness }: { readiness: Readiness }) {
 // Who is in the workspace: its members by role (M19: roles are the workspace's own).
 function People({ admin }: { admin: NonNullable<HomeSummary['admin']> }) {
   return (
-    <Card title="People" description="Members by role." more={{ href: '/admin/users', label: 'All users' }}>
+    <Card title="People" description="Members by role." more={{ href: '/people', label: 'Everyone' }}>
       <ul className="grid gap-2">
         {admin.people.map((p) => (
           <li key={p.id}>
-            <Link href={`/admin/users?role=${p.id}`} className={cn(ROW, 'min-h-11 items-center gap-3 px-3.5 py-2')}>
+            <Link href={`/people?role=${p.id}`} className={cn(ROW, 'min-h-11 items-center gap-3 px-3.5 py-2')}>
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
               <span className="text-sm font-semibold tabular-nums">{count.format(p.count)}</span>
               <LinkSpinner />

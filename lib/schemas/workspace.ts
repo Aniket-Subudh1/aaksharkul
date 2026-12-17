@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { Email } from '@/lib/schemas/auth';
+import { objectId } from '@/lib/schemas/common';
+import { isPermission, PERMISSION_KEYS, PRESET_KEYS, type Permission } from '@/lib/schemas/permissions';
+import { csvFile } from '@/lib/schemas/structure';
 
 // M19 (WSP-02, WSP-04, WSP-05): the limits of a workspace, its memberships and its roles.
 
@@ -49,3 +53,98 @@ export const CreateWorkspaceInput = z.object({
     .min(WORKSPACE_LIMITS.nameMin, `Use at least ${WORKSPACE_LIMITS.nameMin} characters.`)
     .max(WORKSPACE_LIMITS.nameMax, `Use at most ${WORKSPACE_LIMITS.nameMax} characters.`),
 });
+
+// --- M19 T8: People and Roles (J2, J4, J5) ---
+
+const blank = (v: unknown) => (v === '' ? undefined : v);
+const optionalId = z.preprocess(blank, objectId.optional());
+const optionalText = (max: number) =>
+  z.preprocess(blank, z.string().trim().max(max, `Use at most ${max} characters.`).optional());
+// A group of check boxes with none ticked sends no field at all: an empty list, not a type error.
+const noneTicked = (v: unknown) => v ?? [];
+const ids = (max: number, message: string) => z.preprocess(noneTicked, z.array(objectId).max(max, message));
+
+// One e-mail a line, up to 50; the first line that is not one is named.
+export const AddMembersInput = z.object({
+  emails: z
+    .string()
+    .max(8_000)
+    .transform((text, ctx) => {
+      const lines = text
+        .split(/\r?\n/)
+        .map((line) => line.trim().toLowerCase())
+        .filter(Boolean);
+      const wrong = lines.findIndex((line) => !Email.safeParse(line).success);
+      const message =
+        lines.length === 0
+          ? 'Type at least one e-mail address.'
+          : lines.length > 50
+            ? 'Add up to 50 at a time, or import a file.'
+            : wrong >= 0
+              ? `Line ${wrong + 1}: '${lines[wrong]}' is not an e-mail address.`
+              : null;
+      if (message) {
+        ctx.addIssue({ code: 'custom', message });
+        return z.NEVER;
+      }
+      return [...new Set(lines)];
+    }),
+  roleId: objectId,
+});
+export const ImportMembersInput = z.object({ file: csvFile });
+// A row of the import: Student when the role is empty. Messages follow "Row N:".
+export const MemberCsvRow = z.object({
+  email: Email,
+  name: z.string().trim().max(120, 'The name is longer than 120 characters.'),
+  role: z.string().trim().max(WORKSPACE_LIMITS.roleNameMax, 'That is not a role here.'),
+});
+export type MemberCsvRow = z.infer<typeof MemberCsvRow>;
+
+export const MemberRef = z.object({ memberId: objectId });
+export const ChangeMemberRolesInput = z.object({
+  memberId: objectId,
+  'roleIds[]': z.preprocess(
+    noneTicked,
+    z
+      .array(objectId)
+      .min(1, 'Choose at least one role.')
+      .max(WORKSPACE_LIMITS.rolesPerMember, `Choose at most ${WORKSPACE_LIMITS.rolesPerMember} roles.`),
+  ),
+  'schoolIds[]': ids(WORKSPACE_LIMITS.scopeIds, `Choose at most ${WORKSPACE_LIMITS.scopeIds} schools.`),
+  'departmentIds[]': ids(WORKSPACE_LIMITS.scopeIds, `Choose at most ${WORKSPACE_LIMITS.scopeIds} departments.`),
+});
+export const ChangeMemberDetailsInput = z.object({
+  memberId: objectId,
+  rollNo: optionalText(30).transform((v) => v?.toUpperCase()),
+  employeeId: optionalText(30).transform((v) => v?.toUpperCase()),
+  departmentId: optionalId,
+  programId: optionalId,
+  batchId: optionalId,
+  section: optionalText(10).transform((v) => v?.toUpperCase()),
+});
+export const SetMemberStatusInput = z.object({ memberId: objectId, status: z.enum(MEMBERSHIP_STATUSES) });
+export const TransferOwnershipInput = z.object({
+  memberId: objectId,
+  password: z.string().min(1, 'Enter your password.').max(128),
+});
+export const SetJoiningInput = z.object({ joining: z.enum(JOINING) });
+
+export const SaveRoleInput = z.object({
+  roleId: optionalId,
+  basedOn: z.enum(PRESET_KEYS),
+  name: z
+    .string()
+    .trim()
+    .min(WORKSPACE_LIMITS.roleNameMin, `Use at least ${WORKSPACE_LIMITS.roleNameMin} characters.`)
+    .max(WORKSPACE_LIMITS.roleNameMax, `Use at most ${WORKSPACE_LIMITS.roleNameMax} characters.`),
+  description: z
+    .string()
+    .trim()
+    .min(1, 'Say in a few words who it is for.')
+    .max(WORKSPACE_LIMITS.roleLine, `Use at most ${WORKSPACE_LIMITS.roleLine} characters.`),
+  'permissions[]': z
+    .array(z.custom<Permission>((v) => typeof v === 'string' && isPermission(v), 'That is not a permission.'))
+    .max(PERMISSION_KEYS.length)
+    .default([]),
+});
+export const RoleRef = z.object({ roleId: objectId });

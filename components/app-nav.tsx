@@ -7,6 +7,7 @@ import { BookOpenIcon, CaretUpDownIcon, CheckIcon, PlusIcon, SignOutIcon, UserCi
 import { logout } from '@/app/(auth)/actions';
 import { createWorkspace } from '@/app/(auth)/signup/actions';
 import { ActionForm, Field } from '@/components/action-form';
+import { CopyButton } from '@/components/copy-button';
 import { IntentLink } from '@/components/intent-link';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
@@ -90,7 +91,7 @@ const NAV: Group[] = [
   {
     label: 'System',
     items: [
-      { href: '/admin/users', label: 'Users', icon: 'users' },
+      { href: '/people', label: 'People', icon: 'users' },
       { href: '/admin/settings', label: 'Settings', icon: 'settings' },
       // M07 T9: GitHub's state and every queue's failed jobs.
       { href: '/admin/integrations', label: 'Integrations', icon: 'integrations' },
@@ -200,7 +201,6 @@ export type SwitcherWorkspace = { slug: string; name: string; kind: WorkspaceKin
 
 // T7b (§19 Q11): where the current workspace's students sign in, shown in the open switcher with a button that copies it.
 function StudentsAddress({ address }: { address: string }) {
-  const [copied, setCopied] = useState(false);
   const host = new URL(address).host;
   return (
     <div className="bg-brand-soft mx-0.5 mb-1.5 grid gap-2 rounded-[0.875rem] p-3">
@@ -209,17 +209,7 @@ function StudentsAddress({ address }: { address: string }) {
         <b className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold" title={host}>
           {host}
         </b>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="shrink-0 rounded-full"
-          onClick={() => {
-            void navigator.clipboard.writeText(address).then(() => setCopied(true));
-          }}
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </Button>
+        <CopyButton value={address} label="Copy" />
       </span>
     </div>
   );

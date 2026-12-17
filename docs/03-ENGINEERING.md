@@ -259,12 +259,12 @@ Imports `zod` only. Messages are written for the person on screen. Form strings 
 
 - `Field` wraps a primitive control in its `<label>`, with the label text first and the hint and errors below.
 - The form submits through `startTransition` in `onSubmit`, not `<form action>`, which clears every field after an error. The button stays disabled until hydration and the form is `method="post"`, so a password never lands in a URL. While it runs, the fields sit in a disabled `<fieldset>` and the button spins.
-- `replaceOnSuccess` swaps the form for its success state (`FormDialog` always sets it); otherwise success is an inline `Alert`. `submitVariant="destructive"` for what cannot be undone; `confirm` asks first through `ConfirmSubmit`; `fullWidth` on sign-in forms.
+- `replaceOnSuccess` swaps the form for its success state (`FormDialog` always sets it); otherwise success is an inline `Alert`. `submitVariant="destructive"` for what cannot be undone; `confirm` asks first through `ConfirmSubmit`; `fullWidth` on sign-in forms. An action that answers `{ message }` says what it did in place of `successMessage` ("3 people added.").
 
 ### 3.9 Job — `lib/queue.ts` `queueInternalMarks`, `queueRecompute`; `requestRecompute` in `app/(app)/courses/[offeringId]/marks/actions.ts`; `worker/jobs/mail.ts` `run`, `startMailWorker`; `worker/index.ts`
 
 - The action checks access and its rate limit, calls the producer, then `refresh()`. The consumer parses the payload with its schema first. Rules and ids: §4.5.
-- Run the worker and every script with `tsx --conditions=react-server`, so `import 'server-only'` resolves to an empty module. `worker/` imports `lib/` through `@/` and never `next/*` or a module that does (`lib/auth/session.ts`, `lib/auth/access.ts`, `lib/action.ts`).
+- Run the worker and every script with `tsx --conditions=react-server`, so `import 'server-only'` resolves to an empty module. `worker/` imports `lib/` through `@/` and never `next/*` or a module that does (`lib/auth/session.ts`, `lib/auth/access.ts`, `lib/action.ts`); `lib/outside-next.test.ts` follows the imports of the worker and every script and fails when one does. So what the worker shares with the pages stays in a file without the session (`lib/data/members.ts` beside `lib/data/people.ts`).
 - A job added inside a workspace carries it (`lib/queue.ts` stamps `workspaceId` on every job); each processor runs inside it (`inJobWorkspace`). A scheduler's run carries none and adds one job per active workspace (`forEachWorkspace`; `02-ARCHITECTURE.md` §11).
 
 ### 3.10 Pure domain function — `lib/domain/round.ts` `roundHalfUp`, tested in `lib/domain/round.test.ts`
@@ -427,7 +427,7 @@ UTF-8, a header row, commas; parsed with papaparse (`header: true`, `skipEmptyLi
 
 | File | Where | Columns | Rules |
 |---|---|---|---|
-| Users | "Import CSV" on `/admin/users` | `role,name,email,rollno,employeeid,department,program,batchstartyear,section` | `role` is `student`, `faculty`, `hod` or `support` (admins are never imported; `hod` gets faculty and hod). Students need `rollno`, `program`, `batchstartyear`, `section`; faculty and hod need `employeeid`, `department`. Upsert by email; new people are invited (7-day link). Audit `user.imported` |
+| People | **Import from a file** on `/people` (M19 T8) | `email,name,role` (`name` and `role` optional) | `role` is a role of the workspace by its name, whatever its case; Student when empty; never Owner, Dean or Head of department (the last two need their part of the workspace, which Edit roles asks). An Individual workspace takes 500 rows. People already here are left as they are; everyone new is told. Nothing is saved until every row is right. Audit `member.import`. A University's columns (`rollno`, `batch` …) come with M24 T8 |
 | Enrolment changes | A class's People tab | `rollno,action` (`add`, `drop`) | A class holds at most 1,000 enrolments, dropped ones included |
 | Question bank | "Import CSV" on a bank | `type,question,options,answer,marks,negative,difficulty,topic,bloom,cos` | ≤ 500 rows. `type`: one answer, several answers, true or false, number, written answer (or `mcq`, `msq`, `true_false`, `numeric`, `text`). Options 2–8 split by `\|`; `answer` an option number (several `1\|3`), `true`/`false`, or a number with an optional margin (`3.14 ± 0.01`); `cos` are the course's outcome codes (a personal bank has none) |
 | End-semester marks | `/admin/exams/<batchId>` | `rollno,coursecode,termcode,theoryexternal,practiceexternal,projectexternal` (other columns ignored) | ≤ 10,000 rows. A value is 0 to its maximum with ≤ 2 decimals, `AB`, or blank exactly where the course has no such part; each row matches one active enrolment of the batch, course and term, once. One transaction; audit `endsem.imported` |
@@ -516,7 +516,8 @@ Every change to a mark, attendance record, scheme, lock or sync is audited, in t
 
 | Area | Actions | Before and after |
 |---|---|---|
-| Accounts | `user.created`, `user.imported` (one per file, with counts), `user.roles_changed`, `user.disabled`, `user.enabled`, `user.sessions_revoked`, `user.password_changed`, `user.github_linked`, `user.github_unlinked` | Roles, status, the GitHub login; never the password |
+| Accounts | `user.sessions_revoked`, `user.password_changed`, `user.github_linked`, `user.github_unlinked` | The GitHub login; never the password |
+| People and roles (M19 T8) | `member.add`, `member.import` (one per file, with counts), `member.roles`, `member.details`, `member.status`, `member.remove`, `role.save`, `role.delete`, `workspace.owner`, `workspace.joining` | Roles with their scope, details, status; a role's name and permissions |
 | Settings | `settings.updated` (entity `<key>_settings`) | The changed fields |
 | Catalogue | `course.created`, `course.updated`, `course.coordinator_changed`, `course.content_changed`, `course.cos_changed`, `course.map_changed`, `programme.outcomes_changed`, `programme.curriculum_changed` | The changed part; a deleted outcome records what it took with it |
 | Classes | `offering.faculty_changed`, `offering.assistants_changed`, `offering.evaluation_refreshed`, `offering.deleted`, `enrollment.changed`, `plan.published`, `lesson.deleted` | Ids, counts, version, title |
@@ -601,11 +602,10 @@ On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'
 
 ### 6.3 Primitives — `components/ui/`
 
-Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`; aliases `@/components/ui`, `@/lib/cn`, `@/hooks`). Today: `alert`, `alert-dialog`, `avatar`, `badge`, `button`, `card`, `chart`, `dialog`, `dropdown-menu`, `empty`, `input`, `label`, `native-select`, `pagination`, `progress`, `separator`, `sheet`, `sidebar`, `skeleton`, `switch`, `table`, `tabs`, `textarea`, `tooltip`, and `hooks/use-mobile.ts`.
+Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`; aliases `@/components/ui`, `@/lib/cn`, `@/hooks`). Today: `alert`, `alert-dialog`, `avatar`, `badge`, `button`, `chart`, `checkbox`, `dialog`, `dropdown-menu`, `empty`, `input`, `native-select`, `pagination`, `progress`, `radio-group`, `separator`, `sheet`, `sidebar`, `skeleton`, `switch`, `table`, `tabs`, `textarea`, `tooltip`, and `hooks/use-mobile.ts`.
 
 - A missing primitive is added in the commit that first uses it, copied from the same tag (`shadcn view <name>`) with imports rewritten to our aliases and Phosphor in place of lucide, then `npm run format`. Never `shadcn add`, which changes packages.
 - Never restyle per page: extend with `className` at the call site. Edit a vendored file only for a lint or type fix or a sanctioned restyle, marked `Local change from shadcn 4.21.4`.
-- `card` and `label` have no importer today; remove them in the next commit that touches `components/ui/`.
 - Radix's `Checkbox`, `RadioGroup`, `Switch` and `Select` render a hidden native input inside a form, so they post with `FormData` like native controls.
 
 **Patterns** (`04-UX.md` §2):
@@ -614,8 +614,8 @@ Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`
 |---|---|---|---|
 | A page; tabs for the large parts of one place | UX-10 | A route's `page.tsx`; `TabNav` on `ui/tabs` | Built |
 | A section of label and value pairs with one Edit | UX-01 to UX-03 | `Section` and `Fact`; Edit opens a `FormDialog` | Built; `04-UX.md` §6 lists screens that still hold standing forms |
-| A modal for new and edit; a small confirm | UX-04 to UX-09, UX-27 | `FormDialog` on `ui/dialog`, a full-width sheet from the bottom on a phone; `ConfirmSubmit` on `ui/alert-dialog` | Built |
-| A side panel for a row's details | UX-12, UX-14 | `ui/sheet` with `side="right"` | Primitive vendored; only the phone sidebar uses it |
+| A modal for new and edit; a small confirm | UX-04 to UX-09, UX-27 | `FormDialog` on `ui/dialog`, a full-width sheet from the bottom on a phone; `steps` and `DialogStep` for one in two or three steps (UX-05); `ConfirmSubmit` on `ui/alert-dialog` | Built |
+| A side panel for a row's details | UX-12, UX-14 | `SidePanel` on `ui/sheet` with `side="right"`; the page renders it while its parameter (`?member=`) is in the address | Built in M19 T8 for People and Roles |
 | A full-screen editor | UX-06 | A route of its own: the builder (`…/assessments/[aid]/edit`, `/tests/[aid]/edit`); the attempt in `(attempt)` | Built |
 | Settings | UX-11 | One page: a section list and one `Section` with Edit | Today a page per key (§4.7); M20 |
 | Notifications from the bell; menus; hints | UX-13 | A popover; `RowMenu` on `ui/dropdown-menu`; `ui/tooltip` | `popover` missing (shadcn 4.21.4's needs only `radix-ui`); the bell links to `/notifications` |
@@ -650,7 +650,8 @@ A file is here only if two or more routes use it, or it is a required client bou
 | Files (kind) | Exports | What they are | Used by |
 |---|---|---|---|
 | `action-form`, `confirm-submit` (client) | `ActionForm`, `Field`, `FieldErrors`; `ConfirmSubmit` | A form that runs a Server Action (§3.8); its "are you sure" step | Every form |
-| `form-dialog` (client) | `FormDialog` | The modal for new and edit; opens from `?new=` | Many pages and components |
+| `form-dialog` (client) | `FormDialog`, `DialogStep` | The modal for new and edit; opens from `?new=`; in two or three steps when its fields do not fit one | Many pages and components |
+| `side-panel` (client) | `SidePanel` | M19 T8: a row's details from the right, closing back to the list | `/people`, `/people/roles` |
 | `question-bank`, `question-dialog`, `ai-draft-dialog` (server); `suggest-outcomes` (client) | `QuestionBank`; `QuestionDialog`, `TYPE_ICON`; `AiDraftDialog`; `SuggestOutcomes` | A question bank; its question editor; "Create with AI"; the AI outcome and level suggestion | `…/bank`, `/tests/bank`; both dialogs also in `AssessmentBuilder`; the suggestion in `QuestionDialog` |
 | `app-nav`, `nav-progress` (client) | `AppNav`, `AppBreadcrumb`, `AppAccount`, `AppSwitcher`, `WorkspaceTab`; `NavProgress` | Sidebar, breadcrumb, account menu, workspace switcher with "Create a workspace", the banner of a tab left in another workspace; the bar after 150 ms of navigation | `(app)` layout |
 | `auth-screen` (server) | `AuthScreen`, `AuthHeading`, `AuthSkeleton`, `AUTH_ART`, `AUTH_INPUT` | The split screen of signing in and up: the school beside the form; at a workspace's address (M19 T7b) that workspace's building and name, and "Powered by" | `/login`, `/signup`, `/forgot-password`, `/reset-password`, `/sign-in` |
@@ -669,7 +670,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `course-outcomes`, `co-po-matrix` (server); `co-po-editor` (client) | `CourseOutcomes`; `CoPoMatrix`, `MatrixFrame`, `OutcomeColumn`, `AttainmentRow`, `levelTone`; `CoPoEditor` | A course's outcomes; the outcome matrix and attainment rows; the map editor | `/catalog/[id]`, `…/outcomes` |
 | `course-syllabus` (server), `list-editor` (client) | `CourseSyllabus`; `ListEditor` | A course's syllabus; editing a list of lines | `/catalog/[id]`, `…/syllabus` |
 | `code-editor` (client) | `CodeEditor` | CodeMirror (`value`, `language`, `label`, `onChange`) | in `AssessmentRunner` |
-| `copy-button` (client) | `CopyButton` | Copies a value | `/meetings/[meetingId]`, builder |
+| `copy-button` (client) | `CopyButton` | Copies a value | `/meetings/[meetingId]`, `/people`, builder, `AppSwitcher` |
 | `course-cover`, `offering-card` (server) | `CourseCover`, `coverTone`; `OfferingCard` | A class's cover tile; a class card | Cover: classroom layout, in `OfferingCard`. Card: `/courses`, `/home` |
 | `data-table` (server) | `DataTable`, `EmptyState`, `PageNav` | Large lists with an empty state and pager | About 33 routes |
 | `date-tile`, `lesson-thumb`, `progress-ring` (server) | `DateTile`; `LessonThumb`; `ProgressRing` | A date tile; a lesson's picture; a progress ring | Date: Overview, `…/live`, `…/plan`. The others: Overview, `…/content`, `…/content/[lessonId]` |
@@ -860,7 +861,7 @@ From M19: failed jobs move to the superadmin console (`platformRetryJob`).
 
 | Request | Who | How |
 |---|---|---|
-| Cannot sign in | Support or admin | `/admin/users/<id>` → "Send password link"; never set a password by hand |
+| Cannot sign in | Support or admin | **People** → the person → **Send password reset link**; never set a password by hand |
 | Cannot see a course | Support, then admin | Check the enrolment on the class's People tab |
 | Wrong attendance; wrong mark | Teacher | Mark attendance by hand on the class; regrade the hand-in (both audited). Locked marks need an admin to unlock with a reason |
 | End-semester import errors | Admin | `/admin/exams/<batchId>`: read the row errors, fix the file, upload again |

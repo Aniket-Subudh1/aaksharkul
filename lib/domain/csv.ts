@@ -4,7 +4,8 @@ import type { External } from '@/lib/domain/grades';
 import { roundHalfUp } from '@/lib/domain/round';
 import { BANK_CSV_COLUMNS, BANK_LIMITS, BankCsvRow } from '@/lib/schemas/bank';
 import { COMPONENTS, EndSemCsvRow, EXAM_CSV_COLUMNS, EXAM_LIMITS, type Component } from '@/lib/schemas/exams';
-import { EnrollmentCsvRow, UserCsvRow } from '@/lib/schemas/structure';
+import { EnrollmentCsvRow } from '@/lib/schemas/structure';
+import { MemberCsvRow } from '@/lib/schemas/workspace';
 
 // `row` is 1-based and excludes the header; 0 means the file as a whole.
 export type CsvError = { row: number; message: string };
@@ -60,51 +61,33 @@ function claim(seen: Map<string, number>, value: string, row: number, what: stri
   return null;
 }
 
-export type UserRow = UserCsvRow & { row: number };
+export type MemberImportRow = MemberCsvRow & { row: number };
 
-// Pure: department, program and batch codes are resolved by the action.
-export function parseUsersCsv(text: string): CsvResult<UserRow> {
-  const read = readCsv(text);
+// M19 T8 (J2 step 4): `email`, and `name` and `role` when given (Student when empty). Pure: the action matches the role
+// names, and an Individual workspace passes its smaller limit.
+export function parseMembersCsv(text: string, maxRows = MAX_CSV_ROWS): CsvResult<MemberImportRow> {
+  const read = readCsv(text, maxRows);
   if (!read.ok) return read;
   const { columns, records } = read.data;
-
-  const roles = new Set(records.map((r) => cell(r, 'role').toLowerCase()));
-  const required = ['role', 'name', 'email'];
-  if (roles.has('student')) required.push('rollno', 'program', 'batchstartyear', 'section');
-  if (roles.has('faculty') || roles.has('hod')) required.push('employeeid', 'department');
-  const missing = missingColumns(columns, required);
+  const missing = missingColumns(columns, ['email']);
   if (missing.length > 0) return { ok: false, errors: missing };
 
   const errors: CsvError[] = [];
-  const rows: UserRow[] = [];
+  const rows: MemberImportRow[] = [];
   const emails = new Map<string, number>();
-  const rollNos = new Map<string, number>();
-  const employeeIds = new Map<string, number>();
   records.forEach((record, i) => {
     const row = i + 1;
-    const parsed = UserCsvRow.safeParse({
-      role: cell(record, 'role').toLowerCase(),
-      name: cell(record, 'name'),
+    const parsed = MemberCsvRow.safeParse({
       email: cell(record, 'email'),
-      rollNo: cell(record, 'rollno'),
-      program: cell(record, 'program'),
-      batchStartYear: cell(record, 'batchstartyear'),
-      section: cell(record, 'section'),
-      employeeId: cell(record, 'employeeid'),
-      department: cell(record, 'department'),
+      name: cell(record, 'name'),
+      role: cell(record, 'role'),
     });
     if (!parsed.success) {
       errors.push({ row, message: [...new Set(parsed.error.issues.map((issue) => issue.message))].join(' ') });
       return;
     }
-    const clashes = [
-      claim(emails, parsed.data.email, row, 'Email'),
-      parsed.data.role === 'student' ? claim(rollNos, parsed.data.rollNo, row, 'Roll number') : null,
-      parsed.data.role === 'faculty' || parsed.data.role === 'hod'
-        ? claim(employeeIds, parsed.data.employeeId, row, 'Employee id')
-        : null,
-    ].filter((e) => e !== null);
-    if (clashes.length > 0) errors.push(...clashes);
+    const twice = claim(emails, parsed.data.email, row, 'The e-mail');
+    if (twice) errors.push(twice);
     else rows.push({ ...parsed.data, row });
   });
   return errors.length > 0 ? { ok: false, errors } : { ok: true, rows };

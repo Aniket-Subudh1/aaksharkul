@@ -1,7 +1,5 @@
 import { z } from 'zod';
-import { Email } from '@/lib/schemas/auth';
 import { istDate, objectId } from '@/lib/schemas/common';
-import { MEMBERSHIP_STATUSES, WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
 import { uploadedFiles } from '@/lib/schemas/uploads';
 
 export const CATEGORIES = ['ugc', 'skill'] as const;
@@ -426,68 +424,9 @@ export const SetOfferingAssistants = z.object({
   ),
 });
 
-// --- Users (M01 T8; M19: members of the workspace, with its roles, until T8's People) ---
-
-const userRoles = z.preprocess(
-  noneChecked,
-  z.array(objectId).min(1, 'Pick at least one role.').max(WORKSPACE_LIMITS.rolesPerMember).refine(unique),
-);
-
-export const CreateUser = z.object({
-  name: text(120),
-  email: Email,
-  'roleIds[]': userRoles,
-  rollNo: optionalText(30),
-  employeeId: optionalText(30),
-  departmentId: optionalId,
-  // M14 (ROL-01): a dean's school.
-  schoolId: optionalId,
-  batchId: optionalId,
-  section: optionalText(10),
-});
-export const ImportUsers = z.object({ file: csvFile });
-// M14 (ROL-01): `schoolId` is the school of a dean; required when the roles include Dean.
-export const UpdateUserRoles = z.object({ userId: objectId, 'roleIds[]': userRoles, schoolId: optionalId });
-// M19: suspended in this workspace only; the account itself is the superadmin's.
-export const SetUserStatus = z.object({ userId: objectId, status: z.enum(MEMBERSHIP_STATUSES) });
-export const UserIdInput = z.object({ userId: objectId });
-
 // --- CSV rows. Messages are shown to the admin next to "Row N:". ---
 
 const csvText = (max: number, message: string) => z.string().trim().min(1, message).max(max, message);
-
-export const UserCsvRow = z.discriminatedUnion(
-  'role',
-  [
-    z.object({
-      role: z.literal('student'),
-      name: csvText(120, 'Name is required (up to 120 characters).'),
-      email: Email,
-      rollNo: csvText(30, 'Roll number is required for students.'),
-      program: csvText(20, 'Program code is required for students.').transform((v) => v.toUpperCase()),
-      batchStartYear: z.coerce
-        .number('Batch start year is required for students.')
-        .int()
-        .min(1990, 'Batch start year must be a year such as 2025.')
-        .max(2100, 'Batch start year must be a year such as 2025.'),
-      section: csvText(10, 'Section is required for students (up to 10 characters).'),
-    }),
-    z.object({
-      role: z.enum(['faculty', 'hod']),
-      name: csvText(120, 'Name is required (up to 120 characters).'),
-      email: Email,
-      employeeId: csvText(30, 'Employee id is required for faculty and HoD.'),
-      department: csvText(10, 'Department code is required for faculty and HoD.').transform((v) => v.toUpperCase()),
-    }),
-    z.object({
-      role: z.literal('support'),
-      name: csvText(120, 'Name is required (up to 120 characters).'),
-      email: Email,
-    }),
-  ],
-  { error: 'Role must be student, faculty, hod or support.' },
-);
-export type UserCsvRow = z.infer<typeof UserCsvRow>;
 
 export const EnrollmentCsvRow = z.object({
   rollNo: csvText(30, 'Roll number is required.'),

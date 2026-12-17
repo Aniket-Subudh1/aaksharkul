@@ -3,7 +3,6 @@ import { z } from 'zod';
 import {
   AddCo,
   CreateOfferings,
-  CreateUser,
   SaveBaskets,
   SaveCoMap,
   SaveCourse,
@@ -198,13 +197,5 @@ describe('SaveTerm', () => {
     expect(ok.success && ok.data.code).toBe('2026-ODD');
     expect(SaveTerm.safeParse({ ...term, endsOn: '2026-07-15' }).success).toBe(false);
     expect(SaveTerm.safeParse({ ...term, startsOn: '2026-02-30' }).success).toBe(false);
-  });
-});
-
-describe('checkbox groups', () => {
-  it('turn "nothing ticked" into the field message, not a type error', () => {
-    expect(fieldErrors(CreateUser.safeParse({ name: 'N', email: 'n@example.test' }))).toEqual({
-      'roleIds[]': ['Pick at least one role.'],
-    });
   });
 });

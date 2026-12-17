@@ -45,13 +45,14 @@ test('admin adds a department, finds a user and opens a course classroom', async
   await expect(dialog).toBeHidden();
   await expect(showing).toHaveText(new RegExp(` of ${before + 1}$`));
 
-  await page.goto('/admin/users');
-  await field(page, 'Search users').fill('Student 05');
-  await field(page, 'Search users').press('Enter');
+  await page.goto('/people');
+  await field(page, 'Search people').fill('2501CSE005');
+  await field(page, 'Search people').press('Enter');
   await page.getByRole('link', { name: 'Student 05' }).click();
-  await expect(page.getByRole('heading', { name: 'Student 05' })).toBeVisible();
-  await expect(page.getByText('2501CSE005').filter({ visible: true })).toBeVisible();
-  await expect(page.getByText('DEMO1602 · Programming in C').filter({ visible: true })).toBeVisible();
+  const panel = page.getByRole('dialog', { name: 'Student 05' });
+  await expect(page).toHaveURL(/[?&]member=[a-f\d]{24}/);
+  await expect(panel.getByText('2501CSE005').first()).toBeVisible();
+  await expect(panel.getByText(/DEMO1602 · Programming in C/)).toBeVisible();
 
   await page.goto('/courses');
   await findCourse(page, 'DEMO1602 · Programming in C · 2026-ODD · A');
@@ -163,7 +164,7 @@ test('a student sees only their own course and cannot open administration', asyn
   await findCourse(page, 'Excel Basics');
   await expect(page.getByRole('link', { name: /Excel Basics/ })).toHaveCount(0);
 
-  await page.goto(`${SCHOOL}/admin/users`);
+  await page.goto(`${SCHOOL}/people`);
   await expect(page).toHaveURL(`${SCHOOL}/home`);
   await page.goto(`${SCHOOL}/courses`);
   await findCourse(page, 'DEMO1602 · Programming in C · 2026-ODD · A');

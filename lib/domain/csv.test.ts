@@ -7,91 +7,41 @@ import {
   parseBankCsv,
   parseEndSemCsv,
   parseEnrollmentCsv,
-  parseUsersCsv,
+  parseMembersCsv,
   type EndSemRow,
 } from './csv';
 
-const HEADER = 'role,name,email,rollno,employeeid,department,program,batchstartyear,section';
-
-describe('parseUsersCsv', () => {
-  it('reads students, faculty and HoD rows; headers are case-insensitive', () => {
-    const result = parseUsersCsv(
-      [
-        'Role, Name ,EMAIL,RollNo,EmployeeID,Department,Program,BatchStartYear,Section',
-        'student,Asha Rao,ASHA@example.org,21CSE001,,,btech-cse,2025,A',
-        'hod,Dr Rao,rao@example.org,,E100,cse,,,',
-      ].join('\n'),
-    );
-    expect(result).toEqual({
+// M19 T8 (J2 step 4).
+describe('parseMembersCsv', () => {
+  it('reads e-mails with an optional name and role; headers are case-insensitive', () => {
+    expect(
+      parseMembersCsv(['EMAIL, Name ,Role', 'Meera@Example.com,Meera Das,Student', 'ravi@example.com,,'].join('\n')),
+    ).toEqual({
       ok: true,
       rows: [
-        {
-          row: 1,
-          role: 'student',
-          name: 'Asha Rao',
-          email: 'asha@example.org',
-          rollNo: '21CSE001',
-          program: 'BTECH-CSE',
-          batchStartYear: 2025,
-          section: 'A',
-        },
-        { row: 2, role: 'hod', name: 'Dr Rao', email: 'rao@example.org', employeeId: 'E100', department: 'CSE' },
+        { email: 'meera@example.com', name: 'Meera Das', role: 'Student', row: 1 },
+        { email: 'ravi@example.com', name: '', role: '', row: 2 },
       ],
     });
   });
 
-  it('names a missing required column once', () => {
-    const result = parseUsersCsv('role,name\nsupport,Sam');
-    expect(result).toEqual({ ok: false, errors: [{ row: 0, message: 'Missing column "email".' }] });
-  });
-
-  it('requires the student columns only when the file has students', () => {
-    expect(parseUsersCsv('role,name,email\nsupport,Sam,sam@example.org').ok).toBe(true);
-    const result = parseUsersCsv('role,name,email\nstudent,Asha,asha@example.org');
-    expect(result).toMatchObject({ ok: false });
-    expect(result.ok ? [] : result.errors.map((e) => e.message)).toContain('Missing column "rollno".');
-  });
-
-  it('rejects more than 5,000 rows', () => {
-    const rows = Array.from({ length: 5001 }, (_, i) => `support,User ${i},u${i}@example.org`);
-    const result = parseUsersCsv(['role,name,email', ...rows].join('\n'));
-    expect(result).toEqual({
+  it('needs the email column, and names each wrong row', () => {
+    expect(parseMembersCsv('name,role\nMeera,Student')).toEqual({
       ok: false,
-      errors: [{ row: 0, message: 'The file has more than 5,000 rows. Split it into smaller files.' }],
+      errors: [{ row: 0, message: 'Missing column "email".' }],
     });
-  });
-
-  it('accepts exactly 5,000 rows', () => {
-    const rows = Array.from({ length: 5000 }, (_, i) => `support,User ${i},u${i}@example.org`);
-    expect(parseUsersCsv(['role,name,email', ...rows].join('\n')).ok).toBe(true);
-  });
-
-  it('reports a student row without a roll number as a row error', () => {
-    const result = parseUsersCsv(`${HEADER}\nstudent,Asha,asha@example.org,,,,BTECH-CSE,2025,A`);
-    expect(result).toEqual({ ok: false, errors: [{ row: 1, message: 'Roll number is required for students.' }] });
-  });
-
-  it('reports a duplicate email inside the file on the later row', () => {
-    const result = parseUsersCsv(`${HEADER}\nsupport,Sam,sam@example.org,,,,,,\nsupport,Sam Two,SAM@example.org,,,,,,`);
-    expect(result).toEqual({
-      ok: false,
-      errors: [{ row: 2, message: 'Email "sam@example.org" already appears in row 1.' }],
-    });
-  });
-
-  it('reports an unknown role and an invalid email on their rows', () => {
-    const result = parseUsersCsv(`${HEADER}\nadmin,Root,root@example.org,,,,,,\nsupport,Sam,not-an-email,,,,,,`);
-    expect(result).toEqual({
+    expect(parseMembersCsv('email\nnot-an-address\na@example.com\nA@example.com')).toEqual({
       ok: false,
       errors: [
-        { row: 1, message: 'Role must be student, faculty, hod or support.' },
-        { row: 2, message: 'Enter a valid email address.' },
+        { row: 1, message: 'Enter a valid email address.' },
+        { row: 3, message: 'The e-mail "a@example.com" already appears in row 2.' },
       ],
     });
   });
 
-  it('reads a file with a byte-order mark', () => {
-    expect(parseUsersCsv('\uFEFFrole,name,email\nsupport,Sam,sam@example.org').ok).toBe(true);
+  it('keeps to the limit it is given', () => {
+    const rows = Array.from({ length: 3 }, (_, i) => `p${i}@example.com`);
+    expect(parseMembersCsv(['email', ...rows].join('\n'), 2)).toMatchObject({ ok: false });
   });
 });
 
@@ -326,7 +276,7 @@ describe('checkEndSemRow', () => {
 // Each import's "Download sample CSV" (public/samples) is accepted by the parser it is for.
 describe('sample files', () => {
   it.each([
-    ['users.csv', parseUsersCsv],
+    ['people.csv', parseMembersCsv],
     ['enrolment-changes.csv', parseEnrollmentCsv],
     ['question-bank.csv', parseBankCsv],
     ['my-question-bank.csv', parseBankCsv],

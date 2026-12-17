@@ -59,7 +59,7 @@ async function mailCode(school: School, otpId: string, email: string, code: stri
 
 // Past the hour's codes to strangers the code step says so to everyone, so it never tells who is known.
 export async function codesBusy(school: School): Promise<boolean> {
-  return (await tally('learner-code-new', school.id, HOUR, false)) > NEW_PEOPLE_AN_HOUR[school.kind];
+  return (await tally('learner-code-new', school.id, HOUR, 0)) > NEW_PEOPLE_AN_HOUR[school.kind];
 }
 
 // The code step's page (J9 step 2): where the code went, masked, and when, while it can still be typed. Nothing else, so

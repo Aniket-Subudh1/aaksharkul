@@ -28,6 +28,12 @@ export function nextOf(data: unknown) {
     : null;
 }
 
+// An action may say what it did ("3 people added."): `{ message }` is shown in place of the form's own words.
+const messageOf = (data: unknown) =>
+  typeof data === 'object' && data !== null && 'message' in data && typeof data.message === 'string'
+    ? data.message
+    : null;
+
 export function ActionForm({
   action,
   submitLabel,
@@ -40,6 +46,7 @@ export function ActionForm({
   confirm,
   replaceOnSuccess = false,
   keepValues = false,
+  onNext,
   onSuccess,
   onPendingChange,
   secondary,
@@ -59,6 +66,8 @@ export function ActionForm({
   replaceOnSuccess?: boolean;
   // Leaves the fields as typed after a success the caller answers by asking for more (T7b: the code, then the name).
   keepValues?: boolean;
+  // A step before the last (UX-05): the button checks the fields shown and goes on instead of sending the form.
+  onNext?: () => void;
   onSuccess?: (data: unknown) => void;
   onPendingChange?: (pending: boolean) => void;
   secondary?: ReactNode;
@@ -85,7 +94,9 @@ export function ActionForm({
     () => true,
     () => false,
   );
-  if (replaceOnSuccess && state?.ok) return <SuccessState message={successMessage ?? 'Saved.'} />;
+  if (replaceOnSuccess && state?.ok) {
+    return <SuccessState message={messageOf(state.data) ?? successMessage ?? 'Saved.'} />;
+  }
   const submit = (
     <Button
       type={confirm ? 'button' : 'submit'}
@@ -108,6 +119,7 @@ export function ActionForm({
       method="post"
       onSubmit={(event) => {
         event.preventDefault();
+        if (onNext) return onNext();
         // The button that submitted the form posts its own name and value (M04: "Save and open the next").
         const submitter = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
         const fd = new FormData(event.currentTarget, submitter);
@@ -128,7 +140,7 @@ export function ActionForm({
       {state?.ok && successMessage && (
         <Alert role="status" className="border-success/25 bg-success/5 text-success">
           <CheckCircleIcon weight="duotone" />
-          <AlertDescription className="text-success">{successMessage}</AlertDescription>
+          <AlertDescription className="text-success">{messageOf(state.data) ?? successMessage}</AlertDescription>
         </Alert>
       )}
       <FormErrors value={state && !state.ok ? state.fieldErrors : undefined}>
