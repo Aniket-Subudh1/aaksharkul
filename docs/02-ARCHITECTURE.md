@@ -538,7 +538,7 @@ Decided on 17 Dec 2026 (D25 to D29): the bill falls by serving less from our ser
 - **Web:** one Node process per core. Measured in M18: about 165 signed-in pages a second per process (about 6 ms of CPU a page), and 300 requests a second at a 36 ms p95 on a laptop against a local database. Since M19 a page costs about 10 ms; M19b cuts it (EDG-07).
 - **Database:** MongoDB Atlas, raised a plan at a time (§15.4).
 - **Redis** on the servers, for the queues.
-- **R2 for every file:** storage $0.015 per GB-month, reads $0.36 per million, no egress charge. The research note expects $0.0185 from 2027; no announcement of it was found on 17 Dec 2026.
+- **R2 for every file:** storage $0.015 per GB-month, reads $0.36 per million, no egress charge. Cloudflare's R2 dashboard announces $0.0185 for new pay-as-you-go subscriptions from 1 Jan 2027, and for existing ones from 15 Mar 2027 (seen 17 Dec 2026), as the research note expected: the storage line of §15.3's plan is then about 23 % higher.
 - **Live classes** on LiveKit servers of their own, paid from the price of the extra (D27).
 
 The web application stays on long-running servers. Workers on Cloudflare cost about the same per page ($0.42 per million pages against $0.21–1.23, note §4), the adapter that runs Next.js there marks `proxy.ts` experimental and Cache Components not fully supported, and a Worker opens a new MongoDB connection for every request (ADR-38).
