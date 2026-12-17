@@ -25,7 +25,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3. Left: Integrations (Q15) |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
-| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12) wait for the owner's approval before any screen |
+| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2 of 18 Dec at laptop, tablet and phone widths) wait for the owner's approval before any screen |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -77,7 +77,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | M19b T12's deploy under load; T8 |
 | M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
 | M19b Q8 | The database user's password was printed in the conversation of 18 Dec 2026 (M19b T10's entry). Change it in Atlas, and the address on the server and in the laptop's `.env` and `.env.local`? | @owner | Yes, now; put the new address in `/etc/aaksharkul/pending.env` as `MONGODB_URI_NEW` | — |
-| M20 Q-T12 | Approve the thirteen mock-ups of M20's screens (design canvas, link in the conversation), or say what to change | @owner | — | every M20 screen task (T13 to T19b) |
+| M20 Q-T12 | Approve the mock-ups of M20's screens (design canvas, link in the conversation; version 2 of 18 Dec on its own page, at laptop, tablet and phone widths), or say what to change | @owner | Version 2 | every M20 screen task (T13 to T19b) |
+| M20 Q-V2 | Version 2's six choices beyond M20's plan: A videos dropped in New course become its lessons and Publish course publishes them; B several files dropped anywhere on Lessons; C Excel (.xlsx) files for adding students, which needs one library to read them (CSV needs none); D a notice when a video is ready, with Publish lesson in it; E on a tablet the menu starts folded to its icons; F 04-UX §3's e-mail list becomes a box, Add and a list | @owner | All six | T13 to T16; 04-UX §3 |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
 | Q-P13 | A design for heavy traffic on a small database (18 Dec 2026, not chosen yet): "who you are" and each student's few facts kept in Redis and cleared when they change, lesson progress written in batches, tests at the edge (M20c). It changes how D1's live access checks are made (clearing memory instead of a read each request) | @owner | Decide before a workspace expects thousands at once on Atlas Free or Flex; measure first on a spare free cluster | nothing now |
 | M20b Q1–Q5 | A question left out lowers the maximum; full marks also to those who left it; students see that a question was put right; a helper cannot publish; 5,000 starts in a minute is the promise | @owner | As written | M20b T2, T4, T10, T11 |
@@ -1313,6 +1314,18 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — M20 Q-T12 (@owner): approve the mock-ups, or say what to change.
 
 **Verification** — Read through each screen's layout against its frame (no overlap or cut-off text found). The owner's look at them is the check.
+
+### 2026-12-18 · M20/T12, version 2 of the mock-ups · Claude Code
+
+**Created** — On the same canvas, a page "Version 2" beside the unchanged first version: 13 screens drawn as one page each that fits its width, at a laptop (1440), a tablet (834) and a phone (390) where it matters, 28 boards. Asked by Aniket the same day: "fewer clicks", "top notch", "responsive for mobile and tablet specially", "no AI generated component … fresh from different UI UX websites like Awwwards", "slim and sleek … just subtle", and for adding students "the email can be added in a box, enter … add button or enter … bulk import of email, provide an excel template". Each screen follows a named real design, written beside its row on the canvas: Abdulbasit Bankole's onboarding checklist (the course checklist), Justina Ramanauskaite's invite modal and Ishika's invite modal (Add students, the join link), Untitled UI's file upload modal and notification panel by Jordan Hughes (New course, the bell), Filllo's course management dashboard (Lessons), the LinkMatch dashboard by Nixtio and Admittedz by Milan Webionics (Awwwards elements: rows, the phone's button), Conceptzilla's education site and Roohi Koohi's courses app (a lesson and its questions, the outline), Nija Works' LearnEase (the join page). The menu and top bar are as built; on a tablet the menu shows as its icons. Clicks counted against version 1: a course with its first videos to published 9 → 4, students by e-mail 3 → 2, a lesson published 2 → 1, a quiz step 3 → 2, a question answered from the bell 4 → 3, joining by the link signed out 4 → 3; 50 students from Excel in 4.
+
+**Not done** — The screens still wait for the approval (M20 Q-T12). Six choices in it need the owner's word first, as they go beyond what M20 planned (M20 Q-V2).
+
+**Assumptions** — Adding students by e-mail becomes an e-mail box with **Add** (or Enter) and the list below it, each with **Remove** (Aniket's words above); 04-UX §3 still says "a text area, one per line" for a list of e-mails and is changed when the screen is built, with the M20 §4.2 journey.
+
+**Open questions** — M20 Q-T12 (@owner) now covers both versions. M20 Q-V2 (@owner): the six choices.
+
+**Verification** — Each board rendered in a local browser at its width (Playwright, the canvas's pictures served from `public/`): heights measured into the boards, no element past the right edge at 390, 834 or 1440 after two fixes (the join page's lesson card, the Lessons buttons on a phone); every screenshot looked at. The owner's look is the check.
 
 ### 2026-12-18 · The test server moves to aaksharkul.com · Claude Code
 
