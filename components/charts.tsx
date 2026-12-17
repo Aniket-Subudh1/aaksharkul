@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { FireIcon } from '@phosphor-icons/react/ssr';
 import type { Heat } from '@/lib/domain/activity';
 import { cn } from '@/lib/cn';
@@ -251,6 +251,8 @@ const HEAT = ['var(--heat-0)', 'var(--heat-1)', 'var(--heat-2)', 'var(--heat-3)'
 const monthName = new Intl.DateTimeFormat('en-IN', { month: 'short', timeZone: 'UTC' });
 
 // The day-by-day calendar, a square a day, Monday at the top, in five shades; each square names its day on hover.
+// M19b (EDG-07): a year is 365 squares, so the square is drawn once and placed by reference, and the squares of one
+// shade share a group that holds the colour. The look is the same; the page carries a third of what it did.
 export function DayCalendar({
   grid,
   heatOf,
@@ -266,33 +268,37 @@ export function DayCalendar({
   cell?: number;
   gap?: number;
 }) {
+  const square = useId();
   const step = cell + gap;
   const width = grid.columns.length * step - gap;
   const height = 18 + 7 * step - gap;
+  const shades = HEAT.map(() => [] as { day: string; x: number; y: number }[]);
+  grid.columns.forEach((days, x) =>
+    days.forEach((day, y) => {
+      if (day !== null) shades[heatOf(day)]?.push({ day, x: x * step, y: y * step });
+    }),
+  );
   return (
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="block h-auto w-full">
+      <defs>
+        <rect id={square} width={cell} height={cell} rx={cell * 0.28} />
+      </defs>
       {grid.months.map(({ column, month }) => (
         <text key={month} x={column * step} y={11} fontSize={12} fill="var(--muted-foreground)">
           {monthName.format(new Date(`${month}-01T00:00:00Z`))}
         </text>
       ))}
-      {grid.columns.map((days, x) =>
-        days.map((day, y) =>
-          day === null ? null : (
-            <rect
-              key={day}
-              x={x * step}
-              y={18 + y * step}
-              width={cell}
-              height={cell}
-              rx={cell * 0.28}
-              fill={HEAT[heatOf(day)]}
-            >
-              <title>{titleOf(day)}</title>
-            </rect>
-          ),
-        ),
-      )}
+      <g transform="translate(0 18)">
+        {shades.map((squares, heat) => (
+          <g key={heat} fill={HEAT[heat]}>
+            {squares.map(({ day, x, y }) => (
+              <use key={day} href={`#${square}`} x={x} y={y}>
+                <title>{titleOf(day)}</title>
+              </use>
+            ))}
+          </g>
+        ))}
+      </g>
     </svg>
   );
 }

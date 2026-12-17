@@ -837,3 +837,39 @@ Sizes and server time did not change (84–257 KB; 6.6–12.8 ms of processor ti
 - **A fault found by the measurement, fixed before commit.** The first build of this change gave every student's course overview an error region (`TypeError: Cannot read properties of undefined (reading 'publishedAt')`): the load database's offerings have no `plan` field, which a lean read does not default, and the old code never touched it. The page still answered 200, so the script counted it as fine; it now looks for the error inside the page, and flagged all 60 views of the broken build. The test covers an offering without a plan. The server's log of the fixed build has no error.
 - Probe: with the publication check taken out of `getNextUp`, the new test fails ("expected { Object (date, topic, ...) } to be null"); restored.
 - `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 763 of 763. `npm run test:integration`: 48 files, 574 of 574. `npm run build`: passes.
+
+### 2026-12-17 · M19b/T2 · Claude Code
+
+**Created** — Changed:
+- `public/icons/`: the 98 page icons, each 1024 pixels (2.7 MB in all, 28 KB each), are now 128-pixel WebP files of about 2 KB each, made once with `cwebp -q 90 -alpha_q 100 -resize 128 128`. The largest place an icon is shown is 64 pixels (`size-16`). The seven no code imports were unused before too and are kept.
+- `components/page-icon.tsx`: an icon goes out as its file (`unoptimized`, its address, 128 by 128). The page no longer carries a placeholder and a list of resized copies for each, and the server resizes none.
+- `components/charts.tsx`: the year calendar draws its square once and places it by reference (`<use>`), with the squares of one shade in a group that holds the colour. Each square keeps its own hover text.
+- Documents: the 19 MB MediaPipe engine is the live room's background blur, not proctoring, as T0's entry and the milestone had it; corrected in `00-START-HERE.md`, `01-PRODUCT.md`, `02-ARCHITECTURE.md`, `M19b-edge.md` and here.
+
+**Not done**
+- **Repeated class names** (24–43 KB of a page's markup) are left. Compressed, a page is 14–29 KB because class names compress well; replacing the utilities with classes of our own would change how the whole app is styled for little that travels.
+- **The menu sent again with each page**: only on a full page load. A click between pages keeps the layout, so nothing to cut.
+- **Server time** did not fall (6–12.5 ms of processor time a page): the aim of 5 ms is not met. T3 measures the load bar.
+
+**Assumptions** — none new.
+
+**Open questions** — none new.
+
+**Verification** — the same setup as T0.
+
+| Page | KB before | after | KB compressed before | after |
+|---|---|---|---|---|
+| Home | 257 | 226 | 30 | 29 |
+| My courses | 142 | 138 | 19 | 18 |
+| Course overview | 152 | 137 | 25 | 19 |
+| Lessons | 176 | 160 | 26 | 20 |
+| Assessments | 153 | 139 | 25 | 19 |
+| Notifications | 142 | 137 | 18 | 17 |
+| Tests | 84 | 82 | 14 | 14 |
+
+A browser's first visit, as T0 counted it: the lessons page 75 requests and 546 KB (was 750); its 17 icons are plain files of 44 KB in all (were 19 copies resized by the server, 251 KB). Home 459 KB (was 496). What the server still resizes is the school artwork and the logo, a few a page, which the CDN will keep.
+
+- The look: screenshots of a student's Home and lessons page before and after, compared pixel by pixel. Home: 1,254 of 7.6 million pixels differ, none by more than a trace. Lessons: 11,862 differ, all by a trace (the icons' smoothing). No broken image and no error in the console on either.
+- The calendar: 361 squares; a pointer over a square lands on it, and it carries its own text ("17 Dec 2026: learned").
+- Browser suite on a fresh `lms_e2e` (`npm run build:e2e`, then `npx playwright test`): 39 passed, 4 failed. The 4 are the ones that fail on this Mac every time (bank, content, live, results: an AI key, video encoding and the live engine are set up differently here).
+- `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 763 of 763. `npm run test:integration`: 574 of 574.
