@@ -489,30 +489,32 @@ export function studentInvitationEmail(mail: Recipient & { school: School; invit
   };
 }
 
-// M20 (SMP-06): a course's announcement, to each of its active students, from their workspace. The body is the
-// editor's document: rendered for the HTML part, its words only for the text part.
+// M20 (SMP-06, SMP-14): a course's announcement to its active students, or with no course a notice of the workspace to
+// its students, from the workspace. The body is the editor's document: rendered for the HTML part, its words only for
+// the text part.
 export function announcementEmail(
-  mail: Recipient & { school: School; course: string; author: string; title: string; body: RichTextDoc },
+  mail: Recipient & { school: School; course: string | null; author: string; title: string; body: RichTextDoc },
 ): MailSend {
-  const posted = `${mail.author} posted in ${mail.course}:`;
+  const posted = mail.course ? `${mail.author} posted in ${mail.course}:` : `${mail.author} posted a notice:`;
+  const open = mail.course ? 'Open the course' : 'Open the notice';
   return {
     to: mail.to,
     fromName: mail.school.name,
-    subject: subjectOf(`${mail.course}: ${mail.title}`),
+    subject: subjectOf(`${mail.course ?? mail.school.name}: ${mail.title}`),
     text:
-      `Hello ${mail.name},\n\n${posted}\n\n${mail.title}\n${plainText(mail.body)}\n\nOpen the course: ${mail.link}` +
+      `Hello ${mail.name},\n\n${posted}\n\n${mail.title}\n${plainText(mail.body)}\n\n${open}: ${mail.link}` +
       `\n\n—\n${mail.school.name} · Powered by ${BRAND.product}\n`,
     html: layout({
       origin: origin(mail.link),
       preview: plainText(mail.body).slice(0, 140),
-      label: 'Announcement',
+      label: mail.course ? 'Announcement' : 'Notice',
       heading: mail.title,
       school: mail.school,
       body:
         paragraph(`Hello ${mail.name},`) +
         paragraph(posted) +
         `<div style="margin:0 0 14px">${renderRichText(mail.body)}</div>` +
-        button('Open the course', mail.link) +
+        button(open, mail.link) +
         fallbackLink(mail.link),
     }),
   };

@@ -2,6 +2,7 @@ import { Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Types } from 'mongoose';
 import { workspaceUrl } from '@/lib/auth/address';
+import { presetRoles } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
 import { meetingLinkUrl } from '@/lib/auth/meeting-link';
 import { passwordLink } from '@/lib/auth/tokens';
@@ -16,6 +17,7 @@ import {
 } from '@/lib/domain/email-templates';
 import { visibleInSwitcher } from '@/lib/domain/permissions';
 import { meetingIcs } from '@/lib/domain/ics';
+import { activeOn } from '@/lib/domain/membership';
 import { docOf } from '@/lib/domain/rich-text';
 import { env } from '@/lib/env';
 import { sendMail } from '@/lib/integrations/mail';
@@ -111,65 +113,84 @@ async function invite(userIds: string[], invitedBy: string | undefined): Promise
   await mailQueue().addBulk(jobs);
 }
 
-// M20 (SMP-06): a course's announcement to its active students, 500 at a time: an e-mail from the workspace, then the
-// notice in the app, which also marks them as told, so a second run tells nobody twice. A deleted one tells nobody.
+// M20 (SMP-06, SMP-14): whom a post reaches, 500 at a time by `_id`: a course's active students, or for a notice the
+// workspace's students, of its groups when it names some (each once, whatever groups they share).
+async function* readersOf(post: { offeringId?: Types.ObjectId | null; groupIds: Types.ObjectId[] }) {
+  const students = post.offeringId ? null : await presetRoles('student');
+  let after: Types.ObjectId | null = null;
+  for (;;) {
+    const from = after ? { _id: { $gt: after } } : {};
+    const page: { _id: Types.ObjectId; who: Types.ObjectId }[] = post.offeringId
+      ? (
+          await Enrollment.find({ offeringId: post.offeringId, status: 'active', ...from }, { studentId: 1 })
+            .sort({ _id: 1 })
+            .limit(500)
+            .lean()
+        ).map((e) => ({ _id: e._id, who: e.studentId }))
+      : (
+          await Membership.find(
+            {
+              roleIds: { $in: students ?? [] },
+              ...activeOn(new Date()),
+              ...(post.groupIds.length > 0 && { groupIds: { $in: post.groupIds } }),
+              ...from,
+            },
+            { userId: 1 },
+          )
+            .sort({ _id: 1 })
+            .limit(500)
+            .lean()
+        ).map((m) => ({ _id: m._id, who: m.userId }));
+    if (page.length === 0) return;
+    after = page[page.length - 1]._id;
+    yield page.map((p) => p.who);
+  }
+}
+
+// M20 (SMP-06, SMP-14): a course's announcement or a workspace's notice, to its readers: an e-mail from the workspace,
+// then the notice in the app, which also marks them as told, so a second run tells nobody twice. A deleted post tells
+// nobody.
 async function announcementPosted(announcementId: string): Promise<void> {
   const post = await Announcement.findOne(
     { _id: announcementId, deletedAt: null },
-    { offeringId: 1, authorId: 1, title: 1, body: 1 },
+    { offeringId: 1, groupIds: 1, authorId: 1, title: 1, body: 1 },
   ).lean();
   const body = docOf(post?.body);
-  if (!post?.offeringId || !body) return;
+  if (!post || !body) return;
   const [offering, author, school] = await Promise.all([
-    Offering.findById(post.offeringId, { title: 1 }).lean(),
+    post.offeringId ? Offering.findById(post.offeringId, { title: 1 }).lean() : null,
     Membership.findOne({ userId: post.authorId }, { name: 1 }).lean(),
     schoolOfJob(),
   ]);
-  if (!offering || !school) return;
-  const href = `/courses/${String(post.offeringId)}?announcement=${announcementId}`;
-  let after: Types.ObjectId | null = null;
-  for (;;) {
-    const page: { _id: Types.ObjectId; studentId: Types.ObjectId }[] = await Enrollment.find(
-      { offeringId: post.offeringId, status: 'active', ...(after ? { _id: { $gt: after } } : {}) },
-      { studentId: 1 },
-    )
-      .sort({ _id: 1 })
-      .limit(500)
-      .lean();
-    if (page.length === 0) return;
-    after = page[page.length - 1]._id;
-    const ids = page.map((e) => e.studentId);
-    const told = new Set(
-      (await Notification.distinct('userId', { userId: { $in: ids }, kind: 'announcement.posted', href })).map(String),
-    );
+  if (!school || (post.offeringId && !offering)) return;
+  const course = offering?.title ?? null;
+  const href = post.offeringId
+    ? `/courses/${String(post.offeringId)}?announcement=${announcementId}`
+    : `/home?notice=${announcementId}`;
+  const kind = post.offeringId ? ('announcement.posted' as const) : ('notice.posted' as const);
+  for await (const ids of readersOf(post)) {
+    const told = new Set((await Notification.distinct('userId', { userId: { $in: ids }, kind, href })).map(String));
     const fresh = ids.filter((id) => !told.has(String(id)));
     if (fresh.length === 0) continue;
-    const students = await User.find(
-      { _id: { $in: fresh }, status: { $ne: 'disabled' } },
-      { name: 1, email: 1 },
-    ).lean();
+    const people = await User.find({ _id: { $in: fresh }, status: { $ne: 'disabled' } }, { name: 1, email: 1 }).lean();
     await mailQueue().addBulk(
-      withEmail(students).map((student) => ({
+      withEmail(people).map((person) => ({
         name: 'send' as const,
         data: announcementEmail({
-          to: student.email,
-          name: student.name,
+          to: person.email,
+          name: person.name,
           link: workspaceUrl(school.slug, href),
           school,
-          course: offering.title,
+          course,
           author: author?.name ?? school.name,
           title: post.title,
           body,
         }),
-        opts: { jobId: `mail-ann-${announcementId}-${String(student._id)}` },
+        opts: { jobId: `mail-ann-${announcementId}-${String(person._id)}` },
       })),
     );
-    const notice = `${offering.title}: ${post.title}`;
-    await notify(fresh.map(String), {
-      kind: 'announcement.posted',
-      title: notice.length > 160 ? `${notice.slice(0, 159)}…` : notice,
-      href,
-    });
+    const notice = `${course ?? school.name}: ${post.title}`;
+    await notify(fresh.map(String), { kind, title: notice.length > 160 ? `${notice.slice(0, 159)}…` : notice, href });
   }
 }
 

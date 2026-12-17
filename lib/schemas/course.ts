@@ -24,9 +24,6 @@ export const JoinCourse = z.object({
   token: z.string().regex(/^[A-Za-z0-9_-]{24}$/, 'This join link is not complete. Ask your teacher for it again.'),
 });
 
-// A notice of the workspace goes to everyone or to at most this many groups.
-export const MAX_NOTICE_GROUPS = 10;
-
 export const PostAnnouncement = z.object({
   offeringId: objectId,
   title: z.string().trim().min(3, 'Use at least 3 characters.').max(120, 'Use at most 120 characters.'),

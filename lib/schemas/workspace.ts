@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Email } from '@/lib/schemas/auth';
-import { istDate, objectId } from '@/lib/schemas/common';
+import { istDate, objectId, richText } from '@/lib/schemas/common';
 import { MODULE_KEYS, WORKSPACE_KINDS } from '@/lib/schemas/modules';
 import { isPermission, PERMISSION_KEYS, PRESET_KEYS, type Permission } from '@/lib/schemas/permissions';
 import { csvFile } from '@/lib/schemas/structure';
@@ -224,3 +224,58 @@ export const ChangeAddressInput = z.object({
 });
 
 export const DeleteWorkspaceInput = z.object({ password: z.string().min(1, 'Enter your password.').max(128) });
+
+// --- M20 T11c: groups and notices (SMP-14, SMP-15) ---
+
+export const GROUP_LIMITS = { nameMin: 2, nameMax: 40, perWorkspace: 200, perPerson: 20, lines: 500 } as const;
+
+export const SaveGroupInput = z.object({
+  groupId: z.preprocess(blankToNull, objectId.nullable()),
+  name: z
+    .string()
+    .trim()
+    .min(GROUP_LIMITS.nameMin, `Use at least ${GROUP_LIMITS.nameMin} characters.`)
+    .max(GROUP_LIMITS.nameMax, `Use at most ${GROUP_LIMITS.nameMax} characters.`),
+});
+export const GroupRef = z.object({ groupId: objectId });
+
+// Students to put in a group: ticked in the search, or pasted one a line as e-mails or IDs.
+export const AddToGroupInput = z.object({
+  groupId: objectId,
+  people: z
+    .string()
+    .max(30_000)
+    .default('')
+    .transform((text, ctx) => {
+      const lines = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      if (lines.length > GROUP_LIMITS.lines) {
+        ctx.addIssue({ code: 'custom', message: `Add up to ${GROUP_LIMITS.lines} at a time.` });
+        return z.NEVER;
+      }
+      return lines;
+    }),
+  'memberIds[]': z.preprocess((v) => v ?? [], z.array(objectId).max(GROUP_LIMITS.lines)),
+});
+export const TakeFromGroupInput = z.object({ groupId: objectId, memberId: objectId });
+
+// A notice goes to everyone or to at most this many groups.
+export const MAX_NOTICE_GROUPS = 10;
+
+// A notice of the workspace, to everyone or to some groups.
+export const PostNoticeInput = z
+  .object({
+    to: z.enum(['everyone', 'groups'], { error: 'Choose who it is for.' }),
+    'groupIds[]': z.preprocess(
+      (v) => v ?? [],
+      z.array(objectId).max(MAX_NOTICE_GROUPS, `Choose up to ${MAX_NOTICE_GROUPS} groups.`),
+    ),
+    title: z.string().trim().min(3, 'Use at least 3 characters.').max(120, 'Use at most 120 characters.'),
+    body: richText.refine((doc) => doc !== null, 'Write the notice.'),
+  })
+  .refine((notice) => notice.to === 'everyone' || notice['groupIds[]'].length > 0, {
+    path: ['groupIds[]'],
+    message: 'Choose at least one group.',
+  });

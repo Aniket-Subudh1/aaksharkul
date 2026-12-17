@@ -1268,3 +1268,20 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — none new. A test note for @dev: `attainment.test.ts` "once a minute" and `code.test.ts` count calls in clock-minute windows, so a full run that crosses a minute's edge between two calls sees one fail; both pass alone.
 
 **Verification** — `npx vitest run lib/domain/brand.test.ts`: 6 of 6 (the four colours of M20 §10.7 to the step and to two decimals of contrast). `npx vitest run --project integration tests/integration/workspace-brand.test.ts`: 6 of 6 (building and Owner's e-mail before, logo, colour and contact after, audited; another workspace's logo refused; the old address leads on at day 89, not at day 91, and is taken meanwhile; an address another has or had refused; deleting with a wrong password, with a student in it, and by an Admin refused; deleting an empty one leaves no record naming it in any collection, with the entry on the account). `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 838 of 838. `npm run test:integration`: 628 of 629 in the full run, the attainment test above, which passed alone (14 of 14).
+
+### 2026-12-18 · M20/T11c · Claude Code
+
+**Created** — New: `lib/models/group.ts` (a name of 2 to 40 characters, unique in the workspace whatever its case), `lib/data/groups.ts` (`listGroups` with how many each holds, `listGroupMembers` ten a page; `members.view`), `app/(app)/people/groups/actions.ts` (`saveGroup`, `deleteGroup`, `addToGroup` from ticked students or pasted e-mails and IDs, naming the first line that is not a student here, and `takeFromGroup`; `members.manage`; at most 200 groups and 20 a person; audited), `app/(app)/home/actions.ts` (`postNotice`: `notices.send`, to everyone or to chosen groups of this workspace, ten a day, audited `notice.posted`, its fan-out queued as `notice-<id>`), `tests/integration/groups-notices.test.ts`. Changed:
+- `lib/models/membership.ts`: `groupIds` (at most 20) and the index `{ workspaceId, groupIds }`. `scripts/sync-indexes.ts`: `Group`.
+- `lib/schemas/workspace.ts`: `GROUP_LIMITS`, `SaveGroupInput`, `GroupRef`, `AddToGroupInput`, `TakeFromGroupInput`, `PostNoticeInput`; `MAX_NOTICE_GROUPS` moved here from `lib/schemas/course.ts`.
+- `lib/data/announcements.ts`: `listNotices` (whoever sends notices sees all; anyone else those for everyone and for their groups).
+- `worker/jobs/mail.ts`: a post with no course reaches the workspace's active students, of its groups when it names some, each once however many of the groups they share; `notice.posted` in the app, `/home?notice=<id>`. `lib/domain/email-templates.ts`: `announcementEmail` for a notice says so and opens it.
+- `tests/integration/mail-worker.test.ts`, `isolation.test.ts`, `lib/domain/email-templates.test.ts`; `docs/02-ARCHITECTURE.md` §8.1, `docs/03-ENGINEERING.md` §4.6 and §5.
+
+**Not done** — People's Groups tab and Home's Notices: T19b. Giving a test to a group: M20b.
+
+**Assumptions** — A notice is never taken back (a correction is a new one), so its rows offer no Delete. A notice reaches the workspace's students only, as M20 §11 says.
+
+**Open questions** — none new.
+
+**Verification** — `npx vitest run --project integration tests/integration/groups-notices.test.ts`: 5 of 5 (a group made, its name taken whatever the case, renamed; a teacher FORBIDDEN; students added by e-mail in capitals, by an ID in small letters and ticked, a teacher's line named; one taken out; a group deleted takes nobody with it; 20 groups a person and 200 a workspace refused; notices to everyone and to a group, a group left out VALIDATION, each student shown only theirs, a teacher FORBIDDEN, the eleventh of a day RATE_LIMITED). `mail-worker.test.ts`: a notice to two groups reaches someone in both once, someone in one once, and nobody outside them. `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 839 of 839. `npm run test:integration`: 636 of 636.

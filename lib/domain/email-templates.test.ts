@@ -277,3 +277,21 @@ describe('announcementEmail', () => {
     expect(mail.html).toContain('Open the course');
   });
 });
+
+describe('a notice of the workspace', () => {
+  it('names no course and opens the notice', () => {
+    const notice = announcementEmail({
+      to: 'asha@example.org',
+      name: 'Asha',
+      link: 'https://physics.lms.example.org/home?notice=abc',
+      school: { name: 'Physics Classes', kind: 'institute' },
+      course: null,
+      author: 'Meera Iyer',
+      title: 'Holiday on Monday',
+      body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'No classes.' }] }] },
+    });
+    expect(notice.subject).toBe('Physics Classes: Holiday on Monday');
+    expect(notice.text).toContain('Meera Iyer posted a notice:');
+    expect(notice.text).toContain('Open the notice: https://physics.lms.example.org/home?notice=abc');
+  });
+});

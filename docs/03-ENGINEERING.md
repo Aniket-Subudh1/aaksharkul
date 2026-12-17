@@ -408,7 +408,7 @@ Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.
 | `meeting.invited`, `meeting.changed`, `meeting.cancelled`, `meeting.started` | People invited, not the host who acted | A meeting is scheduled or they are added; changed; cancelled; started | `/meetings/<id>` |
 | `announcement.posted` (M20) | The course's active students | A teacher posts an announcement | `/courses/<id>?announcement=<announcementId>` |
 | `course.enrolled` (M20) | An account that already existed, added by a teacher | Added to a course by e-mail | `/courses/<id>` |
-| `notice.posted` (M20) | Everyone in the workspace, or its chosen groups | A notice of the workspace is posted | `/home?notice=<announcementId>` |
+| `notice.posted` (M20) | The workspace's students, or those of its chosen groups (each once) | A notice of the workspace is posted | `/home?notice=<announcementId>` |
 | `question.asked`, `question.answered` (M20) | The course's teachers and assistants; who asked | A question under a lesson; its answer | the lesson, `?question=<questionId>` |
 
 ### 4.7 Settings registry — `lib/schemas/settings.ts`, `lib/data/settings.ts`
@@ -501,6 +501,7 @@ From M19: every tenant-owned record carries `workspaceId`; a query outside `with
 | `meeting-passcode`, `meeting-passcode-ip` | link; IP | 10 and 30 per 15 min; a right passcode refunds | Joining a meeting by link |
 | `join`, `join-ip` (M20) | user; IP and link | 30 per hour; 300 per 15 min | Joining a course by its link (a class joins from one network) |
 | `announce` (M20) | course | 10 per day | Announcements |
+| `notice` (M20) | workspace | 10 per day | Notices to everyone or to groups |
 | `meeting-resend` | meeting and person | 3 per hour | Sending an invitation again |
 | `test-invite` | user | 20 per day, ≤ 500 addresses each | Test invitations |
 | `upload`; `snapshot` | user | 60 per hour; 4 per minute (and 240 an attempt) | `createUpload`; camera snapshots, not counted in `upload` |
@@ -527,7 +528,7 @@ Every change to a mark, attendance record, scheme, lock or sync is audited, in t
 | Area | Actions | Before and after |
 |---|---|---|
 | Accounts | `user.sessions_revoked`, `user.password_changed`, `user.email_changed`, `user.github_linked`, `user.github_unlinked` | The GitHub login; the e-mail before and after; never the password |
-| People and roles (M19 T8) | `member.add`, `member.import` (one per file, with counts), `member.roles`, `member.details`, `member.status`, `member.remove`, `member.ids` (one per list, with the count), `member.pin`, `member.move_asked`, `member.moved` (the records and clashes of each collection), `role.save`, `role.delete`, `workspace.owner`, `workspace.joining`; M20: `workspace.renamed`, `workspace.brand`, `workspace.address`, and `workspace.deleted` on the account; T9, by the platform's support: `workspace.create`, `workspace.kind`, `workspace.modules`, `workspace.suspend`, `workspace.restore`, `workspace.enter`, `workspace.leave`, `workspace.transfer_asked`, `workspace.transfer_cancelled` | Roles with their scope and last day, details, status; who took over from someone suspended or removed, and how much; a role's name and permissions |
+| People and roles (M19 T8) | `member.add`, `member.import` (one per file, with counts), `member.roles`, `member.details`, `member.status`, `member.remove`, `member.ids` (one per list, with the count), `member.pin`, `member.move_asked`, `member.moved` (the records and clashes of each collection), `role.save`, `role.delete`, `workspace.owner`, `workspace.joining`; M20: `group.saved`, `group.deleted`, `group.people`, `notice.posted`, `workspace.renamed`, `workspace.brand`, `workspace.address`, and `workspace.deleted` on the account; T9, by the platform's support: `workspace.create`, `workspace.kind`, `workspace.modules`, `workspace.suspend`, `workspace.restore`, `workspace.enter`, `workspace.leave`, `workspace.transfer_asked`, `workspace.transfer_cancelled` | Roles with their scope and last day, details, status; who took over from someone suspended or removed, and how much; a role's name and permissions |
 | Settings | `settings.updated` (entity `<key>_settings`) | The changed fields |
 | Catalogue; M20's courses made from a title | `course.created`, `course.updated`, `course.published` (M20), `course.coordinator_changed`, `course.content_changed`, `course.cos_changed`, `course.map_changed`, `programme.outcomes_changed`, `programme.curriculum_changed` | The changed part; a deleted outcome records what it took with it |
 | Classes | `offering.faculty_changed`, `offering.assistants_changed`, `offering.join_link_changed` (M20), `offering.evaluation_refreshed`, `offering.deleted`, `enrollment.changed`, `plan.published`, `lesson.deleted`, `announcement.posted`, `announcement.deleted`, `announcement.restored` (M20) | Ids, counts, version, title |

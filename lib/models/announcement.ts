@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
-import { MAX_NOTICE_GROUPS } from '@/lib/schemas/course';
+import { MAX_NOTICE_GROUPS } from '@/lib/schemas/workspace';
 
 // M20 (SMP-06, SMP-14): an announcement to a course's students, or with no course a notice of the workspace to
 // everyone or to its groups. Never edited (a correction is a new post); Delete hides it and Undo brings it back.

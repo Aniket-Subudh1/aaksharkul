@@ -22,6 +22,7 @@ import * as engagement from '@/lib/data/engagement';
 import * as engagementViews from '@/lib/data/engagement-views';
 import * as exams from '@/lib/data/exams';
 import * as gradeSheets from '@/lib/data/grade-sheets';
+import * as groups from '@/lib/data/groups';
 import * as handover from '@/lib/data/handover';
 import * as home from '@/lib/data/home';
 import * as integrations from '@/lib/data/integrations';
@@ -272,6 +273,11 @@ const TABLE: Record<string, Entry> = {
   },
   'assessments.listTests': {
     a: async () => [await assessments.listTests('own', {}, 1), await assessments.listTests('take', {}, 1)],
+  },
+  'announcements.listNotices': { a: () => announcements.listNotices({ page: 1, size: 10 }) },
+  'groups.listGroups': { a: () => groups.listGroups() },
+  'groups.listGroupMembers': {
+    skip: 'a group of the workspace in scope, by its id; another workspace’s is not found (groups-notices.test.ts)',
   },
   'announcements.listAnnouncements': {
     a: (c) => announcements.listAnnouncements(id(c.A.offering), { page: 1, size: 10 }),
@@ -746,6 +752,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   'engagement-views': engagementViews,
   exams,
   'grade-sheets': gradeSheets,
+  groups,
   handover,
   home,
   integrations,

@@ -56,3 +56,51 @@ export async function listAnnouncements(
     total,
   };
 }
+
+// M20 (SMP-14): the workspace's notices, newest first, at most 10 a page: whoever sends notices sees all of them, anyone
+// else those for everyone and those for a group they are in.
+export async function listNotices({
+  page,
+  size,
+}: {
+  page: number;
+  size: number;
+}): Promise<{ rows: AnnouncementRow[]; total: number }> {
+  const viewer = await requireViewer('member');
+  await db();
+  const sends = viewer.permissions.has('notices.send');
+  const mine = sends
+    ? null
+    : ((await Membership.findOne({ userId: viewer.id }, { groupIds: 1 }).lean())?.groupIds ?? []);
+  const take = Math.min(Math.max(size, 1), MOST);
+  const filter = {
+    offeringId: null,
+    deletedAt: null,
+    ...(mine && { $or: [{ groupIds: { $size: 0 } }, { groupIds: { $in: mine } }] }),
+  };
+  const [docs, total] = await Promise.all([
+    Announcement.find(filter, { title: 1, body: 1, authorId: 1, createdAt: 1 })
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * take)
+      .limit(take)
+      .lean(),
+    Announcement.countDocuments(filter),
+  ]);
+  const authors = await Membership.find(
+    { userId: { $in: docs.map((d) => d.authorId) } },
+    { userId: 1, name: 1 },
+  ).lean();
+  const nameOf = new Map(authors.map((a) => [String(a.userId), a.name]));
+  return {
+    rows: docs.map((d) => ({
+      id: String(d._id),
+      title: d.title,
+      body: docOf(d.body),
+      author: nameOf.get(String(d.authorId)) ?? 'The workspace',
+      createdAt: d.createdAt,
+      // A notice is never taken back: a correction is a new one.
+      canDelete: false,
+    })),
+    total,
+  };
+}

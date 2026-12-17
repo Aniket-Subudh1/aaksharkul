@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { NO_ID, tenantScoped, workspaceKey } from '@/lib/models/tenant';
-import { MEMBERSHIP_STATUSES, MOVE_KEEPS, WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
+import { GROUP_LIMITS, MEMBERSHIP_STATUSES, MOVE_KEEPS, WORKSPACE_LIMITS } from '@/lib/schemas/workspace';
 
 const scopeIds = {
   type: [Schema.Types.ObjectId],
@@ -82,6 +82,12 @@ const membershipSchema = new Schema(
       ),
       default: undefined,
     },
+    // M20 (SMP-15): the groups a student is in, to write to and give tests to; at most 20.
+    groupIds: {
+      type: [Schema.Types.ObjectId],
+      default: [],
+      validate: { validator: (ids: unknown[]) => ids.length <= GROUP_LIMITS.perPerson, message: 'Too many groups.' },
+    },
     // When the person last switched to this workspace; the switcher lists the most recent first.
     lastUsedAt: { type: Date, required: true, default: () => new Date() },
     addedBy: { type: Schema.Types.ObjectId, required: true },
@@ -118,6 +124,8 @@ membershipSchema.index(
 membershipSchema.index({ workspaceId: 1, _id: -1 });
 membershipSchema.index({ workspaceId: 1, roleIds: 1 });
 membershipSchema.index({ workspaceId: 1, departmentId: 1 });
+// M20: a group's people, a notice's readers.
+membershipSchema.index({ workspaceId: 1, groupIds: 1 });
 membershipSchema.index({ workspaceId: 1, batchId: 1, section: 1 });
 // People search. A text index with an equality prefix needs the workspace in every search.
 membershipSchema.index({ workspaceId: 1, name: 'text', email: 'text', rollNo: 'text', loginId: 'text' });

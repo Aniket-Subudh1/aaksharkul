@@ -174,6 +174,51 @@ describe('mail worker', () => {
     expect(sendMail).toHaveBeenCalledTimes(2);
   });
 
+  // M20 T11c (SMP-14).
+  it('sends a notice to two groups once to someone in both, and to no one outside them', async () => {
+    sendMail.mockClear();
+    const { Announcement } = await import('@/lib/models/announcement');
+    const { Notification } = await import('@/lib/models/notification');
+    const student = await m.Role.findOne({ preset: 'student' }, { _id: 1 }).lean();
+    if (!student) throw new Error('no Student role');
+    const [evening, weekend] = [new Types.ObjectId(), new Types.ObjectId()];
+    const people = await m.User.create([
+      { name: 'Both', email: 'both.notice@example.test', status: 'active' },
+      { name: 'Evening', email: 'evening.notice@example.test', status: 'active' },
+      { name: 'Outside', email: 'outside.notice@example.test', status: 'active' },
+    ]);
+    const groupsOf = [[evening, weekend], [evening], []];
+    await m.Membership.create(
+      people.map((p, i) => ({
+        userId: p._id,
+        name: p.name,
+        email: p.email,
+        roleIds: [student._id],
+        groupIds: groupsOf[i],
+        addedBy: p._id,
+      })),
+    );
+    const body = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'At 6 pm.' }] }] };
+    const notice = await Announcement.create({
+      offeringId: null,
+      groupIds: [evening, weekend],
+      authorId: people[0]._id,
+      title: 'Batches move',
+      body,
+    });
+    await (
+      await m
+        .mailQueue()
+        .add('fanout', { kind: 'announcement', announcementId: String(notice._id) }, { jobId: `notice-${notice._id}` })
+    ).waitUntilFinished(events);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(2));
+    const sent = sendMail.mock.calls.map(([message]) => message.to).sort();
+    expect(sent).toEqual(['both.notice@example.test', 'evening.notice@example.test']);
+    expect(sendMail.mock.calls[0][0].text).toContain('posted a notice:');
+    const notices = await Notification.find({ kind: 'notice.posted', href: `/home?notice=${notice._id}` }).lean();
+    expect(notices.map((n) => String(n.userId)).sort()).toEqual([people[0]._id, people[1]._id].map(String).sort());
+  });
+
   it('emails the course plan once to each active student of the offering (COM-01, AC-M02-04)', async () => {
     sendMail.mockClear();
     const departmentId = new Types.ObjectId();

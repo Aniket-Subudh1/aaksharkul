@@ -17,6 +17,7 @@ import { Department } from '@/lib/models/department';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { Enrollment } from '@/lib/models/enrollment';
 import { GradeSheet } from '@/lib/models/grade-sheet';
+import { Group } from '@/lib/models/group';
 import { InternalMark } from '@/lib/models/internal-mark';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
@@ -116,6 +117,7 @@ const models = [
   Setting,
   SyncRun,
   Announcement,
+  Group,
 ];
 
 await db();
