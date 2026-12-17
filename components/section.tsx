@@ -37,7 +37,7 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
   return (
     <div className="grid min-w-0 gap-1">
       <dt className="eyebrow">{label}</dt>
-      <dd className="font-medium break-words">{children}</dd>
+      <dd className="min-w-0 font-medium break-words">{children}</dd>
     </div>
   );
 }

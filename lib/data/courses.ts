@@ -17,6 +17,7 @@ import {
   type ReadinessKey,
   type SessionKind,
 } from '@/lib/domain/catalog';
+import { activeOn } from '@/lib/domain/membership';
 import { Course, type CourseDoc } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
 import { Membership } from '@/lib/models/membership';
@@ -313,7 +314,7 @@ export async function listFacultyMatches(q: string): Promise<FacultyMatch[]> {
   await db();
   const docs = await Membership.find(
     {
-      status: 'active',
+      ...activeOn(new Date()),
       roleIds: { $in: await rolesGranting('courses.create') },
       ...(text.includes('@') ? { email: text.toLowerCase() } : { $text: { $search: text } }),
     },

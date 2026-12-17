@@ -331,6 +331,15 @@ describe('a student signs in with a code (J9)', () => {
       message: `${school?.name} has paused your access. Ask them about it.`,
     });
 
+    // Past a last day (WSP-16), the same.
+    const ended = await makeUser();
+    await Membership.updateOne({ userId: ended._id }, { $set: { endsAt: new Date(Date.now() - 1000) } });
+    otpId = await ask(ended.email);
+    expect(await confirmLearnerCode(form({ otpId, code: await codeOf(ended.email) }))).toMatchObject({
+      code: 'FORBIDDEN',
+      message: `${school?.name} has paused your access. Ask them about it.`,
+    });
+
     const leaving = await makeUser();
     otpId = await ask(leaving.email);
     const code = await codeOf(leaving.email);

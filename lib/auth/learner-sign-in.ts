@@ -8,6 +8,7 @@ import { renameEverywhere } from '@/lib/auth/sign-in';
 import { db, isDuplicateKey } from '@/lib/db';
 import { learnerCodeEmail } from '@/lib/domain/email-templates';
 import { addressUrl } from '@/lib/domain/hosts';
+import { accessOf } from '@/lib/domain/membership';
 import { maskEmail } from '@/lib/domain/test-links';
 import { cleanLoginId } from '@/lib/domain/student-id';
 import { env } from '@/lib/env';
@@ -164,13 +165,15 @@ export async function confirmCode(
   const account = await User.findOne({ email: otp.email }, { status: 1, sessionVersion: 1 }).lean();
   const membership =
     account &&
-    (await withWorkspace(school.id, () => Membership.findOne({ userId: account._id }, { status: 1 }).lean()));
+    (await withWorkspace(school.id, () =>
+      Membership.findOne({ userId: account._id }, { status: 1, endsAt: 1 }).lean(),
+    ));
   const refuse = async (message: string) => {
     await Otp.deleteOne({ _id: otp._id });
     return new AppError('FORBIDDEN', message);
   };
   if (account?.status === 'disabled') throw await refuse('This account has been turned off.');
-  if (membership && membership.status !== 'active') {
+  if (membership && accessOf(membership, new Date()) !== 'active') {
     throw await refuse(`${school.name} has paused your access. Ask them about it.`);
   }
   if (!membership && school.joining === 'added') {
@@ -297,7 +300,9 @@ export async function checkPin(
   ];
   await db();
   const member = loginId
-    ? await withWorkspace(school.id, () => Membership.findOne({ loginId }, { userId: 1, status: 1, pinHash: 1 }).lean())
+    ? await withWorkspace(school.id, () =>
+        Membership.findOne({ loginId }, { userId: 1, status: 1, endsAt: 1, pinHash: 1 }).lean(),
+      )
     : null;
   const matches = await verifyPassword(member?.pinHash ?? (await decoyHash()), pin);
   if (!member?.pinHash || !matches) {
@@ -306,9 +311,9 @@ export async function checkPin(
   await Promise.all(counted.map((c) => c.refund()));
   const account = await User.findById(member.userId, { status: 1, sessionVersion: 1 }).lean();
   if (!account || account.status === 'disabled') throw new AppError('FORBIDDEN', 'This account has been turned off.');
-  if (member.status !== 'active')
-    throw new AppError('FORBIDDEN', `${school.name} has paused your access. Ask them about it.`);
   const now = new Date();
+  if (accessOf(member, now) !== 'active')
+    throw new AppError('FORBIDDEN', `${school.name} has paused your access. Ask them about it.`);
   await Promise.all([
     User.updateOne({ _id: account._id }, { $set: { status: 'active', lastLoginAt: now } }),
     withWorkspace(school.id, () => Membership.updateOne({ _id: member._id }, { $set: { lastUsedAt: now } })),

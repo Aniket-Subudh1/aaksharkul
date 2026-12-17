@@ -150,7 +150,7 @@ If the e-mail already has an active account, step 2 still says "We sent a code",
 
 A row on **People** opens the person in a side panel: name, e-mail, roles, scope, the workspace's details about them (only fields whose module is on), status. **Edit roles** opens a modal with checkboxes of roles (and, when the kind allows a scope, the scope pickers). Other actions: **Send password reset link** (`members.reset`), **Suspend in this workspace** and **Restore** (`members.manage`), **Remove from workspace** (confirm: "Remove Ravi from Asha's Physics Classes? Their submissions and marks stay. They lose access now." Button **Remove Ravi**). The Owner also sees **Make owner** (confirm with their password; they become Admin).
 
-- **Someone who teaches** (WSP-15): the same window first says what is theirs, "Ravi teaches 3 courses, has 5 tests and 120 questions, and hosts 2 meetings to come.", and asks **Who takes over?**: a dropdown with search of the people who can teach, the person acting chosen at first. Button **Remove Ravi and hand over**. Suspending asks the same; the new person is added beside Ravi, so that restoring Ravi changes nothing.
+- **Someone who teaches** (WSP-15): the same window first says what is theirs, "Ravi teaches or helps in 3 courses, has 5 tests and 120 questions, and hosts 2 meetings to come.", and asks **Who takes over?**: a search of the people who can teach, the person acting chosen at first when they can teach. Button **Remove Ravi and hand over**. Suspending asks the same; the new person is added beside Ravi, so that restoring Ravi changes nothing. What names one person only, a question or a catalogue course, waits for Ravi; with nothing else of theirs, suspending asks nothing.
 - **Someone with more power than you** (WSP-14): their panel shows everything and offers no action: "Only someone with the same permissions can change Ravi."
 - **Edit roles** has **Last day (optional)** (WSP-16): a date picker, "They can sign in until the end of this day."
 - **A student** (`members.reset`): **Give a new PIN** (a student with an ID; it signs them out everywhere, and the sheet shows the new one once), or **Give an ID and PIN** (one without).
@@ -614,7 +614,7 @@ export class NoWorkspace extends Error {}
 | `queueHealth()` | `lib/data/platform.ts` (moved from `lib/data/integrations.ts`) | superadmin | |
 | `listMySchools()` (T7b, replaces `listMyLearning`) | `lib/data/learning.ts` | `'account'` | across workspaces: those where the viewer studies, each with its slug, name, kind, courses (three titles and the count); at most 100, the one used last first |
 | `getSignIn(otpId?)` (T7b) | `lib/data/learner-sign-in.ts` | public, on an address | the workspace's name and kind, and the code that waits (its e-mail half hidden, whether the name was asked for) |
-| `whatTheyHold(memberId)` (T8) | `lib/data/members.ts` | `members.manage` | counts of the runs they teach or assist in, courses they coordinate, tests, questions, meetings to come (WSP-15) |
+| `whatTheyHold(memberId)` (T8) | `lib/data/handover.ts` | `members.manage` | counts of the runs they teach or assist in, courses they coordinate, tests, questions, meetings to come (WSP-15). Beside it `addBeside`, `putInPlace` and `takeOut`, which the two actions run in their transaction |
 
 ### 8.5 Actions
 
@@ -627,10 +627,10 @@ All inputs are Zod schemas in `lib/schemas/workspace.ts`. Each writes the audit 
 | `createWorkspace` | same, and the switcher's modal | `'account'` | `{ name }` | limit 5 a day per account; slug; the workspace, its presets, the Owner membership, in one transaction; sets `ws` | `workspace.create` |
 | `addMembers` | `app/(app)/people/actions.ts` | `members.manage` | `{ emails: string (≤ 50 lines), roleId }` | finds or creates accounts (`invited`), memberships; queues e-mails | `member.add` per person |
 | `importMembers` | same | `members.manage` | `{ file }` (≤ 5,000 rows; Individual ≤ 500, §11) | all or nothing, row errors (`csvRejected`); `bulkWrite` in a transaction; e-mails by `fanout` | `member.import` with the count |
-| `changeMemberRoles` | same | `members.manage` | `{ memberId, roleIds, scope }` | Owner role only via transfer; at least one role; scope only for scoped presets | `member.roles` before/after |
+| `changeMemberRoles` | same | `members.manage` | `{ memberId, roleIds, scope, lastDay? }` | Owner role only via transfer; at least one role; scope only for scoped presets; a last day is today or later, or the one already there (WSP-16) | `member.roles` before/after |
 | `changeMemberDetails` | same | `members.manage` | `{ memberId, rollNo?, employeeId?, departmentId?, programId?, batchId?, section? }` | unique per workspace | `member.details` |
 | `setMemberStatus` | same | `members.manage` | `{ memberId, status, heirId? }` | not the Owner; with something to hand over, `heirId` is required and is added beside them (WSP-15) | `member.status` |
-| `removeMember` | same | `members.manage` | `{ memberId, heirId? }` | not the Owner; deletes the membership; enrolments become `dropped`; records stay; with something to hand over, `heirId` takes their place in runs, courses, tests, questions and meetings to come, in the same transaction | `member.remove`, with what was handed to whom |
+| `removeMember` | same | `members.manage` | `{ memberId, heirId? }` | not the Owner; deletes the membership; enrolments become `dropped`; records stay; with something to hand over, `heirId` takes their place in runs, courses, tests, questions and meetings to come, and as guide of the projects in the runs they taught, in the same transaction; the meetings to come they were invited to no longer name them | `member.remove`, with what was handed to whom |
 | `sendMemberReset` | same | `members.reset` | `{ memberId }` | `queueResetLink`; limit 3 an hour per person | — |
 | `transferOwnership` | same | Owner only | `{ memberId, password }` | password checked; swaps Owner and Admin; `ownerId` | `workspace.owner` |
 | `saveRole` | `app/(app)/people/roles/actions.ts` | `roles.manage` | `{ roleId?, basedOn, name, description, permissions }` | ≤ 20 custom; permissions of modules that are on | `role.save` |
@@ -1037,7 +1037,7 @@ In the same commits: 03 §5.2 to §5.8, §6.4, §8.2, §8.3, §8.5 and 02 where 
 Vendor `checkbox` and `radio-group` from shadcn/ui at the pinned version (03 §6.3) in this commit. Check `/people` and `/people/roles` by hand against 04-UX; the automated check (`tests/e2e/ux.spec.ts`) arrives in M20 and includes them.
 
 1. **People and Roles** (J2 steps 1 to 4 and 6, J4, J5): as designed, with `covers` (§10.2) in every action that gives, changes or takes away, and in what each screen offers. The six permissions and three presets go in here; a workspace gets the document of a new preset when it is made or when its kind changes; none is older than them outside a development database, which is seeded again.
-2. **Handing over** (WSP-15, WSP-16): `whatTheyHold`, `heirId`, the last day in `loadViewer` and `workspacesOf`.
+2. **Handing over** (WSP-15, WSP-16): `whatTheyHold`, `heirId`, the last day. As built: `lib/domain/membership.ts` holds the one rule for when a membership gives access (`accessOf`, and `activeOn` for a query), used by the session, both ways of signing in at an address, the switcher, every search for someone to add to something, and a member's personal link to a meeting, which until now went on working after they were suspended or removed. A batch's grade sheet still lists everyone active in it, whatever their last day.
 3. **IDs and PINs** (WSP-04, LRN-07; J2 step 5, J10 step 1): `makeIds`, `giveNewPin`, the sheet.
 4. **E-mail addresses** (WSP-17): J16 and §8.11. Last, because it needs the student's door and People.
 

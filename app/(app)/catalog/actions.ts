@@ -8,7 +8,7 @@ import { action } from '@/lib/action';
 import { writeAudit, type AuditEntry } from '@/lib/audit';
 import { can, requireCourseEditor } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
-import { rolesGranting } from '@/lib/data/members';
+import { canTeach } from '@/lib/data/members';
 import { db, isDuplicateKey } from '@/lib/db';
 import { coNumber, courseMode, nextCoCode, normalizeCode, parseSessionLines } from '@/lib/domain/catalog';
 import { isPermutation } from '@/lib/domain/order';
@@ -579,11 +579,7 @@ export const setCoordinator = action(
     await db();
     const course = await Course.findById(courseId, { coordinatorId: 1 }).lean();
     if (!course) throw new AppError('NOT_FOUND', 'Course not found.');
-    const teachers = await rolesGranting('courses.create');
-    if (
-      coordinatorId &&
-      !(await Membership.exists({ userId: coordinatorId, status: 'active', roleIds: { $in: teachers } }))
-    ) {
+    if (coordinatorId && !(await canTeach(coordinatorId))) {
       throw new AppError('VALIDATION', 'Choose a teacher of this workspace.');
     }
     if (String(course.coordinatorId ?? '') === (coordinatorId ?? '')) return;

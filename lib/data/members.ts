@@ -1,7 +1,9 @@
 import 'server-only';
 import type { Types } from 'mongoose';
 import { db } from '@/lib/db';
+import { activeOn } from '@/lib/domain/membership';
 import { permissionsOf } from '@/lib/domain/permissions';
+import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
 import { MODULE_KEYS } from '@/lib/schemas/modules';
 import type { Permission, PresetKey } from '@/lib/schemas/permissions';
@@ -17,6 +19,12 @@ export async function rolesGranting(permission: Permission, ...presets: PresetKe
       (role) => (role.preset && presets.includes(role.preset)) || permissionsOf([role], MODULE_KEYS).has(permission),
     )
     .map((role) => role._id);
+}
+
+// Whether someone may teach here now: a course's coordinator, and whoever takes over from a person who leaves (WSP-15).
+export async function canTeach(userId: string): Promise<boolean> {
+  const roleIds = { $in: await rolesGranting('courses.create') };
+  return Boolean(await Membership.exists({ userId, roleIds, ...activeOn(new Date()) }));
 }
 
 // The workspace's roles of these presets: those enrolled by roll number or e-mail hold the Student preset, for example.

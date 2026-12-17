@@ -8,6 +8,7 @@ import { rolesGranting } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { formatCredits } from '@/lib/domain/catalog';
+import { activeOn } from '@/lib/domain/membership';
 import { Batch } from '@/lib/models/batch';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
@@ -151,7 +152,7 @@ export async function listDepartmentFaculty(departmentId: string | null): Promis
   if (!departmentId || (departments && !departments.includes(departmentId))) return [];
   await db();
   const docs = await Membership.find(
-    { departmentId, status: 'active', roleIds: { $in: await rolesGranting('courses.create', 'assistant') } },
+    { departmentId, ...activeOn(new Date()), roleIds: { $in: await rolesGranting('courses.create', 'assistant') } },
     { userId: 1, name: 1 },
   )
     .limit(200)

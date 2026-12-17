@@ -7,10 +7,14 @@ import { writeAudit } from '@/lib/audit';
 import { verifyPassword } from '@/lib/auth/password';
 import type { Viewer } from '@/lib/auth/session';
 import { queueResetLink } from '@/lib/auth/tokens';
+import { addBeside, putInPlace, takeOut, whatTheyHold } from '@/lib/data/handover';
+import { canTeach } from '@/lib/data/members';
 import { holdingOf, mayActOn, roleOptions, schoolsOfDepartments } from '@/lib/data/people';
 import { db, isDuplicateKey } from '@/lib/db';
 import { formatCsvErrors, parseMembersCsv } from '@/lib/domain/csv';
+import { activeOn, endOfDay, holdsSentence, lastDayOf, needsHeir } from '@/lib/domain/membership';
 import { covers, grantsOf, type Holding } from '@/lib/domain/permissions';
+import { istDayKey } from '@/lib/domain/time';
 import { AppError, csvRejected } from '@/lib/errors';
 import { Batch } from '@/lib/models/batch';
 import { Department } from '@/lib/models/department';
@@ -31,6 +35,7 @@ import {
   ChangeMemberRolesInput,
   ImportMembersInput,
   MemberRef,
+  RemoveMemberInput,
   SetJoiningInput,
   SetMemberStatusInput,
   TransferOwnershipInput,
@@ -124,7 +129,7 @@ const SCOPE_LATER = 'Add them with another role first, then give this one in Edi
 async function changeable(viewer: Viewer, userId: string) {
   if (userId === viewer.id) throw new AppError('FORBIDDEN', 'You cannot change yourself here.');
   const [member, holding] = await Promise.all([
-    Membership.findOne({ userId }, { name: 1, email: 1, status: 1, roleIds: 1, scope: 1 }).lean(),
+    Membership.findOne({ userId }, { name: 1, email: 1, status: 1, endsAt: 1, roleIds: 1, scope: 1 }).lean(),
     holdingOf(userId),
   ]);
   if (!member || !holding) throw new AppError('NOT_FOUND', 'This person is not in this workspace.');
@@ -133,6 +138,23 @@ async function changeable(viewer: Viewer, userId: string) {
     throw new AppError('FORBIDDEN', `Only someone with the same permissions can change ${member.name}.`);
   }
   return member;
+}
+
+// WSP-15: what someone who leaves has, and who takes it over: someone else here who may teach. Asked for whenever there
+// is something to take over, whatever the screen showed when it was opened.
+async function heirFor(
+  member: { name: string },
+  { memberId, heirId }: { memberId: string; heirId?: string },
+  leaving: 'removed' | 'suspended',
+) {
+  const holds = await whatTheyHold(memberId);
+  if (!needsHeir(holds, leaving)) return null;
+  if (!heirId) {
+    throw new AppError('VALIDATION', holdsSentence(member.name, holds), { heirId: ['Choose who takes over.'] });
+  }
+  if (heirId === memberId) throw invalid({ heirId: [`Choose someone other than ${member.name}.`] });
+  if (!(await canTeach(heirId))) throw invalid({ heirId: ['Choose someone who can teach here.'] });
+  return { heirId, holds };
 }
 
 // J2 steps 2 and 3: e-mails and one role. An e-mail new to the platform becomes an account waiting to be finished;
@@ -292,17 +314,28 @@ export const changeMemberRoles = action(
       throw invalid({ 'roleIds[]': ['Choose schools and departments of this workspace.'] });
     }
     await requireCovers(viewer, { permissions: grantsOf(roles), scope }, 'these roles');
+    const lastDay = member.endsAt ? lastDayOf(member.endsAt) : undefined;
+    // A last day that has passed stays as it is while their roles change.
+    if (input.lastDay && input.lastDay !== lastDay && input.lastDay < istDayKey(new Date())) {
+      throw invalid({ lastDay: ['Choose today or a later day.'] });
+    }
     const roleIds = roles.map((r) => r._id);
     await mongoose.connection.transaction(async (session) => {
-      await Membership.updateOne({ _id: member._id }, { $set: { roleIds, scope } }, { session });
+      await Membership.updateOne(
+        { _id: member._id },
+        input.lastDay
+          ? { $set: { roleIds, scope, endsAt: endOfDay(input.lastDay) } }
+          : { $set: { roleIds, scope }, $unset: { endsAt: 1 } },
+        { session },
+      );
       await writeAudit(
         {
           actorId: viewer.id,
           action: 'member.roles',
           entity: 'user',
           entityId: input.memberId,
-          before: { roleIds: member.roleIds.map(String), scope: member.scope },
-          after: { roleIds: roleIds.map(String), scope },
+          before: { roleIds: member.roleIds.map(String), scope: member.scope, lastDay },
+          after: { roleIds: roleIds.map(String), scope, lastDay: input.lastDay },
         },
         session,
       );
@@ -348,15 +381,18 @@ export const changeMemberDetails = action(
   },
 );
 
-// J5: suspended in this workspace only; the account and its other workspaces are untouched.
+// J5: suspended in this workspace only; the account and its other workspaces are untouched. Someone who teaches is joined
+// by whoever takes over (WSP-15), and keeps everything for the day they are restored.
 export const setMemberStatus = action(
   { input: SetMemberStatusInput, can: 'members.manage' },
-  async ({ memberId, status }, viewer) => {
+  async ({ memberId, status, heirId }, viewer) => {
     await db();
     const member = await changeable(viewer, memberId);
     if (member.status === status) throw new AppError('CONFLICT', `${member.name} is already ${status} here.`);
+    const heir = status === 'suspended' ? await heirFor(member, { memberId, heirId }, 'suspended') : null;
     await mongoose.connection.transaction(async (session) => {
       await Membership.updateOne({ _id: member._id }, { $set: { status } }, { session });
+      if (heir) await addBeside(memberId, heir.heirId, session);
       await writeAudit(
         {
           actorId: viewer.id,
@@ -364,7 +400,7 @@ export const setMemberStatus = action(
           entity: 'user',
           entityId: memberId,
           before: { status: member.status },
-          after: { status },
+          after: { status, ...(heir && { joinedBy: heir.heirId, holds: heir.holds }) },
         },
         session,
       );
@@ -373,12 +409,17 @@ export const setMemberStatus = action(
   },
 );
 
-// J5: out of the workspace now. Their hand-ins, marks and records stay; their enrolments here are dropped.
-export const removeMember = action({ input: MemberRef, can: 'members.manage' }, async ({ memberId }, viewer) => {
+// J5: out of the workspace now. Their hand-ins, marks and records stay; their enrolments here are dropped, and what they
+// taught or owned becomes the new person's in the same step (WSP-15).
+export const removeMember = action({ input: RemoveMemberInput, can: 'members.manage' }, async (input, viewer) => {
+  const { memberId } = input;
   await db();
   const member = await changeable(viewer, memberId);
+  const heir = await heirFor(member, input, 'removed');
   await mongoose.connection.transaction(async (session) => {
     await Membership.deleteOne({ _id: member._id }, { session });
+    if (heir) await putInPlace(memberId, heir.heirId, session);
+    await takeOut(memberId, session);
     await Enrollment.updateMany(
       { studentId: memberId, status: 'active' },
       { $set: { status: 'dropped' } },
@@ -391,6 +432,7 @@ export const removeMember = action({ input: MemberRef, can: 'members.manage' }, 
         entity: 'user',
         entityId: memberId,
         before: { roleIds: member.roleIds.map(String), status: member.status },
+        ...(heir && { after: { handedTo: heir.heirId, holds: heir.holds } }),
       },
       session,
     );
@@ -418,7 +460,7 @@ export const transferOwnership = action(
     if (memberId === viewer.id) throw new AppError('CONFLICT', 'You are the owner already.');
     const [mine, theirs, owner, admin, account] = await Promise.all([
       holdingOf(viewer.id),
-      Membership.findOne({ userId: memberId, status: 'active' }, { name: 1, roleIds: 1 }).lean(),
+      Membership.findOne({ userId: memberId, ...activeOn(new Date()) }, { name: 1, roleIds: 1 }).lean(),
       Role.findOne({ preset: 'owner' }, { _id: 1 }).lean(),
       Role.findOne({ preset: 'admin' }, { _id: 1 }).lean(),
       User.findById(viewer.id, { passwordHash: 1 }).lean(),
@@ -433,7 +475,12 @@ export const transferOwnership = action(
     const theirsNow = [owner._id, ...without(theirs.roleIds, owner._id)];
     await mongoose.connection.transaction(async (session) => {
       await Membership.updateOne({ userId: viewer.id }, { $set: { roleIds: mineNow } }, { session });
-      await Membership.updateOne({ _id: theirs._id }, { $set: { roleIds: theirsNow } }, { session });
+      // An owner has no last day.
+      await Membership.updateOne(
+        { _id: theirs._id },
+        { $set: { roleIds: theirsNow }, $unset: { endsAt: 1 } },
+        { session },
+      );
       await Workspace.updateOne({ _id: here(viewer).id }, { $set: { ownerId: memberId } }, { session });
       await writeAudit(
         {

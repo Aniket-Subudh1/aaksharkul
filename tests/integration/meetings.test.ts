@@ -41,6 +41,7 @@ import { Attendance } from '@/lib/models/attendance';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { PollAnswer } from '@/lib/models/poll-answer';
@@ -131,7 +132,7 @@ let computeEvents: QueueEvents;
 beforeAll(async () => {
   await db();
   await Promise.all(
-    [Attendance, AuditLog, Enrollment, LiveSession, Notification, Offering, PollAnswer].map(async (m) => {
+    [Attendance, AuditLog, Enrollment, LiveSession, Membership, Notification, Offering, PollAnswer].map(async (m) => {
       await m.createCollection();
       await m.createIndexes();
     }),
@@ -279,6 +280,11 @@ describe('scheduling a meeting (M03c T4)', () => {
       data: [{ id: String(w.taught._id), staff: false }],
     });
     expect(await findPeople({ q: w.untaught.email })).toMatchObject({ ok: true, data: [] });
+    await Membership.updateOne({ userId: w.taught._id }, { $set: { rollNo: '24CSE1187' } });
+    expect(await findPeople({ q: '24cse1187' })).toMatchObject({
+      ok: true,
+      data: [{ id: String(w.taught._id), detail: '24CSE1187' }],
+    });
     expect(await findPeople({ q: w.taught.email, scope: 'staff' })).toMatchObject({ ok: true, data: [] });
     expect(await findPeople({ q: w.colleague.email, scope: 'staff' })).toMatchObject({
       ok: true,

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Email } from '@/lib/schemas/auth';
-import { objectId } from '@/lib/schemas/common';
+import { istDate, objectId } from '@/lib/schemas/common';
 import { isPermission, PERMISSION_KEYS, PRESET_KEYS, type Permission } from '@/lib/schemas/permissions';
 import { csvFile } from '@/lib/schemas/structure';
 
@@ -101,6 +101,7 @@ export const MemberCsvRow = z.object({
 export type MemberCsvRow = z.infer<typeof MemberCsvRow>;
 
 export const MemberRef = z.object({ memberId: objectId });
+export const RemoveMemberInput = z.object({ memberId: objectId, heirId: objectId.optional() });
 export const ChangeMemberRolesInput = z.object({
   memberId: objectId,
   'roleIds[]': z.preprocess(
@@ -112,6 +113,8 @@ export const ChangeMemberRolesInput = z.object({
   ),
   'schoolIds[]': ids(WORKSPACE_LIMITS.scopeIds, `Choose at most ${WORKSPACE_LIMITS.scopeIds} schools.`),
   'departmentIds[]': ids(WORKSPACE_LIMITS.scopeIds, `Choose at most ${WORKSPACE_LIMITS.scopeIds} departments.`),
+  // An empty box is no last day.
+  lastDay: z.preprocess((value) => value || undefined, istDate.optional()),
 });
 export const ChangeMemberDetailsInput = z.object({
   memberId: objectId,
@@ -122,7 +125,11 @@ export const ChangeMemberDetailsInput = z.object({
   batchId: optionalId,
   section: optionalText(10).transform((v) => v?.toUpperCase()),
 });
-export const SetMemberStatusInput = z.object({ memberId: objectId, status: z.enum(MEMBERSHIP_STATUSES) });
+export const SetMemberStatusInput = z.object({
+  memberId: objectId,
+  status: z.enum(MEMBERSHIP_STATUSES),
+  heirId: objectId.optional(),
+});
 export const TransferOwnershipInput = z.object({
   memberId: objectId,
   password: z.string().min(1, 'Enter your password.').max(128),

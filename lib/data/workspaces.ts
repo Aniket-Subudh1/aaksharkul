@@ -4,6 +4,7 @@ import { cache } from 'react';
 import mongoose, { Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { db, isDuplicateKey } from '@/lib/db';
+import { activeOn } from '@/lib/domain/membership';
 import { presetsOf, visibleInSwitcher } from '@/lib/domain/permissions';
 import { slugFromName } from '@/lib/domain/workspace';
 import { AppError } from '@/lib/errors';
@@ -102,7 +103,7 @@ export async function enterWorkspace(userId: string, slug: string): Promise<{ id
   const id = String(workspace._id);
   const member = await withWorkspace(id, () =>
     Membership.findOneAndUpdate(
-      { userId, status: 'active' },
+      { userId, ...activeOn(new Date()) },
       { $set: { lastUsedAt: new Date() } },
       { projection: { _id: 1 } },
     ).lean(),
@@ -136,7 +137,7 @@ export const workspacesOf = cache(async (userId: string): Promise<MyWorkspace[]>
   await db();
   return acrossWorkspaces(async () => {
     const memberships = await Membership.find(
-      { userId, status: 'active' },
+      { userId, ...activeOn(new Date()) },
       { workspaceId: 1, roleIds: 1, candidate: 1 },
     )
       .sort({ lastUsedAt: -1 })

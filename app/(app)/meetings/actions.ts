@@ -51,9 +51,11 @@ const distinct = (ids: string[], without: string[]) => [...new Set(ids)].filter(
 // Meetings search for hosts; the teacher and assistant pickers ('faculty') for whoever teaches or runs courses.
 export const findPeople = action({ input: FindPeople, can: 'member' }, async ({ q, scope }, viewer) => {
   const allowed =
-    scope === 'faculty'
-      ? viewer.permissions.has('courses.create') || viewer.permissions.has('courses.manage')
-      : viewer.permissions.has('meetings.host');
+    scope === 'heir'
+      ? viewer.permissions.has('members.manage')
+      : scope === 'faculty'
+        ? viewer.permissions.has('courses.create') || viewer.permissions.has('courses.manage')
+        : viewer.permissions.has('meetings.host');
   if (!allowed) throw new AppError('FORBIDDEN', 'You do not have access to this action.');
   return searchPeople(viewer, q, scope);
 });

@@ -8,6 +8,7 @@ import { isValidObjectId, type Types } from 'mongoose';
 import { requestHost } from '@/lib/auth/host';
 import { db } from '@/lib/db';
 import { sessionCookie } from '@/lib/domain/hosts';
+import { accessOf, activeOn } from '@/lib/domain/membership';
 import { permissionsOf, visibleInSwitcher, type Scope } from '@/lib/domain/permissions';
 import { ADDRESS_SESSION_SEC, sessionAge } from '@/lib/domain/session-age';
 import { env } from '@/lib/env';
@@ -92,7 +93,9 @@ export async function signIn(user: { id: string; sessionVersion: number }): Prom
   if (s.uid !== user.id || !s.ws) {
     await db();
     const last = await acrossWorkspaces(() =>
-      Membership.findOne({ userId: user.id, status: 'active' }, { workspaceId: 1 }).sort({ lastUsedAt: -1 }).lean(),
+      Membership.findOne({ userId: user.id, ...activeOn(new Date()) }, { workspaceId: 1 })
+        .sort({ lastUsedAt: -1 })
+        .lean(),
     );
     if (last) s.ws = String(last.workspaceId);
     else delete s.ws;
@@ -126,9 +129,11 @@ export async function lostAccess(school: { id: string }): Promise<'paused' | 're
   const [place, s] = await Promise.all([requestHost(), session()]);
   if (!s.uid || !s.h || s.h !== place?.host) return null;
   const uid = s.uid;
-  const member = await withWorkspace(school.id, () => Membership.findOne({ userId: uid }, { status: 1 }).lean());
+  const member = await withWorkspace(school.id, () =>
+    Membership.findOne({ userId: uid }, { status: 1, endsAt: 1 }).lean(),
+  );
   if (!member) return 'removed';
-  return member.status === 'active' ? null : 'paused';
+  return accessOf(member, new Date()) === 'active' ? null : 'paused';
 }
 
 // T7b: an action on a workspace's address keeps its session going once it is old enough (`sessionAge`).
@@ -208,7 +213,7 @@ const works = (
 // `ws` says: the next one where they do more, or none (they study at the address). The student app's token (`learner`)
 // is exactly such a membership, and keeps it.
 async function mainPlace(uid: string, ws: string | undefined, learner: boolean) {
-  const own = { userId: uid, status: 'active' as const };
+  const own = { userId: uid, ...activeOn(new Date()) };
   const pick = (filter: typeof own & { workspaceId?: string }) =>
     Membership.findOne(filter, MEMBER_FIELDS).sort({ lastUsedAt: -1 }).lean();
   const membership = await acrossWorkspaces(
@@ -237,7 +242,7 @@ async function addressPlace(uid: string, slug: string) {
   if (!workspace) return null;
   const id = String(workspace._id);
   const membership = await withWorkspace(id, () =>
-    Membership.findOne({ userId: uid, status: 'active' }, MEMBER_FIELDS).lean(),
+    Membership.findOne({ userId: uid, ...activeOn(new Date()) }, MEMBER_FIELDS).lean(),
   );
   return membership && { workspace, membership, roles: await rolesOf(id, membership.roleIds) };
 }
@@ -314,7 +319,7 @@ export async function requireViewer(can: Gate): Promise<Viewer> {
   if (!viewer) redirect('/login');
   if (can === 'account') return viewer;
   if (!viewer.workspace) {
-    const studies = await acrossWorkspaces(() => Membership.exists({ userId: viewer.id, status: 'active' }));
+    const studies = await acrossWorkspaces(() => Membership.exists({ userId: viewer.id, ...activeOn(new Date()) }));
     redirect(studies ? '/learning' : '/signup?step=workspace');
   }
   if (can !== 'member' && !viewer.permissions.has(can)) redirect('/home');

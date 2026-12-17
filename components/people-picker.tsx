@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import { XIcon } from '@phosphor-icons/react';
 import { findPeople } from '@/app/(app)/meetings/actions';
+import { cn } from '@/lib/cn';
 import type { Person } from '@/lib/data/meetings';
 import type { PEOPLE_SCOPES } from '@/lib/schemas/live';
 
@@ -31,7 +32,9 @@ export function PeoplePicker({
   });
   const listId = useId();
   const text = q.trim();
-  const full = chosen.length >= max;
+  // Where one person is asked for, finding another replaces them.
+  const one = max === 1;
+  const full = !one && chosen.length >= max;
 
   // A search waits for a pause in typing; only the answer to the latest text is shown.
   useEffect(() => {
@@ -59,7 +62,7 @@ export function PeoplePicker({
 
   const options = found.q === text ? found.people.filter((p) => !chosen.some((c) => c.id === p.id)) : [];
   const pick = (person: Person) => {
-    setChosen([...chosen, person]);
+    setChosen(one ? [person] : [...chosen, person]);
     setQ('');
   };
 
@@ -96,7 +99,7 @@ export function PeoplePicker({
           aria-expanded={options.length > 0}
           aria-controls={listId}
           aria-label={placeholder}
-          placeholder={full ? `At most ${max}` : placeholder}
+          placeholder={full ? `At most ${max}` : one && chosen.length > 0 ? 'Search for someone else' : placeholder}
           className="placeholder:text-muted-foreground h-6 min-w-40 flex-1 bg-transparent px-1 text-sm outline-none"
         />
       </div>
@@ -104,7 +107,11 @@ export function PeoplePicker({
         <ul
           id={listId}
           role="listbox"
-          className="bg-popover text-popover-foreground ring-foreground/10 absolute top-full z-10 mt-1 grid w-full rounded-md p-1 shadow-md ring-1"
+          // For one person the dialog is short, so the list makes it taller instead of being cut off by its buttons.
+          className={cn(
+            'bg-popover text-popover-foreground ring-foreground/10 grid w-full rounded-md p-1 shadow-md ring-1',
+            one ? 'max-h-60 overflow-y-auto' : 'absolute top-full z-10 mt-1',
+          )}
         >
           {options.map((p) => (
             <li key={p.id} role="option" aria-selected="false">

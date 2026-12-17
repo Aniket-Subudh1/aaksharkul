@@ -20,6 +20,7 @@ import {
   type RoomPoll,
 } from '@/lib/data/live';
 import { rolesGranting } from '@/lib/data/members';
+import { activeOn } from '@/lib/domain/membership';
 import { contactOf } from '@/lib/domain/student-id';
 import { db } from '@/lib/db';
 import { joinToken, recordingEnabled } from '@/lib/integrations/live';
@@ -89,30 +90,29 @@ const personOf = (p: Candidate, hosts: Types.ObjectId[]): Person => ({
   staff: holds(p, hosts),
 });
 
-// The people picker (T4): an email or roll number finds that person; words find names (the memberships' text index).
+// The people picker (T4): an email finds that person; a roll number or words search the memberships' text index, closest
+// first.
 // Ten at most; co-hosts are hosts only, an offering's teachers and assistants are those who may teach (`courses.create`)
-// or hold the Assistant preset. The viewer is left out, except as a teacher.
+// or hold the Assistant preset, and an heir (WSP-15) is one who may teach. The viewer is left out, except as a teacher.
 export async function findPeople(viewer: Viewer, q: string, scope: PeopleScope): Promise<Person[]> {
   await db();
-  const match = q.includes('@')
-    ? { email: q.toLowerCase() }
-    : /\d/.test(q)
-      ? { $or: [{ rollNo: q.toUpperCase() }, { $text: { $search: q } }] }
-      : { $text: { $search: q } };
-  const [hosts, teachers] = await Promise.all([
+  const match = q.includes('@') ? { email: q.toLowerCase() } : { $text: { $search: q } };
+  const teaching = scope === 'faculty' || scope === 'heir';
+  const [hosts, roles] = await Promise.all([
     rolesGranting('meetings.host'),
-    rolesGranting('courses.create', 'assistant'),
+    teaching ? rolesGranting('courses.create', ...(scope === 'faculty' ? (['assistant'] as const) : [])) : null,
   ]);
   const found = await Membership.find(
     {
       ...match,
-      status: 'active',
+      ...activeOn(new Date()),
       candidate: false,
-      ...(scope === 'all' ? {} : { roleIds: { $in: scope === 'staff' ? hosts : teachers } }),
-      ...(scope === 'faculty' ? {} : { userId: { $ne: new Types.ObjectId(viewer.id) } }),
+      ...(scope === 'all' ? {} : { roleIds: { $in: roles ?? hosts } }),
+      ...(teaching ? {} : { userId: { $ne: new Types.ObjectId(viewer.id) } }),
     },
     CANDIDATE_FIELDS,
   )
+    .sort('$text' in match ? { score: { $meta: 'textScore' } } : {})
     .limit(30)
     .lean<Candidate[]>();
   const shown = scope === 'all' ? await invitable(viewer, found, hosts) : found;
@@ -130,7 +130,7 @@ export async function matchPeople(viewer: Viewer, keys: string[]): Promise<{ key
     Membership.find(
       {
         $or: [{ email: { $in: emails } }, { rollNo: { $in: rollNos } }],
-        status: 'active',
+        ...activeOn(new Date()),
         candidate: false,
         userId: { $ne: new Types.ObjectId(viewer.id) },
       },
@@ -152,7 +152,7 @@ export async function requireInvitable(viewer: Viewer, coHostIds: string[], memb
   if (ids.length === 0) return [];
   const [hosts, found] = await Promise.all([
     rolesGranting('meetings.host'),
-    Membership.find({ userId: { $in: ids }, status: 'active' }, CANDIDATE_FIELDS).lean<Candidate[]>(),
+    Membership.find({ userId: { $in: ids }, ...activeOn(new Date()) }, CANDIDATE_FIELDS).lean<Candidate[]>(),
   ]);
   const allowed = await invitable(viewer, found, hosts);
   const ok = new Set(allowed.map((p) => String(p.userId)));
@@ -446,14 +446,16 @@ export async function findLinkedMeeting(token: string) {
     return { doc: { ...doc, meeting: doc.meeting }, person };
   }
   const userId = new Types.ObjectId(holder.userId);
-  const [doc, user] = await Promise.all([
+  const [doc, user, member] = await Promise.all([
     LiveSession.findOne(
       { _id: holder.sessionId, kind: 'meeting', $or: [{ 'meeting.hostIds': userId }, { 'meeting.memberIds': userId }] },
       fields,
     ).lean(),
     User.findOne({ _id: userId, status: { $ne: 'disabled' } }, { name: 1, email: 1 }).lean(),
+    // The link opens without signing in, so it closes with their place in the workspace.
+    Membership.exists({ userId, ...activeOn(new Date()) }),
   ]);
-  if (!doc?.meeting || !user) return null;
+  if (!doc?.meeting || !user || !member) return null;
   const person = { kind: 'member' as const, id: holder.userId, name: user.name, email: user.email ?? null };
   return { doc: { ...doc, meeting: doc.meeting }, person };
 }

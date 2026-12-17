@@ -40,6 +40,9 @@ const membershipSchema = new Schema(
     },
     // Suspended in this workspace only; the account itself is untouched.
     status: { type: String, enum: MEMBERSHIP_STATUSES, required: true, default: 'active' },
+    // T8 (WSP-16): the end of their last day in India; after it they have no access, as if suspended. Read with
+    // `activeOn` or `accessOf` (lib/domain/membership), never `status` alone, wherever a membership lets someone in.
+    endsAt: { type: Date },
     // The workspace's details about the person, asked only when the structure module is on.
     rollNo: { type: String, trim: true, maxlength: 30 },
     employeeId: { type: String, trim: true, maxlength: 30 },

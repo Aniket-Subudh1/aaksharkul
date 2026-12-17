@@ -8,17 +8,23 @@ import {
   transferOwnership,
 } from './actions';
 import { RoleChoice } from './role-choice';
-import { ActionForm, Field } from '@/components/action-form';
+import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon } from '@/components/page-icon';
 import { PasswordInput } from '@/components/password-input';
+import { PeoplePicker } from '@/components/people-picker';
 import { Fact } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { Viewer } from '@/lib/auth/session';
+import { whatTheyHold } from '@/lib/data/handover';
+import type { Person } from '@/lib/data/meetings';
+import { canTeach } from '@/lib/data/members';
 import { getMemberPlaces, type MemberDetail, type MemberPlaces, type RoleOption } from '@/lib/data/people';
-import { formatDateTime } from '@/lib/format';
+import { holdsSentence, needsHeir, type Holds } from '@/lib/domain/membership';
+import { istDateToDate, istDayKey } from '@/lib/domain/time';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 // J5: one person, read-only, with what the viewer may do about them. Nothing is offered on oneself, on the owner, or on
 // someone who holds more than the viewer (WSP-14).
@@ -36,7 +42,13 @@ export async function MemberPanel({
   const manages = person.changeable && viewer.permissions.has('members.manage');
   const resets = person.changeable && person.email !== null && viewer.permissions.has('members.reset');
   const owns = viewer.membership?.presets.includes('owner') ?? false;
-  const places = manages ? await getMemberPlaces() : null;
+  const [places, holds, teaches] = await Promise.all([
+    manages ? getMemberPlaces() : null,
+    manages ? whatTheyHold(person.id) : null,
+    manages ? canTeach(viewer.id) : false,
+  ]);
+  // Chosen at first to take over (J5): whoever is acting, when they can teach.
+  const me = teaches ? [{ id: viewer.id, name: viewer.name, detail: viewer.email ?? '', staff: true }] : [];
   const { details } = person;
   const limits = [...person.schools, ...person.departments].map((x) => x.name);
   return (
@@ -44,6 +56,7 @@ export async function MemberPanel({
       <Block title="Roles" action={places && <EditRoles person={person} roles={roles} places={places} />}>
         <Fact label="Holds">{person.roleNames.join(', ')}</Fact>
         {limits.length > 0 && <Fact label="Only in">{limits.join(', ')}</Fact>}
+        {person.lastDay && <Fact label="Last day">{formatDate(istDateToDate(person.lastDay))}</Fact>}
       </Block>
       <Block title="Signing in">
         <Fact label={person.email ? 'E-mail' : 'ID'}>{person.email ?? person.loginId}</Fact>
@@ -87,39 +100,16 @@ export async function MemberPanel({
             </ActionForm>
           )}
           {manages && owns && person.status === 'active' && <MakeOwner person={person} here={here} />}
-          {manages && (
-            <ActionForm
-              action={setMemberStatus}
-              submitLabel={person.status === 'suspended' ? 'Restore' : 'Suspend in this workspace'}
-              submitVariant="outline"
-              submitSize="sm"
-              confirm={
-                person.status === 'suspended'
-                  ? undefined
-                  : {
-                      title: `Suspend ${person.name}?`,
-                      message: `They cannot use ${here} until you restore them. Nothing of theirs is deleted.`,
-                    }
-              }
-            >
+          {holds && person.status === 'suspended' && (
+            <ActionForm action={setMemberStatus} submitLabel="Restore" submitVariant="outline" submitSize="sm">
               <input type="hidden" name="memberId" value={person.id} />
-              <input type="hidden" name="status" value={person.status === 'suspended' ? 'active' : 'suspended'} />
+              <input type="hidden" name="status" value="active" />
             </ActionForm>
           )}
-          {manages && (
-            <ActionForm
-              action={removeMember}
-              submitLabel={`Remove ${person.name}`}
-              submitVariant="destructive"
-              submitSize="sm"
-              confirm={{
-                title: `Remove ${person.name} from ${here}?`,
-                message: 'Their submissions and marks stay. They lose access now.',
-              }}
-            >
-              <input type="hidden" name="memberId" value={person.id} />
-            </ActionForm>
+          {holds && (person.status === 'active' || person.status === 'invited') && (
+            <Suspend person={person} here={here} holds={holds} me={me} />
           )}
+          {holds && <Remove person={person} here={here} holds={holds} me={me} />}
         </div>
       )}
       {!person.changeable && (
@@ -154,6 +144,7 @@ const Edit = ({ label }: { label: string }) => (
 );
 
 function EditRoles({ person, roles, places }: { person: MemberDetail; roles: RoleOption[]; places: MemberPlaces }) {
+  const today = istDayKey(new Date());
   return (
     <FormDialog
       trigger={<Edit label="Edit roles" />}
@@ -173,6 +164,16 @@ function EditRoles({ person, roles, places }: { person: MemberDetail; roles: Rol
         inSchools={person.schools.map((s) => s.id)}
         inDepartments={person.departments.map((d) => d.id)}
       />
+      <Field name="lastDay" label="Last day (optional)" hint="They can sign in until the end of this day.">
+        <Input
+          name="lastDay"
+          type="date"
+          // One that has passed may stay as it is.
+          min={person.lastDay && person.lastDay < today ? person.lastDay : today}
+          defaultValue={person.lastDay ?? ''}
+          className="sm:w-48"
+        />
+      </Field>
     </FormDialog>
   );
 }
@@ -217,6 +218,102 @@ function EditDetails({ person, places }: { person: MemberDetail; places: MemberP
         </Field>
       </div>
     </FormDialog>
+  );
+}
+
+type Leaving = { person: MemberDetail; here: string; holds: Holds; me: Person[] };
+
+function Suspend({ person, here, holds, me }: Leaving) {
+  const label = 'Suspend in this workspace';
+  const title = `Suspend ${person.name}?`;
+  const message = `They cannot use ${here} until you restore them. Nothing of theirs is deleted.`;
+  const fields = (
+    <>
+      <input type="hidden" name="memberId" value={person.id} />
+      <input type="hidden" name="status" value="suspended" />
+    </>
+  );
+  if (!needsHeir(holds, 'suspended')) {
+    return (
+      <ActionForm
+        action={setMemberStatus}
+        submitLabel={label}
+        submitVariant="outline"
+        submitSize="sm"
+        confirm={{ title, message }}
+      >
+        {fields}
+      </ActionForm>
+    );
+  }
+  return (
+    <FormDialog
+      trigger={<Edit label={label} />}
+      icon={<PageIcon name="users" className="size-8" />}
+      title={title}
+      description={message}
+      action={setMemberStatus}
+      submitLabel={`Suspend ${person.name}`}
+      successMessage={`${person.name} is suspended.`}
+    >
+      {fields}
+      <p className="text-sm leading-relaxed">{holdsSentence(person.name, holds)}</p>
+      <WhoTakesOver
+        me={me}
+        hint={`They work beside ${person.name}, who keeps everything for the day you restore them.`}
+      />
+    </FormDialog>
+  );
+}
+
+function Remove({ person, here, holds, me }: Leaving) {
+  const label = `Remove ${person.name}`;
+  const title = `Remove ${person.name} from ${here}?`;
+  const message = 'Their submissions and marks stay. They lose access now.';
+  const id = <input type="hidden" name="memberId" value={person.id} />;
+  if (!needsHeir(holds, 'removed')) {
+    return (
+      <ActionForm
+        action={removeMember}
+        submitLabel={label}
+        submitVariant="destructive"
+        submitSize="sm"
+        confirm={{ title, message }}
+      >
+        {id}
+      </ActionForm>
+    );
+  }
+  return (
+    <FormDialog
+      trigger={
+        <Button variant="destructive" size="sm">
+          {label}
+        </Button>
+      }
+      icon={<PageIcon name="users" className="size-8" />}
+      title={title}
+      description={message}
+      action={removeMember}
+      submitLabel={`Remove ${person.name} and hand over`}
+      submitVariant="destructive"
+      successMessage={`${person.name} is removed.`}
+    >
+      {id}
+      <p className="text-sm leading-relaxed">{holdsSentence(person.name, holds)}</p>
+      <WhoTakesOver me={me} hint="All of it becomes theirs." />
+    </FormDialog>
+  );
+}
+
+function WhoTakesOver({ me, hint }: { me: Person[]; hint: string }) {
+  return (
+    <div className="grid gap-2">
+      <span className="text-sm font-medium">Who takes over?</span>
+      <PeoplePicker name="heirId" initial={me} max={1} scope="heir" placeholder="Search people who can teach" />
+      <p className="text-muted-foreground text-xs leading-relaxed">{hint}</p>
+      <FieldErrors name="heirId" />
+    </div>
   );
 }
 

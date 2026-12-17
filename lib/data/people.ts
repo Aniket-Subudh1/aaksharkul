@@ -2,6 +2,7 @@ import 'server-only';
 import { isValidObjectId, Types } from 'mongoose';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
+import { accessOf, lastDayOf } from '@/lib/domain/membership';
 import { covers, grantsOf, type Holding, type Scope } from '@/lib/domain/permissions';
 import { contactOf } from '@/lib/domain/student-id';
 import { Batch } from '@/lib/models/batch';
@@ -20,7 +21,13 @@ import type { Joining } from '@/lib/schemas/workspace';
 
 // M19 T8 (J2, J5, §7.3): People. Apart from lib/data/members.ts, which the worker reads and which therefore never
 // imports the session. An account's status shows beside the membership's: invited, until they sign in.
-export type MemberStatus = 'invited' | 'active' | 'suspended';
+export type MemberStatus = 'invited' | 'active' | 'suspended' | 'ended';
+
+// What the workspace says first (suspended, or past their last day), then whether they have ever signed in.
+function statusOf(member: { status: string; endsAt?: Date | null }, invited: boolean): MemberStatus {
+  const access = accessOf(member, new Date());
+  return access === 'active' && invited ? 'invited' : access;
+}
 
 export type MemberRow = {
   id: string;
@@ -60,7 +67,7 @@ export async function listMembers(filter: {
     ...(filter.roleId && isValidObjectId(filter.roleId) ? { roleIds: new Types.ObjectId(filter.roleId) } : {}),
   };
   const [docs, total, roles] = await Promise.all([
-    Membership.find(query, { userId: 1, name: 1, email: 1, loginId: 1, roleIds: 1, status: 1 })
+    Membership.find(query, { userId: 1, name: 1, email: 1, loginId: 1, roleIds: 1, status: 1, endsAt: 1 })
       .sort('$text' in query ? { score: { $meta: 'textScore' }, _id: -1 } : { _id: -1 })
       .skip((filter.page - 1) * pageSize)
       .limit(pageSize)
@@ -80,7 +87,7 @@ export async function listMembers(filter: {
       name: m.name,
       contact: contactOf(m),
       roleNames: m.roleIds.flatMap((id) => nameOf.get(String(id)) ?? []),
-      status: m.status === 'suspended' ? 'suspended' : invited.has(String(m.userId)) ? 'invited' : 'active',
+      status: statusOf(m, invited.has(String(m.userId))),
     })),
     total,
   };
@@ -133,6 +140,8 @@ export type MemberDetail = MemberRow & {
   // The schools and departments their roles are limited to (01 §7.4); none is the whole workspace.
   schools: Named[];
   departments: Named[];
+  // YYYY-MM-DD in India (WSP-16).
+  lastDay: string | null;
   // The workspace's details about them, shown when `structure` is on.
   details: {
     rollNo: string | null;
@@ -188,7 +197,8 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
     roleNames: held.map((r) => r.name),
     roleIds: held.map((r) => r.id),
     owner: holding.owner === true,
-    status: member.status === 'suspended' ? 'suspended' : user.status === 'invited' ? 'invited' : 'active',
+    status: statusOf(member, user.status === 'invited'),
+    lastDay: member.endsAt ? lastDayOf(member.endsAt) : null,
     schools: schools.map((s) => ({ id: String(s._id), name: s.name })),
     departments: departments.map((d) => ({ id: String(d._id), name: d.name })),
     details: {

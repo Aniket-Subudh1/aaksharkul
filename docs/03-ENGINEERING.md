@@ -517,7 +517,7 @@ Every change to a mark, attendance record, scheme, lock or sync is audited, in t
 | Area | Actions | Before and after |
 |---|---|---|
 | Accounts | `user.sessions_revoked`, `user.password_changed`, `user.github_linked`, `user.github_unlinked` | The GitHub login; never the password |
-| People and roles (M19 T8) | `member.add`, `member.import` (one per file, with counts), `member.roles`, `member.details`, `member.status`, `member.remove`, `role.save`, `role.delete`, `workspace.owner`, `workspace.joining` | Roles with their scope, details, status; a role's name and permissions |
+| People and roles (M19 T8) | `member.add`, `member.import` (one per file, with counts), `member.roles`, `member.details`, `member.status`, `member.remove`, `role.save`, `role.delete`, `workspace.owner`, `workspace.joining` | Roles with their scope and last day, details, status; who took over from someone suspended or removed, and how much; a role's name and permissions |
 | Settings | `settings.updated` (entity `<key>_settings`) | The changed fields |
 | Catalogue | `course.created`, `course.updated`, `course.coordinator_changed`, `course.content_changed`, `course.cos_changed`, `course.map_changed`, `programme.outcomes_changed`, `programme.curriculum_changed` | The changed part; a deleted outcome records what it took with it |
 | Classes | `offering.faculty_changed`, `offering.assistants_changed`, `offering.evaluation_refreshed`, `offering.deleted`, `enrollment.changed`, `plan.published`, `lesson.deleted` | Ids, counts, version, title |
@@ -684,7 +684,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `meeting-dialog` (server), `meeting-people` (client) | `MeetingDialog`; `MeetingPeople` | Schedules or edits a meeting; its people field | `/meetings`, `/meetings/[meetingId]` |
 | `page-header`, `page-icon`, `section` (server) | `PageHeader`; `PageIcon`, `pageIcons`, `PageIconName`; `Section`, `Fact` | Title, mark, description, actions; the page marks; a titled section and a label-value line | Most pages |
 | `password-input` (client) | `PasswordInput` | Password with Show | `/profile`, `/login`, `/reset-password`, `/t/[token]` |
-| `people-picker` (client) | `PeoplePicker` | Finds and picks people | `/admin/offerings`, `…/people` |
+| `people-picker` (client) | `PeoplePicker` | Finds and picks people; where one is asked for, another replaces them | `/admin/offerings`, `…/people`, `/people` |
 | `rich-text-editor`, `rich-text-editor-tiptap` (client); `rich-text-view` (server) | `RichTextEditor`; `TiptapEditor`; `RichTextView` | Loads the editor on demand; the editor; renders stored rich text | Editor: `…/content`, `…/content/[lessonId]`, `…/plan`, project pages, builder, runner, `QuestionDialog`. View: `…/content/[lessonId]`, `…/plan`, attempt, builder, overview, `GradingPage` |
 | `row-menu` (client) | `RowMenu`, `RowMenuItem` | A row's ⋮ menu | `/admin/offerings`, `…/content`, `…/content/[lessonId]`, `…/live`, `…/people`, `…/plan`; in builder, `AssessmentLists`, `CourseOutcomes`, `CourseSyllabus`, `LiveMonitor`, `QuestionBank` |
 | `settings-tables` (client) | `GradeScaleEditor`, `LanguagesEditor` | Table editors in settings | `/admin/settings/[key]` |

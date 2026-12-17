@@ -141,13 +141,16 @@ describe('signing in with an ID and a PIN (J10)', () => {
 
   it('tells a paused student so, only after the right PIN', async () => {
     const { user, loginId, pin } = await makeIdStudent();
-    await Membership.updateOne({ userId: user._id }, { $set: { status: 'suspended' } });
     atAddress(slug);
-    expect(await pinSignIn(form({ loginId, pin: otherPin(pin) }))).toMatchObject(WRONG);
-    expect(await pinSignIn(form({ loginId, pin }))).toMatchObject({
-      code: 'FORBIDDEN',
-      message: expect.stringMatching(/has paused your access\. Ask them about it\.$/),
-    });
+    // Suspended, or past a last day (WSP-16).
+    for (const paused of [{ status: 'suspended' }, { status: 'active', endsAt: new Date(Date.now() - 1000) }]) {
+      await Membership.updateOne({ userId: user._id }, { $set: paused });
+      expect(await pinSignIn(form({ loginId, pin: otherPin(pin) }))).toMatchObject(WRONG);
+      expect(await pinSignIn(form({ loginId, pin }))).toMatchObject({
+        code: 'FORBIDDEN',
+        message: expect.stringMatching(/has paused your access\. Ask them about it\.$/),
+      });
+    }
   });
 
   it('allows a network 100 wrong PINs a quarter-hour, then refuses it; right ones are not counted', async () => {

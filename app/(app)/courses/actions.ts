@@ -10,6 +10,7 @@ import { canAtRun, requireTeach } from '@/lib/auth/access';
 import { presetRoles, rolesGranting } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { formatCsvErrors, parseEnrollmentCsv, type CsvError } from '@/lib/domain/csv';
+import { activeOn } from '@/lib/domain/membership';
 import { parseKey } from '@/lib/domain/uploads';
 import { AppError, csvRejected } from '@/lib/errors';
 import { deleteObjects } from '@/lib/integrations/storage';
@@ -52,7 +53,7 @@ export const changeEnrollments = action(
     const students = await Membership.find(
       {
         rollNo: { $in: parsed.rows.map((r) => r.rollNo) },
-        status: 'active',
+        ...activeOn(new Date()),
         roleIds: { $in: await presetRoles('student') },
       },
       { userId: 1, rollNo: 1 },
@@ -167,7 +168,7 @@ export const addStudent = action({ input: AddStudent, can: 'member' }, async ({ 
   // M19: a Student of this workspace, found by the e-mail or roll number it keeps for them.
   const member = await Membership.findOne(
     {
-      status: 'active',
+      ...activeOn(new Date()),
       roleIds: { $in: await presetRoles('student') },
       // Roll numbers are stored as typed, and are usually written in capitals.
       ...(who.includes('@') ? { email: who.toLowerCase() } : { rollNo: { $in: [who, who.toUpperCase()] } }),
@@ -264,7 +265,7 @@ export const setOfferingAssistants = action(
     const found = await Membership.find(
       {
         userId: { $in: wanted },
-        status: 'active',
+        ...activeOn(new Date()),
         roleIds: { $in: await rolesGranting('courses.create', 'assistant') },
       },
       { userId: 1 },

@@ -38,7 +38,7 @@ const Search = z.object({
   member: objectId.optional().catch(undefined),
 });
 
-const STATUS = { invited: 'Invited', active: 'Active', suspended: 'Suspended' } as const;
+const STATUS = { invited: 'Invited', active: 'Active', suspended: 'Suspended', ended: 'Ended' } as const;
 
 // M19 T8 (J2, J5, §7.3): the people of the workspace. Who is here and what they may do are access facts: live.
 export default async function PeoplePage({ searchParams }: PageProps<'/people'>) {

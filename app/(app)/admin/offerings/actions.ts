@@ -11,6 +11,7 @@ import { assertUnlocked } from '@/lib/data/offerings';
 import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { courseMode } from '@/lib/domain/catalog';
+import { activeOn } from '@/lib/domain/membership';
 import { AppError } from '@/lib/errors';
 import { deleteObjects } from '@/lib/integrations/storage';
 import { Assessment } from '@/lib/models/assessment';
@@ -41,7 +42,7 @@ const list = new Intl.ListFormat('en-IN', { type: 'conjunction' });
 async function resolveFaculty(ids: string[], emails: string[]): Promise<Types.ObjectId[]> {
   const members = await Membership.find(
     {
-      status: 'active',
+      ...activeOn(new Date()),
       roleIds: { $in: await rolesGranting('courses.create', 'assistant') },
       $or: [{ userId: { $in: ids } }, { email: { $in: emails } }],
     },
@@ -116,7 +117,7 @@ export const createOfferings = action({ input: CreateOfferings, can: 'courses.ma
   // The batch's members (students not yet signed in too); one suspended in this workspace is not enrolled.
   const studentsOf = async (section: string | null) => {
     const students = await Membership.find(
-      { status: 'active', batchId: batch._id, ...(section === null ? {} : { section }) },
+      { ...activeOn(new Date()), batchId: batch._id, ...(section === null ? {} : { section }) },
       { userId: 1 },
     )
       .limit(MAX_BATCH_ENROLLMENT + 1)
