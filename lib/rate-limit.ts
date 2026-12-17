@@ -32,6 +32,11 @@ export async function tally(name: string, subject: string, windowMs: number, by 
   return count;
 }
 
+// Forgets this window's count of one subject.
+export async function forget(name: string, subject: string, windowMs: number): Promise<void> {
+  await redis().del(`rl:${name}:${subject}:${Math.floor(Date.now() / windowMs)}`);
+}
+
 // The load balancer overwrites X-Forwarded-For; Next fills it from the socket when it is absent.
 export async function clientIp(): Promise<string> {
   return (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';

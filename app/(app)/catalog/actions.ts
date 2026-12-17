@@ -17,7 +17,6 @@ import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
-import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { aiConfigured, suggestCoMap as askCoMap } from '@/lib/integrations/ai';

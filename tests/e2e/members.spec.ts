@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
-import { signedInPage } from './sign-in';
+import { SCHOOL, signedInPage } from './sign-in';
 
 // M19 T8 (J2, J3, J4, J5): the admin of Demo University adds a teacher, who accepts and makes a test; writes a role of the
 // school's own; gives it to them in place of Teacher, with a last day, and they see only what it allows; then removes
@@ -129,4 +129,52 @@ test('an admin adds a teacher, writes a role, gives it to them and removes them'
   const heir = await signedInPage(browser, 'faculty2@seed.example.test');
   await heir.goto('/tests');
   await expect(heir.getByRole('link', { name: `Waves ${run}` })).toBeVisible();
+});
+
+test('a student without an e-mail signs in with the slip the admin prints, and with a new one after that', async ({
+  browser,
+}) => {
+  const run = String(Date.now()).slice(-6);
+  const admin = await signedInPage(browser, 'admin@seed.example.test');
+  await admin.goto('/people');
+  await admin.getByRole('button', { name: 'Add people' }).click();
+  const add = admin.getByRole('dialog', { name: 'Add people' });
+  await add.getByRole('radio', { name: 'With an ID and a PIN I give them' }).click();
+  await add.getByLabel('Names').fill(`${run}-a, Tara ${run}\nUma ${run}`);
+  await add.getByRole('button', { name: 'Make IDs and PINs' }).click();
+  await expect(add.getByText('2 people added. Print their slips now.')).toBeVisible();
+  await expect(admin).toHaveURL(/\/people\/sheet$/);
+  const slip = admin.getByRole('listitem').filter({ hasText: `Tara ${run}` });
+  const pinOf = async () => (await slip.getByText(/^\d{3} \d{3}$/).textContent()) ?? '';
+  await expect(slip.getByText(`${run}-A`)).toBeVisible();
+  const first = await pinOf();
+
+  const signIn = async (pin: string) => {
+    const page = await (await browser.newContext({ baseURL: SCHOOL })).newPage();
+    await page.goto('/login?id');
+    await page.getByLabel('ID', { exact: true }).fill(`${run}-a`);
+    await page.getByLabel('PIN', { exact: true }).fill(pin);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    return page;
+  };
+  const student = await signIn(first);
+  await expect(student).toHaveURL(`${SCHOOL}/home`);
+
+  // The PINs are nowhere else: a reload has none to show.
+  await admin.reload();
+  await expect(admin.getByText('These PINs were shown once.')).toHaveCount(1);
+  await expect(slip).toHaveCount(0);
+
+  // J5: a lost slip. The old PIN and whoever is in with it are out.
+  const panel = await openPerson(admin, `${run}-A`, `Tara ${run}`);
+  await panel.getByRole('button', { name: 'Give a new PIN' }).click();
+  await admin
+    .getByRole('alertdialog', { name: `Give Tara ${run} a new PIN?` })
+    .getByRole('button', { name: 'Give a new PIN' })
+    .click();
+  await expect(admin).toHaveURL(/\/people\/sheet$/);
+  const second = await pinOf();
+  await student.reload();
+  await expect(student).toHaveURL(/\/login/);
+  await expect(await signIn(second)).toHaveURL(`${SCHOOL}/home`);
 });

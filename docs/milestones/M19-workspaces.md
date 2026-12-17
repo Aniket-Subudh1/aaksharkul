@@ -640,8 +640,8 @@ All inputs are Zod schemas in `lib/schemas/workspace.ts`. Each writes the audit 
 | `confirmLearnerCode` (T7b) | same | — | `{ otpId, code, name?, next? }` | §8.9 | `member.add` when someone joins by themselves |
 | `pinSignIn` (T7b) | same | — | `{ loginId, pin, shared?, next? }` | §8.9 | — |
 | `setJoining` (T8) | `app/(app)/people/actions.ts` | `workspace.settings` | `{ joining }` | who may join | `workspace.joining` |
-| `makeIds` (T8) | same | `members.manage` | `{ names: string (≤ 200 lines) }` | an account, a membership with the Student role, an ID and a PIN for each, in one transaction; answers with the sheet | `member.ids` with the count |
-| `giveNewPin` (T8) | same | `members.reset` | `{ memberId }` | a new PIN (an ID too, without one); raises `sessionVersion`; clears that ID's counters; answers with the sheet | `member.pin` |
+| `makeIds` (T8) | same | `members.manage` | `{ names: string (≤ 200 lines) }` | a name, or an ID of their own, a comma or a tab, and the name; a line whose first part has no digit is refused, so "Kumar, Ravi" never becomes an ID; an account, a membership with the Student role, an ID and a PIN for each, in one transaction; answers with the sheet | `member.ids` with the count |
+| `giveNewPin` (T8) | same | `members.reset` | `{ memberId }` | students only; a new PIN (an ID too, without one); raises `sessionVersion` when it replaces a PIN; clears that ID's counters; answers with the sheet | `member.pin` |
 | `startMove` (T8) | same | `members.manage` | `{ memberId, email, keep }` | students only; a sealed link to the new address, 7 days | `member.move_asked` |
 | `confirmMove` (T8) | `app/(auth)/move/actions.ts` (public, an address) | — | `{ token }` | §8.11 | `member.moved` with the counts |
 | `askEmailChange`, `confirmEmailChange` (T8) | `app/(app)/profile/actions.ts` | `'account'` | `{ email, password? }`; `{ otpId, code, oldCode? }` | J16; writes the account and its memberships' copies; raises `sessionVersion` | `user.email_changed` |
@@ -717,7 +717,7 @@ Cache tags expired: the actor's `screens` tag always (02 §6.2); none server-sid
   A refusal in steps 1 to 3 deletes the row too, and makes nothing.
 - **`checkPin(workspace, loginId, pin)`:** one read by `{ workspaceId, loginId }`, then argon2. An ID that does not exist is checked against a fixed hash, so it takes as long. The same answer for both.
 - **The session** is `signIn` with the host, `shared` and `at`. `lastUsedAt` and `lastLoginAt` are set.
-- **IDs** (`lib/data/student-ids.ts`): `giveIds(people)` takes `lastStudentNo` forward by as many as have no ID of their own (typed, or one they already have), passing over numbers already used by a typed ID, draws the PINs with `randomInt`, hashes them, and answers them once. An ID already taken is refused by name; one that cannot be an ID (§10.5) is refused too.
+- **IDs** (`lib/data/student-ids.ts`): `giveIds(people)` takes `lastStudentNo` forward by as many as have no ID of their own (typed, or one they already have), passing over numbers already used by a typed ID, draws the PINs with `randomInt`, hashes them, and answers them once. An ID already taken is refused by name; one that cannot be an ID (§10.5) is refused too. `makeStudents` (T8) does the same for people who are not here yet, and makes their accounts and memberships in one transaction, after the PINs are hashed.
 - **Signing out** ends this address's session and shows `/login` there. **Sign out everywhere** raises `sessionVersion`: every address, the main site and the app.
 - **Handing in on a shared computer:** `submitAttempt` signs the browser out and answers `{ next: '/login?handed=<time>' }`, opened as a page load.
 
@@ -891,6 +891,7 @@ False for a candidate, and when every role is the Student preset; true otherwise
   | `signup-verify-ip` | IP | 30 a quarter-hour; 5 tries per code |
   | `workspace-create` | account | 5 a day |
   | `invite-ws` | workspace | Individual 100 a day; Institute and University 10,000 a day |
+  | `ids-ws` (T8) | workspace | IDs made: Individual 500 a day; Institute and University 10,000 a day |
   | `member-reset` | membership | 3 an hour |
   | `learner-code` (T7b) | e-mail | 5 a quarter-hour |
   | `learner-code-ip` | IP and workspace | 300 a quarter-hour: a whole class is on one network |
@@ -1038,7 +1039,7 @@ Vendor `checkbox` and `radio-group` from shadcn/ui at the pinned version (03 §6
 
 1. **People and Roles** (J2 steps 1 to 4 and 6, J4, J5): as designed, with `covers` (§10.2) in every action that gives, changes or takes away, and in what each screen offers. The six permissions and three presets go in here; a workspace gets the document of a new preset when it is made or when its kind changes; none is older than them outside a development database, which is seeded again.
 2. **Handing over** (WSP-15, WSP-16): `whatTheyHold`, `heirId`, the last day. As built: `lib/domain/membership.ts` holds the one rule for when a membership gives access (`accessOf`, and `activeOn` for a query), used by the session, both ways of signing in at an address, the switcher, every search for someone to add to something, and a member's personal link to a meeting, which until now went on working after they were suspended or removed. A batch's grade sheet still lists everyone active in it, whatever their last day.
-3. **IDs and PINs** (WSP-04, LRN-07; J2 step 5, J10 step 1): `makeIds`, `giveNewPin`, the sheet.
+3. **IDs and PINs** (WSP-04, LRN-07; J2 step 5, J10 step 1): `makeIds`, `giveNewPin`, the sheet. As built: the slips travel from the action to the sheet in the tab's memory (`people/sheet/kept-sheet.ts`), so a reload has nothing to show; a slip prints the PIN in two threes, and the sign-in accepts it with the space; ten slips fit a page on A4 and on Letter.
 4. **E-mail addresses** (WSP-17): J16 and §8.11. Last, because it needs the student's door and People.
 
 ### T9 · The superadmin console

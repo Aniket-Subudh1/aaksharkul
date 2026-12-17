@@ -4,18 +4,23 @@ import { refresh } from 'next/cache';
 import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
+import { workspaceUrl } from '@/lib/auth/address';
+import { forgetPinTries } from '@/lib/auth/learner-sign-in';
 import { verifyPassword } from '@/lib/auth/password';
 import type { Viewer } from '@/lib/auth/session';
 import { queueResetLink } from '@/lib/auth/tokens';
 import { addBeside, putInPlace, takeOut, whatTheyHold } from '@/lib/data/handover';
-import { canTeach } from '@/lib/data/members';
+import { canTeach, presetRoles } from '@/lib/data/members';
 import { holdingOf, mayActOn, roleOptions, schoolsOfDepartments } from '@/lib/data/people';
+import { giveIds, makeStudents, type GivenId } from '@/lib/data/student-ids';
 import { db, isDuplicateKey } from '@/lib/db';
 import { formatCsvErrors, parseMembersCsv } from '@/lib/domain/csv';
 import { activeOn, endOfDay, holdsSentence, lastDayOf, needsHeir } from '@/lib/domain/membership';
 import { covers, grantsOf, type Holding } from '@/lib/domain/permissions';
+import { parseIdLines } from '@/lib/domain/student-id';
 import { istDayKey } from '@/lib/domain/time';
 import { AppError, csvRejected } from '@/lib/errors';
+import { formatDateTime } from '@/lib/format';
 import { Batch } from '@/lib/models/batch';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -34,6 +39,7 @@ import {
   ChangeMemberDetailsInput,
   ChangeMemberRolesInput,
   ImportMembersInput,
+  MakeIdsInput,
   MemberRef,
   RemoveMemberInput,
   SetJoiningInput,
@@ -51,6 +57,8 @@ const DAY = 24 * HOUR;
 const INVITE_CHUNK = 500;
 // §11: invitations carry a name a stranger chose, so a workspace sends a limited number a day.
 const INVITES_A_DAY: Record<WorkspaceKind, number> = { individual: 100, institute: 10_000, university: 10_000 };
+// An account each, with no e-mail to check them by.
+const IDS_A_DAY: Record<WorkspaceKind, number> = { individual: 500, institute: 10_000, university: 10_000 };
 const IMPORT_ROWS: Record<WorkspaceKind, number> = { individual: 500, institute: 5_000, university: 5_000 };
 const WHOLE = { schoolIds: [], departmentIds: [], batchIds: [] };
 
@@ -78,15 +86,18 @@ function here(viewer: Viewer) {
   return viewer.workspace;
 }
 
-// Counts the day's invitations of this workspace; a list that goes over is refused whole and not counted.
-async function countInvitations(viewer: Viewer, people: number): Promise<void> {
+// Counts the day's new people of this workspace, invited by e-mail or given an ID; a list that goes over is refused
+// whole and not counted.
+async function countNew(viewer: Viewer, how: 'invite-ws' | 'ids-ws', people: number): Promise<void> {
   if (people === 0) return;
   const { id, kind } = here(viewer);
-  if ((await tally('invite-ws', id, DAY, people)) <= INVITES_A_DAY[kind]) return;
-  await tally('invite-ws', id, DAY, -people);
+  const most = (how === 'invite-ws' ? INVITES_A_DAY : IDS_A_DAY)[kind];
+  if ((await tally(how, id, DAY, people)) <= most) return;
+  await tally(how, id, DAY, -people);
+  const does = how === 'invite-ws' ? 'invite' : 'give IDs to';
   throw new AppError(
     'RATE_LIMITED',
-    `A workspace can invite ${INVITES_A_DAY[kind].toLocaleString('en-IN')} people a day. Add fewer, or go on tomorrow.`,
+    `A workspace can ${does} ${most.toLocaleString('en-IN')} people a day. Add fewer, or go on tomorrow.`,
   );
 }
 
@@ -129,7 +140,10 @@ const SCOPE_LATER = 'Add them with another role first, then give this one in Edi
 async function changeable(viewer: Viewer, userId: string) {
   if (userId === viewer.id) throw new AppError('FORBIDDEN', 'You cannot change yourself here.');
   const [member, holding] = await Promise.all([
-    Membership.findOne({ userId }, { name: 1, email: 1, status: 1, endsAt: 1, roleIds: 1, scope: 1 }).lean(),
+    Membership.findOne(
+      { userId },
+      { name: 1, email: 1, loginId: 1, status: 1, endsAt: 1, roleIds: 1, scope: 1 },
+    ).lean(),
     holdingOf(userId),
   ]);
   if (!member || !holding) throw new AppError('NOT_FOUND', 'This person is not in this workspace.');
@@ -171,7 +185,7 @@ export const addMembers = action({ input: AddMembersInput, can: 'members.manage'
   ]);
   const already = new Set(members.map((m) => m.email));
   const adding = input.emails.filter((email) => !already.has(email));
-  await countInvitations(viewer, adding.length);
+  await countNew(viewer, 'invite-ws', adding.length);
   const known = new Map(accounts.map((a) => [a.email, a]));
   const added = await mongoose.connection.transaction(async (session) => {
     const people: { id: Types.ObjectId; name: string; email: string }[] = [];
@@ -207,6 +221,70 @@ export const addMembers = action({ input: AddMembersInput, can: 'members.manage'
   );
   refresh();
   return { message: addedMessage(added.length, added.filter((p) => known.has(p.email)).length, already.size) };
+});
+
+// What the sheet to print shows (J10 step 1), and where it opens. Nothing of it is kept: this answer is the only time the
+// PINs are seen.
+function sheetOf(viewer: Viewer, slips: GivenId[]) {
+  const { name, kind, slug } = here(viewer);
+  return {
+    next: '/people/sheet',
+    sheet: {
+      school: { name, kind },
+      address: new URL(workspaceUrl(slug, '/')).host,
+      madeBy: viewer.name,
+      madeAt: formatDateTime(new Date()),
+      slips: slips.map(({ name, loginId, pin }) => ({ name, loginId, pin })),
+    },
+  };
+}
+export type IdSheet = ReturnType<typeof sheetOf>['sheet'];
+
+// J2 step 5: students without an e-mail, who sign in with an ID and a PIN.
+export const makeIds = action({ input: MakeIdsInput, can: 'members.manage' }, async ({ names }, viewer) => {
+  const parsed = parseIdLines(names);
+  if ('error' in parsed) throw invalid({ names: [parsed.error] });
+  await db();
+  const student = await Role.findOne({ preset: 'student' }, { preset: 1, permissions: 1 }).lean();
+  if (!student) throw new AppError('INTERNAL', 'This workspace cannot take students right now.');
+  await requireCovers(viewer, { permissions: grantsOf([student]), scope: WHOLE }, 'the role Student');
+  await countNew(viewer, 'ids-ws', parsed.rows.length);
+  // A list refused as a whole (an ID someone has) is corrected and sent again, so it does not use up the day.
+  const slips = await makeStudents(parsed.rows, viewer.id).catch(async (error: unknown) => {
+    await tally('ids-ws', here(viewer).id, DAY, -parsed.rows.length);
+    throw error;
+  });
+  refresh();
+  return { message: `${counted(slips.length)} added. Print their slips now.`, ...sheetOf(viewer, slips) };
+});
+
+// J5 (members.reset): a new PIN for a student, and an ID too for one without. The old PIN, and whoever is signed in with
+// it, stops working now, and a lock from too many wrong tries is lifted.
+export const giveNewPin = action({ input: MemberRef, can: 'members.reset' }, async ({ memberId }, viewer) => {
+  await db();
+  const member = await changeable(viewer, memberId);
+  const [student] = await presetRoles('student');
+  if (!student || !member.roleIds.some((id) => id.equals(student))) {
+    throw new AppError('CONFLICT', 'Only a student signs in with an ID and a PIN.');
+  }
+  const slips = await mongoose.connection.transaction(async (session) => {
+    const given = await giveIds([{ userId: memberId }], session);
+    if (member.loginId) await User.updateOne({ _id: memberId }, { $inc: { sessionVersion: 1 } }, { session });
+    await writeAudit(
+      {
+        actorId: viewer.id,
+        action: 'member.pin',
+        entity: 'user',
+        entityId: memberId,
+        after: { loginId: given[0]?.loginId },
+      },
+      session,
+    );
+    return given;
+  });
+  await Promise.all(slips.map((s) => forgetPinTries(here(viewer).id, s.loginId)));
+  refresh();
+  return sheetOf(viewer, slips);
 });
 
 // J2 step 4: a CSV of e-mails, names and roles; nothing is saved until every row is right. People already here are left
@@ -247,7 +325,7 @@ export const importMembers = action({ input: ImportMembersInput, can: 'members.m
   ]);
   const already = new Set(members.map((m) => m.email));
   const adding = rows.filter((r) => !already.has(r.email));
-  await countInvitations(viewer, adding.length);
+  await countNew(viewer, 'invite-ws', adding.length);
   const known = new Map(accounts.map((a) => [a.email, a]));
   const userIds = await mongoose.connection.transaction(async (session) => {
     const fresh = adding.filter((r) => !known.has(r.email));

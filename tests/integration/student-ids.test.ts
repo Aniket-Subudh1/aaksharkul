@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { giveNewPin, makeIds } from '@/app/(app)/people/actions';
 import { pinSignIn } from '@/app/(auth)/sign-in/actions';
 import { POST as appPin } from '@/app/api/mobile/v1/auth/pin/route';
 import { verifyPassword } from '@/lib/auth/password';
@@ -6,13 +7,15 @@ import { getViewer, session } from '@/lib/auth/session';
 import { giveIds } from '@/lib/data/student-ids';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
+import { AuditLog } from '@/lib/models/audit-log';
 import { Membership } from '@/lib/models/membership';
+import { Role } from '@/lib/models/role';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue } from '@/lib/queue';
 import { withWorkspace } from '@/lib/tenancy';
-import { addressHost, form, makeIdStudent, makeUser, TEST_WORKSPACE_ID } from '../factories';
-import { MAIN_HOST, switchBrowser } from '../next-request';
+import { addressHost, form, makeIdStudent, makeUser, signInAs, TEST_WORKSPACE_ID } from '../factories';
+import { browser, MAIN_HOST, switchBrowser } from '../next-request';
 
 // M19 T7b step 3 (LRN-07, J10, §8.9, §10.5): students without an e-mail sign in at their school's address with the ID and
 // PIN on the teacher's sheet.
@@ -191,5 +194,107 @@ describe('the student app signs in with an ID and a PIN', () => {
       user: { name: 'Sanjay Nayak', email: null, loginId, workspace: { slug } },
     });
     expect((await appPin(post({ school: slug, loginId, pin: otherPin(pin) }))).status).toBe(401);
+  });
+});
+
+describe('making IDs on People (J2 step 5, J5)', () => {
+  it('makes students who sign in with the slips of the answer, the only place the PINs are', async () => {
+    const admin = await makeUser({ presets: ['admin'] });
+    await signInAs(admin);
+    const own = `KV-${Date.now() % 100_000}`;
+    const made = await makeIds(form({ names: `Ravi Kumar\n${own.toLowerCase()}, Asha Rao` }));
+    if (!made.ok) throw new Error(made.message);
+    expect(made.data).toMatchObject({
+      next: '/people/sheet',
+      message: '2 people added. Print their slips now.',
+      sheet: {
+        address: addressHost(slug),
+        madeBy: admin.name,
+        slips: [{ name: 'Ravi Kumar' }, { name: 'Asha Rao', loginId: own }],
+      },
+    });
+    const [ravi, asha] = made.data.sheet.slips;
+    const member = await Membership.findOne(
+      { loginId: ravi.loginId },
+      { userId: 1, roleIds: 1, email: 1, pinHash: 1 },
+    ).lean();
+    const student = await Role.findOne({ preset: 'student' }, { _id: 1 }).lean();
+    expect(member?.roleIds.map(String)).toEqual([String(student?._id)]);
+    expect(member?.email).toBeUndefined();
+    expect(member?.pinHash).not.toContain(ravi.pin);
+    const account = await User.findById(member?.userId).lean();
+    expect(account).toMatchObject({ name: 'Ravi Kumar', status: 'active' });
+    expect(account?.email).toBeUndefined();
+    const log = await AuditLog.findOne({ action: 'member.ids', actorId: String(admin._id) }).lean();
+    expect(log?.after).toEqual({ added: 2 });
+    expect(JSON.stringify(log)).not.toContain(ravi.pin);
+    for (const slip of [ravi, asha]) {
+      atAddress(slug);
+      // As the slip prints it: in two threes.
+      const pin = `${slip.pin.slice(0, 3)} ${slip.pin.slice(3)}`;
+      expect(await pinSignIn(form({ loginId: slip.loginId, pin }))).toMatchObject({ ok: true });
+    }
+  });
+
+  it('adds nobody when one line is wrong or an ID is someone else’s, and takes a list of 200', async () => {
+    const taken = await makeIdStudent('Holder');
+    await signInAs(await makeUser({ presets: ['admin'] }));
+    const before = await Membership.countDocuments();
+    expect(await makeIds(form({ names: 'Meera\nKumar, Ravi' }))).toMatchObject({
+      fieldErrors: { names: ['Line 2: put the ID first, then the name: 21CS045, Ravi Kumar.'] },
+    });
+    expect(await makeIds(form({ names: `Meera\n${taken.loginId}, Ravi` }))).toMatchObject({
+      code: 'CONFLICT',
+      message: `The ID ${taken.loginId} is already Holder's.`,
+    });
+    expect(await Membership.countDocuments()).toBe(before);
+    const names = Array.from({ length: 200 }, (_, i) => `Learner ${i + 1}`).join('\n');
+    const made = await makeIds(form({ names }));
+    expect(made.ok && new Set(made.data.sheet.slips.map((s) => s.loginId)).size).toBe(200);
+    expect(await Membership.countDocuments()).toBe(before + 200);
+  });
+
+  it('is for whoever manages people: not a teacher', async () => {
+    await signInAs(await makeUser({ presets: ['teacher'] }));
+    expect(await makeIds(form({ names: 'Meera' }))).toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('gives a new PIN: the old one and its sessions end, and a lock is lifted', async () => {
+    const { user, loginId, pin } = await makeIdStudent('Forgetful Student');
+    atAddress(slug);
+    expect(await pinSignIn(form({ loginId, pin }))).toMatchObject({ ok: true });
+    const phone = browser.cookies;
+    atAddress(slug);
+    for (let i = 0; i < 5; i++) expect(await pinSignIn(form({ loginId, pin: otherPin(pin) }))).toMatchObject(WRONG);
+    expect(await pinSignIn(form({ loginId, pin }))).toMatchObject({ code: 'RATE_LIMITED' });
+
+    await signInAs(await makeUser({ presets: ['support'] }));
+    const given = await giveNewPin(form({ memberId: String(user._id) }));
+    if (!given.ok) throw new Error(given.message);
+    const [slip] = given.data.sheet.slips;
+    expect(slip.loginId).toBe(loginId);
+    expect(await AuditLog.exists({ action: 'member.pin', entityId: String(user._id) })).not.toBeNull();
+
+    switchBrowser(phone, '198.51.100.251', addressHost(slug));
+    expect(await getViewer()).toBeNull();
+    atAddress(slug);
+    if (slip.pin !== pin) expect(await pinSignIn(form({ loginId, pin }))).toMatchObject(WRONG);
+    expect(await pinSignIn(form({ loginId, pin: slip.pin }))).toMatchObject({ ok: true });
+  });
+
+  it('gives an ID to a student with an e-mail, who stays signed in, and none to someone who only teaches', async () => {
+    const student = await makeUser();
+    const teacher = await makeUser({ presets: ['teacher'] });
+    await signInAs(await makeUser({ presets: ['admin'] }));
+    const given = await giveNewPin(form({ memberId: String(student._id) }));
+    expect(given.ok && given.data.sheet.slips).toEqual([
+      { name: student.name, loginId: expect.stringMatching(/^S\d{3,}$/), pin: expect.stringMatching(/^\d{6}$/) },
+    ]);
+    expect((await User.findById(student._id, { sessionVersion: 1 }).lean())?.sessionVersion).toBe(
+      student.sessionVersion,
+    );
+    expect(await giveNewPin(form({ memberId: String(teacher._id) }))).toMatchObject({ code: 'CONFLICT' });
+    await signInAs(teacher);
+    expect(await giveNewPin(form({ memberId: String(student._id) }))).toMatchObject({ code: 'FORBIDDEN' });
   });
 });

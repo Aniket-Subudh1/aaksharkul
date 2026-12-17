@@ -79,10 +79,11 @@ export const LearnerResendInput = z.object({ otpId: objectId, next: NextPath.opt
 // mistyped one gets the same answer as a wrong PIN.
 export const PinSignInInput = z.object({
   loginId: z.string().trim().min(1, 'Enter your ID.').max(40, 'Use at most 40 characters.'),
+  // The slip prints it in two threes, so a space is as good as none.
   pin: z
     .string()
-    .trim()
-    .regex(/^\d{6}$/, 'Type the 6 digits of your PIN.'),
+    .transform((v) => v.replace(/\s+/g, ''))
+    .pipe(z.string().regex(/^\d{6}$/, 'Type the 6 digits of your PIN.')),
   shared: z.stringbool().default(false),
   next: NextPath.optional().catch(undefined),
 });

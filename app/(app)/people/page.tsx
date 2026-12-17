@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { connection } from 'next/server';
-import { DownloadSimpleIcon, FileArrowUpIcon, UserPlusIcon } from '@phosphor-icons/react/ssr';
+import { DownloadSimpleIcon, FileArrowUpIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { addMembers, importMembers, setJoining } from './actions';
+import { importMembers, setJoining } from './actions';
+import { AddPeople } from './add-people';
 import { MemberPanel } from './member-panel';
 import { PeopleTabs } from './tabs';
-import { Field, FieldErrors } from '@/components/action-form';
+import { Field } from '@/components/action-form';
 import { CopyButton } from '@/components/copy-button';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
@@ -20,10 +21,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { Textarea } from '@/components/ui/textarea';
 import { workspaceUrl } from '@/lib/auth/address';
 import { requireViewer } from '@/lib/auth/session';
-import { getJoining, getMember, givableRoles, listMembers, roleOptions, type RoleOption } from '@/lib/data/people';
+import { getJoining, getMember, givableRoles, listMembers, roleOptions } from '@/lib/data/people';
 import { initials, statusTone } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 import { PRESETS } from '@/lib/schemas/permissions';
@@ -183,58 +183,6 @@ function SignInLine({ address, joining, canEdit }: { address: string; joining: J
         )}
       </p>
     </div>
-  );
-}
-
-// J2 steps 2 and 3. The roles are those the viewer may give; more than six become a dropdown (§7.3).
-function AddPeople({ roles }: { roles: RoleOption[] }) {
-  const student = roles.find((r) => r.preset === 'student')?.id ?? roles[0]?.id;
-  return (
-    <FormDialog
-      trigger={
-        <Button>
-          <UserPlusIcon weight="duotone" /> Add people
-        </Button>
-      }
-      icon={<PageIcon name="users" className="size-8" />}
-      title="Add people"
-      description="Each person gets an e-mail. Someone without an account is asked to create one."
-      openParam="people"
-      action={addMembers}
-      submitLabel="Add people"
-      successMessage="Added."
-    >
-      <Field name="emails" label="E-mail addresses" hint="One per line, up to 50.">
-        <Textarea name="emails" required rows={5} spellCheck={false} placeholder="meera@example.com" />
-      </Field>
-      {roles.length > 6 ? (
-        <Field name="roleId" label="Role">
-          <NativeSelect name="roleId" defaultValue={student}>
-            {roles.map((r) => (
-              <NativeSelectOption key={r.id} value={r.id}>
-                {r.name}: {r.description.charAt(0).toLowerCase() + r.description.slice(1)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-      ) : (
-        <fieldset className="grid gap-2">
-          <legend className="mb-2 text-sm font-medium">Role</legend>
-          <RadioGroup name="roleId" defaultValue={student}>
-            {roles.map((r) => (
-              <label key={r.id} className="flex items-start gap-3 text-sm leading-snug">
-                <RadioGroupItem value={r.id} className="mt-0.5" />
-                <span>
-                  <b className="font-medium">{r.name}</b>
-                  <span className="text-muted-foreground"> · {r.description}</span>
-                </span>
-              </label>
-            ))}
-          </RadioGroup>
-          <FieldErrors name="roleId" />
-        </fieldset>
-      )}
-    </FormDialog>
   );
 }
 

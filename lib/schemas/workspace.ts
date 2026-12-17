@@ -91,6 +91,8 @@ export const AddMembersInput = z.object({
     }),
   roleId: objectId,
 });
+// 200 lines of an ID and a name; `parseIdLines` reads them.
+export const MakeIdsInput = z.object({ names: z.string().max(32_000, 'Add up to 200 at a time.') });
 export const ImportMembersInput = z.object({ file: csvFile });
 // A row of the import: Student when the role is empty. Messages follow "Row N:".
 export const MemberCsvRow = z.object({

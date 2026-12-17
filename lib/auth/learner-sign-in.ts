@@ -18,7 +18,7 @@ import { Otp } from '@/lib/models/otp';
 import { Role } from '@/lib/models/role';
 import { User } from '@/lib/models/user';
 import { CODE_FIRST, mailQueue } from '@/lib/queue';
-import { clientIp, limit, tally } from '@/lib/rate-limit';
+import { clientIp, forget, limit, tally } from '@/lib/rate-limit';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { withWorkspace } from '@/lib/tenancy';
 
@@ -279,6 +279,12 @@ async function idTries(school: School, key: string, day: boolean) {
       error.retryAfterSec,
     );
   }
+}
+
+// A new PIN from the school lifts both.
+export async function forgetPinTries(schoolId: string, loginId: string): Promise<void> {
+  const key = `${schoolId}:${loginId}`;
+  await Promise.all([forget('pin', key, 15 * MINUTE), forget('pin-day', key, DAY)]);
 }
 
 // J10: the ID and PIN from the teacher's sheet. A wrong PIN and an ID nobody has get the same answer, after the same

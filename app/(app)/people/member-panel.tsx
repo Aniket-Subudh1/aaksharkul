@@ -7,6 +7,7 @@ import {
   setMemberStatus,
   transferOwnership,
 } from './actions';
+import { NewPin } from './new-pin';
 import { RoleChoice } from './role-choice';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
@@ -40,7 +41,9 @@ export async function MemberPanel({
   const here = viewer.workspace?.name ?? '';
   const structure = viewer.workspace?.modules.includes('structure') ?? false;
   const manages = person.changeable && viewer.permissions.has('members.manage');
-  const resets = person.changeable && person.email !== null && viewer.permissions.has('members.reset');
+  const may = person.changeable && viewer.permissions.has('members.reset');
+  const resets = may && person.email !== null;
+  const pins = may && person.student && (person.status === 'active' || person.status === 'invited');
   const owns = viewer.membership?.presets.includes('owner') ?? false;
   const [places, holds, teaches] = await Promise.all([
     manages ? getMemberPlaces() : null,
@@ -86,7 +89,7 @@ export async function MemberPanel({
           )}
         </section>
       )}
-      {(manages || resets) && (
+      {(manages || resets || pins) && (
         <div className="flex flex-wrap gap-2 border-t pt-5">
           {resets && (
             <ActionForm
@@ -99,6 +102,7 @@ export async function MemberPanel({
               <input type="hidden" name="memberId" value={person.id} />
             </ActionForm>
           )}
+          {pins && <NewPin person={{ id: person.id, name: person.name, loginId: person.loginId }} />}
           {manages && owns && person.status === 'active' && <MakeOwner person={person} here={here} />}
           {holds && person.status === 'suspended' && (
             <ActionForm action={setMemberStatus} submitLabel="Restore" submitVariant="outline" submitSize="sm">

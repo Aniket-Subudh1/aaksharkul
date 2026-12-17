@@ -137,6 +137,7 @@ export type MemberDetail = MemberRow & {
   loginId: string | null;
   roleIds: string[];
   owner: boolean;
+  student: boolean;
   // The schools and departments their roles are limited to (01 §7.4); none is the whole workspace.
   schools: Named[];
   departments: Named[];
@@ -197,6 +198,7 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
     roleNames: held.map((r) => r.name),
     roleIds: held.map((r) => r.id),
     owner: holding.owner === true,
+    student: held.some((r) => r.preset === 'student'),
     status: statusOf(member, user.status === 'invited'),
     lastDay: member.endsAt ? lastDayOf(member.endsAt) : null,
     schools: schools.map((s) => ({ id: String(s._id), name: s.name })),
