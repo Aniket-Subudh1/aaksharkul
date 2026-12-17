@@ -57,8 +57,12 @@ function get(path, session) {
 }
 
 async function counters() {
-  const { metrics } = await client.db('admin').command({ serverStatus: 1 });
-  return Object.fromEntries(KINDS.map((kind) => [kind, Number(metrics.commands[kind]?.total ?? 0)]));
+  const { metrics, network } = await client.db('admin').command({ serverStatus: 1 });
+  return {
+    ...Object.fromEntries(KINDS.map((kind) => [kind, Number(metrics.commands[kind]?.total ?? 0)])),
+    // What crossed the wire, after any compression: what a dedicated Atlas plan bills.
+    sent: Number(network.physicalBytesOut),
+  };
 }
 
 function cpuSeconds(pid) {
@@ -101,6 +105,7 @@ async function table() {
       'CPU ms': Number(cpu.toFixed(1)),
       operations: Number(byKind.reduce((sum, [, count]) => sum + count, 0).toFixed(1)),
       kinds: byKind.map(([kind, count]) => `${kind} ${count.toFixed(1)}`).join(', '),
+      'KB from the database': Number(((after.sent - before.sent) / N / 1024).toFixed(1)),
       'not the page': wrong,
     });
   }

@@ -24,7 +24,7 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T9, the new look and T10's isolation and permissions tests committed. Left: Integrations (Q15). The load bar (Q18) moved to M19b (EDG-07) |
-| M19b The edge and the bill | Not started | Planned 17 Dec 2026 (D25, D26, D29). T0 to T7 need nothing from the owner; T8 to T11 need the Cloudflare account (M19b Q1) |
+| M19b The edge and the bill | In progress | T0 done; T1 begun (five reads fewer on every page). T2 to T7 need nothing from the owner; T8 to T11 need the Cloudflare account (M19b Q1) |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
@@ -761,3 +761,44 @@ A browser's first visit, counted from Chromium's network log (compressed bytes):
 Of the 75 requests of a first visit to the lessons page, one needs the database. The load test (`pages.js`) asks for that one only, so none of M18's or M19's numbers counted the other 74.
 
 `npx eslint tests/load/page-cost.mjs` and `prettier --check`: clean. A person can repeat the table with the two commands at the top of the script.
+
+### 2026-12-17 · M19b/T1, the reads every page repeats · Claude Code
+
+**Created** — Changed:
+- `lib/auth/host.ts`: `activeWorkspaceAt(slug)`, the one read of the workspace an address names; `schoolOf` uses it.
+- `lib/auth/session.ts`: the session at an address starts from the same read.
+- `app/(app)/layout.tsx`: the school's mark and name at the top of the menu, and "Powered by", come from the session; the workspace is read again only when there is no session.
+- `lib/data/notifications.ts`: the unread count and the list "here" no longer load every workspace of the person (three reads) to keep one.
+- `lib/data/classroom.ts`: `getViewerFacts` asks whether a person teaches only when their session could.
+- `lib/data/content.ts`: `getLesson` takes the lesson's own document from a cached read (`'use cache'`, `facts`, tag `content:<offeringId>`); the access check, the published check for a student and their own progress stay live.
+- `tests/integration/content.test.ts`: a lesson is hidden from a student until published and comes with their own progress.
+- `tests/load/page-cost.mjs`: also what the database sent for a page, in bytes on the wire.
+- Documents: `01-PRODUCT.md` (EDG-10), `02-ARCHITECTURE.md` §15.4 and ADR-39, `M19b-edge.md` §3, §8.3 and T1's row.
+
+**Not done**
+- **Compression to the database is left off**, against the plan. Measured with `compressors=zlib`: 8 to 42 % fewer bytes (a page pulls 3 to 14 KB) for 1 to 4.7 ms more processor time a page. Free and Flex do not charge traffic.
+- The rest of T1: the reads a page of its own repeats (a course's overview makes 29, Home 31), the sign-in's four reads as fewer, the menu's two as one, and the unused indexes. The aim of 8 a page is not reached: 10 to 31 now.
+- The browser suite was not run again. No journey changed; the menu's top takes the same name and kind from the session.
+
+**Assumptions** — none new.
+
+**Open questions** — none new.
+
+**Verification** — the same setup as T0, each build `npm run build`.
+
+| Page | Operations before | After | KB from the database |
+|---|---|---|---|
+| Home | 35.7 | 30.7 | 13.9 |
+| My courses | 22 | 17 | 7.3 |
+| Course overview | 34 | 29 | 11.1 |
+| Lessons | 18 | 13 | 5.6 |
+| Assessments | 19 | 14 | 5.1 |
+| Notifications | 18 | 10 | 5.1 |
+| Tests | 16 | 11 | 3.7 |
+
+Sizes and server time did not change (84–257 KB; 6.6–12.8 ms of processor time).
+
+- `npm run lint`: 0 errors, the 2 known warnings. `npm run typecheck`: clean. `npm run test`: 763 of 763. `npm run test:integration`: 48 files, 573 of 573, on the local MongoDB, Redis and Mailpit. `npm run check:bundle`: clean.
+- Probe: with the published check taken out of `getLesson`, the new test fails ("promise resolved … instead of rejecting"); restored.
+- Every writer of a lesson was checked against the tag: the fifteen actions of `content/actions.ts` and the media worker's two writes each expire `content:<offeringId>`.
+- A person can repeat the table with `node tests/load/page-cost.mjs` and see a page's reads with `--list`.

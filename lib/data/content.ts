@@ -172,32 +172,69 @@ export type LessonDetail = {
   hasProgress: boolean;
 };
 
+// M19b (EDG-10): a lesson's own document is the same for whoever may see it, so it is cached like the tree above and
+// expired by the same tag. Whether this viewer may see it, and their own progress, are read for every request.
+async function readLesson(workspaceId: string, offeringId: string, lessonId: string) {
+  'use cache';
+  cacheLife('facts');
+  cacheTag(cacheTags.content(offeringId));
+  await db();
+  return withWorkspace(workspaceId, async () => {
+    const lesson = await Lesson.findOne(
+      { _id: lessonId, offeringId },
+      {
+        moduleId: 1,
+        kind: 1,
+        title: 1,
+        description: 1,
+        published: 1,
+        fileKey: 1,
+        fileName: 1,
+        size: 1,
+        durationSec: 1,
+        lowKey: 1,
+        transcode: 1,
+        url: 1,
+        frameKey: 1,
+        thumbKey: 1,
+        attachments: 1,
+        publishedAt: 1,
+      },
+    ).lean();
+    if (!lesson) return null;
+    return {
+      id: String(lesson._id),
+      moduleId: String(lesson.moduleId),
+      kind: lesson.kind,
+      title: lesson.title,
+      description: lesson.description ? RichTextDoc.parse(lesson.description) : null,
+      published: lesson.published,
+      fileKey: lesson.fileKey ?? null,
+      fileName: lesson.fileName ?? null,
+      size: lesson.size ?? null,
+      durationSec: lesson.durationSec ?? null,
+      lowKey: lesson.lowKey ?? null,
+      transcode: lesson.transcode ?? null,
+      url: lesson.url ?? null,
+      frameKey: lesson.frameKey ?? null,
+      thumbKey: lesson.thumbKey ?? null,
+      notes: (lesson.attachments ?? []).map((a) => ({
+        id: String(a._id),
+        key: a.key,
+        fileName: a.fileName,
+        size: a.size,
+      })),
+      publishedAt: lesson.publishedAt ?? null,
+    };
+  });
+}
+
 export async function getLesson(offeringId: string, lessonId: string): Promise<LessonDetail> {
   const viewer = await requireViewer('member');
   const learn = (await offeringAccess(viewer, offeringId)) === 'learn';
+  const lesson = await readLesson(await workspaceInScope(), offeringId, lessonId);
+  if (!lesson || (learn && !lesson.published)) notFound();
   await db();
-  const lesson = await Lesson.findOne(
-    { _id: lessonId, offeringId, ...(learn ? { published: true } : {}) },
-    {
-      moduleId: 1,
-      kind: 1,
-      title: 1,
-      description: 1,
-      published: 1,
-      fileKey: 1,
-      fileName: 1,
-      size: 1,
-      durationSec: 1,
-      lowKey: 1,
-      transcode: 1,
-      url: 1,
-      frameKey: 1,
-      thumbKey: 1,
-      attachments: 1,
-      publishedAt: 1,
-    },
-  ).lean();
-  if (!lesson) notFound();
   const [own, anyProgress] = await Promise.all([
     learn
       ? LessonProgress.findOne({ lessonId, studentId: viewer.id }, { progressPct: 1, completedAt: 1 }).lean()
@@ -205,28 +242,7 @@ export async function getLesson(offeringId: string, lessonId: string): Promise<L
     learn ? null : LessonProgress.exists({ lessonId }),
   ]);
   return {
-    id: String(lesson._id),
-    moduleId: String(lesson.moduleId),
-    kind: lesson.kind,
-    title: lesson.title,
-    description: lesson.description ? RichTextDoc.parse(lesson.description) : null,
-    published: lesson.published,
-    fileKey: lesson.fileKey ?? null,
-    fileName: lesson.fileName ?? null,
-    size: lesson.size ?? null,
-    durationSec: lesson.durationSec ?? null,
-    lowKey: lesson.lowKey ?? null,
-    transcode: lesson.transcode ?? null,
-    url: lesson.url ?? null,
-    frameKey: lesson.frameKey ?? null,
-    thumbKey: lesson.thumbKey ?? null,
-    notes: (lesson.attachments ?? []).map((a) => ({
-      id: String(a._id),
-      key: a.key,
-      fileName: a.fileName,
-      size: a.size,
-    })),
-    publishedAt: lesson.publishedAt ?? null,
+    ...lesson,
     progressPct: own?.progressPct ?? 0,
     completedAt: own?.completedAt ?? null,
     hasProgress: learn || Boolean(anyProgress),

@@ -27,6 +27,7 @@ import {
 import { openNotification } from '@/app/(app)/notifications/actions';
 import { POST as beacon } from '@/app/api/beacon/route';
 import { GET as download } from '@/app/api/files/[...key]/route';
+import { getLesson } from '@/lib/data/content';
 import { getSettings } from '@/lib/data/settings';
 import { listRoster } from '@/lib/data/classroom';
 import { db } from '@/lib/db';
@@ -166,6 +167,33 @@ describe('createUpload', () => {
       ok: false,
       code: 'FORBIDDEN',
     });
+  });
+});
+
+describe('a lesson opened', () => {
+  it('is hidden from a student until it is published, and comes with their own progress (EDG-10)', async () => {
+    const w = await world();
+    const draft = await lesson(w, { published: false });
+    const [offeringId, lessonId] = [String(w.offering._id), String(draft._id)];
+
+    await signInAs(w.student);
+    await expect(getLesson(offeringId, lessonId)).rejects.toMatchObject({ digest: NOT_FOUND });
+    await signInAs(w.faculty);
+    expect(await getLesson(offeringId, lessonId)).toMatchObject({ id: lessonId, published: false, hasProgress: false });
+
+    await Lesson.updateOne({ _id: draft._id }, { $set: { published: true } });
+    await LessonProgress.create({
+      lessonId: draft._id,
+      offeringId: w.offering._id,
+      studentId: w.student._id,
+      progressPct: 40,
+    });
+    await signInAs(w.student);
+    expect(await getLesson(offeringId, lessonId)).toMatchObject({ id: lessonId, published: true, progressPct: 40 });
+    await signInAs(w.faculty);
+    expect(await getLesson(offeringId, lessonId)).toMatchObject({ progressPct: 0, hasProgress: true });
+    await signInAs(w.outsider);
+    await expect(getLesson(offeringId, lessonId)).rejects.toMatchObject({ digest: NOT_FOUND });
   });
 });
 

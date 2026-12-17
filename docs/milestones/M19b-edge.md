@@ -64,7 +64,7 @@ Facts from the code and the server (17 Dec 2026):
 | EDG-07 | A page's cost cut (aim: 5 ms of server time, 100 KB); the load bar measured again |
 | EDG-08 | `infra/`: the server's setup, its services, Caddy's settings and the deploy as scripts; web processes restarted one at a time |
 | EDG-09 | An uptime check that tells the owner; Atlas alerts at 70 % of the plan's size and speed |
-| EDG-10 | Database operations a page counted; a lesson's own text read through the server's cache; unused indexes removed; traffic to Atlas compressed |
+| EDG-10 | Database operations a page counted and cut; a lesson's own text read through the server's cache; unused indexes removed |
 
 ### Out
 
@@ -126,7 +126,7 @@ The edge is cleared by `lib/integrations/cdn.ts`: `purgeEverything()` at the end
 - **Counted in T0** with `tests/load/page-cost.mjs`: 16 to 36 operations a page. Eleven or twelve are the same on every page: the address's workspace (read twice), the account, its membership here and that role, every membership with its roles and workspaces, and four reads for the menu (test grants, courses taught, enrolments, unread notices). The rest are the page's own, several of them the same read made twice or four times.
 - **Cut in T1**, in this order: one read of a thing in one request; the sign-in's reads in as few operations as the tenancy rules allow; the menu's four in one; each page's repeats. The aim is 8 a page or fewer. Every access check stays live (D1): nothing here is kept between requests.
 - `getLesson` keeps its access check and its read of the viewer's own progress, and takes the lesson's document from a cached inner read (`'use cache'`, `facts`, tag `content:<offeringId>`, workspace id first: 02 §6.3). Other reads move the same way only if T0 shows them on a hot page and they hold no record.
-- `lib/db.ts` asks for compressed traffic. Read the installed driver's documentation for the option and for what each compressor needs; choose one that adds no package.
+- **Compression is left off.** The driver's `compressors` option takes `zlib` without another package (`snappy` and `zstd` need one). Measured with `compressors=zlib` on the address: 20 to 42 % fewer bytes from the database on the heavier pages and 8 to 30 % on the lighter (a page pulls 3 to 14 KB), for 1 to 4.7 ms more processor time a page. Traffic is not charged on Free or Flex; it is looked at again at step 3 of the ladder.
 
 ### 8.4 A lighter page (EDG-07)
 
@@ -198,7 +198,7 @@ One commit each. T8 to T11 need the owner's Cloudflare and Atlas accounts (§19 
 | # | Task | Files | Done when | Commit |
 |---|---|---|---|---|
 | T0 | Measure | `tests/load/page-cost.mjs`; numbers into `PROGRESS.md` | requests and bytes a page view, server time and operations a page for the five heaviest pages, are written down with their commands | `M19b(measure): what a page costs today` |
-| T1 | Fewer database trips | `lib/data/content.ts`, `lib/db.ts`, models whose unused indexes go, `03-ENGINEERING.md` §4 | operations a page fall, each named; suites pass | `M19b(data): a lesson from memory, less traffic to the database` |
+| T1 | Fewer database trips | `lib/auth/{host,session}.ts`, `lib/data/{content,notifications,classroom}.ts`, `app/(app)/layout.tsx`, the pages whose reads repeat, models whose unused indexes go, `03-ENGINEERING.md` §4 | operations a page fall, each named; suites pass | `M19b(data): …`, one for each cut |
 | T2 | A lighter page | `components/page-icon.tsx`, `components/charts.tsx`, `app/(app)/layout.tsx`, `components/app-nav.tsx`, `app/globals.css` | weights and server time of T0's pages, again; the browser suite passes | `M19b(page): lighter pages` |
 | T3 | The load bar | `PROGRESS.md` | the bar met, or the measured limit written down with what holds it | `M19b(load): the bar measured again` |
 | T4 | Clearing the edge | `lib/integrations/cdn.ts`, `lib/env.ts`, `.env.example`, `02-ARCHITECTURE.md` §14 | a unit test: one request to the right address with the token; nothing sent without the variables | `M19b(cdn): clear the edge` |

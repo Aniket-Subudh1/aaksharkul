@@ -25,10 +25,18 @@ export const requestHost = cache(async (): Promise<RequestHost | null> => {
 // A workspace as its address shows it to students.
 export type School = { id: string; slug: string; name: string; kind: WorkspaceKind; joining: Joining };
 
-// Read live, so a suspended workspace answers nothing at once.
-export async function schoolOf(slug: string): Promise<School | null> {
+// Read live, so a suspended workspace answers nothing at once. M19b (EDG-10): once for a request, because the session
+// at an address and the address's own pages both start from the workspace the host names.
+export const activeWorkspaceAt = cache(async (slug: string) => {
   await db();
-  const found = await Workspace.findOne({ slug, status: 'active' }, { slug: 1, name: 1, kind: 1, joining: 1 }).lean();
+  return Workspace.findOne(
+    { slug, status: 'active' },
+    { slug: 1, name: 1, kind: 1, modules: 1, status: 1, joining: 1 },
+  ).lean();
+});
+
+export async function schoolOf(slug: string): Promise<School | null> {
+  const found = await activeWorkspaceAt(slug);
   return (
     found && { id: String(found._id), slug: found.slug, name: found.name, kind: found.kind, joining: found.joining }
   );

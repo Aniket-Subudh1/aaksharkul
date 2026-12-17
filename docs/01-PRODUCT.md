@@ -445,7 +445,7 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | EDG-07 | A page's cost is cut (aim: 5 ms of server time and 100 KB) and the load bar of `02-ARCHITECTURE.md` §15.2 is measured again | Must |
 | EDG-08 | The server is set up, doubled and deployed from scripts in the repository, and a deploy fails no request | Must |
 | EDG-09 | An alert when the site is down, and when the database reaches 70 % of its plan's size or speed | Should |
-| EDG-10 | Database operations a page are counted and cut; traffic to the database is compressed; indexes no query uses are removed | Should |
+| EDG-10 | Database operations a page are counted and cut; indexes no query uses are removed. Compressing traffic to the database was measured and left off (M19b §8.3) | Should |
 
 ### 12.2 Simple course and modules (M20)
 

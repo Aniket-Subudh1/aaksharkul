@@ -5,7 +5,7 @@ import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { getIronSession, type SessionOptions } from 'iron-session';
 import { isValidObjectId, type Types } from 'mongoose';
-import { requestHost } from '@/lib/auth/host';
+import { activeWorkspaceAt, requestHost } from '@/lib/auth/host';
 import { db } from '@/lib/db';
 import { sessionCookie } from '@/lib/domain/hosts';
 import { accessOf, activeOn } from '@/lib/domain/membership';
@@ -291,7 +291,7 @@ async function closedPlace(workspaceId: Types.ObjectId) {
 
 // T7b: on a workspace's address, that workspace, and only while it is active and the person is an active member of it.
 async function addressPlace(uid: string, slug: string) {
-  const workspace = await Workspace.findOne({ slug, status: 'active' }, WORKSPACE_FIELDS).lean();
+  const workspace = await activeWorkspaceAt(slug);
   if (!workspace) return null;
   const id = String(workspace._id);
   const membership = await withWorkspace(id, () =>

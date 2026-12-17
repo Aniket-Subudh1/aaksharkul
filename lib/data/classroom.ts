@@ -233,7 +233,8 @@ export const getViewerFacts = cache(async (): Promise<{ teaches: boolean; learns
   const me = new Types.ObjectId(viewer.id);
   const staff = new Types.ObjectId(viewer.staffId);
   const [teaches, learns, takesTests] = await Promise.all([
-    Offering.exists({ $or: [{ facultyIds: staff }, { assistantIds: staff }] }),
+    // A student's session at an address teaches nothing (`staffId` is nobody's): no read for it.
+    viewer.learner ? null : Offering.exists({ $or: [{ facultyIds: staff }, { assistantIds: staff }] }),
     Enrollment.exists({ studentId: me, status: 'active' }),
     TestGrant.exists({ userId: me }),
   ]);

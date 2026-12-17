@@ -26,7 +26,11 @@ export type NotificationRow = {
 async function mine(reach: Reach) {
   const viewer = await requireViewer('member');
   const everywhere = reach === 'everywhere' && !viewer.learner;
-  const workspaces = (await workspacesOf(viewer.id)).filter((w) => everywhere || w.id === viewer.workspace?.id);
+  // M19b (EDG-10): here alone needs no list of the person's workspaces; the session has already checked this one.
+  const here = viewer.workspace ? [viewer.workspace] : [];
+  const workspaces: readonly { id: string; slug: string; name: string }[] = everywhere
+    ? await workspacesOf(viewer.id)
+    : here;
   await db();
   return { viewer, workspaces, filter: { userId: viewer.id, workspaceId: { $in: workspaces.map((w) => w.id) } } };
 }

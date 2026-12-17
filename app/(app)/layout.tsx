@@ -22,7 +22,7 @@ import {
   SidebarTrigger,
 } from '@/components/ui/sidebar';
 import { workspaceUrl } from '@/lib/auth/address';
-import { hostSchool } from '@/lib/auth/host';
+import { hostSchool, requestHost } from '@/lib/auth/host';
 import { getViewer, type Viewer } from '@/lib/auth/session';
 import { getViewerFacts } from '@/lib/data/classroom';
 import { learnsAnywhere } from '@/lib/data/learning';
@@ -62,15 +62,23 @@ async function Switcher() {
 
 // M19 T7b (§7.11): our mark and name on the main site, the workspace's building and name at its address. The shell is
 // prerendered once for every host, so this reads the host in a boundary of its own.
+// At an address the session is that school's alone (T7b), so the shell takes the school from the session and reads the
+// workspace again only when there is no session to take it from (M19b, EDG-10).
+async function schoolHere() {
+  const place = await requestHost();
+  if (place?.kind.at !== 'address') return null;
+  return (await getViewer())?.workspace ?? (await hostSchool())?.school ?? null;
+}
+
 async function Top() {
   await connection();
-  const place = await hostSchool();
+  const school = await schoolHere();
   return (
     <Lockup
-      school={place?.school ?? null}
-      markClassName={place ? 'size-10' : 'size-8'}
+      school={school}
+      markClassName={school ? 'size-10' : 'size-8'}
       nameClassName={cn(
-        place ? 'line-clamp-2 text-[0.9375rem]' : 'text-[1.4375rem]',
+        school ? 'line-clamp-2 text-[0.9375rem]' : 'text-[1.4375rem]',
         'group-data-[collapsible=icon]:sr-only',
       )}
     />
@@ -80,7 +88,7 @@ async function Top() {
 // At the foot of the menu at a workspace's address.
 async function Powered() {
   await connection();
-  return (await hostSchool()) && <PoweredBy className="mt-auto px-2.5 pt-3 group-data-[collapsible=icon]:hidden" />;
+  return (await schoolHere()) && <PoweredBy className="mt-auto px-2.5 pt-3 group-data-[collapsible=icon]:hidden" />;
 }
 
 async function Tab() {
