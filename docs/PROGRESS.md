@@ -76,7 +76,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b Q3 | Who gets the alerts, and how | @owner | E-mail and a push to the owner's phone from a free uptime service | M19b T11 |
 | M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | M19b T12's deploy under load; T8 |
 | M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
-| M19b Q7 | The DNS record `*.lms.devsomeware.com` was switched to proxied, and every school's address fails (Cloudflare's free certificate stops at one level). Back to "DNS only"? | @owner | Yes, now | students signing in at their address |
+| M20 Q-DNS | The record `turn.aaksharkul.com` is proxied in Cloudflare. The video relay (TURN, over TLS on 443 and UDP on 3478) is not web traffic and cannot pass Cloudflare's proxy: make it "DNS only". `files.aaksharkul.com` is not used (files are on R2) and may go | @owner | — | live classes from networks that block UDP |
 | M19b Q8 | The database user's password was printed in the conversation of 18 Dec 2026 (M19b T10's entry). Change it in Atlas, and the address on the server and in the laptop's `.env` and `.env.local`? | @owner | Yes, now; put the new address in `/etc/aaksharkul/pending.env` as `MONGODB_URI_NEW` | — |
 | M20 Q-T12 | Approve the thirteen mock-ups of M20's screens (design canvas, link in the conversation), or say what to change | @owner | — | every M20 screen task (T13 to T19b) |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -1314,3 +1314,19 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — M20 Q-T12 (@owner): approve the mock-ups, or say what to change.
 
 **Verification** — Read through each screen's layout against its frame (no overlap or cut-off text found). The owner's look at them is the check.
+
+### 2026-12-18 · The test server moves to aaksharkul.com · Claude Code
+
+**Created** — On the test server (no code pushed: it still runs `683b87c`):
+- Caddy (`/etc/caddy/caddy.json`; the config before, `caddy.json.bak-20261218-before-aaksharkul`) serves `aaksharkul.com`, sends `www.` to it, gives each school address `*.aaksharkul.com` its certificate on demand as before, and terminates `live.` and `turn.aaksharkul.com` for the media server and its relay. Those three, and `www.`, have their own certificate rule: the addresses' wildcard would otherwise have asked the app whether they were schools. The old main address sends every page to the same page on the new one (308) and keeps `/api/` for the student app; an old school address `<slug>.lms.devsomeware.com` is sent to `<slug>.aaksharkul.com`.
+- `/etc/aaksharkul/app.env`: `APP_URL` and `LIVEKIT_URL` name the new domain; `/etc/livekit/livekit.yaml`: the relay is `turn.aaksharkul.com` (backups `*.bak-20261218-aaksharkul`). Web, worker and the media server restarted.
+- The storage bucket's CORS (`scripts/s3-setup.ts` with the server's settings): `https://aaksharkul.com` and `https://*.aaksharkul.com`.
+- In the repository: `infra/caddy.json`, `infra/livekit.example.yaml` and `infra/README.md` name the new domain, with the same certificate rule.
+
+**Not done** — The relay works only once `turn.aaksharkul.com` is "DNS only" (M20 Q-DNS). Everyone signs in again: a session belongs to the address it was made at. The student app, if it names the old address, keeps working through `/api/` there.
+
+**Assumptions** — `lms.devsomeware.com`, `live.` and `turn.devsomeware.com` no longer resolve (the records were taken away in Cloudflare before the move), so the old address's redirect is reached only where it still resolves. The school addresses stay proxied: Cloudflare's free certificate covers one level under `aaksharkul.com`, and Cloudflare reaches the server (checked). M19b Q7 is closed by the move.
+
+**Open questions** — M20 Q-DNS (@owner).
+
+**Verification** — `https://aaksharkul.com/api/health`: ok, MongoDB and Redis up; `/login` 200. `https://evening-coding-club.aaksharkul.com/login` through Cloudflare: 200 with a valid certificate; an address nobody has gets no certificate (`/api/address/known` 404). `https://www.aaksharkul.com`: 308 to the main site. The old address, asked at the server: `/courses?x=1` 308 to `https://aaksharkul.com/courses?x=1`, `/api/health` 200. `https://live.aaksharkul.com`: OK; `turn.aaksharkul.com` at the server presents its own certificate. No error in the web, worker or media server logs since the restart. `caddy validate` passes for the server's config and the repository's.

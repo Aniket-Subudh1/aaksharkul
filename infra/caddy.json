@@ -2,12 +2,15 @@
   "apps": {
     "tls": {
       "certificates": {
-        "automate": ["live.devsomeware.com", "turn.devsomeware.com"]
+        "automate": ["live.aaksharkul.com", "turn.aaksharkul.com"]
       },
       "automation": {
         "policies": [
           {
-            "subjects": ["*.lms.devsomeware.com"],
+            "subjects": ["live.aaksharkul.com", "turn.aaksharkul.com", "www.aaksharkul.com"]
+          },
+          {
+            "subjects": ["*.aaksharkul.com"],
             "on_demand": true
           }
         ],
@@ -28,7 +31,7 @@
               "match": [
                 {
                   "tls": {
-                    "sni": ["turn.devsomeware.com"]
+                    "sni": ["turn.aaksharkul.com"]
                   }
                 }
               ],
@@ -50,7 +53,7 @@
               "match": [
                 {
                   "tls": {
-                    "sni": ["live.devsomeware.com"]
+                    "sni": ["live.aaksharkul.com"]
                   }
                 }
               ],
@@ -77,7 +80,7 @@
               "match": [
                 {
                   "tls": {
-                    "sni": ["lms.devsomeware.com"]
+                    "sni": ["aaksharkul.com", "www.aaksharkul.com"]
                   }
                 }
               ],
@@ -97,7 +100,7 @@
               "match": [
                 {
                   "tls": {
-                    "sni": ["*.lms.devsomeware.com"]
+                    "sni": ["*.aaksharkul.com"]
                   }
                 }
               ],
@@ -136,7 +139,24 @@
             {
               "match": [
                 {
-                  "host": ["lms.devsomeware.com", "*.lms.devsomeware.com"]
+                  "host": ["www.aaksharkul.com"]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 308,
+                  "headers": {
+                    "Location": ["https://aaksharkul.com{http.request.uri}"]
+                  }
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
+                  "host": ["aaksharkul.com", "*.aaksharkul.com"]
                 }
               ],
               "handle": [
@@ -182,7 +202,7 @@
           ],
           "automatic_https": {
             "disable_redirects": true,
-            "skip_certificates": ["*.lms.devsomeware.com"]
+            "skip_certificates": ["*.aaksharkul.com"]
           }
         },
         "redirect": {

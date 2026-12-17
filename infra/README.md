@@ -17,8 +17,11 @@ live classes, `/etc/livekit/livekit.yaml`).
 | `units/aaksharkul-copy-check.{service,timer}` | `/etc/systemd/system/` | Every Sunday, the newest copy restored into a temporary MongoDB and counted (`scripts/db-copy-check.ts`) |
 | `units/livekit.service`, `livekit.example.yaml` | with `--live` | The live classes' media server and its settings, to fill in |
 
-The domains in `caddy.json` and `livekit.example.yaml` are the test server's (`lms.devsomeware.com`, its addresses
-`*.lms.devsomeware.com`, `live.` and `turn.devsomeware.com`). Another server changes them there.
+The domains in `caddy.json` and `livekit.example.yaml` are the test server's (`aaksharkul.com`, `www.` sent to it, its
+addresses `*.aaksharkul.com`, `live.` and `turn.aaksharkul.com`; since 18 Dec 2026, before which it was
+`lms.devsomeware.com`). Another server changes them there. In Cloudflare, `turn.` and `live.` are "DNS only": the relay
+and the media are not web traffic. The addresses and `www.` may be proxied, as Cloudflare's free certificate covers one
+level under the domain.
 
 ## A new server
 

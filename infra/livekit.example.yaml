@@ -22,7 +22,7 @@ logging:
 # A relay for networks that block UDP: TURN over TLS on 443 (Caddy passes the TURN name to 5349) and over UDP on 3478.
 turn:
   enabled: true
-  domain: turn.devsomeware.com
+  domain: turn.aaksharkul.com
   tls_port: 5349
   udp_port: 3478
   external_tls: true
