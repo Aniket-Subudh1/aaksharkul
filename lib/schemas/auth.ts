@@ -37,8 +37,9 @@ export const ChangePasswordInput = z
   .refine(matching, mismatch);
 
 // M19 (WSP-01): what a code confirms. A guest's code belongs to a test's link; a sign-up's to a new account; T7b: a
-// learner's to the workspace whose address they sign in at; T8: a changed e-mail's to the account.
-export const OTP_PURPOSES = ['guest', 'signup', 'learner', 'email'] as const;
+// learner's to the workspace whose address they sign in at; T8: a changed e-mail's to the account; T9: a new browser's
+// to the account signing in on it.
+export const OTP_PURPOSES = ['guest', 'signup', 'learner', 'email', 'device'] as const;
 
 export const SignupInput = z.object({
   name: z.string().trim().min(1, 'Enter your name.').max(120, 'Use at most 120 characters.'),
@@ -55,6 +56,8 @@ export const ConfirmSignupInput = z.object({
   next: NextPath.optional().catch(undefined),
 });
 export const ResendSignupInput = z.object({ otpId: objectId, next: NextPath.optional().catch(undefined) });
+// M19 T9 (WSP-19, J15): the code after the password on a new browser.
+export const ConfirmDeviceInput = ConfirmSignupInput;
 
 // M19 T7b (LRN-02, J9): a student signs in at a workspace's address with an e-mail and the code sent to it, giving their
 // name once with the code when they are new there.

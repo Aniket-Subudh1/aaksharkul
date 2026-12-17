@@ -1,12 +1,11 @@
 import { instant } from '@next/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { idOf, signInWithId } from './sign-in';
+import { idOf, signInWithId, typePassword } from './sign-in';
 
 // M18. Two things are held here. A pre-loadable page is in the browser before the click: inside
 // `instant()` nothing that must come from the server after the click can show, so what is asserted there was loaded
 // ahead of it, when the pointer rested on the link. And a click between pages shows no skeleton: it keeps the current
 // screen until the next is ready.
-const password = process.env.E2E_PASSWORD ?? '';
 // The class every seeded student is in.
 const ETHICS = 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
 
@@ -15,9 +14,7 @@ async function signIn(page: Page, email: string) {
   const loginId = idOf(email);
   if (loginId) return signInWithId(page, loginId);
   await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await typePassword(page, email);
   await expect(page).toHaveURL(/\/(home|learning)$/);
 }
 

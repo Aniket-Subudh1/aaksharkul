@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { confirmDevice, login } from '@/app/(auth)/actions';
 import { keepWorkspace } from '@/app/(auth)/keep/actions';
 import { changeMemberRoles, setJoining, transferOwnership } from '@/app/(app)/people/actions';
 import {
@@ -18,6 +19,7 @@ import {
   platformSuspend,
 } from '@/app/(platform)/platform/actions';
 import { pendingKeep } from '@/lib/auth/keep';
+import { hashPassword } from '@/lib/auth/password';
 import {
   ENTRY_MS,
   getViewer,
@@ -42,7 +44,7 @@ import { computeQueue, forEachWorkspace, mailQueue, mediaQueue, syncQueue } from
 import { PERMISSION_KEYS, PERMISSIONS, type PresetKey } from '@/lib/schemas/permissions';
 import { withWorkspace } from '@/lib/tenancy';
 import { enroll, form, makeUser, newId, signInAs } from '../factories';
-import { switchBrowser } from '../next-request';
+import { browser, switchBrowser } from '../next-request';
 
 // M19 T9 (WSP-09, WSP-10, WSP-18; J8): the superadmin's console, their visits, and passing a workspace on.
 
@@ -425,5 +427,103 @@ describe('health (J8 step 4)', () => {
     expect(await job.isFailed()).toBe(false);
     expect(await platformRetryJob(form({ queue: 'sync', jobId: id }))).toMatchObject({ code: 'NOT_FOUND' });
     await job.remove();
+  });
+});
+
+describe('a new browser asks the people with most power for a code (WSP-19, J15)', () => {
+  const PASSWORD = 'correct-horse-1';
+  const KNOWN = 'lms_known';
+  const toCode = /^NEXT_REDIRECT;\w+;\/login\/code\?otp=(\w+);/;
+
+  async function withPassword(person: Awaited<ReturnType<typeof makeUser>>) {
+    await User.updateOne({ _id: person._id }, { $set: { passwordHash: await hashPassword(PASSWORD) } });
+    return person;
+  }
+  // The code step `login` sends to, and the code in the e-mail.
+  async function codeFor(email: string) {
+    const error: unknown = await login(form({ email, password: PASSWORD })).catch((e: unknown) => e);
+    const digest = error instanceof Error && 'digest' in error ? String(error.digest) : '';
+    const otpId = toCode.exec(digest)?.[1];
+    const mail = (await mailsTo(email)).find((m) => m.subject.endsWith('sign-in code'));
+    const code = mail?.subject.slice(0, 6);
+    if (!otpId || !code) throw new Error(`no code step for ${email}`);
+    return { otpId, code };
+  }
+  const signedInAs = async () => (await getViewer())?.id ?? null;
+
+  it('signs an Owner in only with the e-mailed code, then knows that browser and no other', async () => {
+    const school = await makeSchool();
+    const owner = await withPassword(school.owner);
+    switchBrowser(new Map());
+    const { otpId, code } = await codeFor(owner.email);
+    expect(await signedInAs()).toBeNull();
+
+    await expect(confirmDevice(form({ otpId, code }))).rejects.toMatchObject({
+      digest: expect.stringMatching(/^NEXT_REDIRECT;/),
+    });
+    expect(await signedInAs()).toBe(String(owner._id));
+    expect(await confirmDevice(form({ otpId, code }))).toMatchObject({ code: 'CLOSED' });
+
+    // The same browser, signed out: the password alone. Another browser: a code again.
+    switchBrowser(new Map([[KNOWN, browser.cookies.get(KNOWN) ?? '']]));
+    await expect(login(form({ email: owner.email, password: PASSWORD }))).rejects.toMatchObject({
+      digest: expect.not.stringMatching(/otp=/),
+    });
+    expect(await signedInAs()).toBe(String(owner._id));
+    switchBrowser(new Map());
+    await codeFor(owner.email);
+    expect(await signedInAs()).toBeNull();
+  });
+
+  it('forgets every browser when the password changes', async () => {
+    const school = await makeSchool();
+    const owner = await withPassword(school.owner);
+    switchBrowser(new Map());
+    const first = await codeFor(owner.email);
+    await confirmDevice(form(first)).catch(() => null);
+    const known = browser.cookies.get(KNOWN) ?? '';
+    await User.updateOne({ _id: owner._id }, { $inc: { sessionVersion: 1 } });
+    switchBrowser(new Map([[KNOWN, known]]));
+    await codeFor(owner.email);
+    expect(await signedInAs()).toBeNull();
+  });
+
+  it('asks an Admin and the superadmin, and not a teacher or an Owner of a suspended workspace', async () => {
+    const school = await makeSchool();
+    const admin = await withPassword(await makeUser({ presets: ['student'] }));
+    const teacher = await withPassword(await makeUser({ presets: ['student'] }));
+    await addTo(school.id, admin, 'admin');
+    await addTo(school.id, teacher, 'teacher');
+    const superadmin = await withPassword(await makeSuperadmin());
+    for (const person of [admin, superadmin]) {
+      switchBrowser(new Map());
+      await codeFor(person.email);
+      expect(await signedInAs()).toBeNull();
+    }
+    switchBrowser(new Map());
+    await expect(login(form({ email: teacher.email, password: PASSWORD }))).rejects.toMatchObject({
+      digest: expect.not.stringMatching(/otp=/),
+    });
+    expect(await signedInAs()).toBe(String(teacher._id));
+
+    const closed = await makeSchool();
+    await Workspace.updateOne({ _id: closed.id }, { $set: { status: 'suspended' } });
+    const closedOwner = await withPassword(closed.owner);
+    switchBrowser(new Map());
+    await login(form({ email: closedOwner.email, password: PASSWORD })).catch(() => null);
+    expect(await signedInAs()).toBe(String(closedOwner._id));
+  });
+
+  it('allows five tries a code, counting each before the check', async () => {
+    const school = await makeSchool();
+    const owner = await withPassword(school.owner);
+    switchBrowser(new Map());
+    const { otpId, code } = await codeFor(owner.email);
+    const wrong = code === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i += 1) {
+      expect(await confirmDevice(form({ otpId, code: wrong }))).toMatchObject({ code: 'VALIDATION' });
+    }
+    expect(await confirmDevice(form({ otpId, code }))).toMatchObject({ code: 'CLOSED' });
+    expect(await signedInAs()).toBeNull();
   });
 });

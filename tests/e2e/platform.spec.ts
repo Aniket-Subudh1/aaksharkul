@@ -1,14 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
+import { typePassword } from './sign-in';
 
 // M19 T9 (J8; AC-M19-09, AC-M19-10). The seed's superadmin belongs to no workspace, so signing in opens the console.
 // Whatever a test changes it puts back, as the other specs use the same workspaces.
-const password = process.env.E2E_PASSWORD ?? '';
 
 async function signIn(page: Page) {
   await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill('platform@seed.example.test');
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await typePassword(page, 'platform@seed.example.test');
   await expect(page).toHaveURL(/\/platform$/);
 }
 

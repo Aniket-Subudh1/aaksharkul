@@ -23,7 +23,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Milestone | Status | Notes |
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
-| M19 Workspaces and roles | In progress | T0 to T8 committed; T9's console committed in the new look. Next: T9's code on a new browser, then the homes and the rest of the app in the new look |
+| M19 Workspaces and roles | In progress | T0 to T9 committed. Next: the homes and the rest of the app in the new look, then T10 |
 | M20 Simple course and modules | Not started | |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -63,6 +63,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q13 | The proxy in front of the test server overwrites `X-Forwarded-Host` and sets the client's address from `CF-Connecting-IP` | @dev | With the first deploy of T7b | the limits that count by network |
 | M19 Q14 | How long the student app stays signed in (12 hours today) | @owner | 30 days, as on an address, when the app adds sign-in by code | the app's release |
 | M19 Q15 | The milestone deletes `admin/integrations`, but it holds the workspace's GitHub and exam-section settings, which have no other home until M20's Settings. Kept, with the workspace's own failed jobs (M19-A13); the platform's are on `/platform/health` | @dev | Move its two sections into Settings in M20, then delete it | M20 Settings |
+| M19 Q16 | The test server's Redis has no worker reading its mail queue: e-mails waiting there since 12 Oct 2026, a password reset for a real person among them, go out when one starts. Dev left it on 17 Dec 2026 for Squarely's Valkey. Delete the waiting mail jobs first? | @owner | Yes, before any worker reads that Redis | the M19 deploy |
+| M19 Q17 | The integration and browser suites need a Redis and Mailpit of their own: they wipe their data, so they can never use production. Since local ones are not to be used, where do they run? | @owner | A local Redis and Mailpit for the suites only | every task's verification |
 | M19 Q9 | A standalone test is its owners' alone, so an Admin no longer sees or edits a teacher's. Keep? | @owner | Settled 17 Dec 2026: `tests.manage`, helpers and a shared question bank, in M20b (TST-03) | — |
 | M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -505,3 +507,29 @@ Asked: "no start the next part"; on the mock-ups, a modal instead of the side pa
 - Browser suite on a recreated `lms_e2e`: `platform`, `workspaces`, `auth`, `door`, `members`, `signup` and `navigation`, 21 of 21. The new spec changes what Evening Coding Club has and suspends it, putting both back, and enters Demo University with a reason: the bar shows on every page, the activity log names "Platform support" and not the person, and **Leave** returns to the console.
 - Screenshots at 1366×768 and 390×844 of the overview, the list, the window and each of its forms, a waiting transfer, Health and the bar inside a workspace, compared with the mock-ups. Corrected after looking: the overview ran off the side of a phone, the year's calendar was too small to read there (it now scrolls, opening at today), and the window's owner row needed a scroll.
 - A person still has to look at: the console on a real phone, and a workspace with months of learning, which the test data does not have.
+
+### 2026-12-17 · M19/T9 new browser · Claude Code
+
+Asked: "yes build it, and give the whole app this look" (T9 in order); then "use mongo db and redis of production here dont use the local ones anywhere here and start doing the next", and "use the redis from the squarely env in the repo".
+
+**Created** — this commit: **a code on a new browser** (WSP-19, J15, §8.12).
+- `lib/auth/sign-in.ts`: `holdsMost`, `passwordSignIn` (answers the code's id instead of signing in), `pendingDevice`, `confirmDeviceCode`, the sealed `lms_known` cookie (180 days, 12 hours for the superadmin, five accounts, forgotten by a new password); limits `device` (5 codes a quarter-hour an account) and `device-verify-ip`.
+- `app/(auth)/actions.ts` (`login` sends to the code step; `confirmDevice`, new), `app/(auth)/login/code/page.tsx` (new), the `device` purpose (`lib/schemas/auth.ts`), `deviceCodeEmail` with its test; `/login/code` is the main site's alone (`proxy.ts`).
+- Tests: four in `tests/integration/platform.test.ts`; `tests/e2e/sign-in.ts` types the code from Mailpit and keeps each account's cookie; the specs that signed an Owner, an Admin or the superadmin in by hand use it; `auth.spec.ts` walks J15.
+- Docs: M19 §8.12 (the page is `/login/code`, see there why), the routes and T9's as-built note.
+
+**Also done, not in the repository** — `.env.local` now uses the production MongoDB (as `.env`) and Squarely's Valkey (`VALKEY_URL` of `Squarely/apps/api/.env`) as Redis, by Aniket's word; the old lines are commented beside them. Squarely puts every key under `production:` or `development:`, this app under `bull:` and `rl:`, so they do not meet. A worker for the dev server runs from this session (`npm run worker`). The dev server builds its indexes on connect, so it adds M19's to the production database.
+
+**Not done**
+- The full integration suite and the browser suite were not run again after the last changes: the local Redis and Mailpit they use were stopped (M19 Q17).
+- Nothing is pushed.
+
+**Assumptions** — none new.
+**Open questions** — M19 Q16 reworded, M19 Q17 (§3).
+**Verification**
+- `npm run check`: lint 0 errors with the 2 known warnings, types clean, 763 unit tests pass.
+- `tests/integration/platform.test.ts`: 18 of 18. Probes, each restored after: with the check switched off the four new tests fail; with the password version ignored, "forgets every browser" fails.
+- Browser suite on a recreated `lms_e2e`, before the last two corrections: 34 passed, 9 failed. Four fail on this machine as before (`bank`, `content`, `live`, `results`). The other five were the specs that typed an Admin's or Owner's password by hand, and the five-codes limit, reached because every test opens a new browser; both corrected (above). The run after them stopped when the local Redis went.
+- A first version asked for the code on `/login?otp=`; while that page streamed, two sign-in forms were on it at once and most specs failed, so the step became a page of its own.
+- A person still has to: sign in on the dev server as an Owner after restarting it, and check the code arrives.
+

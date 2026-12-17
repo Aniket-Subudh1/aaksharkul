@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, type Browser, type Page } from '@playwright/test';
+import { z } from 'zod';
 
 // M19 T7b: students study at their school's address and sign in there, here with the ID and PIN of the teacher's sheet
 // (no e-mail needed); whoever teaches or runs the school works on the main site with a password.
@@ -27,11 +28,58 @@ export async function signInWithId(page: Page, loginId: string, { shared = false
   await expect(page).toHaveURL(`${SCHOOL}/home`);
 }
 
+const MAILPIT = 'http://localhost:8025';
+const Messages = z.object({
+  messages: z.array(
+    z.object({ Subject: z.string(), Created: z.string(), To: z.array(z.object({ Address: z.string() })) }),
+  ),
+});
+
+// M19 T9 (J15): the code an Owner, an Admin or the superadmin is e-mailed on a browser not seen before, which every
+// test's browser is. Mailpit lists the newest first.
+export async function newBrowserCode(to: string, since: number): Promise<string> {
+  let code: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const { messages } = Messages.parse(await (await fetch(`${MAILPIT}/api/v1/messages`)).json());
+        code = messages
+          .find((m) => Date.parse(m.Created) >= since && m.To.some((t) => t.Address === to))
+          ?.Subject.match(/^(\d{6}) is your Aaksharkul sign-in code$/)?.[1];
+        return code;
+      },
+      { timeout: 15_000 },
+    )
+    .toBeTruthy();
+  return code ?? '';
+}
+
+// The cookie that remembers the browser an account typed its code on. Later tests start from such a browser, as a
+// person's own computer is, which also keeps the suite within five codes an account a quarter-hour.
+const KNOWN = 'lms_known';
+const remembered = new Map<string, string>();
+
+// The main site's sign-in form, on the page already open, with the code when the account is asked for one.
+export async function typePassword(page: Page, email: string, typed = password) {
+  const since = Date.now() - 1_000;
+  const known = remembered.get(email);
+  if (known) await page.context().addCookies([{ name: KNOWN, value: known, url: new URL(page.url()).origin }]);
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(typed);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.waitForURL((url) => url.pathname !== '/login');
+  if (new URL(page.url()).pathname === '/login/code') {
+    await page.getByLabel('Code', { exact: true }).fill(await newBrowserCode(email, since));
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.waitForURL((url) => url.pathname !== '/login/code');
+    const cookie = (await page.context().cookies()).find((c) => c.name === KNOWN);
+    if (cookie) remembered.set(email, cookie.value);
+  }
+}
+
 export async function signInWithPassword(page: Page, email: string) {
   await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await typePassword(page, email);
   await expect(page).toHaveURL(/\/(home|learning)$/);
 }
 

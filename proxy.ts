@@ -7,7 +7,7 @@ import { env } from '@/lib/env';
 // workspace (T9).
 const OPEN = /^\/(?:login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|t|v|m)(?:\/|$)/;
 // The main site's alone: someone at a workspace's address who opens one goes to the main site.
-const MAIN_ONLY = /^\/(?:signup|forgot-password|reset-password|switch|platform|keep)(?:\/|$)/;
+const MAIN_ONLY = /^\/(?:signup|forgot-password|reset-password|switch|platform|keep|login\/code)(?:\/|$)/;
 // The tab's icons, which at an address are the workspace's building.
 const ICONS = new Set(['/icon.png', '/favicon.ico']);
 // They read `w` themselves.

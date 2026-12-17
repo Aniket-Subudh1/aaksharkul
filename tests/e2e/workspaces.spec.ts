@@ -1,14 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
-import { SCHOOL } from './sign-in';
+import { SCHOOL, typePassword } from './sign-in';
 
 // M19 T7 (J6, J7). The seed puts faculty1 and student01 in two workspaces: Demo University, used last, and Evening
 // Coding Club, where faculty1 teaches and student01 takes CLUB101.
-const password = process.env.E2E_PASSWORD ?? '';
 
 async function signIn(page: Page, email: string) {
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await typePassword(page, email);
 }
 const switcher = (page: Page, name: string) => page.getByRole('button', { name: `${name} Workspace` });
 

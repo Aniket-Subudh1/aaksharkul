@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
+import { newBrowserCode, typePassword } from './sign-in';
 
 const MAILPIT = 'http://localhost:8025';
 
@@ -118,8 +119,23 @@ test('invited admin sets a password, signs in and out, and resets a forgotten pa
   await signIn(page, email, 'wrong-password-1');
   await expect(page.getByText('Email or password is incorrect.')).toBeVisible();
   await expect(field(page, 'Email')).toHaveValue(email);
+  // M19 T9 (J15): an Admin's right password on a browser not seen before asks for the code e-mailed to them; nobody is
+  // signed in until it is typed. That browser is then remembered.
+  const since = Date.now() - 1_000;
   await field(page, 'Password', { exact: true }).fill('first-password-123');
   await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your e-mail' })).toBeVisible();
+  await expect(
+    page.getByText('This is a new browser, so we sent a 6-digit code to ad••••@example.local.'),
+  ).toBeVisible();
+  await page.goto('/home');
+  await expect(page).toHaveURL(/\/login\?next=%2Fhome$/);
+  await page.goBack();
+  await field(page, 'Code', { exact: true }).fill(await newBrowserCode(email, since));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/home$/);
+  await signOut(page, name);
+  await signIn(page, email, 'first-password-123');
   await expect(page).toHaveURL(/\/home$/);
   await signOut(page, name);
 
@@ -139,7 +155,9 @@ test('invited admin sets a password, signs in and out, and resets a forgotten pa
 
   await signIn(page, email, 'first-password-123');
   await expect(page.getByText('Email or password is incorrect.')).toBeVisible();
-  await signIn(page, email, 'second-password-456');
+  // A new password forgets every browser, so the code is asked for again.
+  await page.goto('/login');
+  await typePassword(page, email, 'second-password-456');
   await expect(page).toHaveURL(/\/home$/);
 });
 
@@ -149,7 +167,8 @@ test('changing the password and signing out everywhere end the other browser ses
   const first = await (await browser.newContext()).newPage();
   const second = await (await browser.newContext()).newPage();
   await setPassword(first, createAdmin(email, name), 'first-password-123', name);
-  await signIn(second, email, 'first-password-123');
+  await second.goto('/login');
+  await typePassword(second, email, 'first-password-123');
   await expect(second).toHaveURL(/\/home$/);
 
   await first.goto('/profile');
@@ -163,7 +182,8 @@ test('changing the password and signing out everywhere end the other browser ses
   await second.goto('/profile');
   await expect(second).toHaveURL(/\/login$/);
 
-  await signIn(second, email, 'second-password-456');
+  await second.goto('/login');
+  await typePassword(second, email, 'second-password-456');
   await expect(second).toHaveURL(/\/home$/);
   await first.getByRole('button', { name: 'Sign out everywhere' }).click();
   await first

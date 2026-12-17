@@ -1,15 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
+import { typePassword } from './sign-in';
 
 // Home redesign and M10 T7 (DSH-01, AC-M10-02). The e2e seed puts Student 11–20 of DEMO1014 A, taught by faculty2,
 // in the low engagement band; the head of department teaches nothing there.
-const password = process.env.E2E_PASSWORD ?? '';
 const ETHICS = 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
 
 async function signIn(page: Page, email: string) {
   await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await typePassword(page, email);
   await expect(page).toHaveURL(/\/(home|learning)$/);
 }
 

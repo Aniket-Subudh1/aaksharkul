@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { idOf, SCHOOL, signInWithId } from './sign-in';
+import { idOf, SCHOOL, signInWithId, typePassword } from './sign-in';
 
 // Fixture users come from `npm run db:seed:e2e`; they all share E2E_PASSWORD from .env.e2e.
-const password = process.env.E2E_PASSWORD ?? '';
 const run = Date.now();
 
 // Next keeps the previous page mounted but hidden; getByLabel would match its fields too.
@@ -20,9 +19,7 @@ async function signIn(page: Page, email: string) {
   const loginId = idOf(email);
   if (loginId) return signInWithId(page, loginId);
   await page.goto('/login');
-  await field(page, 'Email').fill(email);
-  await field(page, 'Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await typePassword(page, email);
   await expect(page).toHaveURL(/\/(home|learning)$/);
 }
 

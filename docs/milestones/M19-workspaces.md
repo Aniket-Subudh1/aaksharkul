@@ -9,7 +9,7 @@
 | Modules | None gated yet. `lib/schemas/modules.ts` is created with the 15 keys, their names on screen and each kind's starting set (01 §6.3); M20 adds the rest of the registry and the gating |
 | Permissions | The 22 keys of T3 and the six of WSP-14 (T8), 28 in all (01 §7.2, `lib/schemas/permissions.ts`); the presets of 01 §7.3, three of them new in T8 |
 | Collections | New: `workspaces`, `memberships`, `roles`. Changed: `users` (loses roles and structure fields; its e-mail becomes optional; gains `platformRoles`, and `phone` in M21), `auditlogs` (gains `entryId`), `settings` (one per workspace and key), `otps` (gains `purpose` and `contextId`), and every tenant-owned collection (gains `workspaceId`) |
-| Routes | New: `(auth)/signup`, `(auth)/switch` (route handler), `(auth)/sign-in` (a workspace's address), `(auth)/hop` with `hop/issue` and `hop/finish` (route handlers), `(app)/people`, `(app)/people/roles`, `(app)/learning`, `(platform)/platform`, `(platform)/platform/workspaces`, `(platform)/platform/health`, `(auth)/keep`. Changed: every page and action (permissions); `proxy.ts`; `/notifications`; `/api/mobile/v1/me`, `/api/mobile/v1/me/workspace` (new), `/api/mobile/v1/auth/{code,confirm,pin}` (new). Removed: `(app)/admin/users/**`, `(app)/admin/imports/**`, `(app)/admin/integrations` |
+| Routes | New: `(auth)/signup`, `(auth)/switch` (route handler), `(auth)/sign-in` (a workspace's address), `(auth)/hop` with `hop/issue` and `hop/finish` (route handlers), `(app)/people`, `(app)/people/roles`, `(app)/learning`, `(platform)/platform`, `(platform)/platform/workspaces`, `(platform)/platform/health`, `(auth)/keep`, `(auth)/login/code`. Changed: every page and action (permissions); `proxy.ts`; `/notifications`; `/api/mobile/v1/me`, `/api/mobile/v1/me/workspace` (new), `/api/mobile/v1/auth/{code,confirm,pin}` (new). Removed: `(app)/admin/users/**`, `(app)/admin/imports/**`, `(app)/admin/integrations` |
 | Packages | — (`happy-dom` stays: `@tiptap/html`'s server renderer needs it) |
 | Env vars | Removed: `COURSEWARE_URL`. Added: `SITE_DOMAIN` (optional; the main site's host without it) |
 | Components | Primitives added on first use: `checkbox`, `radio-group` (shadcn/ui, pinned version in 03 §1). Inventory: `auth-screen`, `school-art`, `school-board` (T7), `lockup` (T7b), `side-panel` (T8); the switcher lives inside `components/app-nav.tsx` |
@@ -758,7 +758,7 @@ As built: `lib/auth/move.ts` (asking, the link, confirming), `app/(auth)/move/**
 
 ### 8.12 A new browser (T9, WSP-19)
 
-After the right password, `login` asks `holdsMost(userId)`: a platform role, or in any active workspace the Owner or Admin preset or a role with `store.payouts`. If so and the cookie `lms_known` does not name this account at its present `sessionVersion`, a `device` code goes out and `/login?otp=<id>` asks for it; nobody is signed in before. A right code signs in and sets the cookie: sealed, httpOnly, 180 days, at most five accounts. The superadmin's browser is remembered for 12 hours only.
+After the right password, `login` asks `holdsMost(userId)`: a platform role, or in any active workspace the Owner or Admin preset or a role with `store.payouts`. If so and the cookie `lms_known` does not name this account at its present `sessionVersion`, a `device` code goes out and `/login/code?otp=<id>` asks for it; nobody is signed in before. (A page of its own, not `/login?otp=`: `/login` stays static, and a step streamed into it put two sign-in forms on the page while it loaded.) A right code signs in and sets the cookie: sealed, httpOnly, 180 days, at most five accounts. The superadmin's browser is remembered for 12 hours only.
 
 ## 9. Integrations
 
@@ -1060,7 +1060,7 @@ Vendor `checkbox` and `radio-group` from shadcn/ui at the pinned version (03 §6
    - Rows written during a visit carry `entryId`, and those and the console's own carry `support`: the activity log says "Platform support" (Q7, as recommended) and the row keeps whose account it was.
    - Someone whose workspace is suspended is told on `/not-a-member`, with their other workspaces; one they were not working in never holds them up.
 2. The transfer with seven days' notice (WSP-18). Nothing runs by itself: the superadmin completes it once `readyAt` has passed. As built: `lib/data/ownership.ts` passes a workspace on for this and for the owner's own hand-over, which also ends a transfer that waits; `lib/auth/keep.ts` is the owner's link, which names the one request it was sent for.
-3. The code on a new browser (WSP-19, §8.12). The seed's accounts of this kind get a code in Mailpit; the browser tests read it there, as sign-up's do.
+3. The code on a new browser (WSP-19, §8.12). As built: `holdsMost`, `passwordSignIn` (answers the code's id instead of signing in), `confirmDeviceCode` and the `lms_known` cookie in `lib/auth/sign-in.ts`; the action `confirmDevice`; the page `app/(auth)/login/code`; the e-mail `deviceCodeEmail`. An Owner of a suspended workspace is not asked. Only the sign-in page asks: the mobile app's password sign-in makes a learner's session, which holds no staff permission (02 §8.5). The seed's accounts of this kind get a code in Mailpit; `tests/e2e/sign-in.ts` reads it there and keeps each account's cookie, so later tests start from a browser seen before.
 
 ### T10 · Isolation
 

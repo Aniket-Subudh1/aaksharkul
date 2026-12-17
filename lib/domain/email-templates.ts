@@ -197,6 +197,33 @@ export function signupCodeEmail(mail: Recipient & { code: string }): MailSend {
   };
 }
 
+// M19 T9 (WSP-19, J15): the code an Owner, an Admin or the superadmin types after their password on a browser we have not
+// seen. Someone who did not sign in should change their password: whoever tried knows it.
+export function deviceCodeEmail(mail: Recipient & { code: string }): MailSend {
+  const warning =
+    'If you did not just sign in, someone knows your password. Change it now; without this code they cannot get in.';
+  return {
+    to: mail.to,
+    subject: `${mail.code} is your ${BRAND.product} sign-in code`,
+    text:
+      `Hello ${mail.name},\n\nYou signed in on a browser we have not seen before. Your code is:\n\n    ${mail.code}\n\n` +
+      `Type it on the sign-in page. It works for 10 minutes.\n\nBack to sign-in: ${mail.link}\n\n${warning}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: `Your sign-in code is ${mail.code}. It works for 10 minutes.`,
+      label: 'Sign-in code',
+      heading: 'A new browser',
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph('You signed in on a browser we have not seen before. Type this code on the sign-in page to finish.') +
+        codeBox('Your code', mail.code, 'It works for 10 minutes.') +
+        button('Back to sign-in', mail.link) +
+        note(warning) +
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
 // M19 (WSP-01): sent instead of a code when the e-mail already has an account, so the sign-up page never says who is
 // registered. `link` is the sign-in page; `resetLink` the page that sends a new password link.
 export function accountExistsEmail(mail: Recipient & { resetLink: string }): MailSend {

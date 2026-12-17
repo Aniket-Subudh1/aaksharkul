@@ -9,6 +9,7 @@ import {
   resetEmail,
   learnerCodeEmail,
   signupCodeEmail,
+  deviceCodeEmail,
   studentInvitationEmail,
 } from '@/lib/domain/email-templates';
 
@@ -110,6 +111,19 @@ describe('email templates', () => {
     expect(mail.html).toMatch(/user-select:all">204816</);
     expect(mail.text).toContain('Back to sign-up: http://x/signup?otp=1');
     expect(mail.text).toContain('no account is made without the code');
+  });
+
+  it('sends the code for a new browser, and tells whoever did not sign in to change their password (M19 T9, J15)', () => {
+    const mail = deviceCodeEmail({
+      to: 'asha@example.com',
+      name: 'Asha',
+      code: '730215',
+      link: 'http://x/login/code?otp=1',
+    });
+    expect(mail.subject).toBe('730215 is your Aaksharkul sign-in code');
+    expect(mail.html).toMatch(/user-select:all">730215</);
+    expect(mail.text).toContain('Back to sign-in: http://x/login/code?otp=1');
+    expect(mail.text).toContain('someone knows your password');
   });
 
   it('answers a sign-up for a registered e-mail without a code (M19, J1)', () => {

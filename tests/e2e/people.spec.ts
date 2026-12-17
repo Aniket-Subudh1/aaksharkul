@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { typePassword } from './sign-in';
 
 // M03b T7, acceptance 9. Fixture users come from `npm run db:seed:e2e`. The student is dropped and added back,
 // so the class ends as it started.
@@ -45,9 +46,7 @@ test('a teacher lists the students with low engagement and opens one to see the 
 }) => {
   const ethics = 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
   await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill('faculty2@seed.example.test');
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await typePassword(page, 'faculty2@seed.example.test');
   await expect(page).toHaveURL(/\/home$/);
   await page.goto('/courses');
   await page.getByLabel('Search courses', { exact: true }).fill(ethics);

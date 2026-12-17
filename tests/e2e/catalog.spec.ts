@@ -1,14 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
+import { typePassword } from './sign-in';
 
 // M01b T13. Fixture users and the course DEMO2101, which has no coordinator yet, come from `npm run db:seed:e2e`.
-const password = process.env.E2E_PASSWORD ?? '';
 
 async function signIn(page: Page, email: string) {
   await page.context().clearCookies();
   await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await typePassword(page, email);
   await expect(page).toHaveURL(/\/(home|learning)$/);
 }
 
