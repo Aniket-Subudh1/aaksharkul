@@ -25,7 +25,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3. Left: Integrations (Q15) |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
-| M20 Simple course and modules | Not started | |
+| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d first; screens wait for the mock-ups (T12) |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -78,9 +78,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
 | M19b Q7 | The DNS record `*.lms.devsomeware.com` was switched to proxied, and every school's address fails (Cloudflare's free certificate stops at one level). Back to "DNS only"? | @owner | Yes, now | students signing in at their address |
 | M19b Q8 | The database user's password was printed in the conversation of 18 Dec 2026 (M19b T10's entry). Change it in Atlas, and the address on the server and in the laptop's `.env` and `.env.local`? | @owner | Yes, now; put the new address in `/etc/aaksharkul/pending.env` as `MONGODB_URI_NEW` | — |
-| M20 Q1 | A solo teacher's menu: the plan names five items, the Individual modules give eight. Which stay? | @owner | Keep Tests and Meetings; move the Activity log into Settings | M20 menu |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
-| M20 Q15–Q17 | Others see a question and its answer without a name; students never see who else is in a group; the brand's colour never changes the buttons | @owner | Yes; yes; yes | M20 T11d, T19b |
+| Q-P13 | A design for heavy traffic on a small database (18 Dec 2026, not chosen yet): "who you are" and each student's few facts kept in Redis and cleared when they change, lesson progress written in batches, tests at the edge (M20c). It changes how D1's live access checks are made (clearing memory instead of a read each request) | @owner | Decide before a workspace expects thousands at once on Atlas Free or Flex; measure first on a spare free cluster | nothing now |
 | M20b Q1–Q5 | A question left out lowers the maximum; full marks also to those who left it; students see that a question was put right; a helper cannot publish; 5,000 starts in a minute is the promise | @owner | As written | M20b T2, T4, T10, T11 |
 | M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit; as written; 30 days | M20c T4, T6, T2 |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
@@ -137,7 +136,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19-A36 | A student learned on a day when the day has any engagement row (video, a live class, a lesson finished, a quiz, a hand-in); their hours are video and live seconds | the new look | — |
 | M19-A37 | A student's marks chart shows their last five tests whose results are published and that they handed in; one they did not hand in is left out, not shown as 0 | the new look | — |
 | M19-A38 | A course's ring on a teacher's home is the share of its students who learned this week | the new look | — |
-| A-P7 | "Live is a premium feature" (D27) is read as: `live` on request for every kind, turned on by the superadmin. Workspaces keep live classes until M20 builds the module registry | 01 §6.3 | the owner, on reading D27 |
+| A-P7 | "Live is a premium feature" (D27) is read as: `live` on request for every kind, turned on by the superadmin | 01 §6.3 | Settled 18 Dec 2026: yes, and existing workspaces lose it too until it is turned on for them (M20 §13) |
 | A-P8 | The figures of 02 §15.3's plan and §15.4 are estimates from prices published on 17 Dec 2026 and the research's workload; none is a bill | 02 §15 | the first month's bills |
 | A-P9 | A new folder is added to 02 §3, and a new package to 03 §1.2, in the commit that creates or installs it (`infra/` in M19b T7, `edge/` and `wrangler` in M20c T2), so the documents never name what does not exist | 02 §3, 03 §1 | — |
 | A-P10 | The store on the test server moves to R2 as it is: its few files are test data | M19b §13 | — |
@@ -1067,3 +1066,17 @@ Asked: "yes push it and start the database copies". The push (`3671658..bf75431`
 - `systemctl start aaksharkul-copy-check`: success; "database copy restored and checked", every count equal, 2 s; afterwards no `mongod` running and no temporary folder.
 - `ldd /usr/local/bin/mongod`: no library missing on Ubuntu 26.10.
 - `systemctl list-timers`: the next copy at 00:21 UTC on 18 Dec, the next check on Sunday 20 Dec at 04:00 UTC.
+
+### 2026-12-18 · M20/docs · Claude Code
+
+Asked: "ok proceed with the next milestone". Answers given through the question dialog: M20 is next; all eight of its open product questions take their recommended answers; live classes are off for every workspace, the existing ones too ("Off for everyone").
+
+**Created** — Changed: `docs/milestones/M20-simple-course.md` (a header note for 17 and 18 Dec; §2's code facts checked against the code; §5.2 to §5.7's partial indexes filtered by a range and named `…_set`; §6.1 and §7.1 without `live` in any starting set; §7.11 gains the GitHub, Exam section, failed-work and Activity log sections; `/admin/integrations` deleted in T17; §13's one-time script also takes `live` out of every workspace, and the seed keeps it for Demo University; §19 Q1 to Q5 and Q15 to Q17 settled), `docs/01-PRODUCT.md` D27, this file (status, A-P7 settled, the answered M20 rows removed, Q-P13).
+
+**Not done** — No code. T1 is next.
+
+**Assumptions** — none new.
+
+**Open questions** — Q-P13: the design for heavy traffic on a small database, noted for later.
+
+**Verification** — Every fact of M20 §2 was looked up again in the code: still true, line numbers corrected. Five indexes of §5 were written with `$type` filters, which M19b found MongoDB never uses for an equality and which the index sync cannot change under the same name; all five are now ranges with new names. `grep '$type' docs/milestones/M20-simple-course.md`: only the header's rule.

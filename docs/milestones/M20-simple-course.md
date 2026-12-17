@@ -14,7 +14,12 @@
 | Env vars | — |
 | Components | Added to 03 §6.4: `NewCourseDialog` (`/courses`, `/home`), `SidePanel` (People tab, course Overview; if M19 already added a side panel for `/people`, that one is reused), `NotificationsPanel` (client boundary of the bell). Changed: `ActionForm` and `RowMenu` (Undo), `PeoplePicker` (chosen people as a list, not chips), `OfferingCard`, `Checklist`. `ChipInput` loses its builder and settings callers (programmes keep it until M24) |
 
-> **Changed on 17 Dec 2026** (the plan "Cheap by design", `01-PRODUCT.md` D25 to D30). Live classes and meetings are a paid extra (D27): `live` is on request for every kind. Wherever this file lists `live` among a kind's starting modules, or Meetings and Live in a starting menu or among a course's tabs, read it as shown only once the superadmin has turned `live` on. T1's registry takes its starting sets from `01-PRODUCT.md` §6.3 as it stands.
+> **Changed on 17 and 18 Dec 2026.**
+> - Live classes and meetings are a paid extra (D27): `live` is in no kind's starting set, and **every workspace that exists loses it too** until the superadmin turns it on in the console (the owner, 18 Dec 2026). The one-time script of §13 takes it out; nothing is deleted. Meetings, the Live tab and live cards show only where it is on.
+> - The eight product questions of §19 (Q1 to Q5, Q15 to Q17) take their recommended answers (the owner, 18 Dec 2026).
+> - Partial indexes are filtered by a range, never `$type` (03 §4, found in M19b: the planner never uses a `$type` filter for an equality). A changed index gets a new name, and its old one goes on the retired list of `scripts/sync-indexes.ts`, which drops nothing else.
+> - `/admin/integrations` goes in T17: its three sections move into Settings (M19 Q15).
+> - The code facts of §2 were checked again on 18 Dec 2026 against the code as M19 and M19b left it.
 
 ## 1. Goal
 
@@ -56,19 +61,22 @@ Facts in the code:
 
 - The menu is a fixed list filtered by role (`components/app-nav.tsx:38-90`, `visible()` at `:106-112`); M19 changes the conditions to permissions (M19 §7.9).
 - Course tabs depend on `category === 'ugc'` and credits (`app/(app)/courses/[offeringId]/layout.tsx:29-55`); the header shows code, term and "Section" (`:70-72`), "No faculty assigned" (`:90`) and a credits label (`:132-135`).
-- A course needs a code, required and unique (`lib/models/course.ts:61`, `:87`). A run needs a term, a batch, a programme, a department, a category, a title, teachers and credits (`lib/models/offering.ts:34-50`); its unique index is `{ courseId, termId, batchId, section }` (`:66`).
+- A course needs a code, required and unique in its workspace (`lib/models/course.ts:48`, index `{ workspaceId, code }` at `:70`). A run needs a term, a batch, a programme, a department, a category, a title, teachers and credits (`lib/models/offering.ts:37-45`); its unique index is `{ courseId, termId, batchId, section }` (`:69`), not led by `workspaceId` (a course id belongs to one workspace).
 - Creating a run today takes a batch, a course, a term, a department, sections and faculty, and the course must be in the programme's curriculum (`app/(app)/admin/offerings/actions.ts:62-185`).
 - A lesson must sit in one of the run's modules (`lib/models/lesson.ts`, `moduleId` required); lesson kinds are video, document and link (`lib/schemas/content.ts:9`); at most 40 modules (`app/(app)/courses/[offeringId]/content/actions.ts:40`) and 300 lessons (`lib/data/content.ts:18`) a run.
 - A local helper in the content actions is already called `requireModule` (`app/(app)/courses/[offeringId]/content/actions.ts:43`); it checks a course module and is renamed `requireCourseModule` (T4).
 - A video lesson completes when the watched share reaches `lessons.completePct` (90 by default, `lib/schemas/settings.ts:94`; `app/api/beacon/route.ts:51`); a PDF or link completes when the learner marks it (`completeLesson`, `content/actions.ts:431`).
 - Every hand-in goes through `handInAttempts` (`lib/data/attempts.ts:78`), which the worker also calls.
 - An assessment needs `opensAt` and `closesAt` (`lib/models/assessment.ts`, `closesAt` read in about 35 files); a credit course refuses a question without an outcome (`app/(app)/courses/[offeringId]/assessments/actions.ts:252`, `:715`).
-- A class holds at most 1,000 enrolments, dropped ones included (`MAX_ENROLLMENTS`, `lib/schemas/structure.ts:415`).
+- A class holds at most 1,000 enrolments, dropped ones included (`MAX_ENROLLMENTS`, `lib/schemas/structure.ts:398`).
 - `My courses` is pre-loadable (`app/(app)/courses/page.tsx:26-36`) but its learner cards show lesson progress (`lib/data/classroom.ts:68-70`, `:208-214`), a record (02 §6.2).
 - Settings are ten groups with 60 fields on a page each (`lib/schemas/settings.ts`, `app/(app)/admin/settings/[key]/page.tsx`); labels name "Skill-course attendance", "the Examination Policy" and "CE report".
 - No announcement feature exists. Fan-out of a plan e-mail in chunks of 500 with one job id per student is the pattern to copy (`worker/jobs/mail.ts:48-111`).
-- The bell links to `/notifications` (`app/(app)/layout.tsx:47-64`).
-- Our product's name is written in 32 files and the mark in 4; `BRAND` (`lib/schemas/common.ts`) feeds most of them. The colour tokens a brand would change are three: `--brand`, `--brand-soft` and `--brand-ink` (`app/globals.css`).
+- The bell links to `/notifications` (`Bell`, `app/(app)/layout.tsx:135`).
+- `/admin/integrations` holds three things with no other home: GitHub's state and the projects whose sync failed, the exam section's file exchanges, and the workspace's own jobs that ran out of tries, with **Retry** (M19-A13). The platform's own failed jobs are on `/platform/health`.
+- The viewer carries `workspace.modules` already (`lib/auth/session.ts`), and they are read in one place: `permissionsOf` (`lib/domain/permissions.ts`). Nothing is gated by module yet.
+- M19b cut a page's reads: the session at an address reads its workspace once (`activeWorkspaceAt`, `lib/auth/host.ts`), `getViewerFacts` takes a student's enrolments from `enrolledOfferingIds`, and a lesson's own document is cached (`readLesson`, `lib/data/content.ts`). The gates of §6.2 add no query.
+- Our product's name is written through `BRAND` in 24 files and the mark in 4; `BRAND` (`lib/schemas/common.ts`) feeds most of them. The colour tokens a brand would change are three: `--brand`, `--brand-soft` and `--brand-ink` (`app/globals.css`).
 - Share-link tokens are 18 random bytes (`app/(app)/tests/actions.ts:54`), looked up by a platform-wide unique index (`lib/models/test-link.ts`).
 
 ## 3. Scope
@@ -229,7 +237,7 @@ Index `{ workspaceId: 1, offeringId: 1, deletedAt: 1, createdAt: -1 }`: the cour
 | `credits` | Default `{ theory: 0, practice: 0, project: 0 }` instead of required |
 | `title` | Unchanged (≤ 160); the only field "New course" asks for |
 
-Index `{ workspaceId: 1, code: 1 }` unique becomes partial: `{ code: { $type: 'string' } }`, so courses without a code never collide. Invariant in M20: with `structure` off, a course has exactly one run, created with it (M23 adds batches, which are further runs).
+Index `{ workspaceId: 1, code: 1 }` unique becomes partial on `{ code: { $gt: '' } }`, named `workspaceId_1_code_1_set`, so courses without a code never collide; `workspaceId_1_code_1` is retired in `scripts/sync-indexes.ts`. Invariant in M20: with `structure` off, a course has exactly one run, created with it (M23 adds batches, which are further runs).
 
 ### 5.3 `offerings` (changed)
 
@@ -243,7 +251,7 @@ Index `{ workspaceId: 1, code: 1 }` unique becomes partial: `{ code: { $type: 's
 | `joinToken` | New. String, default `null`; 24 characters (18 random bytes, base64url), as test links |
 | `joinOpen` | New. Boolean, default `false`; `true` for a run made by **New course** |
 
-Indexes: `{ joinToken: 1 }` unique, partial on `{ joinToken: { $type: 'string' } }`, **not** led by `workspaceId`: the join page finds the workspace from the token, like `testlinks.token` (02 §7.4). The existing unique `{ workspaceId, courseId, termId, batchId, section }` (`lib/models/offering.ts:66`) becomes partial on `{ termId: { $type: 'objectId' } }`: it still stops two classes of a course in the same term, batch and section (structure), and lets a course without `structure` have several runs, as M23's batches need (M23 makes the same change; whichever milestone lands first writes it). With `structure` off, `createCourse` makes exactly one run, and no M20 action makes a second; that, not an index, is what keeps an Individual's course to one open run.
+Indexes: `{ joinToken: 1 }` unique, partial on `{ joinToken: { $gt: '' } }`, named `joinToken_1_set`, **not** led by `workspaceId`: the join page finds the workspace from the token, like `testlinks.token` (02 §7.4). The existing unique `{ courseId, termId, batchId, section }` (`lib/models/offering.ts:69`) becomes partial on `{ termId: { $gt: NO_ID } }` (`NO_ID`, `lib/models/tenant.ts`), named `courseId_1_termId_1_batchId_1_section_1_set`, the old name retired: it still stops two classes of a course in the same term, batch and section (structure), and lets a course without `structure` have several runs, as M23's batches need (M23 makes the same change; whichever milestone lands first writes it). With `structure` off, `createCourse` makes exactly one run, and no M20 action makes a second; that, not an index, is what keeps an Individual's course to one open run.
 
 ### 5.4 `lessons` (changed)
 
@@ -252,7 +260,7 @@ Indexes: `{ joinToken: 1 }` unique, partial on `{ joinToken: { $type: 'string' }
 | `kind` | Enum gains `'quiz'` (`LESSON_KINDS` in `lib/schemas/content.ts:9`) |
 | `assessmentId` | New. ObjectId → assessments, default `null`; required when `kind` is `quiz` |
 
-Index `{ workspaceId: 1, assessmentId: 1 }` unique, partial on `{ assessmentId: { $type: 'objectId' } }`: one step per quiz; it serves the hand-in's lookup of the step (§8.5) and the builder's "is this a step?" read. Invariants: a quiz step's file, URL and duration fields stay null; its assessment belongs to the same run (`offeringId`), mode `quiz`.
+Index `{ workspaceId: 1, assessmentId: 1 }` unique, partial on `{ assessmentId: { $gt: NO_ID } }`, named `workspaceId_1_assessmentId_1_set`: one step per quiz; it serves the hand-in's lookup of the step (§8.5) and the builder's "is this a step?" read. Invariants: a quiz step's file, URL and duration fields stay null; its assessment belongs to the same run (`offeringId`), mode `quiz`.
 
 ### 5.5 `enrollments` (changed)
 
@@ -273,7 +281,7 @@ No new index: completion reads `{ offeringId, studentId }` (unique) and the expo
 | `brand` | `{ logoKey, colour, email, whatsapp }` | no | `logoKey`: a key of purpose `workspace-logo` (new: JPEG, PNG or WebP, 1 MB, cut to 512 × 512); `colour`: `#RRGGBB`; `email`; `whatsapp`: `+91` and ten digits. Each may be missing |
 | `previousSlug`, `previousSlugUntil` | String, Date | no | the address before the last change, held 90 days |
 
-Index added: `{ previousSlug: 1 }` unique, partial on string: the old address finds its workspace, and nobody else can take it meanwhile. A second change within the 90 days lets the first old address go; the modal says so.
+Index added: `{ previousSlug: 1 }` unique, partial on `{ previousSlug: { $gt: '' } }`, named `previousSlug_1_set`: the old address finds its workspace, and nobody else can take it meanwhile. A second change within the 90 days lets the first old address go; the modal says so.
 
 ### 5.8 `groups` (new, `lib/models/group.ts`) and `memberships.groupIds`
 
@@ -327,7 +335,7 @@ Permissions are not repeated here: each permission in `lib/schemas/permissions.t
 | `core` | `/home`, `/learning`, `/people`, `/settings`, `/admin/audit` | — | — | send, fanout, push, pushSend, moveRecords, proctorRetention (§6.4) |
 | `courses` | `/courses` | overview, content, people | lessons | transcodeLesson, courseCompletion |
 | `assessments` | — | assessments, bank | — | assessmentSweep, testStats, makeTestFile |
-| `live` | `/meetings` | live | attendance | finalizeLiveSession, liveSweep, liveControl |
+| `live` (in no kind's starting set, D27) | `/meetings` | live | attendance | finalizeLiveSession, liveSweep, liveControl |
 | `tests` | `/tests` | — | — | assessmentSweep, testStats, makeTestFile |
 | `store` | filled by M21 | M21 | M21 | M21 |
 | `batches` | filled by M23 | M23 | M23 | M23 |
@@ -419,13 +427,13 @@ Items keep their look, order and groups; **no restyle of the sidebar or the head
 
 | Kind (starting modules, M21 built) | A solo Owner sees |
 |---|---|
-| Individual (`core`, `courses`, `assessments`, `live`, `tests`, `store`) | Home, My courses, Tests, Meetings, Students, Earnings (M21), Settings, Activity log; My learning when enrolled somewhere |
+| Individual (`core`, `courses`, `assessments`, `tests`, `store`) | Home, My courses, Tests, Students, Earnings (M21), Settings; My learning when enrolled somewhere; Meetings once `live` is turned on |
 | Institute (adds `batches`) | the same, with People, and Batches from M23 |
-| University (`core`, `courses`, `assessments`, `live`, `tests`, `structure`; `store` off) | Home, My courses, Course catalogue, Tests, Meetings, Results, Departments, Programmes, Terms, Structure overview, Offerings, People, Settings, Activity log; Reports and Exams once their modules are on |
+| University (`core`, `courses`, `assessments`, `tests`, `structure`; `store` off) | Home, My courses, Course catalogue, Tests, Results, Departments, Programmes, Terms, Structure overview, Offerings, People, Settings; Meetings, Reports and Exams once their modules are on |
 
 A student, on the workspace's address, sees at most Home, My courses, Tests, Meetings and Results (M19 §7.11), each by its module too (UX-36). The account menu there gains **Help** (§7.17).
 
-The approved plan named five items for a solo teacher; 01 §6.3 turns Tests and Live classes on for an Individual, which adds Tests and Meetings. §19 Q1.
+The approved plan named five items for a solo teacher; Tests is on for an Individual and stays (§19 Q1, settled); the Activity log is the last section of Settings, not a menu item.
 
 ### 7.2 Home — `/home` (live, as today)
 
@@ -546,9 +554,13 @@ Empty: "Nobody is enrolled yet. Add students by e-mail, or share the join link."
 | **Outcomes** (`attainment`) | **Target**: % box; **Level 3**, **Level 2**, **Level 1 from**: % boxes; **Weight of internal**, **Weight of external**: decimal boxes adding to 1; **Default target level**: radio buttons 1, 2, 3 | outcomes |
 | **Projects** (`projects`) | **Last-minute window**: number box "hours"; **A large commit**: number box "lines"; **Commit words to ignore**: text box, separated by commas (replaces `ChipInput`, UX-16) | projects |
 | **Engagement** (`engagement`) | the five weights: % boxes; **More options**: **Days looked at**, **High from**, **Medium from**, **Trend from**: number boxes | engagement |
+| **GitHub** | Read-only, from `/admin/integrations`: set up or not, the repositories linked, **Set up GitHub** (the App's install link), the projects whose last sync failed | projects |
+| **Exam section** | Read-only, from `/admin/integrations`: the latest file exchanges with the exam section, each with **Open** (`/admin/exams/…`) | evaluation |
+| **Background work that failed** | Read-only list of the workspace's own jobs that ran out of tries, each with **Retry** (`retryJob`, moved from `admin/integrations/actions.ts`); "Nothing has failed." when empty | core |
+| **Activity log** | The workspace's log as today's `/admin/audit` shows it, paged at 10 (§19 Q1): a section, not a menu item | core (`audit.view`) |
 
 - Labels and help are rewritten in plain words in `lib/schemas/settings.ts`: no "Skill-course", "Examination Policy", "CE report" or "university" (UX-32).
-- `/admin/settings` and `/admin/settings/[key]` are deleted (04-UX §6).
+- `/admin/settings`, `/admin/settings/[key]` and `/admin/integrations` are deleted (04-UX §6; M19 Q15), with their menu items; `/admin/audit` stays as the page the Activity log section opens in full.
 
 ### 7.12 Notifications — the bell's panel and `/notifications`
 
@@ -858,8 +870,8 @@ Used by: the menu (People item), the course header, the People tab's title and *
 
 ## 13. Migration and rollout
 
-- **Data.** M19 T2 removed the old customer's data, so no production learner data exists. New fields have defaults; existing runs keep their structure fields and get no join token until a teacher turns the link on. No completion backfill: the e2e and load fixtures are made again (`npm run db:seed:e2e`, `npm run db:seed:load`). `npm run db:indexes` creates the new indexes and replaces two with partial ones: `courses`' code index and `offerings`' `{ workspaceId, courseId, termId, batchId, section }` (§5.3).
-- **The `courses` key** goes into `modules` of every workspace that exists: `scripts/add-courses-module.ts`, run once before the new code, and deleted in the next milestone. Without it every workspace would lose its courses from the menu.
+- **Data.** M19 T2 removed the old customer's data, so no production learner data exists. New fields have defaults; existing runs keep their structure fields and get no join token until a teacher turns the link on. No completion backfill: the e2e and load fixtures are made again (`npm run db:seed:e2e`, `npm run db:seed:load`). `npm run db:indexes` creates the new indexes and replaces two with partial ones under new names, retiring the old (§5.2, §5.3): `workspaceId_1_code_1` and `courseId_1_termId_1_batchId_1_section_1`.
+- **The `courses` key** goes into `modules` of every workspace that exists, and **`live` comes out of every one** (D27, the owner, 18 Dec 2026): `scripts/add-courses-module.ts`, run once before the new code, with the owner's word, and deleted in the next milestone. Without `courses` every workspace would lose its courses from the menu. Live classes, meetings and their records stay in the database; the superadmin turns `live` back on per workspace. The test seed turns `live` on for Demo University, whose live specs need it, and leaves Evening Coding Club without.
 - **Screens.** `/admin/settings/**` goes; `/settings` replaces it. A course made through the catalogue in a workspace whose `structure` is later turned off still opens from My courses; the catalogue and structure pages 404; its credit tabs hide with their modules; nothing is deleted (02 §10).
 - **Order.** T1–T11 (data, rules, server) first; T12, the owner's approval of the mock-ups, before any screen task; T13–T19 screens; T20–T21 checks. One release on `main`.
 - **Switching back.** Revert the release's commits: the new fields and collection are additive and ignored by older code. A workspace that misses a part can have its module turned on by the superadmin at once, without a deploy.
@@ -889,7 +901,7 @@ Database, then rules, then server, then the owner's approval of the mock-ups, th
 | T14 | New course, My courses, Overview | `components/{new-course-dialog,side-panel,checklist}.tsx`, `app/(app)/courses/page.tsx`, `app/(app)/home/page.tsx`, `app/(app)/courses/[offeringId]/page.tsx` | J1 and J4 pass | `M20(course-page): one box to start, a checklist to finish` |
 | T15 | Lessons tab and Undo | `app/(app)/courses/[offeringId]/content/page.tsx`, `content/[lessonId]/page.tsx`, `components/{action-form,row-menu}.tsx` | J5 passes; Undo of §8.6 works | `M20(lessons): quiz steps, the add-lesson modals, Undo` |
 | T16 | People tab and the join page | `app/(app)/courses/[offeringId]/people/page.tsx`, `components/people-picker.tsx`, `app/(auth)/j/[token]/page.tsx` | J2, J3 and J6 pass | `M20(people): add students, the join link, progress in a side panel` |
-| T17 | Settings page | `app/(app)/settings/{page.tsx,marking-policy/page.tsx}`, `components/settings-tables.tsx`; `app/(app)/admin/settings/**` deleted | J7 passes | `M20(settings-page): settings as one page of read-only sections` |
+| T17 | Settings page | `app/(app)/settings/{page.tsx,marking-policy/page.tsx}`, `components/settings-tables.tsx`, `components/app-nav.tsx`, `app/(app)/layout.tsx`; `app/(app)/admin/settings/**` and `app/(app)/admin/integrations/**` deleted | J7 passes; the GitHub, Exam section, failed-work and Activity log sections show with their modules | `M20(settings-page): settings as one page of read-only sections` |
 | T18 | Notifications | `components/ui/popover.tsx`, `components/notifications-panel.tsx`, `app/(app)/layout.tsx` (`Bell`), `app/(app)/notifications/page.tsx`, `lib/data/notifications.ts`, `lib/models/notification.ts` | the bell opens the panel; the page searches and filters | `M20(notifications): quick looks from the bell` |
 | T19 | Screens 04-UX §6 assigns to M20 | `app/(app)/profile/page.tsx`, `app/(app)/meetings/[meetingId]/page.tsx`, `app/(app)/catalog/[id]/page.tsx`, `app/(app)/courses/[offeringId]/{plan,live}/page.tsx`, `components/assessment-builder.tsx` | T20's check passes on each | `M20(ux): bring the older screens into line with the UX rules` |
 | T19b | The brand, groups, notices and questions on screen | `app/(app)/settings/page.tsx`, `components/lockup.tsx`, `app/(auth)/sign-in`, `app/(app)/people/groups/page.tsx`, `app/(app)/home/page.tsx`, `content/[lessonId]/page.tsx`, the course's and the test's ⋮, `components/app-nav.tsx` (Help) | §4.8 to §4.11 pass; the guard on `BRAND.product` passes | `M20(brand-screens)`, `M20(notice-screens)`, `M20(question-screens)` |
@@ -898,7 +910,7 @@ Database, then rules, then server, then the owner's approval of the mock-ups, th
 
 **T1.** Extend M19's file; do not rename its exports. `lib/queue.ts` derives `MailName`, `ComputeName`, `SyncName` and `MediaName` from `JOB_NAMES`, so a new job cannot be added without a module. If M19 has not limited `viewer.can()` to on modules, add `permissionOn` there.
 
-**T2.** The `courses` code index and the `offerings` `{ workspaceId, courseId, termId, batchId, section }` index change from unique to unique-partial (§5.2, §5.3; M23 relies on the second): drop the old ones in the same `db:indexes` run. `Offering`'s four structure ids lose `required`; `createOfferings` keeps checking them (`admin/offerings/actions.ts:62-185`). Add `{ userId: 1, createdAt: -1 }` to `notifications` (§12).
+**T2.** The `courses` code index and the `offerings` `{ courseId, termId, batchId, section }` index become unique-partial under new names, filtered by a range (§5.2, §5.3; M23 relies on the second); their old names go on the retired list of `scripts/sync-indexes.ts`, so the next `db:indexes` drops them. `Offering`'s four structure ids lose `required`; `createOfferings` keeps checking them (`admin/offerings/actions.ts:62-185`). Add `{ userId: 1, createdAt: -1 }` to `notifications` (§12).
 
 **T3.** `wordsFor` takes M19's `WorkspaceKind`. The e-mail template follows the others in `lib/domain/email-templates.ts` (layout, plain-text part, the button).
 
@@ -1055,11 +1067,11 @@ Database, then rules, then server, then the owner's approval of the mock-ups, th
 
 | # | Question | Tag | Recommended answer | Blocked until answered |
 |---|---|---|---|---|
-| Q1 | The approved plan gives a solo teacher five menu items (Home, My courses, Students, Earnings, Settings). 01 §6.3 turns Tests and Live classes on for an Individual, and the Owner holds `audit.view`, so §7.1 shows eight. Keep, or trim? | @owner | Keep Tests and Meetings (their modules are on); show Activity log as the last section of Settings instead of a menu item | T13's final menu |
-| Q2 | No module of 01 §6.3 names the Syllabus and Course plan tabs. Put them under `structure`? | @owner | Yes: both come from a university's course records; a solo teacher writes their plan as lessons | T4, T13 (written as recommended) |
-| Q3 | Should a quiz step ever close? | @owner | No: always open while the course is published (§10.5) | T8 |
-| Q4 | Is a quiz step done when handed in, or only when passed? | @owner | Handed in; a pass mark can be a quiz setting later | T7 |
-| Q5 | When a teacher publishes a new step after a learner finished, does the learner stay complete? | @owner | Yes: `completedAt` is kept; progress shows the new step | T7; M21's certificates |
+| Q1 | The approved plan gives a solo teacher five menu items (Home, My courses, Students, Earnings, Settings). 01 §6.3 turns Tests and Live classes on for an Individual, and the Owner holds `audit.view`, so §7.1 shows eight. Keep, or trim? | @owner | Settled 18 Dec 2026: keep Tests (and Meetings where `live` is on); the Activity log is the last section of Settings | — |
+| Q2 | No module of 01 §6.3 names the Syllabus and Course plan tabs. Put them under `structure`? | @owner | Settled 18 Dec 2026: yes | — |
+| Q3 | Should a quiz step ever close? | @owner | Settled 18 Dec 2026: never closes while the course is published | — |
+| Q4 | Is a quiz step done when handed in, or only when passed? | @owner | Settled 18 Dec 2026: handed in | — |
+| Q5 | When a teacher publishes a new step after a learner finished, does the learner stay complete? | @owner | Settled 18 Dec 2026: yes, `completedAt` is kept | — |
 | Q6 | M21's budget before **Publish course** is one typed entry (the price); a required summary or cover breaks 01 §9 rule 8. Make them optional? | @owner | Price required for a paid listing; summary and cover optional, checked only for the marketplace | Nothing in M20; M21 |
 | Q7 | A course holds 1,000 students (`lib/schemas/structure.ts:415`). Raise it for courses that are sold? | @owner | Yes, in M21, after measuring the roster and the export at 10,000 | Nothing in M20 |
 | Q8 | 01 §7.2 and M19 line 80 mention a workspace logo; no field exists. Add one here? | @owner | Settled 17 Dec 2026: yes. Every workspace's address is public from M19, so its logo comes now (SMP-11), not with the site builder | — |
@@ -1069,6 +1081,6 @@ Database, then rules, then server, then the owner's approval of the mock-ups, th
 | Q12 | M19 §8.7's job ids use `:` (`internalMarks:<ws>:…`); 03 §4.5 says BullMQ 6 rejects `:` in ids. Which? | @dev | `-`, as 03 §4.5; fix M19's example | Settled 16 Dec 2026: M19 §8.7 now joins job ids with `-`. |
 | Q13 | 03 §6.1 forbids toasts, uses `Sheet` only for the phone sidebar and `Dialog` only through `FormDialog`; 04-UX asks for side panels, popovers and Undo. Update 03? | @dev | Yes: 03 §6.1 and §6.4 follow 04-UX, in T14 | Settled 16 Dec 2026: 03 §6.1 and §6.3 now follow 04-UX (side panel on `ui/sheet`, toast from Radix `Toast`, modals through `FormDialog`). |
 | Q14 | M19 T8 runs "the UX check of 04 §5" on `/people`, but `tests/e2e/ux.spec.ts` is added here. | @dev | M19 checks by hand; T20 adds M19's pages to the spec | Settled 16 Dec 2026: M19 T8 checks by hand; T20 adds M19's pages. |
-| Q15 | Do other students see a question and its answer, without a name? | @owner | Yes: the same question is usually several students'. The name stays with the teachers | T11d |
-| Q16 | May a student see who else is in a group or a course? | @owner | No. They see their teachers only; many students are children | Nothing |
-| Q17 | Should the colour also change the buttons? | @owner | No: buttons stay black, so every colour a teacher picks stays readable | T19b |
+| Q15 | Do other students see a question and its answer, without a name? | @owner | Settled 18 Dec 2026: yes, without a name | — |
+| Q16 | May a student see who else is in a group or a course? | @owner | Settled 18 Dec 2026: no | — |
+| Q17 | Should the colour also change the buttons? | @owner | Settled 18 Dec 2026: no | — |
