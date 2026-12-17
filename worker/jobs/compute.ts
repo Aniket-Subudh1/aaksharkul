@@ -4,6 +4,7 @@ import mongoose, { type Types } from 'mongoose';
 import { handInAttempts, totalOf } from '@/lib/data/attempts';
 import { rollUpPlatformDay, rollUpWorkspaceDay } from '@/lib/data/activity';
 import { recomputeAttainment } from '@/lib/data/attainment';
+import { recomputeCompletion } from '@/lib/data/completion';
 import { workOutGradeSheets } from '@/lib/data/grade-sheets';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { settleRecordings } from '@/lib/data/recordings';
@@ -70,6 +71,7 @@ import {
   MoveRecordsJob,
   ActivityDayJob,
   TestStatsJob,
+  CourseCompletionJob,
 } from '@/lib/schemas/jobs';
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
@@ -877,6 +879,11 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   }
   if (job.name === 'gradeCode') return gradeCode(GradeCodeJob.parse(job.data));
   if (job.name === 'testStats') return testStats(TestStatsJob.parse(job.data));
+  if (job.name === 'courseCompletion') {
+    const finished = await recomputeCompletion(CourseCompletionJob.parse(job.data).offeringId, new Date());
+    if (finished > 0) log.info('course completions settled', { finished });
+    return;
+  }
   if (job.name === 'activityDay') {
     ActivityDayJob.parse(job.data);
     return rollUpWorkspaceDay(new Date());

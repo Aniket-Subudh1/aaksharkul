@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { addEngagement } from '@/lib/data/engagement';
+import { settleCompletion } from '@/lib/data/completion';
 import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
+import { videoDone } from '@/lib/domain/completion';
 import { acceptFocusBeacon, acceptVideoBeacon, mergeRanges, type Range } from '@/lib/domain/ranges';
 import { AppError } from '@/lib/errors';
 import { log } from '@/lib/log';
@@ -48,7 +50,7 @@ async function storeVideo(beacon: VideoBeacon, retried = false): Promise<void> {
     log.warn('video beacon ignored', { lessonId, studentId, newSec: verdict.newSec, ranges: merged.ranges.length });
     return;
   }
-  const completedNow = !current?.completedAt && merged.progressPct >= beacon.completePct;
+  const completedNow = !current?.completedAt && videoDone(merged.progressPct, beacon.completePct);
   const set = {
     ranges: merged.ranges,
     watchedSec: merged.watchedSec,
@@ -77,6 +79,7 @@ async function storeVideo(beacon: VideoBeacon, retried = false): Promise<void> {
   await addEngagement([
     { offeringId, studentId, at: now, inc: { videoSec: verdict.newSec, lessonsCompleted: completedNow ? 1 : 0 } },
   ]);
+  if (completedNow) await settleCompletion(offeringId, studentId, now);
 }
 
 const done = () => new Response(null, { status: 204 });

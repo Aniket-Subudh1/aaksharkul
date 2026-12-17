@@ -7,7 +7,7 @@ import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { offeringAccess, requireInstructor } from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
-import { MAX_LESSONS } from '@/lib/data/content';
+import { settleCompletion } from '@/lib/data/completion';
 import { addEngagement } from '@/lib/data/engagement';
 import { db, isDuplicateKey } from '@/lib/db';
 import { isPermutation } from '@/lib/domain/order';
@@ -17,7 +17,7 @@ import { deleteObjects } from '@/lib/integrations/storage';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Offering } from '@/lib/models/offering';
-import { mediaQueue } from '@/lib/queue';
+import { mediaQueue, queueCourseCompletion } from '@/lib/queue';
 import {
   AddLessonNotes,
   CreateLesson,
@@ -34,6 +34,7 @@ import {
   SetLessonThumb,
   SetModulePublished,
   UpdateLesson,
+  MAX_LESSONS,
 } from '@/lib/schemas/content';
 import type { UploadedFile } from '@/lib/schemas/uploads';
 
@@ -219,10 +220,12 @@ export const setModulePublished = action(
     await requireInstructor(viewer, offeringId);
     await db();
     await requireCourseModule(offeringId, moduleId);
-    await Lesson.updateMany(
+    const changed = await Lesson.updateMany(
       { offeringId, moduleId, published: !published },
       published ? { $set: { published: true, publishedAt: new Date() } } : { $set: { published: false } },
     );
+    // M20 (SMP-08): a step taken away may have been the last one somebody had left.
+    if (!published && changed.modifiedCount > 0) await queueCourseCompletion(offeringId);
     updateTag(cacheTags.content(offeringId));
     refresh();
   },
@@ -411,6 +414,7 @@ export const setLessonPublished = action(
       published ? { $set: { published: true, publishedAt: new Date() } } : { $set: { published: false } },
     );
     if (updated.matchedCount === 0) throw new AppError('NOT_FOUND', 'Lesson not found.');
+    if (!published && updated.modifiedCount > 0) await queueCourseCompletion(offeringId);
     updateTag(cacheTags.content(offeringId));
     refresh();
   },
@@ -467,6 +471,7 @@ export const completeLesson = action(
     const lesson = await Lesson.findOne({ _id: lessonId, offeringId, published: true }, { kind: 1 }).lean();
     if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
     if (lesson.kind === 'video') throw new AppError('VALIDATION', 'A video completes on its own as you watch it.');
+    if (lesson.kind === 'quiz') throw new AppError('VALIDATION', 'A quiz is done when you hand it in.');
     const now = new Date();
     try {
       // Matches only a row that is not complete yet; when the row is already complete the upsert collides with the
@@ -485,6 +490,7 @@ export const completeLesson = action(
       throw error;
     }
     await addEngagement([{ offeringId, studentId: viewer.id, at: now, inc: { lessonsCompleted: 1 } }]);
+    await settleCompletion(offeringId, viewer.id, now);
     refreshPage();
   },
 );

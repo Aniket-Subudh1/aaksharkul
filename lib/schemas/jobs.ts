@@ -27,6 +27,7 @@ export const JOB_NAMES = {
     'attainment',
     'engagementSnapshot',
     'engagementNightly',
+    'courseCompletion',
   ],
 } as const;
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES][number];
@@ -135,6 +136,9 @@ export type ActivityDayJob = z.infer<typeof ActivityDayJob>;
 // nightly job that queues it for every active credit offering.
 export const InternalMarksJob = z.object({ offeringId: objectId });
 export type InternalMarksJob = z.infer<typeof InternalMarksJob>;
+// `compute/courseCompletion` (M20, SMP-08): a course's completions worked out again after a step is taken away.
+export const CourseCompletionJob = z.object({ offeringId: objectId });
+export type CourseCompletionJob = z.infer<typeof CourseCompletionJob>;
 // `compute/attainment` (M09): one credit offering's attainment worked out again; `actorId` when someone
 // pressed "Work it out again".
 export const AttainmentJob = z.object({ offeringId: objectId, actorId: objectId.optional() });

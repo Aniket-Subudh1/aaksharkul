@@ -381,7 +381,7 @@ Queues, their jobs and the six schedulers: `02-ARCHITECTURE.md` §11. Concurrenc
 | `mail/push`, `mail/pushSend` | none; then `push-<pushJobId>-<n>` |
 | `media/transcodeLesson` | `transcode-<lessonId>-<file uuid>`: a replaced video is a new job |
 | `compute/finalizeLiveSession`, `compute/gradeCode` | `live-final-<sessionId>`, `code-<submissionId>` |
-| `compute/testStats`, `internalMarks`, `attainment`; `sync/githubProject` | `stats-<assessmentId>`, `ce-<offeringId>`, `att-<offeringId>`; `gh-<projectId>` (work it out again) |
+| `compute/testStats`, `internalMarks`, `attainment`, `courseCompletion` (M20); `sync/githubProject` | `stats-<assessmentId>`, `ce-<offeringId>`, `att-<offeringId>`, `completion-<offeringId>`; `gh-<projectId>` (work it out again) |
 | `compute/moveRecords` | `move-<membershipId>-<ms>`; added inside the transaction that records the move, and run 3 s later |
 | `compute/engagementSnapshot` | `eng-<offeringId>-<IST day>` |
 | `compute/makeTestFile` | `file-<fileId>-<requestedAt ms>`; 3 tries, 10 s apart |

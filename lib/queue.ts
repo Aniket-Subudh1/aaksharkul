@@ -9,6 +9,7 @@ import { scopeOrNull, withWorkspace } from '@/lib/tenancy';
 import type {
   AssessmentSweepJob,
   AttainmentJob,
+  CourseCompletionJob,
   DraftQuestionsJob,
   EngagementNightlyJob,
   EngagementSnapshotJob,
@@ -93,7 +94,8 @@ type ComputeData =
   | GradeSheetsJob
   | AttainmentJob
   | EngagementSnapshotJob
-  | EngagementNightlyJob;
+  | EngagementNightlyJob
+  | CourseCompletionJob;
 export type ComputeName = (typeof JOB_NAMES.compute)[number];
 type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {
@@ -244,6 +246,17 @@ export async function queueAttainment(offeringId: string, actorId?: string): Pro
     (jobId, delay) => computeQueue().add('attainment', data, { jobId, delay }),
     computeQueue(),
     `att-${offeringId}`,
+  );
+}
+
+// M20 (SMP-08): a course's completions, after a step was unpublished or deleted: the students it was the last missing
+// step for have finished.
+export async function queueCourseCompletion(offeringId: string): Promise<void> {
+  const data: CourseCompletionJob = { offeringId };
+  await queueRecompute(
+    (jobId, delay) => computeQueue().add('courseCompletion', data, { jobId, delay }),
+    computeQueue(),
+    `completion-${offeringId}`,
   );
 }
 

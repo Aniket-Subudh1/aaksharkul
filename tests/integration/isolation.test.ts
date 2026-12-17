@@ -13,6 +13,7 @@ import * as audit from '@/lib/data/audit';
 import * as bank from '@/lib/data/bank';
 import * as classroom from '@/lib/data/classroom';
 import * as code from '@/lib/data/code';
+import * as completion from '@/lib/data/completion';
 import * as content from '@/lib/data/content';
 import * as courses from '@/lib/data/courses';
 import * as engagement from '@/lib/data/engagement';
@@ -546,6 +547,10 @@ const TABLE: Record<string, Entry> = {
   'join.getJoinLanding': {
     skip: 'a course’s public link: found by its token, any workspace (course-students.test.ts)',
   },
+  'completion.settleCompletion': {
+    skip: 'after a step its caller has checked: the learner’s own enrolment in that run (completion.test.ts)',
+  },
+  'completion.recomputeCompletion': { skip: 'a job: one run of the workspace in scope (completion.test.ts)' },
   'members.rolesGranting': { a: () => members.rolesGranting('courses.view') },
   'members.canTeach': { b: (c) => members.canTeach(id(c.B.teacher)) },
   'members.asPerson': { skip: pure },
@@ -709,6 +714,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   bank,
   classroom,
   code,
+  completion,
   content,
   courses,
   engagement,

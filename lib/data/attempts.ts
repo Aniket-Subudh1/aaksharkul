@@ -1,10 +1,13 @@
 import 'server-only';
 import mongoose, { Types } from 'mongoose';
+import { settleCompletion } from '@/lib/data/completion';
 import { addEngagement } from '@/lib/data/engagement';
 import { isLate } from '@/lib/domain/attempts';
 import { attemptTotal, autoGrade, type GivenAnswer, type GradableItem } from '@/lib/domain/grading';
 import { proctorPenalty, withPenalty } from '@/lib/domain/proctoring';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
+import { Lesson } from '@/lib/models/lesson';
+import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Submission, type SubmissionDoc } from '@/lib/models/submission';
 import { queueGradeCode } from '@/lib/queue';
 import type { ENDED_BY } from '@/lib/schemas/assessment';
@@ -90,6 +93,9 @@ export async function handInAttempts(
     { closesAt: 1, extraTime: 1, proctoring: 1 },
   ).lean();
   const assessmentOf = new Map(assessments.map((a) => [String(a._id), a]));
+  // M20 (SMP-08): a quiz between lessons is done once handed in, whatever its marks.
+  const steps = await Lesson.find({ assessmentId: { $in: assessments.map((a) => a._id) } }, { assessmentId: 1 }).lean();
+  const stepOf = new Map(steps.map((s) => [String(s.assessmentId), s._id]));
   let handedIn = 0;
   for (const attempt of attempts) {
     const assessment = assessmentOf.get(String(attempt.assessmentId));
@@ -126,6 +132,18 @@ export async function handInAttempts(
       if (written.modifiedCount === 0) return false;
       // ENG-01 signals, counted on the day it was handed in; a standalone test has no course to count in.
       if (!attempt.offeringId) return true;
+      const step = stepOf.get(String(attempt.assessmentId));
+      if (step) {
+        await LessonProgress.updateOne(
+          { lessonId: step, studentId: attempt.studentId },
+          {
+            $min: { completedAt: submittedAt },
+            $set: { progressPct: 100 },
+            $setOnInsert: { offeringId: attempt.offeringId, ranges: [], watchedSec: 0 },
+          },
+          { upsert: true, session },
+        );
+      }
       await addEngagement(
         [
           {
@@ -141,6 +159,9 @@ export async function handInAttempts(
     });
     if (!changed) continue;
     handedIn++;
+    if (attempt.offeringId && stepOf.has(String(attempt.assessmentId))) {
+      await settleCompletion(String(attempt.offeringId), String(attempt.studentId), now);
+    }
     if (attempt.paper.some((item) => item.type === 'code')) await queueGradeCode(String(attempt._id));
   }
   return handedIn;

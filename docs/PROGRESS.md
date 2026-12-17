@@ -1180,3 +1180,21 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — none new.
 
 **Verification** — `npx vitest run --project integration tests/integration/course-students.test.ts`: 8 of 8 (a bad line named and nothing written; 51 lines refused; someone new invited with an account in waiting and a membership, someone known and a dropped student enrolled with an in-app notice, the audit counts; already in the course; the cap; the day's invitations; turning the link off, a new link killing the old, another teacher 404; the landing's states and its course facts; joining at the address and opening the course, twice without a second enrolment; draft, off, dropped and full refused with their words; no courses, no join). `door.test.ts`: a stranger by an open join link becomes a student where only added people may join, and the same person is refused for another page. `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 830 of 830. `npm run test:integration`: 604 of 604 (a first full run lost one timing-bound code-runner test, which passed alone and in the second run).
+
+### 2026-12-18 · M20/T7 · Claude Code
+
+**Created** — New: `lib/data/completion.ts` (`settleCompletion` after one learner's step, `recomputeCompletion` for a whole run: one count of done published steps per learner; both set `completedAt` only where it is empty), `tests/integration/completion.test.ts`. Changed:
+- `app/api/beacon/route.ts`: a video is done by `videoDone`, and its completion settles the course.
+- `app/(app)/courses/[offeringId]/content/actions.ts`: Mark as done settles it; a quiz step cannot be marked done by hand ("A quiz is done when you hand it in."); unpublishing a lesson or a module queues `courseCompletion`.
+- `lib/data/attempts.ts`: handing in a quiz step's attempt writes the step's progress (`$min` of the hand-in time) inside the hand-in's transaction, then settles the course; the worker's sweeps hand in the same way.
+- The job: `compute/courseCompletion` in `JOB_NAMES` and under `courses` in `MODULE_PARTS`, `CourseCompletionJob`, `queueCourseCompletion` (work it out again, `completion-<offeringId>`), run in `worker/jobs/compute.ts`.
+- `MAX_LESSONS` moved from `lib/data/content.ts` to `lib/schemas/content.ts`, so the worker reaches it without Next.
+- `tests/integration/isolation.test.ts`; `docs/03-ENGINEERING.md` §4.5.
+
+**Not done** — Nothing shows completion yet ("You finished this course on …", the progress file): T10 and T14.
+
+**Assumptions** — A job id carries no workspace, as M19 decided for every job (record ids are unique on the platform), so the milestone's `completion-<ws>-<offeringId>` is `completion-<offeringId>`. Deleting a lesson needs it unpublished first, so only unpublishing queues the job.
+
+**Open questions** — none new.
+
+**Verification** — `npx vitest run --project integration tests/integration/completion.test.ts`: 4 of 4 (the last PDF by Mark as done, once; the last video by the beacon; the last quiz by hand-in, with its step's progress written, and Mark as done refused on it; the only missing step unpublished: the job queued, one learner finished, and a step added later takes nothing back). `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 830 of 830 (the guard that the worker never reaches Next included). `npm run test:integration`: 608 of 608.

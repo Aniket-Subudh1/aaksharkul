@@ -130,7 +130,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     menu: ['/courses'],
     tabs: ['overview', 'content', 'people'],
     settings: ['lessons'],
-    jobs: ['transcodeLesson'],
+    jobs: ['transcodeLesson', 'courseCompletion'],
   },
   assessments: {
     menu: [],

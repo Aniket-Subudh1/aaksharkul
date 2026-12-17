@@ -11,6 +11,9 @@ const oneFile = (missing: string) => uploadedFiles(1).refine((files) => files.le
 export const LESSON_KINDS = ['video', 'document', 'link', 'quiz'] as const;
 export type LessonKind = (typeof LESSON_KINDS)[number];
 
+// An offering holds at most this many lessons, so its content index is one bounded read.
+export const MAX_LESSONS = 300;
+
 // A lesson carries at most this many PDF notes beside its main file (M03b).
 export const MAX_NOTES = 5;
 const link = z.url({ protocol: /^https$/, error: 'Enter a full link that starts with https://' }).max(500);

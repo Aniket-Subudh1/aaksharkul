@@ -13,11 +13,8 @@ import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Offering } from '@/lib/models/offering';
 import { RichTextDoc } from '@/lib/schemas/common';
-import type { LessonKind } from '@/lib/schemas/content';
+import { MAX_LESSONS, type LessonKind } from '@/lib/schemas/content';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
-
-// An offering holds at most this many lessons, so its content index is one bounded read.
-export const MAX_LESSONS = 300;
 
 export type ContentLesson = {
   id: string;
