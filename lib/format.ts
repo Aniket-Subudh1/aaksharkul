@@ -3,7 +3,7 @@ import type { EngagementBand, EngagementSignal, EngagementTrend } from '@/lib/sc
 import type { RUBRICS } from '@/lib/domain/evaluation';
 import { roundHalfUp } from '@/lib/domain/round';
 import type { RubricComponent, TheoryPart, Trend } from '@/lib/schemas/marks';
-import type { OfferingNeed } from '@/lib/schemas/structure';
+import type { OFFERING_STATUSES, OfferingNeed } from '@/lib/schemas/structure';
 
 const IST = 'Asia/Kolkata';
 const dateFormat = new Intl.DateTimeFormat('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric' });
@@ -171,6 +171,13 @@ export function formatDuration(seconds: number): string {
 }
 
 // Said to everyone who reads a course's outcomes or syllabus but may not change them (CRS-07, Q-27).
+// A course run's status as a teacher and a student read it.
+export const COURSE_STATUS: Record<(typeof OFFERING_STATUSES)[number], string> = {
+  draft: 'Draft',
+  active: 'Published',
+  completed: 'Finished',
+};
+
 export const keptBy = (coordinator: { name: string } | null) =>
   coordinator
     ? `Kept by ${coordinator.name}, the course coordinator.`

@@ -1,30 +1,32 @@
 import type { ReactNode } from 'react';
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { EyeIcon, ImageIcon } from '@phosphor-icons/react/ssr';
-import { clearOfferingCover, setOfferingCover } from '../actions';
-import { ActionForm, FieldErrors } from '@/components/action-form';
+import { EyeIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react/ssr';
+import { clearOfferingCover, publishCourse } from '../actions';
+import { CourseBanner } from './course-banner';
 import { CourseCover } from '@/components/course-cover';
-import { FileUpload } from '@/components/file-upload';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
+import { RowMenu, type RowMenuItem } from '@/components/row-menu';
+import { WorkspaceTile } from '@/components/school-art';
 import { TabNav } from '@/components/tab-nav';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
+import { cn } from '@/lib/cn';
 import { getClassroom, type Classroom } from '@/lib/data/classroom';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
+import { courseChecklist } from '@/lib/domain/course-checklist';
 import { tabOn } from '@/lib/domain/modules';
 import { wordsFor } from '@/lib/domain/words';
-import { formatDuration, initials, statusTone } from '@/lib/format';
+import { COURSE_STATUS, formatDuration, statusTone } from '@/lib/format';
 import type { CourseTab } from '@/lib/schemas/modules';
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// Design "Frame A" (chosen by Aniket from three mock-ups, 17 Oct 2026): a cover strip with the course's title,
-// teachers and stat chips, the same on every tab, then the tabs.
+// Approved by Aniket on 18 Dec 2026: one card with the cover across the top on the Overview, the workspace's logo over its
+// edge, the course's title and facts, what is left before it can be published, and the tabs at its foot.
 async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offeringId]'>['params'] }) {
   'use cache: private';
   cacheLife('screen');
@@ -38,9 +40,18 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
   const build = classroom.access === 'build';
   const credit = classroom.category === 'ugc';
   // Each tab with whether this course and this viewer have one; its module decides the rest (M20, SMP-01).
-  const all: [CourseTab, { href: string; label: string; icon: ReactNode }, boolean][] = [
+  const all: [CourseTab, { href: string; label: string; icon: ReactNode; count?: number }, boolean][] = [
     ['overview', { href: base, label: 'Overview', icon: mark('overview') }, true],
-    ['content', { href: `${base}/content`, label: 'Lessons', icon: mark('lessons') }, true],
+    [
+      'content',
+      {
+        href: `${base}/content`,
+        label: 'Lessons',
+        icon: mark('lessons'),
+        count: learn ? undefined : classroom.stats.lessons,
+      },
+      true,
+    ],
     ['plan', { href: `${base}/plan`, label: 'Course plan', icon: mark('plan') }, !build],
     ['live', { href: `${base}/live`, label: 'Live', icon: mark('live') }, !build],
     ['syllabus', { href: `${base}/syllabus`, label: 'Syllabus', icon: mark('books') }, !build],
@@ -63,58 +74,96 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
       { href: `${base}/projects`, label: 'Projects', icon: mark('projects') },
       credit && !build && classroom.credits.project > 0,
     ],
-    ['people', { href: `${base}/people`, label: words.peoplePage, icon: mark('people') }, !learn && !build],
+    [
+      'people',
+      { href: `${base}/people`, label: words.peoplePage, icon: mark('people'), count: classroom.stats.students },
+      !learn && !build,
+    ],
   ];
   const modules = viewer.workspace?.modules ?? [];
   const tabs = all.flatMap(([key, tab, shown]) => (shown && tabOn(key, modules) ? [tab] : []));
+  const { stats, faculty, canTeach } = classroom;
+  const simple = !structure;
+  const publishing = simple && canTeach && classroom.status === 'draft';
+  const teachers = faculty.map((f) => f.name);
+  // Someone who teaches a course alone knows who teaches it.
+  const alone = faculty.length === 1 && faculty[0]?.id === viewer.id;
+  const facts = [
+    ...(structure ? [classroom.code, classroom.termName, classroom.section && `Section ${classroom.section}`] : []),
+    ...(alone ? [] : [teachers.length > 0 ? teachers.join(', ') : words.noTeacher]),
+    ...(structure || stats.modules > 1 ? [plural(stats.modules, 'module')] : []),
+    stats.lessons > stats.quizzes ? plural(stats.lessons - stats.quizzes, 'lesson') : 'No lessons yet',
+    ...(stats.quizzes > 0 ? [plural(stats.quizzes, 'quiz', 'quizzes')] : []),
+    ...(stats.videoSec > 0 ? [`${formatDuration(stats.videoSec)} of video`] : []),
+    ...(learn || build ? [] : [stats.students > 0 ? plural(stats.students, 'student') : 'No students yet']),
+    ...(structure ? [creditLine(classroom)] : []),
+  ].filter(Boolean);
+  const menu: RowMenuItem[] = canTeach
+    ? [
+        ...(simple
+          ? [{ kind: 'link' as const, label: 'Rename', href: `${base}?new=rename`, icon: <PencilSimpleIcon /> }]
+          : []),
+        ...(classroom.coverKey
+          ? [
+              {
+                kind: 'action' as const,
+                label: 'Remove the cover photo',
+                icon: <TrashIcon />,
+                action: clearOfferingCover,
+                fields: { offeringId: classroom.id },
+              },
+            ]
+          : []),
+      ]
+    : [];
   return (
     <>
-      <header className="mb-5 flex flex-col gap-4 sm:flex-row">
-        <CourseCover
-          code={classroom.code}
-          coverKey={classroom.coverKey}
-          className="h-24 shrink-0 rounded-sm px-3 py-2.5 sm:h-[5.5rem] sm:w-40"
+      <section className="group surface mb-5 lg:mb-6">
+        <CourseBanner
+          key={classroom.coverKey ?? 'none'}
+          offeringId={classroom.id}
+          label={canTeach ? (classroom.coverKey ? 'Change cover' : 'Add a cover photo') : null}
         >
-          <span className="relative text-sm font-semibold tracking-tight">{classroom.code}</span>
-        </CourseCover>
-        <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="grid min-w-0 gap-1.5">
-              {structure && (
-                <p className="text-muted-foreground text-xs">
-                  {[classroom.code, classroom.termName, classroom.section && `Section ${classroom.section}`]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              )}
-              <h1 className="font-display text-xl leading-tight text-balance sm:text-[1.375rem]">
-                {classroom.courseTitle}
-              </h1>
-              <div className="text-muted-foreground flex flex-wrap items-center gap-2.5 text-[0.8125rem]">
-                {classroom.faculty.length > 0 ? (
-                  classroom.faculty.map(({ id, name }) => (
-                    <span key={id} className="inline-flex items-center gap-1.5">
-                      <Avatar className="size-5">
-                        <AvatarFallback className="bg-primary/10 text-primary text-[0.5625rem] font-semibold">
-                          {initials(name)}
-                        </AvatarFallback>
-                      </Avatar>
-                      {name}
-                    </span>
-                  ))
-                ) : (
-                  <span>{words.noTeacher}</span>
+          {simple && canTeach && !classroom.coverKey && classroom.status === 'draft' ? (
+            <span className="bg-brand-soft text-brand-ink flex size-full items-center justify-center gap-2.5 pb-4 text-[0.9375rem]">
+              <PageIcon name="cover" className="size-6.5 max-sm:hidden" />
+              <span className="max-sm:hidden">Drop a wide photo here, or add one</span>
+            </span>
+          ) : (
+            <CourseCover
+              code={classroom.code}
+              title={classroom.courseTitle}
+              coverKey={classroom.coverKey}
+              className="size-full"
+            />
+          )}
+        </CourseBanner>
+        <div className="grid gap-2 px-4 pt-3.5 sm:px-5">
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-3 sm:items-center">
+            <WorkspaceTile
+              kind={viewer.workspace?.kind ?? 'university'}
+              logoKey={viewer.workspace?.logoKey}
+              className="ring-card relative size-13 rounded-2xl ring-4 group-has-data-banner:-mt-9 group-has-data-banner:size-19 sm:group-has-data-banner:-mt-12 sm:group-has-data-banner:size-21"
+            />
+            <div className="min-w-0 flex-1 basis-40 sm:basis-56">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h1 className="font-display text-xl leading-tight text-balance sm:text-[1.375rem]">
+                  {classroom.courseTitle}
+                </h1>
+                {(!learn || classroom.status === 'completed') && (
+                  <Badge variant={statusTone(classroom.status)}>{COURSE_STATUS[classroom.status]}</Badge>
                 )}
-                <Badge variant={statusTone(classroom.status)} className="capitalize">
-                  {classroom.status}
-                </Badge>
               </div>
+              <p className="text-muted-foreground mt-1 text-sm">{facts.join(' · ')}</p>
             </div>
-            {classroom.canTeach && <CoverDialog classroom={classroom} />}
+            <div className={cn('flex items-center gap-2 print:hidden', publishing && 'max-sm:w-full')}>
+              {publishing && <PublishBar classroom={classroom} />}
+              {menu.length > 0 && <RowMenu label={classroom.courseTitle} items={menu} />}
+            </div>
           </div>
-          <Chips classroom={classroom} structure={structure} />
+          <TabNav tabs={tabs} inCard />
         </div>
-      </header>
+      </section>
       {classroom.access === 'oversee' && !classroom.canTeach && (
         <p className="text-muted-foreground mb-4 flex items-center gap-2 text-[0.8125rem]">
           <EyeIcon className="size-4 shrink-0" />
@@ -128,76 +177,56 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
           course plan, rubric marks and publishing results stay with the teachers.
         </p>
       )}
-      <TabNav tabs={tabs} />
     </>
   );
 }
 
-function Chips({ classroom, structure }: { classroom: Classroom; structure: boolean }) {
-  const { stats } = classroom;
-  const credits = creditTotal(classroom.credits);
-  const chips = [
-    { icon: <PageIcon name="modules" className="size-3.5" />, text: plural(stats.modules, 'module') },
-    { icon: <PageIcon name="lessons" className="size-3.5" />, text: plural(stats.lessons, 'lesson') },
-    ...(stats.videoSec > 0
-      ? [{ icon: <PageIcon name="session" className="size-3.5" />, text: `${formatDuration(stats.videoSec)} of video` }]
-      : []),
-    ...(classroom.access === 'learn' || classroom.access === 'build'
-      ? []
-      : [{ icon: <PageIcon name="students" className="size-3.5" />, text: plural(stats.students, 'student') }]),
-    ...(structure
-      ? [
-          {
-            icon: <PageIcon name="credits" className="size-3.5" />,
-            text: credits > 0 ? `${plural(credits, 'credit')} · ${formatCredits(classroom.credits)}` : 'Non-credit',
-          },
-        ]
-      : []),
-  ];
-  return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1">
-      {chips.map((chip) => (
-        <li key={chip.text} className="text-muted-foreground inline-flex items-center gap-1.5 text-xs [&_svg]:size-3.5">
-          {chip.icon}
-          {chip.text}
-        </li>
-      ))}
-    </ul>
-  );
-}
+const creditLine = ({ credits }: Classroom) =>
+  creditTotal(credits) > 0 ? `${plural(creditTotal(credits), 'credit')} · ${formatCredits(credits)}` : 'Non-credit';
 
-function CoverDialog({ classroom }: { classroom: Classroom }) {
+// What a course still needs, beside the button that publishes it: on every tab, so it is there when the last thing is
+// done (Aniket, 18 Dec 2026). The button wakes up when nothing is missing; the server checks the same rule.
+function PublishBar({ classroom }: { classroom: Classroom }) {
+  const { published, drafts, students } = classroom.stats;
+  const { steps, missing, canPublish } = courseChecklist({
+    published,
+    drafts,
+    activeStudents: students,
+    status: classroom.status,
+  });
+  const needed = steps.filter((step) => step.required && step.key !== 'publish');
+  const done = needed.length - missing.length;
   return (
-    <FormDialog
-      openParam="cover"
-      trigger={
-        <Button variant="outline" size="sm" className="print:hidden">
-          <ImageIcon /> {classroom.coverKey ? 'Change cover' : 'Add a cover'}
+    <div className="flex min-w-0 flex-1 items-center gap-3.5">
+      <div className="grid min-w-32 flex-1 gap-1.5">
+        <p id="publish-needs" className="text-sm leading-tight whitespace-nowrap">
+          <b className="font-semibold">{canPublish ? 'Ready to publish' : `${done} of ${needed.length}`}</b>
+          {missing.includes('lesson') && <span className="text-muted-foreground"> · add a lesson</span>}
+        </p>
+        <span aria-hidden="true" className="flex gap-1">
+          {needed.map((step, i) => (
+            <i key={step.key} className={cn('h-1.25 flex-1 rounded-full', i < done ? 'bg-brand' : 'bg-input')} />
+          ))}
+        </span>
+      </div>
+      {canPublish ? (
+        <FormDialog
+          trigger={<Button>Publish course</Button>}
+          icon={<PageIcon name="course" className="size-8" />}
+          title={`Publish “${classroom.courseTitle}”?`}
+          description={`${drafts > 0 ? `${plural(drafts, 'lesson goes', 'lessons go')} live with it. ` : ''}Students you add, and anyone with the join link, can then open it. You can keep adding lessons.`}
+          action={publishCourse}
+          submitLabel="Publish course"
+          successMessage="Published. Your students can open it."
+        >
+          <input type="hidden" name="offeringId" value={classroom.id} />
+        </FormDialog>
+      ) : (
+        <Button disabled aria-describedby="publish-needs" className="bg-input text-foreground/75 disabled:opacity-100">
+          Publish course
         </Button>
-      }
-      icon={<PageIcon name="cover" className="size-8" />}
-      title="Course cover"
-      description="Shown on this class’s course card and at the top of every tab. It is cropped to a wide strip before it uploads."
-      action={setOfferingCover}
-      submitLabel="Use this picture"
-      successMessage="Cover saved."
-      preface={
-        classroom.coverKey && (
-          <ActionForm
-            action={clearOfferingCover}
-            submitLabel="Remove the picture"
-            submitVariant="outline"
-            submitSize="sm"
-          >
-            <input type="hidden" name="offeringId" value={classroom.id} />
-          </ActionForm>
-        )
-      }
-    >
-      <input type="hidden" name="offeringId" value={classroom.id} />
-      <FileUpload name="cover" purpose="offering-cover" contextId={classroom.id} required />
-      <FieldErrors name="cover[]" />
-    </FormDialog>
+      )}
+    </div>
   );
 }
 

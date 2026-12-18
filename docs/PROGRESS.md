@@ -25,7 +25,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3. Left: Integrations (Q15) |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
-| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; the screens (T13 to T19b) are being built |
+| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 and T14 are done |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -1377,3 +1377,22 @@ Two faults of earlier M20 tasks, not yet pushed, found and put right, each with 
 **Open questions** — none. M20 Q-DNS, the relay's record proxied, was settled the same day: Aniket made `turn.aaksharkul.com` "DNS only".
 
 **Verification** — `https://aaksharkul.com/api/health`: ok, MongoDB and Redis up; `/login` 200. `https://evening-coding-club.aaksharkul.com/login` through Cloudflare: 200 with a valid certificate; an address nobody has gets no certificate (`/api/address/known` 404). `https://www.aaksharkul.com`: 308 to the main site. The old address, asked at the server: `/courses?x=1` 308 to `https://aaksharkul.com/courses?x=1`, `/api/health` 200. `https://live.aaksharkul.com`: OK; `turn.aaksharkul.com` at the server presents its own certificate. No error in the web, worker or media server logs since the restart. `caddy validate` passes for the server's config and the repository's. Once `turn.aaksharkul.com` was "DNS only": it resolves to the server, shows its own certificate (to 17 Mar 2027), and answers a STUN binding request over TLS on 443 and over UDP on 3478.
+
+### 2026-12-18 · M20/T14 · Claude Code
+
+**Created** — New course, My courses and the Overview as approved (SMP-02, SMP-03, SMP-06, SMP-11).
+- **New course** (`components/new-course-dialog.tsx`, on My courses and Home): one field, the title; it opens the course.
+- **Header** (`courses/[offeringId]/layout.tsx`, `course-banner.tsx`, `components/{picture-drop,tab-nav,course-cover,school-art}.tsx`): one card. On the Overview the cover is a banner with its own camera button; a picture chosen or dropped there is cut, saved at once and shown from the moment it is chosen. The workspace's logo, or its building until it has one, sits over the banner's lower edge (`Viewer.workspace.logoKey`; `/api/files` gives the logo to anyone in the workspace). Beside the title of a draft, on every tab: the small bar of what is needed and **Publish course**. ⋮: Rename, Remove the cover photo.
+- **Publishing** (`lib/domain/course-checklist.ts`, `courses/actions.ts`): publishing a course publishes its draft lessons in the same transaction; a draft quiz stays a draft. The cover is no step.
+- **Overview** (`courses/[offeringId]/page.tsx`, `components/checklist.tsx`, `lib/data/{classroom,content,announcements}.ts`): a teacher's checklist until the course is published, then Students with the last 12 weeks, Learned this week and Finished the course (`getCourseNumbers`); announcements, posted in a modal and read in a side panel; the join link. A student sees what is next, their progress and the date they finished.
+- My courses is live now (it shows progress): 03 §6.5, whose count of pre-loadable regions still held the pages M19 removed, says 16.
+- Tests: `tests/e2e/simple-course.spec.ts` (J1 and J4: a new teacher signs up, makes a course, publishes it, posts an announcement); `course.test.ts`, `workspace-brand.test.ts`, `course-checklist.test.ts`, the isolation rows of `getCourseNumbers`; five browser specs follow the new header.
+- Documents: M20 §7.5, §7.6, §10.3; 04-UX (a picture is changed where it is shown); 03 §4.4, §6.4, §6.5.
+
+**Not done** — Files dropped in New course becoming its lessons, and deleting an announcement with Undo: T15. Changing the logo: T17. Questions waiting for an answer on the Overview: T19b. The tablet's menu folded to icons: T19.
+
+**Assumptions** — "This week" is from Monday, Indian time. Learned this week counts what Home counts (`EngagementDaily`), not only videos. The university's Overview keeps its own checklist and gains Announcements; its "Publish to students" is still the course plan's.
+
+**Open questions** — none.
+
+**Verification** — `npm run check` (types, lint with the 2 known warnings, formatting, unit): 841 of 841. `npm run test:integration`: 650 of 650. `npm run build:e2e`, then `npm run test:e2e` on a fresh local database: 41 passed, 4 failed, the four that cannot pass on this machine (an AI key is set here; no object storage for the video and the certificate; no media server for the live class). Uploading was checked with storage simulated in the browser (refused, retried, uploaded, cancelled), not against real storage. Looked at at 1440, 834 and 390: a new teacher's whole journey, and a university teacher's and student's course; nothing too wide, no error in the console. Database reads for a student's page (`node tests/load/page-cost.mjs`, 100 views each), after T4 and now: Home 24.6 → 24.3, My courses 17 → 16, Overview 17 → 17.2 with the announcements, Lessons 13 → 13, Assessments 14 → 14, Notifications 10 → 10, Tests 11 → 11.

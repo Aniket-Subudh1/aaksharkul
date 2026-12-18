@@ -3,7 +3,7 @@ import { cache } from 'react';
 import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
-import { builds, contentAccess, enrolledOfferingIds, type ContentAccess } from '@/lib/auth/access';
+import { activeEnrolment, builds, contentAccess, enrolledOfferingIds, type ContentAccess } from '@/lib/auth/access';
 import { hasModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
@@ -255,7 +255,16 @@ export type LearnerProgress = {
   attendancePct: number | null;
   watchedMin: number;
   // Where to go on: the unfinished lesson watched most recently, else the first unfinished one (M03b).
-  next: { id: string; title: string; moduleId: string; thumb: string | null; progressPct: number } | null;
+  next: {
+    id: string;
+    kind: LessonKind;
+    title: string;
+    moduleId: string;
+    thumb: string | null;
+    progressPct: number;
+  } | null;
+  // M20 (SMP-08): when they had done every published step; it stays when a step is added later.
+  finishedAt: Date | null;
   // Per module, for the Lessons tab: lessons done of those published.
   modules: { id: string; title: string; done: number; total: number }[];
 };
@@ -265,7 +274,7 @@ export type LearnerProgress = {
 export async function getMyProgress(offeringId: string): Promise<LearnerProgress | null> {
   const viewer = await requireViewer('member');
   if ((await contentAccess(viewer, offeringId)) !== 'learn') return null;
-  const [content, watched] = await Promise.all([
+  const [content, watched, enrolment] = await Promise.all([
     getContent(offeringId),
     LessonProgress.find(
       { offeringId, studentId: viewer.id },
@@ -273,6 +282,7 @@ export async function getMyProgress(offeringId: string): Promise<LearnerProgress
     )
       .limit(MAX_LESSONS)
       .lean(),
+    activeEnrolment(viewer.id, offeringId),
   ]);
   const lessons = content.modules.flatMap((m) => m.lessons);
   const completed = lessons.filter((l) => l.completed).length;
@@ -291,11 +301,13 @@ export async function getMyProgress(offeringId: string): Promise<LearnerProgress
     watchedMin: Math.round(watched.reduce((sum, p) => sum + p.watchedSec, 0) / 60),
     next: next && {
       id: next.id,
+      kind: next.kind,
       title: next.title,
       moduleId: moduleOf.get(next.id) ?? '',
       thumb: next.thumb,
       progressPct: next.progressPct,
     },
+    finishedAt: enrolment?.completedAt ?? null,
     modules: content.modules.map((m) => ({
       id: m.id,
       title: m.title,

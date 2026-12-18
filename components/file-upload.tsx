@@ -25,7 +25,7 @@ type Row = {
 
 // M03b: a thumbnail or cover is cropped to the purpose's frame in the browser and sent as a JPEG of about 100 KB,
 // so a phone photo of several megabytes never travels and every picture has the same shape.
-async function toJpeg(file: File, width: number, height: number): Promise<File> {
+export async function toJpeg(file: File, width: number, height: number): Promise<File> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.max(width / bitmap.width, height / bitmap.height);
   const [w, h] = [width / scale, height / scale];
@@ -58,18 +58,21 @@ function videoDuration(file: File): Promise<number | undefined> {
   });
 }
 
-// The bytes go straight to object storage with a presigned PUT (S6); XMLHttpRequest reports upload progress.
-function put(
-  url: string,
+// The bytes go straight to object storage with a presigned PUT (S6); XMLHttpRequest reports upload progress, and
+// `onStart` hands it over so that a caller can stop it. Answers what an action saves.
+export async function sendFile(
   file: File,
+  { purpose, contextId, durationSec }: { purpose: UploadPurpose; contextId: string; durationSec?: number },
   onProgress: (pct: number) => void,
-  xhrs: Map<string, XMLHttpRequest>,
-  id: string,
-) {
-  return new Promise<void>((resolve, reject) => {
+  onStart?: (xhr: XMLHttpRequest) => void,
+): Promise<UploadedFile> {
+  const { name: fileName, type: contentType, size } = file;
+  const ticket = await createUpload({ purpose, contextId, fileName, contentType, size });
+  if (!ticket.ok) throw new Error(ticket.message);
+  await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhrs.set(id, xhr);
-    xhr.open('PUT', url);
+    onStart?.(xhr);
+    xhr.open('PUT', ticket.data.url);
     xhr.setRequestHeader('Content-Type', file.type);
     xhr.upload.onprogress = (event) =>
       event.lengthComputable && onProgress(Math.round((100 * event.loaded) / event.total));
@@ -77,7 +80,8 @@ function put(
     xhr.onerror = () => reject(new Error('The connection dropped during the upload. Try again.'));
     xhr.onabort = () => reject(new Error('Upload cancelled.'));
     xhr.send(file);
-  }).finally(() => xhrs.delete(id));
+  });
+  return { key: ticket.data.key, fileName, contentType, size, durationSec };
 }
 
 export function FileUpload({
@@ -153,26 +157,20 @@ export function FileUpload({
       if (file.type.startsWith('video/') && !durationSec) {
         throw new Error('This video could not be read. Export it again as MP4 and upload that file.');
       }
-      const ticket = await createUpload({
-        purpose,
-        contextId,
-        fileName: file.name,
-        contentType: file.type,
-        size: file.size,
-      });
-      if (!ticket.ok) throw new Error(ticket.message);
-      await put(ticket.data.url, file, (progress) => update(id, { progress }), xhrs.current, id);
-      const { name: fileName, type: contentType, size } = file;
-      update(id, {
-        state: 'done',
-        progress: 100,
-        value: { key: ticket.data.key, fileName, contentType, size, durationSec },
-      });
+      const value = await sendFile(
+        file,
+        { purpose, contextId, durationSec },
+        (progress) => update(id, { progress }),
+        (xhr) => xhrs.current.set(id, xhr),
+      );
+      update(id, { state: 'done', progress: 100, value });
     } catch (error) {
       update(id, {
         state: 'failed',
         error: error instanceof Error ? error.message : 'The upload failed. Try again.',
       });
+    } finally {
+      xhrs.current.delete(id);
     }
   }
 

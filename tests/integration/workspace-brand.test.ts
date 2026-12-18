@@ -1,6 +1,7 @@
 import mongoose, { Types } from 'mongoose';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { changeAddress, deleteWorkspace, saveBrand } from '@/app/(app)/settings/actions';
+import { GET as download } from '@/app/api/files/[...key]/route';
 import { movedTo } from '@/lib/auth/host';
 import { hashPassword } from '@/lib/auth/password';
 import { getBrand } from '@/lib/data/brand';
@@ -64,6 +65,33 @@ describe('the brand', () => {
       code: 'VALIDATION',
       fieldErrors: { 'logo[]': ['Upload the logo again.'] },
     });
+  });
+});
+
+// M20 T14: every page shows the logo, so anyone in the workspace may fetch it, and nobody outside.
+describe('the logo’s file', () => {
+  const fetchKey = (key: string) =>
+    download(new Request('http://localhost:3000/api/files/x'), { params: Promise.resolve({ key: key.split('/') }) });
+
+  it('opens for a student of the workspace, and for nobody once replaced, of another workspace or signed out', async () => {
+    const owner = await makeUser({ presets: ['owner'] });
+    await signInAs(owner);
+    const key: string = JSON.parse(logoOf(TEST_WORKSPACE_ID, owner._id)).key;
+    expect((await fetchKey(key)).status).toBe(404);
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { 'brand.logoKey': key } });
+    await signInAs(await makeUser({ presets: ['student'] }));
+    const found = await fetchKey(key);
+    expect([found.status, found.headers.get('location')]).toEqual([302, expect.stringContaining(key)]);
+    const replaced: string = JSON.parse(logoOf(TEST_WORKSPACE_ID, owner._id)).key;
+    expect((await fetchKey(replaced)).status).toBe(404);
+    const other = await makeUser();
+    const elsewhere = await createWorkspaceFor(
+      { id: String(other._id), name: other.name, email: `${String(other._id)}@example.com` },
+      'Elsewhere',
+    );
+    const theirs: string = JSON.parse(logoOf(elsewhere.id, owner._id)).key;
+    await Workspace.updateOne({ _id: elsewhere.id }, { $set: { 'brand.logoKey': theirs } });
+    expect((await fetchKey(theirs)).status).toBe(404);
   });
 });
 

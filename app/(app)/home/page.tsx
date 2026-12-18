@@ -35,6 +35,7 @@ import {
   Streak,
 } from '@/components/charts';
 import { LinkSpinner } from '@/components/link-spinner';
+import { NewCourseDialog } from '@/components/new-course-dialog';
 import { OfferingCard } from '@/components/offering-card';
 import { PageIcon } from '@/components/page-icon';
 import {
@@ -175,7 +176,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     learns || faculty || oversees || admin ? listTodaysLiveSessions() : [],
     faculty ? listToGrade() : [],
     faculty ? listRecentClassAttendance() : [],
-    getHomeEngagement(),
+    faculty || oversees ? getHomeEngagement() : { teaching: [], department: [] },
     faculty ? getTeachingBoard() : null,
     learns ? getLearningBoard() : null,
     admin && !faculty && !learns ? getWorkspaceLearning() : null,
@@ -195,7 +196,9 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
   const week = teachingBoard?.week ?? learningBoard?.week;
   const shown = day && week?.days.includes(day) ? day : istDayKey(now);
   const hero = teaches
-    ? teacherHero(today, engagement.teaching, greeting)
+    ? on('live')
+      ? teacherHero(today, engagement.teaching, greeting)
+      : { eyebrow: formatLongDate(now), title: greeting, text: 'What is waiting for you and how your students do.' }
     : learns && learningBoard
       ? studentHero(today, continueLearning[0], greeting)
       : { eyebrow: formatLongDate(now), title: greeting };
@@ -232,6 +235,22 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
         )}
         {actions.length > 0 && <QuickActions actions={actions} />}
       </Welcome>
+      {viewer.permissions.has('courses.create') && !on('structure') && !facts.teaches && !facts.learns && (
+        <section className="surface flex flex-wrap items-center gap-4 p-5">
+          <PageIcon name="course" className="size-11" />
+          <div className="min-w-0 flex-1 basis-60">
+            <h2 className="text-base font-semibold">Create your first course</h2>
+            <p className="text-muted-foreground text-sm">Give it a name. Everything else can wait.</p>
+          </div>
+          <NewCourseDialog
+            trigger={
+              <Button>
+                <PlusIcon /> New course
+              </Button>
+            }
+          />
+        </section>
+      )}
       {teaches && teachingBoard ? (
         <TeacherBoard
           board={teachingBoard}

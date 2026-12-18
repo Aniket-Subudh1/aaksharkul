@@ -54,7 +54,15 @@ export type Viewer = {
   // account has: whoever they are elsewhere, here they are a learner.
   learner: boolean;
   staffId: string;
-  workspace: { id: string; slug: string; name: string; kind: WorkspaceKind; modules: ModuleKey[] } | null;
+  // `logoKey` is the workspace's own logo, null while it shows its building.
+  workspace: {
+    id: string;
+    slug: string;
+    name: string;
+    kind: WorkspaceKind;
+    modules: ModuleKey[];
+    logoKey: string | null;
+  } | null;
   membership: {
     id: string;
     // Let in by a test's share link: no roles, only the tests granted to them.
@@ -229,7 +237,7 @@ async function readViewer(): Promise<Viewer | null> {
 export const getViewer = cache(readViewer);
 
 const MEMBER_FIELDS = { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1, loginId: 1 } as const;
-const WORKSPACE_FIELDS = { slug: 1, name: 1, kind: 1, modules: 1, status: 1 } as const;
+const WORKSPACE_FIELDS = { slug: 1, name: 1, kind: 1, modules: 1, status: 1, brand: 1 } as const;
 
 const rolesOf = (workspaceId: string, roleIds: readonly Types.ObjectId[]) =>
   withWorkspace(workspaceId, () => Role.find({ _id: { $in: roleIds } }, { preset: 1, name: 1, permissions: 1 }).lean());
@@ -377,13 +385,16 @@ export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {
   };
 }
 
-const workspaceOf = (w: Pick<WorkspaceDoc, 'slug' | 'name' | 'kind' | 'modules'> & { _id: Types.ObjectId }) => ({
+const workspaceOf = (
+  w: Pick<WorkspaceDoc, 'slug' | 'name' | 'kind' | 'modules' | 'brand'> & { _id: Types.ObjectId },
+) => ({
   id: String(w._id),
   slug: w.slug,
   name: w.name,
   kind: w.kind,
   // M20 (§6.2): only the modules that have effect; the stored list keeps the rest.
   modules: effectiveModules(w.modules),
+  logoKey: w.brand?.logoKey ?? null,
 });
 
 // M19 T4 (02 §7.3): a request runs in the viewer's workspace. Registered with lib/tenancy, so a page's queries stay

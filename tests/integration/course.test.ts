@@ -5,6 +5,7 @@ import {
   getClassProgress,
   getClassroom,
   getCourseChecklist,
+  getCourseNumbers,
   getCourseSetup,
   getNextUp,
   listMyOfferings,
@@ -12,13 +13,16 @@ import {
 import { getMyProgress } from '@/lib/data/content';
 import { getOfferingCourse } from '@/lib/data/courses';
 import { db } from '@/lib/db';
+import { istDateToDate, istDayKey, istWeekStart } from '@/lib/domain/time';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Course } from '@/lib/models/course';
+import { EngagementDaily } from '@/lib/models/engagement-daily';
+import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { Offering } from '@/lib/models/offering';
 import { Workspace } from '@/lib/models/workspace';
 import type { ModuleKey } from '@/lib/schemas/modules';
-import { enroll, form, makeUser, signInAs, TEST_WORKSPACE_ID } from '../factories';
+import { enroll, form, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 
@@ -71,7 +75,7 @@ describe('a course made from its title', () => {
       section: null,
       canTeach: true,
       faculty: [{ id: String(teacher._id), name: teacher.name }],
-      stats: { modules: 1, lessons: 0, students: 0 },
+      stats: { modules: 1, lessons: 0, quizzes: 0, students: 0, published: 0, drafts: 0 },
     });
     await Promise.all([
       getOfferingCourse(offeringId),
@@ -146,12 +150,12 @@ describe('renameCourse', () => {
 });
 
 describe('getCourseChecklist and publishCourse', () => {
-  it('asks for a published lesson, then publishes run and course once', async () => {
+  it('asks for a lesson, then publishes run and course once', async () => {
     const { offeringId, offering } = await newCourse();
     expect(await getCourseChecklist(offeringId)).toMatchObject({ missing: ['lesson'], canPublish: false });
     expect(await publishCourse(form({ offeringId }))).toMatchObject({
       code: 'VALIDATION',
-      message: 'Publish at least one lesson first.',
+      message: 'Add at least one lesson first.',
     });
     await publishedLink(offering);
     expect(await getCourseChecklist(offeringId)).toMatchObject({ missing: [], canPublish: true });
@@ -165,6 +169,22 @@ describe('getCourseChecklist and publishCourse', () => {
     });
   });
 
+  it('takes the draft lessons live with it, and leaves a draft quiz for its own publishing', async () => {
+    const { offeringId, offering } = await newCourse();
+    const step = { offeringId: offering._id, moduleId: offering.modules[0]._id, published: false };
+    const quiz = await Lesson.create({ ...step, order: 0, kind: 'quiz', title: 'Quiz', assessmentId: newId() });
+    // A draft quiz alone is not enough: nothing would be there to open.
+    expect(await getCourseChecklist(offeringId)).toMatchObject({ missing: ['lesson'], canPublish: false });
+    const link = await Lesson.create({ ...step, order: 1, kind: 'link', title: 'A', url: 'https://example.com/a' });
+    expect(await getCourseChecklist(offeringId)).toMatchObject({ missing: [], canPublish: true });
+    expect(await publishCourse(form({ offeringId }))).toEqual({ ok: true, data: undefined });
+    expect(await Lesson.findById(link._id).lean()).toMatchObject({ published: true, publishedAt: expect.any(Date) });
+    expect(await Lesson.findById(quiz._id).lean()).toMatchObject({ published: false });
+    expect(await AuditLog.findOne({ action: 'course.published', offeringId }).lean()).toMatchObject({
+      after: { lessons: 1 },
+    });
+  });
+
   it('is not another teacher’s to publish, and shows a learner no checklist', async () => {
     const { offeringId, offering } = await newCourse();
     await publishedLink(offering);
@@ -175,5 +195,47 @@ describe('getCourseChecklist and publishCourse', () => {
     await expect(publishCourse(form({ offeringId }))).rejects.toThrow(NOT_FOUND);
     await signInAs(student);
     expect(await getCourseChecklist(offeringId)).toBeNull();
+  });
+});
+
+describe('getCourseNumbers', () => {
+  it('counts the students by the week they joined, who learned this week and who finished', async () => {
+    const { offeringId, offering } = await newCourse();
+    const people = await Promise.all(Array.from({ length: 5 }, () => makeUser({ presets: ['student'] })));
+    // Days before this week's Monday: none (today), the week before, two weeks before, eleven, and over a year.
+    const monday = istWeekStart(istDayKey(new Date()));
+    const daysBefore = [null, 3, 10, 75, 400];
+    for (const [i, person] of people.entries()) {
+      const row = await enroll(offering._id, person._id, i === 4 ? 'dropped' : 'active');
+      const before = daysBefore[i] ?? null;
+      const createdAt = before === null ? new Date() : new Date(istDateToDate(monday).getTime() - before * 86_400_000);
+      await Enrollment.collection.updateOne(
+        { _id: row._id },
+        { $set: { createdAt, ...(i === 3 ? { completedAt: new Date() } : {}) } },
+      );
+    }
+    const sunday = istDayKey(new Date(istDateToDate(monday).getTime() - 86_400_000));
+    // One learned on two days of this week (one, on a Monday), another only in the week before.
+    const days = [...new Set([monday, istDayKey(new Date())])].map((day) => ({ day, studentId: people[0]?._id }));
+    await EngagementDaily.create(
+      [...days, { day: sunday, studentId: people[2]?._id }].map((row) => ({
+        ...row,
+        offeringId: offering._id,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      })),
+    );
+    // The one of eleven weeks ago is in the oldest week shown. The dropped student is in none.
+    expect(await getCourseNumbers(offeringId)).toEqual({
+      students: 4,
+      joinedThisWeek: 1,
+      weeks: [1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 4],
+      learnedThisWeek: 1,
+      finished: 1,
+    });
+    await signInAs(await makeUser({ presets: ['teacher'] }));
+    await expect(getCourseNumbers(offeringId)).rejects.toThrow(NOT_FOUND);
+    await Offering.updateOne({ _id: offeringId }, { $set: { status: 'active' } });
+    await signInAs(people[0] ?? (await makeUser()));
+    expect(await getCourseNumbers(offeringId)).toBeNull();
   });
 });

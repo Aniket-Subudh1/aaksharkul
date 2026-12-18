@@ -463,7 +463,8 @@ The approved plan named five items for a solo teacher; Tests is on for an Indivi
 
 ### 7.5 A course — layout and header (`/courses/[offeringId]/layout.tsx`, pre-loadable, as today)
 
-- Header: cover, title, teachers ("No teacher yet" for an Individual or Institute, "No faculty assigned" for a University), status label, the line "3 modules · 12 lessons · 1 h 40 min of video · 24 students"; structure facts per §6.5. **Change cover** stays a modal.
+- Header (approved with version 2 of the mock-ups, 18 Dec 2026): one card. On the Overview only, the cover across the top as a banner, with its own camera button: **Add a cover photo** or **Change cover** opens the file picker, or a picture is dropped on it; it is cut to the frame, saved at once and shown from the moment it is chosen. Over its lower edge the workspace's logo (its building until it has one), which no course asks for. Then the title, the status label (Draft, Published, Finished) and one line of facts: teachers ("No teacher yet", "No faculty assigned"; left out for someone who teaches it alone), lessons, quizzes, minutes of video, students; structure facts per §6.5. ⋮: **Rename**, **Remove the cover photo**.
+- While the course is a draft (no `structure`), beside the title on every tab: what is needed as a small bar ("1 of 2 · add a lesson", "Ready to publish") and **Publish course**, which can be pressed once nothing is missing.
 - Tabs: `tabOn` and the viewer's access. Individual defaults, teacher: Overview, Lessons, Live, Assessments, Question bank, People (named Students). Learner: Overview, Lessons, Live, Assessments. The teacher's tab is renamed from "Content" to **Lessons**, the learner's word.
 - Each tab's page calls `requireModule` of its tab (§6.1) before anything else.
 
@@ -476,13 +477,12 @@ Pattern: page with sections (04-UX §2). Teacher, left column:
    | Step | Done when | Detail when not done | Action (link) |
    |---|---|---|---|
    | Name your course | always (made with it) | — | **Rename** → modal **Course name**: **Course title** (text box) · **Save changes** |
-   | Add and publish a lesson (required) | at least one published step | "A video, PDF notes, a link or a quiz. Students see only published lessons." | **Add lesson** → Lessons tab |
-   | Add a cover picture (optional) | the run has a cover | "Shown on the course card." | **Add a cover** → the cover modal |
-   | Add students (optional) | at least one active enrolment | "Add them by e-mail or share the join link." | **Add students** → People tab, its modal |
+   | Add a lesson (required) | a published step, or a draft that goes live with the course | "A video, PDF notes, a link or a quiz." | **Add a lesson** → Lessons tab, its modal; done: **Add more** |
+   | Add students (optional) | at least one active enrolment | shown as the **Join link** card beside the checklist, not as a step | **Add students** → People tab, its modal |
    | *(M21, with `store` on: its selling steps, here)* | | | |
-   | Publish the course (required) | the run is not a draft | "Your students, and anyone with the join link, can then open it." | **Publish course** → confirm modal |
+   | Publish the course (required) | the run is not a draft | in the header (§7.5), not in the list | **Publish course** → confirm modal |
 
-   Confirm (UX-27, publishing cannot be undone here): "Publish “Spoken English in 30 days”?" · "Students you add, and anyone with the join link, can open it. You can keep adding lessons." · **Publish course** / **Cancel**, neither preselected. Refused: "Publish at least one lesson first." Ready state: **Your course is published** with the date.
+   Confirm (UX-27, publishing cannot be undone here): "Publish “Spoken English in 30 days”?" · "3 lessons go live with it. Students you add, and anyone with the join link, can then open it. You can keep adding lessons." · **Publish course** / **Cancel**, neither preselected. Publishing the course publishes its draft lessons in the same write (approved 18 Dec 2026); a draft quiz stays one until it is published with its questions. Refused: "Add at least one lesson first." Once published the checklist gives way to the numbers: **Students** (with the last 12 weeks), **Learned this week**, **Finished the course**.
 2. **Questions** (§7.8b), only when some wait: "2 questions wait for an answer" with **Answer them**.
 3. **Announcements** (§7.8).
 4. Class progress (as today, `ClassCard`).
@@ -774,14 +774,15 @@ Used by: the menu (People item), the course header, the People tab's title and *
 
 ### 10.3 The course checklist — `lib/domain/course-checklist.ts`
 
-`courseChecklist({ publishedSteps, hasCover, activeStudents, status })` returns the steps of §7.6 (`name`, `lesson`, `cover`, `students`, `publish`) with `done` and `required`, `missing` (required steps not done, except `publish`), and `canPublish` (`status === 'draft'` and `missing` empty). `publishCourse` calls the same function, so the checklist and the check cannot disagree. M21 adds its steps here, under `store`.
+`courseChecklist({ published, drafts, activeStudents, status })` returns the steps of §7.6 (`name`, `lesson`, `students`, `publish`; the cover is no step since 18 Dec 2026) with `done` and `required`, `missing` (required steps not done, except `publish`), and `canPublish` (`status === 'draft'` and `missing` empty). `publishCourse` calls the same function, so the checklist and the check cannot disagree. M21 adds its steps here, under `store`.
 
 | Input | `missing` | `canPublish` |
 |---|---|---|
-| `{ 0, false, 0, 'draft' }` | `['lesson']` | false |
-| `{ 1, false, 0, 'draft' }` | `[]` | true |
-| `{ 3, true, 12, 'active' }` | `[]` | false (already published; every step done) |
-| `{ 0, true, 5, 'active' }` (every lesson unpublished later) | `['lesson']` | false; the lesson step shows again |
+| `{ 0, 0, 0, 'draft' }` | `['lesson']` | false |
+| `{ 0, 3, 0, 'draft' }` (drafts go live with the course) | `[]` | true |
+| `{ 1, 0, 0, 'draft' }` | `[]` | true |
+| `{ 3, 0, 12, 'active' }` | `[]` | false (already published; every step done) |
+| `{ 0, 3, 5, 'active' }` (every lesson unpublished later) | `['lesson']` | false; the lesson step shows again |
 
 ### 10.4 Completion — `lib/domain/completion.ts`
 

@@ -24,14 +24,17 @@ export function coverTone(code: string) {
 }
 
 // A class's cover (M03b): the teacher's picture when there is one (offering-cover, through /api/files), else the
-// code's tone under a dot grid with the code's digits large and faint. Course cards and the classroom header use it.
+// code's tone under a dot grid with the code's digits large and faint. A course without a code (M20) takes its tone from
+// its title. Course cards and the classroom header use it.
 export function CourseCover({
   code,
+  title,
   coverKey,
   className,
   children,
 }: {
   code: string;
+  title: string;
   coverKey: string | null;
   className?: string;
   children?: ReactNode;
@@ -48,7 +51,11 @@ export function CourseCover({
   }
   return (
     <span
-      className={cn('cover-dots relative flex flex-col justify-end overflow-hidden', coverTone(code).cover, className)}
+      className={cn(
+        'cover-dots relative flex flex-col justify-end overflow-hidden',
+        coverTone(code || title).cover,
+        className,
+      )}
     >
       <span
         aria-hidden="true"

@@ -5,8 +5,7 @@ import { idOf, signInWithId, typePassword } from './sign-in';
 // M18. Two things are held here. A pre-loadable page is in the browser before the click: inside
 // `instant()` nothing that must come from the server after the click can show, so what is asserted there was loaded
 // ahead of it, when the pointer rested on the link. And a click between pages shows no skeleton: it keeps the current
-// screen until the next is ready.
-// The class every seeded student is in.
+// screen until the next is ready.// The class every seeded student is in.
 const ETHICS = 'DEMO1014 · Gender, Human Rights and Ethics · 2026-ODD · A';
 
 // M19 T7b: a student signs in at the school's address.
@@ -29,17 +28,6 @@ async function restOn(page: Page, name: string) {
   await page.waitForLoadState('networkidle');
   return link;
 }
-
-test('My courses is ready at the click once the pointer has rested on its link', async ({ page }) => {
-  await signIn(page, 'student01@seed.example.test');
-  const link = await restOn(page, 'My courses');
-  await instant(page, async () => {
-    await link.click();
-    await page.waitForURL((url) => url.pathname === '/courses');
-    await expect(page.getByRole('heading', { name: 'My courses' })).toBeVisible();
-    await expect(page.getByRole('link', { name: ETHICS, exact: true })).toBeVisible();
-  });
-});
 
 test('an admin list is ready at the click once the pointer has rested on its link', async ({ page }) => {
   await signIn(page, 'admin@seed.example.test');

@@ -85,6 +85,12 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
     return redirect(await presignDownload(key, 'cover.jpg'));
   }
 
+  // M20 (SMP-11): the workspace's logo, for anyone in the workspace: it is on every page of it.
+  if (owner.purpose === 'workspace-logo') {
+    if (viewer.workspace?.logoKey !== key) return missing();
+    return redirect(await presignDownload(key, 'logo.jpg'));
+  }
+
   if (owner.purpose === 'lesson-video' || owner.purpose === 'lesson-doc' || owner.purpose === 'lesson-thumb') {
     // A video's data-saver copy and frame share its prefix and rule (T8b); a lesson's notes are lesson-doc uploads.
     const match =

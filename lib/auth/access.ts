@@ -176,6 +176,12 @@ export const enrolledOfferingIds = cache(async (studentId: string): Promise<Type
   return Enrollment.distinct('offeringId', { studentId, status: 'active' });
 });
 
+// A student's place in a course, and when they finished it: read once a request, for the access check and their progress.
+export const activeEnrolment = cache(async (studentId: string, offeringId: string) => {
+  await db();
+  return Enrollment.findOne({ offeringId, studentId, status: 'active' }, { completedAt: 1 }).lean();
+});
+
 export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess> => {
   requireOn(viewer, 'courses');
   const offering = await offeringFacts(offeringId);
@@ -186,7 +192,7 @@ export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): 
   const [manages, views, enrolled] = await Promise.all([
     canAtRun(viewer, 'courses.manage', offering),
     canAtRun(viewer, 'courses.view', offering),
-    offering.status === 'draft' ? null : Enrollment.exists({ offeringId, studentId: viewer.id, status: 'active' }),
+    offering.status === 'draft' ? null : activeEnrolment(viewer.id, offeringId),
   ]);
   if (manages) return 'manage';
   // Offerings created before M14 have no assistantIds (a lean read applies no default).

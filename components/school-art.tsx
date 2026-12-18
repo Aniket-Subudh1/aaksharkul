@@ -72,9 +72,28 @@ const TILES: Record<WorkspaceKind, StaticImageData> = {
   university: tileUniversity,
 };
 
-// A workspace's building, small, beside its name. M19b (EDG-07): the file is 128 pixels, enough for the largest place
-// it is shown (52), and goes out as it is, like the page icons.
-export function WorkspaceTile({ kind, className }: { kind: WorkspaceKind; className?: string }) {
+// A workspace's mark, small, beside its name: its own logo (M20, SMP-11), else its building. M19b (EDG-07): the
+// building's file is 128 pixels, enough for the largest place it is shown (84), and goes out as it is, like the page
+// icons.
+export function WorkspaceTile({
+  kind,
+  logoKey,
+  className,
+}: {
+  kind: WorkspaceKind;
+  logoKey?: string | null;
+  className?: string;
+}) {
+  if (logoKey) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- a redirect to storage; next/image would proxy the bytes
+      <img
+        src={`/api/files/${logoKey}`}
+        alt=""
+        className={cn('bg-card size-10 shrink-0 rounded-xl object-cover', className)}
+      />
+    );
+  }
   return (
     <span className={cn('bg-brand-soft grid size-10 shrink-0 place-items-center rounded-xl', className)}>
       <Image src={TILES[kind].src} width={128} height={128} unoptimized alt="" className="size-[90%] object-contain" />

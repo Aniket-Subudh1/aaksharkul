@@ -1,66 +1,404 @@
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowRightIcon, PlayIcon, VideoCameraIcon } from '@phosphor-icons/react/ssr';
+import { ArrowRightIcon, PlayIcon, PlusIcon, VideoCameraIcon } from '@phosphor-icons/react/ssr';
+import { z } from 'zod';
+import { renameCourse } from '../actions';
+import { postAnnouncement } from './actions';
+import { Field, FieldErrors } from '@/components/action-form';
+import { Sparkline, StatTile } from '@/components/charts';
 import { Checklist } from '@/components/checklist';
 import { BloomChip } from '@/components/bloom-chip';
+import { CopyButton } from '@/components/copy-button';
+import { PageNav } from '@/components/data-table';
 import { DateTile } from '@/components/date-tile';
+import { FormDialog } from '@/components/form-dialog';
 import { LessonThumb } from '@/components/lesson-thumb';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageIcon } from '@/components/page-icon';
 import { ProgressRing } from '@/components/progress-ring';
+import { RichTextEditor } from '@/components/rich-text-editor';
+import { RichTextView } from '@/components/rich-text-view';
 import { Section } from '@/components/section';
+import { SidePanel } from '@/components/side-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
-import { getMyProgress, type LearnerProgress } from '@/lib/data/content';
+import { viewerHas } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
+import { cn } from '@/lib/cn';
+import { listAnnouncements, type AnnouncementRow } from '@/lib/data/announcements';
+import { getContent, getMyProgress, type ContentModule, type LearnerProgress } from '@/lib/data/content';
 import { getOfferingCourse, type OfferingCourse } from '@/lib/data/courses';
 import {
   getClassProgress,
+  getClassroom,
+  getCourseChecklist,
+  getCourseNumbers,
   getCourseSetup,
   getNextUp,
-  getClassroom,
   type ClassProgress,
+  type Classroom,
+  type CourseNumbers,
   type CourseSetup,
   type NextUp,
 } from '@/lib/data/classroom';
+import { getJoinLink } from '@/lib/data/join';
 import type { ReadinessKey } from '@/lib/domain/catalog';
-import { formatPct, formatTime } from '@/lib/format';
+import type { CourseChecklist } from '@/lib/domain/course-checklist';
+import { plainText } from '@/lib/domain/rich-text';
+import { formatDate, formatDateTime, formatDuration, formatPct, formatTime } from '@/lib/format';
+import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Course overview' };
 
-export default function OverviewPage({ params }: PageProps<'/courses/[offeringId]'>) {
-  return <Overview params={params} />;
+const Search = z.object({
+  new: z.string().max(20).optional().catch(undefined),
+  announcements: z.literal('1').optional().catch(undefined),
+  // A notice in the bell opens the panel on its own post.
+  announcement: objectId.optional().catch(undefined),
+  page: pageParam.catch(1),
+});
+
+export default function OverviewPage({ params, searchParams }: PageProps<'/courses/[offeringId]'>) {
+  return <Overview params={params} searchParams={searchParams} />;
 }
 
-// Design "Frame A" Overview (17 Oct 2026): a few cards that each lead somewhere, instead of one long page. The full
-// syllabus and the CO-PO mapping have their own tabs.
-async function Overview({ params }: { params: PageProps<'/courses/[offeringId]'>['params'] }) {
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// A few cards that each lead somewhere, instead of one long page. With the academic structure the teacher has the
+// university's checklist, the course plan and the outcomes; without it (M20) what a course made from its title needs,
+// its numbers once it is published, its announcements and its join link (mock-ups approved 18 Dec 2026).
+async function Overview({
+  params,
+  searchParams,
+}: {
+  params: PageProps<'/courses/[offeringId]'>['params'];
+  searchParams: PageProps<'/courses/[offeringId]'>['searchParams'];
+}) {
   await connection();
   const { offeringId } = await params;
-  const [classroom, course, setup, progress, nextUp, cls] = await Promise.all([
-    getClassroom(offeringId),
-    getOfferingCourse(offeringId),
-    getCourseSetup(offeringId),
+  const { new: open, announcements, announcement, page } = Search.parse(await searchParams);
+  const viewer = await requireViewer('member');
+  const classroom = await getClassroom(offeringId);
+  const { access, canTeach, status } = classroom;
+  const structure = viewerHas(viewer, 'structure');
+  const learner = access === 'learn';
+  const draft = status === 'draft';
+  // Whoever only builds the course's lessons is told nothing of its people, its announcements included.
+  const build = access === 'build';
+  const panel = Boolean(announcements || announcement) && !build;
+  const [course, setup, progress, nextUp, cls, checklist, numbers, content, link, posts, all] = await Promise.all([
+    structure ? getOfferingCourse(offeringId) : null,
+    structure ? getCourseSetup(offeringId) : null,
     getMyProgress(offeringId),
-    getNextUp(offeringId),
-    getClassProgress(offeringId),
+    !build && (structure || viewerHas(viewer, 'live')) ? getNextUp(offeringId) : null,
+    structure && !build ? getClassProgress(offeringId) : null,
+    !structure && draft && canTeach ? getCourseChecklist(offeringId) : null,
+    !structure && !draft && !learner && !build ? getCourseNumbers(offeringId) : null,
+    !structure && !learner ? getContent(offeringId) : null,
+    !structure && canTeach ? getJoinLink(offeringId) : null,
+    build || draft ? null : listAnnouncements(offeringId, { page: 1, size: SHOWN }),
+    panel ? listAnnouncements(offeringId, { page, size: pageSize }) : null,
   ]);
   const base = `/courses/${offeringId}`;
-  const learner = classroom.access === 'learn';
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-      <div className="grid min-w-0 gap-4">
-        {learner && progress && <Resume progress={progress} base={base} />}
-        {learner && progress && <MyProgress progress={progress} />}
-        {setup && <Setup setup={setup} base={base} canTeach={classroom.canTeach} course={course} />}
-        {cls && <ClassCard cls={cls} />}
+    <>
+      {numbers && <Numbers numbers={numbers} />}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div className="grid min-w-0 gap-4">
+          {progress?.finishedAt && <Finished at={progress.finishedAt} />}
+          {learner && progress && <Resume progress={progress} base={base} />}
+          {learner && progress && progress.published > 0 && <MyProgress progress={progress} structure={structure} />}
+          {checklist && <Ready checklist={checklist} classroom={classroom} base={base} />}
+          {setup && course && <Setup setup={setup} base={base} canTeach={canTeach} course={course} />}
+          {posts && (
+            <Announcements
+              posts={posts}
+              base={base}
+              offeringId={offeringId}
+              canPost={canTeach || access === 'assist'}
+              quiet={Boolean(setup)}
+            />
+          )}
+          {cls && <ClassCard cls={cls} live={viewerHas(viewer, 'live')} />}
+        </div>
+        <div className="grid min-w-0 gap-4">
+          {nextUp && (
+            <UpNextCard nextUp={nextUp} base={base} learner={learner} canTeach={canTeach} structure={structure} />
+          )}
+          {content && <FirstModule modules={content.modules} base={base} />}
+          {link?.url && <JoinCard url={link.url} open={link.open} draft={link.draft} base={base} />}
+          {course && course.mode === 'credit' && viewerHas(viewer, 'outcomes') && (
+            <WhatYoullLearn course={course} learner={learner} base={base} />
+          )}
+        </div>
       </div>
-      <div className="grid min-w-0 gap-4">
-        <UpNextCard nextUp={nextUp} base={base} learner={learner} canTeach={classroom.canTeach} />
-        {course.mode === 'credit' && <WhatYoullLearn course={course} learner={learner} base={base} />}
-      </div>
+      {open === 'rename' && canTeach && !structure && (
+        <FormDialog
+          key={open}
+          openParam="rename"
+          icon={<PageIcon name="course" className="size-8" />}
+          title="Course name"
+          action={renameCourse}
+          submitLabel="Save changes"
+          successMessage="Saved."
+        >
+          <input type="hidden" name="offeringId" value={offeringId} />
+          <Field name="title" label="Course title">
+            <Input name="title" required minLength={3} maxLength={160} defaultValue={classroom.courseTitle} />
+          </Field>
+        </FormDialog>
+      )}
+      {all && (
+        <SidePanel title="Announcements" description={classroom.courseTitle} closeHref={base}>
+          {all.rows.length === 0 && <p className="text-muted-foreground text-sm">No announcements yet.</p>}
+          {all.rows.map((post) => (
+            <article
+              key={post.id}
+              className={cn(
+                'grid gap-2 border-b pb-5 last:border-0',
+                post.id === announcement && 'bg-muted rounded-xl p-4',
+              )}
+            >
+              <h3 className="text-base font-semibold">{post.title}</h3>
+              <p className="text-muted-foreground text-sm">
+                {post.author} · {formatDateTime(post.createdAt)}
+              </p>
+              {post.body && <RichTextView doc={post.body} />}
+            </article>
+          ))}
+          {all.total > pageSize && (
+            <PageNav
+              shown={all.rows.length}
+              total={all.total}
+              page={page}
+              pageSize={pageSize}
+              query={{ announcements: '1' }}
+              path={base}
+            />
+          )}
+        </SidePanel>
+      )}
+    </>
+  );
+}
+
+// How many announcements the Overview shows before "See all".
+const SHOWN = 3;
+
+// A published course's numbers: Swaraloka's tiles (approved 15 Dec 2026), two to a row on a phone.
+function Numbers({ numbers: n }: { numbers: CourseNumbers }) {
+  return (
+    <div className="mb-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 max-lg:[&>*:first-child]:col-span-2">
+      <StatTile
+        label="Students"
+        value={String(n.students)}
+        change={n.joinedThisWeek > 0 ? `+${n.joinedThisWeek} this week` : undefined}
+        trend={<Sparkline values={n.weeks} label="Students at the end of each of the last 12 weeks" />}
+      />
+      <StatTile
+        label="Learned this week"
+        value={String(n.learnedThisWeek)}
+        trend={<span className="text-muted-foreground text-sm">of {n.students}</span>}
+      />
+      <StatTile
+        label="Finished the course"
+        value={String(n.finished)}
+        trend={
+          <span className="text-muted-foreground text-sm">
+            {formatPct(n.students === 0 ? 0 : Math.round((100 * n.finished) / n.students))}
+          </span>
+        }
+      />
     </div>
+  );
+}
+
+// What a course made from its title needs; publishing it is at the top of every tab.
+function Ready({ checklist, classroom, base }: { checklist: CourseChecklist; classroom: Classroom; base: string }) {
+  const done = checklist.steps.find((step) => step.key === 'lesson')?.done ?? false;
+  return (
+    <Checklist
+      title="Get your course ready"
+      readyTitle="Get your course ready"
+      line={
+        checklist.canPublish
+          ? 'All done. Publish it when you like, from the top of the page.'
+          : 'One thing left. Students see nothing until you publish.'
+      }
+      steps={[
+        {
+          title: 'Name your course',
+          detail: classroom.courseTitle,
+          done: true,
+          href: `${base}?new=rename`,
+          action: 'Rename',
+          again: 'Rename',
+        },
+        {
+          title: 'Add a lesson',
+          detail: done
+            ? `${plural(classroom.stats.lessons, 'lesson')}, ready to go live with the course.`
+            : 'A video, PDF notes, a link or a quiz.',
+          done,
+          href: `${base}/content${done ? '' : '?new=lesson-video'}`,
+          action: 'Add a lesson',
+          again: 'Add more',
+        },
+      ]}
+    />
+  );
+}
+
+// The course's first module with lessons, and the way to the rest.
+function FirstModule({ modules, base }: { modules: ContentModule[]; base: string }) {
+  const first = modules.find((m) => m.lessons.length > 0);
+  if (!first) return null;
+  const sec = first.lessons.reduce((sum, lesson) => sum + (lesson.durationSec ?? 0), 0);
+  return (
+    <Section
+      icon={<PageIcon name="lessons" className="size-8" />}
+      title={first.title}
+      description={[plural(first.lessons.length, 'lesson'), sec > 0 && formatDuration(sec)].filter(Boolean).join(' · ')}
+      action={
+        <Link href={`${base}/content`} className="text-brand-ink flex items-center gap-1.5 text-sm font-semibold">
+          Open Lessons <ArrowRightIcon />
+        </Link>
+      }
+    >
+      <ul className="grid divide-y">
+        {first.lessons.slice(0, 5).map((lesson) => (
+          <li key={lesson.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+            <LessonThumb kind={lesson.kind} thumb={lesson.thumb} className="w-14" />
+            <span className="min-w-0 flex-1 truncate text-[0.9375rem]">{lesson.title}</span>
+            {lesson.durationSec ? (
+              <span className="text-muted-foreground text-sm tabular-nums">{formatDuration(lesson.durationSec)}</span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+// The link in a tinted box with its button inside: Ishika's "Invite Modal UI" (Dribbble), approved 18 Dec 2026.
+function JoinCard({ url, open, draft, base }: { url: string; open: boolean; draft: boolean; base: string }) {
+  return (
+    <Section
+      icon={<PageIcon name="link" className="size-8" />}
+      title="Join link"
+      description={
+        !open
+          ? 'Turned off: nobody can join with it.'
+          : draft
+            ? 'It works once you publish the course.'
+            : 'Anyone with this link can join the course.'
+      }
+      action={
+        <Button asChild variant="outline" size="sm">
+          <Link href={`${base}/people?new=student`}>
+            <PlusIcon /> Add students
+          </Link>
+        </Button>
+      }
+    >
+      <div className="bg-muted ring-border flex items-center gap-3 rounded-xl py-1.5 pr-1.5 pl-3.5 ring-1">
+        <span className="text-brand-ink min-w-0 flex-1 truncate text-sm font-medium">
+          {url.replace('https://', '')}
+        </span>
+        <CopyButton value={url} label="Copy link" />
+      </div>
+    </Section>
+  );
+}
+
+function Announcements({
+  posts,
+  base,
+  offeringId,
+  canPost,
+  quiet,
+}: {
+  posts: { rows: AnnouncementRow[]; total: number };
+  base: string;
+  offeringId: string;
+  canPost: boolean;
+  // Beside a checklist, whose next step is the page's main button.
+  quiet: boolean;
+}) {
+  return (
+    <Section
+      icon={<PageIcon name="notifications" className="size-8" />}
+      title="Announcements"
+      description={canPost ? 'Post a notice. Students see it here and get it by e-mail.' : 'Notices from your teacher.'}
+      action={
+        canPost && (
+          <FormDialog
+            trigger={
+              <Button size="sm" variant={quiet ? 'outline' : 'default'}>
+                Post announcement
+              </Button>
+            }
+            icon={<PageIcon name="notifications" className="size-8" />}
+            title="Post an announcement"
+            description="Every student of this course sees it here and gets it by e-mail."
+            action={postAnnouncement}
+            submitLabel="Post announcement"
+            successMessage="Posted. Your students are being told."
+          >
+            <input type="hidden" name="offeringId" value={offeringId} />
+            <Field name="title" label="Title">
+              <Input name="title" required minLength={3} maxLength={120} autoComplete="off" />
+            </Field>
+            <div className="grid gap-2">
+              <span className="text-sm font-medium">Message</span>
+              <RichTextEditor name="body" placeholder="Write the message…" />
+              <FieldErrors name="body" />
+            </div>
+          </FormDialog>
+        )
+      }
+    >
+      {posts.rows.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {canPost ? 'No announcements yet. Post one to tell every student at once.' : 'No announcements yet.'}
+        </p>
+      ) : (
+        <ul className="grid divide-y">
+          {posts.rows.map((post) => (
+            <li key={post.id} className="py-3 first:pt-0 last:pb-0">
+              <Link href={`${base}?announcement=${post.id}`} scroll={false} className="group grid gap-0.5">
+                <span className="text-[0.9375rem] font-semibold group-hover:underline">{post.title}</span>
+                <span className="text-muted-foreground line-clamp-2 text-sm">{plainText(post.body)}</span>
+                <span className="text-muted-foreground mt-0.5 text-[0.8125rem]">
+                  {post.author} · {formatDateTime(post.createdAt)}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {posts.total > posts.rows.length && (
+        <Link
+          href={`${base}?announcements=1`}
+          scroll={false}
+          className="text-brand-ink justify-self-start text-sm font-semibold hover:underline"
+        >
+          See all {posts.total} announcements
+        </Link>
+      )}
+    </Section>
+  );
+}
+
+function Finished({ at }: { at: Date }) {
+  return (
+    <section className="bg-brand-soft flex items-center gap-3.5 rounded-2xl px-5 py-4">
+      <PageIcon name="trophy" className="size-9" />
+      <p className="text-[0.9375rem] font-semibold">You finished this course on {formatDate(at)}.</p>
+    </section>
   );
 }
 
@@ -143,7 +481,7 @@ function Setup({
   );
 }
 
-function ClassCard({ cls }: { cls: ClassProgress }) {
+function ClassCard({ cls, live }: { cls: ClassProgress; live: boolean }) {
   const tallest = Math.max(1, ...cls.buckets);
   const labels = ['Under 25%', '25–50%', '50–75%', '75% and more'];
   return (
@@ -181,12 +519,14 @@ function ClassCard({ cls }: { cls: ClassProgress }) {
           </div>
         </>
       )}
-      <dl className="grid grid-cols-3 gap-2">
+      <dl className={cn('grid gap-2', live ? 'grid-cols-3' : 'grid-cols-2')}>
         <Stat label="average finished" value={formatPct(Math.round(cls.averagePct))} />
-        <Stat
-          label="live attendance"
-          value={cls.attendancePct === null ? '—' : formatPct(Math.round(cls.attendancePct))}
-        />
+        {live && (
+          <Stat
+            label="live attendance"
+            value={cls.attendancePct === null ? '—' : formatPct(Math.round(cls.attendancePct))}
+          />
+        )}
         <Stat label="yet to finish a lesson" value={String(cls.notStarted)} />
       </dl>
     </Section>
@@ -219,7 +559,7 @@ function Resume({ progress, base }: { progress: LearnerProgress; base: string })
   const starting = progress.completed === 0 && next.progressPct === 0;
   return (
     <section className="surface flex flex-wrap items-center gap-4 p-3 sm:flex-nowrap sm:p-4">
-      <LessonThumb kind="video" thumb={next.thumb} className="w-full sm:w-56" />
+      <LessonThumb kind={next.kind} thumb={next.thumb} className="w-full sm:w-56" />
       <div className="grid min-w-0 flex-1 gap-1.5">
         <p className="text-primary text-xs font-semibold">{starting ? 'Start here' : 'Continue where you left off'}</p>
         <h2 className="text-lg leading-snug font-semibold tracking-tight text-balance">{next.title}</h2>
@@ -237,13 +577,13 @@ function Resume({ progress, base }: { progress: LearnerProgress; base: string })
   );
 }
 
-function MyProgress({ progress }: { progress: LearnerProgress }) {
+function MyProgress({ progress, structure }: { progress: LearnerProgress; structure: boolean }) {
   const pct = progress.published === 0 ? 0 : (100 * progress.completed) / progress.published;
   return (
     <Section
       icon={<PageIcon name="lessons" className="size-8" />}
       title="Your progress"
-      description={`${progress.completed} of ${progress.published} lessons done · ${progress.watchedMin} min watched${progress.attendancePct !== null ? ` · attendance ${formatPct(Math.round(progress.attendancePct))}` : ''}.`}
+      description={`${progress.completed} of ${progress.published} lessons done · ${progress.watchedMin} min watched${structure && progress.attendancePct !== null ? ` · attendance ${formatPct(Math.round(progress.attendancePct))}` : ''}.`}
       action={<ProgressRing value={pct} label={`${Math.round(pct)}% of the lessons done`} />}
     >
       <ol className="grid gap-2.5">
@@ -274,18 +614,21 @@ function UpNextCard({
   base,
   learner,
   canTeach,
+  structure,
 }: {
   nextUp: NextUp;
   base: string;
   learner: boolean;
   canTeach: boolean;
+  // Only with it is there a course plan to take the next session from.
+  structure: boolean;
 }) {
   const { live, session } = nextUp;
   return (
     <Section
       icon={<PageIcon name="session" className="size-8" />}
       title="Up next"
-      description="The next live class and the next session of the course plan."
+      description={structure ? 'The next live class and the next session of the course plan.' : 'The next live class.'}
     >
       {!live && !session ? (
         <p className="text-muted-foreground text-sm">
@@ -294,11 +637,16 @@ function UpNextCard({
             <>
               <Link href={`${base}/live`} className="text-primary font-medium hover:underline">
                 Schedule a class
-              </Link>{' '}
-              or{' '}
-              <Link href={`${base}/plan`} className="text-primary font-medium hover:underline">
-                add sessions to the plan
               </Link>
+              {structure && (
+                <>
+                  {' '}
+                  or{' '}
+                  <Link href={`${base}/plan`} className="text-primary font-medium hover:underline">
+                    add sessions to the plan
+                  </Link>
+                </>
+              )}
               .
             </>
           )}

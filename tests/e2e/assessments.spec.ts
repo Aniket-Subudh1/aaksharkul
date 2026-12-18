@@ -45,7 +45,8 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
   // T4: the New assessment dialog asks for the type, title and window only (M04 decision 2).
   await faculty.getByRole('link', { name: 'New assessment' }).click();
   const create = faculty.getByRole('dialog', { name: 'New assessment' });
-  await expect(create.getByRole('radio', { name: /Quiz/ })).toBeChecked();
+  // A workspace with every module has eight types, so they are a dropdown (M20 T13).
+  await expect(create.getByLabel('Type')).toHaveValue('quiz');
   await create.getByLabel('Title').fill(QUIZ);
   await create.getByLabel('Opens').fill(ist(-5));
   await create.getByLabel('Closes').fill(ist(60));

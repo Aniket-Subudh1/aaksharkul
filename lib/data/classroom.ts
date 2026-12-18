@@ -32,7 +32,7 @@ import { courseChecklist, type CourseChecklist } from '@/lib/domain/course-check
 import type { CourseProgressRow } from '@/lib/domain/csv';
 import { contactOf } from '@/lib/domain/student-id';
 import { quizAveragePct } from '@/lib/domain/grading';
-import { istDateToDate, istDayKey } from '@/lib/domain/time';
+import { istDateToDate, istDayKey, istWeekStart } from '@/lib/domain/time';
 import { formatDate } from '@/lib/format';
 import { Assessment } from '@/lib/models/assessment';
 import { Attendance } from '@/lib/models/attendance';
@@ -419,7 +419,16 @@ export type Classroom = {
   // oversees it only looks, and a teaching assistant (`access` assist) does the day-to-day work but not these.
   canTeach: boolean;
   // The header's chips: a student counts only published lessons (M03b).
-  stats: { modules: number; lessons: number; videoSec: number; students: number };
+  // `quizzes` are among the lessons. `published` and `drafts` are what the course checklist counts; 0 for a student.
+  stats: {
+    modules: number;
+    lessons: number;
+    quizzes: number;
+    videoSec: number;
+    students: number;
+    published: number;
+    drafts: number;
+  };
 };
 
 // M18 T2: what the header shows beside the offering's own fields, the same for whoever asks, so it is cached.
@@ -448,6 +457,15 @@ async function readClassroomFacts(
   return withWorkspace(workspaceId, () => classroomFacts(offeringId, termId, courseId, facultyIds, assistantIds));
 }
 
+type LessonTotals = {
+  count: number;
+  videoSec: number;
+  published: number;
+  publishedVideoSec: number;
+  quizzes: number;
+  publishedQuizzes: number;
+};
+
 async function classroomFacts(
   offeringId: string,
   // None for a course made from its title.
@@ -464,7 +482,7 @@ async function classroomFacts(
       .sort({ name: 1 })
       .lean(),
     // Both counts in one pass: which one the header shows depends on the viewer's access.
-    Lesson.aggregate<{ count: number; videoSec: number; published: number; publishedVideoSec: number }>([
+    Lesson.aggregate<LessonTotals>([
       { $match: { offeringId: new Types.ObjectId(offeringId) } },
       {
         $group: {
@@ -473,6 +491,8 @@ async function classroomFacts(
           videoSec: { $sum: '$durationSec' },
           published: { $sum: { $cond: ['$published', 1, 0] } },
           publishedVideoSec: { $sum: { $cond: ['$published', '$durationSec', 0] } },
+          quizzes: { $sum: { $cond: [{ $eq: ['$kind', 'quiz'] }, 1, 0] } },
+          publishedQuizzes: { $sum: { $cond: [{ $and: ['$published', { $eq: ['$kind', 'quiz'] }] }, 1, 0] } },
         },
       },
     ]),
@@ -491,8 +511,12 @@ async function classroomFacts(
     coordinatorId: course?.coordinatorId ? String(course.coordinatorId) : null,
     faculty: faculty.map(person),
     assistants: assistants.map(person),
-    lessons: { count: totals?.count ?? 0, videoSec: totals?.videoSec ?? 0 },
-    publishedLessons: { count: totals?.published ?? 0, videoSec: totals?.publishedVideoSec ?? 0 },
+    lessons: { count: totals?.count ?? 0, quizzes: totals?.quizzes ?? 0, videoSec: totals?.videoSec ?? 0 },
+    publishedLessons: {
+      count: totals?.published ?? 0,
+      quizzes: totals?.publishedQuizzes ?? 0,
+      videoSec: totals?.publishedVideoSec ?? 0,
+    },
     students,
   };
 }
@@ -513,7 +537,9 @@ export const getClassroom = cache(async (offeringId: string): Promise<Classroom>
       (offering.assistantIds ?? []).map(String),
     ),
   ]);
-  const lessons = access === 'learn' ? facts.publishedLessons : facts.lessons;
+  const learn = access === 'learn';
+  const lessons = learn ? facts.publishedLessons : facts.lessons;
+  const { publishedLessons: out } = facts;
   return {
     id: String(offering._id),
     title: offering.title,
@@ -536,9 +562,12 @@ export const getClassroom = cache(async (offeringId: string): Promise<Classroom>
     stats: {
       modules: offering.modules.length,
       lessons: lessons.count,
+      quizzes: lessons.quizzes,
       videoSec: lessons.videoSec,
       // M20: whoever only builds the course is told nothing of its people.
       students: access === 'build' ? 0 : facts.students,
+      published: learn ? 0 : out.count,
+      drafts: learn ? 0 : facts.lessons.count - facts.lessons.quizzes - (out.count - out.quizzes),
     },
   };
 });
@@ -639,7 +668,8 @@ export type CourseSetup = {
 
 // M20 (SMP-02): what a course made from its title still needs before students can open it, for whoever teaches, assists
 // in or oversees it; nothing for a learner, and nothing where the academic structure keeps its own checklist. A step is
-// a published lesson: the cached lesson tree the Lessons tab reads, and one count of the students.
+// a lesson that is published, or goes live with the course: the cached lesson tree the Lessons tab reads, and one count
+// of the students.
 export async function getCourseChecklist(offeringId: string): Promise<CourseChecklist | null> {
   const viewer = await requireViewer('member');
   if (viewerHas(viewer, 'structure')) return null;
@@ -651,12 +681,51 @@ export async function getCourseChecklist(offeringId: string): Promise<CourseChec
     Enrollment.countDocuments({ offeringId, status: 'active' }),
   ]);
   if (!offering) notFound();
+  const lessons = content.modules.flatMap((m) => m.lessons);
   return courseChecklist({
-    publishedSteps: content.modules.reduce((n, m) => n + m.lessons.filter((lesson) => lesson.published).length, 0),
-    hasCover: Boolean(offering.coverKey),
+    published: lessons.filter((lesson) => lesson.published).length,
+    drafts: lessons.filter((lesson) => !lesson.published && lesson.kind !== 'quiz').length,
     activeStudents,
     status: offering.status,
   });
+}
+
+export type CourseNumbers = {
+  students: number;
+  joinedThisWeek: number;
+  // Students in the course at the end of each of the last 12 weeks, this one last.
+  weeks: number[];
+  learnedThisWeek: number;
+  finished: number;
+};
+
+const WEEK_MS = 7 * 86_400_000;
+
+// M20 (SMP-03): a published course's numbers on its Overview, for whoever teaches, assists in or oversees it; nothing
+// for a learner. A week starts on Monday, and who learned in it is read where Home reads it, so the two agree.
+export async function getCourseNumbers(offeringId: string): Promise<CourseNumbers | null> {
+  const viewer = await requireViewer('member');
+  if ((await offeringAccess(viewer, offeringId)) === 'learn') return null;
+  await db();
+  const monday = istWeekStart(istDayKey(new Date()));
+  const run = new Types.ObjectId(offeringId);
+  const active = { offeringId: run, status: 'active' as const };
+  const weeksBefore = { $ceil: { $divide: [{ $subtract: [istDateToDate(monday), '$createdAt'] }, WEEK_MS] } };
+  const [joined, finished, learned] = await Promise.all([
+    // How many weeks ago each of today's students joined: 0 for this week, 12 for that or longer.
+    Enrollment.aggregate<{ _id: number; n: number }>([
+      { $match: active },
+      { $group: { _id: { $min: [{ $max: [weeksBefore, 0] }, 12] }, n: { $sum: 1 } } },
+    ]),
+    Enrollment.countDocuments({ ...active, completedAt: { $ne: null } }),
+    EngagementDaily.distinct('studentId', { offeringId: run, day: { $gte: monday } }),
+  ]);
+  const ago = (weeks: number) => joined.find((j) => j._id === weeks)?.n ?? 0;
+  const students = joined.reduce((sum, j) => sum + j.n, 0);
+  // Back from this week: the end of each week before had fewer, by those who joined in the week after it.
+  const weeks = [students];
+  for (let i = 0; i < 11; i++) weeks.unshift((weeks[0] ?? 0) - ago(i));
+  return { students, joinedThisWeek: ago(0), weeks, learnedThisWeek: learned.length, finished };
 }
 
 // M20 (SMP-09): the progress file's rows, for whoever teaches, assists in or oversees the course; nothing for a learner.

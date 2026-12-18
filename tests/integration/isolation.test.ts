@@ -376,6 +376,10 @@ const TABLE: Record<string, Entry> = {
     a: (c) => classroom.getCourseChecklist(id(c.A.offering)),
     b: (c) => classroom.getCourseChecklist(id(c.B.offering)),
   },
+  'classroom.getCourseNumbers': {
+    a: (c) => classroom.getCourseNumbers(id(c.A.offering)),
+    b: (c) => classroom.getCourseNumbers(id(c.B.offering)),
+  },
   'classroom.getCourseSetup': {
     a: (c) => classroom.getCourseSetup(id(c.A.offering)),
     b: (c) => classroom.getCourseSetup(id(c.B.offering)),

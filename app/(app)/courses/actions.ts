@@ -24,6 +24,7 @@ import { deleteObjects } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
+import { Lesson } from '@/lib/models/lesson';
 import { Offering } from '@/lib/models/offering';
 import { User } from '@/lib/models/user';
 import { queueInternalMarks } from '@/lib/queue';
@@ -128,8 +129,15 @@ export const publishCourse = action(
     const offering = await Offering.findById(offeringId, { courseId: 1, status: 1 }).lean();
     if (!checklist || !offering) notFound();
     if (offering.status !== 'draft') throw new AppError('CONFLICT', 'This course is already published.');
-    if (!checklist.canPublish) throw new AppError('VALIDATION', 'Publish at least one lesson first.');
+    if (!checklist.canPublish) throw new AppError('VALIDATION', 'Add at least one lesson first.');
     await mongoose.connection.transaction(async (session) => {
+      // Nobody has seen the course yet, so its draft lessons go live with it (Aniket, 18 Dec 2026). A quiz waits for its
+      // own publishing, which checks its questions.
+      const lessons = await Lesson.updateMany(
+        { offeringId, published: false, kind: { $ne: 'quiz' } },
+        { $set: { published: true, publishedAt: new Date() } },
+        { session },
+      );
       const published = await Offering.updateOne(
         { _id: offeringId, status: 'draft' },
         { $set: { status: 'active' } },
@@ -144,11 +152,13 @@ export const publishCourse = action(
           entity: 'course',
           entityId: String(offering.courseId),
           offeringId,
+          after: { lessons: lessons.modifiedCount },
         },
         session,
       );
     });
     updateTag(cacheTags.classroom(offeringId));
+    updateTag(cacheTags.content(offeringId));
     updateTag(cacheTags.course(String(offering.courseId)));
     refresh();
   },

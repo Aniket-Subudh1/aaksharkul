@@ -8,7 +8,7 @@ import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/cn';
 import type { MyOfferingRow } from '@/lib/data/classroom';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
-import { formatDuration, formatPct, initials, statusTone } from '@/lib/format';
+import { COURSE_STATUS, formatDuration, formatPct, initials, statusTone } from '@/lib/format';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -31,7 +31,7 @@ export function OfferingCard({
   return (
     // Named by the offering's full title, so a screen reader announces the course rather than the whole card.
     <IntentLink href={`/courses/${o.id}`} aria-label={o.title} className="surface-interactive flex h-full flex-col p-2">
-      <CourseCover code={o.code} coverKey={o.coverKey} className="h-32 rounded-md px-4 py-3.5">
+      <CourseCover code={o.code} title={o.courseTitle} coverKey={o.coverKey} className="h-32 rounded-md px-4 py-3.5">
         <LinkSpinner className="absolute top-3 right-3" />
         {structure && (
           <>
@@ -76,7 +76,7 @@ export function OfferingCard({
           </span>
         ) : (
           <span className="flex items-center justify-between gap-2 text-xs">
-            <Badge variant={statusTone(o.status)}>{o.status}</Badge>
+            <Badge variant={statusTone(o.status)}>{COURSE_STATUS[o.status]}</Badge>
             {structure && (
               <span className="text-muted-foreground truncate">
                 {view.planPublished ? 'Course plan published' : 'No course plan yet'}

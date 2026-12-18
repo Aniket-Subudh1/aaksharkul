@@ -54,6 +54,24 @@ export async function newBrowserCode(to: string, since: number): Promise<string>
   return code ?? '';
 }
 
+// The code someone signing up is e-mailed.
+export async function signUpCode(to: string): Promise<string> {
+  let code: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const { messages } = Messages.parse(await (await fetch(`${MAILPIT}/api/v1/messages`)).json());
+        code = messages
+          .find((m) => m.To.some((t) => t.Address === to))
+          ?.Subject.match(/^(\d{6}) is your Aaksharkul code$/)?.[1];
+        return code;
+      },
+      { timeout: 15_000 },
+    )
+    .toBeTruthy();
+  return code ?? '';
+}
+
 // The cookie that remembers the browser an account typed its code on. Later tests start from such a browser, as a
 // person's own computer is, which also keeps the suite within five codes an account a quarter-hour.
 const KNOWN = 'lms_known';

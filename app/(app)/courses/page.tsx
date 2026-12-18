@@ -1,12 +1,14 @@
-import { cacheLife } from 'next/cache';
-import { Preload } from '@/components/preload';
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
+import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { EmptyState, PageNav } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
+import { NewCourseDialog } from '@/components/new-course-dialog';
 import { OfferingCard } from '@/components/offering-card';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
+import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { can } from '@/lib/auth/access';
 import { requireModule, viewerHas } from '@/lib/auth/modules';
@@ -27,17 +29,13 @@ const Search = z.object({
 });
 
 export default function CoursesPage({ searchParams }: PageProps<'/courses'>) {
-  return (
-    <Preload>
-      <Courses searchParams={searchParams} />
-    </Preload>
-  );
+  return <Courses searchParams={searchParams} />;
 }
 
+// Live: a student's card shows how far they are, which is a record.
 async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['searchParams'] }) {
-  'use cache: private';
+  await connection();
   await requireModule('courses');
-  cacheLife('screen');
   const viewer = await requireViewer('member');
   const { page, q, term, department } = Search.parse(await searchParams);
   // Whoever oversees or runs every course sees every offering, with the term and department to narrow it.
@@ -48,6 +46,16 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
     isAdmin && structure ? listTermsForSelect() : [],
     isAdmin && structure ? listDepartmentsForSelect() : [],
   ]);
+  const canCreate = !structure && viewer.permissions.has('courses.create');
+  const create = (
+    <NewCourseDialog
+      trigger={
+        <Button>
+          <PlusIcon /> New course
+        </Button>
+      }
+    />
+  );
   const query = Object.fromEntries(
     Object.entries({ q, term, department }).filter((entry): entry is [string, string] => Boolean(entry[1])),
   );
@@ -58,9 +66,12 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
         title="My courses"
         description={
           isAdmin
-            ? 'Every course offering. Open one to go inside.'
-            : 'The course offerings you teach or are enrolled in.'
+            ? structure
+              ? 'Every course offering. Open one to go inside.'
+              : 'Every course of the workspace. Open one to add lessons and students.'
+            : 'The courses you teach or take.'
         }
+        actions={canCreate && create}
       >
         <FilterForm
           action="/courses"
@@ -104,8 +115,10 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
           icon={<PageIcon name="courses" />}
           text={
             Object.keys(query).length > 0
-              ? 'No course matches this search. Try a course code or another word from its title.'
-              : 'You have no courses yet. They appear here once an administrator enrols you or assigns you to one.'
+              ? 'No course matches. Try another word from its title.'
+              : canCreate
+                ? 'No courses yet. Create one: it takes a name.'
+                : 'Courses you join appear here.'
           }
         />
       ) : (

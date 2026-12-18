@@ -5,8 +5,9 @@ import { usePathname } from 'next/navigation';
 import { IntentLink } from '@/components/intent-link';
 import { LinkSpinner } from '@/components/link-spinner';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { cn } from '@/lib/cn';
 
-type Tab = { href: string; label: string; icon?: ReactNode; prefixes?: string[] };
+type Tab = { href: string; label: string; icon?: ReactNode; prefixes?: string[]; count?: number };
 
 // Link tabs as an underlined row ("B · Crisp editorial", 17 Oct 2026): the URL is the state. A tab owns its own path, anything below it and any listed prefix;
 // the longest match wins, so `/courses/x` (Overview) does not claim `/courses/x/people`.
@@ -14,7 +15,8 @@ type Tab = { href: string; label: string; icon?: ReactNode; prefixes?: string[] 
 // which inside `overflow-x-auto` shows a vertical scrollbar.
 // M06 (Aniket, 23 Oct 2026): a row wider than the screen (a teacher's course tabs at 1440 px, any row on a phone) opens
 // scrolled so the current tab shows, and fades at an edge that has more tabs.
-export function TabNav({ tabs }: { tabs: Tab[] }) {
+// M20 (approved 18 Dec 2026): the underline is saffron; a tab may carry a count; `inCard` sits at the foot of a card.
+export function TabNav({ tabs, inCard = false }: { tabs: Tab[]; inCard?: boolean }) {
   const pathname = usePathname();
   const scroller = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ start: false, end: false });
@@ -48,7 +50,7 @@ export function TabNav({ tabs }: { tabs: Tab[] }) {
     return () => window.removeEventListener('resize', measure);
   }, [pathname]);
   return (
-    <div className="relative mb-5 min-w-0 lg:mb-6 print:hidden">
+    <div className={cn('relative min-w-0 print:hidden', !inCard && 'mb-5 lg:mb-6')}>
       {/* The row's own width never widens the page: it scrolls (inline-size containment, M06: 11 teacher tabs). The list
           is as wide as its tabs, so its underline runs under every tab when the row scrolls. */}
       <Tabs
@@ -60,18 +62,26 @@ export function TabNav({ tabs }: { tabs: Tab[] }) {
         <TabsList
           aria-label="Sections"
           variant="line"
-          className="w-max min-w-full justify-start gap-6 border-b p-0 group-data-[orientation=horizontal]/tabs:h-auto"
+          className={cn(
+            'w-max min-w-full justify-start gap-6 p-0 group-data-[orientation=horizontal]/tabs:h-auto',
+            !inCard && 'border-b',
+          )}
         >
           {tabs.map((tab) => (
             <TabsTrigger
               key={tab.href}
               value={tab.href}
               asChild
-              className="text-muted-foreground hover:text-foreground data-[state=active]:border-foreground data-[state=active]:text-foreground -mb-px h-10 flex-none rounded-none border-0 border-b-2 border-transparent px-0 text-[0.8125rem] font-medium after:hidden data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:shadow-none [&_svg]:size-4"
+              className="text-muted-foreground hover:text-foreground data-[state=active]:border-brand data-[state=active]:text-foreground -mb-px h-11 flex-none rounded-none border-0 border-b-2 border-transparent px-0 text-sm font-medium after:hidden data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:shadow-none [&_svg]:size-4"
             >
               <IntentLink href={tab.href} aria-current={tab === current ? 'page' : undefined}>
                 {tab.icon}
                 {tab.label}
+                {tab.count !== undefined && (
+                  <span className="bg-muted text-muted-foreground rounded-full px-2 py-px text-xs font-semibold tabular-nums">
+                    {tab.count}
+                  </span>
+                )}
                 <LinkSpinner className="-mr-1 size-3.5" />
               </IntentLink>
             </TabsTrigger>
@@ -81,13 +91,19 @@ export function TabNav({ tabs }: { tabs: Tab[] }) {
       {more.start && (
         <span
           aria-hidden="true"
-          className="from-background pointer-events-none absolute inset-y-0 left-0 w-10 bg-linear-to-r to-transparent"
+          className={cn(
+            'pointer-events-none absolute inset-y-0 left-0 w-10 bg-linear-to-r to-transparent',
+            inCard ? 'from-card' : 'from-background',
+          )}
         />
       )}
       {more.end && (
         <span
           aria-hidden="true"
-          className="from-background pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l to-transparent"
+          className={cn(
+            'pointer-events-none absolute inset-y-0 right-0 w-10 bg-linear-to-l to-transparent',
+            inCard ? 'from-card' : 'from-background',
+          )}
         />
       )}
     </div>

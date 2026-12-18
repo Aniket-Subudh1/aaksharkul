@@ -29,7 +29,7 @@ test('a teacher sets a code question; a student runs the sample test and hands i
   const faculty = await signedIn(browser, 'faculty1@seed.example.test');
   await faculty.getByRole('link', { name: 'New assessment' }).click();
   const create = faculty.getByRole('dialog', { name: 'New assessment' });
-  await create.locator('label', { hasText: 'Coding test' }).click();
+  await create.getByLabel('Type').selectOption('coding_test');
   await create.getByLabel('Title').fill(TEST);
   await create.getByLabel('Opens').fill(ist(-5));
   await create.getByLabel('Closes').fill(ist(60));

@@ -31,18 +31,19 @@ export async function listAnnouncements(
   await db();
   const take = Math.min(Math.max(size, 1), MOST);
   const filter = { offeringId, deletedAt: null };
-  const [docs, total] = await Promise.all([
-    Announcement.find(filter, { title: 1, body: 1, authorId: 1, createdAt: 1 })
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * take)
-      .limit(take)
-      .lean(),
-    Announcement.countDocuments(filter),
+  const docs = await Announcement.find(filter, { title: 1, body: 1, authorId: 1, createdAt: 1 })
+    .sort({ createdAt: -1 })
+    .skip((page - 1) * take)
+    .limit(take)
+    .lean();
+  // Every Overview asks for the first few, and most courses have none: a first page that is not full is all of them.
+  const all = page === 1 && docs.length < take;
+  const [total, authors] = await Promise.all([
+    all ? docs.length : Announcement.countDocuments(filter),
+    docs.length > 0
+      ? Membership.find({ userId: { $in: docs.map((d) => d.authorId) } }, { userId: 1, name: 1 }).lean()
+      : [],
   ]);
-  const authors = await Membership.find(
-    { userId: { $in: docs.map((d) => d.authorId) } },
-    { userId: 1, name: 1 },
-  ).lean();
   const nameOf = new Map(authors.map((a) => [String(a.userId), a.name]));
   return {
     rows: docs.map((d) => ({
