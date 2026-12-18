@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { connection } from 'next/server';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
+import { FilterChoice } from '@/components/choice';
 import { EmptyState, PageNav } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { NewCourseDialog } from '@/components/new-course-dialog';
@@ -85,14 +86,13 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
         >
           {isAdmin && structure && (
             <>
-              <NativeSelect name="term" aria-label="Term" defaultValue={term ?? ''}>
-                <NativeSelectOption value="">All terms</NativeSelectOption>
-                {terms.map((t) => (
-                  <NativeSelectOption key={t.id} value={t.id}>
-                    {t.label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+              <FilterChoice
+                name="term"
+                label="Term"
+                all="All terms"
+                options={terms.map((t) => ({ value: t.id, label: t.label }))}
+                defaultValue={term}
+              />
               <NativeSelect
                 name="department"
                 aria-label="Department"

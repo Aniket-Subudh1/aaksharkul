@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
 import { FieldErrors } from '@/components/action-form';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 
@@ -117,7 +118,7 @@ export function ListEditor({
   const prefixOf = (kind: string) => kinds.find((k) => k.value === kind)?.prefix ?? '';
   const lines = filled.map((r) => (prefixOf(r.kind) ? `${prefixOf(r.kind)}: ${r.text.trim()}` : r.text.trim()));
   const small =
-    'text-muted-foreground hover:bg-muted hover:text-foreground grid size-7 shrink-0 place-items-center rounded-md disabled:pointer-events-none disabled:opacity-30 [&_svg]:size-3.5';
+    'text-muted-foreground hover:bg-muted hover:text-foreground grid size-7 shrink-0 place-items-center rounded-md disabled:pointer-events-none disabled:opacity-30 pointer-coarse:size-11 [&_svg]:size-3.5';
   const Noun = noun[0].toUpperCase() + noun.slice(1);
   return (
     <fieldset className="grid content-start gap-3">
@@ -127,7 +128,7 @@ export function ListEditor({
           {filled.length} {filled.length === 1 ? noun : `${noun}s`}
         </span>
       </legend>
-      <ol className="divide-border/70 grid divide-y">
+      <ol data-ux="rows" className="divide-border/70 grid divide-y">
         {rows.map((r, i) => (
           <li key={r.key} className="grid grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-x-1 py-1.5">
             <span className="text-muted-foreground pt-1.5 text-right text-[0.8125rem] tabular-nums">{i + 1}</span>
@@ -194,14 +195,16 @@ export function ListEditor({
           </li>
         ))}
       </ol>
-      <button
+      <Button
         type="button"
         disabled={rows.length >= max}
         onClick={() => insertAfter(rows.length - 1, [row('', rows.at(-1)?.kind)])}
-        className="border-input hover:bg-muted inline-flex h-8 items-center gap-1.5 justify-self-start rounded-md border border-dashed px-3 text-[0.8125rem] font-medium disabled:opacity-50 [&_svg]:size-3.5"
+        variant="outline"
+        size="sm"
+        className="justify-self-start"
       >
         <PlusIcon /> Add {/^[aeiou]/i.test(noun) ? 'an' : 'a'} {noun}
-      </button>
+      </Button>
       {message && (
         <p aria-live="polite" className="text-destructive text-sm">
           {message}

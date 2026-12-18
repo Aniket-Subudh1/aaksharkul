@@ -5,7 +5,6 @@ import { isValidObjectId } from 'mongoose';
 import { can, canEditCourse, offeringAccess, offeringFacts } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
-import { rolesGranting } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { aiConfigured } from '@/lib/integrations/ai';
 import {
@@ -18,10 +17,8 @@ import {
   type ReadinessKey,
   type SessionKind,
 } from '@/lib/domain/catalog';
-import { activeOn } from '@/lib/domain/membership';
 import { Course, type CourseDoc } from '@/lib/models/course';
 import { CurriculumEntry } from '@/lib/models/curriculum-entry';
-import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { User } from '@/lib/models/user';
@@ -308,27 +305,4 @@ export async function getOfferingCourse(offeringId: string): Promise<OfferingCou
     aiReady: aiConfigured(),
     readiness: readiness(course),
   };
-}
-
-export type FacultyMatch = { id: string; name: string; email: string | null };
-
-// The coordinator picker: the workspace's teachers whose name or e-mail matches what was typed (20 at most).
-export async function listFacultyMatches(q: string): Promise<FacultyMatch[]> {
-  await requireViewer('courses.manage');
-  await requireModule('structure');
-  const text = q.trim();
-  if (text.length < 2) return [];
-  await db();
-  const docs = await Membership.find(
-    {
-      ...activeOn(new Date()),
-      roleIds: { $in: await rolesGranting('courses.create') },
-      ...(text.includes('@') ? { email: text.toLowerCase() } : { $text: { $search: text } }),
-    },
-    { userId: 1, name: 1, email: 1 },
-  )
-    .sort({ name: 1 })
-    .limit(20)
-    .lean();
-  return docs.map((m) => ({ id: String(m.userId), name: m.name, email: m.email ?? null }));
 }

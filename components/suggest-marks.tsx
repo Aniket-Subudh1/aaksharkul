@@ -71,7 +71,7 @@ export function SuggestMarks() {
               <CheckIcon /> Accept all
             </Button>
           )}
-          <Button type="button" size="sm" disabled={asking} onClick={ask}>
+          <Button type="button" variant="outline" size="sm" disabled={asking} onClick={ask}>
             {asking ? <CircleNotchIcon className="animate-spin" /> : <SparkleIcon />}
             {suggestions.length > 0 ? 'Suggest again' : 'Suggest marks with AI'}
           </Button>

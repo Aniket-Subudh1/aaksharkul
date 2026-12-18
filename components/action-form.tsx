@@ -6,7 +6,10 @@ import {
   use,
   useActionState,
   useEffect,
+  useEffectEvent,
+  useId,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
@@ -19,8 +22,53 @@ import { cn } from '@/lib/cn';
 import { TAB_WORKSPACE, type ActionResult } from '@/lib/errors';
 
 type Result = ActionResult<unknown> | null;
-const FormErrors = createContext<Partial<Record<string, string[]>> | undefined>(undefined);
+type Errors = Partial<Record<string, string[]>>;
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+const FormErrors = createContext<Errors>({});
 const noSubscription = () => () => {};
+
+const isControl = (el: unknown): el is Control =>
+  el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
+
+const BOXES = 'input:not([type=hidden]), select, textarea';
+
+const isPicked = (el: Control) =>
+  el instanceof HTMLSelectElement || ['radio', 'checkbox', 'date', 'datetime-local', 'time', 'file'].includes(el.type);
+
+const day = (value: string) =>
+  new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+// What is wrong with a box, in words that say how to put it right; null when nothing is. A box with a pattern says
+// what it takes in its `title`.
+function problemOf(el: Control): string | null {
+  const { validity } = el;
+  if (!el.willValidate || validity.valid) return null;
+  if (validity.customError) return el.validationMessage;
+  if (validity.valueMissing) {
+    if (el.getAttribute('role') === 'combobox') return 'Choose one.';
+    if (el.type === 'checkbox') return 'Tick this to go on.';
+    if (el.type === 'file') return 'Choose a file.';
+    return isPicked(el) ? 'Choose one.' : 'Fill this in.';
+  }
+  if (validity.typeMismatch) {
+    return el.type === 'url'
+      ? 'Write the full web address, like https://example.com.'
+      : 'Write the full e-mail address, like name@example.com.';
+  }
+  if (el instanceof HTMLInputElement) {
+    if (validity.tooShort) return `Use at least ${el.minLength} characters.`;
+    if (validity.patternMismatch && el.title) return el.title;
+    if (validity.rangeUnderflow) return `Choose ${day(el.min)} or later.`;
+    if (validity.rangeOverflow) return `Choose ${day(el.max)} or earlier.`;
+    if (validity.badInput) return 'Finish the date and time.';
+  }
+  return el.validationMessage;
+}
+
+// Where a box's error is shown: the nearest `Field` around it, or the `FieldErrors` of its name.
+const placeOf = (el: Control) =>
+  el.closest<HTMLElement>('[data-field]')?.dataset.field ??
+  (el.name && el.form?.querySelector(`[data-errors="${CSS.escape(el.name)}"]`) ? el.name : null);
 
 // A create answers `{ next }`, the page to open (03 §4.1).
 export function nextOf(data: unknown) {
@@ -60,7 +108,9 @@ export function ActionForm({
   onNext,
   onSuccess,
   onPendingChange,
+  onStep,
   secondary,
+  stickyFooter = false,
   children,
 }: {
   action: (input: FormData) => Promise<ActionResult<unknown>>;
@@ -83,13 +133,21 @@ export function ActionForm({
   onNext?: () => void;
   onSuccess?: (data: unknown) => void;
   onPendingChange?: (pending: boolean) => void;
+  // Goes back to the step of a modal that holds a value the server refused.
+  onStep?: (step: number) => void;
   secondary?: ReactNode;
+  // A long form (a grid of marks) keeps its buttons in view at the foot of the screen while it scrolls.
+  stickyFooter?: boolean;
   children?: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
   const showUndo = useUndo();
+  // What the form found itself, and the server's answers the person has started to put right since.
+  const [found, setFound] = useState<Errors>({});
+  const [changed, setChanged] = useState<readonly string[]>([]);
   const [state, formAction, pending] = useActionState<Result, FormData>(async (_prev, fd) => {
     const result = await action(fd);
+    setChanged([]);
     if (result.ok) {
       if (!keepValues) form.current?.reset();
       onSuccess?.(result.data);
@@ -102,6 +160,45 @@ export function ActionForm({
     return result;
   }, null);
   useEffect(() => onPendingChange?.(pending), [pending, onPendingChange]);
+  const answered = state && !state.ok ? state.fieldErrors : undefined;
+  const refused = useEffectEvent((names: string[]) => {
+    const boxes = names.map((name) =>
+      form.current?.querySelector<HTMLElement>(`[data-field="${CSS.escape(name)}"] :is(${BOXES})`),
+    );
+    const box = boxes.find(Boolean);
+    const step = box?.closest<HTMLElement>('[data-step][hidden]')?.dataset.step;
+    if (step) onStep?.(Number(step));
+    else box?.focus();
+  });
+  useEffect(() => refused(Object.keys(answered ?? {})), [answered]);
+
+  // Says what is wrong with one box beside it, or clears what was said. A box with no place for words gets its border
+  // in red and the browser's own bubble.
+  function say(el: Control, problem: string | null) {
+    const place = placeOf(el);
+    if (place === null) return el.setAttribute('aria-invalid', String(problem !== null));
+    setFound((before) => ({ ...before, [place]: problem === null ? undefined : [problem] }));
+  }
+
+  // Every box of the step shown; the first wrong one is brought into view, out of a folded section if need be.
+  function isRight() {
+    const wrong = [...(form.current?.elements ?? [])].filter(
+      (el): el is Control => isControl(el) && !el.closest('[hidden]') && problemOf(el) !== null,
+    );
+    setFound({});
+    // The first box of a group speaks for it, so the last one said must be the first one wrong.
+    for (const el of wrong.toReversed()) say(el, problemOf(el));
+    const [first] = wrong;
+    if (!first) return true;
+    for (let fold = first.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) {
+      fold.open = true;
+    }
+    // The radio buttons we draw keep a hidden one of the browser's beside them.
+    const hidden = first.getAttribute('aria-hidden') === 'true';
+    (hidden ? first.closest('[data-field]')?.querySelector('button') : first)?.focus();
+    if (placeOf(first) === null) first.reportValidity();
+    return false;
+  }
   // Before hydration onSubmit is not attached: a native submit would send the fields (a password) in the URL.
   // The button stays disabled until then, which also blocks Enter; method="post" keeps fields out of the URL regardless.
   const hydrated = useSyncExternalStore(
@@ -132,8 +229,23 @@ export function ActionForm({
     <form
       ref={form}
       method="post"
+      noValidate={hydrated}
+      onBlur={(event) => {
+        const el = event.target;
+        // Passing through an empty box is not a mistake yet; sending the form without it is.
+        if (isControl(el) && el.value.trim() !== '') say(el, problemOf(el));
+      }}
+      onChange={(event) => {
+        const el = event.target;
+        if (!isControl(el)) return;
+        const place = placeOf(el);
+        if (place !== null && answered?.[place] && !changed.includes(place)) setChanged([...changed, place]);
+        const said = place === null ? el.getAttribute('aria-invalid') === 'true' : found[place] !== undefined;
+        if (said && problemOf(el) === null) say(el, null);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
+        if (!isRight()) return;
         if (onNext) return onNext();
         // The button that submitted the form posts its own name and value (M04: "Save and open the next").
         const submitter = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
@@ -154,7 +266,7 @@ export function ActionForm({
           <AlertDescription className="text-success">{messageOf(state.data) ?? successMessage}</AlertDescription>
         </Alert>
       )}
-      <FormErrors value={state && !state.ok ? state.fieldErrors : undefined}>
+      <FormErrors value={{ ...answered, ...Object.fromEntries(changed.map((name) => [name, undefined])), ...found }}>
         <fieldset
           disabled={pending}
           className="grid min-w-0 gap-5 transition-opacity not-has-[>:not([type=hidden])]:hidden disabled:opacity-60"
@@ -162,10 +274,23 @@ export function ActionForm({
           {children}
         </fieldset>
       </FormErrors>
-      <div data-slot="form-footer" className={cn('flex flex-wrap items-center gap-2', secondary && 'justify-end')}>
+      <div
+        data-slot="form-footer"
+        className={cn(
+          'flex flex-wrap items-center gap-2',
+          secondary && 'justify-end',
+          stickyFooter && 'bg-card ring-border/70 sticky bottom-3 z-10 rounded-md p-3 ring-1',
+        )}
+      >
         {secondary}
         {confirm ? (
-          <ConfirmSubmit {...confirm} confirmLabel={submitLabel} variant={submitVariant} pending={pending}>
+          <ConfirmSubmit
+            {...confirm}
+            confirmLabel={submitLabel}
+            variant={submitVariant}
+            pending={pending}
+            ready={isRight}
+          >
             {submit}
           </ConfirmSubmit>
         ) : (
@@ -199,6 +324,8 @@ function SuccessState({ message }: { message: string }) {
   );
 }
 
+// A box to type in that may stay empty says "(optional)" after its label by itself (globals.css), so the words never
+// differ from what is required.
 export function Field({
   name,
   label,
@@ -210,29 +337,56 @@ export function Field({
   hint?: string;
   children: ReactNode;
 }) {
-  const errors = use(FormErrors)?.[name];
+  const id = useId();
+  const field = useRef<HTMLDivElement>(null);
+  const errors = use(FormErrors)[name];
+  const wrong = errors !== undefined && errors.length > 0;
+  // The box is whatever the caller put inside, so it is tied to its words here.
+  useEffect(() => {
+    const words = [wrong && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ');
+    for (const box of field.current?.querySelectorAll(`:is(${BOXES})`) ?? []) {
+      box.setAttribute('aria-invalid', String(wrong));
+      if (words) box.setAttribute('aria-describedby', words);
+      else box.removeAttribute('aria-describedby');
+    }
+  }, [id, hint, wrong]);
   return (
-    <div className="grid content-start gap-2">
+    <div ref={field} data-field={name} className="grid content-start gap-2">
       <label className="grid gap-2">
-        <span className="text-sm font-medium">{label}</span>
+        <span data-slot="field-label" className="text-sm font-medium">
+          {label}
+        </span>
         {children}
       </label>
-      {hint && <p className="text-muted-foreground text-xs leading-relaxed">{hint}</p>}
-      {errors?.map((e) => (
-        <p key={e} className="text-destructive text-sm">
-          {e}
+      {hint && (
+        <p id={`${id}-hint`} className="text-muted-foreground text-xs leading-relaxed">
+          {hint}
         </p>
-      ))}
+      )}
+      {wrong && (
+        <div id={`${id}-error`} role="alert">
+          <Words errors={errors} />
+        </div>
+      )}
     </div>
   );
 }
 
 // For a group of controls that share one error list (a grid of rows), where `Field`'s single <label> does not fit.
 export function FieldErrors({ name }: { name: string }) {
-  const errors = use(FormErrors)?.[name];
-  return errors?.map((e) => (
-    <p key={e} className="text-destructive text-sm">
-      {e}
+  const errors = use(FormErrors)[name];
+  return (
+    <div data-errors={name} role="alert" hidden={!errors?.length}>
+      {errors && <Words errors={errors} />}
+    </div>
+  );
+}
+
+function Words({ errors }: { errors: string[] }) {
+  return errors.map((error) => (
+    <p key={error} className="text-destructive flex gap-1.5 text-sm">
+      <WarningCircleIcon weight="fill" aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      {error}
     </p>
   ));
 }

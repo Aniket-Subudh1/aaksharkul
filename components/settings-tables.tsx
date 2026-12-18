@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { PlusIcon, XIcon } from '@phosphor-icons/react';
 import { FieldErrors } from '@/components/action-form';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 
@@ -13,9 +14,8 @@ type Grade = { key: number; grade: string; minPct: string; points: string };
 const MAX_GRADES = 12;
 
 const th = 'text-muted-foreground px-2 pb-2 text-left text-xs font-medium';
-const remove = 'text-muted-foreground hover:bg-muted hover:text-foreground grid size-7 place-items-center rounded-md';
-const add =
-  'border-input hover:bg-muted inline-flex h-8 items-center gap-1.5 justify-self-start rounded-md border border-dashed px-3 text-[0.8125rem] font-medium disabled:opacity-50 [&_svg]:size-3.5';
+const remove =
+  'text-muted-foreground hover:bg-muted hover:text-foreground grid size-7 place-items-center rounded-md pointer-coarse:size-11';
 const number = 'h-8 w-16 text-right tabular-nums';
 // The bar's shades, the lowest grade apart in red; the darker half carries white text.
 const SHADES = [
@@ -70,149 +70,154 @@ export function GradeScaleEditor({
   );
   const lines = rows.map((r, i) => `${r.grade.trim()} | ${i === last ? 0 : r.minPct.trim()} | ${r.points.trim()}`);
   return (
-    <div className="grid min-w-0 content-start gap-3">
-      <div className="flex items-baseline justify-between gap-3">
+    <div className="grid min-w-0 content-start gap-x-6 gap-y-3 md:grid-cols-[auto_minmax(0,1fr)]">
+      <div className="grid min-w-0 content-start gap-3">
         <span className="text-sm font-medium">Grade scale</span>
-        <button
-          type="button"
-          onClick={() => {
-            const base = next.current;
-            next.current += recommended.length;
-            setRows(toRows(recommended).map((r) => ({ ...r, key: base + r.key })));
-          }}
-          className="text-muted-foreground hover:text-foreground text-xs underline underline-offset-2"
-        >
-          Use the recommended scale
-        </button>
-      </div>
-      <div className="ring-border/70 justify-self-start overflow-x-auto rounded-md px-2 pt-3 pb-1 ring-1 max-sm:justify-self-stretch">
-        <table className="border-collapse">
-          <thead>
-            <tr>
-              <th className={th}>Grade</th>
-              <th className={cn(th, 'text-right')}>From %</th>
-              <th className={cn(th, 'max-sm:hidden')}>Up to</th>
-              <th className={cn(th, 'text-right')}>Points</th>
-              <th className={th}>
-                <span className="sr-only">Remove</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => {
-              const called = r.grade || `row ${i + 1}`;
-              return (
-                <tr key={r.key} className="border-border/70 border-t">
-                  <td className="px-2 py-1.5">
-                    <Input
-                      value={r.grade}
-                      maxLength={4}
-                      onChange={(event) => set(r.key, { grade: event.target.value })}
-                      aria-label={`Grade, ${called}`}
-                      className="h-8 w-16 font-medium"
-                    />
-                  </td>
-                  <td className="px-2 py-1.5">
-                    {i === last ? (
-                      <span className="text-muted-foreground flex h-8 w-16 items-center justify-end px-2.5 text-sm tabular-nums">
-                        0
-                      </span>
-                    ) : (
+        <div className="ring-border/70 justify-self-start overflow-x-auto rounded-md px-2 pt-3 pb-1 ring-1 max-sm:justify-self-stretch">
+          <table className="border-collapse">
+            <thead>
+              <tr>
+                <th className={th}>Grade</th>
+                <th className={cn(th, 'text-right')}>From %</th>
+                <th className={cn(th, 'max-sm:hidden')}>Up to</th>
+                <th className={cn(th, 'text-right')}>Points</th>
+                <th className={th}>
+                  <span className="sr-only">Remove</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => {
+                const called = r.grade || `row ${i + 1}`;
+                return (
+                  <tr key={r.key} className="border-border/70 border-t">
+                    <td className="px-2 py-1">
                       <Input
-                        value={r.minPct}
+                        value={r.grade}
+                        maxLength={4}
+                        onChange={(event) => set(r.key, { grade: event.target.value })}
+                        aria-label={`Grade, ${called}`}
+                        className="h-8 w-16 font-medium"
+                      />
+                    </td>
+                    <td className="px-2 py-1">
+                      {i === last ? (
+                        <span className="text-muted-foreground flex h-8 w-16 items-center justify-end px-2.5 text-sm tabular-nums">
+                          0
+                        </span>
+                      ) : (
+                        <Input
+                          value={r.minPct}
+                          inputMode="decimal"
+                          autoComplete="off"
+                          onChange={(event) => set(r.key, { minPct: event.target.value })}
+                          aria-label={`From %, ${called}`}
+                          className={number}
+                        />
+                      )}
+                    </td>
+                    <td className="text-muted-foreground w-28 px-3 py-1 text-[0.8125rem] whitespace-nowrap tabular-nums max-sm:hidden">
+                      {i === 0 ? '100 %' : `below ${rows[i - 1].minPct || '…'} %`}
+                    </td>
+                    <td className="px-2 py-1">
+                      <Input
+                        value={r.points}
                         inputMode="decimal"
                         autoComplete="off"
-                        onChange={(event) => set(r.key, { minPct: event.target.value })}
-                        aria-label={`From %, ${called}`}
+                        onChange={(event) => set(r.key, { points: event.target.value })}
+                        aria-label={`Points, ${called}`}
                         className={number}
                       />
-                    )}
-                  </td>
-                  <td className="text-muted-foreground w-28 px-3 py-1.5 text-[0.8125rem] whitespace-nowrap tabular-nums max-sm:hidden">
-                    {i === 0 ? '100 %' : `below ${rows[i - 1].minPct || '…'} %`}
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <Input
-                      value={r.points}
-                      inputMode="decimal"
-                      autoComplete="off"
-                      onChange={(event) => set(r.key, { points: event.target.value })}
-                      aria-label={`Points, ${called}`}
-                      className={number}
-                    />
-                  </td>
-                  <td className="py-1.5 pr-1 pl-2">
-                    {i !== last && rows.length > 2 && (
-                      <button
-                        type="button"
-                        aria-label={`Remove ${called}`}
-                        onClick={() => setRows(rows.filter((x) => x.key !== r.key))}
-                        className={remove}
-                      >
-                        <XIcon className="size-3.5" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                    </td>
+                    <td className="py-1 pr-1 pl-2">
+                      {i !== last && rows.length > 2 && (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${called}`}
+                          onClick={() => setRows(rows.filter((x) => x.key !== r.key))}
+                          className={remove}
+                        >
+                          <XIcon className="size-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
-      <button
-        type="button"
-        disabled={rows.length >= MAX_GRADES}
-        // A new grade goes above the last, which always starts at 0.
-        onClick={() =>
-          setRows([...rows.slice(0, last), { key: next.current++, grade: '', minPct: '', points: '' }, rows[last]])
-        }
-        className={add}
-      >
-        <PlusIcon /> Add a grade
-      </button>
-      <div className="grid gap-1.5 pt-1">
-        <span className="text-muted-foreground text-xs">How 0–100 % is shared out</span>
-        {drawable ? (
-          <>
-            <div
-              role="img"
-              aria-label={bands.map((b) => `${b.grade} from ${b.from} to ${b.to} %`).join(', ')}
-              className="flex overflow-hidden rounded-md"
-            >
-              {bands.map((b, i) => (
-                <span
-                  key={`${b.grade}-${b.from}`}
-                  title={`${b.grade}: ${b.from}–${b.to} %`}
-                  style={{ width: `${b.to - b.from}%` }}
-                  className={cn(
-                    'border-card grid h-8 min-w-0 place-items-center overflow-hidden border-r text-[0.6875rem] font-semibold last:border-r-0',
-                    shade(i, bands.length),
-                  )}
-                >
-                  {b.grade}
-                </span>
-              ))}
-            </div>
-            <div className="relative h-4" aria-hidden="true">
-              {ticks.map((b) => (
-                <span
-                  key={b.from}
-                  style={{ left: `${b.from}%` }}
-                  className="text-muted-foreground absolute text-[0.6875rem] tabular-nums first:translate-x-0 [&:not(:first-child)]:-translate-x-1/2"
-                >
-                  {b.from}
-                </span>
-              ))}
-              <span className="text-muted-foreground absolute right-0 text-[0.6875rem] tabular-nums">100</span>
-            </div>
-          </>
-        ) : (
-          <p className="text-muted-foreground text-xs">Shown once each grade starts below the one above it.</p>
-        )}
+      <div className="grid min-w-0 content-start gap-3 md:pt-8">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button
+            type="button"
+            disabled={rows.length >= MAX_GRADES}
+            // A new grade goes above the last, which always starts at 0.
+            onClick={() =>
+              setRows([...rows.slice(0, last), { key: next.current++, grade: '', minPct: '', points: '' }, rows[last]])
+            }
+            variant="outline"
+            size="sm"
+          >
+            <PlusIcon /> Add a grade
+          </Button>
+          <button
+            type="button"
+            onClick={() => {
+              const base = next.current;
+              next.current += recommended.length;
+              setRows(toRows(recommended).map((r) => ({ ...r, key: base + r.key })));
+            }}
+            className="text-muted-foreground hover:text-foreground min-h-6 text-xs underline underline-offset-2 pointer-coarse:min-h-11"
+          >
+            Use the recommended scale
+          </button>
+        </div>
+        <div className="grid gap-1.5 pt-1">
+          <span className="text-muted-foreground text-xs">How 0–100 % is shared out</span>
+          {drawable ? (
+            <>
+              <div
+                role="img"
+                aria-label={bands.map((b) => `${b.grade} from ${b.from} to ${b.to} %`).join(', ')}
+                className="flex overflow-hidden rounded-md"
+              >
+                {bands.map((b, i) => (
+                  <span
+                    key={`${b.grade}-${b.from}`}
+                    title={`${b.grade}: ${b.from}–${b.to} %`}
+                    style={{ width: `${b.to - b.from}%` }}
+                    className={cn(
+                      'border-card grid h-8 min-w-0 place-items-center overflow-hidden border-r text-[0.6875rem] font-semibold last:border-r-0',
+                      shade(i, bands.length),
+                    )}
+                  >
+                    {b.grade}
+                  </span>
+                ))}
+              </div>
+              <div className="relative h-4" aria-hidden="true">
+                {ticks.map((b) => (
+                  <span
+                    key={b.from}
+                    style={{ left: `${b.from}%` }}
+                    className="text-muted-foreground absolute text-[0.6875rem] tabular-nums first:translate-x-0 [&:not(:first-child)]:-translate-x-1/2"
+                  >
+                    {b.from}
+                  </span>
+                ))}
+                <span className="text-muted-foreground absolute right-0 text-[0.6875rem] tabular-nums">100</span>
+              </div>
+            </>
+          ) : (
+            <p className="text-muted-foreground text-xs">Shown once each grade starts below the one above it.</p>
+          )}
+        </div>
+        <p className="text-muted-foreground text-xs leading-relaxed">{hint}</p>
+        <FieldErrors name={name} />
+        <input type="hidden" name={name} value={lines.join('\n')} />
       </div>
-      <p className="text-muted-foreground text-xs leading-relaxed">{hint}</p>
-      <FieldErrors name={name} />
-      <input type="hidden" name={name} value={lines.join('\n')} />
     </div>
   );
 }
@@ -242,13 +247,13 @@ export function LanguagesEditor({
   return (
     <div className="grid min-w-0 content-start gap-3">
       <span className="text-sm font-medium">Languages</span>
-      <div className="ring-border/70 overflow-x-auto rounded-md px-2 pt-3 pb-1 ring-1">
+      <div className="ring-border/70 overflow-x-auto rounded-md px-2 pt-2 pb-0.5 ring-1">
         <table className="w-full table-fixed border-collapse">
           <colgroup>
             <col className="w-28 max-sm:w-[5.5rem]" />
             <col />
             <col className="w-20 max-sm:w-16" />
-            <col className="w-10" />
+            <col className="w-10 pointer-coarse:w-13" />
           </colgroup>
           <thead>
             <tr>
@@ -265,16 +270,16 @@ export function LanguagesEditor({
               const called = r.label || r.id || `row ${i + 1}`;
               return (
                 <tr key={r.key} className="border-border/70 border-t">
-                  <td className="px-2 py-1.5">
+                  <td className="px-2 py-1">
                     <Input
                       value={r.id}
                       maxLength={20}
                       onChange={(event) => set(r.key, { id: event.target.value })}
                       aria-label={`Key, ${called}`}
-                      className="h-8 font-mono text-[0.8125rem]"
+                      className="h-8 font-mono md:text-[0.8125rem]"
                     />
                   </td>
-                  <td className="px-2 py-1.5">
+                  <td className="px-2 py-1">
                     <Input
                       value={r.label}
                       maxLength={60}
@@ -283,7 +288,7 @@ export function LanguagesEditor({
                       className="h-8"
                     />
                   </td>
-                  <td className="px-2 py-1.5">
+                  <td className="px-2 py-1">
                     <Input
                       value={r.runnerId}
                       inputMode="numeric"
@@ -292,7 +297,7 @@ export function LanguagesEditor({
                       className="h-8 text-right tabular-nums"
                     />
                   </td>
-                  <td className="py-1.5 pr-1 pl-2">
+                  <td className="py-1 pl-1">
                     {rows.length > 1 && (
                       <button
                         type="button"
@@ -310,14 +315,16 @@ export function LanguagesEditor({
           </tbody>
         </table>
       </div>
-      <button
+      <Button
         type="button"
         disabled={rows.length >= MAX_LANGUAGES}
         onClick={() => setRows([...rows, { key: next.current++, id: '', label: '', runnerId: '' }])}
-        className={add}
+        variant="outline"
+        size="sm"
+        className="justify-self-start"
       >
         <PlusIcon /> Add a language
-      </button>
+      </Button>
       <p className="text-muted-foreground text-xs leading-relaxed">{hint}</p>
       <FieldErrors name={name} />
       <input type="hidden" name={name} value={lines.join('\n')} />

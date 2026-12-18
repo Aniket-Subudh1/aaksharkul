@@ -136,7 +136,10 @@ async function Projects({
               header: 'Project',
               cell: (p) => (
                 <span className="grid min-w-48">
-                  <Link href={`${base}/${p.id}`} className="font-semibold hover:underline">
+                  <Link
+                    href={`${base}/${p.id}`}
+                    className="inline-flex min-h-6 items-center font-semibold hover:underline"
+                  >
                     {p.title}
                   </Link>
                   <span className="text-muted-foreground text-xs">

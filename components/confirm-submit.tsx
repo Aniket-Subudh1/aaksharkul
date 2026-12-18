@@ -22,6 +22,7 @@ export function ConfirmSubmit({
   confirmLabel,
   variant = 'default',
   pending,
+  ready,
   children,
 }: {
   title: string;
@@ -29,6 +30,8 @@ export function ConfirmSubmit({
   confirmLabel: string;
   variant?: 'default' | 'destructive' | 'outline';
   pending: boolean;
+  // Whether the form can be sent: a missing value is said beside its box instead of asking to confirm.
+  ready: () => boolean;
   children: ReactNode;
 }) {
   const anchor = useRef<HTMLSpanElement>(null);
@@ -41,7 +44,7 @@ export function ConfirmSubmit({
   return (
     <>
       <span ref={anchor} hidden />
-      <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
+      <AlertDialog open={open} onOpenChange={(next) => !pending && (!next || ready()) && setOpen(next)}>
         <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
         <AlertDialogContent className="bg-card shadow-elevated ring-border rounded-lg border-0 ring-1">
           <AlertDialogHeader>

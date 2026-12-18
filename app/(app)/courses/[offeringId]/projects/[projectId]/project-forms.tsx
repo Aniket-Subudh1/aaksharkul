@@ -1,10 +1,12 @@
 import { linkRepository, saveReview, saveTask } from '../actions';
-import { ActionForm, Field } from '@/components/action-form';
+import { Field } from '@/components/action-form';
+import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
+import { NumberInput } from '@/components/number-input';
 import { PageIcon } from '@/components/page-icon';
 import { RichTextEditor } from '@/components/rich-text-editor';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { ProjectView, TaskView } from '@/lib/data/projects';
 import { istDayKey, istTimeOfDay } from '@/lib/domain/time';
 import { BRAND } from '@/lib/schemas/common';
@@ -26,7 +28,7 @@ export function TaskDialog({
       title={task ? 'Edit the task' : 'New task'}
       description={task ? 'Changing the assignee tells the new one.' : 'It starts in Backlog. Its assignee is told.'}
       action={saveTask}
-      submitLabel={task ? 'Save the task' : 'Add the task'}
+      submitLabel={task ? 'Save changes' : 'Add task'}
       successMessage={task ? 'Task saved.' : 'Task added.'}
     >
       <input type="hidden" name="projectId" value={project.id} />
@@ -41,23 +43,24 @@ export function TaskDialog({
           placeholder="Interview 10 residents"
         />
       </Field>
-      <Field name="description" label="Details" hint="Optional.">
+      <Field name="description" label="Details (optional)">
         <RichTextEditor name="description" initial={task?.description ?? null} />
       </Field>
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field name="assigneeId" label="Assignee">
-          <NativeSelect name="assigneeId" required defaultValue={task?.assignee.id ?? project.members[0]?.id}>
-            {project.members.map((m) => (
-              <NativeSelectOption key={m.id} value={m.id}>
-                {m.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field name="dueOn" label="Due on">
-          <Input name="dueOn" type="date" required defaultValue={task ? istDayKey(task.dueAt) : undefined} />
-        </Field>
-      </div>
+      <Choice
+        name="assigneeId"
+        label="Who does it"
+        options={project.members.map((m) => ({ value: m.id, label: m.name }))}
+        defaultValue={task?.assignee.id ?? project.members[0]?.id}
+      />
+      <Field name="dueOn" label="Due on">
+        <Input
+          name="dueOn"
+          type="date"
+          required
+          defaultValue={task ? istDayKey(task.dueAt) : undefined}
+          className="w-44"
+        />
+      </Field>
     </FormDialog>
   );
 }
@@ -79,7 +82,7 @@ export function ReviewDialog({
       title={review ? 'Edit the review' : 'New review'}
       description="Marked on the marking policy’s project rubric. The project internal is the average of the reviews."
       action={saveReview}
-      submitLabel={review ? 'Save the review' : 'Add the review'}
+      submitLabel={review ? 'Save changes' : 'Add review'}
       successMessage={review ? 'Review saved.' : 'Review added.'}
     >
       <input type="hidden" name="projectId" value={projectId} />
@@ -94,46 +97,63 @@ export function ReviewDialog({
           placeholder="Mid-semester review"
         />
       </Field>
-      <div className="grid gap-5 sm:grid-cols-3">
-        <Field name="date" label="Date">
-          <Input name="date" type="date" required defaultValue={review ? istDayKey(review.heldOn) : undefined} />
-        </Field>
-        <Field name="time" label="Time">
-          <Input name="time" type="time" required defaultValue={review ? istTimeOfDay(review.heldOn) : '10:00'} />
-        </Field>
-        <Field name="lengthMin" label="Length (minutes)">
-          <Input name="lengthMin" type="number" min={15} max={240} defaultValue={60} />
-        </Field>
-      </div>
+      <Field name="date" label="Date">
+        <Input
+          name="date"
+          type="date"
+          required
+          defaultValue={review ? istDayKey(review.heldOn) : undefined}
+          className="w-44"
+        />
+      </Field>
+      <Field name="time" label="Time">
+        <Input
+          name="time"
+          type="time"
+          required
+          defaultValue={review ? istTimeOfDay(review.heldOn) : '10:00'}
+          className="w-36"
+        />
+      </Field>
       {review ? (
         review.sessionId && (
           <p className="text-muted-foreground text-xs">Its live class moves with it, if it has not started.</p>
         )
       ) : (
-        <label className="flex items-start gap-2.5 text-[0.8125rem]">
-          <input type="checkbox" name="live" value="true" className="accent-foreground mt-0.5 size-4" />
-          Hold it as a live class. Only the team is told; it takes no attendance.
-        </label>
+        <div className="group/live grid gap-5">
+          <label className="flex items-start gap-2.5 text-sm">
+            <input type="checkbox" name="live" value="true" data-flag className="accent-foreground mt-0.5 size-4" />
+            <span className="grid">
+              Hold it as a live class
+              <span className="text-muted-foreground text-xs">Only the team is told; it takes no attendance.</span>
+            </span>
+          </label>
+          <div className="hidden group-has-[[data-flag]:checked]/live:block">
+            <Field name="lengthMin" label="Length">
+              <NumberInput name="lengthMin" min={15} max={240} unit="minutes" defaultValue={60} required />
+            </Field>
+          </div>
+        </div>
       )}
     </FormDialog>
   );
 }
 
 // M07 T5: the team links its repository once the LMS's GitHub App is installed on it.
-export function LinkRepositoryForm({ projectId, installUrl }: { projectId: string; installUrl: string | null }) {
+export function LinkRepositoryDialog({ projectId, installUrl }: { projectId: string; installUrl: string | null }) {
   return (
-    <ActionForm
+    <FormDialog
+      trigger={<Button size="sm">Link the repository</Button>}
+      icon={<PageIcon name="github" className="size-8" />}
+      title="Link the repository"
+      description={`Install ${BRAND.product}’s GitHub App on it first.`}
       action={linkRepository}
       submitLabel="Link the repository"
       successMessage="Linked. Its commits arrive within a minute."
     >
       <input type="hidden" name="projectId" value={projectId} />
-      <Field
-        name="repo"
-        label="Repository"
-        hint={`As GitHub shows it, owner/name. Install ${BRAND.product}'s GitHub App on it first.`}
-      >
-        <Input name="repo" required placeholder="your-team/smart-attendance" className="max-w-sm font-mono" />
+      <Field name="repo" label="Repository" hint="As GitHub shows it, owner/name.">
+        <Input name="repo" required placeholder="your-team/smart-attendance" className="font-mono" />
       </Field>
       {installUrl && (
         <a
@@ -145,6 +165,6 @@ export function LinkRepositoryForm({ projectId, installUrl }: { projectId: strin
           Install the App on a repository
         </a>
       )}
-    </ActionForm>
+    </FormDialog>
   );
 }

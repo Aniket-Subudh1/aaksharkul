@@ -285,6 +285,12 @@ describe('suspending someone who teaches (WSP-15)', () => {
       ok: true,
       data: [{ id: String(teacher._id) }],
     });
+    // Whoever runs courses chooses a course's coordinator from the same people.
+    await signInAs(await makeUser({ presets: ['hod'] }));
+    expect(await findPeople({ q: tag, scope: 'heir' })).toMatchObject({
+      ok: true,
+      data: [{ id: String(teacher._id) }],
+    });
     await signInAs(teacher);
     expect(await findPeople({ q: tag, scope: 'heir' })).toMatchObject({ code: 'FORBIDDEN' });
   });

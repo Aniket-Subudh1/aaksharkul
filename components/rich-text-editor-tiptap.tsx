@@ -110,7 +110,7 @@ export function TiptapEditor({
     extensions: EXTENSIONS,
     content: initial ?? '',
     immediatelyRender: false,
-    editorProps: { attributes: { class: 'prose-lms min-h-40 px-4 py-3 outline-none' } },
+    editorProps: { attributes: { class: 'prose-lms min-h-24 px-4 py-3 outline-none' } },
     onUpdate: ({ editor }) => {
       onChange(editor.isEmpty ? '' : JSON.stringify(editor.getJSON()));
     },

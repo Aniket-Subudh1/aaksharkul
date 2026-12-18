@@ -37,8 +37,9 @@ import {
   type SheetRow,
 } from '@/lib/data/live';
 import { requireModule } from '@/lib/auth/modules';
+import { cn } from '@/lib/cn';
 import { istDayKey, istTimeOfDay } from '@/lib/domain/time';
-import { formatDay, formatDuration, formatPct, formatTime, statusTone } from '@/lib/format';
+import { formatDay, formatDuration, formatPct, formatTime, statusTone, wordLabel } from '@/lib/format';
 import { page as pageParam } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Live class' };
@@ -347,9 +348,7 @@ function MyResult({ detail }: { detail: SessionDetail }) {
         </span>
         <h2 className="text-lg font-semibold tracking-tight">Your attendance</h2>
         {mine?.status && (
-          <Badge variant={mine.status === 'present' ? 'success' : 'danger'} className="capitalize">
-            {mine.status}
-          </Badge>
+          <Badge variant={mine.status === 'present' ? 'success' : 'danger'}>{wordLabel(mine.status)}</Badge>
         )}
       </div>
       {mine?.status ? (
@@ -392,9 +391,7 @@ function AttendanceList({
       cell: (r) =>
         r.status ? (
           <span className="flex flex-wrap items-center gap-2">
-            <Badge variant={r.status === 'present' ? 'success' : 'danger'} className="capitalize">
-              {r.status}
-            </Badge>
+            <Badge variant={r.status === 'present' ? 'success' : 'danger'}>{wordLabel(r.status)}</Badge>
             <span className="text-muted-foreground text-xs">{r.marked ? 'marked by hand' : 'from time in class'}</span>
           </span>
         ) : (
@@ -469,12 +466,9 @@ function AttendanceDialog({
           ? `Students ${first}–${first + sheet.rows.length - 1} of ${sheet.total}. Save this page, then open the next page of the list.`
           : `${sheet.total} ${sheet.total === 1 ? 'student' : 'students'}${live ? ` · ${detail.inClass} in class now` : ''}`}
       </p>
-      <ul className="grid gap-2">
+      <ul className="divide-border/70 divide-y border-y">
         {sheet.rows.map((row) => (
-          <li
-            key={row.studentId}
-            className="ring-border/80 flex flex-wrap items-center justify-between gap-3 rounded-md px-3 py-2.5 ring-1"
-          >
+          <li key={row.studentId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
             <span className="grid min-w-0">
               <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                 {row.name}
@@ -484,22 +478,21 @@ function AttendanceDialog({
                 {row.rollNo} · {row.joined ? `in class ${formatDuration(row.presenceSec)}` : 'did not join'}
               </span>
             </span>
-            <span className="flex gap-2" role="radiogroup" aria-label={`Attendance of ${row.name}`}>
+            <span className="flex gap-5" role="radiogroup" aria-label={`Attendance of ${row.name}`}>
               {(['present', 'absent'] as const).map((status) => (
                 <label
                   key={status}
-                  className={
-                    status === 'present'
-                      ? 'ring-border text-muted-foreground has-checked:ring-success/40 has-checked:bg-success/5 has-checked:text-success has-focus-visible:ring-ring flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm ring-1'
-                      : 'ring-border text-muted-foreground has-checked:ring-destructive/40 has-checked:bg-destructive/5 has-checked:text-destructive has-focus-visible:ring-ring flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm ring-1'
-                  }
+                  className={cn(
+                    'text-muted-foreground flex items-center gap-2 text-sm',
+                    status === 'present' ? 'has-checked:text-success' : 'has-checked:text-destructive',
+                  )}
                 >
                   <input
                     type="radio"
                     name={`status_${row.studentId}`}
                     value={status}
                     defaultChecked={row.prefill === status}
-                    className="accent-current"
+                    className="size-4 accent-current"
                   />
                   {status === 'present' ? 'Present' : 'Absent'}
                 </label>

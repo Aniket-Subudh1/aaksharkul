@@ -71,10 +71,11 @@ test('staff share a standalone test with guests; a guest registers by email code
   await expect(question.getByText('Course outcomes')).toHaveCount(0);
   await question.locator('.ProseMirror').first().click();
   await faculty.keyboard.type('Which of these is a valid identifier in C?');
-  await question.getByLabel('Marks', { exact: true }).fill('2');
   await question.getByPlaceholder('Option 1').fill('2nd_value');
   await question.getByPlaceholder('Option 2').fill('_total');
   await question.getByRole('radio', { name: 'Option 2 is correct' }).check();
+  await question.getByRole('button', { name: 'Next' }).click();
+  await question.getByLabel('Marks', { exact: true }).fill('2');
   await question.getByRole('button', { name: 'Save question' }).click();
   await expect(question).toBeHidden();
   await faculty.getByRole('button', { name: 'Publish' }).click();
@@ -82,16 +83,17 @@ test('staff share a standalone test with guests; a guest registers by email code
   await expect(faculty.getByRole('link', { name: /Hand-ins/ })).toBeVisible();
 
   // TP-01: a link for guests, with an access code.
+  await faculty.getByRole('tab', { name: /^Sharing/ }).click();
   await faculty.getByRole('link', { name: 'New link' }).click();
   const make = faculty.getByRole('dialog', { name: 'New share link' });
   await make.getByLabel('Name').fill('Applicants');
   await make.locator('label', { hasText: 'Outside people register' }).click();
   await expect(make.getByRole('radio', { name: /Guests/ })).toBeChecked();
+  await make.getByText('Limits', { exact: true }).click();
   await make.getByLabel('Access code').fill('CSE-26');
   await make.getByRole('button', { name: 'Make the link' }).click();
   await expect(make).toBeHidden();
-  const url = await faculty.getByRole('textbox', { name: 'Address of Applicants' }).inputValue();
-  expect(url).toMatch(/\/t\/[\w-]{24}$/);
+  const url = await faculty.getByText(/\/t\/[\w-]{24}$/).innerText();
 
   // TP-03: the guest registers with name and email, and confirms the emailed code.
   const guest = await (await browser.newContext()).newPage();

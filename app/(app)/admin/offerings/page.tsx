@@ -1,8 +1,7 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { type ReactNode } from 'react';
 import type { Metadata } from 'next';
-import { ArrowsClockwiseIcon, PlusIcon, TrashIcon, UserSwitchIcon } from '@phosphor-icons/react/ssr';
+import { ArrowsClockwiseIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import {
   createOfferings,
@@ -11,7 +10,8 @@ import {
   setOfferingStatus,
   updateOfferingFaculty,
 } from './actions';
-import { ActionForm, Field, FieldErrors } from '@/components/action-form';
+import { ActionForm, FieldErrors } from '@/components/action-form';
+import { Choice, FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
@@ -21,7 +21,6 @@ import { PeoplePicker } from '@/components/people-picker';
 import { RowMenu, type RowMenuItem } from '@/components/row-menu';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   getOfferingStats,
   listBatchesForSelect,
@@ -36,7 +35,7 @@ import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { listDepartmentsForSelect } from '@/lib/data/structure';
 import { contactOf } from '@/lib/domain/student-id';
-import { NEED_LABEL, statusTone } from '@/lib/format';
+import { NEED_LABEL, statusTone, wordLabel } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 import { OFFERING_NEEDS, OFFERING_STATUSES, PROJECT_MODES } from '@/lib/schemas/structure';
 
@@ -100,40 +99,36 @@ async function Offerings({ searchParams }: { searchParams: PageProps<'/admin/off
         submitLabel="Search"
         search={{ name: 'q', label: 'Search offerings', placeholder: 'Course code or title', defaultValue: q }}
       >
-        <NativeSelect name="term" aria-label="Term" defaultValue={term ?? ''}>
-          <NativeSelectOption value="">All terms</NativeSelectOption>
-          {terms.map((t) => (
-            <NativeSelectOption key={t.id} value={t.id}>
-              {t.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <FilterChoice
+          name="term"
+          label="Term"
+          all="All terms"
+          options={terms.map((t) => ({ value: t.id, label: t.label }))}
+          defaultValue={term}
+        />
         {admin && (
-          <NativeSelect name="department" aria-label="Department" defaultValue={department ?? ''} className="max-w-60">
-            <NativeSelectOption value="">All departments</NativeSelectOption>
-            {departments.map((d) => (
-              <NativeSelectOption key={d.id} value={d.id}>
-                {d.label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <FilterChoice
+            name="department"
+            label="Department"
+            all="All departments"
+            options={departments.map((d) => ({ value: d.id, label: d.label }))}
+            defaultValue={department}
+          />
         )}
-        <NativeSelect name="status" aria-label="Status" defaultValue={status ?? ''}>
-          <NativeSelectOption value="">Any status</NativeSelectOption>
-          {OFFERING_STATUSES.map((s) => (
-            <NativeSelectOption key={s} value={s}>
-              {s.charAt(0).toUpperCase() + s.slice(1)}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        <NativeSelect name="need" aria-label="Readiness" defaultValue={need ?? ''}>
-          <NativeSelectOption value="">Any readiness</NativeSelectOption>
-          {OFFERING_NEEDS.map((n) => (
-            <NativeSelectOption key={n} value={n}>
-              {NEED_LABEL[n]}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <FilterChoice
+          name="status"
+          label="Status"
+          all="Any status"
+          options={OFFERING_STATUSES.map((s) => ({ value: s, label: wordLabel(s) }))}
+          defaultValue={status}
+        />
+        <FilterChoice
+          name="need"
+          label="Readiness"
+          all="Any readiness"
+          options={OFFERING_NEEDS.map((n) => ({ value: n, label: NEED_LABEL[n] }))}
+          defaultValue={need}
+        />
       </FilterForm>
       <DataTable
         bare
@@ -142,7 +137,7 @@ async function Offerings({ searchParams }: { searchParams: PageProps<'/admin/off
           { header: 'Term', cell: (o) => o.termCode },
           { header: 'Faculty', cell: (o) => <FacultyCell offering={o} /> },
           { header: 'Students', cell: (o) => o.students, className: 'text-right tabular-nums' },
-          { header: 'Status', cell: (o) => <Badge variant={statusTone(o.status)}>{o.status}</Badge> },
+          { header: 'Status', cell: (o) => <Badge variant={statusTone(o.status)}>{wordLabel(o.status)}</Badge> },
           { header: 'Actions', cell: (o) => <StatusAction offering={o} /> },
         ]}
         rows={rows}
@@ -170,9 +165,8 @@ async function NewOffering({
   const [courses, faculty] = batch
     ? await Promise.all([listCurriculumForSelect(batch.programId), listDepartmentFaculty(batch.departmentId)])
     : [[], []];
-  const programmes = [...new Set(batches.map((b) => b.programme))];
-  const baskets = [...new Set(courses.map((c) => c.basket))];
-  const current = terms.find((t) => t.current)?.id ?? '';
+  // The batch's own department, to tick, while it is a short list; a longer one is searched.
+  const near = faculty.length <= 8 ? faculty : [];
   return (
     <FormDialog
       trigger={
@@ -188,25 +182,16 @@ async function NewOffering({
       preface={
         <FilterForm action="/admin/offerings" submitLabel="Continue" plain>
           <input type="hidden" name="new" value="offering" />
-          <label className="grid min-w-60 flex-1 gap-1.5 text-sm font-medium">
-            Batch
-            <NativeSelect name="batch" required defaultValue={batch?.id ?? ''}>
-              <NativeSelectOption value="" disabled>
-                Choose a batch
-              </NativeSelectOption>
-              {programmes.map((programme) => (
-                <optgroup key={programme} label={programme}>
-                  {batches
-                    .filter((b) => b.programme === programme)
-                    .map((b) => (
-                      <NativeSelectOption key={b.id} value={b.id}>
-                        {b.label}
-                      </NativeSelectOption>
-                    ))}
-                </optgroup>
-              ))}
-            </NativeSelect>
-          </label>
+          <div className="min-w-60 flex-1">
+            <Choice
+              key={batch?.id}
+              name="batch"
+              label="Batch"
+              options={batches.map((b) => ({ value: b.id, label: `${b.programme} · ${b.label}` }))}
+              defaultValue={batch?.id}
+              placeholder="Choose a batch"
+            />
+          </div>
         </FilterForm>
       }
       action={createOfferings}
@@ -214,7 +199,9 @@ async function NewOffering({
       successMessage="Offerings created and students enrolled."
     >
       {!batch ? (
-        <p className="text-muted-foreground text-sm">Choose the batch above and press Continue.</p>
+        <p className="text-muted-foreground text-sm">
+          Choose the batch first: its programme says which courses and teachers there are.
+        </p>
       ) : (
         <div className="group/offering grid gap-5">
           <input type="hidden" name="batchId" value={batch.id} />
@@ -223,123 +210,84 @@ async function NewOffering({
               {batch.programme} has no department yet. Set it on the programme page first.
             </p>
           )}
-          <Field name="courseId" label="Course" hint={`From the curriculum of ${batch.programme}.`}>
-            <NativeSelect name="courseId" required defaultValue="">
-              <NativeSelectOption value="" disabled>
-                {courses.length ? 'Choose a course' : 'The programme lists no courses yet'}
-              </NativeSelectOption>
-              {baskets.map((basket) => (
-                <optgroup key={basket ?? '-'} label={basket ?? 'No basket'}>
-                  {courses
-                    .filter((c) => c.basket === basket)
-                    .map((c) => (
-                      <NativeSelectOption key={c.id} value={c.id} data-project={c.project || undefined}>
-                        {c.label}
-                      </NativeSelectOption>
-                    ))}
-                </optgroup>
-              ))}
-            </NativeSelect>
-          </Field>
-          <div className="grid gap-5 sm:grid-cols-2">
-            <Field name="termId" label="Term">
-              <NativeSelect name="termId" required defaultValue={current}>
-                <NativeSelectOption value="" disabled>
-                  Choose a term
-                </NativeSelectOption>
-                {terms.map((t) => (
-                  <NativeSelectOption key={t.id} value={t.id}>
-                    {t.label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </Field>
-            <fieldset className="grid content-start gap-2">
-              <legend className="mb-2 text-sm font-medium">Sections</legend>
-              {batch.sections.length === 0 ? (
-                <>
-                  <input type="hidden" name="sections[]" value="*" />
-                  <p className="text-muted-foreground text-sm">
-                    The batch has no sections: one offering for all of it.
-                  </p>
-                </>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {batch.sections.map((section) => (
-                    <Chip key={section} name="sections[]" value={section} checked>
-                      Section {section}
-                    </Chip>
-                  ))}
-                </div>
-              )}
-              <FieldErrors name="sections[]" />
-            </fieldset>
+          <Choice
+            name="courseId"
+            label="Course"
+            hint={
+              courses.length > 0
+                ? `From the curriculum of ${batch.programme}.`
+                : `${batch.programme} lists no courses yet. Add them on the programme page.`
+            }
+            options={courses.map((c) => ({ value: c.id, label: c.label, flag: c.project || undefined }))}
+            placeholder="Choose a course"
+          />
+          {/* Shown only when the chosen course has project credits (CSS only); the server checks it either way. */}
+          <div className="hidden group-has-[[data-flag]:is(:checked,[data-state=checked])]/offering:block">
+            <Choice
+              name="projectMode"
+              label="How projects are tracked"
+              options={PROJECT_MODES.map((mode) => ({
+                value: mode,
+                label: mode === 'github' ? 'GitHub repositories' : 'Task tracker',
+              }))}
+              defaultValue="tracker"
+            />
           </div>
-          <fieldset className="grid gap-2">
-            <legend className="mb-2 text-sm font-medium">Faculty</legend>
-            {faculty.length > 0 ? (
-              <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
-                {faculty.map((f) => (
-                  <Chip key={f.id} name="faculty[]" value={f.id}>
-                    {f.label}
-                  </Chip>
+          <Choice
+            name="termId"
+            label="Term"
+            options={terms.map((t) => ({ value: t.id, label: t.label }))}
+            defaultValue={terms.find((t) => t.current)?.id}
+            placeholder="Choose a term"
+          />
+          {batch.sections.length === 0 ? (
+            <input type="hidden" name="sections[]" value="*" />
+          ) : (
+            <fieldset className="grid gap-2">
+              <legend className="mb-2 text-sm font-medium">Sections</legend>
+              <div className="flex flex-wrap gap-x-6 gap-y-2.5">
+                {batch.sections.map((section) => (
+                  <label key={section} className="flex items-center gap-2.5 text-sm">
+                    <input
+                      type="checkbox"
+                      name="sections[]"
+                      value={section}
+                      defaultChecked
+                      className="accent-foreground size-4"
+                    />
+                    Section {section}
+                  </label>
                 ))}
               </div>
-            ) : (
-              <p className="text-muted-foreground text-sm">No faculty in this programme&apos;s department yet.</p>
-            )}
-            <FieldErrors name="faculty[]" />
-          </fieldset>
-          <div className="grid gap-2">
-            <span className="text-sm font-medium">Faculty from other departments (optional)</span>
-            <PeoplePicker
-              name="faculty[]"
-              initial={[]}
-              max={5}
-              scope="faculty"
-              placeholder="Search staff by name or email"
-            />
-            <p className="text-muted-foreground text-xs">One to five faculty in all, with those ticked above.</p>
-            <FieldErrors name="otherFaculty" />
-          </div>
-          {/* Shown only when the chosen course has project credits (CSS only); the server checks it either way. */}
-          <fieldset className="hidden gap-2 group-has-[option[data-project]:checked]/offering:grid">
-            <legend className="mb-2 text-sm font-medium">How projects are tracked</legend>
-            <div className="flex flex-wrap gap-2">
-              {PROJECT_MODES.map((mode) => (
-                <label
-                  key={mode}
-                  className="ring-border has-checked:bg-primary/10 has-checked:ring-primary/40 flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm ring-1"
-                >
-                  <input type="radio" name="projectMode" value={mode} className="accent-primary size-4" />
-                  {mode === 'github' ? 'GitHub repositories' : 'Task tracker'}
-                </label>
-              ))}
-            </div>
-            <FieldErrors name="projectMode" />
-          </fieldset>
+              <FieldErrors name="sections[]" />
+            </fieldset>
+          )}
+          {near.length > 0 && (
+            <fieldset className="grid gap-2">
+              <legend className="mb-2 text-sm font-medium">Who teaches it</legend>
+              <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
+                {near.map((f) => (
+                  <label key={f.id} className="flex items-center gap-2.5 text-sm">
+                    <input type="checkbox" name="faculty[]" value={f.id} className="accent-foreground size-4" />
+                    {f.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          <PeoplePicker
+            name="faculty[]"
+            label={near.length > 0 ? 'Someone from another department' : 'Who teaches it'}
+            hint="One to five teachers in all."
+            initial={[]}
+            max={5}
+            scope="faculty"
+            placeholder="Search by name or e-mail"
+          />
+          <FieldErrors name="otherFaculty" />
         </div>
       )}
     </FormDialog>
-  );
-}
-
-function Chip({
-  name,
-  value,
-  checked,
-  children,
-}: {
-  name: string;
-  value: string;
-  checked?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <label className="ring-border has-checked:bg-primary/10 has-checked:text-primary has-checked:ring-primary/40 flex cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-sm ring-1 transition-colors">
-      <input type="checkbox" name={name} value={value} defaultChecked={checked} className="accent-primary size-4" />
-      {children}
-    </label>
   );
 }
 
@@ -349,8 +297,8 @@ function FacultyCell({ offering }: { offering: OfferingRow }) {
       <span className="text-sm">{offering.faculty.map((f) => f.name).join(', ') || 'None'}</span>
       <FormDialog
         trigger={
-          <Button variant="ghost" size="icon-sm" aria-label={`Change faculty of ${offering.title}`}>
-            <UserSwitchIcon weight="duotone" />
+          <Button variant="outline" size="sm" aria-label={`Change faculty of ${offering.title}`}>
+            Change
           </Button>
         }
         icon={<PageIcon name="faculty" className="size-8" />}
@@ -361,19 +309,16 @@ function FacultyCell({ offering }: { offering: OfferingRow }) {
         successMessage="Faculty saved."
       >
         <input type="hidden" name="offeringId" value={offering.id} />
-        <div className="grid gap-2">
-          <span className="text-sm font-medium">Faculty</span>
-          <PeoplePicker
-            name="faculty[]"
-            initial={offering.faculty.map((f) => ({ id: f.id, name: f.name, detail: contactOf(f), staff: true }))}
-            max={5}
-            scope="faculty"
-            placeholder="Search faculty by name or email"
-          />
-          <p className="text-muted-foreground text-xs">One to five faculty, from any department.</p>
-          <FieldErrors name="faculty[]" />
-          <FieldErrors name="otherFaculty" />
-        </div>
+        <PeoplePicker
+          name="faculty[]"
+          label="Who teaches it"
+          hint="One to five teachers, from any department."
+          initial={offering.faculty.map((f) => ({ id: f.id, name: f.name, detail: contactOf(f), staff: true }))}
+          max={5}
+          scope="faculty"
+          placeholder="Search by name or e-mail"
+        />
+        <FieldErrors name="otherFaculty" />
       </FormDialog>
     </div>
   );
@@ -381,7 +326,7 @@ function FacultyCell({ offering }: { offering: OfferingRow }) {
 
 function StatusAction({ offering }: { offering: OfferingRow }) {
   if (offering.status === 'completed' && !offering.refreshable) {
-    return <span className="text-muted-foreground text-sm">—</span>;
+    return <span className="text-muted-foreground text-sm">None</span>;
   }
   // M06 (AC-M06-04): rarely needed, so they wait in the row's menu.
   const items: RowMenuItem[] = [];

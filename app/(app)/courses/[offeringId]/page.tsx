@@ -267,7 +267,7 @@ function FirstModule({ modules, base }: { modules: ContentModule[]; base: string
       title={first.title}
       description={[plural(first.lessons.length, 'lesson'), sec > 0 && formatDuration(sec)].filter(Boolean).join(' · ')}
       action={
-        <Link href={`${base}/content`} className="text-brand-ink flex items-center gap-1.5 text-sm font-semibold">
+        <Link href={`${base}/content`} className="more-link">
           Open Lessons <ArrowRightIcon />
         </Link>
       }
@@ -411,11 +411,7 @@ function Announcements({
         </ul>
       )}
       {posts.total > posts.rows.length && (
-        <Link
-          href={`${base}?announcements=1`}
-          scroll={false}
-          className="text-brand-ink justify-self-start text-sm font-semibold hover:underline"
-        >
+        <Link href={`${base}?announcements=1`} scroll={false} className="more-link justify-self-start">
           See all {posts.total} announcements
         </Link>
       )}
@@ -454,8 +450,8 @@ function Setup({
     coordinator: `/catalog/${course.id}`,
     objectives: `${base}/syllabus?new=objectives`,
     outcomes: `${base}/outcomes?new=co`,
-    bloom: `${base}/outcomes`,
-    mapping: `${base}/outcomes#mapping`,
+    bloom: `${base}/outcomes?view=outcomes`,
+    mapping: `${base}/outcomes?new=mapping`,
     syllabus: `${base}/syllabus?new=module`,
     books: `${base}/syllabus?new=books`,
     sessions: `/catalog/${course.id}?new=sessions`,
@@ -516,6 +512,7 @@ function ClassCard({ cls, live }: { cls: ClassProgress; live: boolean }) {
   const labels = ['Under 25%', '25–50%', '50–75%', '75% and more'];
   return (
     <Section
+      fold
       icon={<PageIcon name="chart" className="size-8" />}
       title="How the class is doing"
       description={
@@ -730,6 +727,7 @@ function WhatYoullLearn({ course, learner, base }: { course: OfferingCourse; lea
   const shown = course.cos.slice(0, 4);
   return (
     <Section
+      fold
       icon={<PageIcon name="outcomes" className="size-8" />}
       title={learner ? 'What you will learn' : 'What students will learn'}
       description={
@@ -752,10 +750,7 @@ function WhatYoullLearn({ course, learner, base }: { course: OfferingCourse; lea
         </ul>
       )}
       {course.cos.length > 0 && (
-        <Link
-          href={`${base}/outcomes`}
-          className="text-primary flex items-center gap-1 text-sm font-medium hover:underline"
-        >
+        <Link href={`${base}/outcomes?view=outcomes`} className="more-link">
           All outcomes and the mapping <ArrowRightIcon />
         </Link>
       )}

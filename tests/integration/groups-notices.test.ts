@@ -17,6 +17,8 @@ let run = 0;
 
 beforeAll(async () => {
   await db();
+  // A name taken in another case is refused by the index, so it is built first.
+  await Group.createIndexes();
 });
 
 async function group(name = `Evening ${++run}`) {

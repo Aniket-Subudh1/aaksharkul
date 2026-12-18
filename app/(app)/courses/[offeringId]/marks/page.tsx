@@ -2,17 +2,17 @@ import { type ReactNode } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowsClockwiseIcon, WarningIcon } from '@phosphor-icons/react/ssr';
+import { ArrowsClockwiseIcon, CaretDownIcon, WarningIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { requestRecompute } from './actions';
 import { ActionForm } from '@/components/action-form';
+import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { TrendChart } from '@/components/trend-chart';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { requireModule } from '@/lib/auth/modules';
 import { getMarksSheet, getMyMarks, type MarksSheet, type MyMarks } from '@/lib/data/marks';
@@ -148,14 +148,19 @@ function ClassMarks({
           </span>
         )}
       </p>
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl className="grid grid-cols-4 gap-1.5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
         {tiles.map((tile) => (
-          <div key={tile.label} className="ring-border/70 flex items-center gap-3 rounded-md px-3.5 py-3 ring-1">
-            <span className="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-md">
+          <div
+            key={tile.label}
+            className="ring-border/70 flex items-center gap-3 rounded-md px-3.5 py-3 ring-1 max-sm:px-2 max-sm:py-2 max-sm:text-center"
+          >
+            <span className="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-md max-sm:hidden">
               {tile.icon}
             </span>
-            <div className="grid min-w-0">
-              <dd className={cn('text-lg leading-tight font-semibold tabular-nums', tile.tone)}>{tile.value}</dd>
+            <div className="grid min-w-0 max-sm:w-full">
+              <dd className={cn('text-lg leading-tight font-semibold tabular-nums max-sm:text-sm', tile.tone)}>
+                {tile.value}
+              </dd>
               <dt className="text-muted-foreground order-first truncate text-xs">{tile.label}</dt>
             </div>
           </div>
@@ -167,11 +172,16 @@ function ClassMarks({
         submitLabel="Search"
         search={{ name: 'q', label: 'Search students', placeholder: 'Search roll number or name', defaultValue: q }}
       >
-        <NativeSelect name="show" aria-label="Show" defaultValue={show ?? ''}>
-          <NativeSelectOption value="">All students</NativeSelectOption>
-          <NativeSelectOption value="dropping">Dropping</NativeSelectOption>
-          <NativeSelectOption value="incomplete">Not complete</NativeSelectOption>
-        </NativeSelect>
+        <FilterChoice
+          name="show"
+          label="Show"
+          all="All students"
+          options={[
+            { value: 'dropping', label: 'Dropping' },
+            { value: 'incomplete', label: 'Not complete' },
+          ]}
+          defaultValue={show}
+        />
       </FilterForm>
       <DataTable
         bare
@@ -206,7 +216,7 @@ function ClassMarks({
                   <TrendBadge trend={row.trend} />
                 </span>
               ) : (
-                <span className="text-muted-foreground">Not worked out yet</span>
+                <span className="text-muted-foreground whitespace-nowrap">Not worked out yet</span>
               ),
           },
         ]}
@@ -228,46 +238,65 @@ function ClassMarks({
 // What feeds each theory part (Q-41): the assessments set to count toward it, and the classes behind attendance.
 function WhatCounts({ sheet }: { sheet: MarksSheet }) {
   const notCounted = sheet.notCounted;
+  const empty = sheet.parts.filter((p) => p.key !== 'attendance' && sheet.counting[p.key].length === 0).length;
   return (
-    <div className="grid gap-2">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {sheet.parts.map((part) => (
-          <div key={part.key} className="ring-border/70 grid content-start gap-1.5 rounded-md p-3 ring-1">
-            <p className="flex items-baseline justify-between gap-2">
-              <b className="text-[0.8125rem] font-semibold">{part.label}</b>
-              <span className="text-muted-foreground text-xs tabular-nums">out of {part.max}</span>
-            </p>
-            {part.key === 'attendance' ? (
-              <p className="text-muted-foreground text-xs leading-relaxed">
-                {sheet.classesHeld === 0
-                  ? 'No live class held yet.'
-                  : `${sheet.classesHeld} live class${sheet.classesHeld === 1 ? '' : 'es'} held.`}{' '}
-                {sheet.bands.map((b) => `${formatPct(b.minPct)} → ${formatMarks(b.marks)}`).join(', ')}.
+    <details data-slot="fold" className="group/fold">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-[0.8125rem] font-medium sm:hidden [&::-webkit-details-marker]:hidden">
+        <span>
+          What counts
+          {empty > 0 && (
+            <span className="text-warning font-normal">
+              {' '}
+              · {empty} {empty === 1 ? 'part has' : 'parts have'} nothing yet
+            </span>
+          )}
+        </span>
+        <CaretDownIcon
+          aria-hidden="true"
+          className="text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180"
+        />
+      </summary>
+      <div className="grid gap-2">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {sheet.parts.map((part) => (
+            <div key={part.key} className="ring-border/70 grid content-start gap-1.5 rounded-md p-3 ring-1">
+              <p className="flex items-baseline justify-between gap-2">
+                <b className="text-[0.8125rem] font-semibold">{part.label}</b>
+                <span className="text-muted-foreground text-xs tabular-nums">out of {part.max}</span>
               </p>
-            ) : sheet.counting[part.key].length === 0 ? (
-              <p className="text-warning flex gap-1.5 text-xs leading-relaxed">
-                <WarningIcon className="mt-0.5 size-3.5 shrink-0" />
-                Nothing counts toward it yet. Choose it in an assessment’s settings.
-              </p>
-            ) : (
-              <ul className="text-muted-foreground grid gap-0.5 text-xs">
-                {sheet.counting[part.key].map((a) => (
-                  <li key={a.id}>
-                    {a.title} · {MODE_LABEL[a.mode].toLowerCase()} · {formatMarks(a.maxMarks)} marks
-                    {a.state === 'draft' ? ' · draft' : a.state === 'published' ? ' · results not out' : ''}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        ))}
+              {part.key === 'attendance' ? (
+                <p className="text-muted-foreground text-xs leading-relaxed">
+                  {sheet.classesHeld === 0
+                    ? 'No live class held yet.'
+                    : `${sheet.classesHeld} live class${sheet.classesHeld === 1 ? '' : 'es'} held.`}{' '}
+                  {sheet.bands.map((b) => `${formatPct(b.minPct)} → ${formatMarks(b.marks)}`).join(', ')}.
+                </p>
+              ) : sheet.counting[part.key].length === 0 ? (
+                <p className="text-warning flex gap-1.5 text-xs leading-relaxed">
+                  <WarningIcon className="mt-0.5 size-3.5 shrink-0" />
+                  Nothing counts toward it yet. Choose it in an assessment’s settings.
+                </p>
+              ) : (
+                <ul className="text-muted-foreground grid gap-0.5 text-xs">
+                  {sheet.counting[part.key].map((a) => (
+                    <li key={a.id}>
+                      {a.title} · {MODE_LABEL[a.mode].toLowerCase()} · {formatMarks(a.maxMarks)} marks
+                      {a.state === 'draft' ? ' · draft' : a.state === 'published' ? ' · results not out' : ''}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
+        <p className="text-muted-foreground text-xs leading-relaxed">
+          Each assessment chooses its part in its settings. Several in one part count equally, and a missed one counts
+          0.
+          {notCounted > 0 &&
+            ` ${notCounted} published assessment${notCounted === 1 ? ' counts' : 's count'} toward nothing; they show in the trend.`}
+        </p>
       </div>
-      <p className="text-muted-foreground text-xs leading-relaxed">
-        Each assessment chooses its part in its settings. Several in one part count equally, and a missed one counts 0.
-        {notCounted > 0 &&
-          ` ${notCounted} published assessment${notCounted === 1 ? ' counts' : 's count'} toward nothing; they show in the trend.`}
-      </p>
-    </div>
+    </details>
   );
 }
 

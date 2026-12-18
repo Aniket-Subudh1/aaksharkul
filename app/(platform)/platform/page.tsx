@@ -7,7 +7,7 @@ import { AreaChart, DayCalendar, HeatLegend, Sparkline, StatTile } from '@/compo
 import { WorkspaceTile } from '@/components/school-art';
 import { Button } from '@/components/ui/button';
 import { Welcome } from '@/components/welcome';
-import { FireIcon } from '@phosphor-icons/react/ssr';
+import { CaretDownIcon, FireIcon } from '@phosphor-icons/react/ssr';
 import { requirePlatform } from '@/lib/auth/session';
 import { getPlatformOverview, listWorkspaces } from '@/lib/data/platform';
 import { calendarGrid, heatScaled, niceTicks } from '@/lib/domain/activity';
@@ -96,75 +96,97 @@ export default async function PlatformPage() {
           />
         </section>
         <section className="surface p-5">
-          <h2 className="mb-5 font-semibold">Who they are</h2>
-          <ul className="grid gap-5">
-            {WORKSPACE_KINDS.map((k) => (
-              <li key={k} className="flex items-center gap-3.5">
-                <WorkspaceTile kind={k} className="size-12 rounded-xl" />
-                <div className="grid flex-1 gap-2">
-                  <span className="flex justify-between gap-2 text-sm">
-                    <span>
-                      <b className="font-semibold">{KIND_NAME[k]}</b>{' '}
-                      <span className="text-muted-foreground">· {plural(o.members.workspaces[k], 'workspace')}</span>
-                    </span>
-                    <b className="font-semibold tabular-nums">{count.format(o.members[k])}</b>
-                  </span>
-                  <span className="bg-heat-0 h-2.5 overflow-hidden rounded-full">
-                    <span
-                      className="bg-chart-1 block h-full rounded-full"
-                      style={{ width: `${Math.round((100 * o.members[k]) / kindsMax)}%` }}
-                    />
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <p className="text-muted-foreground mt-5 text-xs">
-            People in each kind of workspace, as of the last half hour.
-          </p>
+          <details data-slot="fold" className="group/fold">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 sm:pointer-events-none pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+              <h2 className="font-semibold">Who they are</h2>
+              <CaretDownIcon
+                aria-hidden="true"
+                className="text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180 sm:hidden"
+              />
+            </summary>
+            <div className="pt-5">
+              <ul className="grid gap-5">
+                {WORKSPACE_KINDS.map((k) => (
+                  <li key={k} className="flex items-center gap-3.5">
+                    <WorkspaceTile kind={k} className="size-12 rounded-xl" />
+                    <div className="grid flex-1 gap-2">
+                      <span className="flex justify-between gap-2 text-sm">
+                        <span>
+                          <b className="font-semibold">{KIND_NAME[k]}</b>{' '}
+                          <span className="text-muted-foreground">
+                            · {plural(o.members.workspaces[k], 'workspace')}
+                          </span>
+                        </span>
+                        <b className="font-semibold tabular-nums">{count.format(o.members[k])}</b>
+                      </span>
+                      <span className="bg-heat-0 h-2.5 overflow-hidden rounded-full">
+                        <span
+                          className="bg-chart-1 block h-full rounded-full"
+                          style={{ width: `${Math.round((100 * o.members[k]) / kindsMax)}%` }}
+                        />
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-muted-foreground mt-5 text-xs">
+                People in each kind of workspace, as of the last half hour.
+              </p>
+            </div>
+          </details>
         </section>
       </div>
-      <section className="surface p-5">
-        <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-semibold">Learning, day by day</h2>
-          <HeatLegend />
-        </header>
-        {/* Too narrow for a year (a phone), it scrolls, and opens at today's end. */}
-        <div className="overflow-x-auto [direction:rtl]">
-          <div className="min-w-[44rem] [direction:ltr]">
-            <DayCalendar
-              grid={calendarGrid(today, 52)}
-              heatOf={(day) => heatScaled(o.days[day] ?? 0, o.busiest)}
-              titleOf={(day) => `${formatDate(dayOf(day))}: ${plural(o.days[day] ?? 0, 'person', 'people')}`}
-              label="People who learned on each day of the last year"
-              cell={18}
-              gap={5}
+      <section className="surface relative p-5">
+        <details data-slot="fold" className="group/fold">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 sm:pointer-events-none pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-semibold">Learning, day by day</h2>
+            <CaretDownIcon
+              aria-hidden="true"
+              className="text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180 sm:hidden"
             />
+          </summary>
+          <div className="pt-3">
+            <div className="mb-3 flex justify-end sm:absolute sm:top-5 sm:right-5 sm:mb-0">
+              <HeatLegend />
+            </div>
+            {/* Too narrow for a year (a phone), it scrolls, and opens at today's end. */}
+            <div className="overflow-x-auto [direction:rtl]">
+              <div className="min-w-[44rem] [direction:ltr]">
+                <DayCalendar
+                  grid={calendarGrid(today, 52)}
+                  heatOf={(day) => heatScaled(o.days[day] ?? 0, o.busiest)}
+                  titleOf={(day) => `${formatDate(dayOf(day))}: ${plural(o.days[day] ?? 0, 'person', 'people')}`}
+                  label="People who learned on each day of the last year"
+                  cell={18}
+                  gap={5}
+                />
+              </div>
+            </div>
+            <p className="text-muted-foreground mt-4 flex flex-wrap gap-x-7 gap-y-1 text-[0.8125rem]">
+              <span className="flex items-center gap-1.5">
+                <FireIcon weight="fill" className="text-brand size-4" />
+                <span>
+                  <b className="text-foreground">{plural(o.streak.current, 'day')}</b> in a row with someone learning
+                </span>
+              </span>
+              {o.bestDay && (
+                <span>
+                  <b className="text-foreground">Best day</b> {formatDate(dayOf(o.bestDay.day))},{' '}
+                  {plural(o.bestDay.learners, 'person', 'people')}
+                </span>
+              )}
+            </p>
           </div>
-        </div>
-        <p className="text-muted-foreground mt-4 flex flex-wrap gap-x-7 gap-y-1 text-[0.8125rem]">
-          <span className="flex items-center gap-1.5">
-            <FireIcon weight="fill" className="text-brand size-4" />
-            <span>
-              <b className="text-foreground">{plural(o.streak.current, 'day')}</b> in a row with someone learning
-            </span>
-          </span>
-          {o.bestDay && (
-            <span>
-              <b className="text-foreground">Best day</b> {formatDate(dayOf(o.bestDay.day))},{' '}
-              {plural(o.bestDay.learners, 'person', 'people')}
-            </span>
-          )}
-        </p>
+        </details>
       </section>
       <section className="surface p-5">
         <header className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold">Newest workspaces</h2>
-          <Link href="/platform/workspaces" className="text-brand-ink text-sm font-semibold hover:underline">
+          <Link href="/platform/workspaces" className="more-link">
             All workspaces
           </Link>
         </header>
-        <WorkspaceRows rows={rows.slice(0, 5)} at={(id) => `/platform/workspaces?workspace=${id}`} />
+        <WorkspaceRows rows={rows.slice(0, 3)} at={(id) => `/platform/workspaces?workspace=${id}`} />
       </section>
     </div>
   );

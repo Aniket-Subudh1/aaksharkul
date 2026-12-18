@@ -43,11 +43,14 @@ test('an admin locks a course, sends and brings back its marks and publishes; a 
 
   // Step 3: the same file back with the practice examiner's 45 filled in.
   const filled = [lines[0], ...lines.slice(1).map((line) => line.replace(/,,,,$/, ',,,45,'))].join('\n');
-  await admin
+  await admin.getByRole('button', { name: 'Upload the file' }).click();
+  const upload = admin.getByRole('dialog', { name: 'Bring back the marks' });
+  await upload
     .getByLabel('The exam section’s file')
     .setInputFiles({ name: 'marks.csv', mimeType: 'text/csv', buffer: Buffer.from(filled) });
-  await admin.getByRole('button', { name: 'Upload' }).click();
-  await expect(admin.getByText('Marks saved.')).toBeVisible();
+  await upload.getByRole('button', { name: 'Upload' }).click();
+  await expect(upload.getByText('Marks saved.')).toBeVisible();
+  await expect(upload).toBeHidden();
 
   // Step 4: worked out in the worker (the page follows it), then published.
   await admin.getByRole('button', { name: 'Work them out' }).click();

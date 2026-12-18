@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { Field, FieldErrors } from '@/components/action-form';
+import { Choice } from '@/components/choice';
 import { DialogStep } from '@/components/form-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import type { PermissionGroup } from '@/lib/domain/permissions';
 import type { Permission, PresetKey } from '@/lib/schemas/permissions';
 
@@ -41,28 +41,19 @@ export function RoleFields({
             <input type="hidden" name="basedOn" value={role.basedOn} />
           </>
         ) : (
-          <fieldset className="grid gap-2">
-            <legend className="mb-2 text-sm font-medium">Start from</legend>
-            <RadioGroup
-              name="basedOn"
-              value={from}
-              onValueChange={(key) => {
-                const chosen = starts.find((s) => s.key === key);
-                if (!chosen) return;
-                setFrom(chosen.key);
-                setTicked(new Set(chosen.permissions));
-              }}
-              className="grid-cols-2 gap-2.5 sm:grid-cols-3"
-            >
-              {starts.map((s) => (
-                <label key={s.key} className="flex items-center gap-2.5 text-sm">
-                  <RadioGroupItem value={s.key} /> {s.name}
-                </label>
-              ))}
-            </RadioGroup>
-            {start && <p className="text-muted-foreground text-xs">{start.line}.</p>}
-            <FieldErrors name="basedOn" />
-          </fieldset>
+          <Choice
+            name="basedOn"
+            label="Start from"
+            hint={start && `${start.line}.`}
+            options={starts.map((s) => ({ value: s.key, label: s.name }))}
+            defaultValue={from}
+            onValueChange={(key) => {
+              const chosen = starts.find((s) => s.key === key);
+              if (!chosen) return;
+              setFrom(chosen.key);
+              setTicked(new Set(chosen.permissions));
+            }}
+          />
         )}
         <Field name="name" label="Name">
           <Input

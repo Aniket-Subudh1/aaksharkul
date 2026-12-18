@@ -48,8 +48,9 @@ async function numberQuestion(page: Page, text: string, answer: string) {
   const question = page.getByRole('dialog', { name: /· Number$/ });
   await question.locator('.ProseMirror').first().click();
   await page.keyboard.type(text);
+  await question.getByLabel('Right answer').fill(answer);
+  await question.getByRole('button', { name: 'Next' }).click();
   await question.getByLabel('Marks', { exact: true }).fill('1');
-  await question.getByLabel('Correct answer').fill(answer);
   await question.getByRole('button', { name: 'Save question' }).click();
   await expect(question).toBeHidden();
 }
@@ -437,7 +438,7 @@ test('a teacher changes a setting, their logo, their colour and their address on
   const share = edit.getByLabel('Watched share that completes a video');
   await share.fill('120');
   await edit.getByRole('button', { name: 'Save changes' }).click();
-  await expect(edit.getByText('Use a percentage from 1 to 100.')).toBeVisible();
+  await expect(edit.getByText('Write a number from 1 to 100.')).toBeVisible();
   await share.fill('95');
   await edit.getByRole('button', { name: 'Save changes' }).click();
   await expect(edit).toBeHidden();
@@ -452,9 +453,9 @@ test('a teacher changes a setting, their logo, their colour and their address on
   await expect(brand.locator('img[src^="/api/files/"]').first()).toBeVisible();
   await brand.getByRole('button', { name: 'Edit' }).click();
   const contact = page.getByRole('dialog', { name: 'Colour and contact' });
-  await contact.getByRole('textbox', { name: 'Colour' }).fill('#2F7D6D');
+  await contact.getByRole('textbox', { name: 'Colour', exact: true }).fill('#2F7D6D');
   await contact.getByLabel('E-mail for questions').fill('help@example.com');
-  await contact.getByLabel('WhatsApp number (optional)').fill('98123 45678');
+  await contact.getByLabel('WhatsApp number').fill('98123 45678');
   await contact.getByRole('button', { name: 'Save changes' }).click();
   await expect(contact).toBeHidden();
   await expect(brand.getByText('#2F7D6D')).toBeVisible();

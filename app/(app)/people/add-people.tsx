@@ -4,12 +4,12 @@ import { useState } from 'react';
 import { UserPlusIcon } from '@phosphor-icons/react';
 import { addMembers, makeIds } from './actions';
 import { keepSheet } from './sheet/kept-sheet';
-import { Field, FieldErrors } from '@/components/action-form';
+import { Field } from '@/components/action-form';
+import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon } from '@/components/page-icon';
 import { PeopleInput, TYPED } from '@/components/people-input';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import type { RoleOption } from '@/lib/data/people';
@@ -60,6 +60,8 @@ export function AddPeople({ roles }: { roles: RoleOption[] }) {
       action={how === 'email' ? add : make}
       submitLabel={how === 'id' ? 'Make IDs and PINs' : going > 1 ? `Add ${going} people` : 'Add people'}
       successMessage="Added."
+      unsaved={people.length > 0}
+      onDiscard={() => setPeople([])}
     >
       {student && (
         <fieldset className="grid gap-2">
@@ -92,42 +94,14 @@ export function AddPeople({ roles }: { roles: RoleOption[] }) {
             onChange={setPeople}
             noteOf={noteOf}
           />
-          <Role roles={roles} first={student?.id ?? roles[0]?.id} />
+          <Choice
+            name="roleId"
+            label="Role"
+            options={roles.map((r) => ({ value: r.id, label: r.name, detail: r.description }))}
+            defaultValue={student?.id ?? roles[0]?.id}
+          />
         </>
       )}
     </FormDialog>
-  );
-}
-
-function Role({ roles, first }: { roles: RoleOption[]; first: string | undefined }) {
-  if (roles.length > 6) {
-    return (
-      <Field name="roleId" label="Role">
-        <NativeSelect name="roleId" defaultValue={first}>
-          {roles.map((r) => (
-            <NativeSelectOption key={r.id} value={r.id}>
-              {r.name}: {r.description.charAt(0).toLowerCase() + r.description.slice(1)}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Field>
-    );
-  }
-  return (
-    <fieldset className="grid gap-2">
-      <legend className="mb-2 text-sm font-medium">Role</legend>
-      <RadioGroup name="roleId" defaultValue={first}>
-        {roles.map((r) => (
-          <label key={r.id} className="flex items-start gap-3 text-sm leading-snug">
-            <RadioGroupItem value={r.id} className="mt-0.5" />
-            <span>
-              <b className="font-medium">{r.name}</b>
-              <span className="text-muted-foreground"> · {r.description}</span>
-            </span>
-          </label>
-        ))}
-      </RadioGroup>
-      <FieldErrors name="roleId" />
-    </fieldset>
   );
 }

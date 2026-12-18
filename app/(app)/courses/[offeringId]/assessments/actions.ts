@@ -878,7 +878,7 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
       .sort({ submittedAt: 1, _id: 1 })
       .lean();
     const list = `${assessmentPath(offeringId, String(attempt.assessmentId))}/grade`;
-    redirect(next ? `${list}/${next._id}` : list);
+    redirect(next ? `${list}/${next._id}?edit=1` : list);
   }
   refresh();
 });

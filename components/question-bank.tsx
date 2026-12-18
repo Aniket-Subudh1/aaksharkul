@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { connection } from 'next/server';
 import Link from 'next/link';
 import {
@@ -20,9 +21,11 @@ import {
 import { ActionForm, Field } from '@/components/action-form';
 import { AiDraftDialog } from '@/components/ai-draft-dialog';
 import { BloomChip } from '@/components/bloom-chip';
+import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
+import { MoreOptions } from '@/components/more-options';
 import { PageIcon } from '@/components/page-icon';
 import { QuestionDialog, TYPE_ICON } from '@/components/question-dialog';
 import { RowMenu } from '@/components/row-menu';
@@ -30,13 +33,24 @@ import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { cn } from '@/lib/cn';
 import { getBank, getBankItem, type BankRow } from '@/lib/data/bank';
 import { ITEM_LABEL } from '@/lib/format';
 import { DIFFICULTIES, ITEM_TYPES } from '@/lib/schemas/assessment';
 import { BANK_LIMITS, BankFilter, DRAFT_TYPES } from '@/lib/schemas/bank';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
+
+const CSV_COLUMNS = [
+  ['type', 'one answer, several answers, true or false, number, or written answer'],
+  ['question', 'the question as students read it'],
+  ['options', 'the options, with | between two'],
+  ['answer', 'the number of the right option (two of them: 1|3), true or false, or a number, like 4 ± 0.5'],
+  ['marks', 'the marks for a right answer'],
+  ['difficulty', 'easy, medium or hard; may be empty'],
+  ['topic', 'a word to find it by; may be empty'],
+  ['cos', 'the course outcomes it tests, with | between two; may be empty'],
+  ['negative', 'the marks taken off for a wrong answer; may be empty'],
+];
 
 const Search = BankFilter.extend({
   page: pageParam.catch(1),
@@ -176,41 +190,37 @@ export async function QuestionBank({
           submitLabel="Search"
           search={{ name: 'q', label: 'Search questions', placeholder: 'Search questions', defaultValue: filter.q }}
         >
-          <NativeSelect name="type" aria-label="Type" defaultValue={filter.type ?? ''}>
-            <NativeSelectOption value="">Any type</NativeSelectOption>
-            {types.map((type) => (
-              <NativeSelectOption key={type} value={type}>
-                {ITEM_LABEL[type]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <FilterChoice
+            name="type"
+            label="Type"
+            all="Any type"
+            options={types.map((type) => ({ value: type, label: ITEM_LABEL[type] }))}
+            defaultValue={filter.type}
+          />
           {bank.cos.length > 0 && (
-            <NativeSelect name="coId" aria-label="Outcome" defaultValue={filter.coId ?? ''}>
-              <NativeSelectOption value="">Any outcome</NativeSelectOption>
-              {bank.cos.map((co) => (
-                <NativeSelectOption key={co.id} value={co.id}>
-                  {co.code}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+            <FilterChoice
+              name="coId"
+              label="Outcome"
+              all="Any outcome"
+              options={bank.cos.map((co) => ({ value: co.id, label: co.code }))}
+              defaultValue={filter.coId}
+            />
           )}
-          <NativeSelect name="difficulty" aria-label="Level" defaultValue={filter.difficulty ?? ''}>
-            <NativeSelectOption value="">Any level</NativeSelectOption>
-            {DIFFICULTIES.map((level) => (
-              <NativeSelectOption key={level} value={level}>
-                {cap(level)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <FilterChoice
+            name="difficulty"
+            label="Level"
+            all="Any level"
+            options={DIFFICULTIES.map((level) => ({ value: level, label: cap(level) }))}
+            defaultValue={filter.difficulty}
+          />
           {bank.topics.length > 0 && (
-            <NativeSelect name="topic" aria-label="Topic" defaultValue={filter.topic ?? ''}>
-              <NativeSelectOption value="">Any topic</NativeSelectOption>
-              {bank.topics.map((topic) => (
-                <NativeSelectOption key={topic} value={topic}>
-                  {topic}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+            <FilterChoice
+              name="topic"
+              label="Topic"
+              all="Any topic"
+              options={bank.topics.map((topic) => ({ value: topic, label: topic }))}
+              defaultValue={filter.topic}
+            />
           )}
         </FilterForm>
         <DataTable
@@ -375,7 +385,6 @@ export async function QuestionBank({
         <FormDialog
           key={open}
           openParam="import"
-          size="wide"
           icon={<PageIcon name="imports" className="size-8" />}
           title="Import questions from a CSV"
           description={`Up to ${BANK_LIMITS.csvRows} questions at a time. Every row is checked first; nothing is saved unless all are right.`}
@@ -393,21 +402,16 @@ export async function QuestionBank({
           <Field name="file" label="CSV file">
             <Input name="file" type="file" accept=".csv,text/csv" required />
           </Field>
-          <div className="bg-muted/60 grid gap-2 rounded-md p-3 text-xs leading-relaxed">
-            <p className="font-medium">Columns (the first five are needed):</p>
-            <code className="block overflow-x-auto font-mono whitespace-pre">
-              {'type,question,options,answer,marks,difficulty,topic,cos,negative\n' +
-                'one answer,Which is LIFO?,Queue|Stack,2,1,easy,stacks,CO1,0.25\n' +
-                'true or false,A queue is FIFO.,,true,1,easy,queues,,\n' +
-                'number,Bytes in an int?,,4 ± 0,2,medium,types,CO2,\n' +
-                'written answer,Explain recursion.,,,5,hard,recursion,CO1|CO2,'}
-            </code>
-            <p>
-              Types: one answer, several answers, true or false, number, written answer. Separate options with |; the
-              answer is the number of the right option (several: 1|3), true or false, or a number with an optional
-              margin.{bank.courseTitle ? ' cos are the course’s outcome codes, separated by |.' : ''}
-            </p>
-          </div>
+          <MoreOptions title="What each column holds" note="the sample shows one of each type">
+            <dl className="grid gap-x-4 gap-y-2 text-[0.8125rem] sm:grid-cols-[7rem_minmax(0,1fr)]">
+              {CSV_COLUMNS.filter(([column]) => column !== 'cos' || bank.courseTitle).map(([column, holds]) => (
+                <Fragment key={column}>
+                  <dt className="font-medium">{column}</dt>
+                  <dd className="text-muted-foreground">{holds}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </MoreOptions>
         </FormDialog>
       )}
     </>

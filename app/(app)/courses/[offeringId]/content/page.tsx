@@ -4,7 +4,6 @@ import Link from 'next/link';
 import {
   ArrowSquareOutIcon,
   ArrowsDownUpIcon,
-  CaretDownIcon,
   CaretRightIcon,
   CheckIcon,
   EyeIcon,
@@ -34,10 +33,12 @@ import {
 import { Field, FieldErrors } from '@/components/action-form';
 import { EmptyState } from '@/components/data-table';
 import { FileUpload } from '@/components/file-upload';
+import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
 import { LessonThumb } from '@/components/lesson-thumb';
 import { LessonDrop } from '@/components/lesson-uploads';
 import { LinkSpinner } from '@/components/link-spinner';
+import { MoreOptions } from '@/components/more-options';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { ProgressRing } from '@/components/progress-ring';
 import { RichTextEditor } from '@/components/rich-text-editor';
@@ -46,7 +47,6 @@ import { SortableList } from '@/components/sortable-list';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { viewerHas } from '@/lib/auth/modules';
@@ -357,7 +357,7 @@ function ModuleCard({
               items={[
                 {
                   kind: 'link',
-                  label: 'Rename or describe',
+                  label: 'Edit',
                   href: here(`module-${module.id}`),
                   icon: <PencilSimpleIcon />,
                 },
@@ -626,10 +626,10 @@ function ModuleDialog({ offeringId, module }: { offeringId: string; module?: Con
     <FormDialog
       openParam={dialog}
       icon={<PageIcon name="modules" className="size-8" />}
-      title={module ? 'Rename module' : 'Add a module'}
+      title={module ? 'Edit module' : 'Add a module'}
       description="A module groups related lessons, for example one unit of the syllabus. Students see modules in this order."
       action={saveModule}
-      submitLabel={module ? 'Save' : 'Add module'}
+      submitLabel={module ? 'Save changes' : 'Add module'}
       successMessage={module ? 'Module saved.' : 'Module added. Now add its first lesson.'}
     >
       <input type="hidden" name="offeringId" value={offeringId} />
@@ -637,7 +637,7 @@ function ModuleDialog({ offeringId, module }: { offeringId: string; module?: Con
       <Field name="title" label="Module name" hint="Short and specific, such as “Unit 2 · Regression”.">
         <Input name="title" defaultValue={module?.title} maxLength={160} required />
       </Field>
-      <Field name="summary" label="One line about it (optional)" hint="Shown under the title, to students too.">
+      <Field name="summary" label="One line about it" hint="Shown under the title, to students too.">
         <Textarea name="summary" defaultValue={module?.summary ?? ''} maxLength={300} rows={2} />
       </Field>
     </FormDialog>
@@ -648,15 +648,12 @@ function ModuleDialog({ offeringId, module }: { offeringId: string; module?: Con
 function ModuleField({ modules, moduleId }: { modules: ContentModule[]; moduleId: string }) {
   if (modules.length < 2) return <input type="hidden" name="moduleId" value={moduleId} />;
   return (
-    <Field name="moduleId" label="Module">
-      <NativeSelect name="moduleId" defaultValue={moduleId} required>
-        {modules.map((m, i) => (
-          <NativeSelectOption key={m.id} value={m.id}>
-            {i + 1}. {m.title}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-    </Field>
+    <Choice
+      name="moduleId"
+      label="Module"
+      options={modules.map((m, i) => ({ value: m.id, label: `${i + 1}. ${m.title}` }))}
+      defaultValue={moduleId}
+    />
   );
 }
 
@@ -711,39 +708,30 @@ function LessonDialog({
         <Input name="title" maxLength={160} required autoComplete="off" />
       </Field>
       <ModuleField modules={modules} moduleId={moduleId} />
-      <details className="group ring-border/80 rounded-xl ring-1 [&_summary::-webkit-details-marker]:hidden">
-        <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-4 py-2.5 text-sm font-medium">
-          <CaretDownIcon className="size-4 transition-transform group-not-open:-rotate-90" />
-          More options
-          <span className="text-muted-foreground truncate font-normal">
-            Description, picture{kind === 'document' ? ', more PDFs' : ', PDF notes'}
-          </span>
-        </summary>
-        <div className="grid gap-5 border-t px-4 py-4">
-          <div className="grid gap-2">
-            <span className="text-sm font-medium">Description</span>
-            <RichTextEditor
-              name="description"
-              placeholder="What students should look for, or what to do after this lesson."
-            />
-            <FieldErrors name="description" />
-          </div>
-          <div className="grid gap-2">
-            <span className="text-sm font-medium">Picture</span>
-            <FileUpload name="thumb" purpose="lesson-thumb" contextId={offeringId} />
-            {kind === 'video' && (
-              <p className="text-muted-foreground text-xs">Leave it empty to use a frame from the video.</p>
-            )}
-            <FieldErrors name="thumb[]" />
-          </div>
-          <div className="grid gap-2">
-            <span className="text-sm font-medium">{kind === 'document' ? 'More PDFs' : 'PDF notes'}</span>
-            <FileUpload name="notes" purpose="lesson-doc" contextId={offeringId} multiple max={MAX_NOTES} />
-            <p className="text-muted-foreground text-xs">Up to {MAX_NOTES}. Students find them under the lesson.</p>
-            <FieldErrors name="notes[]" />
-          </div>
+      <MoreOptions note={`Description, picture${kind === 'document' ? ', more PDFs' : ', PDF notes'}`}>
+        <div className="grid gap-2">
+          <span className="text-sm font-medium">Description</span>
+          <RichTextEditor
+            name="description"
+            placeholder="What students should look for, or what to do after this lesson."
+          />
+          <FieldErrors name="description" />
         </div>
-      </details>
+        <div className="grid gap-2">
+          <span className="text-sm font-medium">Picture</span>
+          <FileUpload name="thumb" purpose="lesson-thumb" contextId={offeringId} />
+          {kind === 'video' && (
+            <p className="text-muted-foreground text-xs">Leave it empty to use a frame from the video.</p>
+          )}
+          <FieldErrors name="thumb[]" />
+        </div>
+        <div className="grid gap-2">
+          <span className="text-sm font-medium">{kind === 'document' ? 'More PDFs' : 'PDF notes'}</span>
+          <FileUpload name="notes" purpose="lesson-doc" contextId={offeringId} multiple max={MAX_NOTES} />
+          <p className="text-muted-foreground text-xs">Up to {MAX_NOTES}. Students find them under the lesson.</p>
+          <FieldErrors name="notes[]" />
+        </div>
+      </MoreOptions>
     </FormDialog>
   );
 }
@@ -806,17 +794,12 @@ function MoveDialog({
     >
       <input type="hidden" name="offeringId" value={offeringId} />
       <input type="hidden" name="lessonId" value={lesson.id} />
-      <Field name="moduleId" label="Module">
-        <NativeSelect name="moduleId" defaultValue={modules.find((m) => m.id !== from)?.id} required>
-          {modules.map((m, i) =>
-            m.id === from ? null : (
-              <NativeSelectOption key={m.id} value={m.id}>
-                {i + 1}. {m.title}
-              </NativeSelectOption>
-            ),
-          )}
-        </NativeSelect>
-      </Field>
+      <Choice
+        name="moduleId"
+        label="Module"
+        options={modules.flatMap((m, i) => (m.id === from ? [] : [{ value: m.id, label: `${i + 1}. ${m.title}` }]))}
+        defaultValue={modules.find((m) => m.id !== from)?.id}
+      />
     </FormDialog>
   );
 }

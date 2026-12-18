@@ -4,7 +4,7 @@ import { useEffect, useId, useState, type ClipboardEvent, type KeyboardEvent } f
 import { XIcon } from '@phosphor-icons/react';
 import { findPeople, matchPeople } from '@/app/(app)/meetings/actions';
 import { FieldErrors } from '@/components/action-form';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
 import type { Person } from '@/lib/data/meetings';
 import { BRAND } from '@/lib/schemas/common';
@@ -174,7 +174,7 @@ export function MeetingPeople({
       type="button"
       aria-label={`Remove ${label}`}
       onClick={onClick}
-      className="text-muted-foreground hover:bg-muted hover:text-foreground grid size-7 shrink-0 place-items-center rounded-md"
+      className="text-muted-foreground hover:bg-muted hover:text-foreground grid size-7 shrink-0 place-items-center rounded-md pointer-coarse:size-11"
     >
       <XIcon className="size-3.5" />
     </button>
@@ -187,7 +187,7 @@ export function MeetingPeople({
           People
         </label>
         <div className="relative">
-          <input
+          <Input
             id={id}
             value={text}
             onChange={(event) => {
@@ -211,7 +211,6 @@ export function MeetingPeople({
             aria-activedescendant={options[active] ? `${id}-option-${active}` : undefined}
             aria-invalid={message?.error || undefined}
             aria-describedby={described}
-            className="border-input bg-card placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 h-8 w-full min-w-0 rounded-md border px-2.5 text-base outline-none focus-visible:ring-[3px] disabled:opacity-60 md:text-sm"
           />
           {options.length > 0 && (
             <ul
@@ -277,7 +276,7 @@ export function MeetingPeople({
               <span className="text-muted-foreground truncate text-xs">{owner ? owner.detail : 'You schedule it'}</span>
             </span>
             <span className="text-muted-foreground shrink-0 text-xs">Host</span>
-            <span className="size-7 shrink-0" />
+            <span className="size-7 shrink-0 pointer-coarse:size-11" />
           </li>
           {invited.map(({ person, cohost }) => (
             <li key={person.id} className={row}>
@@ -289,27 +288,20 @@ export function MeetingPeople({
                 </span>
               </span>
               {person.staff ? (
-                // A dialog stretches every select to its width (form-dialog.tsx), so the box keeps it to its own.
-                <div className="w-28 shrink-0">
-                  <NativeSelect
-                    size="sm"
-                    value={cohost ? 'cohost' : 'member'}
-                    aria-label={`Role of ${person.name}`}
+                <label className="flex shrink-0 items-center gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={cohost}
+                    disabled={!cohost && cohosts >= MEETING_LIMITS.coHosts}
                     onChange={(event) =>
                       setInvited(
-                        invited.map((i) =>
-                          i.person.id === person.id ? { ...i, cohost: event.target.value === 'cohost' } : i,
-                        ),
+                        invited.map((i) => (i.person.id === person.id ? { ...i, cohost: event.target.checked } : i)),
                       )
                     }
-                    className="w-full"
-                  >
-                    <NativeSelectOption value="cohost" disabled={!cohost && cohosts >= MEETING_LIMITS.coHosts}>
-                      Co-host
-                    </NativeSelectOption>
-                    <NativeSelectOption value="member">Participant</NativeSelectOption>
-                  </NativeSelect>
-                </div>
+                    className="accent-foreground size-4"
+                  />
+                  Co-host
+                </label>
               ) : (
                 <span className="text-muted-foreground shrink-0 text-xs">Participant</span>
               )}

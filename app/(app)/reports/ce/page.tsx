@@ -3,6 +3,7 @@ import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { z } from 'zod';
+import { FilterChoice } from '@/components/choice';
 import { PageSkeleton } from '@/components/page-skeleton';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
@@ -68,13 +69,12 @@ async function CeReport({ searchParams }: { searchParams: PageProps<'/reports/ce
       description={`Internal marks of ${{ all: 'every department’s', school: 'your school’s', department: 'your department’s' }[report.scope]} credit courses, from published results, attendance and rubrics.`}
     >
       <FilterForm action="/reports/ce">
-        <NativeSelect name="term" aria-label="Term" defaultValue={report.termId ?? ''}>
-          {report.terms.map((t) => (
-            <NativeSelectOption key={t.id} value={t.id}>
-              {t.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <FilterChoice
+          name="term"
+          label="Term"
+          options={report.terms.map((t) => ({ value: t.id, label: t.label }))}
+          defaultValue={report.termId ?? undefined}
+        />
         {report.scope !== 'department' && (
           <NativeSelect
             name="department"

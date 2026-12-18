@@ -6,18 +6,19 @@ import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { saveProgram } from '../actions';
 import { Field } from '@/components/action-form';
+import { Choice, FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
+import { NumberInput } from '@/components/number-input';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireModule } from '@/lib/auth/modules';
 import { getStructureCounts, listDepartmentsForSelect, listPrograms } from '@/lib/data/structure';
-import { statusTone } from '@/lib/format';
+import { statusTone, wordLabel } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Programmes' };
@@ -70,28 +71,20 @@ async function Programs({ searchParams }: { searchParams: PageProps<'/admin/prog
           successMessage="Programme added. Opening it…"
         >
           <input type="hidden" name="status" value="active" />
-          <div className="grid gap-5 sm:grid-cols-[1fr_2fr]">
-            <Field name="code" label="Code" hint="For example BTECH-CSE.">
-              <Input name="code" required maxLength={20} />
-            </Field>
-            <Field name="name" label="Name">
-              <Input name="name" required maxLength={160} />
-            </Field>
-          </div>
-          <Field name="departmentId" label="Department">
-            <NativeSelect name="departmentId" required defaultValue="">
-              <NativeSelectOption value="" disabled>
-                Choose a department
-              </NativeSelectOption>
-              {departments.map((d) => (
-                <NativeSelectOption key={d.id} value={d.id}>
-                  {d.label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
+          <Field name="name" label="Name">
+            <Input name="name" required maxLength={160} placeholder="B.Tech. Computer Science and Engineering" />
           </Field>
-          <Field name="durationSemesters" label="Duration (semesters)">
-            <Input name="durationSemesters" type="number" required min={1} max={12} defaultValue={8} />
+          <Field name="code" label="Code">
+            <Input name="code" required maxLength={20} placeholder="BTECH-CSE" className="sm:w-56" />
+          </Field>
+          <Choice
+            name="departmentId"
+            label="Department"
+            options={departments.map((d) => ({ value: d.id, label: d.label }))}
+            placeholder="Choose a department"
+          />
+          <Field name="durationSemesters" label="How long it takes">
+            <NumberInput name="durationSemesters" required min={1} max={12} unit="semesters" defaultValue={8} />
           </Field>
         </FormDialog>
       }
@@ -111,19 +104,23 @@ async function Programs({ searchParams }: { searchParams: PageProps<'/admin/prog
         submitLabel="Search"
         search={{ name: 'q', label: 'Search programmes', placeholder: 'Code or name, like BTECH-CSE', defaultValue: q }}
       >
-        <NativeSelect name="department" aria-label="Department" defaultValue={department ?? ''} className="max-w-60">
-          <NativeSelectOption value="">All departments</NativeSelectOption>
-          {departments.map((d) => (
-            <NativeSelectOption key={d.id} value={d.id}>
-              {d.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        <NativeSelect name="status" aria-label="Status" defaultValue={status ?? ''}>
-          <NativeSelectOption value="">Any status</NativeSelectOption>
-          <NativeSelectOption value="active">Active</NativeSelectOption>
-          <NativeSelectOption value="archived">Archived</NativeSelectOption>
-        </NativeSelect>
+        <FilterChoice
+          name="department"
+          label="Department"
+          all="All departments"
+          options={departments.map((d) => ({ value: d.id, label: d.label }))}
+          defaultValue={department}
+        />
+        <FilterChoice
+          name="status"
+          label="Status"
+          all="Any status"
+          options={[
+            { value: 'active', label: 'Active' },
+            { value: 'archived', label: 'Archived' },
+          ]}
+          defaultValue={status}
+        />
       </FilterForm>
       <DataTable
         bare
@@ -142,7 +139,7 @@ async function Programs({ searchParams }: { searchParams: PageProps<'/admin/prog
             cell: (p) => p.departmentCode ?? <Badge variant="warning">Not set</Badge>,
           },
           { header: 'Semesters', cell: (p) => p.durationSemesters ?? '—', className: 'text-right tabular-nums' },
-          { header: 'Status', cell: (p) => <Badge variant={statusTone(p.status)}>{p.status}</Badge> },
+          { header: 'Status', cell: (p) => <Badge variant={statusTone(p.status)}>{wordLabel(p.status)}</Badge> },
         ]}
         rows={rows}
         rowKey={(p) => p.id}

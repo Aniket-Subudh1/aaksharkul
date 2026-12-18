@@ -34,6 +34,7 @@ test('an assessment counts toward Mid-term I, a teacher fills the practice rubri
   await dialog.getByText('Mid-term I', { exact: true }).click();
   await dialog.getByRole('button', { name: 'Create and add questions' }).click();
   await expect(faculty).toHaveURL(/\/edit$/);
+  await faculty.getByRole('tab', { name: 'Settings' }).click();
   const settings = faculty.locator('section').filter({ has: faculty.getByRole('heading', { name: 'Settings' }) });
   await expect(settings.getByText('Counts toward')).toBeVisible();
   await expect(settings.getByText('Mid-term I', { exact: true })).toBeVisible();
@@ -44,6 +45,7 @@ test('an assessment counts toward Mid-term I, a teacher fills the practice rubri
 
   // M2 A: the practice rubric grid, saved a page at a time.
   await faculty.getByRole('link', { name: 'Practice rubric' }).click();
+  await faculty.getByRole('link', { name: 'Edit marks' }).click();
   const marks = {
     Concept: '4',
     'Planning and execution': '8',
@@ -55,7 +57,7 @@ test('an assessment counts toward Mid-term I, a teacher fills the practice rubri
   for (const [criterion, value] of Object.entries(marks)) {
     await faculty.getByLabel(new RegExp(`^Student 01, ${criterion}, out of`)).fill(value);
   }
-  await faculty.getByRole('button', { name: 'Save this page' }).click();
+  await faculty.getByRole('button', { name: 'Save changes' }).click();
   await expect(faculty.getByText('Saved. The internal marks follow within a minute.')).toBeVisible();
 
   // The worker works the marks out again (AC-M06-02).

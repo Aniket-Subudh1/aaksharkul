@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { InfoIcon } from '@phosphor-icons/react/ssr';
-import { Field, FieldErrors } from '@/components/action-form';
-import { FormDialog } from '@/components/form-dialog';
+import { Field } from '@/components/action-form';
+import { Choice, Several } from '@/components/choice';
+import { DialogStep, FormDialog } from '@/components/form-dialog';
+import { NumberInput } from '@/components/number-input';
 import { PageIcon } from '@/components/page-icon';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { ActionResult } from '@/lib/errors';
 import { ITEM_LABEL } from '@/lib/format';
 import { ASSESSMENT_LIMITS, DIFFICULTIES } from '@/lib/schemas/assessment';
@@ -37,12 +38,12 @@ export function AiDraftDialog({
   return (
     <FormDialog
       openParam="ai"
-      size="wide"
       icon={<PageIcon name="sparkle" className="size-8" />}
       title="Create questions with AI"
       description={description}
       action={action}
-      submitLabel="Create the questions"
+      steps={cos.length > 0 ? 2 : 1}
+      submitLabel="Create questions"
       successMessage={successMessage}
     >
       {hidden}
@@ -52,64 +53,85 @@ export function AiDraftDialog({
           server. Until then, write questions yourself or import a CSV.
         </p>
       )}
-      <Field name="topic" label="Topic">
-        <Input
-          name="topic"
-          required
-          minLength={3}
-          maxLength={ASSESSMENT_LIMITS.topic}
-          placeholder="Pointers and dynamic memory in C"
-        />
-      </Field>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field name="count" label="How many">
-          <Input name="count" type="number" min={1} max={max} defaultValue={Math.min(10, max)} required />
-        </Field>
-        <Field name="type" label="Type">
-          <NativeSelect name="type" defaultValue={types[0]}>
-            {types.map((type) => (
-              <NativeSelectOption key={type} value={type}>
-                {ITEM_LABEL[type]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field name="level" label="Level">
-          <NativeSelect name="level" defaultValue="mixed">
-            <NativeSelectOption value="mixed">Mixed (30/45/25)</NativeSelectOption>
-            {DIFFICULTIES.map((level) => (
-              <NativeSelectOption key={level} value={level}>
-                {cap(level)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-      </div>
-      {cos.length > 0 && (
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">Course outcomes</legend>
-          <div className="ring-border grid gap-2.5 rounded-md p-3 ring-1">
-            {cos.map((co) => (
-              <label key={co.id} className="flex items-start gap-2.5 text-[0.8125rem]">
-                <input
-                  type="checkbox"
-                  name="coIds[]"
-                  value={co.id}
-                  className="accent-foreground mt-0.5 size-4 shrink-0"
-                />
-                <span>
-                  <b className="font-semibold">{co.code}</b> {co.statement}
-                </span>
-              </label>
-            ))}
-          </div>
-          <FieldErrors name="coIds[]" />
-        </fieldset>
+      {cos.length > 0 ? (
+        <>
+          <DialogStep n={1}>
+            <Field name="topic" label="Topic">
+              <Input
+                name="topic"
+                required
+                minLength={3}
+                maxLength={ASSESSMENT_LIMITS.topic}
+                placeholder="Pointers and dynamic memory in C"
+              />
+            </Field>
+            <Field name="count" label="How many">
+              <NumberInput name="count" min={1} max={max} defaultValue={Math.min(10, max)} required unit="questions" />
+            </Field>
+            <Choice
+              name="type"
+              label="Type"
+              options={types.map((type) => ({ value: type, label: ITEM_LABEL[type] }))}
+              defaultValue={types[0]}
+            />
+            <Choice
+              name="level"
+              label="Level"
+              options={[
+                { value: 'mixed', label: 'A mix of all' },
+                ...DIFFICULTIES.map((level) => ({ value: level, label: cap(level) })),
+              ]}
+              defaultValue="mixed"
+            />
+          </DialogStep>
+          <DialogStep n={2}>
+            <Several
+              name="coIds[]"
+              label="Course outcomes"
+              optional
+              options={cos.map((co) => ({ value: co.id, label: co.code, detail: co.statement }))}
+            />
+            <p className="text-muted-foreground bg-muted/60 flex gap-2 rounded-md px-3 py-2 text-xs">
+              <InfoIcon className="size-4 shrink-0" />
+              Only the topic, the outcomes you pick and the level are sent. No student data leaves {BRAND.product}.
+            </p>
+          </DialogStep>
+        </>
+      ) : (
+        <>
+          <Field name="topic" label="Topic">
+            <Input
+              name="topic"
+              required
+              minLength={3}
+              maxLength={ASSESSMENT_LIMITS.topic}
+              placeholder="Pointers and dynamic memory in C"
+            />
+          </Field>
+          <Field name="count" label="How many">
+            <NumberInput name="count" min={1} max={max} defaultValue={Math.min(10, max)} required unit="questions" />
+          </Field>
+          <Choice
+            name="type"
+            label="Type"
+            options={types.map((type) => ({ value: type, label: ITEM_LABEL[type] }))}
+            defaultValue={types[0]}
+          />
+          <Choice
+            name="level"
+            label="Level"
+            options={[
+              { value: 'mixed', label: 'A mix of all' },
+              ...DIFFICULTIES.map((level) => ({ value: level, label: cap(level) })),
+            ]}
+            defaultValue="mixed"
+          />
+          <p className="text-muted-foreground bg-muted/60 flex gap-2 rounded-md px-3 py-2 text-xs">
+            <InfoIcon className="size-4 shrink-0" />
+            Only the topic, the outcomes you pick and the level are sent. No student data leaves {BRAND.product}.
+          </p>
+        </>
       )}
-      <p className="text-muted-foreground bg-muted/60 flex gap-2 rounded-md px-3 py-2 text-xs">
-        <InfoIcon className="size-4 shrink-0" />
-        Only the topic, the outcomes you pick and the level are sent. No student data leaves {BRAND.product}.
-      </p>
     </FormDialog>
   );
 }

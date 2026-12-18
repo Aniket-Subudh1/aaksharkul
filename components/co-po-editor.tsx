@@ -92,19 +92,16 @@ export function CoPoEditor({
   return (
     <div className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <p className="text-muted-foreground text-[0.8125rem]">
-          Click a cell to change it: – → 1 → 2 → 3. Keys 0–3 work too. Changes are saved together.
-        </p>
+        <span
+          role="status"
+          className={cn(
+            'text-[0.8125rem] tabular-nums',
+            unsaved ? 'text-warning font-medium' : 'text-muted-foreground',
+          )}
+        >
+          {unsaved === 0 ? 'Nothing changed yet' : `${unsaved} change${unsaved === 1 ? '' : 's'} not saved yet`}
+        </span>
         <span className="flex items-center gap-2">
-          <span
-            role="status"
-            className={cn(
-              'text-[0.8125rem] tabular-nums',
-              unsaved ? 'text-warning font-medium' : 'text-muted-foreground',
-            )}
-          >
-            {unsaved === 0 ? 'No unsaved changes' : `${unsaved} unsaved change${unsaved === 1 ? '' : 's'}`}
-          </span>
           {suggest && (
             <Button type="button" variant="outline" size="sm" disabled={asking} onClick={() => ask(suggest)}>
               {asking ? <CircleNotchIcon className="animate-spin" /> : <SparkleIcon />}
@@ -112,7 +109,7 @@ export function CoPoEditor({
             </Button>
           )}
           <Button type="button" variant="outline" size="sm" disabled={unsaved === 0} onClick={discard}>
-            <ArrowCounterClockwiseIcon /> Discard
+            <ArrowCounterClockwiseIcon /> Start again
           </Button>
         </span>
       </div>
@@ -198,7 +195,7 @@ export function CoPoEditor({
             <SparkleIcon className="size-4" /> Suggested by AI — review, then Save mapping
           </p>
           <p className="text-muted-foreground text-xs">
-            The marked cells are the AI’s; nothing is saved until you press Save mapping, and Discard puts the saved
+            The marked cells are the AI’s; nothing is saved until you press Save mapping, and Start again puts the saved
             grid back.
           </p>
           {suggestion.cells.length === 0 ? (

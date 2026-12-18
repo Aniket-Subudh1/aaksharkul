@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
+import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { NewAssessmentDialog } from '@/components/new-assessment-dialog';
@@ -11,7 +12,6 @@ import { Section } from '@/components/section';
 import { AssessmentMenu, ModeChip, STATE_LABEL, StudentList } from '@/components/assessment-lists';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { modeOn } from '@/lib/domain/modules';
@@ -61,22 +61,26 @@ async function Assessments({
       submitLabel="Search"
       search={{ name: 'q', label: 'Search assessments', placeholder: 'Search assessments', defaultValue: q }}
     >
-      <NativeSelect name="mode" aria-label="Type" defaultValue={mode ?? ''}>
-        <NativeSelectOption value="">All types</NativeSelectOption>
-        {ASSESSMENT_MODES.filter((m) => modeOn(m, modules)).map((m) => (
-          <NativeSelectOption key={m} value={m}>
-            {MODE_LABEL[m]}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      <NativeSelect name="state" aria-label="Status" defaultValue={state ?? ''}>
-        <NativeSelectOption value="">Any status</NativeSelectOption>
-        {list.view === 'teacher' && <NativeSelectOption value="draft">Draft</NativeSelectOption>}
-        <NativeSelectOption value="upcoming">Not open yet</NativeSelectOption>
-        <NativeSelectOption value="open">Open</NativeSelectOption>
-        <NativeSelectOption value="closed">Closed</NativeSelectOption>
-        <NativeSelectOption value="results">Results published</NativeSelectOption>
-      </NativeSelect>
+      <FilterChoice
+        name="mode"
+        label="Type"
+        all="All types"
+        options={ASSESSMENT_MODES.filter((m) => modeOn(m, modules)).map((m) => ({ value: m, label: MODE_LABEL[m] }))}
+        defaultValue={mode}
+      />
+      <FilterChoice
+        name="state"
+        label="Status"
+        all="Any status"
+        options={[
+          ...(list.view === 'teacher' ? [{ value: 'draft', label: 'Draft' }] : []),
+          { value: 'upcoming', label: 'Not open yet' },
+          { value: 'open', label: 'Open' },
+          { value: 'closed', label: 'Closed' },
+          { value: 'results', label: 'Results published' },
+        ]}
+        defaultValue={state}
+      />
     </FilterForm>
   );
   if (list.view === 'student') {
@@ -156,7 +160,10 @@ function TeacherTable({
           header: 'Assessment',
           cell: (row: TeacherRow) => (
             <span className="grid min-w-48 gap-1">
-              <Link href={`${base}/${row.id}/edit`} className="font-medium hover:underline">
+              <Link
+                href={`${base}/${row.id}/edit`}
+                className="inline-flex min-h-6 items-center font-medium hover:underline"
+              >
                 {row.title}
               </Link>
               <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">

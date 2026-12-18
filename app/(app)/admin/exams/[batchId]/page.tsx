@@ -16,6 +16,7 @@ import {
 } from '../actions';
 import { ActionForm, Field } from '@/components/action-form';
 import { AutoRefresh } from '@/components/auto-refresh';
+import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
@@ -25,7 +26,6 @@ import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
 import { requireModule } from '@/lib/auth/modules';
@@ -73,6 +73,8 @@ async function BatchExams({
   const allLocked = courses.length > 0 && locked.length === courses.length;
   const marksBack = allLocked && locked.every((c) => c.endSem >= c.students);
   const { counts } = view.sheets;
+  // The first step still to do has the main button; the others' are outlined.
+  const now = !allLocked ? 1 : !view.exportRun ? 2 : !marksBack ? 3 : 4;
   return (
     <>
       <PageHeader
@@ -89,13 +91,12 @@ async function BatchExams({
         }
       >
         <FilterForm action={`/admin/exams/${view.batch.id}`}>
-          <NativeSelect name="term" aria-label="Term" defaultValue={view.term.id}>
-            {view.terms.map((t) => (
-              <NativeSelectOption key={t.id} value={t.id}>
-                {t.label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <FilterChoice
+            name="term"
+            label="Term"
+            options={view.terms.map((t) => ({ value: t.id, label: t.label }))}
+            defaultValue={view.term.id}
+          />
         </FilterForm>
       </PageHeader>
       <div className="grid gap-5">
@@ -116,6 +117,7 @@ async function BatchExams({
               <ActionForm
                 action={lockCompleteCourses}
                 submitLabel="Lock the complete courses"
+                submitVariant={now === 1 ? 'default' : 'outline'}
                 successMessage="Locking…"
                 confirm={{
                   title: 'Lock the complete courses?',
@@ -145,7 +147,7 @@ async function BatchExams({
           }
           action={
             locked.length > 0 && (
-              <Button variant="outline" asChild>
+              <Button variant={now === 2 ? 'default' : 'outline'} asChild>
                 <a href={`/api/exports/internal-marks?termId=${view.term.id}&batchId=${view.batch.id}`}>
                   <DownloadSimpleIcon />
                   Download the file (CSV)
@@ -171,8 +173,9 @@ async function BatchExams({
               ? 'Waiting for the exam section’s file.'
               : 'Upload the file you sent, with the external marks filled in.'
           }
+          action={locked.length > 0 && <UploadDialog view={view} main={now === 3} />}
         >
-          {locked.length > 0 && <Upload view={view} />}
+          {locked.length > 0 && <Uploaded view={view} />}
         </Step>
         <Step
           n={4}
@@ -191,7 +194,7 @@ async function BatchExams({
                 ? `Worked out ${formatDateTime(view.sheetRun.at)}. Students see nothing until you publish.`
                 : 'After every course is locked and the marks are back.'
           }
-          action={<SheetActions view={view} />}
+          action={<SheetActions view={view} main={now === 4} />}
         >
           {view.sheetRun?.status === 'running' && <AutoRefresh seconds={5} />}
           {view.sheetRun?.status === 'failed' && (
@@ -403,7 +406,7 @@ function LockButton({ course }: { course: BatchCourse }) {
       <input type="hidden" name="offeringId" value={course.id} />
       {course.incomplete.length > 0 && (
         <ul className="divide-border/70 ring-border/70 divide-y rounded-md px-3 text-[0.8125rem] ring-1">
-          {course.incomplete.map((s) => (
+          {course.incomplete.slice(0, SHOWN).map((s) => (
             <li key={s.studentId} className="flex items-start justify-between gap-3 py-2.5">
               <span className="grid">
                 <span className="font-semibold">{s.name}</span>
@@ -412,8 +415,10 @@ function LockButton({ course }: { course: BatchCourse }) {
               <span className="text-warning max-w-64 text-right text-xs">{s.why}</span>
             </li>
           ))}
-          {missing > course.incomplete.length && (
-            <li className="text-muted-foreground py-2.5 text-xs">and {missing - course.incomplete.length} more</li>
+          {missing > Math.min(SHOWN, course.incomplete.length) && (
+            <li className="text-muted-foreground py-2.5 text-xs">
+              and {missing - Math.min(SHOWN, course.incomplete.length)} more
+            </li>
           )}
         </ul>
       )}
@@ -431,27 +436,44 @@ function LockButton({ course }: { course: BatchCourse }) {
   );
 }
 
-function Upload({ view }: { view: ExamBatch }) {
+// The students a Lock window names, so it stays one screen; the rest are counted.
+const SHOWN = 4;
+
+function UploadDialog({ view, main }: { view: ExamBatch; main: boolean }) {
+  return (
+    <FormDialog
+      trigger={<Button variant={main ? 'default' : 'outline'}>Upload the file</Button>}
+      icon={<PageIcon name="exams" className="size-8" />}
+      title="Bring back the marks"
+      description="Nothing is saved unless every row is right."
+      action={importEndSem}
+      submitLabel="Upload"
+      successMessage="Marks saved."
+    >
+      <input type="hidden" name="termId" value={view.term.id} />
+      <input type="hidden" name="batchId" value={view.batch.id} />
+      <Field
+        name="file"
+        label="The exam section’s file"
+        hint="Each external column holds a mark, AB for absent, or nothing where the course has no such part. The other columns are not read."
+      >
+        <Input name="file" type="file" accept=".csv,text/csv" required />
+      </Field>
+      <Button asChild variant="outline" size="sm" className="w-fit">
+        <a href="/samples/exam-marks.csv" download>
+          <DownloadSimpleIcon /> Download a sample
+        </a>
+      </Button>
+    </FormDialog>
+  );
+}
+
+// What the last upload did, and the courses that still wait for external marks.
+function Uploaded({ view }: { view: ExamBatch }) {
   const run = view.importRun;
   const waiting = view.courses.filter((c) => c.locked && c.endSem < c.students);
   return (
     <>
-      <ActionForm action={importEndSem} submitLabel="Upload" successMessage="Marks saved.">
-        <input type="hidden" name="termId" value={view.term.id} />
-        <input type="hidden" name="batchId" value={view.batch.id} />
-        <Button asChild variant="outline" size="sm" className="w-fit">
-          <a href="/samples/exam-marks.csv" download>
-            <DownloadSimpleIcon /> Download sample CSV
-          </a>
-        </Button>
-        <Field
-          name="file"
-          label="The exam section’s file"
-          hint="Each external column holds a mark, AB for absent, or nothing where the course has no such part. The other columns are not read. Nothing is saved unless every row is right."
-        >
-          <Input name="file" type="file" accept=".csv,text/csv" required />
-        </Field>
-      </ActionForm>
       {run?.status === 'failed' && (
         <div className="bg-destructive/5 ring-destructive/20 grid gap-2 rounded-md p-3.5 ring-1">
           <div className="grid gap-0.5">
@@ -509,7 +531,7 @@ function Upload({ view }: { view: ExamBatch }) {
   );
 }
 
-function SheetActions({ view }: { view: ExamBatch }) {
+function SheetActions({ view, main }: { view: ExamBatch; main: boolean }) {
   const { counts } = view.sheets;
   const ids = (
     <>
@@ -549,6 +571,7 @@ function SheetActions({ view }: { view: ExamBatch }) {
         <ActionForm
           action={publishGradeSheets}
           submitLabel={`Publish ${plural(counts.draft, 'grade sheet')}`}
+          submitVariant={main ? 'default' : 'outline'}
           successMessage="Published."
           confirm={{
             title: `Publish ${plural(counts.draft, 'grade sheet')}?`,

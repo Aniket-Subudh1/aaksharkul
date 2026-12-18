@@ -6,6 +6,7 @@ import { ArrowLeftIcon, PaperPlaneTiltIcon, WarningIcon } from '@phosphor-icons/
 import { z } from 'zod';
 import { publishResults } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { ActionForm } from '@/components/action-form';
+import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { PageIcon } from '@/components/page-icon';
@@ -14,7 +15,6 @@ import { STATE_LABEL } from '@/components/assessment-lists';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { listSubmissions, type HandIns } from '@/lib/data/assessments';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { formatDateTime, initials, statusTone } from '@/lib/format';
@@ -132,17 +132,27 @@ export async function HandInsView({
             defaultValue: q,
           }}
         >
-          <NativeSelect name="status" aria-label="Status" defaultValue={status ?? ''}>
-            <NativeSelectOption value="">All hand-ins</NativeSelectOption>
-            <NativeSelectOption value="to_grade">To grade</NativeSelectOption>
-            <NativeSelectOption value="graded">Graded</NativeSelectOption>
-            <NativeSelectOption value="in_progress">Still writing</NativeSelectOption>
-          </NativeSelect>
-          <NativeSelect name="late" aria-label="Late" defaultValue={late ?? ''}>
-            <NativeSelectOption value="">Late or on time</NativeSelectOption>
-            <NativeSelectOption value="late">Late</NativeSelectOption>
-            <NativeSelectOption value="on_time">On time</NativeSelectOption>
-          </NativeSelect>
+          <FilterChoice
+            name="status"
+            label="Status"
+            all="All hand-ins"
+            options={[
+              { value: 'to_grade', label: 'To grade' },
+              { value: 'graded', label: 'Graded' },
+              { value: 'in_progress', label: 'Still writing' },
+            ]}
+            defaultValue={status}
+          />
+          <FilterChoice
+            name="late"
+            label="Late"
+            all="Late or on time"
+            options={[
+              { value: 'late', label: 'Late' },
+              { value: 'on_time', label: 'On time' },
+            ]}
+            defaultValue={late}
+          />
         </FilterForm>
         <DataTable
           bare
@@ -254,7 +264,7 @@ export async function HandInsView({
               cell: (row) =>
                 row.status === 'in_progress' ? null : (
                   <Button asChild variant="outline" size="sm">
-                    <Link href={`${base}/${row.id}`}>
+                    <Link href={`${base}/${row.id}${row.status === 'submitted' && list.canTeach ? '?edit=1' : ''}`}>
                       {row.status === 'submitted' && list.canTeach ? 'Grade' : 'Open'}
                     </Link>
                   </Button>

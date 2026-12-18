@@ -435,7 +435,6 @@ const TABLE: Record<string, Entry> = {
     b: (c) => courses.getOfferingCourse(id(c.B.offering)),
   },
   'courses.escapeRegex': { skip: pure },
-  'courses.listFacultyMatches': { a: () => courses.listFacultyMatches('User') },
   'engagement-views.getStudentEngagement': {
     a: (c) => engagementViews.getStudentEngagement(id(c.A.offering), id(c.A.student)),
     b: async (c) => [

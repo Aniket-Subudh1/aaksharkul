@@ -40,6 +40,7 @@ import {
 } from '../actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { FileUpload } from '@/components/file-upload';
+import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
 import { LessonThumb } from '@/components/lesson-thumb';
 import { LinkSpinner } from '@/components/link-spinner';
@@ -51,7 +52,6 @@ import { RowMenu } from '@/components/row-menu';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { VideoPlayer } from '@/components/video-player';
 import {
@@ -218,24 +218,19 @@ function Editor({ lesson, content, activity }: { lesson: LessonDetail; content: 
                   title="Edit lesson"
                   description="Change the title, the module it sits in, or what students read with it."
                   action={updateLesson}
-                  submitLabel="Save"
+                  submitLabel="Save changes"
                   successMessage="Lesson saved."
                 >
                   {ids}
-                  <div className="grid gap-5 sm:grid-cols-[1fr_16rem]">
-                    <Field name="title" label="Title">
-                      <Input name="title" defaultValue={lesson.title} maxLength={160} required />
-                    </Field>
-                    <Field name="moduleId" label="Module">
-                      <NativeSelect name="moduleId" defaultValue={lesson.moduleId} required>
-                        {content.modules.map((m, i) => (
-                          <NativeSelectOption key={m.id} value={m.id}>
-                            {i + 1}. {m.title}
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelect>
-                    </Field>
-                  </div>
+                  <Field name="title" label="Title">
+                    <Input name="title" defaultValue={lesson.title} maxLength={160} required />
+                  </Field>
+                  <Choice
+                    name="moduleId"
+                    label="Module"
+                    options={content.modules.map((m, i) => ({ value: m.id, label: `${i + 1}. ${m.title}` }))}
+                    defaultValue={lesson.moduleId}
+                  />
                   {lesson.kind === 'link' && (
                     <Field name="url" label="Link" hint="The full address, starting with https://">
                       <Input name="url" inputMode="url" defaultValue={lesson.url ?? ''} required />

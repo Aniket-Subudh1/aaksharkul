@@ -12,6 +12,7 @@ import { DataTable, EmptyState } from '@/components/data-table';
 import { PageIcon } from '@/components/page-icon';
 import { PrintButton } from '@/components/print-button';
 import { Section } from '@/components/section';
+import { TabNav } from '@/components/tab-nav';
 import { Progress } from '@/components/ui/progress';
 import { requireModule } from '@/lib/auth/modules';
 import { getOfferingAttainment, type AttainmentRecord, type OfferingAttainmentView } from '@/lib/data/attainment-views';
@@ -21,8 +22,11 @@ import { formatDateTime, formatMarks, formatPct } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Outcomes' };
 
-// The dialog to show: co, co-<id> (URL-driven, M03b).
-const Search = z.object({ new: z.string().max(60).optional().catch(undefined) });
+// The dialog to show: co, co-<id>, mapping (URL-driven, M03b); and, where attainment is worked out, which part is open.
+const Search = z.object({
+  new: z.string().max(60).optional().catch(undefined),
+  view: z.enum(['attainment', 'outcomes']).catch('attainment'),
+});
 
 export default function OutcomesPage({ params, searchParams }: PageProps<'/courses/[offeringId]/outcomes'>) {
   return <Outcomes params={params} searchParams={searchParams} />;
@@ -38,7 +42,7 @@ async function Outcomes({
   await connection();
   await requireModule('outcomes');
   const { offeringId } = await params;
-  const { new: open } = Search.parse(await searchParams);
+  const { new: open, view } = Search.parse(await searchParams);
   const [course, attainment] = await Promise.all([getOfferingCourse(offeringId), getOfferingAttainment(offeringId)]);
   if (course.mode !== 'credit') {
     return (
@@ -49,18 +53,33 @@ async function Outcomes({
     );
   }
   // M09 (mock-up A1 A): attainment first for whoever teaches or oversees the class; students see the tab as before.
+  // Once it is worked out, the outcomes and their mapping are a second part, so neither makes the other a long page;
+  // a dialog opens there.
+  const path = `/courses/${offeringId}/outcomes`;
+  const parts = attainment?.record
+    ? [
+        { href: path, label: 'Attainment' },
+        { href: `${path}?view=outcomes`, label: 'Course outcomes' },
+      ]
+    : null;
+  const showing = parts && !open ? view : 'outcomes';
   return (
     <div className="grid gap-5">
-      {attainment && <Attainment offeringId={offeringId} course={course} view={attainment} />}
-      <div className="print:hidden">
-        <CourseOutcomes
-          course={course}
-          outcomes={course.outcomes}
-          base={`/courses/${offeringId}/outcomes`}
-          open={open}
-          offeringId={offeringId}
-        />
-      </div>
+      {parts && <TabNav tabs={parts} open={parts[showing === 'attainment' ? 0 : 1]?.href} />}
+      {attainment && (!parts || showing === 'attainment') && (
+        <Attainment offeringId={offeringId} course={course} view={attainment} />
+      )}
+      {showing === 'outcomes' && (
+        <div className="print:hidden">
+          <CourseOutcomes
+            course={course}
+            outcomes={course.outcomes}
+            base={parts ? `${path}?view=outcomes` : path}
+            open={open}
+            offeringId={offeringId}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -117,6 +136,7 @@ function Attainment({
       </Section>
       {record && (
         <Section
+          fold
           icon={<PageIcon name="outcomes" className="size-8" />}
           title="Outcomes reached"
           description="Each PO and PSO from the COs that map to it, weighted by level. The grid is the mapping this was worked out with."

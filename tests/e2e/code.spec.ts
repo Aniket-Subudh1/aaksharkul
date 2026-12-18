@@ -41,8 +41,7 @@ test('a teacher sets a code question; a student runs the sample test and hands i
   const question = faculty.getByRole('dialog', { name: /· Code$/ });
   await question.locator('.ProseMirror').first().click();
   await faculty.keyboard.type('Print the line you read.');
-  await question.getByLabel('Marks', { exact: true }).fill('5');
-  await question.getByRole('checkbox', { name: /CO1/ }).check();
+  await question.getByRole('button', { name: 'Next' }).click();
   await expect(question.getByRole('checkbox', { name: 'C (GCC 9.2.0)' })).toBeChecked();
   await question.getByLabel('Test 1 input').fill('hello');
   await question.getByLabel('Test 1 expected output').fill('hello');
@@ -50,6 +49,9 @@ test('a teacher sets a code question; a student runs the sample test and hands i
   await question.getByLabel('Test 2 expected output').fill('world');
   // The second test starts hidden.
   await expect(question.locator('input[name="caseHidden[]"]').nth(1)).toBeChecked();
+  await question.getByRole('button', { name: 'Next' }).click();
+  await question.getByLabel('Marks', { exact: true }).fill('5');
+  await question.getByRole('checkbox', { name: /CO1/ }).check();
   await question.getByRole('button', { name: 'Save question' }).click();
   await expect(question).toBeHidden();
   await faculty.getByRole('button', { name: 'Publish' }).click();
@@ -81,7 +83,7 @@ test('a teacher sets a code question; a student runs the sample test and hands i
     .getByRole('row', { name: /Student 04/ })
     .getByRole('link', { name: /Open|Grade/ })
     .click();
-  await expect(faculty).toHaveURL(/\/grade\/[a-f\d]{24}$/);
+  await expect(faculty).toHaveURL(/\/grade\/[a-f\d]{24}(\?edit=1)?$/);
   await expect(async () => {
     await faculty.reload();
     await expect(faculty.getByText('Code tested on every test', { exact: false })).toBeVisible({ timeout: 2_000 });

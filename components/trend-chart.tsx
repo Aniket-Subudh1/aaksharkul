@@ -12,7 +12,7 @@ const TONE: Record<Trend, string> = {
 // The trend as a line: the published percentages, oldest first, on 0–100 %, with a sentence for screen
 // readers.
 export function TrendChart({ points, trend, wide = false }: { points: number[]; trend: Trend; wide?: boolean }) {
-  const [w, h, pad] = wide ? [300, 120, 16] : [64, 20, 2];
+  const [w, h, pad] = wide ? [300, 80, 16] : [64, 20, 2];
   const xy = points.map((p, i) => [
     pad + (points.length === 1 ? (w - 2 * pad) / 2 : (i * (w - 2 * pad)) / (points.length - 1)),
     h - pad - (Math.min(100, Math.max(0, p)) / 100) * (h - 2 * pad),

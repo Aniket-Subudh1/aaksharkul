@@ -29,6 +29,7 @@ import {
   SIGNAL_LABEL,
   statusTone,
   TREND_LABEL,
+  wordLabel,
 } from '@/lib/format';
 import { ENGAGEMENT_SIGNALS, type EngagementSignal } from '@/lib/schemas/engagement';
 
@@ -64,7 +65,7 @@ async function StudentEngagement({
   const period = `${formatDate(istDateToDate(view.window.firstDay))} – ${formatDate(istDateToDate(view.window.lastDay))}`;
   const summary = explain && live ? await explainStudentEngagement(view) : null;
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-3 sm:gap-5">
       <div>
         <Button asChild variant="ghost" size="sm" className="-ml-2">
           <Link href={`/courses/${offeringId}/people`}>
@@ -83,7 +84,7 @@ async function StudentEngagement({
           {live ? (
             <EngagementMark score={live.score} band={live.band} trend={live.trend} />
           ) : (
-            <Badge variant={statusTone(student.status)}>{student.status}</Badge>
+            <Badge variant={statusTone(student.status)}>{wordLabel(student.status)}</Badge>
           )}
         </div>
         <p className="text-muted-foreground text-xs">
@@ -105,113 +106,27 @@ async function StudentEngagement({
         </Alert>
       )}
 
-      <Section
-        icon={<PageIcon name="engagement" className="size-8" />}
-        title="Daily activity"
-        description="Minutes of video and live class on each day of the period."
-      >
-        <BarChart
-          data={view.daily.map((d) => ({ label: String(Number(d.day.slice(8))), value: d.minutes }))}
-          max={Math.max(60, ...view.daily.map((d) => d.minutes))}
-          ticks={[0, Math.max(60, ...view.daily.map((d) => d.minutes))]}
-          name="Active minutes"
-          unit=" min"
-          summary={`${view.daily.reduce((sum, d) => sum + d.minutes, 0)} minutes in all, on ${view.daily.filter((d) => d.minutes > 0).length} of ${view.daily.length} days, ${period}.`}
-        />
-      </Section>
-
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Section
-          icon={<PageIcon name="attendance" className="size-8" />}
-          title="Live classes"
-          description="The classes in this period with attendance taken."
-        >
-          {view.classes.length === 0 ? (
-            <p className="text-muted-foreground text-[0.8125rem]">No live class with attendance in this period.</p>
-          ) : (
-            <ul className="divide-border/70 grid divide-y text-[0.8125rem]">
-              {view.classes.map((c) => (
-                <li key={c.at.toISOString()} className="flex items-center justify-between gap-3 py-2">
-                  <span className="grid min-w-0">
-                    <span className="truncate font-medium">{c.title}</span>
-                    <span className="text-muted-foreground text-xs">{formatDateTime(c.at)}</span>
-                  </span>
-                  <Badge variant={c.present ? 'success' : 'danger'}>{c.present ? 'present' : 'absent'}</Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-
-        <Section
-          icon={<PageIcon name="assignment" className="size-8" />}
-          title="Assessments"
-          description="The assessments that closed in this period, and when they were handed in."
-        >
-          {view.assessments.length === 0 ? (
-            <p className="text-muted-foreground text-[0.8125rem]">No assessment closed in this period.</p>
-          ) : (
-            <ul className="divide-border/70 grid divide-y text-[0.8125rem]">
-              {view.assessments.map((a) => {
-                const state = !a.handedInAt ? 'missing' : a.handedInAt <= a.closesAt ? 'on time' : 'late';
-                return (
-                  <li
-                    key={`${a.title}-${a.closesAt.toISOString()}`}
-                    className="flex items-center justify-between gap-3 py-2"
-                  >
-                    <span className="grid min-w-0">
-                      <span className="truncate font-medium">{a.title}</span>
-                      <span className="text-muted-foreground text-xs">
-                        Closed {formatDateTime(a.closesAt)}
-                        {a.handedInAt && ` · handed in ${formatDateTime(a.handedInAt)}`}
-                      </span>
-                    </span>
-                    <Badge variant={state === 'on time' ? 'success' : state === 'late' ? 'warning' : 'outline'}>
-                      {state === 'missing' ? 'not handed in' : state}
-                    </Badge>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Section>
-      </div>
-
-      <Section
-        icon={<PageIcon name="video" className="size-8" />}
-        title="Videos"
-        description="How much of each published video they have watched, since the course began."
-      >
-        {view.videos.length === 0 ? (
-          <p className="text-muted-foreground text-[0.8125rem]">No video lesson is published yet.</p>
-        ) : (
-          <ul className="grid gap-2.5 text-[0.8125rem] sm:grid-cols-2">
-            {view.videos.map((v, i) => {
-              const pct = Math.round((100 * v.watchedSec) / v.durationSec);
-              return (
-                <li key={`${i}-${v.title}`} className="grid gap-1">
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="truncate">{v.title}</span>
-                    <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                      {formatDuration(v.watchedSec)} of {formatDuration(v.durationSec)}
-                    </span>
-                  </span>
-                  <Progress
-                    value={pct}
-                    className="bg-muted h-1.5"
-                    aria-label={`${v.title}: ${formatPct(pct)} watched`}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Section>
-
-      {(view.marks || view.project) && (
-        <div className="grid gap-5 lg:grid-cols-2">
+      {/* On a computer two columns, each as tall as its own sections. */}
+      <div className="grid items-start gap-3 sm:gap-5 lg:grid-cols-2">
+        <div className="grid min-w-0 gap-3 sm:gap-5">
+          <Section
+            fold
+            icon={<PageIcon name="engagement" className="size-8" />}
+            title="Daily activity"
+            description="Minutes of video and live class on each day of the period."
+          >
+            <BarChart
+              data={view.daily.map((d) => ({ label: String(Number(d.day.slice(8))), value: d.minutes }))}
+              max={Math.max(60, ...view.daily.map((d) => d.minutes))}
+              ticks={[0, Math.max(60, ...view.daily.map((d) => d.minutes))]}
+              name="Active minutes"
+              unit=" min"
+              summary={`${view.daily.reduce((sum, d) => sum + d.minutes, 0)} minutes in all, on ${view.daily.filter((d) => d.minutes > 0).length} of ${view.daily.length} days, ${period}.`}
+            />
+          </Section>
           {view.marks && (
             <Section
+              fold
               icon={<PageIcon name="evaluation" className="size-8" />}
               title="Internal marks"
               description="Their latest published results and the internal marks worked out from them."
@@ -232,8 +147,97 @@ async function StudentEngagement({
               {view.marks.points.length > 0 && <TrendChart points={view.marks.points} trend={view.marks.trend} wide />}
             </Section>
           )}
+        </div>
+        <div className="grid min-w-0 gap-3 sm:gap-5">
+          <Section
+            fold
+            icon={<PageIcon name="video" className="size-8" />}
+            title="Videos"
+            description="How much of each published video they have watched, since the course began."
+          >
+            {view.videos.length === 0 ? (
+              <p className="text-muted-foreground text-[0.8125rem]">No video lesson is published yet.</p>
+            ) : (
+              <ul className="grid gap-2.5 text-[0.8125rem] sm:grid-cols-2 lg:grid-cols-1">
+                {view.videos.map((v, i) => {
+                  const pct = Math.round((100 * v.watchedSec) / v.durationSec);
+                  return (
+                    <li key={`${i}-${v.title}`} className="grid gap-1">
+                      <span className="flex items-baseline justify-between gap-3">
+                        <span className="truncate">{v.title}</span>
+                        <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                          {formatDuration(v.watchedSec)} of {formatDuration(v.durationSec)}
+                        </span>
+                      </span>
+                      <Progress
+                        value={pct}
+                        className="bg-muted h-1.5"
+                        aria-label={`${v.title}: ${formatPct(pct)} watched`}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
+          <Section
+            fold
+            icon={<PageIcon name="attendance" className="size-8" />}
+            title="Live classes"
+            description="The classes in this period with attendance taken."
+          >
+            {view.classes.length === 0 ? (
+              <p className="text-muted-foreground text-[0.8125rem]">No live class with attendance in this period.</p>
+            ) : (
+              <ul className="divide-border/70 grid divide-y text-[0.8125rem]">
+                {view.classes.map((c) => (
+                  <li key={c.at.toISOString()} className="flex items-center justify-between gap-3 py-2">
+                    <span className="grid min-w-0">
+                      <span className="truncate font-medium">{c.title}</span>
+                      <span className="text-muted-foreground text-xs">{formatDateTime(c.at)}</span>
+                    </span>
+                    <Badge variant={c.present ? 'success' : 'danger'}>{c.present ? 'present' : 'absent'}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+          <Section
+            fold
+            icon={<PageIcon name="assignment" className="size-8" />}
+            title="Assessments"
+            description="The assessments that closed in this period, and when they were handed in."
+          >
+            {view.assessments.length === 0 ? (
+              <p className="text-muted-foreground text-[0.8125rem]">No assessment closed in this period.</p>
+            ) : (
+              <ul className="divide-border/70 grid divide-y text-[0.8125rem]">
+                {view.assessments.map((a) => {
+                  const state = !a.handedInAt ? 'missing' : a.handedInAt <= a.closesAt ? 'on time' : 'late';
+                  return (
+                    <li
+                      key={`${a.title}-${a.closesAt.toISOString()}`}
+                      className="flex items-center justify-between gap-3 py-2"
+                    >
+                      <span className="grid min-w-0">
+                        <span className="truncate font-medium">{a.title}</span>
+                        <span className="text-muted-foreground text-xs">
+                          Closed {formatDateTime(a.closesAt)}
+                          {a.handedInAt && ` · handed in ${formatDateTime(a.handedInAt)}`}
+                        </span>
+                      </span>
+                      <Badge variant={state === 'on time' ? 'success' : state === 'late' ? 'warning' : 'outline'}>
+                        {state === 'missing' ? 'not handed in' : state}
+                      </Badge>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
           {view.project && (
             <Section
+              fold
               icon={<PageIcon name="code" className="size-8" />}
               title="Project"
               description="Their team's project, with its commits or its board."
@@ -248,12 +252,12 @@ async function StudentEngagement({
               <p className="flex flex-wrap items-center gap-2 text-[0.8125rem]">
                 <span className="font-medium">{view.project.title}</span>
                 <span className="text-muted-foreground">· due {formatDate(view.project.dueOn)}</span>
-                <Badge variant={statusTone(view.project.status)}>{view.project.status}</Badge>
+                <Badge variant={statusTone(view.project.status)}>{wordLabel(view.project.status)}</Badge>
               </p>
             </Section>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -318,14 +322,17 @@ function Signals({
         {ENGAGEMENT_SIGNALS.map((signal) => {
           const value = signals[signal];
           return (
-            <li key={signal} className="grid gap-1.5 sm:grid-cols-[11rem_1fr_9rem] sm:items-center sm:gap-4">
+            <li
+              key={signal}
+              className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 sm:grid-cols-[11rem_1fr_9rem] sm:items-center sm:gap-4"
+            >
               <span className="font-medium">
                 {SIGNAL_LABEL[signal]}{' '}
                 <span className="text-muted-foreground text-xs font-normal">
                   · weight {value === null ? 'shared out' : view.weights[signal]}
                 </span>
               </span>
-              <span className="text-muted-foreground">{behind[signal]}</span>
+              <span className="text-muted-foreground max-sm:order-1 max-sm:col-span-2">{behind[signal]}</span>
               <span className={cn('flex items-center gap-2', value === null && 'text-muted-foreground')}>
                 <Progress value={value === null ? 0 : 100 * value} className="bg-muted h-1.5 w-20" aria-hidden="true" />
                 <span className="tabular-nums">{value === null ? '—' : formatPct(Math.round(100 * value))}</span>

@@ -65,6 +65,17 @@ describe('Settings', () => {
     });
   });
 
+  it('keeps what a modal does not send: a part of the marking policy, the grades without their scale', async () => {
+    await signInAs(await makeUser({ presets: ['owner'] }));
+    const policy = (await getSettingsPage('evaluation')).value;
+    expect(await saveSettings(form({ key: 'evaluation', attendanceMinPct: '70' }))).toMatchObject({ ok: true });
+    expect((await getSettingsPage('evaluation')).value).toEqual({ ...policy, attendanceMinPct: 70 });
+
+    const grades = (await getSettingsPage('grading')).value;
+    expect(await saveSettings(form({ key: 'grading', absentGrade: 'AB' }))).toMatchObject({ ok: true });
+    expect((await getSettingsPage('grading')).value).toEqual({ ...grades, absentGrade: 'AB' });
+  });
+
   it('renames the workspace for whoever keeps its settings, and audits it', async () => {
     const owner = await makeUser({ presets: ['owner'] });
     await signInAs(owner);

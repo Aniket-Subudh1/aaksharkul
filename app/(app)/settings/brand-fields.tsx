@@ -53,16 +53,11 @@ export function BrandFields({ look, email, whatsapp }: { look: Look; email: stri
           label="Colour"
           hint="For headings and lines. Buttons stay dark, so they are always easy to read. Empty: our orange."
         >
+          {/* Both boxes sit in the field's one label, so each is named here: the label would name the first after all its words. */}
           <span className="flex gap-2">
-            <input
-              type="color"
-              aria-label="Pick a colour"
-              value={chosen ?? OURS}
-              onChange={(event) => setColour(event.target.value.toUpperCase())}
-              className="border-input bg-card h-9 w-11 shrink-0 cursor-pointer rounded-xl border p-1 pointer-coarse:h-11"
-            />
             <Input
               name="colour"
+              aria-label="Colour"
               value={colour}
               onChange={(event) => setColour(event.target.value)}
               maxLength={7}
@@ -71,12 +66,20 @@ export function BrandFields({ look, email, whatsapp }: { look: Look; email: stri
               placeholder={OURS}
               className="w-32 tabular-nums"
             />
+            <input
+              type="color"
+              aria-label="Pick a colour"
+              title="Pick a colour"
+              value={chosen ?? OURS}
+              onChange={(event) => setColour(event.target.value.toUpperCase())}
+              className="border-input bg-card h-9 w-11 shrink-0 cursor-pointer rounded-xl border p-1 pointer-coarse:h-11 pointer-coarse:w-13"
+            />
           </span>
         </Field>
         <Field name="email" label="E-mail for questions" hint="Where students write for help. Empty: the Owner's.">
           <Input name="email" type="email" autoComplete="off" spellCheck={false} defaultValue={email ?? ''} />
         </Field>
-        <Field name="whatsapp" label="WhatsApp number (optional)">
+        <Field name="whatsapp" label="WhatsApp number">
           <span className="relative block w-56">
             <span className="text-muted-foreground pointer-events-none absolute inset-y-0 left-3.5 grid place-items-center text-sm">
               +91

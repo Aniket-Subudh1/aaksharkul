@@ -63,17 +63,20 @@ export function BarChart({
         </ChartContainer>
       </div>
       <figcaption className="text-muted-foreground text-xs">{summary}</figcaption>
-      <table className="sr-only">
-        <caption>{name}</caption>
-        <tbody>
-          {data.map((datum, i) => (
-            <tr key={`${i}-${datum.label}`}>
-              <th scope="row">{datum.label}</th>
-              <td>{datum.value === null ? 'none' : `${datum.value}${unit}`}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {/* A table keeps its rows' height whatever its own size says, so the box round it is what hides it. */}
+      <div className="sr-only">
+        <table>
+          <caption>{name}</caption>
+          <tbody>
+            {data.map((datum, i) => (
+              <tr key={`${i}-${datum.label}`}>
+                <th scope="row">{datum.label}</th>
+                <td>{datum.value === null ? 'none' : `${datum.value}${unit}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }

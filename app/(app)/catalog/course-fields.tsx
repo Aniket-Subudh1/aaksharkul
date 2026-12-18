@@ -1,9 +1,10 @@
 import { Field } from '@/components/action-form';
+import { Choice } from '@/components/choice';
+import { NumberInput } from '@/components/number-input';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { Credits } from '@/lib/domain/catalog';
 
-// The fields of New course (/catalog) and Edit details (/catalog/[id]): code, title, T-P-Pj, status.
+// The fields of New course (/catalog) and Edit details (/catalog/[id]): title, code, credits, and once it exists, status.
 export function CourseFields({
   course,
   codeLocked = false,
@@ -13,49 +14,71 @@ export function CourseFields({
 }) {
   return (
     <>
-      <div className="grid gap-5 sm:grid-cols-[1fr_2fr]">
-        <Field
-          name="code"
-          label="Code"
-          hint={codeLocked ? 'Fixed: the course has been offered.' : 'As in the course list, such as CSE2101.'}
-        >
-          <Input name="code" required maxLength={20} defaultValue={course?.code ?? undefined} readOnly={codeLocked} />
+      <Field name="title" label="Title">
+        <Input
+          name="title"
+          required
+          maxLength={160}
+          defaultValue={course?.title}
+          placeholder="Data Structures with C"
+        />
+      </Field>
+      {codeLocked && course ? (
+        <div className="grid gap-1 text-sm">
+          <span className="font-medium">Code</span>
+          <span>
+            {course.code}
+            <span className="text-muted-foreground"> · fixed, because the course has been offered</span>
+          </span>
+          <input type="hidden" name="code" value={course.code ?? ''} />
+        </div>
+      ) : (
+        <Field name="code" label="Code">
+          <Input
+            name="code"
+            required
+            maxLength={20}
+            defaultValue={course?.code ?? undefined}
+            placeholder="CSE2101"
+            className="sm:w-56"
+          />
         </Field>
-        <Field name="title" label="Title">
-          <Input name="title" required maxLength={160} defaultValue={course?.title} />
-        </Field>
-      </div>
+      )}
       <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">Credits (T-P-Pj)</legend>
-        <p className="text-muted-foreground -mt-1 mb-1 text-xs">
-          Theory, practice and project credits, in steps of 0.5. A course with no credits at all (0-0-0) is a non-credit
-          course: videos and quizzes, without outcomes or marks.
-        </p>
-        <div className="grid grid-cols-3 gap-3">
+        <legend className="mb-2 text-sm font-medium">Credits</legend>
+        <div role="group" aria-label="Credits" className="grid grid-cols-3 gap-3 sm:w-80">
           {(['theory', 'practice', 'project'] as const).map((part) => (
             <Field key={part} name={part} label={part.charAt(0).toUpperCase() + part.slice(1)}>
-              <Input
+              <NumberInput
                 name={part}
-                type="number"
-                inputMode="decimal"
                 required
                 min={0}
                 max={30}
                 step={0.5}
                 defaultValue={course?.credits[part] ?? 0}
-                className="tabular-nums"
+                className="w-full"
               />
             </Field>
           ))}
         </div>
+        <p className="text-muted-foreground text-xs leading-relaxed">
+          With 0 in all three it is a non-credit course: videos and quizzes, without outcomes or marks.
+        </p>
       </fieldset>
-      <Field name="status" label="Status">
-        <NativeSelect name="status" defaultValue={course?.status ?? 'active'}>
-          <NativeSelectOption value="active">Active</NativeSelectOption>
-          <NativeSelectOption value="draft">Draft</NativeSelectOption>
-          <NativeSelectOption value="archived">Archived</NativeSelectOption>
-        </NativeSelect>
-      </Field>
+      {course ? (
+        <Choice
+          name="status"
+          label="Status"
+          options={[
+            { value: 'active', label: 'Active' },
+            { value: 'draft', label: 'Draft' },
+            { value: 'archived', label: 'Archived' },
+          ]}
+          defaultValue={course.status}
+        />
+      ) : (
+        <input type="hidden" name="status" value="active" />
+      )}
     </>
   );
 }

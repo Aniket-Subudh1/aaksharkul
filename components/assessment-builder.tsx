@@ -41,15 +41,19 @@ import {
   updateAssessmentSettings,
 } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { copyToBank } from '@/app/(app)/tests/bank/actions';
-import { createLink, deleteLink, inviteToTest, setLinkActive } from '@/app/(app)/tests/actions';
+import { createLink, deleteLink, setLinkActive } from '@/app/(app)/tests/actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { AiDraftDialog } from '@/components/ai-draft-dialog';
 import { ModeChip, STATE_LABEL } from '@/components/assessment-lists';
 import { BloomChip } from '@/components/bloom-chip';
+import { Choice, Several } from '@/components/choice';
 import { CopyButton } from '@/components/copy-button';
-import { ChipInput } from '@/components/chip-input';
-import { FormDialog } from '@/components/form-dialog';
+import { DialogStep, FormDialog } from '@/components/form-dialog';
+import { InviteToTest } from '@/components/invite-to-test';
+import { MoreOptions } from '@/components/more-options';
+import { MoreRows } from '@/components/more-rows';
 import { CountsTowardField, istLocal } from '@/components/new-assessment-dialog';
+import { NumberInput } from '@/components/number-input';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { QuestionDialog, TYPE_ICON } from '@/components/question-dialog';
 import { RichTextEditor } from '@/components/rich-text-editor';
@@ -57,10 +61,10 @@ import { RichTextView } from '@/components/rich-text-view';
 import { RowMenu } from '@/components/row-menu';
 import { Section } from '@/components/section';
 import { SortableList } from '@/components/sortable-list';
+import { TabNav } from '@/components/tab-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { getBuilder, type Builder, type BuilderSection, type TeacherItem } from '@/lib/data/assessments';
 import { pickFromBank, type BankRow } from '@/lib/data/bank';
 import { listLinks, type ShareLink } from '@/lib/data/test-links';
@@ -85,7 +89,18 @@ const Search = z.object({
   // The "Add from the bank" dialog's own search (TP-05).
   bq: z.string().trim().max(80).optional().catch(undefined),
   btopic: z.string().trim().max(60).optional().catch(undefined),
+  tab: z.enum(['settings', 'share']).optional().catch(undefined),
 });
+
+// The tab a dialog belongs to, so that a link to the dialog alone opens it over its own.
+const tabOf = (dialog: string | undefined) =>
+  dialog === undefined
+    ? undefined
+    : ['settings', 'proctoring', 'results', 'instructions'].includes(dialog)
+      ? 'settings'
+      : dialog === 'link' || dialog === 'extra' || dialog.startsWith('invite-')
+        ? 'share'
+        : undefined;
 
 // T4 ("Builder A", M04 decision 3): questions are rows, each edited in its own dialog; Settings and Instructions beside
 // them; a readiness strip above Publish. A head of department reads it with no controls. Shared by a course's
@@ -99,12 +114,13 @@ export async function AssessmentBuilder({
 }) {
   await connection();
   const { offeringId, aid } = await params;
-  const { new: open, bq, btopic } = Search.parse(await searchParams);
+  const { new: open, bq, btopic, tab: asked } = Search.parse(await searchParams);
+  const tab = asked ?? tabOf(open);
   const b = await getBuilder(aid);
   if (b.offeringId !== (offeringId ?? null)) notFound();
   const a = b.assessment;
   const base = `${b.path}/edit`;
-  const here = (name: string) => `${base}?new=${name}`;
+  const here = (name: string) => `${base}?${new URLSearchParams({ ...(tab && { tab }), new: name })}`;
   const editQuestions = b.canEdit && !b.locked;
   const ref = <input type="hidden" name="assessmentId" value={aid} />;
   const course = b.offeringId !== null;
@@ -264,7 +280,15 @@ export async function AssessmentBuilder({
         )}
       </section>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <TabNav
+        open={tab ? `${base}?tab=${tab}` : base}
+        tabs={[
+          { href: base, label: 'Questions', count: a.questions },
+          { href: `${base}?tab=settings`, label: 'Settings' },
+          ...(b.canEdit ? [{ href: `${base}?tab=share`, label: 'Sharing', count: links.length }] : []),
+        ]}
+      />
+      {tab === undefined && (
         <div className="grid min-w-0 gap-4">
           <Sections b={b} editable={editQuestions} here={here} />
           <Section
@@ -298,7 +322,7 @@ export async function AssessmentBuilder({
                     </ActionForm>
                   )}
                   {createWithAi && (
-                    <Button asChild size="sm">
+                    <Button asChild size="sm" variant="outline">
                       <Link href={here('ai')} scroll={false}>
                         <SparkleIcon /> Create with AI
                       </Link>
@@ -342,8 +366,9 @@ export async function AssessmentBuilder({
             )}
           </Section>
         </div>
-
-        <div className="grid gap-4">
+      )}
+      {tab === 'settings' && (
+        <div className="grid items-start gap-4 lg:grid-cols-2">
           <Section
             icon={<PageIcon name="settings" className="size-8" />}
             title="Settings"
@@ -365,17 +390,8 @@ export async function AssessmentBuilder({
                 ['Closes', formatDateTime(a.closesAt)],
                 ['Late hand-ins', a.lateUntil ? `Until ${formatDateTime(a.lateUntil)}` : 'Not allowed'],
                 ['Time limit', a.durationMin ? formatDuration(a.durationMin * 60) : 'None'],
-                ['Attempts', a.attemptsAllowed === 1 ? '1' : `${a.attemptsAllowed} · ${a.attemptPolicy} counts`],
-                [
-                  'Shuffle',
-                  a.shuffleItems && a.shuffleOptions
-                    ? 'Questions and options'
-                    : a.shuffleItems
-                      ? 'Questions'
-                      : a.shuffleOptions
-                        ? 'Options'
-                        : 'No',
-                ],
+                ['Attempts', attemptsText(a)],
+                ['Shuffle', shuffleText(a)],
               ].map(([label, value]) => (
                 <div
                   key={label}
@@ -389,11 +405,8 @@ export async function AssessmentBuilder({
           </Section>
           {b.has.proctoring && <Proctoring b={b} here={here} />}
           <ResultRules b={b} here={here} />
-          {b.canEdit && (
-            <ShareLinks links={links} qr={qr} here={here} aid={aid} draft={a.status === 'draft'} course={course} />
-          )}
-          {b.canEdit && <ExtraTime b={b} />}
           <Section
+            fold
             icon={<PageIcon name="plan" className="size-8" />}
             title="Instructions"
             description={course ? 'Shown to students before they start.' : 'Shown to everyone before they start.'}
@@ -414,7 +427,13 @@ export async function AssessmentBuilder({
             )}
           </Section>
         </div>
-      </div>
+      )}
+      {tab === 'share' && b.canEdit && (
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          <ShareLinks links={links} qr={qr} here={here} aid={aid} draft={a.status === 'draft'} course={course} />
+          <ExtraTime b={b} here={here} />
+        </div>
+      )}
 
       {b.canEdit && open === 'settings' && <SettingsDialog key={open} b={b} />}
       {b.has.proctoring && editQuestions && open === 'proctoring' && <ProctoringDialog key={open} b={b} />}
@@ -427,7 +446,7 @@ export async function AssessmentBuilder({
           title="Instructions"
           description="What students read before they start: what to bring, how long it takes, how it is marked."
           action={saveInstructions}
-          submitLabel="Save"
+          submitLabel="Save changes"
           successMessage="Instructions saved."
         >
           {ref}
@@ -436,7 +455,15 @@ export async function AssessmentBuilder({
         </FormDialog>
       )}
       {b.canEdit && open === 'link' && <NewLinkDialog aid={aid} course={course} />}
-      {b.canEdit && inviting && <InviteDialog key={open} aid={aid} link={inviting} openParam={open ?? ''} />}
+      {b.canEdit && open === 'extra' && <ExtraTimeDialog aid={aid} />}
+      {b.canEdit && inviting && (
+        <InviteToTest
+          key={open}
+          assessmentId={aid}
+          link={{ id: inviting.id, label: inviting.label, accessCode: inviting.accessCode }}
+          openParam={open ?? ''}
+        />
+      )}
       {editQuestions && open && (editItem || newType) && (
         <QuestionDialog
           key={open}
@@ -599,83 +626,121 @@ function QuestionRow({
   );
 }
 
+const attemptsText = ({ attemptsAllowed, attemptPolicy }: Builder['assessment']) =>
+  attemptsAllowed === 1 ? '1' : `${attemptsAllowed} · ${attemptPolicy} counts`;
+
+const shuffleText = ({ shuffleItems, shuffleOptions }: Builder['assessment']) =>
+  shuffleItems && shuffleOptions
+    ? 'Questions and options'
+    : shuffleItems
+      ? 'Questions'
+      : shuffleOptions
+        ? 'Options'
+        : 'No';
+
 function SettingsDialog({ b }: { b: Builder }) {
   const a = b.assessment;
-  // Once students have started only the title and dates change; the rest is shown, disabled.
+  // Once students have started only the title and dates change; the rest is text on the page behind.
   const fixed = b.locked;
-  return (
-    <FormDialog
-      openParam="settings"
-      size="wide"
-      icon={<PageIcon name="settings" className="size-8" />}
-      title="Settings"
-      description={
-        fixed
-          ? `Students have started, so only the title, the dates${b.theory ? ' and what it counts toward' : ''} can change.`
-          : 'Times are Indian Standard Time. A time limit runs from when each student starts.'
-      }
-      action={updateAssessmentSettings}
-      submitLabel="Save settings"
-      successMessage="Settings saved."
-    >
-      <input type="hidden" name="assessmentId" value={a.id} />
+  const when = (
+    <>
       <Field name="title" label="Title">
         <Input name="title" required minLength={3} maxLength={160} defaultValue={a.title} />
       </Field>
-      <div className="grid gap-5 sm:grid-cols-3">
+      <div role="group" aria-label="When it is open" className="grid gap-5 sm:grid-cols-2">
         <Field name="opensAt" label="Opens">
           <Input name="opensAt" type="datetime-local" required defaultValue={istLocal(a.opensAt)} />
         </Field>
         <Field name="closesAt" label="Closes">
           <Input name="closesAt" type="datetime-local" required defaultValue={istLocal(a.closesAt)} />
         </Field>
-        <Field name="lateUntil" label="Late hand-ins until" hint="Leave empty for none. Late hand-ins are flagged.">
-          <Input name="lateUntil" type="datetime-local" defaultValue={a.lateUntil ? istLocal(a.lateUntil) : ''} />
-        </Field>
       </div>
+      <Field name="lateUntil" label="Late hand-ins until" hint="Late hand-ins are flagged. Leave it empty for none.">
+        <Input
+          name="lateUntil"
+          type="datetime-local"
+          defaultValue={a.lateUntil ? istLocal(a.lateUntil) : ''}
+          className="sm:max-w-60"
+        />
+      </Field>
       {b.theory && <CountsTowardField value={a.countsToward} />}
-      <fieldset disabled={fixed} className="grid gap-5 disabled:opacity-60">
-        <div className="grid gap-5 sm:grid-cols-3">
-          <Field name="durationMin" label="Time limit (minutes)" hint="Leave empty for no limit.">
-            <Input name="durationMin" type="number" min={1} max={600} defaultValue={a.durationMin ?? ''} />
-          </Field>
-          <Field name="attemptsAllowed" label="Attempts">
-            <NativeSelect name="attemptsAllowed" defaultValue={String(a.attemptsAllowed)}>
-              {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-                <NativeSelectOption key={n} value={n}>
-                  {n}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field name="attemptPolicy" label="With several attempts, count">
-            <NativeSelect name="attemptPolicy" defaultValue={a.attemptPolicy}>
-              <NativeSelectOption value="best">The best one</NativeSelectOption>
-              <NativeSelectOption value="last">The last one</NativeSelectOption>
-            </NativeSelect>
-          </Field>
-        </div>
-        <div className="grid gap-2 text-[0.8125rem]">
-          <label className="flex items-center gap-2.5">
-            <input
-              type="checkbox"
-              name="shuffleItems"
-              defaultChecked={a.shuffleItems}
-              className="accent-foreground size-4"
-            />
-            Shuffle the questions for each student
-          </label>
-          <label className="flex items-center gap-2.5">
-            <input
-              type="checkbox"
-              name="shuffleOptions"
-              defaultChecked={a.shuffleOptions}
-              className="accent-foreground size-4"
-            />
-            Shuffle the options of each question
-          </label>
-        </div>
-      </fieldset>
+    </>
+  );
+  return (
+    <FormDialog
+      openParam="settings"
+      steps={fixed ? 1 : 2}
+      icon={<PageIcon name="settings" className="size-8" />}
+      title="Settings"
+      description={
+        fixed
+          ? `Students have started, so only the title, the dates${b.theory ? ' and what it counts toward' : ''} can change.`
+          : 'Times are Indian Standard Time.'
+      }
+      action={updateAssessmentSettings}
+      submitLabel="Save changes"
+      successMessage="Settings saved."
+    >
+      <input type="hidden" name="assessmentId" value={a.id} />
+      {fixed ? (
+        when
+      ) : (
+        <>
+          <DialogStep n={1}>{when}</DialogStep>
+          <DialogStep n={2}>
+            <Field
+              name="durationMin"
+              label="Time limit"
+              hint="It runs from when each student starts. Leave it empty for none."
+            >
+              <NumberInput name="durationMin" min={1} max={600} unit="minutes" defaultValue={a.durationMin ?? ''} />
+            </Field>
+            <div className="group/attempts grid gap-5">
+              <Choice
+                name="attemptsAllowed"
+                label="Attempts"
+                options={Array.from({ length: 10 }, (_, i) => ({
+                  value: String(i + 1),
+                  label: String(i + 1),
+                  flag: i > 0 ? true : undefined,
+                }))}
+                defaultValue={String(a.attemptsAllowed)}
+              />
+              <div className="hidden group-has-[[data-flag]:is(:checked,[data-state=checked])]/attempts:block">
+                <Choice
+                  name="attemptPolicy"
+                  label="Which attempt counts"
+                  options={[
+                    { value: 'best', label: 'The best one' },
+                    { value: 'last', label: 'The last one' },
+                  ]}
+                  defaultValue={a.attemptPolicy}
+                />
+              </div>
+            </div>
+            <div className="grid gap-2.5 text-sm">
+              <label className="flex items-center gap-2.5">
+                <input
+                  type="checkbox"
+                  name="shuffleItems"
+                  defaultChecked={a.shuffleItems}
+                  className="accent-foreground size-4"
+                />
+                Shuffle the questions for each student
+              </label>
+              <label className="flex items-center gap-2.5">
+                <input
+                  type="checkbox"
+                  name="shuffleOptions"
+                  defaultChecked={a.shuffleOptions}
+                  className="accent-foreground size-4"
+                />
+                Shuffle the options of each question
+              </label>
+            </div>
+          </DialogStep>
+        </>
+      )}
     </FormDialog>
   );
 }
@@ -713,6 +778,7 @@ function ResultRules({ b, here }: { b: Builder; here: (name: string) => string }
   ];
   return (
     <Section
+      fold
       icon={<PageIcon name="results" className="size-8" />}
       title="Results"
       description="When they go out and what people see."
@@ -744,7 +810,7 @@ function ResultRules({ b, here }: { b: Builder; here: (name: string) => string }
 function ResultRulesDialog({ b }: { b: Builder }) {
   const r = b.results;
   const check = (name: string, label: string, on: boolean) => (
-    <label className="flex items-center gap-2.5 text-[0.8125rem]">
+    <label className="flex items-center gap-2.5 text-sm">
       <input type="checkbox" name={name} value="true" defaultChecked={on} className="accent-foreground size-4" />
       {label}
     </label>
@@ -752,87 +818,82 @@ function ResultRulesDialog({ b }: { b: Builder }) {
   return (
     <FormDialog
       openParam="results"
-      size="wide"
+      steps={2}
       icon={<PageIcon name="results" className="size-8" />}
       title="Results"
-      description="None of this changes a mark. Ranks and the leaderboard appear once the results are published."
+      description="None of this changes a mark."
       action={saveResultRules}
-      submitLabel="Save"
+      submitLabel="Save changes"
       successMessage="Results settings saved."
     >
       <input type="hidden" name="assessmentId" value={b.assessment.id} />
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">Released</legend>
-        {RELEASE_RULES.map((rule) => (
-          <label key={rule} className="flex items-start gap-2.5 text-[0.8125rem]">
-            <input
-              type="radio"
-              name="release"
-              value={rule}
-              defaultChecked={r.release === rule}
-              className="accent-foreground mt-0.5 size-4 shrink-0"
-            />
-            <span className="grid gap-0.5">
-              <b className="font-medium">{RELEASE[rule].label}</b>
-              <span className="text-muted-foreground text-xs">{RELEASE[rule].hint}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      <fieldset className="grid gap-2 border-t pt-4">
-        <legend className="mb-1 text-sm font-medium">With the marks, show</legend>
-        {check('showAnswers', 'The right answers', r.showAnswers)}
-        {check('showExplanations', 'The explanations', r.showExplanations)}
-        {check('leaderboard', `A leaderboard of the first ${RESULT_LIMITS.leaderboard}, by name`, r.leaderboard)}
-      </fieldset>
-      <fieldset className="grid gap-2 border-t pt-4">
-        <legend className="mb-1 text-sm font-medium">Bands (optional)</legend>
-        <p className="text-muted-foreground text-xs">
-          A name for each score from a percentage up, such as Recommended from 75 % and Waitlist from 60 %. Each person
-          sees the highest band they reach.
-        </p>
-        {Array.from({ length: RESULT_LIMITS.bands }, (_, row) => (
-          <div key={row} className="grid grid-cols-[1fr_7rem] gap-3">
-            <Input
-              name="bandLabel[]"
-              defaultValue={r.bands[row]?.label ?? ''}
-              maxLength={RESULT_LIMITS.bandLabel}
-              placeholder={row === 0 ? 'Recommended' : `Band ${row + 1}`}
-              aria-label={`Band ${row + 1} name`}
-            />
-            <Input
-              name="bandMin[]"
-              type="number"
-              min={0}
-              max={100}
-              step="any"
-              defaultValue={r.bands[row]?.minPct ?? ''}
-              placeholder="From %"
-              aria-label={`Band ${row + 1} from percent`}
-            />
-          </div>
-        ))}
-        <FieldErrors name="bandLabel[]" />
-      </fieldset>
-      <fieldset className="grid gap-2 border-t pt-4">
-        <legend className="mb-1 text-sm font-medium">Certificates (optional)</legend>
-        <p className="text-muted-foreground text-xs">
-          Everyone whose result reaches this percentage can download a certificate, with a code anyone can check on
-          {BRAND.product}. Leave it empty for no certificates.
-        </p>
-        <Input
-          name="certificateFrom"
-          type="number"
-          min={0}
-          max={100}
-          step="any"
-          defaultValue={r.certificateFromPct ?? ''}
-          placeholder="From %"
-          aria-label="Certificates from percent"
-          className="w-28"
+      <DialogStep n={1}>
+        <Choice
+          name="release"
+          label="When they go out"
+          options={RELEASE_RULES.map((rule) => ({
+            value: rule,
+            label: RELEASE[rule].label,
+            detail: RELEASE[rule].hint,
+          }))}
+          defaultValue={r.release}
         />
-        <FieldErrors name="certificateFrom" />
-      </fieldset>
+        <fieldset className="grid gap-2.5">
+          <legend className="mb-2.5 text-sm font-medium">With the marks, show</legend>
+          {check('showAnswers', 'The right answers', r.showAnswers)}
+          {check('showExplanations', 'The explanations', r.showExplanations)}
+          {check('leaderboard', `A leaderboard of the first ${RESULT_LIMITS.leaderboard}, by name`, r.leaderboard)}
+        </fieldset>
+      </DialogStep>
+      <DialogStep n={2}>
+        <fieldset className="grid gap-2">
+          <legend className="mb-1 text-sm font-medium">
+            Bands<span className="text-muted-foreground font-normal"> (optional)</span>
+          </legend>
+          <p className="text-muted-foreground mb-1 text-xs">
+            A name for each score from a percentage up. Each person sees the highest band they reach.
+          </p>
+          <MoreRows
+            start={Math.max(2, r.bands.length)}
+            noun="a band"
+            rows={Array.from({ length: Math.max(RESULT_LIMITS.bands, r.bands.length) }, (_, row) => (
+              <div key={row} className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
+                <Input
+                  name="bandLabel[]"
+                  defaultValue={r.bands[row]?.label ?? ''}
+                  maxLength={RESULT_LIMITS.bandLabel}
+                  placeholder={['Recommended', 'Waitlist'][row]}
+                  aria-label={`Band ${row + 1} name`}
+                />
+                <NumberInput
+                  name="bandMin[]"
+                  min={0}
+                  max={100}
+                  step="any"
+                  unit="%"
+                  defaultValue={r.bands[row]?.minPct ?? ''}
+                  aria-label={`Band ${row + 1}, from this percentage`}
+                />
+              </div>
+            ))}
+          />
+          <FieldErrors name="bandLabel[]" />
+        </fieldset>
+        <Field
+          name="certificateFrom"
+          label="Certificate from"
+          hint={`Everyone who reaches this can download a certificate, with a code anyone can check on ${BRAND.product}. Leave it empty for none.`}
+        >
+          <NumberInput
+            name="certificateFrom"
+            min={0}
+            max={100}
+            step="any"
+            unit="%"
+            defaultValue={r.certificateFromPct ?? ''}
+          />
+        </Field>
+      </DialogStep>
     </FormDialog>
   );
 }
@@ -851,6 +912,7 @@ function Proctoring({ b, here }: { b: Builder; here: (name: string) => string })
     : [];
   return (
     <Section
+      fold
       icon={<PageIcon name="signin" className="size-8" />}
       title="Proctoring"
       description={
@@ -889,10 +951,16 @@ function Proctoring({ b, here }: { b: Builder; here: (name: string) => string })
 function ProctoringDialog({ b }: { b: Builder }) {
   const p = b.proctoring;
   const check = (name: string, label: string, hint: string, on: boolean) => (
-    <label className="flex items-start gap-2.5 text-[0.8125rem]">
-      <input type="checkbox" name={name} defaultChecked={on} className="accent-foreground mt-0.5 size-4 shrink-0" />
+    <label className="flex items-start gap-2.5 text-sm">
+      <input
+        type="checkbox"
+        name={name}
+        defaultChecked={on}
+        data-flag
+        className="accent-foreground mt-0.5 size-4 shrink-0"
+      />
       <span className="grid gap-0.5">
-        <b className="font-medium">{label}</b>
+        {label}
         <span className="text-muted-foreground text-xs">{hint}</span>
       </span>
     </label>
@@ -900,76 +968,75 @@ function ProctoringDialog({ b }: { b: Builder }) {
   return (
     <FormDialog
       openParam="proctoring"
-      size="wide"
       icon={<PageIcon name="signin" className="size-8" />}
       title="Proctoring"
-      description="Everyone sees exactly what is watched before they start. Nothing here can change once someone has started."
+      description="Everyone sees what is watched before they start. It cannot change once someone has."
       action={saveProctoring}
-      submitLabel="Save"
+      submitLabel="Save changes"
       successMessage="Proctoring saved."
     >
       <input type="hidden" name="assessmentId" value={b.assessment.id} />
-      {check(
-        'enabled',
-        'Proctor this test',
-        'Records leaving the page, opening it in a second tab or on another device, and lost connections.',
-        p !== null,
-      )}
-      <div className="grid gap-4 border-t pt-4">
+      <div className="group/proctor grid gap-5">
         {check(
-          'fullscreen',
-          'Require full screen',
-          'The test waits in full screen; leaving it is a serious warning. Phones that cannot go full screen cannot take it.',
-          p?.fullscreen ?? true,
+          'enabled',
+          'Proctor this test',
+          'Records leaving the page, opening it in a second tab or on another device, and lost connections.',
+          p !== null,
         )}
-        {check(
-          'blockCopy',
-          'Block copy, paste and right-click',
-          'Tries are recorded as minor warnings, as are printing and opening developer tools.',
-          p?.blockCopy ?? true,
-        )}
-        {check(
-          'camera',
-          'Take camera snapshots',
-          'A still picture now and then, no video or sound. Only the test’s staff see them; they are deleted some time after results.',
-          p?.camera ?? false,
-        )}
-        <div className="grid gap-5 sm:grid-cols-3">
-          <Field name="snapshotEverySec" label="One snapshot every (seconds)">
-            <Input
-              name="snapshotEverySec"
-              type="number"
-              min={30}
-              max={600}
-              required
-              defaultValue={p?.snapshotEverySec ?? 60}
-            />
-          </Field>
-          <Field
-            name="hardLimit"
-            label="Hand in at serious warning"
-            hint="0 only records them. Serious: leaving full screen or the page, a second tab or device."
-          >
-            <Input
-              name="hardLimit"
-              type="number"
-              min={0}
-              max={PROCTOR_LIMITS.hardLimit}
-              required
-              defaultValue={p?.hardLimit ?? 3}
-            />
-          </Field>
-          <Field name="penaltyEach" label="Marks off per serious warning" hint="0 for none. A grader can waive it.">
-            <Input
-              name="penaltyEach"
-              type="number"
-              min={0}
-              max={1000}
-              step={0.01}
-              required
-              defaultValue={p?.penaltyEach ?? 0}
-            />
-          </Field>
+        <div className="hidden gap-5 border-t pt-5 group-has-[[name=enabled]:checked]/proctor:grid">
+          {check(
+            'fullscreen',
+            'Require full screen',
+            'Leaving it is a serious warning. Phones that cannot go full screen cannot take the test.',
+            p?.fullscreen ?? true,
+          )}
+          {check(
+            'blockCopy',
+            'Block copy, paste and right-click',
+            'Tries are recorded as minor warnings.',
+            p?.blockCopy ?? true,
+          )}
+          <div className="group/camera grid gap-4">
+            {check(
+              'camera',
+              'Take camera snapshots',
+              'A still picture now and then, no video or sound. Only the test’s staff see them.',
+              p?.camera ?? false,
+            )}
+            <div className="hidden pl-6.5 group-has-[[name=camera]:checked]/camera:block">
+              <Field name="snapshotEverySec" label="One every">
+                <NumberInput
+                  name="snapshotEverySec"
+                  min={30}
+                  max={600}
+                  unit="seconds"
+                  required
+                  defaultValue={p?.snapshotEverySec ?? 60}
+                />
+              </Field>
+            </div>
+          </div>
+          <div role="group" aria-label="Serious warnings" className="grid grid-cols-2 items-start gap-5">
+            <Field name="hardLimit" label="Hand in at serious warning" hint="0 only records them.">
+              <NumberInput
+                name="hardLimit"
+                min={0}
+                max={PROCTOR_LIMITS.hardLimit}
+                required
+                defaultValue={p?.hardLimit ?? 3}
+              />
+            </Field>
+            <Field name="penaltyEach" label="Marks off for each" hint="0 for none. A grader can waive it.">
+              <NumberInput
+                name="penaltyEach"
+                min={0}
+                max={1000}
+                step={0.01}
+                required
+                defaultValue={p?.penaltyEach ?? 0}
+              />
+            </Field>
+          </div>
         </div>
       </div>
     </FormDialog>
@@ -1125,17 +1192,17 @@ function SectionDialog({
   return (
     <FormDialog
       openParam={openParam}
-      size="wide"
+      steps={2}
       icon={<PageIcon name="lessons" className="size-8" />}
       title={section ? `Section · ${section.title}` : 'New section'}
-      description="Its own clock and order rule, a passage, and questions drawn from the bank for each person."
+      description="A part of the test with its own time, its own text, or questions drawn from the bank."
       action={saveSection}
-      submitLabel="Save section"
+      submitLabel={section ? 'Save changes' : 'Add section'}
       successMessage="Section saved."
     >
       <input type="hidden" name="assessmentId" value={b.assessment.id} />
       {section && <input type="hidden" name="sectionId" value={section.id} />}
-      <div className="grid gap-5 sm:grid-cols-[1fr_12rem]">
+      <DialogStep n={1}>
         <Field name="title" label="Name">
           <Input
             name="title"
@@ -1145,102 +1212,105 @@ function SectionDialog({
             placeholder="Aptitude"
           />
         </Field>
-        <Field name="durationMin" label="Its own time (minutes)" hint="Empty: it shares the test's time.">
-          <Input name="durationMin" type="number" min={1} max={600} defaultValue={section?.durationMin ?? ''} />
+        <Field name="durationMin" label="Its own time" hint="Leave it empty to share the test’s time.">
+          <NumberInput name="durationMin" min={1} max={600} unit="minutes" defaultValue={section?.durationMin ?? ''} />
         </Field>
-      </div>
-      <label className="flex items-start gap-2.5 text-[0.8125rem]">
-        <input
-          type="checkbox"
-          name="locked"
-          value="true"
-          defaultChecked={section?.locked ?? false}
-          className="accent-foreground mt-0.5 size-4 shrink-0"
-        />
-        <span>
-          <b className="font-medium">No going back.</b> Once someone leaves this section its answers cannot change, and
-          the sections after it open only after they leave it.
-        </span>
-      </label>
-      <div className="grid gap-2">
-        <span className="text-sm font-medium">Passage (optional)</span>
-        <RichTextEditor
-          name="passage"
-          initial={section?.passage}
-          placeholder="A text shown beside each question of this section…"
-        />
-        <FieldErrors name="passage" />
-      </div>
-      <fieldset className="ring-border grid gap-4 rounded-md p-4 ring-1">
-        <legend className="px-1 text-sm font-medium">Questions drawn from the bank (optional)</legend>
-        <p className="text-muted-foreground -mt-2 text-xs leading-relaxed">
-          Each person gets their own questions from {b.offeringId ? 'the course’s' : 'your'} bank, besides the section’s
-          own. Only questions marked automatically are drawn.
+        <label className="flex items-start gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            name="locked"
+            value="true"
+            defaultChecked={section?.locked ?? false}
+            className="accent-foreground mt-0.5 size-4 shrink-0"
+          />
+          <span className="grid">
+            No going back
+            <span className="text-muted-foreground text-xs">
+              Once someone leaves it, its answers cannot change. The sections after it open only then.
+            </span>
+          </span>
+        </label>
+        <MoreOptions title="Passage" note="A text beside its questions" open={Boolean(section?.passage)}>
+          <RichTextEditor name="passage" initial={section?.passage} placeholder="The text the questions are about…" />
+          <FieldErrors name="passage" />
+        </MoreOptions>
+      </DialogStep>
+      <DialogStep n={2}>
+        <p className="text-muted-foreground text-sm">
+          Each person can get their own questions from {b.offeringId ? 'the course’s' : 'your'} bank, besides the
+          section’s own. Only questions marked automatically are drawn.
         </p>
-        <div className="grid gap-5 sm:grid-cols-3">
-          <Field name="drawCount" label="How many" hint="Empty: none.">
-            <Input
-              name="drawCount"
-              type="number"
-              min={1}
-              max={ASSESSMENT_LIMITS.items}
-              defaultValue={draw?.count ?? ''}
+        <Field name="drawCount" label="How many to draw" hint="Leave it empty to draw none.">
+          <NumberInput name="drawCount" min={1} max={ASSESSMENT_LIMITS.items} defaultValue={draw?.count ?? ''} />
+        </Field>
+        <div role="group" aria-label="Marks for each drawn question" className="grid grid-cols-2 gap-5 sm:max-w-sm">
+          <Field name="marksEach" label="Marks each">
+            <NumberInput
+              name="marksEach"
+              min={0.01}
+              max={1000}
+              step={0.01}
+              defaultValue={draw?.marksEach ?? ''}
+              className="w-full"
             />
           </Field>
-          <Field name="marksEach" label="Marks each">
-            <Input name="marksEach" type="number" min={0.01} step={0.01} defaultValue={draw?.marksEach ?? ''} />
-          </Field>
           <Field name="negativeEach" label="Taken off if wrong">
-            <Input name="negativeEach" type="number" min={0} step={0.01} defaultValue={draw?.negativeEach ?? 0} />
+            <NumberInput
+              name="negativeEach"
+              min={0}
+              max={1000}
+              step={0.01}
+              required
+              defaultValue={draw?.negativeEach ?? 0}
+              className="w-full"
+            />
           </Field>
         </div>
-        <div className="grid gap-2">
-          <span className="text-sm font-medium">Mix of levels (%)</span>
-          <div className="grid grid-cols-3 gap-3">
+        <fieldset className="grid gap-2">
+          <legend className="mb-2 text-sm font-medium">Mix of levels</legend>
+          <div className="flex flex-wrap gap-5">
             {(['easy', 'medium', 'hard'] as const).map((level) => (
-              <label key={level} className="grid gap-1 text-xs">
+              <label key={level} className="grid gap-1.5 text-xs">
                 <span className="text-muted-foreground capitalize">{level}</span>
-                <Input name={level} type="number" min={0} max={100} defaultValue={draw?.[level] ?? 0} />
+                <NumberInput name={level} min={0} max={100} unit="%" required defaultValue={draw?.[level] ?? 0} />
               </label>
             ))}
           </div>
-          <p className="text-muted-foreground text-xs">Add up to 100, or leave all at 0 for any level.</p>
+          <p className="text-muted-foreground text-xs">They add up to 100. Leave all three at 0 for any level.</p>
           <FieldErrors name="easy" />
-        </div>
-        {b.offeringId && b.cos.length > 0 && (
-          <fieldset className="grid gap-2">
-            <legend className="mb-1 text-sm font-medium">Only questions on these outcomes</legend>
-            <div className="flex flex-wrap gap-x-5 gap-y-2">
-              {b.cos.map((co) => (
-                <label key={co.id} className="flex items-center gap-2 text-[0.8125rem]" title={co.statement}>
-                  <input
-                    type="checkbox"
-                    name="drawCos[]"
-                    value={co.id}
-                    defaultChecked={draw?.coIds.includes(co.id) ?? false}
-                    className="accent-foreground size-4"
-                  />
-                  {co.code}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        )}
-        <ChipInput
-          name="drawTopics"
-          label="Only these topics"
-          kind="phrase"
-          initial={draw?.topics ?? []}
-          max={10}
-          maxLength={ASSESSMENT_LIMITS.topic}
-          placeholder="Add a topic, like arrays"
-          suggestions={b.bank.topics.map((t) => ({
-            value: t.topic,
-            detail: `${t.questions} question${t.questions === 1 ? '' : 's'} in the bank`,
-          }))}
-          hint="Topics already in the question bank are suggested. Leave it empty for any topic."
-        />
-      </fieldset>
+        </fieldset>
+        <MoreOptions
+          title="Only some questions"
+          note={b.offeringId ? 'By outcome or topic' : 'By topic'}
+          open={Boolean(draw && draw.coIds.length + draw.topics.length > 0)}
+        >
+          {b.offeringId && b.cos.length > 0 && (
+            <Several
+              name="drawCos[]"
+              label="On these outcomes"
+              optional
+              options={b.cos.map((co) => ({ value: co.id, label: co.code, detail: co.statement }))}
+              defaultValue={draw?.coIds}
+            />
+          )}
+          <Field
+            name="drawTopics"
+            label="On these topics"
+            hint={
+              b.bank.topics.length > 0
+                ? `Separated by commas. In the bank: ${b.bank.topics.map((t) => `${t.topic} (${t.questions})`).join(', ')}.`
+                : 'Separated by commas.'
+            }
+          >
+            <Input
+              name="drawTopics"
+              maxLength={400}
+              defaultValue={draw?.topics.join(', ') ?? ''}
+              placeholder="arrays, pointers"
+            />
+          </Field>
+        </MoreOptions>
+      </DialogStep>
     </FormDialog>
   );
 }
@@ -1255,29 +1325,34 @@ function BankPicker({ b, rows, base, bq }: { b: Builder; rows: BankRow[]; base: 
       title="Add from the bank"
       description={`Copies questions from ${b.offeringId ? 'the course’s' : 'your'} bank into this test. Changing them here leaves the bank as it is.`}
       preface={
-        <Form action={base} scroll={false} className="flex gap-2">
-          <input type="hidden" name="new" value="bank" />
-          <Input name="bq" defaultValue={bq} placeholder="Search the bank" aria-label="Search the bank" />
-          <Button type="submit" variant="outline">
-            Search
-          </Button>
-        </Form>
+        (bq || rows.length === BANK_LIMITS.pick) && (
+          <Form action={base} scroll={false} className="flex gap-2">
+            <input type="hidden" name="new" value="bank" />
+            <Input
+              type="search"
+              name="bq"
+              defaultValue={bq}
+              placeholder="Search the whole bank"
+              aria-label="Search the whole bank"
+            />
+            <Button type="submit" variant="outline">
+              Search
+            </Button>
+          </Form>
+        )
       }
       action={addFromBank}
-      submitLabel="Add the ticked questions"
+      submitLabel="Add questions"
       successMessage="Questions added."
     >
       <input type="hidden" name="assessmentId" value={b.assessment.id} />
       {b.sections.length > 0 && (
-        <Field name="sectionId" label="Into section">
-          <NativeSelect name="sectionId" defaultValue={b.sections[0].id}>
-            {b.sections.map((section) => (
-              <NativeSelectOption key={section.id} value={section.id}>
-                {section.title}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
+        <Choice
+          name="sectionId"
+          label="Into section"
+          options={b.sections.map((section) => ({ value: section.id, label: section.title }))}
+          defaultValue={b.sections[0].id}
+        />
       )}
       {rows.length === 0 ? (
         <p className="text-muted-foreground text-[0.8125rem]">
@@ -1291,47 +1366,43 @@ function BankPicker({ b, rows, base, bq }: { b: Builder; rows: BankRow[]; base: 
           page.
         </p>
       ) : (
-        <ul className="ring-border/70 grid max-h-[50dvh] gap-px overflow-y-auto rounded-md ring-1">
-          {rows.map((row) => (
-            <li key={row.id}>
-              <label className="hover:bg-muted/50 has-checked:bg-muted/60 flex cursor-pointer items-start gap-3 p-2.5">
-                <input
-                  type="checkbox"
-                  name="bankItemIds[]"
-                  value={row.id}
-                  className="accent-foreground mt-0.5 size-4 shrink-0"
-                />
-                <span className="grid min-w-0 gap-0.5">
-                  <span className="text-[0.8125rem] font-medium">{row.question}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {[ITEM_LABEL[row.type], row.difficulty, row.topic, row.coCodes.join(', '), row.detail]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
+        <Several
+          name="bankItemIds[]"
+          label="Questions"
+          options={rows.map((row) => ({
+            value: row.id,
+            label: row.question,
+            detail: [ITEM_LABEL[row.type], row.difficulty, row.topic, row.coCodes.join(', '), row.detail]
+              .filter(Boolean)
+              .join(' · '),
+          }))}
+          searchLabel="Search these questions"
+          single
+        />
       )}
-      <FieldErrors name="bankItemIds[]" />
-      <p className="text-muted-foreground text-xs">
-        The {rows.length} newest that fit are shown; search to find others.
-      </p>
     </FormDialog>
   );
 }
 
 // TP-07: extra minutes for one person (an accommodation, or a lost connection): added to their time limit and to the
 // closing time; a running attempt gets them at once.
-function ExtraTime({ b }: { b: Builder }) {
+function ExtraTime({ b, here }: { b: Builder; here: (name: string) => string }) {
   return (
     <Section
       icon={<PageIcon name="session" className="size-8" />}
       title="Extra time"
       description="For one person, added to their time and the closing time."
+      action={
+        <Button asChild variant="outline" size="sm">
+          <Link href={here('extra')} scroll={false}>
+            <PlusIcon /> Give extra time
+          </Link>
+        </Button>
+      }
     >
-      {b.extraTime.length > 0 && (
+      {b.extraTime.length === 0 ? (
+        <p className="text-muted-foreground text-[0.8125rem]">Nobody has extra time.</p>
+      ) : (
         <ul className="grid gap-2">
           {b.extraTime.map((entry) => (
             <li key={entry.userId} className="flex items-center gap-2 text-[0.8125rem]">
@@ -1355,23 +1426,29 @@ function ExtraTime({ b }: { b: Builder }) {
           ))}
         </ul>
       )}
-      <ActionForm
-        action={setExtraTime}
-        submitLabel="Give extra time"
-        submitSize="sm"
-        successMessage="Extra time given."
-      >
-        <input type="hidden" name="assessmentId" value={b.assessment.id} />
-        <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
-          <Field name="who" label="Email or roll number">
-            <Input name="who" required maxLength={120} />
-          </Field>
-          <Field name="minutes" label="Minutes">
-            <Input name="minutes" type="number" min={1} max={600} required />
-          </Field>
-        </div>
-      </ActionForm>
     </Section>
+  );
+}
+
+function ExtraTimeDialog({ aid }: { aid: string }) {
+  return (
+    <FormDialog
+      openParam="extra"
+      icon={<PageIcon name="session" className="size-8" />}
+      title="Give extra time"
+      description="Someone who is writing gets it at once."
+      action={setExtraTime}
+      submitLabel="Give extra time"
+      successMessage="Extra time given."
+    >
+      <input type="hidden" name="assessmentId" value={aid} />
+      <Field name="who" label="E-mail or roll number">
+        <Input name="who" required maxLength={120} autoComplete="off" className="sm:max-w-sm" />
+      </Field>
+      <Field name="minutes" label="Extra time">
+        <NumberInput name="minutes" min={1} max={600} unit="minutes" required />
+      </Field>
+    </FormDialog>
   );
 }
 
@@ -1447,7 +1524,7 @@ function ShareLinks({
                     items={[
                       {
                         kind: 'link',
-                        label: 'Invite by email',
+                        label: 'Invite by e-mail',
                         href: here(`invite-${link.id}`),
                         icon: <EnvelopeSimpleIcon />,
                       },
@@ -1483,13 +1560,10 @@ function ShareLinks({
                     ]}
                   />
                 </div>
-                <div className="flex gap-2">
-                  <Input
-                    readOnly
-                    value={link.url}
-                    aria-label={`Address of ${link.label}`}
-                    className="h-8 min-w-0 text-xs"
-                  />
+                <div className="flex items-center gap-2">
+                  <span className="bg-muted min-w-0 flex-1 truncate rounded-md px-2.5 py-1.5 text-xs">
+                    {link.url.replace('https://', '')}
+                  </span>
                   <CopyButton value={link.url} label="Copy" />
                 </div>
                 <details className="text-xs">
@@ -1517,7 +1591,7 @@ function NewLinkDialog({ aid, course }: { aid: string; course: boolean }) {
       openParam="link"
       icon={<PageIcon name="globe" className="size-8" />}
       title="New share link"
-      description="Who it is for, and anything that narrows who may use it. Leave a field empty to skip it."
+      description="It takes people straight to this test."
       action={createLink}
       submitLabel="Make the link"
       successMessage="Link made."
@@ -1526,99 +1600,56 @@ function NewLinkDialog({ aid, course }: { aid: string; course: boolean }) {
       <Field name="label" label="Name" hint="For you, to tell links apart: “Round 1 · CSE applicants”.">
         <Input name="label" required maxLength={TEST_LIMITS.label} />
       </Field>
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">Who opens it</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {[
+      <div className="group/who grid gap-5">
+        <Choice
+          name="audience"
+          label="Who opens it"
+          options={[
             {
               value: 'class',
-              icon: 'users' as const,
-              title: course ? 'This class' : `${BRAND.product} users`,
-              hint: course
-                ? 'Its students sign in with their password.'
-                : 'Students and staff sign in with their password.',
+              label: course ? 'This class' : `${BRAND.product} users`,
+              detail: course ? 'Its students sign in first.' : 'Students and staff sign in first.',
             },
             ...(course
               ? []
               : [
                   {
                     value: 'guests',
-                    icon: 'globe' as const,
-                    title: 'Guests',
-                    hint: 'Outside people register with an email code.',
+                    label: 'Guests',
+                    detail: 'Outside people register with a code sent to their e-mail.',
+                    flag: true,
                   },
                 ]),
-          ].map(({ value, icon, title, hint }) => (
-            <label
-              key={value}
-              className="ring-border has-checked:ring-foreground has-checked:bg-muted/40 has-focus-visible:ring-ring flex cursor-pointer items-start gap-3 rounded-md p-3 ring-1 transition-colors has-checked:ring-2"
-            >
-              <input
-                type="radio"
-                name="audience"
-                value={value}
-                defaultChecked={value === 'class'}
-                className="sr-only"
-              />
-              <span className="icon-chip size-8">
-                <PageIcon name={icon} className="size-7" />
-              </span>
-              <span className="grid gap-0.5">
-                <span className="text-[0.8125rem] font-semibold">{title}</span>
-                <span className="text-muted-foreground text-xs leading-relaxed">{hint}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        <FieldErrors name="audience" />
-      </fieldset>
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field name="accessCode" label="Access code" hint="Given with the link; asked before anyone joins.">
-          <Input name="accessCode" autoComplete="off" maxLength={TEST_LIMITS.code} />
-        </Field>
-        <Field name="maxUses" label="Most people" hint="Stops letting people in after this many.">
-          <Input name="maxUses" type="number" min={1} max={100000} inputMode="numeric" />
-        </Field>
-        <Field name="expiresAt" label="Works until" hint="Indian Standard Time.">
-          <Input name="expiresAt" type="datetime-local" />
-        </Field>
-        <ChipInput
-          name="allowedDomains"
-          label="Only these email domains"
-          kind="domain"
-          max={TEST_LIMITS.domains}
-          placeholder="Add a domain, like example.edu"
-          hint="Leave it empty to let any email register."
+          ]}
+          defaultValue="class"
         />
+        <MoreOptions title="Limits" note="A code, a number of people, a last day">
+          <Field name="accessCode" label="Access code" hint="Asked before anyone joins. Give it with the link.">
+            <Input
+              name="accessCode"
+              autoComplete="off"
+              minLength={4}
+              maxLength={TEST_LIMITS.code}
+              className="sm:max-w-60"
+            />
+          </Field>
+          <Field name="maxUses" label="At most">
+            <NumberInput name="maxUses" min={1} max={100000} unit="people" />
+          </Field>
+          <Field name="expiresAt" label="Works until" hint="Indian Standard Time.">
+            <Input name="expiresAt" type="datetime-local" className="sm:max-w-60" />
+          </Field>
+          <div className="hidden group-has-[[data-flag]:is(:checked,[data-state=checked])]/who:block">
+            <Field
+              name="allowedDomains"
+              label="Only these e-mail domains"
+              hint="Separated by commas. Leave it empty to let any address in."
+            >
+              <Input name="allowedDomains" maxLength={400} spellCheck={false} placeholder="example.edu, example.org" />
+            </Field>
+          </div>
+        </MoreOptions>
       </div>
-    </FormDialog>
-  );
-}
-
-function InviteDialog({ aid, link, openParam }: { aid: string; link: ShareLink; openParam: string }) {
-  return (
-    <FormDialog
-      openParam={openParam}
-      icon={<PageIcon name="envelope" className="size-8" />}
-      title="Invite by email"
-      description={`Each address gets the test’s dates and the “${link.label}” link.${link.accessCode ? ' Send the access code separately.' : ''}`}
-      action={inviteToTest}
-      submitLabel="Send invitations"
-      successMessage="Invitations are on their way."
-    >
-      <input type="hidden" name="assessmentId" value={aid} />
-      <input type="hidden" name="linkId" value={link.id} />
-      <ChipInput
-        name="emails"
-        label="Email addresses"
-        kind="email"
-        max={TEST_LIMITS.invitesPerSend}
-        maxLength={254}
-        placeholder="Type or paste addresses"
-        tall
-        count
-        hint="Paste a column from a spreadsheet or a list from an email: commas, spaces and new lines all work. Repeats are dropped."
-      />
     </FormDialog>
   );
 }

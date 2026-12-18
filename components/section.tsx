@@ -1,30 +1,61 @@
 import type { ReactNode } from 'react';
+import { CaretDownIcon } from '@phosphor-icons/react/ssr';
+import { cn } from '@/lib/cn';
 
+// `fold`: on a phone the card starts closed, so that a long page still opens within two screens; its button waits
+// inside. From 640 px it is always open (globals.css).
 export function Section({
   icon,
   title,
   description,
   action,
+  fold = false,
   children,
 }: {
   icon: ReactNode;
   title: string;
   description: string;
   action?: ReactNode;
+  fold?: boolean;
   children: ReactNode;
 }) {
+  const name = (
+    <div className="flex min-w-0 items-center gap-3">
+      <span className="grid size-8 shrink-0 place-items-center [&_img]:size-8 [&_svg]:size-5">{icon}</span>
+      <div className="min-w-0">
+        <h2 className="text-[0.9375rem] font-semibold tracking-tight">{title}</h2>
+        {/* A closed card on a phone is its title only. */}
+        <p className={cn('text-muted-foreground text-[0.8125rem]', fold && 'max-sm:[details:not([open])_&]:hidden')}>
+          {description}
+        </p>
+      </div>
+    </div>
+  );
+  if (fold) {
+    return (
+      <section className="surface relative p-4 sm:p-5">
+        <details data-slot="fold" className="group/fold">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 sm:pointer-events-none sm:pr-40 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+            {name}
+            <CaretDownIcon
+              aria-hidden="true"
+              className="text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180 sm:hidden"
+            />
+          </summary>
+          <div className="grid gap-4 pt-4 [&>*]:min-w-0">
+            {action && <div className="flex flex-wrap gap-2 sm:absolute sm:top-5 sm:right-5">{action}</div>}
+            {children}
+          </div>
+        </details>
+      </section>
+    );
+  }
   return (
     // Children may shrink below their content, so a wide table scrolls inside the card, not the page (People, 390 px).
     <section className="surface grid gap-4 p-4 sm:p-5 [&>*]:min-w-0">
       {/* From 640 px the action keeps to the right and a long description wraps beside it. */}
       <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="grid size-8 shrink-0 place-items-center [&_img]:size-8 [&_svg]:size-5">{icon}</span>
-          <div className="min-w-0">
-            <h2 className="text-[0.9375rem] font-semibold tracking-tight">{title}</h2>
-            <p className="text-muted-foreground text-[0.8125rem]">{description}</p>
-          </div>
-        </div>
+        {name}
         {action && <div className="flex min-w-0 flex-wrap gap-2 sm:shrink-0">{action}</div>}
       </div>
       {children}

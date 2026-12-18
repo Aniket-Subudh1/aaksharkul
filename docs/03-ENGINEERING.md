@@ -260,7 +260,7 @@ Imports `zod` only. Messages are written for the person on screen. Form strings 
 
 - `Field` wraps a primitive control in its `<label>`, with the label text first and the hint and errors below.
 - The form submits through `startTransition` in `onSubmit`, not `<form action>`, which clears every field after an error. The button stays disabled until hydration and the form is `method="post"`, so a password never lands in a URL. While it runs, the fields sit in a disabled `<fieldset>` and the button spins.
-- `replaceOnSuccess` swaps the form for its success state (`FormDialog` always sets it); otherwise success is an inline `Alert`. `submitVariant="destructive"` for what cannot be undone; `confirm` asks first through `ConfirmSubmit`; `fullWidth` on sign-in forms. An action that answers `{ message }` says what it did in place of `successMessage` ("3 people added."). `undo` says it in a toast with the way back, in place of a confirm.
+- `replaceOnSuccess` swaps the form for its success state (`FormDialog` always sets it); otherwise success is an inline `Alert`. `submitVariant="destructive"` for what cannot be undone; `confirm` asks first through `ConfirmSubmit`; `fullWidth` on sign-in forms. An action that answers `{ message }` says what it did in place of `successMessage` ("3 people added."). `undo` says it in a toast with the way back, in place of a confirm. `stickyFooter` keeps a long form's buttons at the foot of the screen (a grid of marks, a hand-in being marked).
 - A `FormDialog` without an `action` has no form, only **Done**: what it shows takes effect by itself (the join link).
 - What a component sends to an action without a form goes through `bodyOf`, which marks it with the page's workspace as `ActionForm` does.
 
@@ -627,11 +627,11 @@ Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`
 | Pattern | Rules | Built with | Today |
 |---|---|---|---|
 | A page; tabs for the large parts of one place | UX-10 | A route's `page.tsx`; `TabNav` on `ui/tabs` | Built |
-| A section of label and value pairs with one Edit | UX-01 to UX-03 | `Section` and `Fact`; Edit opens a `FormDialog` | Built; `04-UX.md` §6 lists screens that still hold standing forms |
+| A section of label and value pairs with one Edit | UX-01 to UX-03 | `Section` and `Fact`; Edit opens a `FormDialog`; `Section fold` starts closed on a phone (UX-22) | Built; no screen holds a standing form (18 Dec 2026) |
 | A modal for new and edit; a small confirm | UX-04 to UX-09, UX-27 | `FormDialog` on `ui/dialog`, a full-width sheet from the bottom on a phone; `steps` and `DialogStep` for one in two or three steps (UX-05); `ConfirmSubmit` on `ui/alert-dialog` | Built |
 | A side panel for a row's details | UX-12, UX-14 | `SidePanel` on `ui/sheet` with `side="right"`; the page renders it while its parameter (`?member=`) is in the address | Built in M19 T8 for People and Roles |
 | A full-screen editor | UX-06 | A route of its own: the builder (`…/assessments/[aid]/edit`, `/tests/[aid]/edit`); the attempt in `(attempt)` | Built |
-| Settings | UX-11 | One page: a section list and one `Section` with Edit | Today a page per key (§4.7); M20 |
+| Settings | UX-11 | One page: a section list and one `Section` with Edit; the marking policy is a section with an Edit modal per kind of course | Built in M20 T17 |
 | Notifications from the bell; menus; hints | UX-13 | A popover; `RowMenu` on `ui/dropdown-menu`; `ui/tooltip` | `ui/popover` and `NotificationsPanel` (M20 T18) |
 | A toast after an action, with Undo | UX-26, UX-27 | `undo` on `ActionForm` and on a `RowMenu` action, shown by `Toaster` on Radix `Toast` | Built in M20 T15 |
 | A banner for a page-wide problem | `04-UX.md` §2 | `ui/alert` | Built |
@@ -640,22 +640,22 @@ Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`
 
 | Data | Built with | Today |
 |---|---|---|
-| A line of text, an e-mail, a phone number, a colour | `ui/input` with the right `type`, `autoComplete` and `inputMode` (`spellCheck={false}` on e-mail); `type="color"` with its code beside it | Built |
+| A line of text, an e-mail, a phone number, a colour | `ui/input` with the right `type`, `autoComplete` and `inputMode` (`spellCheck={false}` on e-mail); a colour is its code in a text box with a `type="color"` picker beside it, each named by `aria-label` inside the one field label | Built |
 | A password | `PasswordInput` | Built |
 | A few sentences; formatted text | `ui/textarea`, which grows with its text (`field-sizing-content`); `RichTextEditor` only for lessons, questions and announcements | Built |
-| A whole number, money, a percentage | `ui/input` with `inputMode="numeric"` (money `"decimal"`), never `type="number"`; the unit, ₹, % or +91 beside it | The "beside" part needs shadcn `input-group` (missing). 47 fields in 13 files still use `type="number"` |
+| A whole number, money, a percentage | `NumberInput`: the number keypad, never `type="number"`; the unit, ₹ or % in the box; its own check says what is wrong as it is typed | Built (UX sweep, 18 Dec 2026); no `type="number"` is left |
 | A date, a time, a date and time | Native `type="date"`, `"time"`, `"datetime-local"` through `ui/input`, read as IST (§4.2); a known date as three boxes | Built |
 | On or off at once | `ui/switch`, never in a form with Save | Built (the live room) |
-| Yes or no in a form; several of a few | A checkbox | Native `<input type="checkbox">`; shadcn `checkbox` missing |
-| One of 2 to 4 (5 or 6 with a line each) | A radio group, one chosen by default | Native radios; shadcn `radio-group` missing |
-| One of 5 to 15 | `ui/native-select`: posts with the form and needs no client code (Radix `Select` is not used) | Built |
-| One of more than 15; several of many | A searchable list, with what is chosen listed below and Remove | Missing: shadcn 4.21.4's `combobox` needs `@base-ui/react` and its `command` needs `cmdk`, neither installed, so it is a dependency change (§1.5). `PeoplePicker` and `MeetingPeople` are today's hand-made searchable fields |
-| A list of e-mail addresses | `ui/textarea`, one per line; a CSV for many (§4.8) | Built |
+| Yes or no in a form; several of a few | `ui/checkbox`; several through `Several` | Built |
+| One of 2 to 4 (5 or 6 with a line each) | `Choice`, which draws `ui/radio-group` for so few | Built |
+| One of 5 to 15 | `Choice`, which draws `ui/native-select` (posts with the form; Radix `Select` is not used); a filter above a list is `FilterChoice`, a dropdown whatever the number | Built |
+| One of more than 15; several of many | `Choice` and `Several` search their options (at most 8 matches shown, in a portal, so a modal never scrolls for them), with what is chosen listed below and Remove; people through `PeoplePicker` and `MeetingPeople` | Built without a new dependency (shadcn's `combobox` needs `@base-ui/react`, its `command` needs `cmdk`) |
+| A list of e-mail addresses | `PeopleInput`: a box with Add, Enter adds, a paste is split, each in the list below with Remove; `PeopleSheet` for many from a spreadsheet | Built |
 | A file | `FileUpload` | Browse only: the drop area is missing |
 | An order | `SortableList` | Built |
-| Keywords | `ui/input`, comma-separated | `ChipInput` |
+| Keywords | `ui/input`, comma-separated | Built |
 
-**Pills and chips are never controls (UX-16).** `ChipInput` (`/admin/programs/[id]`, three places in the builder) and the checkbox and radio groups drawn as pills (the catalogue's filter toggles, a plan's class days and outcomes, an outcome's levels, the live room's option buttons) are replaced by the milestones that touch their screens (`04-UX.md` §6).
+**Pills and chips are never controls (UX-16).** `ChipInput` and the groups drawn as pills were replaced in the UX sweep of 18 Dec 2026 by text boxes, `Choice` and `Several`; none is left.
 
 ### 6.4 App components — `components/` (closed list)
 
@@ -664,7 +664,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | Files (kind) | Exports | What they are | Used by |
 |---|---|---|---|
 | `action-form`, `confirm-submit` (client) | `ActionForm`, `Field`, `FieldErrors`; `ConfirmSubmit` | A form that runs a Server Action (§3.8); its "are you sure" step | Every form |
-| `form-dialog` (client) | `FormDialog`, `DialogStep` | The modal for new and edit; opens from `?new=`; in two or three steps when its fields do not fit one | Many pages and components |
+| `form-dialog` (client) | `FormDialog`, `DialogStep`, `returnFocus`, `useFocusBack` | The modal for new and edit; opens from `?new=`; in two or three steps when its fields do not fit one; where the cursor goes back to when a window its address opened closes (UX-08) | Many pages and components |
 | `side-panel` (client) | `SidePanel` | M19 T8: a row's details from the right, closing back to the list | `/people`, `/people/roles`, Overview (announcements), `…/people` (a student) |
 | `question-bank`, `question-dialog`, `ai-draft-dialog` (server); `suggest-outcomes` (client) | `QuestionBank`; `QuestionDialog`, `TYPE_ICON`; `AiDraftDialog`; `SuggestOutcomes` | A question bank; its question editor; "Create with AI"; the AI outcome and level suggestion | `…/bank`, `/tests/bank`; both dialogs also in `AssessmentBuilder`; the suggestion in `QuestionDialog` |
 | `app-nav`, `nav-progress` (client) | `AppNav`, `AppBreadcrumb`, `AppAccount`, `AppSwitcher`, `WorkspaceTab`; `NavProgress` | Sidebar, breadcrumb, account menu, workspace switcher with "Create a workspace", the banner of a tab left in another workspace; the bar after 150 ms of navigation | `(app)` layout |
@@ -681,8 +681,8 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `bar-chart` (client), `trend-chart` (server) | `BarChart`; `TrendChart` | Recharts bars; a marks trend | Bars: `…/live`, `…/people/[studentId]`, in `CourseOutcomes`. Trend: `…/marks`, `…/people/[studentId]` |
 | `bloom-chip`, `engagement-mark` (server) | `BloomChip`; `EngagementMark` | A thinking-level label; an engagement band | Bloom: Overview, `…/outcomes`, builder, `CourseOutcomes`, `QuestionBank`. Band: `…/people`, `…/people/[studentId]` |
 | `brand-mark` (server) | `BrandMark` | The product mark | `(app)` and `(auth)` layouts, `not-found` |
-| `checklist` (server) | `Checklist`, `ChecklistStep` | A set-up checklist | `/catalog/[id]`, Overview |
-| `chip-input` (client) | `ChipInput` | Values typed as chips; replaced under UX-16 | `/admin/programs/[id]`, builder |
+| `checklist` (server) | `Checklist`, `ChecklistStep` | A set-up checklist; on a phone only the step to do now is explained | `/catalog/[id]`, Overview |
+| `choice` (client) | `Choice`, `Several`, `FilterChoice`, `Option` | The control that follows how many options there are (UX-15): radios, a dropdown, or a search; several as tick boxes or a search; a filter's dropdown | Most forms and filter rows |
 | `course-outcomes`, `co-po-matrix` (server); `co-po-editor` (client) | `CourseOutcomes`; `CoPoMatrix`, `MatrixFrame`, `OutcomeColumn`, `AttainmentRow`, `levelTone`; `CoPoEditor` | A course's outcomes; the outcome matrix and attainment rows; the map editor | `/catalog/[id]`, `…/outcomes` |
 | `course-syllabus` (server), `list-editor` (client) | `CourseSyllabus`; `ListEditor` | A course's syllabus; editing a list of lines | `/catalog/[id]`, `…/syllabus` |
 | `code-editor` (client) | `CodeEditor` | CodeMirror (`value`, `language`, `label`, `onChange`) | in `AssessmentRunner` |
@@ -694,16 +694,19 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `filter-form` (client) | `FilterForm` | GET search box and filters | List pages; in `HandInsView`, `QuestionBank` |
 | `grade-sheet` (server), `print-button` (client) | `GradeSheetCard`; `PrintButton` | A printable grade sheet; prints the page | `/admin/exams/[batchId]/[studentId]`, `/results`; printing also `…/outcomes`, `/reports/attainment`, `/people/sheet` |
 | `grading-view`, `hand-ins` (server); `suggest-marks` (client) | `GradingPage`; `HandInsView`; `SuggestMarks` | Grading one hand-in; the hand-ins to grade; the AI mark suggestion, which fills the form and counts only when the grader saves. **`suggest-marks` is new to this list** | `…/assessments/[aid]/grade` and `…/grade/[submissionId]`, the same under `/tests/[aid]`; the suggestion in `GradingPage` |
-| `intent-link`, `link-spinner` (client); `preload`, `page-skeleton` (server) | `IntentLink`; `LinkSpinner`; `Preload`; `PageSkeleton` | A link that pre-loads on intent; a pending link's spinner; a pre-loadable region; the skeleton (§6.5) | Link: in `AppNav`, `DataTable`, `OfferingCard`, `TabNav`. Spinner: `/admin`, `/catalog`, `/home`, Overview, `…/content`, `…/content/[lessonId]`, `…/live`, and in `AppNav`, `OfferingCard`, `TabNav`. Preload: the 15 regions. Skeleton: `(app)` layout, the slow pages |
+| `intent-link`, `link-spinner` (client); `preload`, `page-skeleton` (server) | `IntentLink`; `LinkSpinner`; `Preload`; `PageSkeleton` | A link that pre-loads on intent; a pending link's spinner; a pre-loadable region; the skeleton (§6.5) | Link: in `AppNav`, `DataTable`, `OfferingCard`, `TabNav`. Spinner: `/admin`, `/catalog`, `/home`, Overview, `…/content`, `…/content/[lessonId]`, `…/live`, and in `AppNav`, `OfferingCard`, `TabNav`. Preload: the 14 regions. Skeleton: `(app)` layout, the slow pages |
 | `lesson-uploads` (client) | `LessonUploads`, `LessonDrop`; `addLessons`, `purposeOf`, `NOT_A_LESSON`, `LESSON_FILES` | M20 T15: files that become lessons, sent one after another while the person moves about the app; their panel; the drop on the whole page | Classroom layout, `…/content`; in `NewCourseDialog` |
 | `live-monitor` (server) | `LiveMonitor` | Live monitor of a running test | `…/assessments/[aid]/monitor`, `/tests/[aid]/monitor` |
 | `live-room`, `whiteboard`, `video-player` (client); `room-notice`, `recording-list` (server) | `LiveRoom`; `Whiteboard`; `VideoPlayer`; `RoomNotice`; `RecordingList` | The live room; its Excalidraw board (dynamic); native `<video>` with progress beacons; a room-state notice; saved recordings | Room and notice: the class room, `/m/[token]`, `/meetings/[meetingId]/room`. Recordings: `…/live/[sessionId]`, `/meetings/[meetingId]`. Player: `…/content/[lessonId]`, in `RecordingList` |
+| `more-rows` (client), `more-options` (server) | `MoreRows`; `MoreOptions` | Rows of a list being written, a few to start and one more at a time; what few people need in a modal, one line until opened (UX-05) | Rows: `QuestionDialog`, builder. Options: `…/content`, `QuestionBank`, `QuestionDialog`, builder |
+| `number-input` (client) | `NumberInput` | A number typed with the number keypad and its unit in the box, checked as it is typed | Settings, marks, projects, catalogue, programmes; in builder, `QuestionDialog`, `AiDraftDialog`, `GradingPage`, `LiveMonitor` |
 | `meeting-dialog` (server), `meeting-people` (client) | `MeetingDialog`; `MeetingPeople` | Schedules or edits a meeting; its people field | `/meetings`, `/meetings/[meetingId]` |
 | `page-header`, `page-icon`, `section` (server) | `PageHeader`; `PageIcon`, `pageIcons`, `PageIconName`; `Section`, `Fact` | Title, mark, description, actions; the page marks; a titled section and a label-value line | Most pages |
 | `notifications-panel` (client), `notification-list` (server and client) | `NotificationsPanel`; `NotificationList`, `NOTICE` | M20 T18: the bell's panel; the notices in it and on their page, with what each kind is called | `(app)` layout; `/notifications` |
 | `password-input` (client) | `PasswordInput` | Password with Show | `/profile`, `/login`, `/reset-password`, `/t/[token]` |
 | `new-course-dialog` (client) | `NewCourseDialog` | M20 T14: the New course modal, one field and, if wanted, the files of its first lessons (T15) | `/courses`, `/home` |
 | `people-input` (client) | `PeopleInput`, `PersonRow` | M20 T16: several people by e-mail or ID, listed under the box with Remove (04-UX §3) | `…/people`, `/people`; `PersonRow` in `people-picker` |
+| `people-sheet` (client), `invite-to-test` (client) | `PeopleSheet`, `SheetFile`, `WayTabs`; `InviteToTest` | People from a spreadsheet with one column, from a template, and the ways to add people as tabs over a modal; inviting people to a test by e-mail, each sent its link | Sheet: `…/people`; in `InviteToTest`. Invite: builder (`…/assessments/[aid]/edit`, `/tests/[aid]/edit`) |
 | `people-picker` (client) | `PeoplePicker` | Finds and picks people, listed under the search; where one is asked for, another replaces them | `/admin/offerings`, `…/people`, `/people` |
 | `picture-drop` (client) | `PictureDrop` | M20 T14: a picture changed where it is shown, by a camera button or a drop (04-UX) | Classroom layout (the cover); Settings (the logo, T17) |
 | `rich-text-editor`, `rich-text-editor-tiptap` (client); `rich-text-view` (server) | `RichTextEditor`; `TiptapEditor`; `RichTextView` | Loads the editor on demand; the editor; renders stored rich text | Editor: `…/content`, `…/content/[lessonId]`, `…/plan`, project pages, builder, runner, `QuestionDialog`. View: `…/content/[lessonId]`, `…/plan`, attempt, builder, overview, `GradingPage` |
@@ -722,7 +725,7 @@ Not components (primitives, markup and the `surface` utilities): stat tiles, Hom
 - One boundary: `<Suspense fallback={<PageSkeleton />}>` round `{children}` in `app/(app)/layout.tsx`; no `loading.tsx` anywhere. A page under `(app)` adds no boundary except the slow pages below. A click holds the current screen with the link's spinner and, after 150 ms, `NavProgress`; the skeleton shows on a full load only. The shell's own parts (account, bell, nav, breadcrumb, date) read the session each in its own `<Suspense>`; a layout never awaits it at the top.
 - Every async component a page or layout renders begins with one of two stages. **Live:** `await connection()`; no browser keeps it. **Pre-loadable:** the page wraps it in `<Preload>` and it begins `'use cache: private'; cacheLife('screen')`; an `IntentLink` loads it before the click and the browser may show it again for 60 s.
 - A region is pre-loadable only if it shows no record and changes only through Server Actions or other people. Records: marks, grades, attendance, attempts, grading, results, progress, live classes and rooms, exams, the audit log, reports. A page that shows one beside other things is live: Home, My courses, a course's Overview, Lessons, Assessments, Tests, People, Outcomes, and Settings, which shows the activity log and the exam section's files. `action()` expires `cacheTags.screens(viewer.id)` before every action, so the person acting sees the result at once; data changed without an action (video progress by beacon) stays live.
-- Pre-loadable today (15 regions): `/admin` with its departments, offerings, programmes, a programme and terms; `/settings/marking-policy`; `/catalog` and a catalogue course; the classroom header (`ClassroomHeader` in `app/(app)/courses/[offeringId]/layout.tsx`); the Course plan, Projects and Syllabus tabs; `/notifications`; `/profile`.
+- Pre-loadable today (14 regions): `/admin` with its departments, offerings, programmes, a programme and terms; `/catalog` and a catalogue course; the classroom header (`ClassroomHeader` in `app/(app)/courses/[offeringId]/layout.tsx`); the Course plan, Projects and Syllabus tabs; `/notifications`; `/profile`.
 - Slow pages keep `<Suspense fallback={<PageSkeleton />}>` in the page: the three reports, the exam pages (`/admin/exams`, a batch, a student), the audit log, Integrations, and a learner's page under People (it can call the AI). `(auth)`, `(room)` and `(attempt)` have no shared boundary; each page keeps its own.
 
 **Page kinds.**

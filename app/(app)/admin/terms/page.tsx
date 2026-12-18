@@ -1,10 +1,11 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
 import type { Metadata } from 'next';
-import { PencilSimpleIcon, PlusIcon } from '@phosphor-icons/react/ssr';
+import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { saveTerm } from '../actions';
 import { Field } from '@/components/action-form';
+import { Choice } from '@/components/choice';
 import { EmptyState, PageNav } from '@/components/data-table';
 import { FormDialog } from '@/components/form-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -12,12 +13,11 @@ import { PageIcon } from '@/components/page-icon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireModule } from '@/lib/auth/modules';
 import { cn } from '@/lib/cn';
 import { istDateToDate } from '@/lib/domain/time';
 import { listTerms, type TermRow } from '@/lib/data/structure';
-import { formatDate, statusTone } from '@/lib/format';
+import { formatDate, statusTone, wordLabel } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
 import { TERM_STATUSES } from '@/lib/schemas/structure';
 
@@ -69,7 +69,7 @@ async function Terms({ searchParams }: { searchParams: PageProps<'/admin/terms'>
                     {formatDate(istDateToDate(t.startsOn))} – {formatDate(istDateToDate(t.endsOn))}
                   </p>
                   <Badge variant={statusTone(t.status)} className="mt-1">
-                    {t.status}
+                    {wordLabel(t.status)}
                   </Badge>
                 </div>
                 <TermDialog term={t} />
@@ -88,8 +88,8 @@ function TermDialog({ term }: { term?: TermRow }) {
     <FormDialog
       trigger={
         term ? (
-          <Button variant="ghost" size="icon-sm" aria-label={`Edit ${term.code}`}>
-            <PencilSimpleIcon weight="duotone" />
+          <Button variant="outline" size="sm" aria-label={`Edit ${term.code}`}>
+            Edit
           </Button>
         ) : (
           <Button>
@@ -106,18 +106,31 @@ function TermDialog({ term }: { term?: TermRow }) {
       successMessage={term ? 'Term updated.' : 'Term added.'}
     >
       {term && <input type="hidden" name="id" value={term.id} />}
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field name="code" label="Code" hint="For example 2026-27-ODD.">
-          <Input name="code" required maxLength={20} defaultValue={term?.code} />
-        </Field>
-        <Field name="academicYear" label="Academic year" hint="Written as 2026-27.">
-          <Input name="academicYear" required pattern="\d{4}-\d{2}" defaultValue={term?.academicYear} />
-        </Field>
-      </div>
       <Field name="name" label="Name">
-        <Input name="name" required maxLength={80} defaultValue={term?.name} />
+        <Input name="name" required maxLength={80} defaultValue={term?.name} placeholder="Odd semester 2026" />
       </Field>
-      <div className="grid gap-5 sm:grid-cols-2">
+      <Field name="code" label="Code">
+        <Input
+          name="code"
+          required
+          maxLength={20}
+          defaultValue={term?.code}
+          placeholder="2026-27-ODD"
+          className="sm:w-56"
+        />
+      </Field>
+      <Field name="academicYear" label="Academic year">
+        <Input
+          name="academicYear"
+          required
+          pattern="\d{4}-\d{2}"
+          title="Write both years, like 2026-27."
+          defaultValue={term?.academicYear}
+          placeholder="2026-27"
+          className="sm:w-40"
+        />
+      </Field>
+      <div role="group" aria-label="When it runs" className="grid grid-cols-2 gap-4">
         <Field name="startsOn" label="Starts on">
           <Input name="startsOn" type="date" required defaultValue={term?.startsOn} />
         </Field>
@@ -125,15 +138,12 @@ function TermDialog({ term }: { term?: TermRow }) {
           <Input name="endsOn" type="date" required defaultValue={term?.endsOn} />
         </Field>
       </div>
-      <Field name="status" label="Status">
-        <NativeSelect name="status" defaultValue={term?.status ?? 'upcoming'}>
-          {TERM_STATUSES.map((s) => (
-            <NativeSelectOption key={s} value={s}>
-              {s.charAt(0).toUpperCase() + s.slice(1)}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Field>
+      <Choice
+        name="status"
+        label="Status"
+        options={TERM_STATUSES.map((status) => ({ value: status, label: wordLabel(status) }))}
+        defaultValue={term?.status ?? 'upcoming'}
+      />
     </FormDialog>
   );
 }

@@ -136,6 +136,7 @@ async function ConfirmCode({ otpId, next }: { otpId: string; next?: string }) {
             inputMode="numeric"
             autoComplete="one-time-code"
             pattern="\d{6}"
+            title="Write the six digits."
             maxLength={6}
             required
             autoFocus

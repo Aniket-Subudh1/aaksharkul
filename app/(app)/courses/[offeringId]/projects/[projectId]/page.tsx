@@ -5,22 +5,28 @@ import { ArrowLeftIcon, ArrowsClockwiseIcon, PencilSimpleIcon, PlusIcon, Warning
 import { z } from 'zod';
 import { deleteReview, deleteTask, moveTask, requestGithubSync } from '../actions';
 import { ProjectDialog } from '../project-dialog';
-import { LinkRepositoryForm, ReviewDialog, TaskDialog } from './project-forms';
+import { LinkRepositoryDialog, ReviewDialog, TaskDialog } from './project-forms';
 import { ActionForm } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
 import { PageIcon } from '@/components/page-icon';
-import { Section } from '@/components/section';
+import { RichTextView } from '@/components/rich-text-view';
+import { Fact, Section } from '@/components/section';
+import { SidePanel } from '@/components/side-panel';
 import { Button } from '@/components/ui/button';
 import { requireModule } from '@/lib/auth/modules';
 import { getProject, listProjects, type GithubView, type ProjectView, type TaskView } from '@/lib/data/projects';
 import { cn } from '@/lib/cn';
 import { formatDate, formatDateTime, formatPct } from '@/lib/format';
-import { BRAND } from '@/lib/schemas/common';
+import { BRAND, objectId } from '@/lib/schemas/common';
 import type { TaskStatus } from '@/lib/schemas/projects';
 
 export const metadata: Metadata = { title: 'Project' };
 
-const Search = z.object({ new: z.string().max(40).optional().catch(undefined) });
+const Search = z.object({
+  new: z.string().max(40).optional().catch(undefined),
+  // The task whose details are in the side panel.
+  task: objectId.optional().catch(undefined),
+});
 
 export default function ProjectPage({ params, searchParams }: PageProps<'/courses/[offeringId]/projects/[projectId]'>) {
   return <Project params={params} searchParams={searchParams} />;
@@ -37,13 +43,14 @@ async function Project({
   await connection();
   await requireModule('projects');
   const { offeringId, projectId } = await params;
-  const { new: open } = Search.parse(await searchParams);
+  const { new: open, task: shown } = Search.parse(await searchParams);
   const view = await getProject(offeringId, projectId);
   const { project } = view;
   const here = `/courses/${offeringId}/projects/${projectId}`;
   const dialog = (name: string) => `${here}?new=${name}`;
   const editing = open === 'edit' && view.canTeach ? await listProjects(offeringId) : null;
   const task = open?.startsWith('task-') ? view.tracker?.tasks.find((t) => t.id === open.slice(5)) : undefined;
+  const details = view.tracker?.tasks.find((t) => t.id === shown);
   const review = open?.startsWith('review-') ? view.reviews.find((r) => r.id === open.slice(7)) : undefined;
   return (
     <>
@@ -97,6 +104,16 @@ async function Project({
             </div>
           )}
         </div>
+        {project.description && (
+          <details className="group text-sm">
+            <summary className="flex w-fit cursor-pointer items-center gap-1 font-medium hover:underline">
+              What it is about
+            </summary>
+            <div className="pt-2">
+              <RichTextView doc={project.description} />
+            </div>
+          </details>
+        )}
         {project.repo?.syncError && (
           <p className="text-destructive flex gap-1.5 text-[0.8125rem]">
             <WarningIcon className="mt-0.5 size-4 shrink-0" /> The last sync failed: {project.repo.syncError}
@@ -105,10 +122,15 @@ async function Project({
       </section>
       <div className="grid gap-4">
         {view.github && <Github view={view} github={view.github} />}
-        {view.tracker && <Board view={view} tasks={view.tracker.tasks} here={here} />}
+        {view.tracker && <Board tasks={view.tracker.tasks} here={here} />}
         {view.tracker && <Deadlines view={view} />}
         <Reviews view={view} here={here} offeringId={offeringId} dialog={dialog} />
       </div>
+      {details && (
+        <SidePanel title={details.title} closeHref={here}>
+          <TaskDetails task={details} canTeach={view.canTeach} edit={dialog(`task-${details.id}`)} />
+        </SidePanel>
+      )}
       {editing && (
         <ProjectDialog
           key="edit"
@@ -195,7 +217,7 @@ function Github({ view, github }: { view: ProjectView; github: GithubView }) {
         description="CSE projects live on GitHub. Once linked, the team’s commits arrive here within a minute of each push."
       >
         {view.canTeach || view.isMember ? (
-          <LinkRepositoryForm projectId={project.id} installUrl={github.installUrl} />
+          <LinkRepositoryDialog projectId={project.id} installUrl={github.installUrl} />
         ) : (
           <p className="text-muted-foreground text-[0.8125rem]">The team has not linked a repository yet.</p>
         )}
@@ -325,7 +347,7 @@ const MOVE_LABEL: Partial<Record<string, string>> = {
 };
 
 // P3 A: four columns, a card per task with the moves its viewer may make. No drag and drop.
-function Board({ view, tasks, here }: { view: ProjectView; tasks: TaskView[]; here: string }) {
+function Board({ tasks, here }: { tasks: TaskView[]; here: string }) {
   return (
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
       {COLUMNS.map(([status, label]) => {
@@ -339,17 +361,13 @@ function Board({ view, tasks, here }: { view: ProjectView; tasks: TaskView[]; he
             {mine.length === 0 && <p className="text-muted-foreground px-1 py-2 text-xs">Nothing here.</p>}
             {mine.map((t) => (
               <article key={t.id} className="bg-card ring-border/70 grid gap-1.5 rounded-md p-3 ring-1">
-                {view.canTeach ? (
-                  <Link
-                    href={`${here}?new=task-${t.id}`}
-                    scroll={false}
-                    className="text-[0.8125rem] leading-snug font-medium hover:underline"
-                  >
-                    {t.title}
-                  </Link>
-                ) : (
-                  <p className="text-[0.8125rem] leading-snug font-medium">{t.title}</p>
-                )}
+                <Link
+                  href={`${here}?task=${t.id}`}
+                  scroll={false}
+                  className="min-h-6 text-[0.8125rem] leading-snug font-medium hover:underline"
+                >
+                  {t.title}
+                </Link>
                 <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
                   <span>
                     {t.assignee.name} · due {formatDate(t.dueAt)}
@@ -370,7 +388,7 @@ function Board({ view, tasks, here }: { view: ProjectView; tasks: TaskView[]; he
                             action={moveTask}
                             submitLabel={move}
                             submitSize="sm"
-                            submitVariant={to === 'done' ? 'default' : 'outline'}
+                            submitVariant="outline"
                           >
                             <input type="hidden" name="taskId" value={t.id} />
                             <input type="hidden" name="to" value={to} />
@@ -378,20 +396,6 @@ function Board({ view, tasks, here }: { view: ProjectView; tasks: TaskView[]; he
                         ]
                       : [];
                   })}
-                  {view.canTeach && t.status === 'backlog' && (
-                    <ActionForm
-                      action={deleteTask}
-                      submitLabel="Delete"
-                      submitSize="sm"
-                      submitVariant="outline"
-                      confirm={{
-                        title: `Delete “${t.title}”?`,
-                        message: 'It has not started, so nothing else changes.',
-                      }}
-                    >
-                      <input type="hidden" name="taskId" value={t.id} />
-                    </ActionForm>
-                  )}
                 </div>
               </article>
             ))}
@@ -399,6 +403,53 @@ function Board({ view, tasks, here }: { view: ProjectView; tasks: TaskView[]; he
         );
       })}
     </div>
+  );
+}
+
+const statusName = (status: TaskStatus) => COLUMNS.find(([key]) => key === status)?.[1] ?? '';
+
+function TaskDetails({ task, canTeach, edit }: { task: TaskView; canTeach: boolean; edit: string }) {
+  return (
+    <>
+      <dl className="grid gap-4 text-sm">
+        <Fact label="Who does it">{task.assignee.name}</Fact>
+        <Fact label="Due on">
+          {formatDate(task.dueAt)}
+          {task.overdue && <span className="text-destructive"> · overdue</span>}
+        </Fact>
+        <Fact label="Where it is">
+          {statusName(task.status)}
+          {task.doneAt && ` · done ${formatDate(task.doneAt)}`}
+        </Fact>
+        {task.description && (
+          <Fact label="Details">
+            <div className="font-normal">
+              <RichTextView doc={task.description} />
+            </div>
+          </Fact>
+        )}
+      </dl>
+      {canTeach && (
+        <div className="flex flex-wrap gap-2 border-t pt-5">
+          <Button asChild size="sm">
+            <Link href={edit} scroll={false}>
+              Edit
+            </Link>
+          </Button>
+          {task.status === 'backlog' && (
+            <ActionForm
+              action={deleteTask}
+              submitLabel="Delete"
+              submitSize="sm"
+              submitVariant="outline"
+              confirm={{ title: `Delete “${task.title}”?`, message: 'It has not started, so nothing else changes.' }}
+            >
+              <input type="hidden" name="taskId" value={task.id} />
+            </ActionForm>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -501,7 +552,7 @@ function Reviews({
               </span>
               {view.canTeach && (
                 <span className="flex gap-1.5">
-                  <Button asChild size="sm">
+                  <Button asChild size="sm" variant="outline">
                     <Link href={`${here}/reviews/${r.id}`}>Mark</Link>
                   </Button>
                   <Button asChild size="sm" variant="outline">

@@ -41,7 +41,7 @@ export function Checklist({
   const done = steps.filter((step) => step.done).length;
   const next = steps.findIndex((step) => !step.done && step.href);
   return (
-    <section className="surface grid gap-5 p-5 sm:p-6">
+    <section className="surface grid gap-4 p-4 sm:gap-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           {icon && (
@@ -90,7 +90,7 @@ export function Checklist({
                 >
                   {step.title}
                 </span>
-                <span className="text-muted-foreground text-sm">{step.detail}</span>
+                <span className={cn('text-muted-foreground text-sm', !current && 'max-sm:hidden')}>{step.detail}</span>
               </span>
               {step.href ? (
                 <Button asChild size="sm" variant={current ? 'default' : step.again ? 'link' : 'outline'}>

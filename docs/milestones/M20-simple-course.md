@@ -9,7 +9,7 @@
 | Modules | `courses` is split from `core` (01 §6.3): 16 keys. The registry gets every key's parts (§6.1) |
 | Permissions | No key added: M19 T8 added all 28. Two take effect here: `courses.build` (§6.6) and `notices.send`. A permission of a module that is off is never granted (§6.3). Also used: `courses.create`, `courses.manage`, `courses.view`, `workspace.settings`, `members.manage`, `reports.view` |
 | Collections | New: `announcements`, `groups`, `lessonquestions`. Changed: `workspaces` (`brand`, `previousSlug`, `previousSlugUntil`), `memberships` (`groupIds`), `courses` (code optional, credits default), `offerings` (term, batch, programme, department optional; `joinToken`, `joinOpen`), `lessons` (kind `quiz`, `assessmentId`), `enrollments` (`completedAt`), `notifications` (five kinds) |
-| Routes | New: `/settings`, `/settings/marking-policy`, `/people/groups`, `(auth)/j/[token]`, `GET /api/address/logo`, `GET /api/exports/course-progress`. Changed: `/home`, `/courses`, every tab under `/courses/[offeringId]`, `/notifications`, `/profile`, `/meetings/[meetingId]`, `/catalog/[id]`, and every page of a module (it 404s when the module is off). Removed: `/admin/settings`, `/admin/settings/[key]`, `/admin/integrations` |
+| Routes | New: `/settings`, `/people/groups`, `(auth)/j/[token]`, `GET /api/address/logo`, `GET /api/exports/course-progress`. Changed: `/home`, `/courses`, every tab under `/courses/[offeringId]`, `/notifications`, `/profile`, `/meetings/[meetingId]`, `/catalog/[id]`, and every page of a module (it 404s when the module is off). Removed: `/admin/settings`, `/admin/settings/[key]`, `/admin/integrations` |
 | Packages | — (the `popover` primitive is vendored from shadcn/ui 4.21.4 over `radix-ui` 1.6.7, already installed, `package.json:74`) |
 | Env vars | — |
 | Components | Added to 03 §6.4: `NewCourseDialog` (`/courses`, `/home`), `SidePanel` (People tab, course Overview; if M19 already added a side panel for `/people`, that one is reused), `NotificationsPanel` (client boundary of the bell). Changed: `ActionForm` and `RowMenu` (Undo), `PeoplePicker` (chosen people as a list, not chips), `OfferingCard`, `Checklist`. `ChipInput` loses its builder and settings callers (programmes keep it until M24) |
@@ -109,7 +109,7 @@ Facts in the code:
 |---|---|
 | Price, course page, checkout, coupons, certificates, earnings | M21 (STO-01 to STO-14). M20 leaves a place in the checklist and in the join flow (§4.3, §10.3) |
 | Batches with dates, bulk CSV invites, a join link per batch | M23 (INS-01, INS-03) |
-| Reshaping structure, internal marks and outcomes | M24 (UNI-01 to UNI-07); M20 only hides them when their module is off, and moves the marking policy form unchanged into an editor (§7.11) |
+| Reshaping structure, internal marks and outcomes | M24 (UNI-01 to UNI-07); M20 only hides them when their module is off, and shows the marking policy in Settings with an Edit modal per kind of course (§7.11) |
 | Choosing between courses and tests, only courses and only tests, and the home of a workspace with only tests | M20b (TST-01). The registry here already lets `courses` be off |
 | The workspace's own domain, mail from it, taking "Powered by Aaksharkul" away | M25 (SIT-02, SIT-06) |
 | A forum, replies between students, votes | 01 §10.2: under 10 % use one. A question is between a student and their teacher |
@@ -549,7 +549,7 @@ Empty: "Nobody is enrolled yet. Add students by e-mail, or share the join link."
 | **Live classes** (`attendance`) | **Share of a live class that counts as present**: % box | live |
 | **Coding** (`codeRunner`) | **Languages**: the table editor (large modal, 04-UX §2); **Wait between runs**: number box with "seconds" | lab |
 | **Proctoring** (`proctoring`) | **Keep camera snapshots for**: number box with "days" | proctoring |
-| **Marking policy** (`evaluation`, 29 fields) | Read-only summary; **Edit** opens the full-screen editor `/settings/marking-policy` (UX-06 names it), the existing form moved unchanged until M24 | evaluation |
+| **Marking policy** (`evaluation`, 29 fields) | Read-only, by kind of course (theory, practice, project), each with its own **Edit**: three modals, theory's in two steps (UX-05); the existing fields until M24, whose full-screen editor replaces them. Changed in the UX sweep of 18 Dec 2026: no page of its own | evaluation |
 | **Grades** (`grading`) | the scale table (large modal); **Grade for an absence**: text box; **Points for an absence**: number box; **Show SGPA**: checkbox | evaluation |
 | **Marks trend** (`ceTrend`) | **Tests looked at**, **Fewest tests for a trend**: number boxes; **Change that counts as a trend**: decimal box | evaluation |
 | **Outcomes** (`attainment`) | **Target**: % box; **Level 3**, **Level 2**, **Level 1 from**: % boxes; **Weight of internal**, **Weight of external**: decimal boxes adding to 1; **Default target level**: radio buttons 1, 2, 3 | outcomes |
@@ -906,7 +906,7 @@ Database, then rules, then server, then the owner's approval of the mock-ups, th
 | T14 | New course, My courses, Overview | `components/{new-course-dialog,side-panel,checklist}.tsx`, `app/(app)/courses/page.tsx`, `app/(app)/home/page.tsx`, `app/(app)/courses/[offeringId]/page.tsx` | J1 and J4 pass | `M20(course-page): one box to start, a checklist to finish` |
 | T15 | Lessons tab and Undo | `app/(app)/courses/[offeringId]/content/page.tsx`, `content/[lessonId]/page.tsx`, `components/{action-form,row-menu}.tsx` | J5 passes; Undo of §8.6 works | `M20(lessons): quiz steps, the add-lesson modals, Undo` |
 | T16 | People tab and the join page | `app/(app)/courses/[offeringId]/people/page.tsx`, `components/people-picker.tsx`, `app/(auth)/j/[token]/page.tsx` | J2, J3 and J6 pass | `M20(people): add students, the join link, progress in a side panel` |
-| T17 | Settings page | `app/(app)/settings/{page,forms,rows,brand-fields}.tsx`, `app/(app)/settings/marking-policy/page.tsx`, `components/settings-tables.tsx`, `components/app-nav.tsx`, `app/(app)/layout.tsx`; `app/(app)/admin/settings/**` and `app/(app)/admin/integrations/**` deleted | J7 passes; the GitHub, Exam section, failed-work and Activity log sections show with their modules | `M20(settings-page): settings as one page of read-only sections` |
+| T17 | Settings page | `app/(app)/settings/{page,forms,rows,brand-fields}.tsx`, `app/(app)/settings/policy-section.tsx`, `components/settings-tables.tsx`, `components/app-nav.tsx`, `app/(app)/layout.tsx`; `app/(app)/admin/settings/**` and `app/(app)/admin/integrations/**` deleted | J7 passes; the GitHub, Exam section, failed-work and Activity log sections show with their modules | `M20(settings-page): settings as one page of read-only sections` |
 | T18 | Notifications | `components/ui/popover.tsx`, `components/notifications-panel.tsx`, `app/(app)/layout.tsx` (`Bell`), `app/(app)/notifications/page.tsx`, `lib/data/notifications.ts`, `lib/models/notification.ts` | the bell opens the panel; the page searches and filters | `M20(notifications): quick looks from the bell` |
 | T19 | Screens 04-UX §6 assigns to M20 | `app/(app)/profile/page.tsx`, `app/(app)/meetings/[meetingId]/page.tsx`, `app/(app)/catalog/[id]/page.tsx`, `app/(app)/courses/[offeringId]/{plan,live}/page.tsx`, `components/assessment-builder.tsx` | T20's check passes on each | `M20(ux): bring the older screens into line with the UX rules` |
 | T19b | The brand, groups, notices and questions on screen | `app/(app)/settings/page.tsx`, `components/lockup.tsx`, `app/(auth)/sign-in`, `app/(app)/people/groups/page.tsx`, `app/(app)/home/page.tsx`, `content/[lessonId]/page.tsx`, the course's and the test's ⋮, `components/app-nav.tsx` (Help) | §4.8 to §4.11 pass; the guard on `BRAND.product` passes | `M20(brand-screens)`, `M20(notice-screens)`, `M20(question-screens)` |
@@ -945,7 +945,7 @@ Database, then rules, then server, then the owner's approval of the mock-ups, th
 
 **T16.** `PeoplePicker` shows the chosen people as a list with **Remove**; the offerings page (M24) gets the same look without other changes. `/people`'s **Add people** uses `PeopleInput` too. `read-excel-file` reads the spreadsheet in the browser.
 
-**T17.** The marking policy's form moves unchanged to `/settings/marking-policy` (UX-06); M24 reshapes it. The settings table editors open in a large modal.
+**T17.** The marking policy is a Settings section with an Edit modal per kind of course (first built as a page `/settings/marking-policy`; made three modals in the UX sweep of 18 Dec 2026); M24 reshapes it. The settings table editors open in a large modal.
 
 **T18.** Vendor `popover` per §9. The bell's 8 rows are read in the live `Bell` region (`app/(app)/layout.tsx:47-64`).
 
@@ -1060,7 +1060,7 @@ Database, then rules, then server, then the owner's approval of the mock-ups, th
 | An old student app hides quiz steps it does not know | The app's content list skips an unknown kind today or shows it wrongly: check it before release; the quiz is also listed under the course's assessments |
 | Two publish states (quiz and step) confuse teachers | One **Publish** on the step publishes both; no unpublish for a quiz (§10.5) |
 | The 60 s screen lifetime shows a tab of a module just turned off | The page behind it 404s (§6.2); the change is rare |
-| The marking policy editor stays long until M24 | It is a full-screen editor (UX-06) and only `evaluation` workspaces see it |
+| The marking policy has 29 numbers until M24 | Split by kind of course into three modals, theory's in two steps; only `evaluation` workspaces see it |
 | A brand colour nobody can read | Text tones are worked out to 4.5:1 (§10.7); buttons stay black |
 | Our name left somewhere a student looks | One `brandOf`; a test lists the files that may name our product |
 | Questions pile up and nobody answers | The count stands on the teacher's Overview until they are answered; no promise of a time is shown to students |

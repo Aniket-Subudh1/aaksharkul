@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { AssessmentMenu, ModeChip, STATE_LABEL, StudentList } from '@/components/assessment-lists';
+import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { NewAssessmentDialog } from '@/components/new-assessment-dialog';
@@ -11,7 +12,6 @@ import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { listTests, type TestList } from '@/lib/data/assessments';
@@ -50,10 +50,15 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
   };
   const filtered = Boolean(q || mode || state);
   const showPicker = list.canCreate && (
-    <NativeSelect name="view" aria-label="Show" defaultValue={list.view}>
-      <NativeSelectOption value="own">Tests you run</NativeSelectOption>
-      <NativeSelectOption value="take">Tests to take</NativeSelectOption>
-    </NativeSelect>
+    <FilterChoice
+      name="view"
+      label="Show"
+      options={[
+        { value: 'own', label: 'Tests you run' },
+        { value: 'take', label: 'Tests to take' },
+      ]}
+      defaultValue={list.view}
+    />
   );
   if (list.view === 'take') {
     return (
@@ -106,22 +111,29 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
           search={{ name: 'q', label: 'Search tests', placeholder: 'Search tests', defaultValue: q }}
         >
           {showPicker}
-          <NativeSelect name="mode" aria-label="Type" defaultValue={mode ?? ''}>
-            <NativeSelectOption value="">All types</NativeSelectOption>
-            {ASSESSMENT_MODES.filter((m) => modeOn(m, modules)).map((m) => (
-              <NativeSelectOption key={m} value={m}>
-                {MODE_LABEL[m]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <NativeSelect name="state" aria-label="Status" defaultValue={state ?? ''}>
-            <NativeSelectOption value="">Any status</NativeSelectOption>
-            <NativeSelectOption value="draft">Draft</NativeSelectOption>
-            <NativeSelectOption value="upcoming">Not open yet</NativeSelectOption>
-            <NativeSelectOption value="open">Open</NativeSelectOption>
-            <NativeSelectOption value="closed">Closed</NativeSelectOption>
-            <NativeSelectOption value="results">Results published</NativeSelectOption>
-          </NativeSelect>
+          <FilterChoice
+            name="mode"
+            label="Type"
+            all="All types"
+            options={ASSESSMENT_MODES.filter((m) => modeOn(m, modules)).map((m) => ({
+              value: m,
+              label: MODE_LABEL[m],
+            }))}
+            defaultValue={mode}
+          />
+          <FilterChoice
+            name="state"
+            label="Status"
+            all="Any status"
+            options={[
+              { value: 'draft', label: 'Draft' },
+              { value: 'upcoming', label: 'Not open yet' },
+              { value: 'open', label: 'Open' },
+              { value: 'closed', label: 'Closed' },
+              { value: 'results', label: 'Results published' },
+            ]}
+            defaultValue={state}
+          />
         </FilterForm>
         <OwnTable list={list} page={page} query={query} filtered={filtered} />
       </Section>

@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { scheduleSession, updateSession } from './actions';
-import { Field, FieldErrors } from '@/components/action-form';
+import { Field } from '@/components/action-form';
+import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
-import { PageIcon, type PageIconName } from '@/components/page-icon';
+import { PageIcon } from '@/components/page-icon';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { formatDuration, formatPct } from '@/lib/format';
@@ -34,21 +35,6 @@ export function SessionDialog({
   next?: { title: string; day: string } | null;
   trigger: ReactNode;
 }) {
-  const mode = session?.attendanceMode ?? 'manual';
-  const modes = [
-    {
-      value: 'manual',
-      label: 'I take attendance in class',
-      hint: 'Students who join are ticked present; you correct the list and save.',
-      icon: 'attendance' satisfies PageIconName,
-    },
-    {
-      value: 'derived',
-      label: 'Automatic',
-      hint: `Present after ${formatPct(thresholdPct)} of the class in the room.`,
-      icon: 'live' satisfies PageIconName,
-    },
-  ] as const;
   return (
     <FormDialog
       trigger={trigger}
@@ -74,10 +60,10 @@ export function SessionDialog({
       >
         <Input name="title" required maxLength={160} defaultValue={session?.title ?? next?.title} />
       </Field>
-      <div className="grid gap-5 sm:grid-cols-3">
-        <Field name="date" label="Date">
-          <Input name="date" type="date" required defaultValue={session?.day ?? next?.day} />
-        </Field>
+      <Field name="date" label="Date">
+        <Input name="date" type="date" required defaultValue={session?.day ?? next?.day} className="w-44" />
+      </Field>
+      <div role="group" aria-label="Time" className="grid grid-cols-2 gap-5 sm:max-w-sm">
         <Field name="startTime" label="Starts at">
           <Input name="startTime" type="time" required defaultValue={session?.startTime ?? '10:00'} />
         </Field>
@@ -99,31 +85,23 @@ export function SessionDialog({
           </p>
         </>
       ) : (
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">Attendance</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {modes.map(({ value, label, hint, icon }) => (
-              <label
-                key={value}
-                className="ring-border has-checked:ring-primary has-checked:bg-primary/4 has-focus-visible:ring-ring flex cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 ring-1 transition-colors has-checked:ring-2"
-              >
-                <input
-                  type="radio"
-                  name="attendanceMode"
-                  value={value}
-                  defaultChecked={value === mode}
-                  className="sr-only"
-                />
-                <PageIcon name={icon} className="size-8" />
-                <span className="grid">
-                  <span className="text-sm font-medium">{label}</span>
-                  <span className="text-muted-foreground text-xs">{hint}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-          <FieldErrors name="attendanceMode" />
-        </fieldset>
+        <Choice
+          name="attendanceMode"
+          label="Attendance"
+          options={[
+            {
+              value: 'manual',
+              label: 'I take attendance in class',
+              detail: 'Students who join are ticked present; you correct the list and save.',
+            },
+            {
+              value: 'derived',
+              label: 'Automatic',
+              detail: `Present after ${formatPct(thresholdPct)} of the class in the room.`,
+            },
+          ]}
+          defaultValue={session?.attendanceMode ?? 'manual'}
+        />
       )}
       <p className="text-muted-foreground text-xs">
         A class still open 30 minutes after its end time is ended for you.

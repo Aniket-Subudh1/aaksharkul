@@ -8,6 +8,7 @@ import { AddPeople } from './add-people';
 import { MemberPanel } from './member-panel';
 import { PeopleTabs } from './tabs';
 import { Field } from '@/components/action-form';
+import { FilterChoice } from '@/components/choice';
 import { CopyButton } from '@/components/copy-button';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
@@ -19,7 +20,6 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { workspaceUrl } from '@/lib/auth/address';
 import { requireViewer } from '@/lib/auth/session';
@@ -93,14 +93,13 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
           submitLabel="Search"
           search={{ name: 'q', label: 'Search people', placeholder: 'Search name, e-mail or ID', defaultValue: q }}
         >
-          <NativeSelect name="role" aria-label="Role" defaultValue={role ?? ''}>
-            <NativeSelectOption value="">Any role</NativeSelectOption>
-            {roles.map((r) => (
-              <NativeSelectOption key={r.id} value={r.id}>
-                {r.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <FilterChoice
+            name="role"
+            label="Role"
+            all="Any role"
+            options={roles.map((r) => ({ value: r.id, label: r.name }))}
+            defaultValue={role}
+          />
         </FilterForm>
         <DataTable
           bare
@@ -175,7 +174,7 @@ function SignInLine({ address, joining, canEdit }: { address: string; joining: J
             title="Who can join"
             description="Who becomes a student by signing in at your address."
             action={setJoining}
-            submitLabel="Save"
+            submitLabel="Save changes"
             successMessage="Saved."
           >
             <RadioGroup name="joining" defaultValue={joining}>
@@ -215,7 +214,7 @@ function ImportPeople() {
         <a
           href="/samples/people.csv"
           download
-          className="inline-flex items-center gap-1 font-medium underline underline-offset-4"
+          className="inline-flex min-h-6 items-center gap-1 font-medium underline underline-offset-4 pointer-coarse:min-h-11"
         >
           <DownloadSimpleIcon /> Download a sample
         </a>

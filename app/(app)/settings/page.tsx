@@ -7,7 +7,8 @@ import { requestGithubSync } from '../courses/[offeringId]/projects/actions';
 import { changeAddress, deleteWorkspace, renameWorkspace, retryJob, saveBrand, saveLogo } from './actions';
 import { BrandFields, SignInPicture, type Look } from './brand-fields';
 import { SettingsSection } from './forms';
-import { lastChanged, listed, Row, Rows } from './rows';
+import { PolicySection } from './policy-section';
+import { Row, Rows } from './rows';
 import { ActionForm, Field } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
@@ -26,11 +27,9 @@ import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { listAudit } from '@/lib/data/audit';
 import { getBrand } from '@/lib/data/brand';
 import { getGithub, listExamRuns, listFailedJobs, type ExamRun } from '@/lib/data/integrations';
-import { getSettingsPage } from '@/lib/data/settings';
 import { whatIsInside } from '@/lib/data/workspaces';
-import { RUBRICS } from '@/lib/domain/evaluation';
 import { settingsOn } from '@/lib/domain/modules';
-import { CRITERION_LABEL, formatDate, formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
 import { SETTINGS } from '@/lib/schemas/settings';
 
@@ -342,62 +341,6 @@ async function BrandSection({ viewer }: { viewer: Viewer }) {
         <SignInPicture {...look} />
       </div>
     </div>
-  );
-}
-
-type Policy = Awaited<ReturnType<typeof getSettingsPage<'evaluation'>>>['value'];
-const parts = (policy: Policy, list: readonly (readonly [keyof Policy, string])[]) =>
-  listed(list.map(([field, label]) => `${label} ${policy[field]}`));
-
-async function PolicySection() {
-  const page = await getSettingsPage('evaluation');
-  const p = page.value;
-  return (
-    <Section
-      icon={<PageIcon name="evaluation" className="size-8" />}
-      title={page.label}
-      description={page.description}
-      action={
-        <Button asChild variant="outline" size="sm">
-          <Link href="/settings/marking-policy">Edit</Link>
-        </Button>
-      }
-    >
-      <Rows note={lastChanged(page.updated)}>
-        <Row label="Theory, out of 100">
-          {parts(p, [
-            ['theoryMidTerm1', 'Mid-term I'],
-            ['theoryMidTerm2', 'Mid-term II'],
-            ['theoryAssignment', 'Assignment'],
-            ['theoryAttendance', 'Attendance'],
-            ['theoryEndSem', 'End-semester'],
-          ])}
-        </Row>
-        <Row label="Marks for attendance">
-          {listed(([1, 2, 3, 4] as const).map((n) => `${p[`band${n}Marks`]} from ${p[`band${n}Pct`]} %`))}
-        </Row>
-        <Row label="Least attendance">{p.attendanceMinPct} %</Row>
-        <Row label="Practice, internal 50">
-          {parts(
-            p,
-            RUBRICS.practice.map((key) => [key, CRITERION_LABEL[key]]),
-          )}
-        </Row>
-        <Row label="Project, internal">
-          {parts(
-            p,
-            RUBRICS.project.map((key) => [key, CRITERION_LABEL[key]]),
-          )}
-        </Row>
-        <Row label="Project, external">
-          {parts(p, [
-            ['projectExtRelevance', 'Relevance'],
-            ['projectExtReport', 'Report'],
-            ['projectExtDefence', 'Defence'],
-          ])}
-        </Row>
-      </Rows>
-    </Section>
   );
 }
 

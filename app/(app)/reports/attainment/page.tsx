@@ -3,12 +3,12 @@ import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { z } from 'zod';
+import { FilterChoice } from '@/components/choice';
 import { PageSkeleton } from '@/components/page-skeleton';
 import { FilterForm } from '@/components/filter-form';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { PrintButton } from '@/components/print-button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   getAttainmentFilters,
   getProgramAttainment,
@@ -78,30 +78,27 @@ async function AttainmentReport({ searchParams }: { searchParams: PageProps<'/re
 function Filters({ filters }: { filters: AttainmentFilters }) {
   return (
     <FilterForm action="/reports/attainment">
-      <NativeSelect name="program" aria-label="Programme" defaultValue={filters.programId ?? ''} className="max-w-72">
-        {filters.programmes.map((p) => (
-          <NativeSelectOption key={p.id} value={p.id}>
-            {p.label}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+      <FilterChoice
+        name="program"
+        label="Programme"
+        options={filters.programmes.map((p) => ({ value: p.id, label: p.label }))}
+        defaultValue={filters.programId ?? undefined}
+      />
       {filters.batches.length > 0 && (
-        <NativeSelect name="batch" aria-label="Batch" defaultValue={filters.batchId ?? ''}>
-          {filters.batches.map((b) => (
-            <NativeSelectOption key={b.id} value={b.id}>
-              {b.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <FilterChoice
+          name="batch"
+          label="Batch"
+          options={filters.batches.map((b) => ({ value: b.id, label: b.label }))}
+          defaultValue={filters.batchId ?? undefined}
+        />
       )}
-      <NativeSelect name="term" aria-label="Term" defaultValue={filters.termId ?? ''}>
-        <NativeSelectOption value="">All terms</NativeSelectOption>
-        {filters.terms.map((t) => (
-          <NativeSelectOption key={t.id} value={t.id}>
-            {t.label}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+      <FilterChoice
+        name="term"
+        label="Term"
+        all="All terms"
+        options={filters.terms.map((t) => ({ value: t.id, label: t.label }))}
+        defaultValue={filters.termId ?? undefined}
+      />
     </FilterForm>
   );
 }

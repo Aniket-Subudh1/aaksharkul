@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { choose } from './choose';
 import { idOf, SCHOOL, signInWithId, typePassword } from './sign-in';
 
 // Fixture users come from `npm run db:seed:e2e`; they all share E2E_PASSWORD from .env.e2e.
@@ -87,14 +88,11 @@ test('admin offers a course to two sections at once and a student of one sees it
   await page.goto('/admin/offerings');
   await page.getByRole('button', { name: 'New offering' }).click();
   const dialog = page.getByRole('dialog', { name: 'New offering' });
-  // Both programmes have a 2025 batch; the BTECH-CSE group holds the one this course is listed for.
-  const batch = await dialog.locator('optgroup[label^="BTECH-CSE"] option').first().getAttribute('value');
-  await dialog.getByRole('combobox', { name: 'Batch' }).selectOption(batch ?? '');
+  // Both programmes have a 2025 batch; this course is listed for the BTECH-CSE one.
+  await choose(dialog, 'Batch', 'BTECH-CSE · B.Tech Computer Science and Engineering · 2025 intake');
   await dialog.getByRole('button', { name: 'Continue' }).click();
-  await dialog
-    .getByRole('combobox', { name: 'Course' })
-    .selectOption({ label: 'DEMO1014 · Gender, Human Rights and Ethics · 1.5-0-1.5' });
-  await dialog.getByRole('combobox', { name: 'Term' }).selectOption({ label: `${term} · Term ${term}` });
+  await choose(dialog, 'Course', 'DEMO1014 · Gender, Human Rights and Ethics · 1.5-0-1.5');
+  await choose(dialog, 'Term', `${term} · Term ${term}`);
   await expect(dialog.getByRole('checkbox', { name: 'Section A' })).toBeChecked();
   await expect(dialog.getByRole('checkbox', { name: 'Section B' })).toBeChecked();
   await dialog.getByRole('checkbox', { name: 'Lipika Das' }).check();
@@ -110,7 +108,7 @@ test('admin offers a course to two sections at once and a student of one sees it
   await expect(page.getByRole('row', { name: new RegExp(`${term} · B`) })).toBeVisible();
   await row.getByRole('button', { name: 'Activate' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Activate' }).click();
-  await expect(row.getByText('active')).toBeVisible();
+  await expect(row.getByText('Active', { exact: true })).toBeVisible();
 
   await page.context().clearCookies();
   await signIn(page, 'student01@seed.example.test');

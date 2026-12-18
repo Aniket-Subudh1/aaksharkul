@@ -98,6 +98,7 @@ async function SignIn({ searchParams }: { searchParams: PageProps<'/sign-in'>['s
                 inputMode="numeric"
                 autoComplete="current-password"
                 pattern="\d{3} ?\d{3}"
+                title="Write the six digits of your PIN."
                 maxLength={7}
                 required
                 className={AUTH_INPUT}

@@ -9,7 +9,7 @@ import type { RichTextDoc } from '@/lib/schemas/common';
 // because a page's scripts are loaded for whatever the page imports, shown or not.
 const TiptapEditor = dynamic(() => import('@/components/rich-text-editor-tiptap').then((m) => m.TiptapEditor), {
   ssr: false,
-  loading: () => <div aria-busy="true" className="border-input bg-card min-h-52 rounded-lg border" />,
+  loading: () => <div aria-busy="true" className="border-input bg-card min-h-36 rounded-lg border" />,
 });
 
 // The form field lives here, not in the editor, so a form submitted before the editor has arrived still carries the

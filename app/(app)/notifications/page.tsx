@@ -1,13 +1,13 @@
 import type { Metadata } from 'next';
 import { cacheLife } from 'next/cache';
 import { z } from 'zod';
+import { FilterChoice } from '@/components/choice';
 import { EmptyState, PageNav } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { NOTICE, NotificationList } from '@/components/notification-list';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { Preload } from '@/components/preload';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { listMyNotifications } from '@/lib/data/notifications';
@@ -52,14 +52,13 @@ async function Notifications({ searchParams }: { searchParams: PageProps<'/notif
           action="/notifications"
           search={{ name: 'q', label: 'Search', placeholder: 'Search notifications', defaultValue: q }}
         >
-          <NativeSelect key={kind} name="kind" aria-label="Kind" defaultValue={kind ?? ''}>
-            <NativeSelectOption value="">All kinds</NativeSelectOption>
-            {kinds.map((k) => (
-              <NativeSelectOption key={k} value={k}>
-                {NOTICE[k].label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <FilterChoice
+            name="kind"
+            label="Kind"
+            all="All kinds"
+            options={kinds.map((k) => ({ value: k, label: NOTICE[k].label }))}
+            defaultValue={kind}
+          />
         </FilterForm>
         {rows.length === 0 ? (
           <EmptyState

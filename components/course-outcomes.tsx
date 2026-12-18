@@ -8,7 +8,7 @@ import {
   WarningIcon,
 } from '@phosphor-icons/react/ssr';
 import { addCo, deleteCo, saveCoMap, updateCo } from '@/app/(app)/catalog/actions';
-import { ActionForm, Field, FieldErrors } from '@/components/action-form';
+import { Field, FieldErrors } from '@/components/action-form';
 import { BarChart } from '@/components/bar-chart';
 import { BloomChip } from '@/components/bloom-chip';
 import { CoPoEditor } from '@/components/co-po-editor';
@@ -31,7 +31,8 @@ const list = new Intl.ListFormat('en-IN', { type: 'conjunction' });
 
 // The classroom's Outcomes tab and the catalogue course page (M03b, "Outcomes A"): the COs with their Bloom levels,
 // how strongly each PO and PSO is supported, and the CO × PO/PSO grid. The coordinator and admins edit in place;
-// everyone else reads. Edit dialogs open from the URL (`?new=co`, `?new=co-<id>`) on `base`, the page's own path.
+// everyone else reads. Edit dialogs open from the URL (`new=co`, `new=co-<id>`, `new=mapping`) on `base`, the page's own
+// address.
 // `offeringId` (the Outcomes tab) has the AI's mapping suggestion use that class's programme titles (M09 decision 2).
 export function CourseOutcomes({
   course,
@@ -47,6 +48,7 @@ export function CourseOutcomes({
   offeringId?: string;
 }) {
   const { cos, canEdit } = course;
+  const here = (dialog: string) => `${base}${base.includes('?') ? '&' : '?'}new=${dialog}`;
   const coverage = mappingCoverage(
     cos.map((co) => co.id),
     outcomes.map((o) => o.code),
@@ -66,10 +68,9 @@ export function CourseOutcomes({
               : keptBy(course.coordinator)
           }
           action={
-            room &&
-            cos.length > 0 && (
+            room && (
               <Button asChild size="sm">
-                <Link href={`${base}?new=co`} scroll={false}>
+                <Link href={here('co')} scroll={false}>
                   <PlusIcon /> Add outcome
                 </Link>
               </Button>
@@ -88,24 +89,13 @@ export function CourseOutcomes({
           ) : (
             <ol className="divide-border/70 grid divide-y">
               {cos.map((co) => (
-                <CoRow key={co.id} course={course} co={co} base={base} />
+                <CoRow key={co.id} course={course} co={co} edit={here(`co-${co.id}`)} />
               ))}
             </ol>
           )}
-          {room && (
-            <Link
-              href={`${base}?new=co`}
-              scroll={false}
-              className="text-muted-foreground hover:text-foreground hover:border-foreground/30 flex items-center justify-between gap-3 rounded-md border border-dashed px-3 py-2.5 text-[0.8125rem] transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <PlusIcon className="size-4" /> Add an outcome
-              </span>
-              <span className="text-xs">{course.nextCo} is next</span>
-            </Link>
-          )}
         </Section>
         <Section
+          fold
           icon={<PageIcon name="mapping" className="size-8" />}
           title="How each programme outcome is covered"
           description="The average mapping level of each PO and PSO over the outcomes linked to it: 3 strong, 1 slight."
@@ -132,39 +122,62 @@ export function CourseOutcomes({
         </Section>
       </div>
       {cos.length > 0 && (
-        <div id="mapping" className="scroll-mt-24">
-          <Section
-            icon={<PageIcon name="mapping" className="size-8" />}
-            title="CO–PO–PSO mapping"
-            description={
-              canEdit
-                ? 'How strongly each outcome supports PO1–PO12 and PSO1–PSO3: 1 slight, 2 moderate, 3 strong.'
-                : `How strongly each outcome supports PO1–PO12 and PSO1–PSO3. ${keptBy(course.coordinator)}`
-            }
-          >
-            {canEdit ? (
-              <ActionForm action={saveCoMap} submitLabel="Save mapping" successMessage="Mapping saved.">
-                <input type="hidden" name="courseId" value={course.id} />
-                {/* Starts again from the saved grid whenever the outcomes or the saved links change. */}
-                <CoPoEditor
-                  key={JSON.stringify([cos.map((co) => co.id), course.cells])}
-                  cos={cos}
-                  outcomes={outcomes}
-                  cells={course.cells}
-                  suggest={course.aiReady ? { courseId: course.id, offeringId } : null}
-                />
-                <FieldErrors name="cell[]" />
-              </ActionForm>
-            ) : (
-              <CoPoMatrix cos={cos} outcomes={outcomes} cells={course.cells} />
-            )}
-            <Gaps cos={cos} unmappedCoIds={coverage.unmappedCoIds} uncovered={coverage.uncovered} />
-          </Section>
-        </div>
+        <Section
+          fold
+          icon={<PageIcon name="mapping" className="size-8" />}
+          title="CO–PO–PSO mapping"
+          description={[
+            'How strongly each outcome supports PO1–PO12 and PSO1–PSO3: 1 slight, 2 moderate, 3 strong.',
+            canEdit ? '' : keptBy(course.coordinator),
+          ]
+            .join(' ')
+            .trim()}
+          action={canEdit && <MappingDialog course={course} outcomes={outcomes} offeringId={offeringId} />}
+        >
+          <CoPoMatrix cos={cos} outcomes={outcomes} cells={course.cells} />
+          <Gaps cos={cos} unmappedCoIds={coverage.unmappedCoIds} uncovered={coverage.uncovered} />
+        </Section>
       )}
       {room && open === 'co' && <CoDialog key={open} course={course} />}
       {editing && <CoDialog key={open} course={course} co={editing} />}
     </div>
+  );
+}
+
+function MappingDialog({
+  course,
+  outcomes,
+  offeringId,
+}: {
+  course: EditableCourse;
+  outcomes: OutcomeColumn[];
+  offeringId?: string;
+}) {
+  return (
+    <FormDialog
+      trigger={
+        <Button variant="outline" size="sm">
+          Edit mapping
+        </Button>
+      }
+      openParam="mapping"
+      size="full"
+      icon={<PageIcon name="mapping" className="size-7" />}
+      title="CO–PO–PSO mapping"
+      description="Press a cell to change it: none, 1 slight, 2 moderate, 3 strong. The keys 0 to 3 work too."
+      action={saveCoMap}
+      submitLabel="Save mapping"
+      successMessage="Mapping saved."
+    >
+      <input type="hidden" name="courseId" value={course.id} />
+      <CoPoEditor
+        cos={course.cos}
+        outcomes={outcomes}
+        cells={course.cells}
+        suggest={course.aiReady ? { courseId: course.id, offeringId } : null}
+      />
+      <FieldErrors name="cell[]" />
+    </FormDialog>
   );
 }
 
@@ -208,7 +221,7 @@ function Gaps({ cos, unmappedCoIds, uncovered }: { cos: Co[]; unmappedCoIds: str
   );
 }
 
-function CoRow({ course, co, base }: { course: EditableCourse; co: Co; base: string }) {
+function CoRow({ course, co, edit }: { course: EditableCourse; co: Co; edit: string }) {
   const links = Object.keys(course.cells).filter((key) => key.startsWith(`${co.id}:`)).length;
   return (
     <li className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
@@ -226,7 +239,7 @@ function CoRow({ course, co, base }: { course: EditableCourse; co: Co; base: str
         <RowMenu
           label={co.code}
           items={[
-            { kind: 'link', label: 'Edit', href: `${base}?new=co-${co.id}`, icon: <PencilSimpleIcon /> },
+            { kind: 'link', label: 'Edit', href: edit, icon: <PencilSimpleIcon /> },
             { kind: 'separator' },
             {
               kind: 'action',
@@ -283,20 +296,17 @@ function CoDialog({ course, co }: { course: EditableCourse; co?: Co }) {
       </Field>
       <fieldset className="grid gap-2">
         <legend className="mb-2 text-sm font-medium">
-          Bloom levels <span className="text-muted-foreground font-normal">· up to three</span>
+          Bloom levels <span className="text-muted-foreground font-normal">(optional, up to three)</span>
         </legend>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {BLOOM_LEVELS.map((level) => (
-            <label
-              key={level}
-              className="ring-border has-checked:bg-foreground has-checked:text-background has-checked:ring-foreground has-focus-visible:ring-ring flex cursor-pointer items-center rounded-md px-2.5 py-1 text-[0.8125rem] capitalize ring-1 transition-colors has-focus-visible:ring-2"
-            >
+            <label key={level} className="flex items-center gap-2.5 text-sm capitalize">
               <input
                 type="checkbox"
                 name="bloom[]"
                 value={level}
                 defaultChecked={ticked.includes(level)}
-                className="sr-only"
+                className="accent-foreground size-4"
               />
               {level}
             </label>

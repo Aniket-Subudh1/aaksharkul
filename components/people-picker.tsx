@@ -2,21 +2,27 @@
 
 import { useEffect, useId, useState } from 'react';
 import { findPeople } from '@/app/(app)/meetings/actions';
+import { FieldErrors } from '@/components/action-form';
 import { PersonRow } from '@/components/people-input';
 import { Input } from '@/components/ui/input';
 import type { Person } from '@/lib/data/meetings';
 import type { PEOPLE_SCOPES } from '@/lib/schemas/live';
 
 // People picked from the workspace by name, roll number or e-mail, listed under the search with Remove and posted as
-// hidden `name` inputs. The server searches only people the viewer may choose, and checks them again on save.
+// hidden `name` inputs, where an error of that field shows too. The server searches only people the viewer may choose,
+// and checks them again on save.
 export function PeoplePicker({
   name,
+  label,
+  hint,
   initial,
   max,
   scope = 'all',
   placeholder,
 }: {
   name: string;
+  label: string;
+  hint?: string;
   initial: Person[];
   max: number;
   scope?: (typeof PEOPLE_SCOPES)[number];
@@ -29,7 +35,8 @@ export function PeoplePicker({
     people: [],
     message: null,
   });
-  const listId = useId();
+  const id = useId();
+  const listId = `${id}-found`;
   const text = q.trim();
   // Where one person is asked for, finding another replaces them.
   const one = max === 1;
@@ -67,8 +74,12 @@ export function PeoplePicker({
 
   return (
     <div className="grid gap-3">
-      <div className="grid gap-1.5">
+      <div className="grid gap-2">
+        <label htmlFor={id} className="text-sm font-medium">
+          {label}
+        </label>
         <Input
+          id={id}
           value={q}
           onChange={(event) => setQ(event.target.value)}
           onKeyDown={(event) => {
@@ -81,7 +92,8 @@ export function PeoplePicker({
           role="combobox"
           aria-expanded={options.length > 0}
           aria-controls={listId}
-          aria-label={placeholder}
+          aria-describedby={hint && `${id}-hint`}
+          autoComplete="off"
           placeholder={full ? `At most ${max}` : one && chosen.length > 0 ? 'Search for someone else' : placeholder}
         />
         {text.length >= 2 && found.q === text && (options.length > 0 || found.message) && (
@@ -108,6 +120,12 @@ export function PeoplePicker({
             )}
           </ul>
         )}
+        {hint && (
+          <p id={`${id}-hint`} className="text-muted-foreground text-xs leading-relaxed">
+            {hint}
+          </p>
+        )}
+        <FieldErrors name={name} />
       </div>
       {chosen.length > 0 && (
         <ul aria-label="Chosen" className="border-y">

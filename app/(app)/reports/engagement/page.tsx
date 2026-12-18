@@ -3,6 +3,7 @@ import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { z } from 'zod';
+import { FilterChoice } from '@/components/choice';
 import { PageSkeleton } from '@/components/page-skeleton';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
@@ -77,18 +78,22 @@ async function Report({ searchParams }: { searchParams: PageProps<'/reports/enga
       description={`How much the students of ${{ all: 'every department’s', school: 'your school’s', department: 'your department’s' }[report.scope]} courses are studying, from last night's scores.`}
     >
       <FilterForm action="/reports/engagement">
-        <NativeSelect name="term" aria-label="Term" defaultValue={report.termId ?? ''}>
-          {report.terms.map((t) => (
-            <NativeSelectOption key={t.id} value={t.id}>
-              {t.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        <NativeSelect name="category" aria-label="Course type" defaultValue={report.category ?? ''}>
-          <NativeSelectOption value="">Every course</NativeSelectOption>
-          <NativeSelectOption value="ugc">Credit courses</NativeSelectOption>
-          <NativeSelectOption value="skill">Non-credit courses</NativeSelectOption>
-        </NativeSelect>
+        <FilterChoice
+          name="term"
+          label="Term"
+          options={report.terms.map((t) => ({ value: t.id, label: t.label }))}
+          defaultValue={report.termId ?? undefined}
+        />
+        <FilterChoice
+          name="category"
+          label="Course type"
+          all="Every course"
+          options={[
+            { value: 'ugc', label: 'Credit courses' },
+            { value: 'skill', label: 'Non-credit courses' },
+          ]}
+          defaultValue={report.category ?? undefined}
+        />
         {report.scope !== 'department' && (
           <NativeSelect
             name="department"

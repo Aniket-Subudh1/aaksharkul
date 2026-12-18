@@ -9,11 +9,11 @@ import { Field } from '@/components/action-form';
 import { AutoRefresh } from '@/components/auto-refresh';
 import { DataTable } from '@/components/data-table';
 import { FormDialog } from '@/components/form-dialog';
+import { NumberInput } from '@/components/number-input';
 import { PageIcon } from '@/components/page-icon';
 import { RowMenu } from '@/components/row-menu';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { getMonitor, type Monitor, type MonitorRow } from '@/lib/data/assessments';
 import { GAP_MS } from '@/lib/domain/proctoring';
@@ -256,8 +256,8 @@ function TimeDialog({ m, person, trigger }: { m: Monitor; person?: MonitorRow; t
     >
       <input type="hidden" name="assessmentId" value={m.assessment.id} />
       {person && <input type="hidden" name="submissionId" value={person.id} />}
-      <Field name="minutes" label="Minutes">
-        <Input name="minutes" type="number" min={1} max={PROCTOR_LIMITS.addMinutes} required className="w-32" />
+      <Field name="minutes" label="Extra time">
+        <NumberInput name="minutes" min={1} max={PROCTOR_LIMITS.addMinutes} unit="minutes" required />
       </Field>
     </FormDialog>
   );

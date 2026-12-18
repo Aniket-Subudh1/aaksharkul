@@ -14,6 +14,7 @@ import { changeEnrollments, setEnrollmentStatus, setOfferingAssistants } from '.
 import { requestEngagement } from './actions';
 import { AddStudents } from './add-students';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
+import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { EngagementMark } from '@/components/engagement-mark';
 import { FilterForm } from '@/components/filter-form';
@@ -27,7 +28,6 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
@@ -128,12 +128,17 @@ async function People({
                 defaultValue: q,
               }}
             >
-              <NativeSelect name="status" aria-label="Show" defaultValue={status ?? ''}>
-                <NativeSelectOption value="">All students</NativeSelectOption>
-                <NativeSelectOption value="active">In the {words.run}</NativeSelectOption>
-                <NativeSelectOption value="finished">Finished</NativeSelectOption>
-                <NativeSelectOption value="dropped">Dropped</NativeSelectOption>
-              </NativeSelect>
+              <FilterChoice
+                name="status"
+                label="Show"
+                all="All students"
+                options={[
+                  { value: 'active', label: `In the ${words.run}` },
+                  { value: 'finished', label: 'Finished' },
+                  { value: 'dropped', label: 'Dropped' },
+                ]}
+                defaultValue={status}
+              />
               {engagement && <EngagementFilters band={band} trend={trend} sort={sort} structure={structure} />}
             </FilterForm>
           </div>
@@ -153,7 +158,7 @@ async function People({
           {canTeach && structure && (
             <Button asChild variant="outline" className="pointer-coarse:h-11">
               <Link href={at({ new: 'csv' })} scroll={false}>
-                <FileArrowUpIcon /> Upload CSV
+                <FileArrowUpIcon /> <span className="max-sm:sr-only">Upload CSV</span>
               </Link>
             </Button>
           )}
@@ -258,26 +263,27 @@ function EngagementFilters({
 }) {
   return (
     <>
-      <NativeSelect name="band" aria-label="Engagement" defaultValue={band ?? ''}>
-        <NativeSelectOption value="">Any engagement</NativeSelectOption>
-        {ENGAGEMENT_BANDS.map((b) => (
-          <NativeSelectOption key={b} value={b}>
-            {BAND_LABEL[b]}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      <NativeSelect name="trend" aria-label="Trend" defaultValue={trend ?? ''}>
-        <NativeSelectOption value="">Any trend</NativeSelectOption>
-        {ENGAGEMENT_TRENDS.map((t) => (
-          <NativeSelectOption key={t} value={t}>
-            {ENGAGEMENT_TREND_LABEL[t]}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      <NativeSelect name="sort" aria-label="Order" defaultValue={sort ?? ''}>
-        <NativeSelectOption value="">{structure ? 'By roll number' : 'By name'}</NativeSelectOption>
-        <NativeSelectOption value="engagement">Lowest engagement first</NativeSelectOption>
-      </NativeSelect>
+      <FilterChoice
+        name="band"
+        label="Engagement"
+        all="Any engagement"
+        options={ENGAGEMENT_BANDS.map((b) => ({ value: b, label: BAND_LABEL[b] }))}
+        defaultValue={band}
+      />
+      <FilterChoice
+        name="trend"
+        label="Trend"
+        all="Any trend"
+        options={ENGAGEMENT_TRENDS.map((t) => ({ value: t, label: ENGAGEMENT_TREND_LABEL[t] }))}
+        defaultValue={trend}
+      />
+      <FilterChoice
+        name="sort"
+        label="Order"
+        all={structure ? 'By roll number' : 'By name'}
+        options={[{ value: 'engagement', label: 'Lowest engagement first' }]}
+        defaultValue={sort}
+      />
     </>
   );
 }
@@ -350,7 +356,7 @@ function columns(
           href={view.href(row)}
           scroll={false}
           className={cn(
-            'group flex min-w-0 items-center gap-3 outline-none sm:min-w-52',
+            'group flex min-w-0 items-center gap-3 outline-none sm:min-w-52 pointer-coarse:min-h-11',
             row.status === 'dropped' && 'opacity-60',
           )}
         >
@@ -363,8 +369,14 @@ function columns(
             <span className="truncate text-sm font-semibold group-hover:underline group-focus-visible:underline">
               {row.name}
             </span>
-            <span className="text-muted-foreground truncate text-xs">
+            <span className="text-muted-foreground truncate text-xs max-sm:hidden">
               {[row.rollNo, row.contact].filter(Boolean).join(' · ')}
+            </span>
+            {/* On a phone a student is one row: the rest is in their panel. */}
+            <span className="text-muted-foreground truncate text-xs sm:hidden">
+              {[row.rollNo, row.progress.total > 0 && `${row.progress.done} of ${row.progress.total} done`]
+                .filter(Boolean)
+                .join(' · ') || row.contact}
             </span>
           </span>
         </Link>
@@ -372,7 +384,7 @@ function columns(
     },
     {
       header: 'Progress',
-      className: 'max-sm:col-span-2 max-sm:row-start-2 max-sm:pl-13!',
+      className: 'max-sm:hidden',
       cell: ({ progress: { done, total } }) =>
         total === 0 ? (
           <span className="text-muted-foreground whitespace-nowrap">No lessons yet</span>
@@ -390,10 +402,10 @@ function columns(
       ? [
           {
             header: 'Live attendance',
-            className: 'max-sm:col-span-2 max-sm:pl-13!',
+            className: 'max-sm:hidden',
             cell: ({ live }) =>
               !live || live.pct === null ? (
-                <span className="text-muted-foreground max-sm:hidden">—</span>
+                <span className="text-muted-foreground">—</span>
               ) : (
                 <span className="whitespace-nowrap tabular-nums">
                   <span className={cn(minPct !== null && live.pct < minPct && 'text-warning font-medium')}>
@@ -401,7 +413,6 @@ function columns(
                   </span>{' '}
                   <span className="text-muted-foreground text-xs">
                     {live.attended} of {live.held}
-                    <span className="sm:hidden"> live classes</span>
                   </span>
                 </span>
               ),
@@ -413,24 +424,21 @@ function columns(
       ? [
           {
             header: 'Engagement',
-            className: 'max-sm:col-span-2 max-sm:pl-13!',
+            className: 'max-sm:hidden',
             cell: ({ engagement: e }) =>
               e ? (
                 <EngagementMark score={e.score} band={e.band} trend={e.trend} />
               ) : (
-                <span className="text-muted-foreground max-sm:hidden">—</span>
+                <span className="text-muted-foreground">—</span>
               ),
           } satisfies Column,
         ]
       : []),
     {
       header: 'Last active',
-      className: 'max-sm:col-span-2 max-sm:pl-13!',
+      className: 'max-sm:hidden',
       cell: (row) => (
-        <span className="text-muted-foreground whitespace-nowrap">
-          <span className="sm:hidden">Last active: </span>
-          {formatDayAgo(row.lastActiveDay, view.today)}
-        </span>
+        <span className="text-muted-foreground whitespace-nowrap">{formatDayAgo(row.lastActiveDay, view.today)}</span>
       ),
     },
     {
@@ -531,7 +539,7 @@ function Student({
             <Steps steps={s.steps.slice(0, SHOWN)} from={1} />
             {s.steps.length > SHOWN && (
               <details className="group grid gap-2.5">
-                <summary className="text-brand-ink w-fit cursor-pointer list-none text-sm font-semibold underline-offset-4 group-open:hidden hover:underline [&::-webkit-details-marker]:hidden">
+                <summary className="more-link list-none group-open:hidden [&::-webkit-details-marker]:hidden">
                   See all {s.steps.length}
                 </summary>
                 <Steps steps={s.steps.slice(SHOWN)} from={SHOWN + 1} />
@@ -603,6 +611,7 @@ function Staff({ classroom, words }: { classroom: Classroom; words: Words }) {
   ];
   return (
     <Section
+      fold
       icon={<PageIcon name="faculty" className="size-8" />}
       title={words.teachers}
       description={`Who teaches this ${words.run}, and who helps.`}
@@ -676,16 +685,14 @@ function AssistantsDialog({ classroom }: { classroom: Classroom }) {
       successMessage="Teaching assistants saved."
     >
       <input type="hidden" name="offeringId" value={classroom.id} />
-      <div className="grid gap-2">
-        <PeoplePicker
-          name="assistants[]"
-          initial={classroom.assistants.map((a) => ({ id: a.id, name: a.name, detail: contactOf(a), staff: true }))}
-          max={10}
-          scope="faculty"
-          placeholder="Search by name or e-mail"
-        />
-        <FieldErrors name="assistants[]" />
-      </div>
+      <PeoplePicker
+        name="assistants[]"
+        label="Add an assistant"
+        initial={classroom.assistants.map((a) => ({ id: a.id, name: a.name, detail: contactOf(a), staff: true }))}
+        max={10}
+        scope="faculty"
+        placeholder="Search by name or e-mail"
+      />
     </FormDialog>
   );
 }

@@ -1,9 +1,10 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ActionForm, nextOf } from '@/components/action-form';
+import { useFocusBack } from '@/components/form-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import type { ActionResult } from '@/lib/errors';
@@ -20,14 +21,24 @@ export function WorkspaceWindow({
   children: ReactNode;
 }) {
   const router = useRouter();
+  const focusBack = useFocusBack(closeHref);
+  const [open, setOpen] = useState(true);
   return (
-    <Dialog open onOpenChange={(open) => !open && router.replace(closeHref, { scroll: false })}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) return;
+        setOpen(false);
+        router.replace(closeHref, { scroll: false });
+      }}
+    >
       <DialogContent
         aria-describedby={undefined}
-        className="bg-card [&>[data-slot=dialog-close]]:bg-card flex h-[min(45rem,calc(100dvh-2rem))] gap-0 overflow-hidden rounded-[1.75rem] border-0 p-0 max-md:flex-col max-md:overflow-y-auto sm:max-w-[66rem] [&>[data-slot=dialog-close]]:top-4 [&>[data-slot=dialog-close]]:right-4 [&>[data-slot=dialog-close]]:z-10 [&>[data-slot=dialog-close]]:size-9 [&>[data-slot=dialog-close]]:rounded-full [&>[data-slot=dialog-close]]:border"
+        {...focusBack}
+        className="bg-card [&>[data-slot=dialog-close]]:bg-card flex h-[min(46rem,calc(100dvh-2rem))] gap-0 overflow-hidden rounded-[1.75rem] border-0 p-0 max-md:flex-col max-md:overflow-y-auto sm:max-w-[66rem] [&>[data-slot=dialog-close]]:top-4 [&>[data-slot=dialog-close]]:right-4 [&>[data-slot=dialog-close]]:z-10 [&>[data-slot=dialog-close]]:size-9 [&>[data-slot=dialog-close]]:rounded-full [&>[data-slot=dialog-close]]:border"
       >
         {aside}
-        <div className="flex min-w-0 flex-1 flex-col gap-4 px-5 py-6 md:overflow-y-auto md:px-7">{children}</div>
+        <div className="flex min-w-0 flex-1 flex-col gap-3.5 px-5 py-6 md:overflow-y-auto md:px-7">{children}</div>
       </DialogContent>
     </Dialog>
   );

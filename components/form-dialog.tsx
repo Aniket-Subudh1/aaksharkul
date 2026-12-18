@@ -1,8 +1,17 @@
 'use client';
 
-import { createContext, use, useState, type ReactNode } from 'react';
+import { createContext, use, useCallback, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ActionForm, nextOf } from '@/components/action-form';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -35,11 +44,51 @@ const BODY = cn(
 
 const Step = createContext(1);
 
+// Where the cursor goes when a window closes, unless another window has just taken it: back to what had it, or, for a
+// window its address opened, to a link on the page that opens it again (`link`: part of its href), else the page's title.
+export function returnFocus(from: Element | null, link: string) {
+  const now = document.activeElement;
+  if (now instanceof HTMLElement && now !== document.body && now.isConnected) return;
+  const to =
+    (from instanceof HTMLElement && from.isConnected && from !== document.body ? from : null) ??
+    document.querySelector<HTMLElement>(`a[href*="${link}"]`) ??
+    document.querySelector<HTMLElement>('h1');
+  if (to?.tagName === 'H1') to.tabIndex = -1;
+  to?.focus({ preventScroll: true });
+}
+
+// For a window its address opens (`?member=…`), whose closing goes to `closeHref`: where its cursor goes back to.
+export function useFocusBack(closeHref: string) {
+  const opener = useRef<Element | null>(null);
+  // The parameter that opened it, to find its row again.
+  const param = useRef('');
+  return {
+    onOpenAutoFocus: () => {
+      opener.current = document.activeElement;
+      const kept = new URL(closeHref, location.href).searchParams;
+      const [key, value] = [...new URLSearchParams(location.search)].find(([k, v]) => kept.get(k) !== v) ?? [];
+      param.current = key && value ? `${key}=${value}` : closeHref;
+    },
+    onCloseAutoFocus: (event: Event) => {
+      event.preventDefault();
+      returnFocus(opener.current, param.current);
+    },
+  };
+}
+
+// Everything the form would send, to tell whether anything was typed or chosen since it opened.
+const filledIn = (body: HTMLElement | null) => {
+  const form = body?.querySelector<HTMLFormElement>(':scope > form');
+  return form
+    ? [...new FormData(form)].map(([name, value]) => `${name}=${typeof value === 'string' ? value : value.name}`).join()
+    : '';
+};
+
 // One step of a modal in two or three (UX-05, `FormDialog`'s `steps`). Every step's fields stay in the form, so they go
 // together and Back loses nothing.
 export function DialogStep({ n, children }: { n: number; children: ReactNode }) {
   return (
-    <div hidden={use(Step) !== n} className="grid gap-5">
+    <div data-step={n} hidden={use(Step) !== n} className="grid gap-5">
       {children}
     </div>
   );
@@ -58,6 +107,8 @@ export function FormDialog({
   submitLabel,
   successMessage,
   submitVariant,
+  unsaved = false,
+  onDiscard,
   children,
 }: {
   // Absent for a dialog the page mounts only while `?new=<openParam>` is in the URL (a row menu's "Edit…" link).
@@ -77,6 +128,9 @@ export function FormDialog({
   submitLabel: string;
   successMessage: string;
   submitVariant?: 'default' | 'destructive';
+  // What the caller holds besides the form's own boxes (people in a list, files): whether there is any, and its end.
+  unsaved?: boolean;
+  onDiscard?: () => void;
   children?: ReactNode;
 }) {
   const router = useRouter();
@@ -87,6 +141,18 @@ export function FormDialog({
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
   const [step, setStep] = useState(1);
+  const [asking, setAsking] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const opener = useRef<Element | null>(null);
+  // What the form held before the first press or key in it; an editor that loads late has filled its field by then.
+  const before = useRef<string | null>(null);
+  const keepBody = useCallback((el: HTMLDivElement | null) => {
+    body.current = el;
+    before.current = null;
+  }, []);
+  const noteBefore = () => {
+    before.current ??= filledIn(body.current);
+  };
   // Next keeps a visited page mounted but hidden and restores its state. A fresh navigation back to it (a `?new=`
   // link from Home, again) gets a new bfcacheId, and the dialog starts over from the URL.
   const [visit, setVisit] = useState(router.bfcacheId);
@@ -109,7 +175,11 @@ export function FormDialog({
       open={open}
       onOpenChange={(next) => {
         if (pending) return;
-        if (!next) return close();
+        if (!next) {
+          const typed = before.current !== null && filledIn(body.current) !== before.current;
+          if (!done && (unsaved || typed)) return setAsking(true);
+          return close();
+        }
         setDone(false);
         setStep(1);
         setOpen(true);
@@ -119,6 +189,15 @@ export function FormDialog({
       <DialogContent
         showCloseButton={!pending && !done}
         {...(description ? {} : { 'aria-describedby': undefined })}
+        onOpenAutoFocus={() => {
+          opener.current = document.activeElement;
+        }}
+        // With a trigger, the dialog itself goes back to it.
+        onCloseAutoFocus={(event) => {
+          if (trigger) return;
+          event.preventDefault();
+          returnFocus(opener.current, `new=${openParam}`);
+        }}
         className={cn(FRAME, SIZE[size])}
       >
         <DialogHeader
@@ -135,7 +214,13 @@ export function FormDialog({
             )}
           </div>
         </DialogHeader>
-        <div className={BODY}>
+        <div
+          ref={keepBody}
+          onPointerDownCapture={noteBefore}
+          onKeyDownCapture={noteBefore}
+          onDropCapture={noteBefore}
+          className={BODY}
+        >
           {!done && preface && <div className="border-b px-6 py-4">{preface}</div>}
           {!action && (
             <div className="grid gap-5 px-6 pt-5 [&>*]:min-w-0">
@@ -156,6 +241,7 @@ export function FormDialog({
               submitVariant={submitVariant}
               replaceOnSuccess
               onPendingChange={setPending}
+              onStep={setStep}
               onSuccess={(data) => {
                 setDone(true);
                 const next = nextOf(data);
@@ -182,6 +268,27 @@ export function FormDialog({
             </ActionForm>
           )}
         </div>
+        <AlertDialog open={asking} onOpenChange={setAsking}>
+          <AlertDialogContent size="sm">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+              <AlertDialogDescription>What you changed here is not saved.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setAsking(false);
+                  onDiscard?.();
+                  close();
+                }}
+              >
+                Discard
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );

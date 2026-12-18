@@ -39,7 +39,12 @@ export const saveSettings = action(
     }
     // Every key's schema parses its form fields into a flat record.
     const schema: z.ZodType<Record<string, unknown>> = SETTINGS[key].schema;
-    const parsed = schema.safeParse(fields);
+    await db();
+    // A stored value that no longer passes (a rule tightened since) counts as the defaults.
+    const stored = schema.safeParse((await Setting.findOne({ key }, { value: 1 }).lean())?.value ?? {});
+    const before = stored.success ? stored.data : schema.parse({});
+    // A modal may show a part of the section: what it does not send stays as it is.
+    const parsed = schema.safeParse({ ...before, ...fields });
     if (!parsed.success) {
       throw new AppError(
         'VALIDATION',
@@ -47,10 +52,6 @@ export const saveSettings = action(
         z.flattenError(parsed.error).fieldErrors,
       );
     }
-    await db();
-    // A stored value that no longer passes (a rule tightened since) counts as the defaults.
-    const stored = schema.safeParse((await Setting.findOne({ key }, { value: 1 }).lean())?.value ?? {});
-    const before = stored.success ? stored.data : schema.parse({});
     const after = parsed.data;
     const changed = Object.keys(after).filter((field) => !isDeepStrictEqual(before[field], after[field]));
     if (changed.length === 0) return;

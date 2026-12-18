@@ -20,6 +20,7 @@ import { KIND_NAME, WorkspaceRows } from '../workspace-rows';
 import { WindowForm, WorkspaceWindow } from './workspace-window';
 import { ActionForm, Field } from '@/components/action-form';
 import { AreaChart, DayCalendar, ProgressRing } from '@/components/charts';
+import { FilterChoice } from '@/components/choice';
 import { EmptyState, PageNav } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
@@ -30,7 +31,6 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { workspaceUrl } from '@/lib/auth/address';
 import { requirePlatform } from '@/lib/auth/session';
@@ -121,19 +121,23 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
           submitLabel="Search"
           search={{ name: 'q', label: 'Search workspaces', placeholder: 'Search name or address', defaultValue: q }}
         >
-          <NativeSelect name="kind" aria-label="Kind" defaultValue={kind ?? ''}>
-            <NativeSelectOption value="">Any kind</NativeSelectOption>
-            {WORKSPACE_KINDS.map((k) => (
-              <NativeSelectOption key={k} value={k}>
-                {KIND_NAME[k]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <NativeSelect name="status" aria-label="Status" defaultValue={status ?? ''}>
-            <NativeSelectOption value="">Any status</NativeSelectOption>
-            <NativeSelectOption value="active">Active</NativeSelectOption>
-            <NativeSelectOption value="suspended">Suspended</NativeSelectOption>
-          </NativeSelect>
+          <FilterChoice
+            name="kind"
+            label="Kind"
+            all="Any kind"
+            options={WORKSPACE_KINDS.map((k) => ({ value: k, label: KIND_NAME[k] }))}
+            defaultValue={kind}
+          />
+          <FilterChoice
+            name="status"
+            label="Status"
+            all="Any status"
+            options={[
+              { value: 'active', label: 'Active' },
+              { value: 'suspended', label: 'Suspended' },
+            ]}
+            defaultValue={status}
+          />
         </FilterForm>
         {rows.length === 0 ? (
           <EmptyState
@@ -159,7 +163,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
         <WorkspaceWindow
           key={open.id}
           closeHref={`/platform/workspaces${list.size ? `?${list}` : ''}`}
-          aside={<Aside w={open} at={(step) => at(open.id, step)} />}
+          aside={<Aside w={open} at={search.do ? null : (step) => at(open.id, step)} />}
         >
           {search.do ? (
             <StepForm w={open} step={search.do} back={at(open.id)} now={now} />
@@ -172,7 +176,8 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
   );
 }
 
-function Aside({ w, at }: { w: WorkspaceDetail; at: (step: Step) => string }) {
+// Its buttons are away while one of them is open beside it.
+function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | null }) {
   const suspended = w.status === 'suspended';
   return (
     <aside className="bg-welcome relative isolate flex shrink-0 flex-col justify-end overflow-hidden p-6 max-md:min-h-[26rem] md:w-[22rem]">
@@ -195,25 +200,27 @@ function Aside({ w, at }: { w: WorkspaceDetail; at: (step: Step) => string }) {
           {KIND_NAME[w.kind]} · since {formatDate(w.createdAt)}
         </p>
         {w.suspendedReason && <p className="text-welcome-ink text-sm">Why: {w.suspendedReason}</p>}
-        <div className="mt-4 grid gap-2 [&_a]:h-10.5">
-          <Button asChild className="bg-foreground text-background hover:bg-foreground/90 w-full">
-            <Link href={at('enter')} replace scroll={false}>
-              Enter workspace
-            </Link>
-          </Button>
-          <div className="grid grid-cols-2 gap-2">
-            <Button asChild variant="outline" className="bg-card">
-              <Link href={at('kind')} replace scroll={false}>
-                Change kind
+        {at && (
+          <div className="mt-4 grid gap-2 [&_a]:h-10.5">
+            <Button asChild className="bg-foreground text-background hover:bg-foreground/90 w-full">
+              <Link href={at('enter')} replace scroll={false}>
+                Enter workspace
               </Link>
             </Button>
-            <Button asChild variant="outline" className={cn('bg-card', !suspended && 'text-destructive')}>
-              <Link href={at(suspended ? 'restore' : 'suspend')} replace scroll={false}>
-                {suspended ? 'Restore' : 'Suspend'}
-              </Link>
-            </Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button asChild variant="outline" className="bg-card">
+                <Link href={at('kind')} replace scroll={false}>
+                  Change kind
+                </Link>
+              </Button>
+              <Button asChild variant="outline" className={cn('bg-card', !suspended && 'text-destructive')}>
+                <Link href={at(suspended ? 'restore' : 'suspend')} replace scroll={false}>
+                  {suspended ? 'Restore' : 'Suspend'}
+                </Link>
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </aside>
   );
@@ -255,7 +262,7 @@ function Details({ w, at, now }: { w: WorkspaceDetail; at: (step: Step) => strin
           labels={[0, 28, 56, last].map((i): [number, string] => [i, short.format(dayOf(w.daily[i]?.day ?? today))])}
           ticks={niceTicks(Math.max(1, ...w.daily.map((d) => d.learners)))}
           label={`People who learned in ${w.name} each day over the last 12 weeks`}
-          height={150}
+          height={100}
         />
       </section>
       <section>
@@ -268,7 +275,8 @@ function Details({ w, at, now }: { w: WorkspaceDetail; at: (step: Step) => strin
             </span>
           }
         />
-        <div className="overflow-x-auto [direction:rtl]">
+        {/* A narrow screen shows the weeks that fit, the latest ones. */}
+        <div className="overflow-hidden [direction:rtl]">
           <div className="min-w-[34rem] [direction:ltr]">
             <DayCalendar
               grid={calendarGrid(today, 34)}
@@ -301,8 +309,8 @@ function Details({ w, at, now }: { w: WorkspaceDetail; at: (step: Step) => strin
                   !on && 'text-muted-foreground',
                 )}
               >
-                <span className={cn('grid size-11 place-items-center rounded-2xl', on ? 'bg-brand-soft' : 'bg-muted')}>
-                  <PageIcon name={MODULE_ICON[key]} className={cn('size-6.5', !on && 'opacity-45 grayscale')} />
+                <span className={cn('grid size-9 place-items-center rounded-xl', on ? 'bg-brand-soft' : 'bg-muted')}>
+                  <PageIcon name={MODULE_ICON[key]} className={cn('size-5.5', !on && 'opacity-45 grayscale')} />
                 </span>
                 {MODULE_NAMES[key].name}
                 <span className="sr-only">{on ? ', on' : ', off'}</span>
@@ -431,12 +439,7 @@ function StepForm({ w, step, back, now }: { w: WorkspaceDetail; step: Step; back
   );
   const head = (title: string, text: string) => (
     <div className="pr-11">
-      <Link
-        href={back}
-        replace
-        scroll={false}
-        className="text-brand-ink mb-3.5 inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold hover:underline"
-      >
+      <Link href={back} replace scroll={false} className="more-link mb-3">
         <CaretLeftIcon weight="bold" className="size-4" /> Back to {w.name}
       </Link>
       <h2 className="text-2xl font-semibold tracking-[-0.03em]">{title}</h2>
@@ -458,7 +461,7 @@ function StepForm({ w, step, back, now }: { w: WorkspaceDetail; step: Step; back
       return (
         <>
           {head('What it has', 'Turning something off hides it and keeps its data.')}
-          <WindowForm action={platformSetModules} back={back} submitLabel="Save">
+          <WindowForm action={platformSetModules} back={back} submitLabel="Save changes">
             {ref}
             <fieldset className="grid gap-2.5 sm:grid-cols-2">
               <legend className="sr-only">Modules</legend>

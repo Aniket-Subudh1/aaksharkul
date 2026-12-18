@@ -135,6 +135,11 @@ export function statusTone(status: string): Tone {
   return TONE[status] ?? 'secondary';
 }
 
+// A stored word as a label: `to_grade` → "To grade".
+export function wordLabel(word: string): string {
+  return (word.charAt(0).toUpperCase() + word.slice(1)).replaceAll('_', ' ');
+}
+
 // Up to two letters for an avatar: "Asha Mohanty" → "AM".
 export function initials(name: string): string {
   return name

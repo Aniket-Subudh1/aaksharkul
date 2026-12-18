@@ -123,6 +123,7 @@ async function Join({ params }: { params: PageProps<'/m/[token]'>['params'] }) {
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     pattern="\d{6}"
+                    title="Write the six digits."
                     maxLength={6}
                   />
                 </Field>

@@ -22,11 +22,23 @@ async function signedIn(browser: Browser, email: string): Promise<Page> {
   return page;
 }
 
-async function addQuestion(page: Page, type: string, fill: (dialog: ReturnType<Page['getByRole']>) => Promise<void>) {
+type Dialog = ReturnType<Page['getByRole']>;
+// A question and its right answer are written on the first step; its marks and outcome are on the second.
+async function addQuestion(
+  page: Page,
+  type: string,
+  { marks, outcome }: { marks: string; outcome: RegExp },
+  compose: (dialog: Dialog) => Promise<void>,
+  mark?: (dialog: Dialog) => Promise<void>,
+) {
   await page.getByRole('link', { name: type, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: new RegExp(`· ${type}$`) });
   await expect(dialog).toBeVisible();
-  await fill(dialog);
+  await compose(dialog);
+  await dialog.getByRole('button', { name: 'Next' }).click();
+  await dialog.getByLabel('Marks', { exact: true }).fill(marks);
+  await dialog.getByRole('checkbox', { name: outcome }).check();
+  await mark?.(dialog);
   await dialog.getByRole('button', { name: 'Save question' }).click();
   await expect(dialog).toBeHidden();
 }
@@ -54,30 +66,30 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
   await expect(faculty).toHaveURL(/\/assessments\/[a-f\d]{24}\/edit$/);
   await expect(faculty.getByRole('heading', { name: QUIZ })).toBeVisible();
 
-  await addQuestion(faculty, 'One answer', async (dialog) => {
+  await addQuestion(faculty, 'One answer', { marks: '2', outcome: /CO1/ }, async (dialog) => {
     await write(faculty, dialog.locator('.ProseMirror').first(), 'Which of these is a valid identifier in C?');
-    await dialog.getByLabel('Marks', { exact: true }).fill('2');
-    await dialog.getByRole('checkbox', { name: /CO1/ }).check();
     await dialog.getByPlaceholder('Option 1').fill('2nd_value');
     await dialog.getByPlaceholder('Option 2').fill('_total');
     await dialog.getByRole('radio', { name: 'Option 2 is correct' }).check();
   });
-  await addQuestion(faculty, 'Number', async (dialog) => {
+  await addQuestion(faculty, 'Number', { marks: '3', outcome: /CO1/ }, async (dialog) => {
     await write(faculty, dialog.locator('.ProseMirror').first(), 'How many bytes is an int on a 32-bit compiler?');
-    await dialog.getByLabel('Marks', { exact: true }).fill('3');
-    await dialog.getByRole('checkbox', { name: /CO1/ }).check();
-    await dialog.getByLabel('Correct answer').fill('4');
+    await dialog.getByLabel('Right answer').fill('4');
   });
   // A rubric must add up to the question's marks (AC-M04-05).
-  await addQuestion(faculty, 'Written answer', async (dialog) => {
-    await write(faculty, dialog.locator('.ProseMirror').first(), 'Write a loop that adds an array.');
-    await dialog.getByLabel('Marks', { exact: true }).fill('5');
-    await dialog.getByRole('checkbox', { name: /CO2/ }).check();
-    await dialog.getByLabel('Criterion 1', { exact: true }).fill('Correct loop');
-    await dialog.getByLabel('Marks for criterion 1', { exact: true }).fill('3');
-    await dialog.getByLabel('Criterion 2', { exact: true }).fill('Readable');
-    await dialog.getByLabel('Marks for criterion 2', { exact: true }).fill('2');
-  });
+  await addQuestion(
+    faculty,
+    'Written answer',
+    { marks: '5', outcome: /CO2/ },
+    (dialog) => write(faculty, dialog.locator('.ProseMirror').first(), 'Write a loop that adds an array.'),
+    async (dialog) => {
+      await dialog.getByText('Rubric', { exact: true }).click();
+      await dialog.getByLabel('Criterion 1', { exact: true }).fill('Correct loop');
+      await dialog.getByLabel('Marks for criterion 1', { exact: true }).fill('3');
+      await dialog.getByLabel('Criterion 2', { exact: true }).fill('Readable');
+      await dialog.getByLabel('Marks for criterion 2', { exact: true }).fill('2');
+    },
+  );
   // Exact: the Assessments list stays mounted, hidden, behind the builder (Next keeps the page it came from).
   await expect(faculty.getByText('3 questions · 10 marks', { exact: true })).toBeVisible();
   await expect(faculty.getByText('Every question has a course outcome')).toBeVisible();
@@ -131,11 +143,12 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
   await expect(faculty.getByText(/^9\s*\/\s*10$/)).toBeVisible();
 
   // AC-M04-06: results go out once the window has closed; the teacher closes it now by moving the dates.
-  await faculty.goto(faculty.url().replace(/\/grade\/[a-f\d]{24}$/, '/edit?new=settings'));
+  await faculty.goto(faculty.url().replace(/\/grade\/[a-f\d]{24}(\?edit=1)?$/, '/edit?new=settings'));
   const settings = faculty.getByRole('dialog', { name: 'Settings' });
   await settings.getByLabel('Opens').fill(ist(-30));
   await settings.getByLabel('Closes', { exact: true }).fill(ist(-1));
-  await settings.getByRole('button', { name: 'Save settings' }).click();
+  // Once students have started, the few fields that can still change are one step.
+  await settings.getByRole('button', { name: 'Save changes' }).click();
   await expect(settings).toBeHidden();
   await faculty.getByRole('link', { name: /Hand-ins/ }).click();
   await faculty.getByRole('button', { name: 'Publish results' }).click();

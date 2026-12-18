@@ -1,11 +1,10 @@
-import { InfoIcon } from '@phosphor-icons/react/ssr';
 import { createAssessment } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { createTest } from '@/app/(app)/tests/actions';
-import { Field, FieldErrors } from '@/components/action-form';
+import { Field } from '@/components/action-form';
+import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { modeOn } from '@/lib/domain/modules';
 import { istDayKey, istTimeOfDay } from '@/lib/domain/time';
 import { MODE_LABEL, PART_LABEL } from '@/lib/format';
@@ -34,45 +33,20 @@ const MODE_HINT: Record<AssessmentMode, string> = {
   coding_competition: 'Programs only, ranked by the tests they pass.',
 };
 
-const COUNTS_HINT: Record<CountsToward | 'none', string> = {
-  midTerm1: 'The online mid-term',
-  midTerm2: 'The presentation',
-  assignment: 'Several count equally',
-  none: 'Practice; in the trend only',
-};
-
 // M06 (Q-41): on a course with theory credits, the theory part an assessment's published marks count toward. Here and
 // in the builder's settings, where it stays open after students start.
 export function CountsTowardField({ value }: { value: CountsToward | null }) {
   return (
-    <fieldset className="grid gap-2">
-      <legend className="mb-1 text-sm font-medium">Counts toward</legend>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {([...COUNTS_TOWARD, 'none'] as const).map((option) => (
-          <label
-            key={option}
-            className="ring-border has-checked:ring-foreground has-checked:bg-muted/40 has-focus-visible:ring-ring flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 ring-1 transition-colors has-checked:ring-2"
-          >
-            <input
-              type="radio"
-              name="countsToward"
-              value={option}
-              defaultChecked={(value ?? 'none') === option}
-              className="sr-only"
-            />
-            <span className="text-[0.8125rem] font-semibold">
-              {option === 'none' ? 'Not counted' : PART_LABEL[option]}
-            </span>
-            <span className="text-muted-foreground text-xs">{COUNTS_HINT[option]}</span>
-          </label>
-        ))}
-      </div>
-      <p className="text-muted-foreground text-xs leading-relaxed">
-        Once its results are published, its marks count toward this part of the theory internal. You can change it until
-        the marks are locked.
-      </p>
-      <FieldErrors name="countsToward" />
-    </fieldset>
+    <Choice
+      name="countsToward"
+      label="Counts toward"
+      hint="Its published marks count toward this part of the theory internal. You can change it until the marks are locked."
+      options={([...COUNTS_TOWARD, 'none'] as const).map((option) => ({
+        value: option,
+        label: option === 'none' ? 'Not counted' : PART_LABEL[option],
+      }))}
+      defaultValue={value ?? 'none'}
+    />
   );
 }
 
@@ -81,7 +55,7 @@ export const istLocal = (date: Date) => `${istDayKey(date)}T${istTimeOfDay(date)
 
 // M04 decision 2 (A-107): the type, a title and the window; the builder changes the rest. Opened from the URL
 // (`?new=<mode>`) on the Assessments and Records tabs, with that type chosen; without a course, on Tests (M04b, TP-02).
-// M20 (SMP-04): the types are those of the workspace's modules: up to four side by side, more of them in a dropdown.
+// M20 (SMP-04): the types are those of the workspace's modules.
 export function NewAssessmentDialog({
   offeringId,
   mode,
@@ -101,7 +75,6 @@ export function NewAssessmentDialog({
   return (
     <FormDialog
       openParam={mode}
-      size="wide"
       icon={<PageIcon name={MODE_ICON[mode]} className="size-8" />}
       title={offeringId ? 'New assessment' : 'New test'}
       description="Pick the kind of work. You add the questions in the next step."
@@ -110,44 +83,17 @@ export function NewAssessmentDialog({
       successMessage="Created. Opening the builder…"
     >
       {offeringId && <input type="hidden" name="offeringId" value={offeringId} />}
-      {modes.length > 4 ? (
-        <Field name="mode" label="Type">
-          <NativeSelect name="mode" defaultValue={mode}>
-            {modes.map((value) => (
-              <NativeSelectOption key={value} value={value}>
-                {MODE_LABEL[value]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-      ) : (
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">Type</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {modes.map((value) => (
-              <label
-                key={value}
-                className="ring-border has-checked:ring-foreground has-checked:bg-muted/40 has-focus-visible:ring-ring flex cursor-pointer items-start gap-3 rounded-md p-3 ring-1 transition-colors has-checked:ring-2"
-              >
-                <input type="radio" name="mode" value={value} defaultChecked={value === mode} className="sr-only" />
-                <span className="icon-chip size-8">
-                  <PageIcon name={MODE_ICON[value]} className="size-7" />
-                </span>
-                <span className="grid gap-0.5">
-                  <span className="text-[0.8125rem] font-semibold">{MODE_LABEL[value]}</span>
-                  <span className="text-muted-foreground text-xs leading-relaxed">{MODE_HINT[value]}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-          <FieldErrors name="mode" />
-        </fieldset>
-      )}
+      <Choice
+        name="mode"
+        label="Type"
+        options={modes.map((value) => ({ value, label: MODE_LABEL[value], detail: MODE_HINT[value] }))}
+        defaultValue={mode}
+      />
       <Field name="title" label="Title">
         <Input name="title" required minLength={3} maxLength={160} placeholder="Quiz 2 · Arrays" />
       </Field>
       {theory && <CountsTowardField value={null} />}
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div role="group" aria-label="When it is open" className="grid gap-5 sm:grid-cols-2">
         <Field name="opensAt" label="Opens">
           <Input name="opensAt" type="datetime-local" required defaultValue={istLocal(opens)} />
         </Field>
@@ -155,10 +101,9 @@ export function NewAssessmentDialog({
           <Input name="closesAt" type="datetime-local" required defaultValue={istLocal(closes)} />
         </Field>
       </div>
-      <p className="text-muted-foreground bg-muted/60 flex gap-2 rounded-md px-3 py-2 text-xs leading-relaxed">
-        <InfoIcon className="size-4 shrink-0" />
-        The time limit, attempts and shuffling start from the type’s usual settings (a quiz: 30 minutes, one attempt,
-        shuffled). Change them in the next step. Times are Indian Standard Time.
+      <p className="text-muted-foreground text-xs leading-relaxed">
+        Times are Indian Standard Time. The time limit, attempts and shuffling start from the type’s usual settings;
+        change them in the next step.
       </p>
     </FormDialog>
   );

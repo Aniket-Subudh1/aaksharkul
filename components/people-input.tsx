@@ -48,7 +48,7 @@ export function PeopleInput({
   };
   const going = people.filter((person) => !noteOf(person)).length;
   return (
-    <div className="grid gap-4">
+    <div data-ux="people" className="grid gap-4">
       <div className="grid gap-2">
         <label htmlFor={id} className="text-sm font-medium">
           {label}

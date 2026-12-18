@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react';
 import { Field, FieldErrors } from '@/components/action-form';
-import { FormDialog } from '@/components/form-dialog';
+import { Choice } from '@/components/choice';
+import { DialogStep, FormDialog } from '@/components/form-dialog';
+import { MoreOptions } from '@/components/more-options';
+import { MoreRows } from '@/components/more-rows';
+import { NumberInput } from '@/components/number-input';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { SuggestOutcomes } from '@/components/suggest-outcomes';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
 import type { ActionResult } from '@/lib/errors';
@@ -91,35 +93,37 @@ export function QuestionDialog({
     type === 'ordering' && item?.key && 'optionIds' in item.key
       ? item.key.optionIds.flatMap((id) => options.find((o) => o.id === id) ?? [])
       : options;
-  const more = (shown: number, max: number, noun: string, row: (i: number) => ReactNode) =>
-    shown < max && (
-      <details>
-        <summary className="text-primary cursor-pointer text-xs font-medium">
-          Up to {max - shown} more {noun}
-        </summary>
-        <div className="mt-2 grid gap-2">{Array.from({ length: max - shown }, (_, i) => row(shown + i))}</div>
-      </details>
-    );
+  // `start` rows, or as many as are filled in, then one more at a time.
+  const rowsOf = (start: number, filled: number, max: number, noun: string, row: (i: number) => ReactNode) => (
+    <MoreRows
+      start={Math.min(max, Math.max(start, filled))}
+      noun={noun}
+      rows={Array.from({ length: Math.max(max, filled) }, (_, i) => row(i))}
+    />
+  );
   const optionRow = (row: number) => (
-    <div key={row} className="flex items-center gap-3">
-      <input
-        type={type === 'mcq' ? 'radio' : 'checkbox'}
-        name={type === 'mcq' ? 'correct' : 'correct[]'}
-        value={row}
-        defaultChecked={options[row] ? correct.has(options[row].id) : false}
-        aria-label={`Option ${row + 1} is correct`}
-        className="accent-foreground size-4 shrink-0"
-      />
+    <div className="flex items-center gap-3">
+      <label className="grid size-6 shrink-0 cursor-pointer place-items-center pointer-coarse:-mx-2.5 pointer-coarse:size-11">
+        <input
+          type={type === 'mcq' ? 'radio' : 'checkbox'}
+          name={type === 'mcq' ? 'correct' : 'correct[]'}
+          value={row}
+          defaultChecked={options[row] ? correct.has(options[row].id) : false}
+          aria-label={`Option ${row + 1} is correct`}
+          className="accent-foreground size-4"
+        />
+      </label>
       <Input
         name="option[]"
         defaultValue={options[row]?.text ?? ''}
         maxLength={ASSESSMENT_LIMITS.optionText}
         placeholder={`Option ${row + 1}`}
+        aria-label={`Option ${row + 1}`}
       />
     </div>
   );
   const stepRow = (row: number) => (
-    <div key={row} className="flex items-center gap-3">
+    <div className="flex items-center gap-3">
       <span className="bg-muted grid size-6 shrink-0 place-items-center rounded-sm text-xs font-semibold">
         {row + 1}
       </span>
@@ -133,7 +137,7 @@ export function QuestionDialog({
     </div>
   );
   const pairRow = (row: number) => (
-    <div key={row} className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 gap-3">
       <Input
         name="left[]"
         defaultValue={pairs[row]?.left ?? ''}
@@ -151,18 +155,21 @@ export function QuestionDialog({
     </div>
   );
   const blankRow = (row: number) => (
-    <Field key={row} name={`accepted-${row}`} label={`Blank ${row + 1} accepts`}>
+    <div className="flex items-center gap-3">
+      <span className="bg-muted grid size-6 shrink-0 place-items-center rounded-sm text-xs font-semibold">
+        {row + 1}
+      </span>
       <Input
         name="accepted[]"
         defaultValue={blanks[row]?.join(' | ') ?? ''}
-        placeholder="recursive | recursion"
+        placeholder={row === 0 ? 'recursive | recursion' : undefined}
         aria-label={`Answers blank ${row + 1} accepts`}
       />
-    </Field>
+    </div>
   );
   const tests = item?.tests ?? [];
   const testRow = (row: number) => (
-    <div key={row} className="grid gap-2 sm:grid-cols-[1fr_1fr_4.5rem_5.5rem] sm:items-start">
+    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_4.5rem_5.5rem] sm:items-start">
       <Textarea
         name="caseInput[]"
         rows={2}
@@ -183,13 +190,13 @@ export function QuestionDialog({
         aria-label={`Test ${row + 1} expected output`}
         className="min-h-0 font-mono text-xs"
       />
-      <Input
+      <NumberInput
         name="caseWeight[]"
-        type="number"
         min={1}
         max={10}
         defaultValue={tests[row]?.weight ?? 1}
         aria-label={`Test ${row + 1} weight`}
+        className="w-full"
       />
       <label className="flex items-center gap-2 text-[0.8125rem] sm:pt-2">
         <input
@@ -204,28 +211,58 @@ export function QuestionDialog({
     </div>
   );
   const criterionRow = (row: number) => (
-    <div key={row} className="grid grid-cols-[1fr_6rem] gap-3">
+    <div className="grid grid-cols-[1fr_6rem] gap-3">
       <Input
         name="criterion[]"
         defaultValue={rubric[row]?.criterion ?? ''}
         maxLength={ASSESSMENT_LIMITS.criterion}
-        placeholder="Criterion"
+        placeholder={row === 0 ? 'Uses the right formula' : undefined}
         aria-label={`Criterion ${row + 1}`}
       />
-      <Input
+      <NumberInput
         name="criterionMarks[]"
-        type="number"
         min={0.01}
         step={0.01}
         defaultValue={rubric[row]?.maxMarks ?? ''}
         aria-label={`Marks for criterion ${row + 1}`}
+        className="w-full"
       />
+    </div>
+  );
+  const lastStep = type === 'code' ? 3 : 2;
+  const marks = (
+    <div role="group" aria-label="Marks for this question" className="grid grid-cols-2 gap-5 sm:max-w-sm">
+      <Field name="maxMarks" label="Marks">
+        <NumberInput
+          name="maxMarks"
+          min={0.01}
+          max={1000}
+          step={0.01}
+          required
+          defaultValue={item?.maxMarks ?? ''}
+          className="w-full"
+        />
+      </Field>
+      {objective && (
+        <Field name="negativeMarks" label="Taken off if wrong">
+          <NumberInput
+            name="negativeMarks"
+            min={0}
+            max={1000}
+            step={0.01}
+            required
+            defaultValue={item?.negativeMarks ?? 0}
+            className="w-full"
+          />
+        </Field>
+      )}
     </div>
   );
   return (
     <FormDialog
       openParam={openParam}
       size="wide"
+      steps={lastStep}
       icon={<PageIcon name={TYPE_ICON[type]} className="size-8" />}
       title={title}
       description={TYPE_HINT[type]}
@@ -235,221 +272,127 @@ export function QuestionDialog({
     >
       {hidden}
       <input type="hidden" name="type" value={type} />
-      <div className="grid gap-2">
-        <span className="text-sm font-medium">Question</span>
-        <RichTextEditor name="prompt" initial={item?.prompt} placeholder="Write the question…" />
-        <FieldErrors name="prompt" />
-      </div>
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">Difficulty</legend>
-        <RadioGroup name="difficulty" defaultValue={item?.difficulty ?? ''} className="flex flex-wrap gap-x-5 gap-y-2">
-          {['', ...DIFFICULTIES].map((level) => (
-            <label key={level} className="flex items-center gap-2 text-sm">
-              <RadioGroupItem value={level} /> {level ? cap(level) : 'Not set'}
-            </label>
-          ))}
-        </RadioGroup>
-        <FieldErrors name="difficulty" />
-      </fieldset>
-      <div className={cn('grid gap-5', outcomes ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
-        <Field name="maxMarks" label="Marks">
-          <Input name="maxMarks" inputMode="decimal" autoComplete="off" required defaultValue={item?.maxMarks ?? ''} />
-        </Field>
-        {outcomes && (
-          <Field name="bloomLevel" label="Thinking level (Bloom)">
-            <NativeSelect name="bloomLevel" defaultValue={item?.bloomLevel ?? ''}>
-              <NativeSelectOption value="">Not set</NativeSelectOption>
-              {BLOOM_LEVELS.map((level) => (
-                <NativeSelectOption key={level} value={level}>
-                  {cap(level)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
+      <DialogStep n={1}>
+        <div className="grid gap-2">
+          <span className="text-sm font-medium">Question</span>
+          <RichTextEditor name="prompt" initial={item?.prompt} placeholder="Write the question…" />
+          <FieldErrors name="prompt" />
+        </div>
+
+        {(type === 'mcq' || type === 'msq') && (
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-medium">
+              {type === 'mcq' ? 'Options: pick the right one' : 'Options: tick every right one'}
+            </legend>
+            {rowsOf(4, options.length, ASSESSMENT_LIMITS.options, 'an option', optionRow)}
+            <FieldErrors name="option[]" />
+            <FieldErrors name="correct" />
+          </fieldset>
         )}
-        <Field name="topic" label="Topic">
-          <Input
-            name="topic"
-            defaultValue={item?.topic ?? ''}
-            maxLength={ASSESSMENT_LIMITS.topic}
-            placeholder="arrays"
+
+        {type === 'true_false' && (
+          <Choice
+            name="truth"
+            label="The statement is"
+            options={[
+              { value: 'true', label: 'True' },
+              { value: 'false', label: 'False' },
+            ]}
+            defaultValue={item?.key && 'truth' in item.key ? String(item.key.truth) : undefined}
           />
-        </Field>
-      </div>
-      {sections.length > 0 && (
-        <Field name="sectionId" label="Section">
-          <NativeSelect name="sectionId" defaultValue={item?.sectionId ?? sections[0].id}>
-            {sections.map((section) => (
-              <NativeSelectOption key={section.id} value={section.id}>
-                {section.title}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-      )}
-      {cos && (
-        <fieldset className="relative grid gap-2">
-          {/* The suggestion button sits on the legend's line, so the legend leaves it room. */}
-          <legend className={cn('text-sm font-medium', ai && cos.length > 0 ? 'mb-3' : 'mb-1')}>Course outcomes</legend>
-          {ai && cos.length > 0 && <SuggestOutcomes cos={cos} />}
-          {cos.length === 0 ? (
-            <p className="text-muted-foreground text-[0.8125rem]">
-              This course has no outcomes yet. The course coordinator adds them on the Outcomes tab.
-            </p>
-          ) : (
-            <div className="ring-border grid gap-2.5 rounded-md p-3 ring-1">
-              {cos.map((co) => (
-                <label key={co.id} className="flex items-start gap-2.5 text-[0.8125rem]">
-                  <input
-                    type="checkbox"
-                    name="cos[]"
-                    value={co.id}
-                    defaultChecked={item?.coIds.includes(co.id) ?? false}
-                    className="accent-foreground mt-0.5 size-4 shrink-0"
-                  />
-                  <span>
-                    <b className="font-semibold">{co.code}</b> {co.statement}
-                  </span>
-                </label>
-              ))}
-            </div>
-          )}
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            {credit
-              ? 'Every question of a credit course is tagged with at least one outcome; it feeds attainment.'
-              : 'Optional here; tagged questions can be drawn by outcome.'}
-          </p>
-          <FieldErrors name="cos[]" />
-        </fieldset>
-      )}
+        )}
 
-      {(type === 'mcq' || type === 'msq') && (
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">
-            {type === 'mcq' ? 'Options · pick the correct one' : 'Options · tick every correct one'}
-          </legend>
-          {Array.from({ length: Math.max(4, options.length) }, (_, row) => optionRow(row))}
-          {more(Math.max(4, options.length), ASSESSMENT_LIMITS.options, 'options', optionRow)}
-          <p className="text-muted-foreground text-xs">Leave a row empty to skip it.</p>
-          <FieldErrors name="option[]" />
-          <FieldErrors name="correct" />
-        </fieldset>
-      )}
-
-      {type === 'true_false' && (
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">The statement is</legend>
-          <div className="flex gap-5 text-[0.8125rem]">
-            {(['true', 'false'] as const).map((value) => (
-              <label key={value} className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="truth"
-                  value={value}
-                  required
-                  defaultChecked={item?.key && 'truth' in item.key ? String(item.key.truth) === value : false}
-                  className="accent-foreground size-4"
-                />
-                {cap(value)}
-              </label>
-            ))}
+        {type === 'numeric' && (
+          <div role="group" aria-label="Answer" className="grid grid-cols-2 gap-5 sm:max-w-sm">
+            <Field name="value" label="Right answer">
+              <NumberInput
+                name="value"
+                step="any"
+                required
+                defaultValue={item?.key && 'value' in item.key ? item.key.value : ''}
+                className="w-full"
+              />
+            </Field>
+            <Field name="tolerance" label="Give or take" hint="0 for the exact number only.">
+              <NumberInput
+                name="tolerance"
+                step="any"
+                min={0}
+                required
+                defaultValue={item?.key && 'tolerance' in item.key ? item.key.tolerance : 0}
+                className="w-full"
+              />
+            </Field>
           </div>
-          <FieldErrors name="truth" />
-        </fieldset>
-      )}
+        )}
 
-      {type === 'numeric' && (
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field name="value" label="Correct answer">
-            <Input
-              name="value"
-              type="number"
-              step="any"
-              required
-              defaultValue={item?.key && 'value' in item.key ? item.key.value : ''}
-            />
-          </Field>
-          <Field name="tolerance" label="Allowed margin (±)" hint="0 means the exact value only.">
-            <Input
-              name="tolerance"
-              type="number"
-              step="any"
-              min={0}
-              defaultValue={item?.key && 'tolerance' in item.key ? item.key.tolerance : 0}
-            />
-          </Field>
-        </div>
-      )}
-
-      {type === 'fill_blank' && (
-        <div className="grid gap-4">
-          <Field
-            name="template"
-            label="The sentence"
-            hint="Write ___ (three underscores) where each blank goes. Up to 10 blanks."
-          >
-            <Textarea
+        {type === 'fill_blank' && (
+          <>
+            <Field
               name="template"
-              rows={3}
-              required
-              maxLength={ASSESSMENT_LIMITS.template}
-              defaultValue={item?.template ?? ''}
-              placeholder="A function that calls itself is ___; the case that stops it is the ___ case."
-            />
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {Array.from({ length: Math.max(2, blanks.length) }, (_, row) => blankRow(row))}
-          </div>
-          {more(Math.max(2, blanks.length), ASSESSMENT_LIMITS.blanks, 'blanks', blankRow)}
-          <p className="text-muted-foreground text-xs">
-            Separate answers a blank accepts with |. Case and extra spaces do not matter.
-          </p>
-          <FieldErrors name="accepted[]" />
-        </div>
-      )}
+              label="The sentence"
+              hint={`Write ___ (three underscores) where each blank goes. Up to ${ASSESSMENT_LIMITS.blanks} blanks.`}
+            >
+              <Textarea
+                name="template"
+                rows={2}
+                required
+                maxLength={ASSESSMENT_LIMITS.template}
+                defaultValue={item?.template ?? ''}
+                placeholder="A function that calls itself is ___."
+              />
+            </Field>
+            <fieldset className="grid gap-2">
+              <legend className="mb-2 text-sm font-medium">What each blank accepts</legend>
+              {rowsOf(1, blanks.length, ASSESSMENT_LIMITS.blanks, 'a blank', blankRow)}
+              <p className="text-muted-foreground text-xs">
+                Put | between answers that are all right. Capitals and extra spaces do not matter.
+              </p>
+              <FieldErrors name="accepted[]" />
+            </fieldset>
+          </>
+        )}
 
-      {type === 'matching' && (
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">Pairs · each left side with its match</legend>
-          {Array.from({ length: Math.max(4, pairs.length) }, (_, row) => pairRow(row))}
-          {more(Math.max(4, pairs.length), ASSESSMENT_LIMITS.pairs, 'pairs', pairRow)}
-          <FieldErrors name="left[]" />
-        </fieldset>
-      )}
+        {type === 'matching' && (
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-medium">Pairs: each with its match</legend>
+            {rowsOf(4, pairs.length, ASSESSMENT_LIMITS.pairs, 'a pair', pairRow)}
+            <FieldErrors name="left[]" />
+          </fieldset>
+        )}
 
-      {type === 'ordering' && (
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">Steps · in the right order</legend>
-          {Array.from({ length: Math.max(4, steps.length) }, (_, row) => stepRow(row))}
-          {more(Math.max(4, steps.length), ASSESSMENT_LIMITS.options, 'steps', stepRow)}
-          <FieldErrors name="option[]" />
-        </fieldset>
-      )}
-
-      {(type === 'text' || type === 'file') && (
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">Rubric (optional)</legend>
-          <div className="text-muted-foreground grid grid-cols-[1fr_6rem] gap-3 text-[0.8125rem] font-medium">
-            <span>Criterion</span>
-            <span>Marks</span>
-          </div>
-          {Array.from({ length: Math.max(3, rubric.length) }, (_, row) => criterionRow(row))}
-          {more(Math.max(3, rubric.length), ASSESSMENT_LIMITS.criteria, 'criteria', criterionRow)}
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            With a rubric you mark each criterion, and the question’s marks are their total, so they must add up to its
-            marks.
-          </p>
-          <FieldErrors name="criterion[]" />
-        </fieldset>
-      )}
+        {type === 'ordering' && (
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-medium">Steps, in the right order</legend>
+            {rowsOf(4, steps.length, ASSESSMENT_LIMITS.options, 'a step', stepRow)}
+            <FieldErrors name="option[]" />
+          </fieldset>
+        )}
+      </DialogStep>
 
       {type === 'code' && (
-        <>
+        <DialogStep n={2}>
           <fieldset className="grid gap-2">
-            <legend className="mb-1 text-sm font-medium">Languages students may use</legend>
-            <div className="flex flex-wrap gap-x-5 gap-y-2">
+            <legend className="mb-2 text-sm font-medium">Tests</legend>
+            <div className="text-muted-foreground hidden gap-2 text-[0.8125rem] font-medium sm:grid sm:grid-cols-[1fr_1fr_4.5rem_5.5rem]">
+              <span>Input</span>
+              <span>Expected output</span>
+              <span>Weight</span>
+              <span />
+            </div>
+            {rowsOf(2, tests.length, ASSESSMENT_LIMITS.testCases, 'a test', testRow)}
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              Students can run their code on the tests you leave visible. Every test counts when they hand in, by its
+              weight.
+            </p>
+            <FieldErrors name="caseExpected[]" />
+            <FieldErrors name="caseWeight[]" />
+          </fieldset>
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-medium">Languages students may use</legend>
+            <div className="flex flex-wrap gap-x-5 gap-y-2.5">
               {languages.map((language) => (
-                <label key={language.key} className="flex items-center gap-2 text-[0.8125rem]">
+                <label key={language.key} className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     name="language[]"
@@ -463,100 +406,163 @@ export function QuestionDialog({
             </div>
             <FieldErrors name="language[]" />
           </fieldset>
-          <details>
-            <summary className="cursor-pointer text-sm font-medium">Starter code (optional)</summary>
-            <div className="mt-2 grid gap-3">
-              {languages.map((language) => (
-                <Field key={language.key} name={`starter-${language.key}`} label={language.label}>
-                  <input type="hidden" name="starterLanguage[]" value={language.key} />
-                  <Textarea
-                    name="starter[]"
-                    rows={5}
-                    defaultValue={item?.code?.starter.find((s) => s.language === language.key)?.source ?? ''}
-                    maxLength={ASSESSMENT_LIMITS.starter}
-                    spellCheck={false}
-                    className="font-mono text-xs"
-                  />
-                </Field>
-              ))}
-              <p className="text-muted-foreground text-xs">What the editor starts with in each language.</p>
-            </div>
-          </details>
-          <div className="grid gap-5 sm:grid-cols-3">
-            <Field name="timeLimitSec" label="Time for each test (seconds)">
-              <Input name="timeLimitSec" type="number" min={1} max={10} defaultValue={item?.code?.timeLimitSec ?? 2} />
+          <MoreOptions title="Limits" note="Time, memory and runs">
+            <Field name="timeLimitSec" label="Time for each test">
+              <NumberInput
+                name="timeLimitSec"
+                min={1}
+                max={10}
+                unit="seconds"
+                required
+                defaultValue={item?.code?.timeLimitSec ?? 2}
+              />
             </Field>
-            <Field name="memoryMb" label="Memory (MB)">
-              <Input
+            <Field name="memoryMb" label="Memory">
+              <NumberInput
                 name="memoryMb"
-                type="number"
                 min={64}
                 max={512}
+                unit="MB"
+                required
                 defaultValue={item?.code ? Math.round(item.code.memoryKb / 1000) : 128}
               />
             </Field>
-            <Field name="runLimit" label="Runs a student may make" hint="Of the visible tests, in one attempt.">
-              <Input
+            <Field name="runLimit" label="Runs a student may make" hint="On the visible tests, in one attempt.">
+              <NumberInput
                 name="runLimit"
-                type="number"
                 min={1}
                 max={ASSESSMENT_LIMITS.runLimit}
+                required
                 defaultValue={item?.code?.runLimit ?? 10}
               />
             </Field>
-          </div>
-          <fieldset className="grid gap-2">
-            <legend className="mb-1 text-sm font-medium">Tests</legend>
-            <div className="text-muted-foreground hidden gap-2 text-[0.8125rem] font-medium sm:grid sm:grid-cols-[1fr_1fr_4.5rem_5.5rem]">
-              <span>Input</span>
-              <span>Expected output</span>
-              <span>Weight</span>
-              <span />
+          </MoreOptions>
+          <MoreOptions title="Starter code" note="What the editor opens with">
+            {languages.map((language) => (
+              <Field key={language.key} name={`starter-${language.key}`} label={language.label}>
+                <input type="hidden" name="starterLanguage[]" value={language.key} />
+                <Textarea
+                  name="starter[]"
+                  rows={4}
+                  defaultValue={item?.code?.starter.find((s) => s.language === language.key)?.source ?? ''}
+                  maxLength={ASSESSMENT_LIMITS.starter}
+                  spellCheck={false}
+                  className="font-mono text-xs"
+                />
+              </Field>
+            ))}
+          </MoreOptions>
+        </DialogStep>
+      )}
+
+      <DialogStep n={lastStep}>
+        {marks}
+        {PARTIAL_TYPES.some((t) => t === type) && (
+          <label className="flex items-center gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              name="partialCredit"
+              value="true"
+              defaultChecked={item?.partialCredit ?? false}
+              className="accent-foreground size-4 shrink-0"
+            />
+            Give part marks for a partly right answer
+          </label>
+        )}
+
+        {(type === 'text' || type === 'file') && (
+          <MoreOptions title="Rubric" note="Mark it by parts" open={rubric.length > 0}>
+            <div className="text-muted-foreground grid grid-cols-[1fr_6rem] gap-3 text-[0.8125rem] font-medium">
+              <span>What you look for</span>
+              <span>Marks</span>
             </div>
-            {Array.from({ length: Math.max(3, tests.length) }, (_, row) => testRow(row))}
-            {more(Math.max(3, tests.length), ASSESSMENT_LIMITS.testCases, 'tests', testRow)}
+            {rowsOf(3, rubric.length, ASSESSMENT_LIMITS.criteria, 'a row', criterionRow)}
             <p className="text-muted-foreground text-xs leading-relaxed">
-              Students see the visible tests and can run their code on them. Every test counts when they hand in: the
-              marks follow the weight of the tests passed. Spaces at the end of lines and blank lines at the end are
-              ignored.
+              The parts must add up to the question’s marks.
             </p>
-            <FieldErrors name="caseExpected[]" />
-            <FieldErrors name="caseWeight[]" />
+            <FieldErrors name="criterion[]" />
+          </MoreOptions>
+        )}
+        {cos && (
+          <fieldset className="relative grid gap-2">
+            {/* The suggestion button sits on the legend's line, so the legend leaves it room. */}
+            <legend className={cn('text-sm font-medium', ai && cos.length > 0 ? 'mb-3' : 'mb-1')}>
+              Course outcomes
+              {!credit && <span className="text-muted-foreground font-normal"> (optional)</span>}
+            </legend>
+            {ai && cos.length > 0 && <SuggestOutcomes cos={cos} />}
+            {cos.length === 0 ? (
+              <p className="text-muted-foreground text-[0.8125rem]">
+                This course has no outcomes yet. The course coordinator adds them on the Outcomes tab.
+              </p>
+            ) : (
+              <div className="grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
+                {cos.map((co) => (
+                  <label key={co.id} title={co.statement} className="flex items-start gap-2.5 text-[0.8125rem]">
+                    <input
+                      type="checkbox"
+                      name="cos[]"
+                      value={co.id}
+                      defaultChecked={item?.coIds.includes(co.id) ?? false}
+                      className="accent-foreground mt-0.5 size-4 shrink-0"
+                    />
+                    <span className="line-clamp-2">
+                      <b className="font-semibold">{co.code}</b> {co.statement}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            )}
+            {credit && cos.length > 0 && (
+              <p className="text-muted-foreground text-xs leading-relaxed">At least one; it feeds attainment.</p>
+            )}
+            <FieldErrors name="cos[]" />
           </fieldset>
-        </>
-      )}
-
-      {objective && (
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field name="negativeMarks" label="Taken off if wrong" hint="Not for an unanswered question. 0 for none.">
-            <Input name="negativeMarks" type="number" min={0} step={0.01} defaultValue={item?.negativeMarks ?? 0} />
-          </Field>
-          {PARTIAL_TYPES.some((t) => t === type) && (
-            <label className="flex items-start gap-2.5 self-end pb-2 text-[0.8125rem]">
-              <input
-                type="checkbox"
-                name="partialCredit"
-                value="true"
-                defaultChecked={item?.partialCredit ?? false}
-                className="accent-foreground mt-0.5 size-4 shrink-0"
-              />
-              Give part marks for a partly right answer
-            </label>
-          )}
-        </div>
-      )}
-
-      <details className="grid gap-2">
-        <summary className="cursor-pointer text-sm font-medium">Explanation (optional)</summary>
-        <div className="mt-2 grid gap-2">
-          <RichTextEditor
-            name="explanation"
-            initial={item?.explanation}
-            placeholder="Why the answer is right, shown with the results when you choose to."
+        )}
+        {outcomes && (
+          <Choice
+            name="bloomLevel"
+            label="Thinking level (Bloom)"
+            none="Not set"
+            options={BLOOM_LEVELS.map((level) => ({ value: level, label: cap(level) }))}
+            defaultValue={item?.bloomLevel ?? ''}
           />
-          <FieldErrors name="explanation" />
-        </div>
-      </details>
+        )}
+        {sections.length > 0 && (
+          <Choice
+            name="sectionId"
+            label="Section"
+            options={sections.map((section) => ({ value: section.id, label: section.title }))}
+            defaultValue={item?.sectionId ?? sections[0].id}
+          />
+        )}
+        <MoreOptions title="More options" note="difficulty, topic and an explanation">
+          <Choice
+            name="difficulty"
+            label="Difficulty"
+            none="Not set"
+            options={DIFFICULTIES.map((level) => ({ value: level, label: cap(level) }))}
+            defaultValue={item?.difficulty ?? ''}
+          />
+          <Field name="topic" label="Topic">
+            <Input
+              name="topic"
+              defaultValue={item?.topic ?? ''}
+              maxLength={ASSESSMENT_LIMITS.topic}
+              placeholder="arrays"
+              className="sm:max-w-sm"
+            />
+          </Field>
+          <div className="grid gap-2">
+            <span className="text-sm font-medium">
+              Explanation <span className="text-muted-foreground font-normal">(optional)</span>
+            </span>
+            <RichTextEditor name="explanation" initial={item?.explanation} placeholder="Why the answer is right." />
+            <p className="text-muted-foreground text-xs leading-relaxed">Shown with the results when you choose to.</p>
+            <FieldErrors name="explanation" />
+          </div>
+        </MoreOptions>
+      </DialogStep>
     </FormDialog>
   );
 }

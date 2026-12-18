@@ -20,6 +20,7 @@ import {
   updatePlanSession,
 } from './actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
+import { Choice, Several } from '@/components/choice';
 import { EmptyState } from '@/components/data-table';
 import { DateTile } from '@/components/date-tile';
 import { FormDialog } from '@/components/form-dialog';
@@ -27,15 +28,16 @@ import { PageIcon } from '@/components/page-icon';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { RichTextView } from '@/components/rich-text-view';
 import { RowMenu } from '@/components/row-menu';
-import { Section } from '@/components/section';
+import { Fact, Section } from '@/components/section';
+import { SidePanel } from '@/components/side-panel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireModule } from '@/lib/auth/modules';
 import { getPlanView, type CalendarRow, type CoursePlan } from '@/lib/data/classroom';
 import { istDateToDate, istWeekStart } from '@/lib/domain/time';
 import { cn } from '@/lib/cn';
-import { formatDate } from '@/lib/format';
+import { formatDate, formatDay } from '@/lib/format';
+import { objectId } from '@/lib/schemas/common';
 import { SESSION_KINDS } from '@/lib/schemas/structure';
 
 export const metadata: Metadata = { title: 'Course plan' };
@@ -50,7 +52,11 @@ const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const shortDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
 const WEEK_MS = 7 * 86_400_000;
 
-const Search = z.object({ new: z.string().max(60).optional().catch(undefined) });
+const Search = z.object({
+  new: z.string().max(60).optional().catch(undefined),
+  // The session whose details are in the side panel.
+  session: objectId.optional().catch(undefined),
+});
 
 export default function PlanPage({ params, searchParams }: PageProps<'/courses/[offeringId]/plan'>) {
   return (
@@ -60,8 +66,8 @@ export default function PlanPage({ params, searchParams }: PageProps<'/courses/[
   );
 }
 
-// Design "Course plan A" (17 Oct 2026): the plan text beside the sessions, grouped by week; each session is added
-// and edited in its own dialog. Teachers and admins edit; everyone else reads.
+// Design "Course plan A" (17 Oct 2026): the plan text beside the sessions, grouped by week; a session opens in a side
+// panel, and is added and edited in its own dialog. Teachers and admins edit; everyone else reads.
 async function Plan({
   params,
   searchParams,
@@ -73,7 +79,7 @@ async function Plan({
   await requireModule('structure');
   cacheLife('screen');
   const { offeringId } = await params;
-  const open = Search.parse(await searchParams).new;
+  const { new: open, session } = Search.parse(await searchParams);
   const { plan, canTeach } = await getPlanView(offeringId);
   if (!plan) {
     return (
@@ -84,6 +90,7 @@ async function Plan({
     );
   }
   const editing = plan.calendar.find((row) => open === `session-${row.id}`);
+  const shown = plan.calendar.find((row) => row.id === session);
   return (
     <div className="grid gap-4">
       {canTeach && <PublishBar plan={plan} />}
@@ -122,6 +129,7 @@ async function Plan({
           <Sessions plan={plan} canTeach={canTeach} />
         </Section>
       </div>
+      {shown && <SessionPanel plan={plan} row={shown} canTeach={canTeach} />}
       {canTeach && editing && <SessionDialog key={open} plan={plan} row={editing} />}
     </div>
   );
@@ -223,15 +231,6 @@ function Sessions({ plan, canTeach }: { plan: CoursePlan; canTeach: boolean }) {
           </section>
         );
       })}
-      {canTeach && (
-        <Link
-          href="?new=session"
-          scroll={false}
-          className="text-muted-foreground hover:text-foreground mt-2 flex items-center gap-2 rounded-md border border-dashed px-3 py-2.5 text-sm transition-colors"
-        >
-          <PlusIcon className="size-4" /> Add a session
-        </Link>
-      )}
     </div>
   );
 }
@@ -263,7 +262,9 @@ function SessionRow({
       <div className="grid min-w-0 flex-1 gap-1">
         <span className="flex min-w-0 items-baseline gap-2 text-[0.8125rem] font-medium">
           <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{index + 1}</span>
-          <span className="truncate">{row.topic}</span>
+          <Link href={`?session=${row.id}`} scroll={false} className="min-h-6 truncate hover:underline">
+            {row.topic}
+          </Link>
           {next && <span className="text-primary shrink-0 text-xs font-semibold">Next</span>}
         </span>
         {(row.coIds.length > 0 || row.kind) && (
@@ -285,26 +286,67 @@ function SessionRow({
         <RowMenu
           label={row.topic}
           items={[
-            { kind: 'link', label: 'Edit session', href: `?new=session-${row.id}`, icon: <PencilSimpleIcon /> },
+            { kind: 'link', label: 'Edit', href: `?new=session-${row.id}`, icon: <PencilSimpleIcon /> },
             { kind: 'separator' },
             {
               kind: 'action',
-              label: 'Delete session',
+              label: 'Delete',
               icon: <TrashIcon />,
               destructive: true,
               action: deletePlanSession,
               fields: { offeringId: plan.offeringId, rowId: row.id },
-              confirm: {
-                title: `Delete “${row.topic}”?`,
-                message: 'The session is removed from the plan. Publish again to tell students.',
-                confirmLabel: 'Delete session',
-                destructive: true,
-              },
+              undo: putBack(plan, row),
             },
           ]}
         />
       )}
     </li>
+  );
+}
+
+const putBack = (plan: CoursePlan, row: CalendarRow) => ({
+  message: `“${row.topic}” is out of the plan.`,
+  action: addPlanSession,
+  fields: {
+    offeringId: plan.offeringId,
+    date: row.day,
+    topic: row.topic,
+    'cos[]': row.coIds,
+    ...(row.kind && { kind: row.kind }),
+  },
+});
+
+function SessionPanel({ plan, row, canTeach }: { plan: CoursePlan; row: CalendarRow; canTeach: boolean }) {
+  const covers = plan.cos.filter((co) => row.coIds.includes(co.id));
+  return (
+    <SidePanel
+      title={row.topic}
+      description={`Session ${plan.calendar.indexOf(row) + 1} of ${plan.calendar.length}`}
+      closeHref="?"
+    >
+      <dl className="grid gap-4 text-sm">
+        <Fact label="Date">{formatDay(row.date)}</Fact>
+        <Fact label="Kind">{row.kind ? KIND[row.kind].label : 'Not set'}</Fact>
+        <Fact label="Course outcomes it covers">
+          {covers.length === 0
+            ? 'None chosen'
+            : covers.map((co) => (
+                <span key={co.id} className="block font-normal">
+                  <b className="font-semibold">{co.code}</b> {co.statement}
+                </span>
+              ))}
+        </Fact>
+      </dl>
+      {canTeach && (
+        <div>
+          <Button asChild>
+            <Link href={`?new=session-${row.id}`} scroll={false}>
+              Edit
+            </Link>
+          </Button>
+        </div>
+      )}
+    </SidePanel>
   );
 }
 
@@ -322,7 +364,7 @@ function PlanDocDialog({ plan }: { plan: CoursePlan }) {
       title="How the course will run"
       description="How you teach it, how students are assessed and what you expect of them."
       action={savePlan}
-      submitLabel="Save"
+      submitLabel="Save changes"
       successMessage="Plan saved."
     >
       <input type="hidden" name="offeringId" value={plan.offeringId} />
@@ -354,58 +396,38 @@ function SessionDialog({ plan, row }: { plan: CoursePlan; row?: CalendarRow }) {
       title={row ? 'Edit session' : 'Add a session'}
       description="Sessions are kept in date order. Students see changes once you publish the plan again."
       action={row ? updatePlanSession : addPlanSession}
-      submitLabel={row ? 'Save' : 'Add session'}
+      submitLabel={row ? 'Save changes' : 'Add session'}
       successMessage={row ? 'Session saved.' : 'Session added.'}
     >
       <input type="hidden" name="offeringId" value={plan.offeringId} />
       {row && <input type="hidden" name="rowId" value={row.id} />}
-      <div className="grid gap-5 sm:grid-cols-[11rem_1fr]">
-        <Field name="date" label="Date">
-          <Input type="date" name="date" defaultValue={row?.day} required />
-        </Field>
-        <Field name="kind" label="Kind (optional)">
-          <NativeSelect name="kind" defaultValue={row?.kind ?? ''}>
-            <NativeSelectOption value="">Not set</NativeSelectOption>
-            {SESSION_KINDS.map((kind) => (
-              <NativeSelectOption key={kind} value={kind}>
-                {KIND[kind].label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-      </div>
       <Field name="topic" label="Topic">
         <Input name="topic" defaultValue={row?.topic} maxLength={200} required placeholder="Simple linear regression" />
       </Field>
+      <Field name="date" label="Date">
+        <Input type="date" name="date" defaultValue={row?.day} required className="w-44" />
+      </Field>
+      <Choice
+        name="kind"
+        label="Kind"
+        none="Not set"
+        options={SESSION_KINDS.map((kind) => ({ value: kind, label: KIND[kind].label }))}
+        defaultValue={row?.kind ?? ''}
+      />
       {plan.cos.length > 0 && (
-        <fieldset className="grid gap-2">
-          <legend className="mb-2 text-sm font-medium">Course outcomes it covers (optional)</legend>
-          <div className="flex flex-wrap gap-1.5">
-            {plan.cos.map((co) => (
-              <label
-                key={co.id}
-                title={co.statement}
-                className="ring-border has-checked:bg-foreground has-checked:text-background has-checked:ring-foreground has-focus-visible:ring-ring cursor-pointer rounded-sm px-2 py-1 text-xs font-medium ring-1 transition-colors"
-              >
-                <input
-                  type="checkbox"
-                  name="cos[]"
-                  value={co.id}
-                  defaultChecked={row?.coIds.includes(co.id)}
-                  className="sr-only"
-                />
-                {co.code}
-              </label>
-            ))}
-          </div>
-          <FieldErrors name="cos[]" />
-        </fieldset>
+        <Several
+          name="cos[]"
+          label="Course outcomes it covers"
+          optional
+          options={plan.cos.map((co) => ({ value: co.id, label: co.code, detail: co.statement }))}
+          defaultValue={row?.coIds}
+        />
       )}
     </FormDialog>
   );
 }
 
-// M01b: the catalogue course's session plan, dated from the first class on the weekdays classes are held.
+// the catalogue course's session plan, dated from the first class on the weekdays classes are held.
 function FillDialog({ plan }: { plan: CoursePlan }) {
   return (
     <FormDialog
@@ -428,13 +450,10 @@ function FillDialog({ plan }: { plan: CoursePlan }) {
       </Field>
       <fieldset className="grid gap-1.5">
         <legend className="mb-1.5 text-sm font-medium">Class days</legend>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-x-5 gap-y-2.5">
           {WEEKDAYS.map((day, i) => (
-            <label
-              key={day}
-              className="ring-border has-checked:bg-foreground has-checked:text-background has-checked:ring-foreground cursor-pointer rounded-sm px-2.5 py-1 text-sm ring-1 transition-colors"
-            >
-              <input type="checkbox" name="weekdays[]" value={i + 1} className="sr-only" />
+            <label key={day} className="flex items-center gap-2.5 text-sm">
+              <input type="checkbox" name="weekdays[]" value={i + 1} className="accent-foreground size-4" />
               {day}
             </label>
           ))}

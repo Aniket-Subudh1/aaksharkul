@@ -15,13 +15,15 @@ import {
 import { z } from 'zod';
 import { cancelSession, deleteSession, restoreSession } from './actions';
 import { SessionDialog } from './session-dialog';
+import { ActionForm } from '@/components/action-form';
 import { BarChart } from '@/components/bar-chart';
 import { DataTable, EmptyState, PageNav } from '@/components/data-table';
 import { DateTile } from '@/components/date-tile';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageIcon } from '@/components/page-icon';
 import { RowMenu, type RowMenuItem } from '@/components/row-menu';
-import { Section } from '@/components/section';
+import { Fact, Section } from '@/components/section';
+import { SidePanel } from '@/components/side-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -31,12 +33,17 @@ import { START_EARLY_MS, listSessions, type LiveSessionRow, type PastSession, ty
 import { attendancePct } from '@/lib/domain/attendance';
 import { istDateToDate, istDayKey, istTimeOfDay } from '@/lib/domain/time';
 import { formatDay, formatDuration, formatPct, formatTime } from '@/lib/format';
-import { page as pageParam, pageSize } from '@/lib/schemas/common';
+import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Live classes' };
 
 // `page` pages the past classes, `up` the upcoming ones.
-const Search = z.object({ page: pageParam.catch(1), up: pageParam.catch(1) });
+const Search = z.object({
+  page: pageParam.catch(1),
+  up: pageParam.catch(1),
+  // The class whose details are in the side panel.
+  session: objectId.optional().catch(undefined),
+});
 const dayMonth = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
 const DAY_MS = 86_400_000;
 
@@ -54,11 +61,15 @@ async function Live({
   await connection();
   await requireModule('live');
   const { offeringId } = await params;
-  const { page, up } = Search.parse(await searchParams);
+  const { page, up, session } = Search.parse(await searchParams);
   const list = await listSessions(offeringId, page, up);
   const base = `/courses/${offeringId}/live`;
   const now = new Date();
   const staff = list.view !== 'student';
+  const listed = { ...(page > 1 && { page: String(page) }), ...(up > 1 && { up: String(up) }) };
+  const here = (id?: string) => `${base}?${new URLSearchParams({ ...listed, ...(id && { session: id }) })}`;
+  const ahead = list.upcoming.find((row) => row.id === session);
+  const past = list.past.find((row) => row.id === session);
   // Round 4 (M03b): upcoming classes beside attendance per class, then the past classes.
   return (
     <div className="grid gap-5">
@@ -67,10 +78,20 @@ async function Live({
         <LiveNow key={session.id} session={session} list={list} href={`${base}/${session.id}`} />
       ))}
       <div className={cn('grid items-start gap-5', staff && 'xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]')}>
-        <Upcoming list={list} offeringId={offeringId} base={base} now={now} page={page} up={up} />
+        <Upcoming list={list} offeringId={offeringId} base={base} now={now} page={page} up={up} here={here} />
         {staff && <AttendancePerClass list={list} />}
       </div>
-      <Past list={list} offeringId={offeringId} base={base} page={page} up={up} />
+      <Past list={list} offeringId={offeringId} base={base} page={page} up={up} here={here} />
+      {ahead && (
+        <SidePanel title={ahead.title} closeHref={here()}>
+          <UpcomingDetails session={ahead} list={list} offeringId={offeringId} base={base} now={now} />
+        </SidePanel>
+      )}
+      {past && (
+        <SidePanel title={past.title} closeHref={here()}>
+          <PastDetails session={past} list={list} base={base} />
+        </SidePanel>
+      )}
     </div>
   );
 }
@@ -152,6 +173,147 @@ function dayWord(start: Date, now: Date) {
   return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `In ${days} days`;
 }
 
+const modeOf = (list: SessionList, session: LiveSessionRow) =>
+  list.category === 'skill' || session.attendanceMode === 'derived'
+    ? 'Automatic, from time in the room'
+    : 'Taken in class';
+
+const startsSoon = (session: LiveSessionRow, now: Date) =>
+  session.state !== 'cancelled' && now.getTime() >= session.scheduledStart.getTime() - START_EARLY_MS;
+
+function EditSession({
+  session,
+  list,
+  offeringId,
+}: {
+  session: LiveSessionRow;
+  list: SessionList;
+  offeringId: string;
+}) {
+  return (
+    <SessionDialog
+      offeringId={offeringId}
+      category={list.category}
+      thresholdPct={list.thresholdPct}
+      session={{
+        id: session.id,
+        title: session.title,
+        day: istDayKey(session.scheduledStart),
+        startTime: istTimeOfDay(session.scheduledStart),
+        lengthMin: Math.round((session.scheduledEnd.getTime() - session.scheduledStart.getTime()) / 60_000),
+        attendanceMode: session.attendanceMode,
+      }}
+      trigger={
+        <Button variant="outline" size="sm">
+          <PencilSimpleIcon /> Edit
+        </Button>
+      }
+    />
+  );
+}
+
+function UpcomingDetails({
+  session,
+  list,
+  offeringId,
+  base,
+  now,
+}: {
+  session: LiveSessionRow;
+  list: SessionList;
+  offeringId: string;
+  base: string;
+  now: Date;
+}) {
+  const cancelled = session.state === 'cancelled';
+  const startable = startsSoon(session, now);
+  return (
+    <>
+      <dl className="grid gap-4 text-sm">
+        <Fact label="When">
+          {formatDay(session.scheduledStart)}, {formatTime(session.scheduledStart)} to{' '}
+          {formatTime(session.scheduledEnd)}
+        </Fact>
+        <Fact label="Status">
+          {cancelled
+            ? 'Cancelled'
+            : startable && list.canManage
+              ? 'You can start it now'
+              : dayWord(session.scheduledStart, now)}
+        </Fact>
+        {list.canManage && <Fact label="Attendance">{modeOf(list, session)}</Fact>}
+      </dl>
+      {!cancelled && (
+        <div className="flex flex-wrap gap-2 border-t pt-5">
+          <Button asChild size="sm">
+            <Link href={`${base}/${session.id}`}>
+              {list.canManage && startable ? 'Start class' : 'Open the class'} <LinkSpinner />
+            </Link>
+          </Button>
+          {list.canManage && (
+            <>
+              <EditSession session={session} list={list} offeringId={offeringId} />
+              <ActionForm
+                action={cancelSession}
+                submitLabel="Cancel class"
+                submitVariant="outline"
+                submitSize="sm"
+                confirm={{
+                  title: 'Cancel this class?',
+                  message: `“${session.title}” on ${formatDay(session.scheduledStart)} is cancelled and your students are told. You can restore it while its time is ahead.`,
+                }}
+              >
+                <input type="hidden" name="offeringId" value={offeringId} />
+                <input type="hidden" name="sessionId" value={session.id} />
+              </ActionForm>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function PastDetails({ session, list, base }: { session: PastSession; list: SessionList; base: string }) {
+  const student = list.view === 'student';
+  const ran = session.state === 'ended';
+  return (
+    <>
+      <dl className="grid gap-4 text-sm">
+        <Fact label="When">
+          {formatDay(session.scheduledStart)}, {formatTime(session.startedAt ?? session.scheduledStart)} to{' '}
+          {formatTime(session.endedAt ?? session.scheduledEnd)}
+        </Fact>
+        {student ? (
+          <>
+            <Fact label="Your attendance">{studentState(session).label}</Fact>
+            {ran && (
+              <Fact label="Time in class">
+                {session.mine?.presenceSec ? formatDuration(session.mine.presenceSec) : '—'}
+              </Fact>
+            )}
+          </>
+        ) : (
+          <>
+            <Fact label="Held for">{heldFor(session)}</Fact>
+            <Fact label="Present">
+              {session.recorded > 0 ? `${session.present} of ${session.recorded} students` : '—'}
+            </Fact>
+            <Fact label="Attendance">{staffState(session).label}</Fact>
+          </>
+        )}
+      </dl>
+      <div className="border-t pt-5">
+        <Button asChild size="sm">
+          <Link href={`${base}/${session.id}`}>
+            {!student && ran ? 'Open the attendance' : 'Open the class'} <LinkSpinner />
+          </Link>
+        </Button>
+      </div>
+    </>
+  );
+}
+
 function Upcoming({
   list,
   offeringId,
@@ -159,6 +321,7 @@ function Upcoming({
   now,
   page,
   up,
+  here,
 }: {
   list: SessionList;
   offeringId: string;
@@ -166,6 +329,7 @@ function Upcoming({
   now: Date;
   page: number;
   up: number;
+  here: (id?: string) => string;
 }) {
   return (
     <Section
@@ -204,7 +368,15 @@ function Upcoming({
       ) : (
         <ul className="divide-border/70 grid divide-y">
           {list.upcoming.map((session) => (
-            <UpcomingRow key={session.id} session={session} list={list} offeringId={offeringId} base={base} now={now} />
+            <UpcomingRow
+              key={session.id}
+              session={session}
+              list={list}
+              offeringId={offeringId}
+              base={base}
+              now={now}
+              href={here(session.id)}
+            />
           ))}
         </ul>
       )}
@@ -230,20 +402,18 @@ function UpcomingRow({
   offeringId,
   base,
   now,
+  href,
 }: {
   session: LiveSessionRow;
   list: SessionList;
   offeringId: string;
   base: string;
   now: Date;
+  href: string;
 }) {
   const cancelled = session.state === 'cancelled';
-  const startable = !cancelled && now.getTime() >= session.scheduledStart.getTime() - START_EARLY_MS;
+  const startable = startsSoon(session, now);
   const ref = { offeringId, sessionId: session.id };
-  const mode =
-    list.category === 'skill' || session.attendanceMode === 'derived'
-      ? 'attendance from time in the room'
-      : 'attendance taken in class';
   const items: RowMenuItem[] = cancelled
     ? [
         {
@@ -301,7 +471,8 @@ function UpcomingRow({
       <DateTile date={session.scheduledStart} tone={cancelled ? 'past' : 'live'} withMonth />
       <span className="grid min-w-44 flex-1 gap-0.5">
         <Link
-          href={`${base}/${session.id}`}
+          href={href}
+          scroll={false}
           className={cn(
             'text-[0.8125rem] font-semibold hover:underline',
             cancelled && 'text-muted-foreground line-through',
@@ -311,7 +482,7 @@ function UpcomingRow({
         </Link>
         <span className="text-muted-foreground text-xs">
           {formatTime(session.scheduledStart)} – {formatTime(session.scheduledEnd)}
-          {list.canManage && ` · ${mode}`}
+          {list.canManage && ` · attendance ${modeOf(list, session).toLowerCase()}`}
         </span>
       </span>
       <span className="flex items-center gap-2">
@@ -330,26 +501,7 @@ function UpcomingRow({
             </Link>
           </Button>
         )}
-        {list.canManage && !cancelled && (
-          <SessionDialog
-            offeringId={offeringId}
-            category={list.category}
-            thresholdPct={list.thresholdPct}
-            session={{
-              id: session.id,
-              title: session.title,
-              day: istDayKey(session.scheduledStart),
-              startTime: istTimeOfDay(session.scheduledStart),
-              lengthMin: Math.round((session.scheduledEnd.getTime() - session.scheduledStart.getTime()) / 60_000),
-              attendanceMode: session.attendanceMode,
-            }}
-            trigger={
-              <Button variant="outline" size="sm">
-                <PencilSimpleIcon /> Edit
-              </Button>
-            }
-          />
-        )}
+        {list.canManage && !cancelled && <EditSession session={session} list={list} offeringId={offeringId} />}
         {list.canManage && <RowMenu label={session.title} items={items} />}
       </span>
     </li>
@@ -439,15 +591,17 @@ function Past({
   base,
   page,
   up,
+  here,
 }: {
   list: SessionList;
   offeringId: string;
   base: string;
   page: number;
   up: number;
+  here: (id?: string) => string;
 }) {
   const title = (s: PastSession) => (
-    <Link href={`${base}/${s.id}`} className="font-medium hover:underline">
+    <Link href={here(s.id)} scroll={false} className="font-medium hover:underline">
       {s.title}
     </Link>
   );

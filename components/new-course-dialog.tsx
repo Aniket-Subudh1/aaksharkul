@@ -32,6 +32,7 @@ export function NewCourseDialog({ trigger }: { trigger: ReactNode }) {
       }}
       submitLabel="Create course"
       successMessage="Created. Opening your course…"
+      unsaved={files.length > 0}
     >
       <Field name="title" label="Course title">
         <Input

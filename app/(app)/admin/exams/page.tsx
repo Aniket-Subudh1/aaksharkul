@@ -4,13 +4,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { z } from 'zod';
 import { PageSkeleton } from '@/components/page-skeleton';
+import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireModule } from '@/lib/auth/modules';
 import { getExamsTerm, type ExamsTerm } from '@/lib/data/exams';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -63,13 +63,12 @@ async function Exams({ searchParams }: { searchParams: PageProps<'/admin/exams'>
       description="Lock each batch’s internal marks, exchange them with the exam section, and publish grade sheets."
     >
       <FilterForm action="/admin/exams">
-        <NativeSelect name="term" aria-label="Term" defaultValue={view.termId ?? ''}>
-          {view.terms.map((t) => (
-            <NativeSelectOption key={t.id} value={t.id}>
-              {t.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <FilterChoice
+          name="term"
+          label="Term"
+          options={view.terms.map((t) => ({ value: t.id, label: t.label }))}
+          defaultValue={view.termId ?? undefined}
+        />
       </FilterForm>
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map((tile) => (

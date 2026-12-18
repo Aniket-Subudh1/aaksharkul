@@ -69,7 +69,6 @@ import {
   type RecentClass,
   type TodayClass,
 } from '@/lib/data/live';
-import { listRecentNotifications } from '@/lib/data/notifications';
 import {
   getHomeSummary,
   listMyOfferings,
@@ -159,7 +158,6 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     offerings,
     continueLearning,
     planRequests,
-    { unread },
     today,
     toGrade,
     recent,
@@ -172,7 +170,6 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     admin ? listMyOfferings(1, {}) : null,
     learns ? listContinueLearning() : [],
     faculty ? listPlanRequests() : [],
-    listRecentNotifications(),
     learns || faculty || oversees || admin ? listTodaysLiveSessions() : [],
     faculty ? listToGrade() : [],
     faculty ? listRecentClassAttendance() : [],
@@ -300,14 +297,12 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
                   noTeacher={words.noTeacher}
                 />
               )}
-              {on('structure') && summary?.admin?.readiness && <ReadinessChart readiness={summary.admin.readiness} />}
             </div>
             <div className="grid min-w-0 gap-4">
               {on('live') && (oversees || today.length > 0) && <Today rows={today} hod={oversees} />}
-              {/* The top bar's bell carries the count too; the boards of students and teachers leave it there. */}
-              <Notifications unread={unread} />
               {summary?.admin && <People admin={summary.admin} />}
               {on('structure') && summary?.admin?.readiness && <NeedsSettingUp readiness={summary.admin.readiness} />}
+              {on('structure') && summary?.admin?.readiness && <ReadinessChart readiness={summary.admin.readiness} />}
             </div>
           </div>
         </>
@@ -437,7 +432,11 @@ function TeacherBoard({
           <DayStrip week={board.week} shown={shown} />
           <DayTimeline events={eventsOn(board.week, shown)} now={shown === board.week.today ? now : null} />
         </Card>
-        <Card title="Students learning" aside={<span className="text-muted-foreground text-xs">Last 10 weeks</span>}>
+        <Card
+          fold
+          title="Students learning"
+          aside={<span className="text-muted-foreground text-xs">Last 10 weeks</span>}
+        >
           <AreaChart
             values={board.learners.counts}
             labels={[0, 4, 9].map((i): [number, string] => [i, dayMonth.format(dayOf(board.learners.weeks[i] ?? ''))])}
@@ -448,7 +447,11 @@ function TeacherBoard({
           />
         </Card>
         {recent && (
-          <Card title="Attendance per class" aside={<span className="text-muted-foreground text-xs">Present</span>}>
+          <Card
+            fold
+            title="Attendance per class"
+            aside={<span className="text-muted-foreground text-xs">Present</span>}
+          >
             {recent.length === 0 ? (
               <Empty text="Shown once one of your classes has ended and its attendance is worked out." />
             ) : (
@@ -466,6 +469,7 @@ function TeacherBoard({
       </div>
       <div className="grid min-w-0 gap-4">
         <Card
+          fold
           title="Teaching streak"
           aside={<span className="text-muted-foreground text-xs">Best: {plural(board.streak.best, 'week')}</span>}
         >
@@ -498,7 +502,7 @@ function TeacherBoard({
             </ul>
           )}
         </Card>
-        <Card title="Hand-ins" aside={<span className="text-muted-foreground text-xs">This week</span>}>
+        <Card fold title="Hand-ins" aside={<span className="text-muted-foreground text-xs">This week</span>}>
           {board.handIns.every((n) => !n) ? (
             <Empty text="Nothing handed in yet this week." />
           ) : (
@@ -595,6 +599,7 @@ function StudentBoard({
           )}
         </Card>
         <Card
+          fold
           title="Your marks"
           aside={<span className="text-muted-foreground text-xs">Last tests, out of 100</span>}
           className="max-lg:order-4"
@@ -650,7 +655,7 @@ function StudentBoard({
             dots={board.dots}
           />
         </Card>
-        <Card title="How far you are" more={{ href: '/courses', label: 'All courses' }} className="max-lg:order-3">
+        <Card fold title="How far you are" more={{ href: '/courses', label: 'All courses' }} className="max-lg:order-3">
           {board.courses.length === 0 ? (
             <Empty text="Your courses show here once you are in one." />
           ) : (
@@ -683,7 +688,7 @@ function StudentBoard({
           )}
         </Card>
       </div>
-      <Card title="Your year" aside={<HeatLegend />} className="max-lg:order-5 lg:col-span-2">
+      <Card fold title="Your year" aside={<HeatLegend />} className="max-lg:order-5 lg:col-span-2">
         <Scroller min="min-w-[46rem]">
           <DayCalendar
             grid={calendarGrid(board.week.today, 52)}
@@ -718,6 +723,7 @@ function WorkspaceLearningCards({ learning, today }: { learning: WorkspaceLearni
   return (
     <>
       <Card
+        fold
         title="Learning each day"
         aside={
           <span className="text-muted-foreground text-xs">
@@ -733,10 +739,10 @@ function WorkspaceLearningCards({ learning, today }: { learning: WorkspaceLearni
           ])}
           ticks={niceTicks(Math.max(1, ...learning.daily.map((d) => d.learners)))}
           label="People who learned in this workspace each day over the last 12 weeks"
-          height={200}
+          height={150}
         />
       </Card>
-      <Card title="Day by day" aside={<HeatLegend />}>
+      <Card fold title="Day by day" aside={<HeatLegend />}>
         <Scroller min="min-w-[40rem]">
           <DayCalendar
             grid={calendarGrid(today, 40)}
@@ -879,8 +885,12 @@ function DayTimeline({ events, now }: { events: WeekEvent[]; now: Date | null })
     const from = hoursOf(e.start);
     return { e, from, to: istDayKey(e.end) === istDayKey(e.start) ? Math.max(from + 0.5, hoursOf(e.end)) : 24 };
   });
-  const first = Math.min(8, Math.floor(Math.min(...spans.map((s) => s.from))));
-  const last = Math.max(18, Math.ceil(Math.max(...spans.map((s) => s.to))));
+  // The hours round the day's events, at least six of them.
+  const first = Math.max(0, Math.floor(Math.min(...spans.map((s) => s.from))) - 1);
+  const until = Math.min(24, Math.max(Math.ceil(Math.max(...spans.map((s) => s.to))) + 1, first + 6));
+  const from = Math.max(0, Math.min(first, until - 6));
+  const span = until - from;
+  const at = (h: number) => `${((h - from) / span) * 100}%`;
   const overlaps = (a: (typeof spans)[number], b: (typeof spans)[number]) => a !== b && a.from < b.to && b.from < a.to;
   const laneEnd = [0, 0];
   const placed = spans.map((s) => {
@@ -890,19 +900,23 @@ function DayTimeline({ events, now }: { events: WeekEvent[]; now: Date | null })
   });
   const nowAt = now ? hoursOf(now) : null;
   return (
-    <div className="relative mt-2" style={{ height: (last - first) * HOUR_PX + 8 }}>
-      {Array.from({ length: last - first + 1 }, (_, i) => (
+    // An hour is 44 px, but the day is at most ten of them tall, and less on a narrow phone.
+    <div
+      className="relative mt-2 mb-2"
+      style={{ height: `min(${span * HOUR_PX}px, ${10 * HOUR_PX}px, ${span * 9}vw)` }}
+    >
+      {Array.from({ length: span + 1 }, (_, i) => (
         <div
           key={i}
           aria-hidden="true"
           className="absolute inset-x-0 flex items-center gap-2.5"
-          style={{ top: i * HOUR_PX }}
+          style={{ top: at(from + i) }}
         >
-          <span className="text-muted-foreground w-11.5 text-right text-xs">{hourName(first + i)}</span>
+          <span className="text-muted-foreground w-11.5 text-right text-xs">{hourName(from + i)}</span>
           <span className="flex-1 border-t" />
         </div>
       ))}
-      {placed.map(({ e, from, to, lane, shared }) => (
+      {placed.map(({ e, from: start, to, lane, shared }) => (
         <Link
           key={e.id}
           href={e.live && e.kind !== 'test' ? `${e.href}${e.kind === 'class' ? '/room' : ''}` : e.href}
@@ -912,8 +926,8 @@ function DayTimeline({ events, now }: { events: WeekEvent[]; now: Date | null })
             KIND_TINT[e.kind],
           )}
           style={{
-            top: (from - first) * HOUR_PX + 2,
-            height: Math.max(26, (to - from) * HOUR_PX - 4),
+            top: `calc(${at(start)} + 2px)`,
+            height: `max(26px, calc(${((to - start) / span) * 100}% - 4px))`,
             left: shared && lane === 1 ? 'calc(3.5rem + (100% - 3.5rem) / 2 + 2px)' : '3.5rem',
             width: shared ? 'calc((100% - 3.5rem) / 2 - 2px)' : 'calc(100% - 3.5rem)',
           }}
@@ -929,11 +943,11 @@ function DayTimeline({ events, now }: { events: WeekEvent[]; now: Date | null })
           </span>
         </Link>
       ))}
-      {nowAt !== null && nowAt >= first && nowAt <= last && (
+      {nowAt !== null && nowAt >= from && nowAt <= until && (
         <div
           aria-label={now ? `Now, ${formatTime(now)}` : undefined}
           className="border-destructive absolute right-0 left-12.5 border-t-2"
-          style={{ top: (nowAt - first) * HOUR_PX }}
+          style={{ top: at(nowAt) }}
         >
           <i className="bg-destructive absolute -top-1.5 -left-1.5 size-2.5 rounded-full" />
         </div>
@@ -1028,12 +1042,14 @@ function QuickActions({ actions }: { actions: QuickAction[] }) {
   );
 }
 
-// A card of Home: its title, then what is on the right of it (a link, a legend), then its body.
+// A card of Home: its title, then what is on the right of it (a link, a legend), then its body. `fold`: on a phone it
+// starts closed, as a `Section` does.
 function Card({
   title,
   description,
   more,
   aside,
+  fold = false,
   id,
   className,
   children,
@@ -1042,27 +1058,56 @@ function Card({
   description?: string;
   more?: { href: string; label: string };
   aside?: ReactNode;
+  fold?: boolean;
   id?: string;
   className?: string;
   children: ReactNode;
 }) {
+  const name = (
+    <div className="min-w-0">
+      <h2 className="font-semibold">{title}</h2>
+      {description && <p className="text-muted-foreground text-[0.8125rem]">{description}</p>}
+    </div>
+  );
+  const beside = (
+    <>
+      {aside}
+      {more && (
+        <Link href={more.href} className="more-link">
+          {more.label}
+          <LinkSpinner />
+        </Link>
+      )}
+    </>
+  );
+  if (fold) {
+    return (
+      <section id={id} aria-label={title} className={cn('surface relative min-w-0 px-5 py-4 sm:p-5', className)}>
+        <details data-slot="fold" className="group/fold">
+          <summary className="flex min-h-7.5 cursor-pointer list-none items-center justify-between gap-3 sm:pointer-events-none sm:pr-48 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+            {name}
+            <CaretDownIcon
+              aria-hidden="true"
+              className="text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180 sm:hidden"
+            />
+          </summary>
+          <div className="flex min-w-0 flex-col gap-4 pt-4">
+            {(aside || more) && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:absolute sm:top-5 sm:right-5 sm:min-h-7.5">
+                {beside}
+              </div>
+            )}
+            {children}
+          </div>
+        </details>
+      </section>
+    );
+  }
   return (
     <section id={id} aria-label={title} className={cn('surface flex min-w-0 flex-col gap-4 p-5', className)}>
       <div className="flex min-h-7.5 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="min-w-0">
-          <h2 className="font-semibold">{title}</h2>
-          {description && <p className="text-muted-foreground text-[0.8125rem]">{description}</p>}
-        </div>
-        {aside}
-        {more && (
-          <Link
-            href={more.href}
-            className="text-brand-ink flex items-center gap-1 text-sm font-semibold hover:underline"
-          >
-            {more.label}
-            <LinkSpinner />
-          </Link>
-        )}
+        {name}
+        {beside}
       </div>
       {children}
     </section>
@@ -1210,6 +1255,7 @@ function OfferingList({
 }) {
   return (
     <Card
+      fold
       title={structure ? 'Newest offerings' : 'Newest courses'}
       description={`${count.format(total)} in total, newest first.`}
       more={{ href: '/courses', label: 'View all' }}
@@ -1230,7 +1276,7 @@ function OfferingList({
 function Today({ rows, hod }: { rows: TodayClass[]; hod: boolean }) {
   const ordered = [...rows.filter((r) => r.status === 'live'), ...rows.filter((r) => r.status !== 'live')];
   return (
-    <Card title="Today" description={hod ? "Live classes in your department's courses." : 'Live classes now.'}>
+    <Card title="Today" description={hod ? "Live classes in your department's courses." : undefined}>
       {ordered.length === 0 ? (
         <Empty text="No live classes today." />
       ) : (
@@ -1252,22 +1298,6 @@ function Today({ rows, hod }: { rows: TodayClass[]; hod: boolean }) {
           })}
         </ul>
       )}
-    </Card>
-  );
-}
-
-function Notifications({ unread }: { unread: number }) {
-  return (
-    <Card title="Notifications">
-      <ul className="grid">
-        <CheckRow
-          href="/notifications"
-          icon={<PageIcon name="notifications" className="size-7" />}
-          title={unread === 0 ? 'All caught up' : `${count.format(unread)} unread`}
-          detail="Open your notifications"
-          chip={unread > 0 ? <Chip tone="danger">{count.format(unread)}</Chip> : undefined}
-        />
-      </ul>
     </Card>
   );
 }
@@ -1299,11 +1329,12 @@ function ReadinessChart({ readiness }: { readiness: Readiness }) {
   const level = `${(counts.ready / top) * 100}%`;
   return (
     <Card
+      fold
       title="Offerings by readiness"
       description={
         total === 0
           ? 'No offering in this term yet.'
-          : `${count.format(counts.ready)} of ${count.format(total)} ready to teach, the rest by what each still needs.`
+          : `${count.format(counts.ready)} of ${count.format(total)} ready to teach.`
       }
       aside={
         <Link href={offeringsIn(term)} className={`${PILL} h-7.5 gap-1.5 px-3.5 text-xs`}>
@@ -1317,13 +1348,13 @@ function ReadinessChart({ readiness }: { readiness: Readiness }) {
         <figcaption className="sr-only">The offerings of {term.code} by what each still needs.</figcaption>
         <ol
           aria-hidden="true"
-          className="text-muted-foreground -my-2.5 flex h-[14.25rem] flex-col justify-between text-right text-sm tabular-nums"
+          className="text-muted-foreground -my-2.5 flex h-[8.25rem] flex-col justify-between text-right text-sm tabular-nums"
         >
           {[4, 3, 2, 1, 0].map((i) => (
             <li key={i}>{count.format((top / 4) * i)}</li>
           ))}
         </ol>
-        <div className="relative h-52">
+        <div className="relative h-28">
           <div aria-hidden="true" className="absolute inset-0 flex flex-col justify-between">
             {[4, 3, 2, 1, 0].map((i) => (
               <span key={i} className="border-border border-t border-dashed" />
@@ -1360,7 +1391,7 @@ function ReadinessChart({ readiness }: { readiness: Readiness }) {
           </ol>
         </div>
         <span />
-        <ol aria-hidden="true" className="grid grid-cols-5 gap-3 text-center text-sm sm:gap-5">
+        <ol aria-hidden="true" className="grid grid-cols-5 gap-3 text-center text-xs leading-tight sm:gap-5">
           {OFFERING_NEEDS.map((need) => (
             <li key={need} className={need === 'ready' ? 'font-medium' : 'text-muted-foreground'}>
               {NEED_LABEL[need]}
@@ -1405,17 +1436,22 @@ function NeedsSettingUp({ readiness }: { readiness: Readiness }) {
 // Who is in the workspace: its members by role (M19: roles are the workspace's own).
 function People({ admin }: { admin: NonNullable<HomeSummary['admin']> }) {
   return (
-    <Card title="People" description="Members by role." more={{ href: '/people', label: 'Everyone' }}>
-      <ul className="grid gap-2">
-        {admin.people.map((p) => (
-          <li key={p.id}>
-            <Link href={`/people?role=${p.id}`} className={cn(ROW, 'min-h-11 items-center gap-3 px-3.5 py-2')}>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
-              <span className="text-sm font-semibold tabular-nums">{count.format(p.count)}</span>
-              <LinkSpinner />
-            </Link>
-          </li>
-        ))}
+    <Card fold title="People" description="Members by role." more={{ href: '/people', label: 'Everyone' }}>
+      <ul className="grid grid-cols-2 gap-2">
+        {admin.people
+          .filter((p) => p.count > 0)
+          .map((p) => (
+            <li key={p.id}>
+              <Link
+                href={`/people?role=${p.id}`}
+                className={cn(ROW, 'min-h-9 items-center gap-2 px-3 py-1.5 pointer-coarse:min-h-11')}
+              >
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+                <span className="text-sm font-semibold tabular-nums">{count.format(p.count)}</span>
+                <LinkSpinner />
+              </Link>
+            </li>
+          ))}
       </ul>
     </Card>
   );

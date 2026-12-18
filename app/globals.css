@@ -293,6 +293,60 @@
   border-color: var(--border);
 }
 
+/* A box to type in that is not required says so after its label (components/action-form.tsx). */
+label:has(
+    :is(input:not([type='checkbox'], [type='radio'], [type='file'], [type='color'], [type='search']), textarea):optional
+  )
+  > [data-slot='field-label']::after {
+  content: ' (optional)';
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+/* A section that starts closed on a phone (components/section.tsx) is always open on a wider screen. */
+@media (min-width: 640px) {
+  [data-slot='fold']::details-content {
+    content-visibility: visible;
+    block-size: auto;
+  }
+}
+
+/* "See all" at the end of a short list: a line of text with room for a finger. */
+.more-link {
+  display: inline-flex;
+  min-height: 1.5rem;
+  width: fit-content;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--brand-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.more-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (pointer: coarse) {
+  .more-link {
+    min-height: 2.75rem;
+    margin-block: -0.625rem;
+  }
+}
+
+/* A tick box or radio button is pressed by its whole line, 44 px high for a finger. */
+@media (pointer: coarse) {
+  label:has(> :is(input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio'], [role='switch'])) {
+    min-height: 2.75rem;
+    padding-block: 0.75rem;
+  }
+
+  [data-slot='radio-group'],
+  :has(> label > :is(input[type='checkbox'], input[type='radio'])) {
+    row-gap: 0;
+  }
+}
+
 /* M08 (DSH-07): a grade sheet prints alone. The shell's sidebar and header stay off paper; on screen nothing changes. */
 @media print {
   [data-slot='sidebar-gap'],

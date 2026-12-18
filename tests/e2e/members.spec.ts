@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
+import { choose } from './choose';
 import { SCHOOL, signedInPage } from './sign-in';
 
 // M19 T8 (J2, J3, J4, J5): the admin of Demo University adds a teacher, who accepts and makes a test; writes a role of the
@@ -65,7 +66,7 @@ test('an admin adds a teacher, writes a role, gives it to them and removes them'
   await add.getByRole('button', { name: 'Remove someone@example' }).click();
   // What is still typed goes with the list.
   await box.fill(email);
-  await add.getByLabel('Role').selectOption({ label: 'Teacher: teaches courses' });
+  await choose(add, 'Role', 'Teacher');
   await add.getByRole('button', { name: 'Add people' }).click();
   await expect(add.getByText('1 person added.')).toBeVisible();
   const invited = await openPerson(admin, email, `new.teacher.${run}`);
@@ -93,7 +94,7 @@ test('an admin adds a teacher, writes a role, gives it to them and removes them'
   await admin.goto('/people/roles');
   await admin.getByRole('button', { name: 'New role' }).click();
   const create = admin.getByRole('dialog', { name: 'New role' });
-  await create.getByRole('radio', { name: 'Support' }).click();
+  await choose(create, 'Start from', 'Support');
   await create.getByLabel('Name', { exact: true }).fill(`Records ${run}`);
   await create.getByLabel('Who it is for').fill('Keeps the records');
   await create.getByRole('button', { name: 'Next' }).click();
@@ -110,7 +111,7 @@ test('an admin adds a teacher, writes a role, gives it to them and removes them'
   const roles = admin.getByRole('dialog', { name: `Kavya ${run}’s roles` });
   await roles.getByRole('checkbox', { name: /^Teacher/ }).uncheck();
   await roles.getByRole('checkbox', { name: new RegExp(`^Records ${run}`) }).check();
-  await roles.getByLabel('Last day (optional)').fill('2099-12-31');
+  await roles.getByLabel('Last day').fill('2099-12-31');
   await roles.getByRole('button', { name: 'Save roles' }).click();
   await expect(roles).toBeHidden();
   await expect(panel.getByText('31 Dec 2099')).toBeVisible();
@@ -128,7 +129,7 @@ test('an admin adds a teacher, writes a role, gives it to them and removes them'
   await expect(ask.getByText(`Kavya ${run} has 1 test.`)).toBeVisible();
   // Whoever is acting is chosen at first; finding someone else replaces them.
   await expect(ask.getByText('Anil Admin')).toBeVisible();
-  await ask.getByRole('combobox', { name: 'Search people who can teach' }).fill('Lipika');
+  await ask.getByRole('combobox', { name: 'Who takes over?' }).fill('Lipika');
   await ask.getByRole('button', { name: /^Lipika Das/ }).click();
   await expect(ask.getByText('Anil Admin')).toHaveCount(0);
   await ask.getByRole('button', { name: `Remove Kavya ${run} and hand over` }).click();

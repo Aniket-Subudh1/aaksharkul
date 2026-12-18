@@ -39,21 +39,23 @@ test('a teacher proctors a quiz; leaving full screen is a warning the monitor se
   const question = faculty.getByRole('dialog', { name: /· One answer$/ });
   await question.locator('.ProseMirror').first().click();
   await faculty.keyboard.type('Which of these is a valid identifier in C?');
-  await question.getByLabel('Marks', { exact: true }).fill('2');
-  await question.getByRole('checkbox', { name: /CO1/ }).check();
   await question.getByPlaceholder('Option 1').fill('2nd_value');
   await question.getByPlaceholder('Option 2').fill('_total');
   await question.getByRole('radio', { name: 'Option 2 is correct' }).check();
+  await question.getByRole('button', { name: 'Next' }).click();
+  await question.getByLabel('Marks', { exact: true }).fill('2');
+  await question.getByRole('checkbox', { name: /CO1/ }).check();
   await question.getByRole('button', { name: 'Save question' }).click();
   await expect(question).toBeHidden();
 
   // TP-08: full screen and blocked copy and paste; handed in at the third serious warning; 1 mark off for each.
+  await faculty.getByRole('tab', { name: 'Settings' }).click();
   await faculty.getByRole('link', { name: 'Turn on' }).click();
   const rules = faculty.getByRole('dialog', { name: 'Proctoring' });
   await rules.getByRole('checkbox', { name: /Proctor this test/ }).check();
   await expect(rules.getByRole('checkbox', { name: /Require full screen/ })).toBeChecked();
-  await rules.getByLabel('Marks off per serious warning').fill('1');
-  await rules.getByRole('button', { name: 'Save' }).click();
+  await rules.getByLabel('Marks off for each').fill('1');
+  await rules.getByRole('button', { name: 'Save changes' }).click();
   await expect(rules).toBeHidden();
   await expect(faculty.getByText('Handed in at the 3rd')).toBeVisible();
   await faculty.getByRole('button', { name: 'Publish' }).click();

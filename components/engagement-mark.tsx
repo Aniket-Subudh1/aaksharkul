@@ -1,7 +1,7 @@
 import { ArrowRightIcon, TrendDownIcon, TrendUpIcon } from '@phosphor-icons/react/ssr';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/cn';
-import { ENGAGEMENT_TREND_LABEL, statusTone } from '@/lib/format';
+import { BAND_LABEL, ENGAGEMENT_TREND_LABEL, statusTone } from '@/lib/format';
 import type { EngagementBand, EngagementTrend } from '@/lib/schemas/engagement';
 
 // A student's engagement in one line: the score, the band as a status badge and the trend as an arrow.
@@ -19,7 +19,7 @@ export function EngagementMark({
   return (
     <span className="flex items-center gap-2 whitespace-nowrap">
       <b className="w-6 text-right tabular-nums">{score ?? '—'}</b>
-      {band && <Badge variant={statusTone(band)}>{band}</Badge>}
+      {band && <Badge variant={statusTone(band)}>{BAND_LABEL[band]}</Badge>}
       {trend === 'new' ? (
         <span className="text-muted-foreground text-xs">{label}</span>
       ) : (

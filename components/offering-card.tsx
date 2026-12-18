@@ -13,7 +13,8 @@ import { COURSE_STATUS, formatDuration, formatPct, initials, statusTone } from '
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Design "A · Cover on top" (chosen by Aniket from three mock-ups, 17 Oct 2026): the class's cover (CourseCover),
-// then the credits, title, faculty, and the viewer's progress or the class at a glance. M20 (SMP-04): the code, term,
+// then the credits, title, faculty, and the viewer's progress or the class at a glance. On a phone it is a row, the
+// cover a small square beside the title, so that a page of ten opens within two screens. M20 (SMP-04): the code, term,
 // section, credits and course plan show only with the academic structure.
 export function OfferingCard({
   offering: o,
@@ -30,26 +31,45 @@ export function OfferingCard({
   const pct = view.as === 'learner' && view.published > 0 ? (100 * view.completed) / view.published : 0;
   return (
     // Named by the offering's full title, so a screen reader announces the course rather than the whole card.
-    <IntentLink href={`/courses/${o.id}`} aria-label={o.title} className="surface-interactive flex h-full flex-col p-2">
-      <CourseCover code={o.code} title={o.courseTitle} coverKey={o.coverKey} className="h-32 rounded-md px-4 py-3.5">
+    <IntentLink
+      href={`/courses/${o.id}`}
+      aria-label={o.title}
+      className="surface-interactive flex h-full p-2 max-sm:items-center max-sm:gap-1 sm:flex-col"
+    >
+      <CourseCover
+        code={o.code}
+        title={o.courseTitle}
+        coverKey={o.coverKey}
+        className="h-24 rounded-md px-4 py-3.5 max-sm:size-18 max-sm:shrink-0"
+      >
         <LinkSpinner className="absolute top-3 right-3" />
         {structure && (
           <>
-            <span className="relative text-xl font-bold tracking-tight">{o.code}</span>
-            <span className="relative text-xs opacity-80">{o.termCode}</span>
+            <span className="relative text-xl font-bold tracking-tight max-sm:hidden">{o.code}</span>
+            <span className="relative text-xs opacity-80 max-sm:hidden">{o.termCode}</span>
           </>
         )}
       </CourseCover>
-      <span className="flex flex-1 flex-col gap-2.5 px-2 pt-3 pb-2">
+      <span className="flex min-w-0 flex-1 flex-col gap-2.5 px-2 pt-3 pb-2 max-sm:gap-1.5 max-sm:py-1">
         {structure && (
-          <span className="flex flex-wrap gap-1.5 text-xs font-medium">
+          <span className="flex flex-wrap gap-1.5 text-xs font-medium max-sm:hidden">
             <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5">
               {credits > 0 ? `${plural(credits, 'credit')} · ${formatCredits(o.credits)}` : 'Non-credit'}
             </span>
           </span>
         )}
         <span className="line-clamp-2 text-base leading-snug font-semibold tracking-tight">{o.courseTitle}</span>
-        <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-sm">
+        {structure && (
+          <span className="text-muted-foreground truncate text-xs sm:hidden">
+            {[o.code, o.termCode, o.section && `Section ${o.section}`].filter(Boolean).join(' · ')}
+          </span>
+        )}
+        <span
+          className={cn(
+            'text-muted-foreground flex min-w-0 items-center gap-1.5 text-sm',
+            (structure || view.as === 'teacher') && 'max-sm:hidden',
+          )}
+        >
           <Avatar className="size-6">
             <AvatarFallback className="bg-primary/10 text-primary text-[0.625rem] font-semibold">
               {lead ? initials(lead) : '–'}
@@ -77,14 +97,15 @@ export function OfferingCard({
         ) : (
           <span className="flex items-center justify-between gap-2 text-xs">
             <Badge variant={statusTone(o.status)}>{COURSE_STATUS[o.status]}</Badge>
+            <span className="text-muted-foreground truncate sm:hidden">{plural(view.students, 'student')}</span>
             {structure && (
-              <span className="text-muted-foreground truncate">
+              <span className="text-muted-foreground truncate max-sm:hidden">
                 {view.planPublished ? 'Course plan published' : 'No course plan yet'}
               </span>
             )}
           </span>
         )}
-        <span className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-1">
+        <span className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-1 max-sm:hidden">
           <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
             {view.as === 'learner' ? (
               <>

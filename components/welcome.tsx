@@ -26,10 +26,10 @@ export function Welcome({
         name={name}
         sizes="(min-width: 1024px) 34rem, 22rem"
         priority
-        className="absolute -top-16 -right-10 -z-10 w-[22rem] sm:-top-24 sm:-right-8 sm:w-[min(34rem,52%)]"
+        className="absolute -top-12 -right-14 -z-10 w-[17rem] sm:-top-24 sm:-right-8 sm:w-[min(34rem,52%)]"
       />
-      <div className="from-welcome/0 to-welcome absolute inset-x-0 bottom-0 -z-10 h-44 bg-gradient-to-b to-45% sm:hidden" />
-      <div className="grid gap-2 px-6 pt-44 pb-6 sm:max-w-[min(38rem,58%)] sm:px-8 sm:py-7">
+      <div className="from-welcome/0 to-welcome absolute inset-x-0 bottom-0 -z-10 h-36 bg-gradient-to-b to-45% sm:hidden" />
+      <div className="grid gap-2 px-5 pt-28 pb-5 sm:max-w-[min(38rem,58%)] sm:px-8 sm:py-7">
         <p className="text-welcome-ink text-sm font-medium">{eyebrow}</p>
         <h1 className="text-[1.875rem] leading-[1.06] font-semibold tracking-[-0.045em] text-balance sm:text-[2.375rem]">
           {title}

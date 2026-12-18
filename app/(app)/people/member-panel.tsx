@@ -10,7 +10,8 @@ import {
 import { MoveEmail } from './move-email';
 import { NewPin } from './new-pin';
 import { RoleChoice } from './role-choice';
-import { ActionForm, Field, FieldErrors } from '@/components/action-form';
+import { ActionForm, Field } from '@/components/action-form';
+import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon } from '@/components/page-icon';
 import { PasswordInput } from '@/components/password-input';
@@ -18,7 +19,6 @@ import { PeoplePicker } from '@/components/people-picker';
 import { Fact } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { Viewer } from '@/lib/auth/session';
 import { whatTheyHold } from '@/lib/data/handover';
 import type { Person } from '@/lib/data/meetings';
@@ -175,7 +175,7 @@ function EditRoles({ person, roles, places }: { person: MemberDetail; roles: Rol
         inSchools={person.schools.map((s) => s.id)}
         inDepartments={person.departments.map((d) => d.id)}
       />
-      <Field name="lastDay" label="Last day (optional)" hint="They can sign in until the end of this day.">
+      <Field name="lastDay" label="Last day" hint="They can sign in until the end of this day.">
         <Input
           name="lastDay"
           type="date"
@@ -193,16 +193,13 @@ function EditRoles({ person, roles, places }: { person: MemberDetail; roles: Rol
 function EditDetails({ person, places }: { person: MemberDetail; places: MemberPlaces }) {
   const { details } = person;
   const pick = (name: string, label: string, options: MemberPlaces['batches'], value: string | undefined) => (
-    <Field name={name} label={label}>
-      <NativeSelect name={name} defaultValue={value ?? ''}>
-        <NativeSelectOption value="">None</NativeSelectOption>
-        {options.map((o) => (
-          <NativeSelectOption key={o.id} value={o.id}>
-            {o.label}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-    </Field>
+    <Choice
+      name={name}
+      label={label}
+      none="None"
+      options={options.map((o) => ({ value: o.id, label: o.label }))}
+      defaultValue={value ?? ''}
+    />
   );
   return (
     <FormDialog
@@ -214,20 +211,18 @@ function EditDetails({ person, places }: { person: MemberDetail; places: MemberP
       successMessage="Saved."
     >
       <input type="hidden" name="memberId" value={person.id} />
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field name="rollNo" label="Roll number">
-          <Input name="rollNo" maxLength={30} defaultValue={details.rollNo ?? ''} />
-        </Field>
-        <Field name="employeeId" label="Employee id">
-          <Input name="employeeId" maxLength={30} defaultValue={details.employeeId ?? ''} />
-        </Field>
-        {pick('departmentId', 'Department', places.departments, details.department?.id)}
-        {pick('programId', 'Programme', places.programs, details.program?.id)}
-        {pick('batchId', 'Batch', places.batches, details.batch?.id)}
-        <Field name="section" label="Section">
-          <Input name="section" maxLength={10} defaultValue={details.section ?? ''} />
-        </Field>
-      </div>
+      <Field name="rollNo" label="Roll number">
+        <Input name="rollNo" maxLength={30} defaultValue={details.rollNo ?? ''} className="sm:w-60" />
+      </Field>
+      <Field name="employeeId" label="Employee id">
+        <Input name="employeeId" maxLength={30} defaultValue={details.employeeId ?? ''} className="sm:w-60" />
+      </Field>
+      {pick('departmentId', 'Department', places.departments, details.department?.id)}
+      {pick('programId', 'Programme', places.programs, details.program?.id)}
+      {pick('batchId', 'Batch', places.batches, details.batch?.id)}
+      <Field name="section" label="Section">
+        <Input name="section" maxLength={10} defaultValue={details.section ?? ''} className="sm:w-24" />
+      </Field>
     </FormDialog>
   );
 }
@@ -319,12 +314,15 @@ function Remove({ person, here, holds, me }: Leaving) {
 
 function WhoTakesOver({ me, hint }: { me: Person[]; hint: string }) {
   return (
-    <div className="grid gap-2">
-      <span className="text-sm font-medium">Who takes over?</span>
-      <PeoplePicker name="heirId" initial={me} max={1} scope="heir" placeholder="Search people who can teach" />
-      <p className="text-muted-foreground text-xs leading-relaxed">{hint}</p>
-      <FieldErrors name="heirId" />
-    </div>
+    <PeoplePicker
+      name="heirId"
+      label="Who takes over?"
+      hint={hint}
+      initial={me}
+      max={1}
+      scope="heir"
+      placeholder="Search people who can teach"
+    />
   );
 }
 

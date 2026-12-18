@@ -12,18 +12,20 @@ import {
   saveProgram,
   saveProgramOutcomes,
 } from '../../actions';
-import { ChipInput } from '@/components/chip-input';
-import { ActionForm, Field, FieldErrors } from '@/components/action-form';
+import { Field, FieldErrors } from '@/components/action-form';
+import { Choice, FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
-import { FormDialog } from '@/components/form-dialog';
+import { DialogStep, FormDialog } from '@/components/form-dialog';
+import { NumberInput } from '@/components/number-input';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
+import { RowMenu } from '@/components/row-menu';
 import { Fact, Section } from '@/components/section';
+import { TabNav } from '@/components/tab-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   getProgram,
   listBatches,
@@ -35,15 +37,18 @@ import {
 } from '@/lib/data/structure';
 import { requireModule } from '@/lib/auth/modules';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
-import { statusTone } from '@/lib/format';
+import { statusTone, wordLabel } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Programme' };
 
+const TABS = ['courses', 'baskets', 'outcomes', 'batches'] as const;
+type Tab = (typeof TABS)[number];
+
 // `basket=-` lists the courses in no basket.
 const Search = z.object({
+  tab: z.enum(TABS).catch('courses'),
   page: pageParam.catch(1),
-  cpage: pageParam.catch(1),
   basket: z.string().max(60).optional().catch(undefined),
 });
 
@@ -66,16 +71,12 @@ async function Program({
   await requireModule('structure');
   cacheLife('screen');
   const { id } = await params;
-  const { page, cpage, basket } = Search.parse(await searchParams);
+  const { tab, page, basket } = Search.parse(await searchParams);
   const program = await getProgram(id);
-  const [departments, batches, curriculum] = await Promise.all([
-    listDepartmentsForSelect(),
-    listBatches(program.id, page),
-    listCurriculum(program.id, cpage, basket === '-' ? '' : basket || undefined),
-  ]);
+  const departments = await listDepartmentsForSelect();
   const department = departments.find((d) => d.id === program.departmentId)?.label ?? null;
-  const listed = program.baskets.reduce((n, b) => n + b.courses, program.unbasketed.courses);
   const path = `/admin/programs/${program.id}`;
+  const href = (to: Tab) => `${path}?tab=${to}`;
   return (
     <>
       <PageHeader
@@ -97,44 +98,38 @@ async function Program({
             successMessage="Programme updated."
           >
             <input type="hidden" name="id" value={program.id} />
-            <div className="grid gap-5 sm:grid-cols-[1fr_2fr]">
-              <Field name="code" label="Code">
-                <Input name="code" required maxLength={20} defaultValue={program.code} />
-              </Field>
-              <Field name="name" label="Name">
-                <Input name="name" required maxLength={160} defaultValue={program.name} />
-              </Field>
-            </div>
-            <Field name="departmentId" label="Department">
-              <NativeSelect name="departmentId" required defaultValue={program.departmentId ?? ''}>
-                <NativeSelectOption value="" disabled>
-                  Choose a department
-                </NativeSelectOption>
-                {departments.map((d) => (
-                  <NativeSelectOption key={d.id} value={d.id}>
-                    {d.label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+            <Field name="name" label="Name">
+              <Input name="name" required maxLength={160} defaultValue={program.name} />
             </Field>
-            <div className="grid gap-5 sm:grid-cols-2">
-              <Field name="durationSemesters" label="Duration (semesters)">
-                <Input
-                  name="durationSemesters"
-                  type="number"
-                  required
-                  min={1}
-                  max={12}
-                  defaultValue={program.durationSemesters ?? 8}
-                />
-              </Field>
-              <Field name="status" label="Status">
-                <NativeSelect name="status" defaultValue={program.status}>
-                  <NativeSelectOption value="active">Active</NativeSelectOption>
-                  <NativeSelectOption value="archived">Archived</NativeSelectOption>
-                </NativeSelect>
-              </Field>
-            </div>
+            <Field name="code" label="Code">
+              <Input name="code" required maxLength={20} defaultValue={program.code} className="sm:w-56" />
+            </Field>
+            <Choice
+              name="departmentId"
+              label="Department"
+              options={departments.map((d) => ({ value: d.id, label: d.label }))}
+              defaultValue={program.departmentId ?? undefined}
+              placeholder="Choose a department"
+            />
+            <Field name="durationSemesters" label="How long it takes">
+              <NumberInput
+                name="durationSemesters"
+                required
+                min={1}
+                max={12}
+                unit="semesters"
+                defaultValue={program.durationSemesters ?? 8}
+              />
+            </Field>
+            <Choice
+              name="status"
+              label="Status"
+              options={[
+                { value: 'active', label: 'Active' },
+                { value: 'archived', label: 'Archived' },
+              ]}
+              defaultValue={program.status}
+            />
           </FormDialog>
         }
       />
@@ -144,173 +139,246 @@ async function Program({
           <Fact label="Duration">
             {program.durationSemesters ? `${program.durationSemesters} semesters` : 'Not set'}
           </Fact>
-          <Fact label="Courses">{listed}</Fact>
+          <Fact label="Courses">{program.baskets.reduce((n, b) => n + b.courses, program.unbasketed.courses)}</Fact>
           <Fact label="Status">
-            <Badge variant={statusTone(program.status)}>{program.status}</Badge>
+            <Badge variant={statusTone(program.status)}>{wordLabel(program.status)}</Badge>
           </Fact>
         </dl>
-
-        <Baskets program={program} />
-        <Curriculum
-          program={program}
-          rows={curriculum.rows}
-          total={curriculum.total}
-          page={cpage}
-          basket={basket}
-          path={path}
-        />
-        <Outcomes program={program} />
-
-        <Section
-          icon={<PageIcon name="batches" className="size-8" />}
-          title="Batches"
-          description="An intake year of students. Sections split a batch for offerings and enrolment."
-          action={<BatchDialog programId={program.id} />}
-        >
-          <DataTable
-            columns={[
-              { header: 'Name', cell: (b) => <span className="font-medium">{b.name}</span> },
-              { header: 'Starts', cell: (b) => b.startYear, className: 'tabular-nums' },
-              { header: 'Sections', cell: (b) => (b.sections.length > 0 ? b.sections.join(', ') : '—') },
-              { header: 'Status', cell: (b) => <Badge variant={statusTone(b.status)}>{b.status}</Badge> },
-              {
-                header: 'Actions',
-                className: 'w-0 text-right',
-                cell: (b) => <BatchDialog programId={program.id} batch={b} />,
-              },
+        <div>
+          <TabNav
+            open={href(tab)}
+            tabs={[
+              { href: href('courses'), label: 'Courses' },
+              { href: href('baskets'), label: 'Baskets', count: program.baskets.length },
+              { href: href('outcomes'), label: 'Outcomes' },
+              { href: href('batches'), label: 'Batches' },
             ]}
-            rows={batches.rows}
-            rowKey={(b) => b.id}
-            total={batches.total}
-            page={page}
-            pageSize={pageSize}
-            query={basket ? { basket, cpage: String(cpage) } : { cpage: String(cpage) }}
-            path={path}
-            empty="Add the first batch with Add batch."
           />
-        </Section>
+          {tab === 'courses' && <Curriculum program={program} page={page} basket={basket} path={path} />}
+          {tab === 'baskets' && <Baskets program={program} />}
+          {tab === 'outcomes' && <Outcomes program={program} />}
+          {tab === 'batches' && <Batches programId={program.id} page={page} path={path} />}
+        </div>
       </div>
     </>
   );
 }
 
+async function Batches({ programId, page, path }: { programId: string; page: number; path: string }) {
+  const batches = await listBatches(programId, page);
+  return (
+    <Section
+      icon={<PageIcon name="batches" className="size-8" />}
+      title="Batches"
+      description="An intake year of students. Sections split a batch for offerings and enrolment."
+      action={<BatchDialog programId={programId} />}
+    >
+      <DataTable
+        bare
+        columns={[
+          { header: 'Name', cell: (b) => <span className="font-medium">{b.name}</span> },
+          { header: 'Starts', cell: (b) => b.startYear, className: 'tabular-nums' },
+          { header: 'Sections', cell: (b) => (b.sections.length > 0 ? b.sections.join(', ') : 'None') },
+          {
+            header: 'Status',
+            cell: (b) => <Badge variant={statusTone(b.status)}>{wordLabel(b.status)}</Badge>,
+          },
+          {
+            header: 'Edit',
+            className: 'w-0 text-right',
+            cell: (b) => <BatchDialog programId={programId} batch={b} />,
+          },
+        ]}
+        rows={batches.rows}
+        rowKey={(b) => b.id}
+        total={batches.total}
+        page={page}
+        pageSize={pageSize}
+        query={{ tab: 'batches' }}
+        path={path}
+        empty="Add the first batch with Add batch."
+      />
+    </Section>
+  );
+}
+
+type Basket = ProgramDetail['baskets'][number];
+const KIND = { core: 'Core: students take every course', choice: 'Choice: students pick from it' } as const;
+
+// The action takes every basket of the programme at once, so the ones not being changed go along as they are.
+const basketFields = (b: Basket, i: number) => ({
+  [`basketId_${i}`]: b.id,
+  [`name_${i}`]: b.name,
+  [`title_${i}`]: b.title ?? '',
+  [`scope_${i}`]: b.scope ?? '',
+  [`minCredits_${i}`]: String(b.minCredits ?? ''),
+});
+const allBaskets = (program: ProgramDetail): Record<string, string> => ({
+  programId: program.id,
+  rows: String(program.baskets.length),
+  ...Object.assign({}, ...program.baskets.map(basketFields)),
+});
+
+function BasketDialog({ program, basket }: { program: ProgramDetail; basket?: Basket }) {
+  const at = basket ? program.baskets.indexOf(basket) : program.baskets.length;
+  const others: Record<string, string> = Object.assign(
+    { programId: program.id, rows: String(Math.max(at + 1, program.baskets.length)) },
+    ...program.baskets.filter((b) => b !== basket).map((b) => basketFields(b, program.baskets.indexOf(b))),
+  );
+  return (
+    <FormDialog
+      trigger={
+        basket ? (
+          <Button variant="outline" size="sm">
+            Edit
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm">
+            <PlusIcon weight="bold" /> Add basket
+          </Button>
+        )
+      }
+      icon={<PageIcon name="baskets" className="size-8" />}
+      title={basket ? `Edit ${basket.name}` : 'Add a basket'}
+      description={basket ? 'Renaming a basket keeps its courses.' : 'A group of courses in the programme structure.'}
+      action={saveBaskets}
+      submitLabel={basket ? 'Save changes' : 'Add basket'}
+      successMessage={basket ? 'Saved.' : 'Basket added.'}
+    >
+      {Object.entries(others).map(([name, value]) => (
+        <input key={name} type="hidden" name={name} value={value} />
+      ))}
+      {basket && <input type="hidden" name={`basketId_${at}`} value={basket.id} />}
+      <Field name={`name_${at}`} label="Name">
+        <Input name={`name_${at}`} required maxLength={60} defaultValue={basket?.name} placeholder="Basket I" />
+      </Field>
+      <Field name={`title_${at}`} label="Title">
+        <Input
+          name={`title_${at}`}
+          maxLength={120}
+          defaultValue={basket?.title ?? ''}
+          placeholder="Foundation courses"
+        />
+      </Field>
+      <Choice
+        name={`scope_${at}`}
+        label="Kind"
+        none="Not set"
+        options={[
+          { value: 'core', label: KIND.core },
+          { value: 'choice', label: KIND.choice },
+        ]}
+        defaultValue={basket?.scope ?? ''}
+      />
+      <Field name={`minCredits_${at}`} label="Credits a student needs from it">
+        <NumberInput
+          name={`minCredits_${at}`}
+          min={0}
+          max={300}
+          step={0.5}
+          unit="credits"
+          defaultValue={basket?.minCredits ?? ''}
+        />
+      </Field>
+    </FormDialog>
+  );
+}
+
 function Baskets({ program }: { program: ProgramDetail }) {
-  const rows = [...program.baskets, ...Array.from({ length: Math.min(2, 12 - program.baskets.length) }, () => null)];
+  const all = allBaskets(program);
+  const rows = [...program.baskets, null];
   return (
     <Section
       icon={<PageIcon name="baskets" className="size-8" />}
       title="Baskets"
       description="The groups of the programme structure, such as Basket I (core) or Basket IV (choice), with the credits a student takes from each."
-      action={
-        <FormDialog
-          trigger={
-            <Button variant="outline" size="sm">
-              <PencilSimpleIcon weight="duotone" /> Edit baskets
-            </Button>
-          }
-          size="wide"
-          icon={<PageIcon name="baskets" className="size-8" />}
-          title="Baskets"
-          description="Renaming a basket keeps its courses. A basket that lists courses cannot be removed until they move."
-          action={saveBaskets}
-          submitLabel="Save baskets"
-          successMessage="Baskets saved."
-        >
-          <input type="hidden" name="programId" value={program.id} />
-          <input type="hidden" name="rows" value={rows.length} />
-          <ol className="grid gap-3">
-            {rows.map((b, i) => (
-              <li key={b?.id ?? `new-${i}`} className="ring-border/80 grid gap-3 rounded-md p-4 ring-1">
-                {b && <input type="hidden" name={`basketId_${i}`} value={b.id} />}
-                <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
-                  <Field name={`name_${i}`} label="Name">
-                    <Input name={`name_${i}`} maxLength={60} defaultValue={b?.name} placeholder="Basket I" />
-                  </Field>
-                  <Field name={`title_${i}`} label="Title (optional)">
-                    <Input
-                      name={`title_${i}`}
-                      maxLength={120}
-                      defaultValue={b?.title ?? ''}
-                      placeholder="Foundation courses"
-                    />
-                  </Field>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-                  <Field name={`scope_${i}`} label="Kind">
-                    <NativeSelect name={`scope_${i}`} defaultValue={b?.scope ?? ''}>
-                      <NativeSelectOption value="">Not set</NativeSelectOption>
-                      <NativeSelectOption value="core">Core: every course</NativeSelectOption>
-                      <NativeSelectOption value="choice">Choice: students pick</NativeSelectOption>
-                    </NativeSelect>
-                  </Field>
-                  <Field name={`minCredits_${i}`} label="Minimum credits">
-                    <Input
-                      name={`minCredits_${i}`}
-                      type="number"
-                      min={0}
-                      max={300}
-                      step={0.5}
-                      defaultValue={b?.minCredits ?? ''}
-                    />
-                  </Field>
-                  {b && (
-                    <label className="text-muted-foreground flex h-9 items-center gap-2 text-sm">
-                      <input type="checkbox" name={`remove_${i}`} value="true" className="accent-destructive size-4" />
-                      Remove
-                    </label>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </FormDialog>
-      }
+      action={program.baskets.length < 12 && <BasketDialog program={program} />}
     >
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3">
-        {program.baskets.map((b) => (
-          <li key={b.id} className="surface grid content-start gap-1.5 p-4">
-            <span className="flex items-center justify-between gap-2">
-              <span className="font-medium">{b.name}</span>
-              {b.scope && <Badge variant="outline">{b.scope === 'core' ? 'Core' : 'Choice'}</Badge>}
-            </span>
-            {b.title && <span className="text-muted-foreground text-sm">{b.title}</span>}
-            <span className="text-sm tabular-nums">
-              {b.courses} {b.courses === 1 ? 'course' : 'courses'} · {b.credits} credits
-              {b.minCredits !== null && <span className="text-muted-foreground"> (at least {b.minCredits})</span>}
-            </span>
-          </li>
-        ))}
-        <li className="surface grid content-start gap-1.5 p-4">
-          <span className="font-medium">No basket</span>
-          <span className="text-sm tabular-nums">
-            {program.unbasketed.courses} {program.unbasketed.courses === 1 ? 'course' : 'courses'} ·{' '}
-            {program.unbasketed.credits} credits
-          </span>
-        </li>
-      </ul>
+      <DataTable
+        bare
+        columns={[
+          {
+            header: 'Basket',
+            cell: (b: Basket | null) => (
+              <span className="grid">
+                <span className="font-medium">{b?.name ?? 'No basket'}</span>
+                {b?.title && <span className="text-muted-foreground text-xs">{b.title}</span>}
+              </span>
+            ),
+          },
+          { header: 'Kind', cell: (b) => (b?.scope ? wordLabel(b.scope) : 'Not set') },
+          {
+            header: 'Courses',
+            className: 'text-right tabular-nums',
+            cell: (b) => (b ?? program.unbasketed).courses,
+          },
+          {
+            header: 'Credits',
+            className: 'text-right tabular-nums',
+            cell: (b) => (
+              <>
+                {(b ?? program.unbasketed).credits}
+                {b && b.minCredits !== null && (
+                  <span className="text-muted-foreground"> · at least {b.minCredits}</span>
+                )}
+              </>
+            ),
+          },
+          {
+            header: 'Edit',
+            className: 'w-0 text-right',
+            cell: (b) =>
+              b && (
+                <span className="flex items-center justify-end gap-1">
+                  <BasketDialog program={program} basket={b} />
+                  <RowMenu
+                    label={b.name}
+                    items={[
+                      b.courses > 0
+                        ? { kind: 'disabled', label: 'Remove', reason: 'Move its courses to another basket first.' }
+                        : {
+                            kind: 'action',
+                            label: 'Remove',
+                            destructive: true,
+                            action: saveBaskets,
+                            fields: { ...all, [`remove_${program.baskets.indexOf(b)}`]: 'true' },
+                            undo: {
+                              message: `${b.name} removed.`,
+                              action: saveBaskets,
+                              fields: { ...all, [`basketId_${program.baskets.indexOf(b)}`]: '' },
+                            },
+                          },
+                    ]}
+                  />
+                </span>
+              ),
+          },
+        ]}
+        rows={rows}
+        rowKey={(b) => b?.id ?? 'none'}
+        empty="No baskets yet."
+      />
     </Section>
   );
 }
 
-function Curriculum({
+async function Curriculum({
   program,
-  rows,
-  total,
   page,
   basket,
   path,
 }: {
   program: ProgramDetail;
-  rows: CurriculumRow[];
-  total: number;
   page: number;
   basket?: string;
   path: string;
 }) {
+  const { rows, total } = await listCurriculum(program.id, page, basket === '-' ? '' : basket || undefined);
+  const baskets = program.baskets.map((b) => ({ value: b.name, label: b.name }));
   return (
     <Section
       icon={<PageIcon name="curriculum" className="size-8" />}
-      title="Curriculum"
+      title="Courses"
       description="The catalogue courses this programme lists. Offerings for its batches can only be of these courses."
       action={
         <FormDialog
@@ -320,7 +388,7 @@ function Curriculum({
             </Button>
           }
           icon={<PageIcon name="curriculum" className="size-8" />}
-          title="Add a course to the curriculum"
+          title="Add a course to the programme"
           description="The course must be in the catalogue. Most courses arrive with the course list upload."
           action={addProgrammeCourse}
           submitLabel="Add course"
@@ -328,38 +396,26 @@ function Curriculum({
         >
           <input type="hidden" name="programId" value={program.id} />
           <Field name="code" label="Course code">
-            <Input name="code" required maxLength={20} placeholder="CSE2101" />
+            <Input name="code" required maxLength={20} placeholder="CSE2101" className="sm:w-56" />
           </Field>
-          <Field name="basket" label="Basket">
-            <NativeSelect name="basket" defaultValue="">
-              <NativeSelectOption value="">No basket</NativeSelectOption>
-              {program.baskets.map((b) => (
-                <NativeSelectOption key={b.id} value={b.name}>
-                  {b.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
+          <Choice name="basket" label="Basket" none="No basket" options={baskets} />
         </FormDialog>
       }
     >
       {program.baskets.length > 0 && (
-        <FilterForm action={path} submitLabel="Show" plain>
-          <label className="grid gap-1.5 text-sm font-medium">
-            Basket
-            <NativeSelect name="basket" defaultValue={basket ?? ''}>
-              <NativeSelectOption value="">All baskets</NativeSelectOption>
-              {program.baskets.map((b) => (
-                <NativeSelectOption key={b.id} value={b.name}>
-                  {b.name}
-                </NativeSelectOption>
-              ))}
-              <NativeSelectOption value="-">No basket</NativeSelectOption>
-            </NativeSelect>
-          </label>
+        <FilterForm action={path} submitLabel="Show">
+          <input type="hidden" name="tab" value="courses" />
+          <FilterChoice
+            name="basket"
+            label="Basket"
+            all="All baskets"
+            options={[...baskets, { value: '-', label: 'No basket' }]}
+            defaultValue={basket}
+          />
         </FilterForm>
       )}
       <DataTable
+        bare
         columns={[
           {
             header: 'Course',
@@ -378,24 +434,28 @@ function Curriculum({
               </span>
             ),
           },
-          { header: 'Basket', cell: (c) => c.basket ?? '—' },
+          { header: 'Basket', cell: (c) => c.basket ?? 'None' },
           {
             header: 'Actions',
             className: 'w-0 text-right',
             cell: (c) => (
-              <ActionForm
-                action={removeProgrammeCourse}
-                submitLabel="Remove"
-                submitVariant="outline"
-                submitSize="sm"
-                confirm={{
-                  title: `Remove ${c.code} from ${program.code}?`,
-                  message: 'Its running offerings are not affected; new offerings for this programme cannot use it.',
-                }}
-              >
-                <input type="hidden" name="programId" value={program.id} />
-                <input type="hidden" name="courseId" value={c.courseId} />
-              </ActionForm>
+              <RowMenu
+                label={c.code ?? c.title}
+                items={[
+                  {
+                    kind: 'action',
+                    label: 'Remove from the programme',
+                    destructive: true,
+                    action: removeProgrammeCourse,
+                    fields: { programId: program.id, courseId: c.courseId },
+                    undo: {
+                      message: `${c.code ?? c.title} removed. Its running offerings are not affected.`,
+                      action: addProgrammeCourse,
+                      fields: { programId: program.id, code: c.code ?? '', basket: c.basket ?? '' },
+                    },
+                  },
+                ]}
+              />
             ),
           },
         ]}
@@ -404,7 +464,7 @@ function Curriculum({
         total={total}
         page={page}
         pageSize={pageSize}
-        query={basket ? { basket } : {}}
+        query={{ tab: 'courses', ...(basket && { basket }) }}
         path={path}
         empty="No courses yet. Add them with Add course, or upload the course list on Imports."
       />
@@ -417,8 +477,8 @@ function BatchDialog({ programId, batch }: { programId: string; batch?: BatchRow
     <FormDialog
       trigger={
         batch ? (
-          <Button variant="ghost" size="icon-sm" aria-label={`Edit ${batch.name}`}>
-            <PencilSimpleIcon weight="duotone" />
+          <Button variant="outline" size="sm" aria-label={`Edit ${batch.name}`}>
+            Edit
           </Button>
         ) : (
           <Button variant="outline" size="sm">
@@ -435,30 +495,37 @@ function BatchDialog({ programId, batch }: { programId: string; batch?: BatchRow
     >
       <input type="hidden" name="programId" value={programId} />
       {batch && <input type="hidden" name="id" value={batch.id} />}
-      <div className="grid gap-5 sm:grid-cols-[2fr_1fr]">
-        <Field name="name" label="Name" hint="For example 2026 intake.">
-          <Input name="name" required maxLength={80} defaultValue={batch?.name} />
-        </Field>
-        <Field name="startYear" label="Start year">
-          <Input name="startYear" type="number" required min={1990} max={2100} defaultValue={batch?.startYear} />
-        </Field>
-      </div>
-      <ChipInput
-        name="sections"
-        label="Sections"
-        kind="word"
-        initial={batch?.sections ?? []}
-        max={20}
-        maxLength={10}
-        placeholder="Add a section, like A"
-        hint="Leave it empty when the batch has no sections."
-      />
-      <Field name="status" label="Status">
-        <NativeSelect name="status" defaultValue={batch?.status ?? 'active'}>
-          <NativeSelectOption value="active">Active</NativeSelectOption>
-          <NativeSelectOption value="graduated">Graduated</NativeSelectOption>
-        </NativeSelect>
+      <Field name="name" label="Name">
+        <Input name="name" required maxLength={80} defaultValue={batch?.name} placeholder="2026 intake" />
       </Field>
+      <Field name="startYear" label="Year it started">
+        <NumberInput
+          name="startYear"
+          required
+          min={1990}
+          max={2100}
+          defaultValue={batch?.startYear}
+          placeholder="2026"
+        />
+      </Field>
+      <Field name="sections" label="Sections" hint="Separated by commas. Leave it empty when the batch has none.">
+        <Input
+          name="sections"
+          maxLength={220}
+          autoComplete="off"
+          defaultValue={batch?.sections.join(', ')}
+          placeholder="A, B, C"
+        />
+      </Field>
+      <Choice
+        name="status"
+        label="Status"
+        options={[
+          { value: 'active', label: 'Active' },
+          { value: 'graduated', label: 'Graduated' },
+        ]}
+        defaultValue={batch?.status ?? 'active'}
+      />
     </FormDialog>
   );
 }
@@ -477,7 +544,7 @@ function Outcomes({ program }: { program: ProgramDetail }) {
               <PencilSimpleIcon weight="duotone" /> Edit titles
             </Button>
           }
-          size="wide"
+          steps={2}
           icon={<PageIcon name="outcomes" className="size-8" />}
           title="Programme outcome titles"
           description="Leave a box empty if the programme does not use that code; course mappings and reports then show the code alone."
@@ -486,14 +553,18 @@ function Outcomes({ program }: { program: ProgramDetail }) {
           successMessage="Titles saved."
         >
           <input type="hidden" name="programId" value={program.id} />
-          <div className="grid gap-2">
-            {program.outcomes.map((o) => (
-              <label key={o.code} className="grid items-center gap-2 sm:grid-cols-[4rem_1fr]">
-                <span className="text-sm font-semibold">{o.code}</span>
-                <Input name={`title_${o.code}`} maxLength={200} defaultValue={o.title} aria-label={`${o.code} title`} />
-              </label>
-            ))}
-          </div>
+          {[program.outcomes.slice(0, 8), program.outcomes.slice(8)].map((outcomes, i) => (
+            <DialogStep key={i} n={i + 1}>
+              <div className="grid gap-2">
+                {outcomes.map((o) => (
+                  <label key={o.code} className="grid grid-cols-[4rem_1fr] items-center gap-2">
+                    <span className="text-sm font-semibold">{o.code}</span>
+                    <Input name={`title_${o.code}`} maxLength={200} defaultValue={o.title} />
+                  </label>
+                ))}
+              </div>
+            </DialogStep>
+          ))}
           <FieldErrors name="outcomeTitles" />
         </FormDialog>
       }

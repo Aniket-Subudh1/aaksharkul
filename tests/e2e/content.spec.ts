@@ -142,7 +142,7 @@ test('the course plan is written, its sessions added, edited and deleted, and pu
   await planDialog.locator('.ProseMirror').click();
   await faculty.keyboard.press('ControlOrMeta+a');
   await faculty.keyboard.type(`Two lectures and one lab each week (run ${run}).`);
-  await planDialog.getByRole('button', { name: 'Save' }).click();
+  await planDialog.getByRole('button', { name: 'Save changes' }).click();
   await expect(planDialog.getByText('Plan saved.')).toBeVisible();
   await expect(planDialog).toBeHidden();
 
@@ -150,13 +150,8 @@ test('the course plan is written, its sessions added, edited and deleted, and pu
   await faculty.getByRole('button', { name: 'Fill from the session plan' }).click();
   const fill = faculty.getByRole('dialog', { name: /^Fill from the course/ });
   await fill.getByLabel('First class').fill('2026-11-02');
-  // A day is a chip (a label around a hidden checkbox); a person clicks the chip.
   for (const day of ['Mon', 'Wed', 'Fri']) {
-    await fill
-      .locator('label')
-      .filter({ hasText: new RegExp(`^${day}$`) })
-      .click();
-    await expect(fill.getByRole('checkbox', { name: day })).toBeChecked();
+    await fill.getByRole('checkbox', { name: day }).check();
   }
   const replace = fill.getByRole('checkbox', { name: /^Replace the/ });
   if (await replace.count()) await replace.check();
@@ -178,16 +173,15 @@ test('the course plan is written, its sessions added, edited and deleted, and pu
   await session('2026-11-03', `Spare ${run}`);
 
   await faculty.getByRole('button', { name: `Actions for Pointers ${run}` }).click();
-  await faculty.getByRole('menuitem', { name: 'Edit session' }).click();
+  await faculty.getByRole('menuitem', { name: 'Edit' }).click();
   const edit = faculty.getByRole('dialog', { name: 'Edit session' });
   await edit.getByLabel('Topic').fill(`Pointers and arrays ${run}`);
-  await edit.getByRole('button', { name: 'Save' }).click();
+  await edit.getByRole('button', { name: 'Save changes' }).click();
   await expect(edit).toBeHidden();
   await expect(faculty.getByText(`Pointers and arrays ${run}`, { exact: true })).toBeVisible();
 
   await faculty.getByRole('button', { name: `Actions for Spare ${run}` }).click();
-  await faculty.getByRole('menuitem', { name: 'Delete session' }).click();
-  await faculty.getByRole('alertdialog').getByRole('button', { name: 'Delete session' }).click();
+  await faculty.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(faculty.getByText(`Spare ${run}`, { exact: true })).toHaveCount(0);
 
   // Earlier runs left plan emails with the same subject; start from an empty inbox.

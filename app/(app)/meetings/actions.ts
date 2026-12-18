@@ -48,12 +48,13 @@ async function sendInvites(job: Omit<Extract<MailJob, { kind: 'meetingInvites' }
 
 const distinct = (ids: string[], without: string[]) => [...new Set(ids)].filter((id) => !without.includes(id));
 
-// Meetings search for hosts; the teacher and assistant pickers ('faculty') for whoever teaches or runs courses, and the
-// heir of a workspace for who manages its people, with live classes or without: `meetings.host` goes with the module.
+// Meetings search for hosts; the teacher and assistant pickers ('faculty') for whoever teaches or runs courses, and
+// people who may teach on their own ('heir': who takes over a person's work, a course's coordinator) for whoever runs
+// people or courses, with live classes or without: `meetings.host` goes with the module.
 export const findPeople = action({ input: FindPeople, can: 'member' }, async ({ q, scope }, viewer) => {
   const allowed =
     scope === 'heir'
-      ? viewer.permissions.has('members.manage')
+      ? viewer.permissions.has('members.manage') || viewer.permissions.has('courses.manage')
       : scope === 'faculty'
         ? viewer.permissions.has('courses.create') || viewer.permissions.has('courses.manage')
         : viewer.permissions.has('meetings.host');

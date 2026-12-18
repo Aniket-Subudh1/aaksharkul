@@ -31,7 +31,8 @@ type Unit = EditableCourse['modules'][number];
 
 // The classroom's Syllabus tab and the catalogue course page (M03b, round 3): the modules in teaching order, which
 // the coordinator and admins add, edit, delete and drag; then objectives, books, projects and the official PDF as
-// small cards. Everyone else reads. Edit dialogs open from the URL on `base`, the page's own path.
+// small cards. Everyone else reads. Edit dialogs open from the URL on `base`, the
+// page's own address.
 export function CourseSyllabus({
   course,
   base,
@@ -42,7 +43,7 @@ export function CourseSyllabus({
   open: string | undefined;
 }) {
   const { canEdit, modules } = course;
-  const here = (dialog: string) => `${base}?new=${dialog}`;
+  const here = (dialog: string) => `${base}${base.includes('?') ? '&' : '?'}new=${dialog}`;
   const room = canEdit && modules.length < CATALOG_LIMITS.modules;
   const editing = canEdit ? modules.find((m) => open === `module-${m.id}`) : undefined;
   const row = (unit: Unit, index: number) => (
@@ -59,8 +60,7 @@ export function CourseSyllabus({
             : `The syllabus in teaching order. ${keptBy(course.coordinator)}`
         }
         action={
-          room &&
-          modules.length > 0 && (
+          room && (
             <Button asChild size="sm">
               <Link href={here('module')} scroll={false}>
                 <PlusIcon /> Add module
@@ -84,15 +84,6 @@ export function CourseSyllabus({
           />
         ) : (
           <ol className="grid gap-1">{modules.map((unit, i) => row(unit, i))}</ol>
-        )}
-        {room && (
-          <Link
-            href={here('module')}
-            scroll={false}
-            className="text-muted-foreground hover:text-foreground hover:border-foreground/30 flex items-center gap-2 rounded-md border border-dashed px-3 py-2.5 text-[0.8125rem] transition-colors"
-          >
-            <PlusIcon className="size-4" /> Add a module
-          </Link>
         )}
       </Section>
 
@@ -225,7 +216,7 @@ function ModuleRow({ course, unit, index, edit }: { course: EditableCourse; unit
         )}
         {unit.practicals.length > 0 && (
           <details className="group text-[0.8125rem]">
-            <summary className="text-primary w-fit cursor-pointer list-none font-medium hover:underline">
+            <summary className="text-primary w-fit cursor-pointer list-none py-0.5 font-medium hover:underline pointer-coarse:py-3">
               {unit.practicals.length} practical{unit.practicals.length === 1 ? '' : 's'}
             </summary>
             <ol className="text-muted-foreground mt-1.5 grid list-decimal gap-1 pl-5">
@@ -298,7 +289,7 @@ function ListCard({
         edit && (
           <Button asChild variant="outline" size="sm">
             <Link href={edit} scroll={false}>
-              <PencilSimpleIcon /> Edit
+              Edit
             </Link>
           </Button>
         )
@@ -376,23 +367,33 @@ function ModuleDialog({ course, unit }: { course: EditableCourse; unit?: Unit })
       size="wide"
       icon={<PageIcon name="lessons" className="size-7" />}
       title={unit ? 'Edit module' : 'Add a module'}
-      description={unit ? 'Changes show to everyone at once.' : 'It goes at the end; drag it into place afterwards.'}
+      description={unit ? undefined : 'It goes at the end; drag it into place afterwards.'}
       action={saveCourseModule}
       submitLabel={unit ? 'Save module' : 'Add module'}
       successMessage={unit ? 'Module saved.' : 'Module added.'}
     >
       <input type="hidden" name="courseId" value={course.id} />
       {unit && <input type="hidden" name="moduleId" value={unit.id} />}
-      <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
-        <Field name="title" label="Title">
-          <Input name="title" maxLength={CATALOG_LIMITS.moduleTitle} defaultValue={unit?.title} required />
-        </Field>
-        <Field name="hours" label="Hours" hint="6 or 4+0+2">
-          <Input name="hours" maxLength={CATALOG_LIMITS.moduleHours} defaultValue={unit?.hours ?? ''} />
-        </Field>
-      </div>
+      <Field name="title" label="Title">
+        <Input name="title" maxLength={CATALOG_LIMITS.moduleTitle} defaultValue={unit?.title} required />
+      </Field>
+      <Field name="hours" label="Hours" hint="One number, or theory, practice and project hours: 4+0+2.">
+        <Input
+          name="hours"
+          maxLength={CATALOG_LIMITS.moduleHours}
+          defaultValue={unit?.hours ?? ''}
+          placeholder="6"
+          className="w-32"
+        />
+      </Field>
       <Field name="topics" label="Topics">
-        <Textarea name="topics" rows={4} maxLength={CATALOG_LIMITS.moduleTopics} defaultValue={unit?.topics} />
+        <Textarea
+          name="topics"
+          rows={3}
+          maxLength={CATALOG_LIMITS.moduleTopics}
+          defaultValue={unit?.topics}
+          className="max-h-28"
+        />
       </Field>
       <ListEditor
         name="practicals"
@@ -437,7 +438,7 @@ function TextDialog({
       icon={<PageIcon name={icon} className="size-7" />}
       title={title}
       action={action}
-      submitLabel="Save"
+      submitLabel="Save changes"
       successMessage="Saved."
     >
       <input type="hidden" name="courseId" value={course.id} />
@@ -465,7 +466,7 @@ function PdfDialog({ course }: { course: EditableCourse }) {
       title={course.syllabusFileKey ? 'Replace the syllabus PDF' : 'Upload the syllabus PDF'}
       description="The university’s official syllabus. Everyone who can see the course can open it."
       action={setSyllabusFile}
-      submitLabel="Save"
+      submitLabel="Save changes"
       successMessage="Syllabus PDF saved."
     >
       <input type="hidden" name="courseId" value={course.id} />

@@ -16,7 +16,8 @@ type Tab = { href: string; label: string; icon?: ReactNode; prefixes?: string[];
 // M06 (Aniket, 23 Oct 2026): a row wider than the screen (a teacher's course tabs at 1440 px, any row on a phone) opens
 // scrolled so the current tab shows, and fades at an edge that has more tabs.
 // M20 (approved 18 Dec 2026): the underline is saffron; a tab may carry a count; `inCard` sits at the foot of a card.
-export function TabNav({ tabs, inCard = false }: { tabs: Tab[]; inCard?: boolean }) {
+// 18 Dec 2026: a page whose parts differ only in its query (`?tab=`) names the open one's href as `open`.
+export function TabNav({ tabs, inCard = false, open }: { tabs: Tab[]; inCard?: boolean; open?: string }) {
   const pathname = usePathname();
   const scroller = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ start: false, end: false });
@@ -27,10 +28,12 @@ export function TabNav({ tabs, inCard = false }: { tabs: Tab[]; inCard?: boolean
         .filter((p) => pathname === p || pathname.startsWith(`${p}/`))
         .map((p) => p.length),
     );
-  const current = tabs.reduce<Tab | undefined>(
-    (best, tab) => (matchLength(tab) > (best ? matchLength(best) : 0) ? tab : best),
-    undefined,
-  );
+  const current = open
+    ? tabs.find((tab) => tab.href === open)
+    : tabs.reduce<Tab | undefined>(
+        (best, tab) => (matchLength(tab) > (best ? matchLength(best) : 0) ? tab : best),
+        undefined,
+      );
   const measure = () => {
     const row = scroller.current;
     if (row) setMore({ start: row.scrollLeft > 1, end: row.scrollLeft + row.clientWidth < row.scrollWidth - 1 });

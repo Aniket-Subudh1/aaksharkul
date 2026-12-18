@@ -43,6 +43,7 @@ test('faculty runs a live class; a student joins and is marked present', async (
   // The student waits on the class page; "Join class" appears there when the class starts.
   const student = await signedIn(browser, 'student01@seed.example.test');
   await student.getByRole('link', { name: title }).click();
+  await student.getByRole('dialog', { name: title }).getByRole('link', { name: 'Open the class' }).click();
   await expect(student.getByText(/Starts today at/)).toBeVisible();
 
   await row.getByRole('link', { name: 'Start class' }).click();
@@ -97,5 +98,5 @@ test('faculty runs a live class; a student joins and is marked present', async (
     await expect(faculty.getByText('Average time in class')).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
   const attendance = faculty.getByRole('row').filter({ hasText: 'Student 01' });
-  await expect(attendance.getByText('present', { exact: true })).toBeVisible();
+  await expect(attendance.getByText('Present', { exact: true })).toBeVisible();
 });

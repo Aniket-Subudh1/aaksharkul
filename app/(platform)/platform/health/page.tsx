@@ -93,7 +93,7 @@ export default async function HealthPage() {
         {failed.length === 0 ? (
           <p className="text-muted-foreground py-6 text-center text-sm">No job has failed. Everything ran.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full min-w-[48rem] border-separate border-spacing-0 text-sm">
               <thead>
                 <tr className="text-muted-foreground text-[0.8125rem] [&>th]:border-b [&>th]:px-3 [&>th]:pb-2.5 [&>th]:text-left [&>th]:font-normal">

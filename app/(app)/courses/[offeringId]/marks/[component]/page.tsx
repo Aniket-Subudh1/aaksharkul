@@ -5,13 +5,13 @@ import { notFound } from 'next/navigation';
 import { ArrowLeftIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { saveRubricMarks } from '../actions';
-import { ActionForm } from '@/components/action-form';
+import { ActionForm, FieldErrors } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
+import { NumberInput } from '@/components/number-input';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { requireModule } from '@/lib/auth/modules';
 import { getRubricSheet, type RubricSheet } from '@/lib/data/marks';
 import { addedUp } from '@/lib/domain/evaluation';
@@ -24,6 +24,8 @@ export const metadata: Metadata = { title: 'Rubric' };
 const Search = z.object({
   page: pageParam.catch(1),
   q: z.string().trim().max(80).optional().catch(undefined),
+  // The marks are text until Edit marks is pressed.
+  edit: z.literal('1').optional().catch(undefined),
 });
 
 export default function RubricPage({ params, searchParams }: PageProps<'/courses/[offeringId]/marks/[component]'>) {
@@ -50,10 +52,13 @@ async function Rubric({
   const { offeringId, component: raw } = await params;
   const component = z.enum(RUBRIC_COMPONENTS).safeParse(raw);
   if (!component.success) notFound();
-  const { page, q } = Search.parse(await searchParams);
+  const { page, q, edit } = Search.parse(await searchParams);
   const sheet = await getRubricSheet(offeringId, component.data, q, page);
   const base = `/courses/${offeringId}/marks/${component.data}`;
-  const table = <Grid sheet={sheet} base={base} page={page} q={q} />;
+  const editing = edit === '1' && sheet.canEdit && sheet.rows.length > 0;
+  const query = { ...(q && { q }), ...(editing && { edit: '1' }) };
+  const here = (more: Record<string, string>) => `${base}?${new URLSearchParams({ ...more, page: String(page) })}`;
+  const table = <Grid sheet={sheet} base={base} page={page} query={query} editing={editing} />;
   return (
     <>
       <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
@@ -65,6 +70,17 @@ async function Rubric({
         icon={<PageIcon name={component.data === 'practice' ? 'lab' : 'projects'} className="size-8" />}
         title={TITLE[component.data]}
         description={`Out of ${formatMarks(sheet.max)}, by the marking policy. ${EXTERNAL[component.data]}`}
+        action={
+          sheet.canEdit &&
+          sheet.rows.length > 0 &&
+          !editing && (
+            <Button asChild>
+              <Link href={here({ ...query, edit: '1' })} scroll={false}>
+                Edit marks
+              </Link>
+            </Button>
+          )
+        }
       >
         <FilterForm
           action={base}
@@ -86,11 +102,19 @@ async function Rubric({
             change.
           </p>
         )}
-        {sheet.canEdit && sheet.rows.length > 0 ? (
+        {editing ? (
           <ActionForm
+            stickyFooter
             action={saveRubricMarks}
-            submitLabel="Save this page"
+            submitLabel="Save changes"
             successMessage="Saved. The internal marks follow within a minute."
+            secondary={
+              <Button asChild variant="outline">
+                <Link href={here(q ? { q } : {})} scroll={false}>
+                  Done
+                </Link>
+              </Button>
+            }
           >
             <input type="hidden" name="offeringId" value={offeringId} />
             <input type="hidden" name="component" value={component.data} />
@@ -107,7 +131,19 @@ async function Rubric({
   );
 }
 
-function Grid({ sheet, base, page, q }: { sheet: RubricSheet; base: string; page: number; q: string | undefined }) {
+function Grid({
+  sheet,
+  base,
+  page,
+  query,
+  editing,
+}: {
+  sheet: RubricSheet;
+  base: string;
+  page: number;
+  query: Record<string, string>;
+  editing: boolean;
+}) {
   return (
     <DataTable
       bare
@@ -118,7 +154,7 @@ function Grid({ sheet, base, page, q }: { sheet: RubricSheet; base: string; page
             <span className="grid min-w-36">
               <span className="font-semibold">{row.name}</span>
               <span className="text-muted-foreground text-xs tabular-nums">{row.rollNo}</span>
-              {sheet.canEdit && <input type="hidden" name="student[]" value={row.id} />}
+              {editing && <input type="hidden" name="student[]" value={row.id} />}
             </span>
           ),
         },
@@ -128,20 +164,22 @@ function Grid({ sheet, base, page, q }: { sheet: RubricSheet; base: string; page
           className: 'min-w-24 whitespace-normal',
           cell: (row: RubricSheet['rows'][number]) => {
             const value = row.marks[criterion.key];
+            const box = `mark-${row.id}-${criterion.key}`;
             return (
-              <span className="grid gap-1">
-                {sheet.canEdit ? (
-                  <Input
-                    name="mark[]"
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    max={criterion.max}
-                    step={0.01}
-                    defaultValue={value ?? ''}
-                    aria-label={`${row.name}, ${criterion.label}, out of ${formatMarks(criterion.max)}`}
-                    className="w-18 text-right tabular-nums"
-                  />
+              <span data-field={box} className="grid gap-1">
+                {editing ? (
+                  <>
+                    <NumberInput
+                      name="mark[]"
+                      min={0}
+                      max={criterion.max}
+                      step={0.01}
+                      defaultValue={value ?? ''}
+                      aria-label={`${row.name}, ${criterion.label}, out of ${formatMarks(criterion.max)}`}
+                      className="w-18 text-right"
+                    />
+                    <FieldErrors name={box} />
+                  </>
                 ) : (
                   <span className="tabular-nums">
                     {value === undefined ? <span className="text-muted-foreground">—</span> : formatMarks(value)}
@@ -169,9 +207,9 @@ function Grid({ sheet, base, page, q }: { sheet: RubricSheet; base: string; page
       total={sheet.total}
       page={page}
       pageSize={pageSize}
-      query={q ? { q } : {}}
+      query={query}
       path={base}
-      empty={q ? 'No student matches. Clear the search.' : 'Nobody is enrolled in this class yet.'}
+      empty={query.q ? 'No student matches. Clear the search.' : 'Nobody is enrolled in this class yet.'}
     />
   );
 }

@@ -2,13 +2,14 @@ import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeftIcon, LockSimpleIcon } from '@phosphor-icons/react/ssr';
+import { z } from 'zod';
 import { saveReviewMarks } from '../../../actions';
-import { ActionForm } from '@/components/action-form';
+import { ActionForm, FieldErrors } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
+import { NumberInput } from '@/components/number-input';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { requireModule } from '@/lib/auth/modules';
 import { getReviewSheet, type ReviewSheet } from '@/lib/data/projects';
 import { addedUp } from '@/lib/domain/evaluation';
@@ -16,24 +17,33 @@ import { formatDateTime, formatMarks } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Review' };
 
+// The marks are text until Edit marks is pressed.
+const Search = z.object({ edit: z.literal('1').optional().catch(undefined) });
+
 export default function ReviewPage({
   params,
+  searchParams,
 }: PageProps<'/courses/[offeringId]/projects/[projectId]/reviews/[reviewId]'>) {
-  return <Review params={params} />;
+  return <Review params={params} searchParams={searchParams} />;
 }
 
 // M07 T8 (P4): one review's marks — the policy's project rubric per member, saved together. Each member's project
 // internal is the criterion-by-criterion average of their reviews.
 async function Review({
   params,
+  searchParams,
 }: {
   params: PageProps<'/courses/[offeringId]/projects/[projectId]/reviews/[reviewId]'>['params'];
+  searchParams: PageProps<'/courses/[offeringId]/projects/[projectId]/reviews/[reviewId]'>['searchParams'];
 }) {
   await connection();
   await requireModule('projects');
   const { offeringId, projectId, reviewId } = await params;
   const sheet = await getReviewSheet(offeringId, projectId, reviewId);
-  const table = <Grid sheet={sheet} />;
+  const { edit } = Search.parse(await searchParams);
+  const editing = edit === '1' && sheet.canEdit;
+  const here = `/courses/${offeringId}/projects/${projectId}/reviews/${reviewId}`;
+  const table = <Grid sheet={sheet} editing={editing} />;
   return (
     <>
       <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
@@ -46,11 +56,20 @@ async function Review({
         title={sheet.review.title}
         description={`${formatDateTime(sheet.review.heldOn)} · out of ${formatMarks(sheet.max)}, by the marking policy’s project rubric. The external relevance, report and defence marks come from the exam section.`}
         action={
-          sheet.review.session && (
-            <Button asChild size="sm" variant="outline">
-              <Link href={`/courses/${offeringId}/live/${sheet.review.session.id}`}>Live class</Link>
-            </Button>
-          )
+          <>
+            {sheet.review.session && (
+              <Button asChild variant="outline">
+                <Link href={`/courses/${offeringId}/live/${sheet.review.session.id}`}>Live class</Link>
+              </Button>
+            )}
+            {sheet.canEdit && !editing && (
+              <Button asChild>
+                <Link href={`${here}?edit=1`} scroll={false}>
+                  Edit marks
+                </Link>
+              </Button>
+            )}
+          </>
         }
       >
         {sheet.locked && (
@@ -58,11 +77,19 @@ async function Review({
             <LockSimpleIcon className="size-4" /> The marks of this class are locked, so the review cannot change.
           </p>
         )}
-        {sheet.canEdit ? (
+        {editing ? (
           <ActionForm
+            stickyFooter
             action={saveReviewMarks}
-            submitLabel="Save the marks"
+            submitLabel="Save changes"
             successMessage="Saved. The project internals follow within a minute."
+            secondary={
+              <Button asChild variant="outline">
+                <Link href={here} scroll={false}>
+                  Done
+                </Link>
+              </Button>
+            }
           >
             <input type="hidden" name="reviewId" value={sheet.review.id} />
             <p className="text-muted-foreground -mb-2 text-xs">
@@ -79,7 +106,7 @@ async function Review({
   );
 }
 
-function Grid({ sheet }: { sheet: ReviewSheet }) {
+function Grid({ sheet, editing }: { sheet: ReviewSheet; editing: boolean }) {
   return (
     <DataTable
       bare
@@ -93,7 +120,7 @@ function Grid({ sheet }: { sheet: ReviewSheet }) {
                 {row.rollNo}
                 {row.figure && ` · ${row.figure}`}
               </span>
-              {sheet.canEdit && <input type="hidden" name="student[]" value={row.id} />}
+              {editing && <input type="hidden" name="student[]" value={row.id} />}
             </span>
           ),
         },
@@ -102,18 +129,20 @@ function Grid({ sheet }: { sheet: ReviewSheet }) {
           className: 'min-w-24 whitespace-normal',
           cell: (row: ReviewSheet['rows'][number]) => {
             const value = row.marks[criterion.key];
-            return sheet.canEdit ? (
-              <Input
-                name="mark[]"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                max={criterion.max}
-                step={0.01}
-                defaultValue={value ?? ''}
-                aria-label={`${row.name}, ${criterion.label}, out of ${formatMarks(criterion.max)}`}
-                className="w-18 text-right tabular-nums"
-              />
+            const box = `mark-${row.id}-${criterion.key}`;
+            return editing ? (
+              <span data-field={box} className="grid gap-1">
+                <NumberInput
+                  name="mark[]"
+                  min={0}
+                  max={criterion.max}
+                  step={0.01}
+                  defaultValue={value ?? ''}
+                  aria-label={`${row.name}, ${criterion.label}, out of ${formatMarks(criterion.max)}`}
+                  className="w-18 text-right"
+                />
+                <FieldErrors name={box} />
+              </span>
             ) : (
               <span className="tabular-nums">
                 {value === undefined ? <span className="text-muted-foreground">—</span> : formatMarks(value)}

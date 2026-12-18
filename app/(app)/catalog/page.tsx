@@ -6,6 +6,7 @@ import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { saveCourse } from './actions';
 import { CourseFields } from './course-fields';
+import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
@@ -13,19 +14,14 @@ import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { getCatalogStats, listCatalog, listProgramsForSelect, type CatalogRow } from '@/lib/data/courses';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
-import { statusTone } from '@/lib/format';
+import { statusTone, wordLabel } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Course catalogue' };
-
-// A checkbox filter drawn as a pill beside the selects; it turns blue while on.
-const TOGGLE =
-  'ring-border bg-card has-checked:bg-primary/10 has-checked:text-primary has-checked:ring-primary/30 flex h-8 cursor-pointer items-center gap-2 rounded-md px-3 text-sm ring-1 transition-colors';
 
 const flag = z.literal('1').optional().catch(undefined);
 const Search = z.object({
@@ -110,38 +106,41 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
           defaultValue: search.q,
         }}
       >
-        <NativeSelect name="program" aria-label="Programme" defaultValue={search.program ?? ''} className="max-w-56">
-          <NativeSelectOption value="">All programmes</NativeSelectOption>
-          {programmes.map((p) => (
-            <NativeSelectOption key={p.id} value={p.id}>
-              {p.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <FilterChoice
+          name="program"
+          label="Programme"
+          all="All programmes"
+          options={programmes.map((p) => ({ value: p.id, label: p.label }))}
+          defaultValue={search.program}
+        />
         {baskets.length > 0 && (
-          <NativeSelect name="basket" aria-label="Basket" defaultValue={search.basket ?? ''} className="max-w-48">
-            <NativeSelectOption value="">All baskets</NativeSelectOption>
-            {baskets.map((b) => (
-              <NativeSelectOption key={b} value={b}>
-                {b}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <FilterChoice
+            name="basket"
+            label="Basket"
+            all="All baskets"
+            options={baskets.map((b) => ({ value: b, label: b }))}
+            defaultValue={search.basket}
+          />
         )}
-        <NativeSelect name="status" aria-label="Status" defaultValue={search.status ?? ''}>
-          <NativeSelectOption value="">Any status</NativeSelectOption>
-          <NativeSelectOption value="active">Active</NativeSelectOption>
-          <NativeSelectOption value="draft">Draft</NativeSelectOption>
-          <NativeSelectOption value="archived">Archived</NativeSelectOption>
-        </NativeSelect>
+        <FilterChoice
+          name="status"
+          label="Status"
+          all="Any status"
+          options={[
+            { value: 'active', label: 'Active' },
+            { value: 'draft', label: 'Draft' },
+            { value: 'archived', label: 'Archived' },
+          ]}
+          defaultValue={search.status}
+        />
         {creates && (
-          <label className={TOGGLE}>
+          <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               name="mine"
               value="1"
               defaultChecked={search.mine === '1'}
-              className="accent-primary size-4"
+              className="accent-foreground size-4"
             />
             Courses I coordinate
           </label>
@@ -173,7 +172,7 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
           },
           {
             header: 'Status',
-            cell: (c) => <Badge variant={statusTone(c.status)}>{c.status}</Badge>,
+            cell: (c) => <Badge variant={statusTone(c.status)}>{wordLabel(c.status)}</Badge>,
           },
         ]}
         rows={rows}

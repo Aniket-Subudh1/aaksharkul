@@ -86,7 +86,7 @@ export function StudentList({
           header: 'Assessment',
           cell: (row: Row) => (
             <span className="grid min-w-48 gap-1">
-              <Link href={`${base}/${row.id}`} className="font-medium hover:underline">
+              <Link href={`${base}/${row.id}`} className="inline-flex min-h-6 items-center font-medium hover:underline">
                 {row.title}
               </Link>
               <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">

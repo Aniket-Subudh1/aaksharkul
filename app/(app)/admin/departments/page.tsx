@@ -1,10 +1,11 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
 import type { Metadata } from 'next';
-import { PencilSimpleIcon, PlusIcon } from '@phosphor-icons/react/ssr';
+import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { saveDepartment, saveSchool } from '../actions';
 import { Field } from '@/components/action-form';
+import { Choice } from '@/components/choice';
 import { EmptyState, PageNav } from '@/components/data-table';
 import { FormDialog } from '@/components/form-dialog';
 import { PageHeader } from '@/components/page-header';
@@ -12,10 +13,9 @@ import { PageIcon } from '@/components/page-icon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireModule } from '@/lib/auth/modules';
 import { listDepartments, listSchools, type DepartmentRow, type SchoolRow } from '@/lib/data/structure';
-import { statusTone } from '@/lib/format';
+import { statusTone, wordLabel } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Departments' };
@@ -72,7 +72,7 @@ async function Departments({ searchParams }: { searchParams: PageProps<'/admin/d
                     {sc.departments === 1 ? '1 department' : `${sc.departments} departments`}
                   </p>
                   <Badge variant={statusTone(sc.status)} className="mt-1">
-                    {sc.status}
+                    {wordLabel(sc.status)}
                   </Badge>
                 </div>
                 <SchoolDialog school={sc} />
@@ -99,7 +99,7 @@ async function Departments({ searchParams }: { searchParams: PageProps<'/admin/d
                   </p>
                   <p className="leading-snug font-medium">{d.name}</p>
                   <Badge variant={statusTone(d.status)} className="mt-1">
-                    {d.status}
+                    {wordLabel(d.status)}
                   </Badge>
                 </div>
                 <DepartmentDialog department={d} schools={choices} />
@@ -125,8 +125,8 @@ function DepartmentDialog({ department, schools }: { department?: DepartmentRow;
     <FormDialog
       trigger={
         department ? (
-          <Button variant="ghost" size="icon-sm" aria-label={`Edit ${department.code}`}>
-            <PencilSimpleIcon weight="duotone" />
+          <Button variant="outline" size="sm" aria-label={`Edit ${department.code}`}>
+            Edit
           </Button>
         ) : (
           <Button>
@@ -143,28 +143,46 @@ function DepartmentDialog({ department, schools }: { department?: DepartmentRow;
       successMessage={department ? 'Department updated.' : 'Department added.'}
     >
       {department && <input type="hidden" name="id" value={department.id} />}
-      <Field name="code" label="Code" hint="Short and unique, for example CSE.">
-        <Input name="code" required maxLength={10} defaultValue={department?.code} />
-      </Field>
       <Field name="name" label="Name">
-        <Input name="name" required maxLength={120} defaultValue={department?.name} />
+        <Input
+          name="name"
+          required
+          maxLength={120}
+          defaultValue={department?.name}
+          placeholder="Computer Science and Engineering"
+        />
       </Field>
-      <Field name="schoolId" label="School" hint="Its dean oversees the department's classes. Optional.">
-        <NativeSelect name="schoolId" defaultValue={department?.schoolId ?? ''} className="w-full">
-          <NativeSelectOption value="">No school</NativeSelectOption>
-          {schools.map((sc) => (
-            <NativeSelectOption key={sc.id} value={sc.id}>
-              {sc.code} · {sc.name}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+      <Field name="code" label="Code">
+        <Input
+          name="code"
+          required
+          maxLength={10}
+          defaultValue={department?.code}
+          placeholder="CSE"
+          className="sm:w-40"
+        />
       </Field>
-      <Field name="status" label="Status">
-        <NativeSelect name="status" defaultValue={department?.status ?? 'active'}>
-          <NativeSelectOption value="active">Active</NativeSelectOption>
-          <NativeSelectOption value="archived">Archived</NativeSelectOption>
-        </NativeSelect>
-      </Field>
+      <Choice
+        name="schoolId"
+        label="School"
+        hint="Its dean oversees the department's classes."
+        none="No school"
+        options={schools.map((sc) => ({ value: sc.id, label: `${sc.code} · ${sc.name}` }))}
+        defaultValue={department?.schoolId ?? ''}
+      />
+      {department ? (
+        <Choice
+          name="status"
+          label="Status"
+          options={[
+            { value: 'active', label: 'Active' },
+            { value: 'archived', label: 'Archived' },
+          ]}
+          defaultValue={department.status}
+        />
+      ) : (
+        <input type="hidden" name="status" value="active" />
+      )}
     </FormDialog>
   );
 }
@@ -175,8 +193,8 @@ function SchoolDialog({ school }: { school?: SchoolRow }) {
     <FormDialog
       trigger={
         school ? (
-          <Button variant="ghost" size="icon-sm" aria-label={`Edit ${school.code}`}>
-            <PencilSimpleIcon weight="duotone" />
+          <Button variant="outline" size="sm" aria-label={`Edit ${school.code}`}>
+            Edit
           </Button>
         ) : (
           <Button variant="outline">
@@ -193,18 +211,31 @@ function SchoolDialog({ school }: { school?: SchoolRow }) {
       successMessage={school ? 'School updated.' : 'School added.'}
     >
       {school && <input type="hidden" name="id" value={school.id} />}
-      <Field name="code" label="Code" hint="Short and unique, for example SOET.">
-        <Input name="code" required maxLength={10} defaultValue={school?.code} />
-      </Field>
       <Field name="name" label="Name">
-        <Input name="name" required maxLength={120} defaultValue={school?.name} />
+        <Input
+          name="name"
+          required
+          maxLength={120}
+          defaultValue={school?.name}
+          placeholder="School of Engineering and Technology"
+        />
       </Field>
-      <Field name="status" label="Status">
-        <NativeSelect name="status" defaultValue={school?.status ?? 'active'}>
-          <NativeSelectOption value="active">Active</NativeSelectOption>
-          <NativeSelectOption value="archived">Archived</NativeSelectOption>
-        </NativeSelect>
+      <Field name="code" label="Code">
+        <Input name="code" required maxLength={10} defaultValue={school?.code} placeholder="SOET" className="sm:w-40" />
       </Field>
+      {school ? (
+        <Choice
+          name="status"
+          label="Status"
+          options={[
+            { value: 'active', label: 'Active' },
+            { value: 'archived', label: 'Archived' },
+          ]}
+          defaultValue={school.status}
+        />
+      ) : (
+        <input type="hidden" name="status" value="active" />
+      )}
     </FormDialog>
   );
 }

@@ -25,7 +25,13 @@ export function FilterForm({
 }) {
   if (plain) {
     return (
-      <Form action={action} scroll={false} className="flex flex-wrap items-end gap-3">
+      <Form
+        action={action}
+        scroll={false}
+        data-ux="filters"
+        onChange={applyFilter}
+        className="flex flex-wrap items-end gap-3"
+      >
         {children}
         <Submit label={submitLabel} />
       </Form>
@@ -35,11 +41,12 @@ export function FilterForm({
     <Form
       action={action}
       scroll={false}
+      data-ux="filters"
       onChange={applyFilter}
       className="[&_select]:bg-card [&_input[type=date]]:bg-card flex flex-wrap items-center gap-2 [&_input[type=date]]:w-auto"
     >
       {search && <SearchField {...search} />}
-      <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+      <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2 sm:ml-auto max-sm:[&_[data-slot=native-select-wrapper]]:w-full">
         {children}
         {!search && <Pending />}
       </div>
@@ -50,12 +57,12 @@ export function FilterForm({
   );
 }
 
-// Selects, checkboxes and dates apply at once; text boxes wait for Enter, so typing does not reload the list.
+// Selects, checkboxes, radio buttons and dates apply at once; text boxes wait for Enter, so typing does not reload the list.
 function applyFilter(event: FormEvent<HTMLFormElement>) {
   const field = event.target;
   if (
     field instanceof HTMLSelectElement ||
-    (field instanceof HTMLInputElement && (field.type === 'checkbox' || field.type === 'date'))
+    (field instanceof HTMLInputElement && ['checkbox', 'radio', 'date'].includes(field.type))
   ) {
     event.currentTarget.requestSubmit();
   }

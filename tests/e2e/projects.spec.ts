@@ -30,13 +30,14 @@ test('a teacher sets a team tasks and marks a review; the student moves a task a
   await faculty.getByRole('link', { name: 'New project' }).click();
   const dialog = faculty.getByRole('dialog', { name: 'New project' });
   await dialog.getByLabel('Title', { exact: true }).fill(title);
+  await dialog.getByLabel('Starts on', { exact: true }).fill(day(-7));
+  await dialog.getByLabel('Due on', { exact: true }).fill(day(60));
+  await dialog.getByRole('button', { name: 'Next' }).click();
   const free = dialog.getByRole('checkbox').first();
   const name = /Student \d\d/.exec(await free.locator('..').innerText())?.[0];
   expect(name).toBeTruthy();
   await free.check();
-  await dialog.getByLabel('Starts on', { exact: true }).fill(day(-7));
-  await dialog.getByLabel('Due on', { exact: true }).fill(day(60));
-  await dialog.getByRole('button', { name: 'Create the project' }).click();
+  await dialog.getByRole('button', { name: 'Create project' }).click();
   await expect(dialog).toBeHidden();
   await faculty.getByRole('link', { name: title }).click();
   await expect(faculty).toHaveURL(/\/projects\/[0-9a-f]{24}$/);
@@ -48,7 +49,7 @@ test('a teacher sets a team tasks and marks a review; the student moves a task a
     const form = faculty.getByRole('dialog', { name: 'New task' });
     await form.getByLabel('Task', { exact: true }).fill(task);
     await form.getByLabel('Due on', { exact: true }).fill(day(14));
-    await form.getByRole('button', { name: 'Add the task' }).click();
+    await form.getByRole('button', { name: 'Add task' }).click();
     await expect(form).toBeHidden();
   }
   for (const task of tasks) {
@@ -80,13 +81,15 @@ test('a teacher sets a team tasks and marks a review; the student moves a task a
   const review = faculty.getByRole('dialog', { name: 'New review' });
   await review.getByLabel('Title', { exact: true }).fill(`Mid-semester review ${run}`);
   await review.getByLabel('Date', { exact: true }).fill(day(0));
-  await review.getByRole('button', { name: 'Add the review' }).click();
+  await review.getByRole('button', { name: 'Add review' }).click();
   await expect(review).toBeHidden();
   await faculty
     .getByRole('listitem')
     .filter({ hasText: `Mid-semester review ${run}` })
     .getByRole('link', { name: 'Mark' })
     .click();
+  // The sheet reads until Edit marks is pressed.
+  await faculty.getByRole('link', { name: 'Edit marks' }).click();
   const marks = {
     Relevance: '4',
     Literature: '4',
@@ -98,7 +101,7 @@ test('a teacher sets a team tasks and marks a review; the student moves a task a
   for (const [criterion, value] of Object.entries(marks)) {
     await faculty.getByLabel(new RegExp(`^${name}, ${criterion}, out of`)).fill(value);
   }
-  await faculty.getByRole('button', { name: 'Save the marks' }).click();
+  await faculty.getByRole('button', { name: 'Save changes' }).click();
   await expect(faculty.getByText('Saved. The project internals follow within a minute.')).toBeVisible();
 
   // AC-M07-05: the review becomes the student's project internal once the worker has worked it out.

@@ -155,7 +155,7 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
                   <Badge variant={statusTone(classroom.status)}>{COURSE_STATUS[classroom.status]}</Badge>
                 )}
               </div>
-              <p className="text-muted-foreground mt-1 text-sm">{facts.join(' · ')}</p>
+              <p className="text-muted-foreground mt-1 text-sm max-sm:line-clamp-2">{facts.join(' · ')}</p>
             </div>
             <div className={cn('flex items-center gap-2 print:hidden', publishing && 'max-sm:w-full')}>
               {publishing && <PublishBar classroom={classroom} />}

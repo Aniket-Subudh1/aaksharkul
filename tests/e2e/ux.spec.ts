@@ -1,0 +1,274 @@
+import { expect, test, type CDPSession, type Page } from '@playwright/test';
+import { SCHOOL, idOf, signInWithId, typePassword } from './sign-in';
+
+// The rules of docs/04-UX.md that a machine can measure, on every page each role reaches from Home by its links and
+// menus, at the size of a laptop with a mouse and of a phone with a finger, and in every modal a page's buttons open. The words, the controls and the
+// empty states are a person's to check.
+
+const LAPTOP = { width: 1366, height: 768 };
+const PHONE = { width: 360, height: 800 };
+const MAX_PAGES = 120;
+const MAX_MODALS = 8;
+// Allowed until the owner decides (PROGRESS.md): a student's record with the AI's explanation open is as long as the
+// explanation that was asked for.
+const ALLOWED: { rule: string; at: RegExp }[] = [{ rule: 'UX-22', at: /\/people\/:id\?explain/ }];
+const SKIP = /^\/(api|switch|hop|logout)|\.(xlsx|csv|pdf|png)$|\/(room|print|sheet)$/;
+
+type Finding = { at: string; rule: string; what: string };
+
+// One address for every page of a kind: ids and page numbers do not make a new one.
+const shape = (href: string) => {
+  const url = new URL(href);
+  const keys = [...url.searchParams.keys()].filter((k) => k !== 'page' && k !== 'cpage').sort();
+  const path = url.pathname.replace(/[0-9a-f]{24}/g, ':id').replace(/\/(j|t|v)\/[\w-]+/, '/$1/:token');
+  const query = keys.map((k) => (k === 'section' || k === 'new' ? `${k}=${url.searchParams.get(k)}` : k)).join('&');
+  return query ? `${path}?${query}` : path;
+};
+
+// Runs in the page; a modal, when one is open, is what it looks at.
+const look = (phone: boolean): [string, string][] => {
+  const out: [string, string][] = [];
+  const seen = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05;
+  };
+  const labelOf = (el: Element) =>
+    el instanceof HTMLInputElement || el instanceof HTMLButtonElement ? el.labels?.[0] : undefined;
+  const name = (el: Element) =>
+    (el.getAttribute('aria-label') ?? labelOf(el)?.textContent ?? el.textContent ?? '')
+      .trim()
+      .replace(/\s+/g, ' ')
+      .slice(0, 60);
+  const dialog = document.querySelector('[role=dialog][data-state=open],[role=alertdialog][data-state=open]');
+  const root = dialog ?? document.body;
+  const fields = [
+    ...root.querySelectorAll(
+      'input:not([type=hidden]),textarea,select,[contenteditable=true],button[role=checkbox],button[role=radio],button[role=switch],button[role=combobox]',
+    ),
+  ].filter((el) => seen(el) && !el.matches(':disabled') && !el.closest('[inert]'));
+  if (dialog) {
+    // A side panel is as tall as the screen and scrolls by design; the bell's popover lists its eight newest, which a
+    // short screen scrolls.
+    const panel =
+      dialog.getBoundingClientRect().height >= innerHeight - 2 || dialog.matches('[data-slot=popover-content]');
+    for (const el of [dialog, ...dialog.querySelectorAll('*')]) {
+      const s = getComputedStyle(el);
+      const down = el.scrollHeight - el.clientHeight;
+      if (
+        !phone &&
+        !panel &&
+        /auto|scroll/.test(s.overflowY) &&
+        down > 2 &&
+        el.clientHeight > 0 &&
+        el.tagName !== 'TEXTAREA'
+      )
+        out.push(['UX-05', `the modal scrolls ${down}px`]);
+      if (/auto|scroll/.test(s.overflowX) && el.scrollWidth > el.clientWidth + 2 && !el.querySelector(':scope > table'))
+        out.push(['UX-24', `the modal scrolls ${el.scrollWidth - el.clientWidth}px sideways`]);
+    }
+  } else {
+    // Search and filter forms, and a marks grid opened with Edit, are the boxes a page may show.
+    const editing = new URL(location.href).searchParams.has('edit');
+    for (const el of fields)
+      if (
+        !editing &&
+        !el.closest('form[data-ux=filters],form[role=search]') &&
+        !(el.closest('form')?.getAttribute('action') ?? '').startsWith('/')
+      )
+        out.push(['UX-01', `a field stands open: ${name(el) || el.getAttribute('name')}`]);
+    const tall = document.documentElement.scrollHeight / innerHeight;
+    if (tall > 2) out.push(['UX-22', `${tall.toFixed(1)} screens tall`]);
+    const main = [...document.querySelectorAll('main [data-slot=button][data-variant=default]')].find(seen);
+    if (main && main.getBoundingClientRect().top + scrollY > innerHeight)
+      out.push(['UX-21', `"${name(main)}" is below the first screen`]);
+    const wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    if (wide > 0) out.push(['UX-24', `the page scrolls ${wide}px sideways`]);
+  }
+  if (phone) {
+    for (const el of root.querySelectorAll(
+      'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=tab],summary',
+    )) {
+      if (!seen(el) || el.closest('[inert]')) continue;
+      if (el.tagName === 'A' && getComputedStyle(el).display === 'inline') continue;
+      // A tick box or radio is as big as its label; a button may reach further with an ::after.
+      const tick = /checkbox|radio|file|switch/.test((el.getAttribute('type') ?? '') + (el.getAttribute('role') ?? ''));
+      const box = (tick && labelOf(el)) || el;
+      const r = box.getBoundingClientRect();
+      const after = getComputedStyle(box, '::after');
+      const grows = after.content !== 'none' && after.position === 'absolute';
+      const width = Math.max(r.width, grows ? parseFloat(after.width) || 0 : 0);
+      const height = Math.max(r.height, grows ? parseFloat(after.height) || 0 : 0);
+      if (width < 24 || height < 24) out.push(['UX-30', `"${name(el)}" is ${Math.round(width)}×${Math.round(height)}`]);
+    }
+  }
+  return out;
+};
+
+async function settle(page: Page) {
+  await page.waitForLoadState('load', { timeout: 8_000 }).catch(() => null);
+  await page
+    .waitForFunction(() => document.querySelectorAll('[data-slot=skeleton]').length === 0, null, { timeout: 3_000 })
+    .catch(() => null);
+  await page
+    .evaluate(() =>
+      Promise.race([
+        new Promise((resolve) => setTimeout(resolve, 700)),
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity)
+            .map((a) => a.finished.catch(() => null)),
+        ),
+      ]),
+    )
+    .catch(() => null);
+}
+
+// Touch makes every control 44 px tall, so a laptop is measured with a mouse. A page load turns touch back on.
+const pointer = (cdp: CDPSession, touch: boolean) =>
+  cdp.send('Emulation.setTouchEmulationEnabled', touch ? { enabled: true, maxTouchPoints: 1 } : { enabled: false });
+
+async function check(page: Page, cdp: CDPSession, at: string, found: Finding[]) {
+  for (const [size, phone] of [
+    [LAPTOP, false],
+    [PHONE, true],
+  ] as const) {
+    await pointer(cdp, phone);
+    await page.setViewportSize(size);
+    await page.waitForTimeout(80);
+    const results = await page.evaluate(look, phone);
+    for (const [rule, what] of results) found.push({ at: `${at}${phone ? ' (phone)' : ''}`, rule, what });
+  }
+  await page.setViewportSize(LAPTOP);
+}
+
+// Each kind of modal a page's buttons open, once: it is measured, Esc closes it and the cursor is back on its button.
+async function modals(page: Page, cdp: CDPSession, at: string, found: Finding[]) {
+  const triggers = page.locator('[aria-haspopup=dialog]:visible');
+  const open = page.locator('[role=dialog][data-state=open],[role=alertdialog][data-state=open]');
+  const kinds = new Set<string>();
+  const count = Math.min(await triggers.count(), MAX_MODALS);
+  for (let i = 0; i < count; i += 1) {
+    const trigger = triggers.nth(i);
+    const label = ((await trigger.getAttribute('aria-label').catch(() => null)) ?? (await trigger.textContent()) ?? '')
+      .trim()
+      .slice(0, 40);
+    const kind = label.replace(/(Edit|Actions for|Notifications).*/, '$1');
+    if (kinds.has(kind) || (await trigger.isDisabled().catch(() => true))) continue;
+    kinds.add(kind);
+    const before = await open.count();
+    await trigger.click({ timeout: 2_000 }).catch(() => null);
+    const dialog = open.nth(before);
+    if (
+      !(await dialog.waitFor({ timeout: 2_000 }).then(
+        () => true,
+        () => false,
+      ))
+    )
+      continue;
+    await settle(page);
+    await check(page, cdp, `${at} → ${label}`, found);
+    await page.keyboard.press('Escape');
+    if (
+      !(await dialog.waitFor({ state: 'hidden', timeout: 1_500 }).then(
+        () => true,
+        () => false,
+      ))
+    ) {
+      found.push({ at: `${at} → ${label}`, rule: 'UX-08', what: 'Esc does not close it' });
+      await page.goto(page.url());
+      await settle(page);
+      continue;
+    }
+    await expect
+      .poll(() => trigger.evaluate((el) => el === document.activeElement).catch(() => false), { timeout: 600 })
+      .toBe(true)
+      .catch(() => found.push({ at: `${at} → ${label}`, rule: 'UX-08', what: 'the cursor is not back on its button' }));
+  }
+}
+
+async function walk(page: Page, cdp: CDPSession, start: string) {
+  const found: Finding[] = [];
+  const origin = new URL(start).origin;
+  const queue = [start];
+  const done = new Set<string>();
+  page.on('pageerror', (error) =>
+    found.push({ at: shape(page.url()), rule: 'error', what: error.message.slice(0, 200) }),
+  );
+  while (queue.length > 0 && done.size < MAX_PAGES) {
+    const href = queue.shift() ?? start;
+    const at = shape(href);
+    if (done.has(at)) continue;
+    done.add(at);
+    await page.setViewportSize(LAPTOP);
+    const response = await page.goto(href, { waitUntil: 'commit', timeout: 15_000 }).catch(() => null);
+    if (!response || new URL(page.url()).origin !== origin) continue;
+    await settle(page);
+    if (await page.getByRole('heading', { name: 'Page not found' }).isVisible()) {
+      found.push({ at, rule: 'not found', what: href });
+      continue;
+    }
+    await check(page, cdp, at, found);
+    const links = await page
+      .locator('a[href]')
+      .evaluateAll((as) => as.flatMap((a) => (a instanceof HTMLAnchorElement ? [a.href] : [])));
+    const menus = page.locator('main [aria-haspopup=menu]:visible');
+    for (let i = 0; i < Math.min(await menus.count(), 4); i += 1) {
+      await menus
+        .nth(i)
+        .click({ timeout: 1_500 })
+        .catch(() => null);
+      links.push(
+        ...(await page
+          .locator('[role=menu] a[href]')
+          .evaluateAll((as) => as.flatMap((a) => (a instanceof HTMLAnchorElement ? [a.href] : [])))
+          .catch(() => [])),
+      );
+      await page.keyboard.press('Escape');
+      await page
+        .locator('[role=menu]')
+        .waitFor({ state: 'hidden', timeout: 1_000 })
+        .catch(() => null);
+    }
+    for (const link of links) {
+      const url = new URL(link);
+      url.hash = '';
+      const next = shape(url.href);
+      if (url.origin === origin && !SKIP.test(url.pathname) && !done.has(next) && !queue.some((q) => shape(q) === next))
+        queue.push(url.href);
+    }
+    if (!at.includes('new=')) await modals(page, cdp, at, found);
+  }
+  return found.filter((f) => !ALLOWED.some((a) => f.rule === a.rule && a.at.test(f.at)));
+}
+
+const byPassword = (email: string, home: RegExp, start: string) => async (page: Page) => {
+  await page.goto('/login');
+  await typePassword(page, email);
+  await page.waitForURL(home);
+  return start;
+};
+const ROLES: [string, (page: Page) => Promise<string>][] = [
+  ['an admin', byPassword('admin@seed.example.test', /home/, '/home')],
+  ['a teacher', byPassword('faculty1@seed.example.test', /home/, '/home')],
+  ['a head of department', byPassword('hod@seed.example.test', /home/, '/home')],
+  [
+    'a student',
+    async (page) => {
+      await signInWithId(page, idOf('student01@seed.example.test') ?? '');
+      return `${SCHOOL}/home`;
+    },
+  ],
+  ['the superadmin', byPassword('platform@seed.example.test', /platform|home/, '/platform')],
+];
+
+for (const [role, enter] of ROLES) {
+  test(`every screen ${role} reaches keeps the UX rules`, async ({ browser, baseURL }) => {
+    test.setTimeout(900_000);
+    const page = await (await browser.newContext({ hasTouch: true, baseURL })).newPage();
+    const start = await enter(page);
+    const found = await walk(page, await page.context().newCDPSession(page), new URL(start, baseURL).href);
+    expect(found.map((f) => `${f.rule} · ${f.at} · ${f.what}`)).toEqual([]);
+  });
+}

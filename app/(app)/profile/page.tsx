@@ -290,6 +290,7 @@ const CodeField = ({ name, label }: { name: string; label: string }) => (
       inputMode="numeric"
       autoComplete="one-time-code"
       pattern="\d{6}"
+      title="Write the six digits."
       maxLength={6}
       required
       className="font-mono tracking-[0.2em] sm:w-40"

@@ -52,28 +52,35 @@ test('a quiz shows each person their marks at once, with answers and a band; the
   const question = faculty.getByRole('dialog', { name: /· One answer$/ });
   await question.locator('.ProseMirror').first().click();
   await faculty.keyboard.type('Which traversal of a BST gives sorted order?');
-  await question.getByLabel('Marks', { exact: true }).fill('2');
-  await question.getByRole('checkbox', { name: /CO1/ }).check();
   await question.getByPlaceholder('Option 1').fill('Preorder');
   await question.getByPlaceholder('Option 2').fill('Inorder');
   await question.getByRole('radio', { name: 'Option 2 is correct' }).check();
-  await question.getByText('Explanation (optional)').click();
+  await question.getByRole('button', { name: 'Next' }).click();
+  await question.getByText('More options', { exact: true }).click();
   await question.locator('.ProseMirror').nth(1).click();
   await faculty.keyboard.type('Inorder visits left, root, right.');
+  await question.getByLabel('Marks', { exact: true }).fill('2');
+  await question.getByRole('checkbox', { name: /CO1/ }).check();
   await question.getByRole('button', { name: 'Save question' }).click();
   await expect(question).toBeHidden();
 
   // TP-11: the result rules.
-  await faculty.getByRole('link', { name: 'Edit' }).nth(1).click();
+  await faculty.getByRole('tab', { name: 'Settings' }).click();
+  await faculty
+    .locator('section')
+    .filter({ has: faculty.getByRole('heading', { name: 'Results' }) })
+    .getByRole('link', { name: 'Edit' })
+    .click();
   const rules = faculty.getByRole('dialog', { name: 'Results' });
   await rules.getByRole('radio', { name: /Each person’s at once/ }).check();
   await rules.getByRole('checkbox', { name: 'The right answers' }).check();
   await rules.getByRole('checkbox', { name: 'The explanations' }).check();
   await rules.getByRole('checkbox', { name: /A leaderboard/ }).check();
+  await rules.getByRole('button', { name: 'Next' }).click();
   await rules.getByLabel('Band 1 name').fill('Recommended');
-  await rules.getByLabel('Band 1 from percent').fill('75');
-  await rules.getByLabel('Certificates from percent').fill('60');
-  await rules.getByRole('button', { name: 'Save' }).click();
+  await rules.getByLabel('Band 1, from this percentage').fill('75');
+  await rules.getByLabel('Certificate from').fill('60');
+  await rules.getByRole('button', { name: 'Save changes' }).click();
   await expect(rules).toBeHidden();
   await expect(faculty.getByText('Recommended 75 %+')).toBeVisible();
   await expect(faculty.getByText('From 60 %')).toBeVisible();

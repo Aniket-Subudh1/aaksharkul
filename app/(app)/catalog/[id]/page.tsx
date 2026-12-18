@@ -1,6 +1,5 @@
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
-import { type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PencilSimpleIcon } from '@phosphor-icons/react/ssr';
@@ -11,21 +10,19 @@ import { Checklist, type ChecklistStep } from '@/components/checklist';
 import { CourseOutcomes } from '@/components/course-outcomes';
 import { CourseSyllabus } from '@/components/course-syllabus';
 import { EmptyState } from '@/components/data-table';
-import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
 import { ListEditor } from '@/components/list-editor';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
+import { PeoplePicker } from '@/components/people-picker';
 import { Fact, Section } from '@/components/section';
+import { TabNav } from '@/components/tab-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { requireModule } from '@/lib/auth/modules';
-import { getCatalogCourse, listFacultyMatches, type CatalogCourse } from '@/lib/data/courses';
+import { getCatalogCourse, type CatalogCourse } from '@/lib/data/courses';
 import { creditTotal, formatCredits, type ReadinessKey } from '@/lib/domain/catalog';
-import { contactOf } from '@/lib/domain/student-id';
-import type { ActionResult } from '@/lib/errors';
-import { statusTone } from '@/lib/format';
+import { statusTone, wordLabel } from '@/lib/format';
 import { CATALOG_LIMITS, OUTCOME_CODES } from '@/lib/schemas/structure';
 
 // The session plan's kinds; a theory session is written without a prefix (parseSessionLines).
@@ -37,25 +34,27 @@ const SESSION_KIND_CHOICES = [
 
 export const metadata: Metadata = { title: 'Course' };
 
+const TABS = ['overview', 'syllabus', 'outcomes', 'sessions'] as const;
+type Tab = (typeof TABS)[number];
+
 const Search = z.object({
-  coord: z.string().trim().max(80).optional().catch(undefined),
+  tab: z.enum(TABS).catch('overview'),
   // The dialog to show (URL-driven): coordinator, sessions, and those of CourseSyllabus and CourseOutcomes.
   new: z.string().max(60).optional().catch(undefined),
 });
-const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // Fixed codes; a programme gives them titles, so the catalogue grid shows the codes alone.
 const OUTCOMES = OUTCOME_CODES.map((code) => ({ code, title: '' }));
-// Each readiness step opens its editor (FormDialog `openParam`) or scrolls to where it is done.
+// Each readiness step opens its editor (FormDialog `openParam`) or the tab where it is done.
 const EDITOR: Record<ReadinessKey, string> = {
   coordinator: '?new=coordinator',
-  objectives: '?new=objectives',
-  outcomes: '?new=co',
-  bloom: '#outcomes',
-  mapping: '#mapping',
-  syllabus: '?new=module',
-  books: '?new=books',
-  sessions: '?new=sessions',
+  objectives: '?tab=syllabus&new=objectives',
+  outcomes: '?tab=outcomes&new=co',
+  bloom: '?tab=outcomes',
+  mapping: '?tab=outcomes&new=mapping',
+  syllabus: '?tab=syllabus&new=module',
+  books: '?tab=syllabus&new=books',
+  sessions: '?tab=sessions&new=sessions',
 };
 
 export default function CoursePage({ params, searchParams }: PageProps<'/catalog/[id]'>) {
@@ -77,9 +76,10 @@ async function Course({
   await requireModule('structure');
   cacheLife('screen');
   const course = await getCatalogCourse((await params).id);
-  const { coord, new: open } = Search.parse(await searchParams);
-  const base = `/catalog/${course.id}`;
   const credit = course.mode === 'credit';
+  const search = Search.parse(await searchParams);
+  const tab = search.tab === 'outcomes' && !credit ? 'overview' : search.tab;
+  const href = (to: Tab) => `/catalog/${course.id}?tab=${to}`;
   return (
     <>
       <PageHeader
@@ -88,7 +88,7 @@ async function Course({
         description={`${formatCredits(course.credits)} (${plural(creditTotal(course.credits), 'credit')}) · Coordinator: ${course.coordinator?.name ?? 'not assigned'}`}
         actions={
           <>
-            {course.canAssign && <CoordinatorDialog course={course} search={coord} />}
+            {course.canAssign && <CoordinatorDialog course={course} />}
             {course.canEdit && (
               <FormDialog
                 trigger={
@@ -110,37 +110,40 @@ async function Course({
           </>
         }
       />
-      <div className="grid gap-6">
-        <dl className="surface grid grid-cols-2 gap-x-6 gap-y-4 p-5 md:grid-cols-3">
-          <Fact label="Credits">
-            <span className="flex flex-wrap gap-1.5 font-normal">
-              <Badge variant="outline">Theory {course.credits.theory}</Badge>
-              <Badge variant="outline">Practice {course.credits.practice}</Badge>
-              <Badge variant="outline">Project {course.credits.project}</Badge>
-            </span>
-          </Fact>
-          <Fact label="Kind">
-            {credit ? 'Credit course' : 'Non-credit course'}
-            <span className="text-muted-foreground block text-xs font-normal">
-              {credit ? 'Outcomes, mapping, marks and exams' : 'Videos and quizzes; attendance from lessons'}
-            </span>
-          </Fact>
-          <Fact label="Status">
-            <Badge variant={statusTone(course.status)}>{course.status}</Badge>
-          </Fact>
-        </dl>
-
-        <Readiness course={course} />
-
-        <CourseSyllabus course={course} base={base} open={open} />
-        {credit && (
-          <div id="outcomes" className="scroll-mt-24">
-            <CourseOutcomes course={course} outcomes={OUTCOMES} base={base} open={open} />
-          </div>
-        )}
-        <SessionPlan course={course} />
-        <Programmes course={course} />
-      </div>
+      <TabNav
+        open={href(tab)}
+        tabs={[
+          { href: href('overview'), label: 'Overview' },
+          { href: href('syllabus'), label: 'Syllabus' },
+          ...(credit ? [{ href: href('outcomes'), label: 'Outcomes' }] : []),
+          { href: href('sessions'), label: 'Session plan', count: course.sessionPlan.length },
+        ]}
+      />
+      {tab === 'overview' && (
+        <div className="grid gap-5">
+          <dl className="surface grid grid-cols-2 gap-x-6 gap-y-4 p-5 md:grid-cols-3">
+            <Fact label="Credits">
+              Theory {course.credits.theory} · Practice {course.credits.practice} · Project {course.credits.project}
+            </Fact>
+            <Fact label="Kind">
+              {credit ? 'Credit course' : 'Non-credit course'}
+              <span className="text-muted-foreground block text-xs font-normal">
+                {credit ? 'Outcomes, mapping, marks and exams' : 'Videos and quizzes; attendance from lessons'}
+              </span>
+            </Fact>
+            <Fact label="Status">
+              <Badge variant={statusTone(course.status)}>{wordLabel(course.status)}</Badge>
+            </Fact>
+          </dl>
+          <Readiness course={course} />
+          <Programmes course={course} />
+        </div>
+      )}
+      {tab === 'syllabus' && <CourseSyllabus course={course} base={href('syllabus')} open={search.new} />}
+      {tab === 'outcomes' && (
+        <CourseOutcomes course={course} outcomes={OUTCOMES} base={href('outcomes')} open={search.new} />
+      )}
+      {tab === 'sessions' && <SessionPlan course={course} />}
     </>
   );
 }
@@ -223,51 +226,6 @@ function Readiness({ course }: { course: CatalogCourse }) {
   );
 }
 
-// An "Edit" button and dialog for the course's editors (the coordinator and admins); nothing for anyone else.
-function Editor({
-  course,
-  param,
-  icon,
-  title,
-  description,
-  size,
-  action,
-  submitLabel,
-  children,
-}: {
-  course: CatalogCourse;
-  param: string;
-  icon: ReactNode;
-  title: string;
-  description: string;
-  size?: 'wide' | 'full';
-  action: (input: FormData) => Promise<ActionResult<unknown>>;
-  submitLabel: string;
-  children: ReactNode;
-}) {
-  if (!course.canEdit) return null;
-  return (
-    <FormDialog
-      trigger={
-        <Button variant="outline" size="sm">
-          <PencilSimpleIcon weight="duotone" /> Edit
-        </Button>
-      }
-      size={size}
-      icon={icon}
-      title={title}
-      description={description}
-      openParam={param}
-      action={action}
-      submitLabel={submitLabel}
-      successMessage="Saved."
-    >
-      <input type="hidden" name="courseId" value={course.id} />
-      {children}
-    </FormDialog>
-  );
-}
-
 function SessionPlan({ course }: { course: CatalogCourse }) {
   return (
     <Section
@@ -275,37 +233,45 @@ function SessionPlan({ course }: { course: CatalogCourse }) {
       title="Session plan"
       description="The classes in order. A teacher fills an offering's calendar from it by choosing the first date and the weekdays."
       action={
-        <Editor
-          course={course}
-          param="sessions"
-          icon={<PageIcon name="session" className="size-8" />}
-          title="Session plan"
-          description="The sessions in order, each a theory, practice or project session."
-          size="wide"
-          action={saveSessionPlan}
-          submitLabel="Save session plan"
-        >
-          <ListEditor
-            name="sessions"
-            label="Sessions"
-            noun="session"
-            initial={course.sessionPlan.map((s) => ({ text: s.topic, kind: s.kind }))}
-            kinds={SESSION_KIND_CHOICES}
-            max={CATALOG_LIMITS.sessions}
-            maxLength={CATALOG_LIMITS.sessionTopic}
-          />
-        </Editor>
+        course.canEdit && (
+          <FormDialog
+            trigger={
+              <Button variant="outline" size="sm">
+                Edit
+              </Button>
+            }
+            openParam="sessions"
+            size="wide"
+            icon={<PageIcon name="session" className="size-8" />}
+            title="Session plan"
+            description="The sessions in order, each a theory, practice or project session."
+            action={saveSessionPlan}
+            submitLabel="Save session plan"
+            successMessage="Saved."
+          >
+            <input type="hidden" name="courseId" value={course.id} />
+            <ListEditor
+              name="sessions"
+              label="Sessions"
+              noun="session"
+              initial={course.sessionPlan.map((s) => ({ text: s.topic, kind: s.kind }))}
+              kinds={SESSION_KIND_CHOICES}
+              max={CATALOG_LIMITS.sessions}
+              maxLength={CATALOG_LIMITS.sessionTopic}
+            />
+          </FormDialog>
+        )
       }
     >
       {course.sessionPlan.length === 0 ? (
         <EmptyState icon={<PageIcon name="session" className="size-8" />} text="No sessions yet." />
       ) : (
-        <ol className="surface grid gap-1.5 p-4 text-sm">
+        <ol className="grid gap-x-8 gap-y-1.5 text-sm lg:grid-cols-2">
           {course.sessionPlan.map((s, i) => (
             <li key={i} className="flex items-baseline gap-3">
               <span className="text-muted-foreground w-7 shrink-0 text-right text-xs tabular-nums">{i + 1}</span>
               <span className="min-w-0 flex-1">{s.topic}</span>
-              {s.kind !== 'theory' && <Badge variant="outline">{capitalize(s.kind)}</Badge>}
+              {s.kind !== 'theory' && <Badge variant="outline">{wordLabel(s.kind)}</Badge>}
             </li>
           ))}
         </ol>
@@ -348,66 +314,31 @@ function Programmes({ course }: { course: CatalogCourse }) {
   );
 }
 
-// The coordinator picker: search faculty by name (a GET step that keeps the dialog open), then pick one.
-async function CoordinatorDialog({ course, search }: { course: CatalogCourse; search?: string }) {
-  const matches = search ? await listFacultyMatches(search) : [];
-  const current = course.coordinator;
+function CoordinatorDialog({ course }: { course: CatalogCourse }) {
+  const { coordinator } = course;
   return (
     <FormDialog
-      trigger={
-        <Button variant="outline">
-          <PageIcon name="profile" className="size-8" /> Coordinator
-        </Button>
-      }
+      trigger={<Button variant="outline">{coordinator ? 'Change coordinator' : 'Assign coordinator'}</Button>}
       icon={<PageIcon name="profile" className="size-8" />}
       title="Course coordinator"
-      description="The faculty member who keeps this course's outcomes, mapping, syllabus and sessions up to date."
+      description="The teacher who keeps this course's outcomes, mapping, syllabus and sessions up to date."
       openParam="coordinator"
-      preface={
-        <FilterForm action={`/catalog/${course.id}`} submitLabel="Find" plain>
-          <input type="hidden" name="new" value="coordinator" />
-          <label className="grid min-w-56 flex-1 gap-1.5 text-sm font-medium">
-            Faculty name or email
-            <Input name="coord" defaultValue={search} placeholder="Goutam" minLength={2} required />
-          </label>
-        </FilterForm>
-      }
       action={setCoordinator}
       submitLabel="Save coordinator"
       successMessage="Coordinator saved."
     >
       <input type="hidden" name="courseId" value={course.id} />
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">Choose</legend>
-        {current && !matches.some((m) => m.id === current.id) && (
-          <Choice value={current.id} checked label={current.name} detail="Current coordinator" />
-        )}
-        {matches.map((m) => (
-          <Choice key={m.id} value={m.id} checked={m.id === current?.id} label={m.name} detail={contactOf(m)} />
-        ))}
-        {search && matches.length === 0 && (
-          <p className="text-muted-foreground text-sm">No faculty member matches “{search}”.</p>
-        )}
-        <Choice value="" checked={!current} label="No coordinator" detail="Only administrators can edit the course" />
-      </fieldset>
-    </FormDialog>
-  );
-}
-
-function Choice({ value, checked, label, detail }: { value: string; checked: boolean; label: string; detail: string }) {
-  return (
-    <label className="ring-border/80 has-checked:ring-primary/40 has-checked:bg-primary/4 flex cursor-pointer items-center gap-3 rounded-md px-4 py-2.5 ring-1">
-      <input
-        type="radio"
+      <PeoplePicker
         name="coordinatorId"
-        value={value}
-        defaultChecked={checked}
-        className="accent-primary size-4"
+        label="Coordinator"
+        hint="With nobody chosen, only administrators can edit the course."
+        initial={
+          coordinator ? [{ id: coordinator.id, name: coordinator.name, detail: 'Coordinator now', staff: true }] : []
+        }
+        max={1}
+        scope="heir"
+        placeholder="Search by name or e-mail"
       />
-      <span className="grid">
-        <span className="text-sm font-medium">{label}</span>
-        <span className="text-muted-foreground text-xs">{detail}</span>
-      </span>
-    </label>
+    </FormDialog>
   );
 }

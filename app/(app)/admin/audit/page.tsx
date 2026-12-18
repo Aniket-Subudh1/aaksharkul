@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import { z } from 'zod';
+import { FilterChoice } from '@/components/choice';
 import { PageSkeleton } from '@/components/page-skeleton';
 import { SlidersHorizontalIcon } from '@phosphor-icons/react/ssr';
 import { DataTable } from '@/components/data-table';
@@ -9,7 +10,6 @@ import { FilterForm } from '@/components/filter-form';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { getAuditStats, listAudit, listAuditEntities } from '@/lib/data/audit';
 import { formatDateTime } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -67,14 +67,13 @@ async function Audit({ searchParams }: { searchParams: PageProps<'/admin/audit'>
           defaultValue: filters.actorEmail,
         }}
       >
-        <NativeSelect name="entity" aria-label="Kind of record" defaultValue={filters.entity ?? ''}>
-          <NativeSelectOption value="">All records</NativeSelectOption>
-          {entities.map((e) => (
-            <NativeSelectOption key={e} value={e}>
-              {entityLabel(e)}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+        <FilterChoice
+          name="entity"
+          label="Kind of record"
+          all="All records"
+          options={entities.map((e) => ({ value: e, label: entityLabel(e) }))}
+          defaultValue={filters.entity}
+        />
         <Input name="from" type="date" aria-label="From" defaultValue={filters.from ?? ''} />
         <Input name="to" type="date" aria-label="To" defaultValue={filters.to ?? ''} />
         {/* The record and offering ids (M01) are for links from other pages; they stay out of the way until needed. */}
@@ -140,7 +139,9 @@ function Change({ before, after }: { before: unknown; after: unknown }) {
   const show = (value: unknown) => JSON.stringify(value) ?? '—';
   return (
     <details>
-      <summary className="max-w-64 cursor-pointer truncate font-mono text-xs">{show(after ?? before)}</summary>
+      <summary className="max-w-64 cursor-pointer truncate py-1 font-mono text-xs pointer-coarse:py-3">
+        {show(after ?? before)}
+      </summary>
       <dl className="mt-2 grid gap-1 font-mono text-xs break-all">
         {before !== undefined && (
           <div>
