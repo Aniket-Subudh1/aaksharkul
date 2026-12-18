@@ -23,8 +23,28 @@ const LABEL = 'font-size:13px;font-weight:400';
 const TABLE = 'role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"';
 const SIGN_OFF = `\n\n—\n${BRAND.product} · ${BRAND.legal}\n`;
 
-// The workspace an e-mail to its students comes from (M19 T7b): its name and its kind's building at the top.
-export type School = { name: string; kind: WorkspaceKind };
+// The workspace an e-mail to its students comes from (M19 T7b): its name and its kind's building at the top. M20
+// (SMP-11): its own logo in place of the building, and where to ask at the foot, once it has set them.
+export type School = { name: string; kind: WorkspaceKind; logo?: string | null; contact?: string | null };
+
+// `logoHref` is the logo's lasting address (the workspace's own address leads to the picture), used only when it has one.
+export function schoolLook(
+  workspace: {
+    name: string;
+    kind: WorkspaceKind;
+    brand?: { logoKey?: string | null; email?: string | null; whatsapp?: string | null } | null;
+  },
+  logoHref: string,
+): School {
+  const { brand } = workspace;
+  const ways = [brand?.email, brand?.whatsapp && `WhatsApp ${brand.whatsapp}`].filter((way) => Boolean(way));
+  return {
+    name: workspace.name,
+    kind: workspace.kind,
+    logo: brand?.logoKey ? logoHref : null,
+    contact: ways.length > 0 ? ways.join(' · ') : null,
+  };
+}
 
 // `origin` is the LMS's address, taken from the email's own link, for the mark beside the wordmark (as on the
 // sign-in screens); a client that blocks images still shows the wordmark. T7b: an e-mail to a workspace's students shows
@@ -49,7 +69,7 @@ function layout(mail: {
     `<table ${TABLE} style="max-width:560px">` +
     '<tr><td style="padding:0 2px 16px"><table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>' +
     (school
-      ? `<td style="padding-right:10px;vertical-align:middle"><img src="${escapeHtml(mail.origin)}/art/tile-${school.kind}.webp" width="32" height="32" alt="" style="display:block;border:0"></td>` +
+      ? `<td style="padding-right:10px;vertical-align:middle"><img src="${escapeHtml(school.logo ?? `${mail.origin}/art/tile-${school.kind}.webp`)}" width="32" height="32" alt="" style="display:block;border:0;border-radius:8px"></td>` +
         `<td style="vertical-align:middle;font-size:17px;font-weight:600;line-height:1.2;color:${INK}">${escapeHtml(school.name)}</td>`
       : `<td style="padding-right:10px;vertical-align:middle"><img src="${escapeHtml(mail.origin)}/brand/logo-email.png" width="28" height="28" alt="" style="display:block;border:0"></td>` +
         '<td style="vertical-align:middle;line-height:1.3">' +
@@ -62,6 +82,7 @@ function layout(mail: {
     mail.body +
     '</td></tr>' +
     `<tr><td style="padding:18px 12px 0;font-size:12px;line-height:1.6;${MUTED};text-align:center">` +
+    (school?.contact ? `Questions? ${escapeHtml(school.contact)}<br>` : '') +
     (school ? `Powered by ${BRAND.product} · ${BRAND.legal}` : `${BRAND.legal}<br>Sent by ${BRAND.product}`) +
     '</td></tr>' +
     '</table></td></tr></table></body></html>'

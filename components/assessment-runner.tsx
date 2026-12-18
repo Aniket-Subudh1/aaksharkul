@@ -44,6 +44,7 @@ import {
   addSnapshot,
   enterSection,
   flagItem,
+  gradePreview,
   proctorBeat,
   runCode,
   saveAnswer,
@@ -292,7 +293,7 @@ function useProctor(
   }
 
   async function beat() {
-    if (stopped.current) return;
+    if (stopped.current || attempt.preview) return;
     if (sending.current) {
       again.current = true;
       return;
@@ -569,6 +570,7 @@ export function AssessmentRunner({
   const item: Item | undefined = visible[Math.min(at, visible.length - 1)];
 
   function keepOnDevice(itemId: string, payload: Payload | null) {
+    if (attempt.preview) return;
     const pending: Record<string, Payload> = backup ? JSON.parse(backup) : {};
     if (payload) pending[itemId] = payload;
     else delete pending[itemId];
@@ -589,6 +591,7 @@ export function AssessmentRunner({
     latest.current.delete(itemId);
     const seconds = Math.min(600, spent.current.get(itemId) ?? 0);
     spent.current.delete(itemId);
+    if (attempt.preview) return;
     setSaving((s) => ({ ...s, [itemId]: 'saving' }));
     const result = await saveAnswer({ submissionId: attempt.submissionId, itemId, answer: payload, spentSec: seconds });
     if (result.ok) {
@@ -660,7 +663,9 @@ export function AssessmentRunner({
   async function moveTo(to: string, index = 0) {
     leaveQuestion();
     await flush();
-    const result = await enterSection({ submissionId: attempt.submissionId, sectionId: to });
+    const result = attempt.preview
+      ? { ok: true as const }
+      : await enterSection({ submissionId: attempt.submissionId, sectionId: to });
     if (!result.ok) {
       setNotice(result.message);
       router.refresh();
@@ -687,7 +692,7 @@ export function AssessmentRunner({
       else next.delete(itemId);
       return next;
     });
-    void flagItem({ submissionId: attempt.submissionId, itemId, flagged: on });
+    if (!attempt.preview) void flagItem({ submissionId: attempt.submissionId, itemId, flagged: on });
   };
 
   // Once only: the Submit button and the timer may both get here.
@@ -700,6 +705,18 @@ export function AssessmentRunner({
     proctor.stop();
     setHandingIn(true);
     startTransition(async () => {
+      if (attempt.preview) {
+        const graded = await gradePreview({
+          assessmentId: attempt.assessmentId,
+          answers: Object.entries(answers).map(([itemId, answer]) => ({ itemId, answer })),
+        });
+        setClosed(
+          graded.ok
+            ? `Your answers were not kept. They would have got ${graded.data.marks} of ${graded.data.maxMarks} marks${graded.data.toMark > 0 ? `, with ${graded.data.toMark} ${graded.data.toMark === 1 ? 'answer' : 'answers'} left for a person to mark` : ''}.`
+            : graded.message,
+        );
+        return;
+      }
       const handed = await submitAttempt({ submissionId: attempt.submissionId });
       writeStore(backupKey, null);
       // T7b: on a shared computer the browser was signed out; the sign-in page opens as a page load.
@@ -806,7 +823,11 @@ export function AssessmentRunner({
       <div className="grid min-h-dvh place-items-center p-4">
         <div className="surface grid max-w-md gap-3 p-6 text-center">
           <h1 className="font-display text-xl">{closed}</h1>
-          <p className="text-muted-foreground text-sm">Your marks appear on the test’s page once they are published.</p>
+          {!attempt.preview && (
+            <p className="text-muted-foreground text-sm">
+              Your marks appear on the test’s page once they are published.
+            </p>
+          )}
           <Button onClick={() => router.replace(summary)}>Back to the test</Button>
         </div>
       </div>

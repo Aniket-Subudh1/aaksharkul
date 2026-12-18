@@ -36,7 +36,7 @@ type Action = (input: FormData) => Promise<ActionResult<unknown>>;
 type Confirm = { title: string; message: string; confirmLabel: string; destructive?: boolean };
 
 export type RowMenuItem =
-  | { kind: 'link'; label: string; href: string; icon?: ReactNode }
+  | { kind: 'link'; label: string; href: string; icon?: ReactNode; newTab?: boolean }
   | {
       kind: 'action';
       label: string;
@@ -144,7 +144,7 @@ export function RowMenu({
               if (item.kind === 'link') {
                 return (
                   <DropdownMenuItem key={i} asChild>
-                    <Link href={item.href} scroll={false}>
+                    <Link href={item.href} scroll={false} target={item.newTab ? '_blank' : undefined}>
                       {item.icon}
                       {item.label}
                     </Link>

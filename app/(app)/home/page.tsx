@@ -24,6 +24,15 @@ import {
 } from '@phosphor-icons/react/ssr';
 import type { Icon } from '@phosphor-icons/react';
 import { z } from 'zod';
+import { postNotice } from './actions';
+import { Field, FieldErrors } from '@/components/action-form';
+import { Choice, Several } from '@/components/choice';
+import { PageNav } from '@/components/data-table';
+import { FormDialog } from '@/components/form-dialog';
+import { RichTextEditor } from '@/components/rich-text-editor';
+import { RichTextView } from '@/components/rich-text-view';
+import { SidePanel } from '@/components/side-panel';
+import { Input } from '@/components/ui/input';
 import {
   AreaChart,
   ColumnChart,
@@ -50,7 +59,9 @@ import { Welcome } from '@/components/welcome';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { listToGrade, type ToGradeRow } from '@/lib/data/assessments';
+import { listNotices, type AnnouncementRow } from '@/lib/data/announcements';
 import { listContinueLearning } from '@/lib/data/content';
+import { listGroups, type GroupRow } from '@/lib/data/groups';
 import { getHomeEngagement, type EngagementCourse } from '@/lib/data/engagement-views';
 import {
   getLearningBoard,
@@ -80,6 +91,7 @@ import {
 } from '@/lib/data/classroom';
 import { calendarGrid, heatOf, heatScaled, niceTicks } from '@/lib/domain/activity';
 import { hrefOn } from '@/lib/domain/modules';
+import { plainText } from '@/lib/domain/rich-text';
 import { wordsFor } from '@/lib/domain/words';
 import { istDayKey } from '@/lib/domain/time';
 import { cn } from '@/lib/cn';
@@ -87,7 +99,9 @@ import { env } from '@/lib/env';
 import type { ModuleKey } from '@/lib/schemas/modules';
 import type { Permission } from '@/lib/schemas/permissions';
 import { OFFERING_NEEDS, type OfferingNeed } from '@/lib/schemas/structure';
-import { formatDate, formatLongDate, formatTime, NEED_LABEL } from '@/lib/format';
+import { formatDate, formatDateTime, formatLongDate, formatTime, NEED_LABEL } from '@/lib/format';
+import { objectId, page as pageParam } from '@/lib/schemas/common';
+import { MAX_NOTICE_GROUPS } from '@/lib/schemas/workspace';
 
 export const metadata: Metadata = { title: 'Dashboard' };
 
@@ -126,7 +140,13 @@ type Attention = {
 };
 
 // `day`: the day of this week the calendar shows.
-const Search = z.object({ day: z.iso.date().optional().catch(undefined) });
+const Search = z.object({
+  day: z.iso.date().optional().catch(undefined),
+  notices: z.literal('1').optional().catch(undefined),
+  // A notice in the bell or an e-mail opens the panel.
+  notice: objectId.optional().catch(undefined),
+  page: pageParam,
+});
 
 export default function HomePage({ searchParams }: PageProps<'/home'>) {
   return <Home searchParams={searchParams} />;
@@ -152,7 +172,9 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
   const oversees = scoped && (viewer.permissions.has('courses.view') || viewer.permissions.has('courses.manage'));
   const on = (key: ModuleKey) => viewerHas(viewer, key);
   const words = wordsFor(viewer.workspace?.kind ?? 'university');
-  const { day } = Search.parse(await searchParams);
+  const { day, notices: all, notice, page } = Search.parse(await searchParams);
+  const allNotices = Boolean(all || notice);
+  const sends = viewer.permissions.has('notices.send');
   const [
     summary,
     offerings,
@@ -165,6 +187,9 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     teachingBoard,
     learningBoard,
     workspace,
+    notices,
+    groups,
+    noticePanel,
   ] = await Promise.all([
     admin || learns || faculty ? getHomeSummary() : null,
     admin ? listMyOfferings(1, {}) : null,
@@ -177,7 +202,13 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     faculty ? getTeachingBoard() : null,
     learns ? getLearningBoard() : null,
     admin && !faculty && !learns ? getWorkspaceLearning() : null,
+    viewer.workspace ? listNotices({ page: 1, size: NOTICES }) : null,
+    sends && viewer.permissions.has('members.view') ? listGroups() : [],
+    allNotices && viewer.workspace ? listNotices({ page, size: NOTICE_PAGE }) : null,
   ]);
+  const noticeCard = notices && (sends || notices.total > 0) && (
+    <Notices notices={notices} groups={groups} sends={sends} />
+  );
   // A teacher's board needs a course to teach; a head of department who teaches none keeps the department's cards.
   const teaches = faculty && engagement.teaching.length > 0 && teachingBoard !== null;
   const now = new Date();
@@ -248,6 +279,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
           />
         </section>
       )}
+      {(teaches || learns || viewer.learner) && Boolean(notices?.total) && noticeCard}
       {teaches && teachingBoard ? (
         <TeacherBoard
           board={teachingBoard}
@@ -268,6 +300,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
         />
       ) : null}
       {teaches && oversees && on('engagement') && <DepartmentLow rows={engagement.department} />}
+      {(teaches || learns || viewer.learner) && notices?.total === 0 && noticeCard}
       {viewer.learner && !learns && school && (
         <p className="surface text-muted-foreground p-6 text-sm">
           You have no courses here yet. When {school.name} adds you to one, it will be here.
@@ -286,6 +319,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
           )}
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
             <div className="grid min-w-0 gap-4">
+              {noticeCard}
               {workspace && <WorkspaceLearningCards learning={workspace} today={istDayKey(now)} />}
               {oversees && <NeedsAttention rows={[]} hod />}
               {oversees && on('engagement') && <DepartmentLow rows={engagement.department} />}
@@ -307,7 +341,128 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
           </div>
         </>
       )}
+      {noticePanel && (
+        <SidePanel title="Notices" description={school?.name} closeHref="/home">
+          {noticePanel.rows.length === 0 && <p className="text-muted-foreground text-sm">No notices yet.</p>}
+          {noticePanel.rows.map((post) => (
+            <article key={post.id} className="grid gap-2 border-b pb-5 last:border-0">
+              <h3 className="text-base font-semibold">{post.title}</h3>
+              <p className="text-muted-foreground text-sm">
+                {post.author} · {formatDateTime(post.createdAt)}
+              </p>
+              {post.body && <RichTextView doc={post.body} />}
+            </article>
+          ))}
+          {noticePanel.total > NOTICE_PAGE && (
+            <PageNav
+              shown={noticePanel.rows.length}
+              total={noticePanel.total}
+              page={page}
+              pageSize={NOTICE_PAGE}
+              query={{ notices: '1' }}
+              path="/home"
+            />
+          )}
+        </SidePanel>
+      )}
     </div>
+  );
+}
+
+// How many notices Home shows, and its panel a page.
+const NOTICES = 3;
+const NOTICE_PAGE = 10;
+
+// M20 (SMP-14, §4.10): the workspace's notices, newest first; whoever may send one posts it here, to everyone or to
+// some groups (shown only while "Some groups" is chosen, by CSS; the server checks either way).
+function Notices({
+  notices,
+  groups,
+  sends,
+}: {
+  notices: { rows: AnnouncementRow[]; total: number };
+  groups: GroupRow[];
+  sends: boolean;
+}) {
+  return (
+    <Card
+      title="Notices"
+      aside={
+        sends && (
+          <FormDialog
+            trigger={
+              <Button size="sm" variant="outline">
+                Post a notice
+              </Button>
+            }
+            icon={<PageIcon name="notifications" className="size-8" />}
+            title="Post a notice"
+            description="They find it on their Home, in the bell and by e-mail."
+            action={postNotice}
+            submitLabel="Post notice"
+            successMessage="Posted. Everyone it is for is being told."
+          >
+            <div className="group/notice grid gap-5">
+              <Choice
+                name="to"
+                label="To"
+                options={[
+                  { value: 'everyone', label: 'Everyone' },
+                  ...(groups.length > 0 ? [{ value: 'groups', label: 'Some groups', flag: true }] : []),
+                ]}
+                defaultValue="everyone"
+              />
+              {groups.length > 0 && (
+                <div className="hidden group-has-[[data-flag]:is(:checked,[data-state=checked])]/notice:block">
+                  <Several
+                    name="groupIds[]"
+                    label="Groups"
+                    hint={`Up to ${MAX_NOTICE_GROUPS}.`}
+                    optional
+                    options={groups.map((g) => ({
+                      value: g.id,
+                      label: g.name,
+                      detail: `${g.people} ${g.people === 1 ? 'student' : 'students'}`,
+                    }))}
+                  />
+                </div>
+              )}
+              <Field name="title" label="Title">
+                <Input name="title" required minLength={3} maxLength={120} autoComplete="off" />
+              </Field>
+              <div className="grid gap-2">
+                <span className="text-sm font-medium">Message</span>
+                <RichTextEditor name="body" placeholder="Write the notice…" />
+                <FieldErrors name="body" />
+              </div>
+            </div>
+          </FormDialog>
+        )
+      }
+    >
+      {notices.rows.length === 0 ? (
+        <Empty text="No notices yet. Post one to tell every student at once." />
+      ) : (
+        <ul className="grid divide-y">
+          {notices.rows.map((post) => (
+            <li key={post.id} className="py-3 first:pt-0 last:pb-0">
+              <Link href="/home?notices=1" scroll={false} className="group grid min-w-0 gap-0.5">
+                <span className="text-[0.9375rem] font-semibold group-hover:underline">{post.title}</span>
+                <span className="text-muted-foreground line-clamp-2 text-sm">{plainText(post.body)}</span>
+                <span className="text-muted-foreground mt-0.5 text-[0.8125rem]">
+                  {post.author} · {formatDateTime(post.createdAt)}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {notices.total > notices.rows.length && (
+        <Link href="/home?notices=1" scroll={false} className="more-link justify-self-start">
+          See all {notices.total} notices
+        </Link>
+      )}
+    </Card>
   );
 }
 

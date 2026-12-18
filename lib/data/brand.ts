@@ -54,3 +54,14 @@ export async function logoUrlHere(): Promise<string> {
   if (workspace.brand?.logoKey) return presignDownload(workspace.brand.logoKey, 'logo');
   return workspaceUrl(workspace.slug, `/art/tile-${workspace.kind}.webp`);
 }
+
+// M20 (§4.8): where a member of the workspace asks for help: its e-mail for questions, else the Owner's, and its
+// WhatsApp number.
+export async function getHelp(): Promise<{ name: string; email: string | null; whatsapp: string | null }> {
+  await requireViewer('member');
+  await db();
+  const workspace = await Workspace.findById(await workspaceInScope(), { name: 1, brand: 1, ownerId: 1 }).lean();
+  if (!workspace) throw new Error('The workspace in scope is missing.');
+  const email = workspace.brand?.email ?? (await User.findById(workspace.ownerId, { email: 1 }).lean())?.email ?? null;
+  return { name: workspace.name, email, whatsapp: workspace.brand?.whatsapp ?? null };
+}

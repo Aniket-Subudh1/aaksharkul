@@ -27,15 +27,21 @@ import {
   VideoCameraIcon,
 } from '@phosphor-icons/react/ssr';
 import type { Icon } from '@phosphor-icons/react';
+import { z } from 'zod';
 import {
   addLessonNotes,
+  answerQuestion,
+  askQuestion,
   clearLessonThumb,
   completeLesson,
   deleteLesson,
+  hideQuestion,
   removeLessonNote,
   replaceLessonFile,
   setLessonPublished,
   setLessonThumb,
+  showQuestion,
+  takeBackQuestion,
   updateLesson,
 } from '../actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
@@ -53,7 +59,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
+import { Textarea } from '@/components/ui/textarea';
 import { VideoPlayer } from '@/components/video-player';
+import { PageNav } from '@/components/data-table';
 import {
   getContent,
   getLesson,
@@ -63,10 +71,12 @@ import {
   type LessonActivity,
   type LessonDetail,
 } from '@/lib/data/content';
+import { listLessonQuestions, type QuestionRow } from '@/lib/data/lesson-questions';
 import { getSettings } from '@/lib/data/settings';
 import { cn } from '@/lib/cn';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { formatBytes, formatDate, formatDateTime, formatDuration, formatPct } from '@/lib/format';
+import { page as pageParam } from '@/lib/schemas/common';
 import { MAX_NOTES, type LessonKind } from '@/lib/schemas/content';
 
 export const metadata: Metadata = { title: 'Lesson' };
@@ -78,13 +88,26 @@ const KIND: Record<LessonKind, { label: string; icon: PageIconName; glyph: Icon 
   quiz: { label: 'Quiz', icon: 'quiz', glyph: ListChecksIcon },
 };
 
-export default function LessonPage({ params }: PageProps<'/courses/[offeringId]/content/[lessonId]'>) {
-  return <LessonView params={params} />;
+export default function LessonPage({ params, searchParams }: PageProps<'/courses/[offeringId]/content/[lessonId]'>) {
+  return <LessonView params={params} searchParams={searchParams} />;
 }
 
-async function LessonView({ params }: { params: PageProps<'/courses/[offeringId]/content/[lessonId]'>['params'] }) {
+const Search = z.object({
+  questions: pageParam,
+  // M20 (SMP-13, §4.11): whoever teaches or builds the course walks through it as a student meets it.
+  as: z.literal('student').optional().catch(undefined),
+});
+
+async function LessonView({
+  params,
+  searchParams,
+}: {
+  params: PageProps<'/courses/[offeringId]/content/[lessonId]'>['params'];
+  searchParams: PageProps<'/courses/[offeringId]/content/[lessonId]'>['searchParams'];
+}) {
   await connection();
   const { offeringId, lessonId } = await params;
+  const { questions: page, as } = Search.parse(await searchParams);
   // M18: a student's progress is asked for beside the rest (it is null for anyone else, at no extra read).
   const [lesson, content, { completePct }, progress] = await Promise.all([
     getLesson(offeringId, lessonId),
@@ -98,6 +121,31 @@ async function LessonView({ params }: { params: PageProps<'/courses/[offeringId]
     if (content.access === 'build') notFound();
     redirect(`${assessmentPath(offeringId, quizId)}${content.canTeach ? '/edit' : ''}`);
   }
+  if (as === 'student' && content.access !== 'learn') {
+    return (
+      <>
+        <p
+          role="status"
+          className="bg-foreground text-background mb-4 rounded-2xl px-5 py-3 text-[0.9375rem] font-medium"
+        >
+          You are seeing this as a student. Nothing you do here is kept.
+        </p>
+        <Player lesson={lesson} content={content} completePct={completePct} pct={0} questions={null} preview />
+      </>
+    );
+  }
+  // Whoever only builds the course is told nothing of its students, their questions included.
+  const asked = content.access === 'build' || !lesson.published ? null : await listLessonQuestions(lesson.id, page);
+  const questions = asked && (
+    <Questions
+      asked={asked}
+      page={page}
+      lessonId={lesson.id}
+      path={`/courses/${offeringId}/content/${lesson.id}`}
+      student={content.access === 'learn'}
+      teacher={content.canTeach || content.access === 'assist'}
+    />
+  );
   if (content.access === 'learn') {
     return (
       <Player
@@ -105,11 +153,12 @@ async function LessonView({ params }: { params: PageProps<'/courses/[offeringId]
         content={content}
         completePct={completePct}
         pct={progress && progress.published > 0 ? (100 * progress.completed) / progress.published : 0}
+        questions={questions}
       />
     );
   }
   const activity = (await getLessonActivity(offeringId, [lesson.id])).get(lesson.id) ?? { opened: 0, done: 0 };
-  return <Editor lesson={lesson} content={content} activity={activity} />;
+  return <Editor lesson={lesson} content={content} activity={activity} questions={questions} />;
 }
 
 const fileSrc = (key: string) => `/api/files/${key}`;
@@ -128,7 +177,17 @@ const position = (content: Content, lessonId: string) => {
 
 // --- Teacher, administrator; read-only for a head of department (design "Editor A", 17 Oct 2026) ---
 
-function Editor({ lesson, content, activity }: { lesson: LessonDetail; content: Content; activity: LessonActivity }) {
+function Editor({
+  lesson,
+  content,
+  activity,
+  questions,
+}: {
+  lesson: LessonDetail;
+  content: Content;
+  activity: LessonActivity;
+  questions: ReactNode;
+}) {
   const { offeringId, canTeach } = content;
   const { unit } = position(content, lesson.id);
   const ids = (
@@ -166,6 +225,7 @@ function Editor({ lesson, content, activity }: { lesson: LessonDetail; content: 
               </p>
             )}
           </section>
+          {questions}
         </div>
 
         <div className="grid gap-4">
@@ -569,14 +629,20 @@ function Player({
   content,
   completePct,
   pct,
+  questions,
+  preview = false,
 }: {
   lesson: LessonDetail;
   content: Content;
   completePct: number;
   pct: number;
+  questions: ReactNode;
+  // Seen by whoever teaches as a student would: drafts are marked, and nothing is kept.
+  preview?: boolean;
 }) {
   const { offeringId } = content;
   const base = `/courses/${offeringId}/content`;
+  const as = preview ? '?as=student' : '';
   const { previous, next, unit, moduleIndex, inModule } = position(content, lesson.id);
   const poster = lesson.thumbKey ?? lesson.frameKey;
   const video = lesson.kind === 'video' && lesson.fileKey;
@@ -599,7 +665,7 @@ function Player({
           to ? (
             <Link
               key={label}
-              href={`${base}/${to.id}`}
+              href={`${base}/${to.id}${as}`}
               aria-label={`${label}: ${to.title}`}
               className={cn(
                 'grid size-9 place-items-center rounded-full border transition-colors outline-none *:col-start-1 *:row-start-1 focus-visible:ring-[3px]',
@@ -655,7 +721,7 @@ function Player({
                       className="relative not-last:before:absolute not-last:before:top-8 not-last:before:-bottom-2 not-last:before:left-[1.1875rem] not-last:before:border-l not-last:before:border-dashed"
                     >
                       <Link
-                        href={`${base}/${l.id}`}
+                        href={`${base}/${l.id}${as}`}
                         aria-current={here ? 'page' : undefined}
                         className={cn(
                           'hover:bg-muted/60 relative flex items-start gap-3 rounded-lg px-2 py-2 text-[0.9375rem] transition-colors',
@@ -679,7 +745,14 @@ function Player({
                           )}
                           <span className="sr-only">{l.completed ? 'Done' : 'Not done'}</span>
                         </span>
-                        <span className="min-w-0 flex-1">{l.title}</span>
+                        <span className="min-w-0 flex-1">
+                          {l.title}
+                          {preview && !l.published && (
+                            <span className="text-muted-foreground block text-[0.8125rem] font-normal">
+                              Draft: students do not see this
+                            </span>
+                          )}
+                        </span>
                         <span className="text-muted-foreground text-[0.8125rem] font-normal whitespace-nowrap tabular-nums">
                           {l.durationSec ? formatDuration(l.durationSec) : KIND[l.kind].label}
                         </span>
@@ -699,7 +772,7 @@ function Player({
           <section aria-label={lesson.title} className="bg-foreground grid gap-4 rounded-2xl p-3 text-white sm:p-5">
             {heading(true)}
             <VideoPlayer
-              lessonId={lesson.id}
+              lessonId={preview ? undefined : lesson.id}
               src={fileSrc(video)}
               lowSrc={lesson.transcode === 'ready' && lesson.lowKey ? fileSrc(lesson.lowKey) : null}
               poster={poster ? fileSrc(poster) : undefined}
@@ -731,7 +804,7 @@ function Player({
                     <ArrowSquareOutIcon /> {lesson.kind === 'document' ? 'Open PDF' : 'Open link'}
                   </a>
                 </Button>
-                {lesson.completedAt ? (
+                {preview ? null : lesson.completedAt ? (
                   <Badge variant="success">Done</Badge>
                 ) : (
                   <ActionForm action={completeLesson} submitLabel="Mark as done" submitIcon={<CheckIcon />}>
@@ -775,6 +848,7 @@ function Player({
             </ul>
           )}
         </section>
+        {questions}
       </div>
 
       <div className="grid content-start gap-4.5 lg:col-start-2 xl:col-start-3">
@@ -837,5 +911,125 @@ function Player({
         )}
       </div>
     </div>
+  );
+}
+
+// M20 (SMP-12, §4.9): questions under a published lesson. A student asks and sees their own and the answered ones, as
+// "A student asked"; whoever teaches answers, and may hide any. Newest first, ten a page.
+function Questions({
+  asked,
+  page,
+  lessonId,
+  path,
+  student,
+  teacher,
+}: {
+  asked: { rows: QuestionRow[]; total: number };
+  page: number;
+  lessonId: string;
+  path: string;
+  student: boolean;
+  teacher: boolean;
+}) {
+  return (
+    <section aria-label="Questions" className="surface grid gap-4 p-5">
+      <h2 className="text-base font-semibold">Questions</h2>
+      {student && (
+        <ActionForm
+          action={askQuestion}
+          submitLabel="Ask"
+          successMessage="Asked. You get a notice when it is answered."
+        >
+          <input type="hidden" name="lessonId" value={lessonId} />
+          <Field name="text" label="Ask a question about this lesson" hint="Your teacher will see this.">
+            <Textarea name="text" required minLength={3} maxLength={1000} rows={3} />
+          </Field>
+        </ActionForm>
+      )}
+      {asked.rows.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {student ? 'No questions yet.' : 'No questions yet. Students ask them here.'}
+        </p>
+      ) : (
+        <ul className="grid divide-y">
+          {asked.rows.map((q) => (
+            <li key={q.id} className="grid gap-2.5 py-4 first:pt-0 last:pb-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-muted-foreground text-[0.8125rem]">
+                  {q.mine ? 'You asked' : (q.asker ?? 'A student asked')} · {formatDateTime(q.createdAt)}
+                </span>
+                {q.waiting && <Badge variant="secondary">Waiting for an answer</Badge>}
+                {q.hidden && <Badge variant="outline">Hidden</Badge>}
+              </div>
+              <p className="text-[0.9375rem] whitespace-pre-line">{q.text}</p>
+              {q.replies.map((r, i) => (
+                <div key={i} className="bg-muted/60 grid gap-1 rounded-xl px-3.5 py-2.5">
+                  <span className="text-muted-foreground text-[0.8125rem]">
+                    {r.staff ? (r.by ?? 'Teacher') : q.mine ? 'You' : (r.by ?? 'The student')} · {formatDateTime(r.at)}
+                  </span>
+                  <p className="text-[0.9375rem] whitespace-pre-line">{r.text}</p>
+                </div>
+              ))}
+              {(teacher || q.mine) && (
+                <details className="group/reply">
+                  <summary className="text-brand-ink w-fit cursor-pointer list-none py-1 text-sm font-medium pointer-coarse:py-3 [&::-webkit-details-marker]:hidden">
+                    {teacher ? (q.replies.length > 0 ? 'Reply' : 'Answer') : 'Ask further'}
+                  </summary>
+                  <div className="pt-2">
+                    <ActionForm
+                      action={teacher ? answerQuestion : askQuestion}
+                      submitLabel={teacher ? 'Answer' : 'Send'}
+                      submitSize="sm"
+                      successMessage="Sent."
+                    >
+                      <input type="hidden" name="questionId" value={q.id} />
+                      <Field name="text" label={teacher ? 'Your answer' : 'Your question'}>
+                        <Textarea name="text" required maxLength={2000} rows={3} />
+                      </Field>
+                    </ActionForm>
+                  </div>
+                </details>
+              )}
+              {(teacher || (q.mine && q.replies.length === 0)) && (
+                <div className="flex flex-wrap gap-2">
+                  {teacher && (
+                    <ActionForm
+                      action={q.hidden ? showQuestion : hideQuestion}
+                      submitLabel={q.hidden ? 'Show to students' : 'Hide from students'}
+                      submitVariant="outline"
+                      submitSize="sm"
+                    >
+                      <input type="hidden" name="questionId" value={q.id} />
+                    </ActionForm>
+                  )}
+                  {q.mine && q.replies.length === 0 && (
+                    <ActionForm
+                      action={takeBackQuestion}
+                      submitLabel="Take back"
+                      submitVariant="outline"
+                      submitSize="sm"
+                      confirm={{ title: 'Take back your question?', message: 'Nobody has answered it yet.' }}
+                    >
+                      <input type="hidden" name="questionId" value={q.id} />
+                    </ActionForm>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {asked.total > 10 && (
+        <PageNav
+          shown={asked.rows.length}
+          total={asked.total}
+          page={page}
+          pageSize={10}
+          param="questions"
+          query={{}}
+          path={path}
+        />
+      )}
+    </section>
   );
 }

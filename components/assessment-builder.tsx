@@ -9,6 +9,7 @@ import {
   ChecksIcon,
   DatabaseIcon,
   EnvelopeSimpleIcon,
+  EyeIcon,
   LockIcon,
   LockSimpleIcon,
   PaperPlaneTiltIcon,
@@ -251,6 +252,20 @@ export async function AssessmentBuilder({
               >
                 {ref}
               </ActionForm>
+            )}
+            {b.canEdit && b.assessment.items.length > 0 && (
+              <RowMenu
+                label={a.title}
+                items={[
+                  {
+                    kind: 'link',
+                    label: 'See it as a student',
+                    href: `${b.path}/preview`,
+                    icon: <EyeIcon />,
+                    newTab: true,
+                  },
+                ]}
+              />
             )}
           </div>
         </div>

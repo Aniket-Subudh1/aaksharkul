@@ -9,6 +9,7 @@ import {
   meetingEmail,
   resetEmail,
   learnerCodeEmail,
+  schoolLook,
   signupCodeEmail,
   deviceCodeEmail,
   studentInvitationEmail,
@@ -82,6 +83,34 @@ describe('email templates', () => {
     expect(mail.html).toContain('Powered by Aaksharkul');
     expect(mail.html).toMatch(/user-select:all">482913</);
     expect(mail.text).toContain('Back to sign-in: http://asha.localhost:3000/login?otp=1');
+  });
+
+  it("shows the workspace's own logo and where to ask, once it has set them (M20, SMP-11)", () => {
+    const logo = 'http://asha.localhost:3000/api/address/logo';
+    const school = schoolLook(
+      {
+        name: "Asha's Spoken English",
+        kind: 'individual',
+        brand: { logoKey: 'logos/a.png', email: 'asha@example.com', whatsapp: '+919812345678' },
+      },
+      logo,
+    );
+    expect(school).toEqual({
+      name: "Asha's Spoken English",
+      kind: 'individual',
+      logo,
+      contact: 'asha@example.com · WhatsApp +919812345678',
+    });
+    const mail = learnerCodeEmail({ to: 'riya@example.com', code: '482913', school, link: `${logo}?x` });
+    expect(mail.html).toContain(logo);
+    expect(mail.html).not.toContain('tile-individual.webp');
+    expect(mail.html).toContain('Questions? asha@example.com · WhatsApp +919812345678');
+    expect(schoolLook({ name: 'Plain', kind: 'institute', brand: null }, logo)).toEqual({
+      name: 'Plain',
+      kind: 'institute',
+      logo: null,
+      contact: null,
+    });
   });
 
   it('invites a student from their workspace to its address, with no password to choose (M19 T7b)', () => {

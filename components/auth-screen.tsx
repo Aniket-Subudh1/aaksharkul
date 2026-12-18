@@ -29,7 +29,7 @@ export function AuthScreen({
   credit,
   children,
 }: {
-  school?: { name: string; kind: WorkspaceKind } | null;
+  school?: { name: string; kind: WorkspaceKind; logo?: string | null } | null;
   art?: ReactNode;
   words: [string, string];
   strip?: string;

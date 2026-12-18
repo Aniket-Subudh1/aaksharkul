@@ -5,7 +5,8 @@ import { ArrowRightIcon, PlayIcon, PlusIcon, TrashIcon, VideoCameraIcon } from '
 import { z } from 'zod';
 import { renameCourse } from '../actions';
 import { deleteAnnouncement, postAnnouncement, restoreAnnouncement } from './actions';
-import { Field, FieldErrors } from '@/components/action-form';
+import { answerQuestion } from './content/actions';
+import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { Sparkline, StatTile } from '@/components/charts';
 import { Checklist } from '@/components/checklist';
 import { BloomChip } from '@/components/bloom-chip';
@@ -25,6 +26,7 @@ import { SidePanel } from '@/components/side-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Progress } from '@/components/ui/progress';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
@@ -46,6 +48,7 @@ import {
   type NextUp,
 } from '@/lib/data/classroom';
 import { getJoinLink } from '@/lib/data/join';
+import { listWaitingQuestions } from '@/lib/data/lesson-questions';
 import type { ReadinessKey } from '@/lib/domain/catalog';
 import type { CourseChecklist } from '@/lib/domain/course-checklist';
 import { plainText } from '@/lib/domain/rich-text';
@@ -59,6 +62,8 @@ const Search = z.object({
   announcements: z.literal('1').optional().catch(undefined),
   // A notice in the bell opens the panel on its own post.
   announcement: objectId.optional().catch(undefined),
+  // The questions waiting for an answer, in a panel.
+  questions: z.literal('1').optional().catch(undefined),
   page: pageParam.catch(1),
 });
 
@@ -80,7 +85,7 @@ async function Overview({
 }) {
   await connection();
   const { offeringId } = await params;
-  const { new: open, announcements, announcement, page } = Search.parse(await searchParams);
+  const { new: open, announcements, announcement, questions, page } = Search.parse(await searchParams);
   const viewer = await requireViewer('member');
   const classroom = await getClassroom(offeringId);
   const { access, canTeach, status } = classroom;
@@ -90,19 +95,22 @@ async function Overview({
   // Whoever only builds the course's lessons is told nothing of its people, its announcements included.
   const build = access === 'build';
   const panel = Boolean(announcements || announcement) && !build;
-  const [course, setup, progress, nextUp, cls, checklist, numbers, content, link, posts, all] = await Promise.all([
-    structure ? getOfferingCourse(offeringId) : null,
-    structure ? getCourseSetup(offeringId) : null,
-    getMyProgress(offeringId),
-    !build && (structure || viewerHas(viewer, 'live')) ? getNextUp(offeringId) : null,
-    structure && !build ? getClassProgress(offeringId) : null,
-    !structure && draft && canTeach ? getCourseChecklist(offeringId) : null,
-    !structure && !draft && !learner && !build ? getCourseNumbers(offeringId) : null,
-    !structure && !learner ? getContent(offeringId) : null,
-    !structure && canTeach ? getJoinLink(offeringId) : null,
-    build || draft ? null : listAnnouncements(offeringId, { page: 1, size: SHOWN }),
-    panel ? listAnnouncements(offeringId, { page, size: pageSize }) : null,
-  ]);
+  const answers = (canTeach || access === 'assist') && !build && !draft;
+  const [course, setup, progress, nextUp, cls, checklist, numbers, content, link, posts, all, waiting] =
+    await Promise.all([
+      structure ? getOfferingCourse(offeringId) : null,
+      structure ? getCourseSetup(offeringId) : null,
+      getMyProgress(offeringId),
+      !build && (structure || viewerHas(viewer, 'live')) ? getNextUp(offeringId) : null,
+      structure && !build ? getClassProgress(offeringId) : null,
+      !structure && draft && canTeach ? getCourseChecklist(offeringId) : null,
+      !structure && !draft && !learner && !build ? getCourseNumbers(offeringId) : null,
+      !structure && !learner ? getContent(offeringId) : null,
+      !structure && canTeach ? getJoinLink(offeringId) : null,
+      build || draft ? null : listAnnouncements(offeringId, { page: 1, size: SHOWN }),
+      panel ? listAnnouncements(offeringId, { page, size: pageSize }) : null,
+      answers ? listWaitingQuestions(offeringId, questions ? page : 1) : null,
+    ]);
   const base = `/courses/${offeringId}`;
   return (
     <>
@@ -129,6 +137,19 @@ async function Overview({
           {nextUp && (
             <UpNextCard nextUp={nextUp} base={base} learner={learner} canTeach={canTeach} structure={structure} />
           )}
+          {waiting && waiting.total > 0 && (
+            <section className="surface flex flex-wrap items-center gap-3 p-5">
+              <PageIcon name="notifications" className="size-9" />
+              <p className="min-w-0 flex-1 text-[0.9375rem] font-semibold">
+                {waiting.total === 1 ? '1 question waits' : `${waiting.total} questions wait`} for an answer
+              </p>
+              <Button asChild size="sm">
+                <Link href={`${base}?questions=1`} scroll={false}>
+                  Answer
+                </Link>
+              </Button>
+            </section>
+          )}
           {content && <FirstModule modules={content.modules} base={base} />}
           {link?.url && <JoinCard url={link.url} open={link.open} draft={link.draft} base={base} />}
           {course && course.mode === 'credit' && viewerHas(viewer, 'outcomes') && (
@@ -151,6 +172,39 @@ async function Overview({
             <Input name="title" required minLength={3} maxLength={160} defaultValue={classroom.courseTitle} />
           </Field>
         </FormDialog>
+      )}
+      {questions && waiting && (
+        <SidePanel title="Questions" description="Waiting for an answer, the oldest first." closeHref={base}>
+          {waiting.rows.length === 0 && <p className="text-muted-foreground text-sm">Every question is answered.</p>}
+          {waiting.rows.map((q) => (
+            <article key={q.id} className="grid gap-2 border-b pb-5 last:border-0">
+              <p className="text-muted-foreground text-[0.8125rem]">
+                {q.asker} ·{' '}
+                <Link href={`${base}/content/${q.lessonId}`} className="text-brand-ink font-medium hover:underline">
+                  {q.lesson}
+                </Link>{' '}
+                · {formatDateTime(q.createdAt)}
+              </p>
+              <p className="text-[0.9375rem] whitespace-pre-line">{q.text}</p>
+              <ActionForm action={answerQuestion} submitLabel="Answer" submitSize="sm" successMessage="Answered.">
+                <input type="hidden" name="questionId" value={q.id} />
+                <Field name="text" label="Your answer">
+                  <Textarea name="text" required maxLength={2000} rows={3} />
+                </Field>
+              </ActionForm>
+            </article>
+          ))}
+          {waiting.total > waiting.rows.length && (
+            <PageNav
+              shown={waiting.rows.length}
+              total={waiting.total}
+              page={page}
+              pageSize={10}
+              query={{ questions: '1' }}
+              path={base}
+            />
+          )}
+        </SidePanel>
       )}
       {all && (
         <SidePanel title="Announcements" description={classroom.courseTitle} closeHref={base}>

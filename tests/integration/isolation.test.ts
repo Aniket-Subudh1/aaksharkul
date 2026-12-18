@@ -302,6 +302,10 @@ const TABLE: Record<string, Entry> = {
     a: (c) => assessments.getAttemptForStudent(id(c.A.assessment)),
     b: (c) => assessments.getAttemptForStudent(id(c.B.assessment)),
   },
+  'assessments.getPreviewAttempt': {
+    a: (c) => assessments.getPreviewAttempt(id(c.A.assessment)),
+    b: (c) => assessments.getPreviewAttempt(id(c.B.assessment)),
+  },
   'assessments.listSubmissions': {
     a: (c) => assessments.listSubmissions(id(c.A.assessment), {}, 1),
     b: (c) => assessments.listSubmissions(id(c.B.assessment), {}, 1),
@@ -743,6 +747,7 @@ const TABLE: Record<string, Entry> = {
   'workspaces.whatIsInside': { a: async () => workspaces.whatIsInside(await viewer()) },
   'workspaces.deleteEmptyWorkspace': { skip: 'deletes the viewer’s own empty workspace (workspace-brand.test.ts)' },
   'brand.getBrand': { a: () => brand.getBrand() },
+  'brand.getHelp': { a: () => brand.getHelp() },
   'brand.logoUrlHere': {
     skip: 'the logo of the address in the request, which names its own workspace (workspace-brand.test.ts)',
   },

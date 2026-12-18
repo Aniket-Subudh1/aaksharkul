@@ -13,6 +13,7 @@ import {
   coursePlanEmail,
   invitationEmail,
   meetingEmail,
+  schoolLook,
   studentInvitationEmail,
 } from '@/lib/domain/email-templates';
 import { visibleInSwitcher } from '@/lib/domain/permissions';
@@ -50,7 +51,10 @@ const withEmail = <P extends { email?: string | null }>(people: P[]) =>
 
 // The job's workspace as its students' e-mails show it: its name, its kind's building and its address.
 async function schoolOfJob() {
-  return Workspace.findById(await workspaceInScope(), { name: 1, slug: 1, kind: 1 }).lean();
+  const workspace = await Workspace.findById(await workspaceInScope(), { name: 1, slug: 1, kind: 1, brand: 1 }).lean();
+  return (
+    workspace && { slug: workspace.slug, ...schoolLook(workspace, workspaceUrl(workspace.slug, '/api/address/logo')) }
+  );
 }
 
 // M19 (J3): one `mail/send` per person added to the job's workspace: an invitation to choose a name and a password for

@@ -101,6 +101,13 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
   ].filter(Boolean);
   const menu: RowMenuItem[] = canTeach
     ? [
+        {
+          kind: 'link' as const,
+          label: 'See it as a student',
+          href: `${base}/preview`,
+          icon: <EyeIcon />,
+          newTab: true,
+        },
         ...(simple
           ? [{ kind: 'link' as const, label: 'Rename', href: `${base}?new=rename`, icon: <PencilSimpleIcon /> }]
           : []),

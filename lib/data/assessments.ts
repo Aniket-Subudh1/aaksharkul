@@ -1022,6 +1022,8 @@ export type AttemptDTO = {
   runCooldownSec: number;
   // `saved` is what the student has saved so far, never a key.
   items: (StudentItem & { saved: AnswerValue; runs: number })[];
+  // M20 (SMP-13): whoever manages the test answers it as a student would; nothing is kept, and handing in shows the marks.
+  preview: boolean;
 };
 
 // T5: the runner's attempt, owner only: the questions of its own paper (M04b) in its order, with the answers saved so
@@ -1079,6 +1081,52 @@ export async function getAttemptForStudent(assessmentId: string): Promise<Attemp
     languages: runner.languages.map(({ key, label }) => ({ key, label })),
     runCooldownSec: runner.runCooldownSec,
     items,
+    preview: false,
+  };
+}
+
+// M20 (SMP-13, §4.11): the test's own questions as a student's paper meets them, for whoever manages it: no time
+// limit, no proctoring, every section open, nothing saved. Questions a section draws from the bank are not on it.
+export async function getPreviewAttempt(assessmentId: string): Promise<AttemptDTO> {
+  const { viewer, access, offeringId } = await testAccess(assessmentId);
+  if (access !== 'manage') notFound();
+  await db();
+  const doc = await readAssessment(assessmentId);
+  const [offering, runner] = await Promise.all([
+    offeringId ? Offering.findById(offeringId, { title: 1 }).lean() : null,
+    getSettings('codeRunner'),
+  ]);
+  const items = doc.items.map((raw) => {
+    const item = toStudentItem(raw, viewer.id, false);
+    return { ...item, saved: answerOf(item.type, undefined), runs: 0 };
+  });
+  return {
+    submissionId: `preview-${assessmentId}`,
+    assessmentId,
+    path: assessmentPath(offeringId, assessmentId),
+    title: doc.title,
+    offeringTitle: offering?.title ?? null,
+    takerName: viewer.name,
+    takerContact: contactOf({ email: viewer.email, loginId: viewer.membership?.loginId }),
+    proctoring: null,
+    warnings: 0,
+    timed: false,
+    deadlineAt: new Date(8.64e15),
+    sections: sectionSummaries(doc).map((summary, i) => ({
+      ...summary,
+      questions: items.filter((item) => item.sectionId === summary.id).length,
+      locked: false,
+      durationMin: null,
+      passage: docOf(doc.sections[i].passage),
+      state: 'open',
+      closesAt: null,
+    })),
+    currentSectionId: doc.sections[0] ? String(doc.sections[0]._id) : null,
+    flags: [],
+    languages: runner.languages.map(({ key, label }) => ({ key, label })),
+    runCooldownSec: runner.runCooldownSec,
+    items,
+    preview: true,
   };
 }
 

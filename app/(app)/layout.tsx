@@ -71,7 +71,10 @@ async function Switcher() {
 async function schoolHere() {
   const place = await requestHost();
   if (place?.kind.at !== 'address') return null;
-  return (await getViewer())?.workspace ?? (await hostSchool())?.school ?? null;
+  const workspace = (await getViewer())?.workspace;
+  // M20 (SMP-11): its own logo in place of the building, at the address's lasting link to it.
+  if (workspace) return { ...workspace, logo: workspace.logoKey ? '/api/address/logo' : null };
+  return (await hostSchool())?.school ?? null;
 }
 
 async function Top() {
@@ -112,6 +115,7 @@ async function Account() {
       role={roleOf(viewer.membership)}
       initials={initials(viewer.name)}
       platform={viewer.platformRoles.includes('superadmin')}
+      help={Boolean(viewer.workspace)}
     />
   );
 }

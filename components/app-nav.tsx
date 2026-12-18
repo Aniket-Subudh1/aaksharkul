@@ -9,6 +9,7 @@ import {
   CheckIcon,
   GlobeHemisphereEastIcon,
   PlusIcon,
+  QuestionIcon,
   SignOutIcon,
   UserCircleIcon,
 } from '@phosphor-icons/react';
@@ -399,6 +400,7 @@ export function AppAccount({
   role,
   initials,
   platform = false,
+  help = false,
 }: {
   name: string;
   contact: string;
@@ -406,6 +408,8 @@ export function AppAccount({
   initials: string;
   // M19 T9: the superadmin's way to the console.
   platform?: boolean;
+  // M20 (§4.8): who to ask in this workspace; someone in none has nobody to ask here.
+  help?: boolean;
 }) {
   const { setOpenMobile } = useSidebar();
   return (
@@ -434,6 +438,14 @@ export function AppAccount({
             Profile
           </Link>
         </DropdownMenuItem>
+        {help && (
+          <DropdownMenuItem asChild>
+            <Link href="/help" onClick={() => setOpenMobile(false)}>
+              <QuestionIcon />
+              Help
+            </Link>
+          </DropdownMenuItem>
+        )}
         {platform && (
           <DropdownMenuItem asChild>
             <Link href="/platform" onClick={() => setOpenMobile(false)}>

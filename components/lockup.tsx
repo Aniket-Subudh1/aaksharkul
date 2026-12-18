@@ -5,20 +5,25 @@ import { BRAND } from '@/lib/schemas/common';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 
 // M19 T7b (§7.11): whose page this is, at the top of the menu and of the sign-in screens: our mark and name on the main
-// site, the workspace's building and name at its address. The caller lays the two out.
+// site, the workspace's building (M20: or its own logo) and name at its address. The caller lays the two out.
 export function Lockup({
   school,
   markClassName,
   nameClassName,
 }: {
-  school: { name: string; kind: WorkspaceKind } | null;
+  school: { name: string; kind: WorkspaceKind; logo?: string | null } | null;
   markClassName?: string;
   nameClassName?: string;
 }) {
   if (school) {
     return (
       <>
-        <WorkspaceTile kind={school.kind} className={markClassName} />
+        {school.logo ? (
+          // eslint-disable-next-line @next/next/no-img-element -- a redirect to storage; next/image would proxy the bytes
+          <img src={school.logo} alt="" className={cn('shrink-0 rounded-xl object-cover', markClassName)} />
+        ) : (
+          <WorkspaceTile kind={school.kind} className={markClassName} />
+        )}
         <span className={cn('leading-tight font-semibold tracking-[-0.01em]', nameClassName)}>{school.name}</span>
       </>
     );

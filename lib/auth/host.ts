@@ -1,7 +1,9 @@
 import 'server-only';
 import { cache } from 'react';
 import { headers } from 'next/headers';
+import { workspaceUrl } from '@/lib/auth/address';
 import { db } from '@/lib/db';
+import { schoolLook } from '@/lib/domain/email-templates';
 import { classifyHost, normalizeHost, type HostKind } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 import { Workspace } from '@/lib/models/workspace';
@@ -23,7 +25,16 @@ export const requestHost = cache(async (): Promise<RequestHost | null> => {
 });
 
 // A workspace as its address shows it to students.
-export type School = { id: string; slug: string; name: string; kind: WorkspaceKind; joining: Joining };
+export type School = {
+  id: string;
+  slug: string;
+  name: string;
+  kind: WorkspaceKind;
+  joining: Joining;
+  // M20 (SMP-11): its own logo, shown on its sign-in page and its e-mails in place of the building, and where to ask.
+  logo?: string | null;
+  contact?: string | null;
+};
 
 // Read live, so a suspended workspace answers nothing at once. M19b (EDG-10): once for a request, because the session
 // at an address and the address's own pages both start from the workspace the host names.
@@ -38,7 +49,12 @@ export const activeWorkspaceAt = cache(async (slug: string) => {
 export async function schoolOf(slug: string): Promise<School | null> {
   const found = await activeWorkspaceAt(slug);
   return (
-    found && { id: String(found._id), slug: found.slug, name: found.name, kind: found.kind, joining: found.joining }
+    found && {
+      id: String(found._id),
+      slug: found.slug,
+      joining: found.joining,
+      ...schoolLook(found, workspaceUrl(found.slug, '/api/address/logo')),
+    }
   );
 }
 
