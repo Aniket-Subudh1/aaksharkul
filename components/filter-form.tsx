@@ -74,7 +74,7 @@ function SearchField({
 }) {
   const { pending } = useFormStatus();
   return (
-    <label className="relative w-full sm:w-80">
+    <label className="relative min-w-44 flex-1 sm:w-80 sm:flex-none">
       <span className="sr-only">{label}</span>
       {pending ? (
         <CircleNotchIcon className="text-muted-foreground absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 animate-spin" />

@@ -302,7 +302,7 @@ function JoinCard({ url, open, draft, base }: { url: string; open: boolean; draf
       }
       action={
         <Button asChild variant="outline" size="sm">
-          <Link href={`${base}/people?new=student`}>
+          <Link href={`${base}/people?new=students`}>
             <PlusIcon /> Add students
           </Link>
         </Button>

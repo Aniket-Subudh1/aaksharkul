@@ -585,7 +585,7 @@ The `/v/[code]` check: `getCertificate(code)` reads `Submission` (today, `lib/da
 | `hideLesson`, `showLesson`, `settleReport` | `app/(platform)/platform/complaints/actions.ts` | `platformAction` | as above | `lesson.hidden`, `lesson.shown` |
 | `setHandLimit` | `app/(platform)/platform/actions.ts` | `platformAction` | `{ workspaceId, limit }` | `workspace.hand_limit` |
 
-`assertHandRoom(adding)` (`lib/data/hand-limit.ts`) is asked by every action that adds someone without a sale: M19's `addMembers`, `importMembers` and `makeIds` when they also give a course, M20's `addStudentsByEmail` and `joinCourse`, M20b's `giveTest` by name, M23's invites.
+`assertHandRoom(adding)` (`lib/data/hand-limit.ts`) is asked by every action that adds someone without a sale: M19's `addMembers`, `importMembers` and `makeIds` when they also give a course, M20's `addStudents` and `joinCourse`, M20b's `giveTest` by name, M23's invites.
 
 ## 9. Integrations
 

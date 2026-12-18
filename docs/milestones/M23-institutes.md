@@ -390,7 +390,7 @@ Inputs are Zod schemas in `lib/schemas/runs.ts` (batches, copy, invites), and `l
 | Change | Where | What |
 |---|---|---|
 | `enrolmentLimit(modules)` | `lib/domain/runs.ts` | §10.1 |
-| `assertRoom(offeringId, adding)` | `lib/data/enrolment.ts` | counts the run's enrolments (index `{ offeringId, status, _id }`) and throws CONFLICT "This batch is full: it holds up to N students." Called by `addStudent` (`app/(app)/courses/actions.ts:186`), `changeEnrollments` (`:96`), M20's join and add actions, M21's checkout, the invite job |
+| `assertRoom(offeringId, adding)` | `lib/data/enrolment.ts` | counts the run's enrolments (index `{ offeringId, status, _id }`) and throws CONFLICT "This batch is full: it holds up to N students." Called by `addStudents` and `changeEnrollments` (`app/(app)/courses/actions.ts`), M20's join action, M21's checkout, the invite job |
 | `enrol(rows)` | `lib/data/enrolment.ts` | the one shared write: upsert `Enrollment` active with `source`, re-activate a dropped one; returns counts. Used by the actions above and the invite job (02 §4.1: action and job) |
 | `listRoster` | `lib/data/classroom.ts:697-709` | pages enrolments newest first (`skip`/`limit` 25) and joins the page's memberships for name and e-mail; search: membership text search (M19 §5.2 index) limited to 200 matches, intersected with the run's enrolments; the engagement filters stay for runs of up to 1,000 |
 | `getClassProgress` | `:971-1015` | for a run over 1,000 students, the buckets come from `$group` over `lessonprogresses` by student (index `{ offeringId, … }`) without the whole-roster `distinct`; students with no row count as not started from the enrolment count |
@@ -526,7 +526,7 @@ Each rule is a pure function with its vectors in the test beside it (03 §3.10).
 What the dates do, and why:
 
 - **Before the start:** learners already enrolled see the batch under "Starting soon" and may open it; what they see is what the teacher has published. A second gate on top of publishing would make "I published it, why can't they see it?" a support question, and would add a check to every content read.
-- **Joining** (`joinState(phase, active, limit)` → `open | ended | full`) is open until the end day; after it, invites, the join link and checkout refuse. Teachers may still add one person by hand (a late admission) — `addStudent` refuses only `full`.
+- **Joining** (`joinState(phase, active, limit)` → `open | ended | full`) is open until the end day; after it, invites, the join link and checkout refuse. Teachers may still add one person by hand (a late admission) — `addStudents` refuses only `full`.
 - **After the end:** the batch moves to "Past" in the learner's My learning (M19) and in the batches list; lessons, recordings, results and certificates stay readable, because they are the learner's records and the learner may have paid. No new live class may be scheduled after the end day ("This batch ends on 30 Jun 2027. Pick an earlier day."). Ending access ("validity") is §19 Q2.
 
 | phase | active | limit | joinState |

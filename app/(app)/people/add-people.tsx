@@ -7,11 +7,13 @@ import { keepSheet } from './sheet/kept-sheet';
 import { Field, FieldErrors } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon } from '@/components/page-icon';
+import { PeopleInput, TYPED } from '@/components/people-input';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import type { RoleOption } from '@/lib/data/people';
+import { isAddress, NOT_AN_ADDRESS, splitPeople } from '@/lib/domain/people-list';
 
 const HOW = {
   email: 'With their e-mail and a code',
@@ -23,12 +25,23 @@ type How = keyof typeof HOW;
 // slips open next. The roles are those the viewer may give; more than six become a dropdown (§7.3).
 export function AddPeople({ roles }: { roles: RoleOption[] }) {
   const [how, setHow] = useState<How>('email');
+  const [people, setPeople] = useState<string[]>([]);
+  const noteOf = (person: string) => (isAddress(person) ? undefined : { text: NOT_AN_ADDRESS, wrong: true });
   const student = roles.find((r) => r.preset === 'student');
   const make = async (input: FormData) => {
     const made = await makeIds(input);
     if (made.ok) keepSheet(made.data.sheet);
     return made;
   };
+  // With who is still typed in the box; a line that is no address is refused by name.
+  const add = async (input: FormData) => {
+    const typed = splitPeople(String(input.get(TYPED) ?? ''));
+    input.set('emails', [...people.filter((person) => !noteOf(person)), ...typed].join('\n'));
+    const added = await addMembers(input);
+    if (added.ok) setPeople([]);
+    return added;
+  };
+  const going = people.filter((person) => !noteOf(person)).length;
   return (
     <FormDialog
       trigger={
@@ -44,8 +57,8 @@ export function AddPeople({ roles }: { roles: RoleOption[] }) {
           : 'For students without an e-mail. You print a slip for each, with their ID and PIN.'
       }
       openParam="people"
-      action={how === 'email' ? addMembers : make}
-      submitLabel={how === 'email' ? 'Add people' : 'Make IDs and PINs'}
+      action={how === 'email' ? add : make}
+      submitLabel={how === 'id' ? 'Make IDs and PINs' : going > 1 ? `Add ${going} people` : 'Add people'}
       successMessage="Added."
     >
       {student && (
@@ -70,9 +83,15 @@ export function AddPeople({ roles }: { roles: RoleOption[] }) {
         </Field>
       ) : (
         <>
-          <Field name="emails" label="E-mail addresses" hint="One per line, up to 50.">
-            <Textarea key="emails" name="emails" required rows={5} spellCheck={false} placeholder="meera@example.com" />
-          </Field>
+          <PeopleInput
+            name="emails"
+            label="E-mail address"
+            hint="Press Enter to add it to the list. Paste many at once, up to 50, and they are split for you."
+            placeholder="meera@example.com"
+            people={people}
+            onChange={setPeople}
+            noteOf={noteOf}
+          />
           <Role roles={roles} first={student?.id ?? roles[0]?.id} />
         </>
       )}

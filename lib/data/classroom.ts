@@ -53,7 +53,7 @@ import { User } from '@/lib/models/user';
 import { ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
 import type { EngagementBand, EngagementTrend } from '@/lib/schemas/engagement';
 import { pageSize, RichTextDoc } from '@/lib/schemas/common';
-import { MAX_LESSONS } from '@/lib/schemas/content';
+import { MAX_LESSONS, type LessonKind } from '@/lib/schemas/content';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { MAX_ENROLLMENTS, type OFFERING_STATUSES, type SESSION_KINDS } from '@/lib/schemas/structure';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
@@ -718,7 +718,7 @@ export async function getCourseNumbers(offeringId: string): Promise<CourseNumber
       { $group: { _id: { $min: [{ $max: [weeksBefore, 0] }, 12] }, n: { $sum: 1 } } },
     ]),
     Enrollment.countDocuments({ ...active, completedAt: { $ne: null } }),
-    EngagementDaily.distinct('studentId', { offeringId: run, day: { $gte: monday } }),
+    learnedThisWeek(offeringId),
   ]);
   const ago = (weeks: number) => joined.find((j) => j._id === weeks)?.n ?? 0;
   const students = joined.reduce((sum, j) => sum + j.n, 0);
@@ -726,6 +726,30 @@ export async function getCourseNumbers(offeringId: string): Promise<CourseNumber
   const weeks = [students];
   for (let i = 0; i < 11; i++) weeks.unshift((weeks[0] ?? 0) - ago(i));
   return { students, joinedThisWeek: ago(0), weeks, learnedThisWeek: learned.length, finished };
+}
+
+type StepsDone = { done: number; watchedSec: number; last: Date | null };
+
+// Each of these students' published steps done, minutes watched and last activity in the course: one count each.
+async function stepsDone(
+  offeringId: string,
+  studentIds: Types.ObjectId[],
+  published: Types.ObjectId[],
+): Promise<Map<string, StepsDone>> {
+  const rows = await LessonProgress.aggregate<StepsDone & { _id: Types.ObjectId }>([
+    { $match: { offeringId: new Types.ObjectId(offeringId), studentId: { $in: studentIds } } },
+    {
+      $group: {
+        _id: '$studentId',
+        done: {
+          $sum: { $cond: [{ $and: [{ $gt: ['$completedAt', null] }, { $in: ['$lessonId', published] }] }, 1, 0] },
+        },
+        watchedSec: { $sum: '$watchedSec' },
+        last: { $max: '$updatedAt' },
+      },
+    },
+  ]);
+  return new Map(rows.map((row) => [String(row._id), row]));
 }
 
 // M20 (SMP-09): the progress file's rows, for whoever teaches, assists in or oversees the course; nothing for a learner.
@@ -738,7 +762,6 @@ export async function readProgressRows(
   const access = await offeringAccess(viewer, offeringId);
   if (access === 'learn') return null;
   await db();
-  const run = new Types.ObjectId(offeringId);
   const [offering, enrolments, steps] = await Promise.all([
     offeringFacts(offeringId),
     Enrollment.find({ offeringId }, { studentId: 1, status: 1, createdAt: 1, completedAt: 1 })
@@ -748,34 +771,15 @@ export async function readProgressRows(
   ]);
   if (!offering) notFound();
   const ids = enrolments.map((e) => e.studentId);
-  const [people, activity] = await Promise.all([
+  const [people, activityOf] = await Promise.all([
     Membership.find({ userId: { $in: ids } }, { userId: 1, name: 1, email: 1, rollNo: 1 }).lean(),
-    LessonProgress.aggregate<{ _id: Types.ObjectId; done: number; last: Date | null }>([
-      { $match: { offeringId: run, studentId: { $in: ids } } },
-      {
-        $group: {
-          _id: '$studentId',
-          done: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $in: ['$lessonId', steps.map((s) => s._id)] },
-                    { $ne: [{ $ifNull: ['$completedAt', null] }, null] },
-                  ],
-                },
-                1,
-                0,
-              ],
-            },
-          },
-          last: { $max: '$updatedAt' },
-        },
-      },
-    ]),
+    stepsDone(
+      offeringId,
+      ids,
+      steps.map((step) => step._id),
+    ),
   ]);
   const personOf = new Map(people.map((p) => [String(p.userId), p]));
-  const activityOf = new Map(activity.map((a) => [String(a._id), a]));
   return {
     title: offering.title,
     rollNo: viewerHas(viewer, 'structure'),
@@ -830,36 +834,33 @@ export async function getCourseSetup(offeringId: string): Promise<CourseSetup | 
 }
 
 export type RosterRow = {
+  // The enrolment.
   id: string;
-  rollNo: string;
+  studentId: string;
+  // Only with the academic structure.
+  rollNo: string | null;
   name: string;
   // The e-mail, or the ID of a student without one (contactOf).
   contact: string;
-  status: 'active' | 'dropped';
-  // Skill offerings only (SKL-02, T9); null for UGC offerings.
-  skill: {
-    completed: number;
-    attendancePct: number | null;
-    watchedMin: number;
-    lastActiveAt: Date | null;
-    // SKL-02 (M04 T9): distinct quizzes with an attempt, and the average of the published ones.
-    quizzesAttempted: number;
-    quizAvgPct: number | null;
-  } | null;
-  // Credit offerings only (ATT-02, M03 T9): finished live classes the student attended; null for skill offerings.
-  live: { attended: number; held: number; pct: number | null } | null;
-  // M10 T4 (ENG-02): the nightly snapshot (null before the first), and the last IST day with any activity.
-  studentId: string;
-  engagement: EngagementSnapshot | null;
+  // Finished: still in the course, and every step was done once.
+  status: 'active' | 'finished' | 'dropped';
+  // Published steps done.
+  progress: { done: number; total: number };
+  // The last IST day with any activity; null before the first.
   lastActiveDay: string | null;
+  // Finished live classes the student attended (ATT-02); null on a skill course, which counts lessons instead (SKL-02).
+  live: { attended: number; held: number; pct: number | null } | null;
+  // The nightly snapshot (ENG-02); null before the first.
+  engagement: EngagementSnapshot | null;
 };
 
 export type RosterFilter = {
   q?: string;
-  status?: 'active' | 'dropped';
+  // `active`: in the course, whether or not they finished it.
+  status?: 'active' | 'finished' | 'dropped';
   band?: EngagementBand;
   trend?: EngagementTrend;
-  // Roll number (the default) or the lowest engagement score first.
+  // Roll number, or name where there is none (the default), or the lowest engagement score first.
   sort?: 'engagement';
 };
 
@@ -867,17 +868,39 @@ export type Roster = {
   rows: RosterRow[];
   // Students matching the filter.
   total: number;
-  // The whole class, whatever the filter: the People tab's number tiles. `short` counts active students under the
-  // minimum attendance (credit offerings; null for skill ones).
-  counts: { enrolled: number; active: number; dropped: number; short: number | null; lowEngagement: number };
+  // The whole class, whatever the filter. `short` counts active students under the minimum attendance (credit
+  // offerings; null for skill ones).
+  counts: {
+    active: number;
+    finished: number;
+    dropped: number;
+    learnedThisWeek: number;
+    short: number | null;
+    lowEngagement: number;
+  };
   minPct: number | null;
-  publishedLessons: number | null;
   // When the snapshot was last worked out (null before the first), and the days it looks at.
   engagementAt: Date | null;
   engagementDays: number;
 };
 
-// M03b T7: the roster by roll number, searched by roll number or email (from the start) or name (anywhere), and
+// The later of the last day with activity and the day of the last step touched.
+const lastDay = (day: string | null | undefined, step: Date | null | undefined): string | null => {
+  const days = [day, step && istDayKey(step)].filter((d): d is string => Boolean(d)).sort();
+  return days.at(-1) ?? null;
+};
+
+const enrolmentStatus = (e: { status: 'active' | 'dropped'; completedAt?: Date | null }): RosterRow['status'] =>
+  e.status === 'active' && e.completedAt ? 'finished' : e.status;
+
+// Who did anything in the course since Monday, Indian time.
+const learnedThisWeek = (offeringId: string) =>
+  EngagementDaily.distinct('studentId', {
+    offeringId: new Types.ObjectId(offeringId),
+    day: { $gte: istWeekStart(istDayKey(new Date())) },
+  });
+
+// M03b T7: the roster by roll number, or by name where there is none, searched by roll number or email (from the start) or name (anywhere), and
 // filtered by status. An offering holds at most MAX_ENROLLMENTS enrolments (A-83), so its students are read whole and
 // the search runs on that bounded set (users by _id); the page then reads only its own rows' lesson progress.
 export async function listRoster(offeringId: string, page: number, filter: RosterFilter = {}): Promise<Roster> {
@@ -890,17 +913,21 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
     offeringAccess(viewer, offeringId),
     known ? Offering.findById(offeringId, { category: 1, evaluation: 1 }).lean() : null,
     known
-      ? Enrollment.find({ offeringId }, { studentId: 1, status: 1, engagement: 1 }).limit(MAX_ENROLLMENTS).lean()
+      ? Enrollment.find({ offeringId }, { studentId: 1, status: 1, completedAt: 1, engagement: 1 })
+          .limit(MAX_ENROLLMENTS)
+          .lean()
       : [],
   ]);
   if (access === 'learn' || !offering) notFound();
   const skill = offering.category === 'skill';
   const shown = enrolments.filter(
     (e) =>
-      (!filter.status || e.status === filter.status) &&
+      (!filter.status || filter.status === e.status || filter.status === enrolmentStatus(e)) &&
       (!filter.band || e.engagement?.band === filter.band) &&
       (!filter.trend || e.engagement?.trend === filter.trend),
   );
+  const byRoll = viewerHas(viewer, 'structure');
+  const order: Record<string, 1> = byRoll ? { rollNo: 1, _id: 1 } : { name: 1, _id: 1 };
   const enrolmentOf = new Map(shown.map((e) => [String(e.studentId), e]));
   const q = filter.q?.trim();
   const memberFilter = {
@@ -908,7 +935,8 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
     ...(q
       ? {
           $or: [
-            { rollNo: { $regex: `^${escapeRegex(q)}`, $options: 'i' } },
+            ...(byRoll ? [{ rollNo: { $regex: `^${escapeRegex(q)}`, $options: 'i' } }] : []),
+            { loginId: { $regex: `^${escapeRegex(q)}`, $options: 'i' } },
             { email: { $regex: `^${escapeRegex(q)}`, $options: 'i' } },
             { name: { $regex: escapeRegex(q), $options: 'i' } },
           ],
@@ -920,7 +948,7 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
     filter.sort === 'engagement'
       ? // M10 T4: the lowest score first, those without one last; the matching students are a bounded set (A-83).
         await Membership.find(memberFilter, { userId: 1, rollNo: 1 })
-          .sort({ rollNo: 1, _id: 1 })
+          .sort(order)
           .lean()
           .then(async (matching) => {
             // Scores run 0–100, so 101 sorts after every one.
@@ -939,7 +967,7 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
           })
       : await Promise.all([
           Membership.find(memberFilter, projection)
-            .sort({ rollNo: 1, _id: 1 })
+            .sort(order)
             .skip((page - 1) * pageSize)
             .limit(pageSize)
             .lean()
@@ -952,51 +980,14 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
     { $match: { offeringId: new Types.ObjectId(offeringId), studentId: { $in: studentIds } } },
     { $group: { _id: '$studentId', day: { $max: '$day' } } },
   ]);
-  // T9: per student on this page, completed published lessons, watched time and last activity (one $group).
-  const statsRead = async () => {
-    const publishedIds = skill ? await Lesson.distinct('_id', { offeringId, published: true }) : [];
-    const stats = skill
-      ? await LessonProgress.aggregate<{
-          _id: Types.ObjectId;
-          completed: number;
-          watchedSec: number;
-          lastActiveAt: Date | null;
-        }>([
-          { $match: { offeringId: new Types.ObjectId(offeringId), studentId: { $in: studentIds } } },
-          {
-            $group: {
-              _id: '$studentId',
-              completed: {
-                $sum: {
-                  $cond: [{ $and: [{ $gt: ['$completedAt', null] }, { $in: ['$lessonId', publishedIds] }] }, 1, 0],
-                },
-              },
-              watchedSec: { $sum: '$watchedSec' },
-              lastActiveAt: { $max: '$updatedAt' },
-            },
-          },
-        ])
-      : [];
-    return { publishedIds, stats };
-  };
-  // M04 T9: the class's quizzes (at most 200, A-102) and this page's attempts at them.
-  const quizRead = async () => {
-    const quizzes = skill
-      ? await Assessment.find(
-          { offeringId, mode: 'quiz', status: { $ne: 'draft' } },
-          { status: 1, maxMarks: 1, attemptPolicy: 1 },
-        )
-          .limit(ASSESSMENT_LIMITS.perOffering)
-          .lean()
-      : [];
-    const quizAttempts =
-      quizzes.length > 0
-        ? await Submission.find(
-            { assessmentId: { $in: quizzes.map((q) => q._id) }, studentId: { $in: studentIds } },
-            { assessmentId: 1, studentId: 1, attemptNo: 1, status: 1, total: 1 },
-          ).lean()
-        : [];
-    return { quizzes, quizAttempts };
+  const stepsRead = async () => {
+    const published = await Lesson.find({ offeringId, published: true }, { _id: 1 }).limit(MAX_LESSONS).lean();
+    const of = await stepsDone(
+      offeringId,
+      studentIds,
+      published.map((step) => step._id),
+    );
+    return { total: published.length, of };
   };
   // M03 T9: each student's finished classes (a row has a status once its class is finalized or marked, A-72), for the
   // whole class at once: the page's rows and the "below the minimum" tile (index offeringId, studentId).
@@ -1012,31 +1003,13 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
           },
         },
       ]);
-  const [lastActive, { publishedIds, stats }, { quizzes, quizAttempts }, live] = await Promise.all([
+  const [lastActive, steps, live, learned] = await Promise.all([
     lastActiveRead,
-    statsRead(),
-    quizRead(),
+    stepsRead(),
     liveRead,
+    learnedThisWeek(offeringId),
   ]);
   const lastActiveOf = new Map(lastActive.map((row) => [String(row._id), row.day]));
-  const statsById = new Map(stats.map((row) => [String(row._id), row]));
-  const quizStats = (studentId: string) => {
-    const mine = quizAttempts.filter((a) => String(a.studentId) === studentId);
-    return {
-      quizzesAttempted: new Set(mine.map((a) => String(a.assessmentId))).size,
-      quizAvgPct: quizAveragePct(
-        quizzes
-          .filter((q) => q.status === 'results_published')
-          .map((q) => ({
-            counted: countedScore(
-              mine.filter((a) => a.assessmentId.equals(q._id)),
-              q.attemptPolicy,
-            ),
-            maxMarks: q.maxMarks,
-          })),
-      ),
-    };
-  };
   const liveById = new Map(live.map((row) => [String(row._id), row]));
   // The offering's own copy of the evaluation policy decides; one made before it had the field uses today's.
   const policy = SETTINGS.evaluation.schema.safeParse(offering.evaluation);
@@ -1050,28 +1023,20 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
     rows: students.flatMap((student) => {
       const enrolment = enrolmentOf.get(String(student._id));
       if (!enrolment) return [];
-      const stat = statsById.get(String(student._id));
+      const own = steps.of.get(String(student._id));
       const { attended = 0, held = 0 } = liveById.get(String(student._id)) ?? {};
       return [
         {
           id: String(enrolment._id),
-          rollNo: student.rollNo ?? '—',
+          studentId: String(student._id),
+          rollNo: byRoll ? (student.rollNo ?? '—') : null,
           name: student.name,
           contact: contactOf(student),
-          status: enrolment.status,
-          skill: skill
-            ? {
-                completed: stat?.completed ?? 0,
-                attendancePct: attendancePct(stat?.completed ?? 0, publishedIds.length),
-                watchedMin: Math.round((stat?.watchedSec ?? 0) / 60),
-                lastActiveAt: stat?.lastActiveAt ?? null,
-                ...quizStats(String(student._id)),
-              }
-            : null,
+          status: enrolmentStatus(enrolment),
+          progress: { done: own?.done ?? 0, total: steps.total },
+          lastActiveDay: lastDay(lastActiveOf.get(String(student._id)), own?.last),
           live: skill ? null : { attended, held, pct: attendancePct(attended, held) },
-          studentId: String(student._id),
           engagement: readSnapshot(enrolment.engagement),
-          lastActiveDay: lastActiveOf.get(String(student._id)) ?? null,
         },
       ];
     }),
@@ -1082,9 +1047,10 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
     ),
     engagementDays: (await getSettings('engagement')).windowDays,
     counts: {
-      enrolled: enrolments.length,
       active: active.length,
+      finished: active.filter((e) => e.completedAt).length,
       dropped: enrolments.length - active.length,
+      learnedThisWeek: learned.length,
       lowEngagement: active.filter((e) => e.engagement?.band === 'low').length,
       short:
         minPct === null
@@ -1095,7 +1061,95 @@ export async function listRoster(offeringId: string, page: number, filter: Roste
             }).length,
     },
     minPct,
-    publishedLessons: skill ? publishedIds.length : null,
+  };
+}
+
+export type CourseStudent = Pick<
+  RosterRow,
+  'id' | 'studentId' | 'rollNo' | 'name' | 'contact' | 'status' | 'lastActiveDay' | 'engagement'
+> & {
+  joinedAt: Date;
+  completedAt: Date | null;
+  // The published steps in their order.
+  steps: { id: string; title: string; kind: LessonKind; doneAt: Date | null }[];
+  watchedMin: number;
+  // Quizzes with an attempt, and the average of those whose results are out (SKL-02); null in a course without any.
+  quizzes: { attempted: number; avgPct: number | null } | null;
+};
+
+// One student of a course in the side panel of its People tab, dropped ones too, for whoever sees the tab.
+export async function getCourseStudent(offeringId: string, enrollmentId: string): Promise<CourseStudent> {
+  const viewer = await requireViewer('member');
+  if ((await offeringAccess(viewer, offeringId)) === 'learn') notFound();
+  await db();
+  const enrolment = await Enrollment.findOne({ _id: enrollmentId, offeringId }).lean();
+  if (!enrolment) notFound();
+  const { studentId } = enrolment;
+  const [member, offering, lessons, progress, lastActive, quizzes] = await Promise.all([
+    Membership.findOne({ userId: studentId }, { name: 1, email: 1, rollNo: 1, loginId: 1 }).lean(),
+    Offering.findById(offeringId, { 'modules._id': 1, 'modules.order': 1 }).lean(),
+    Lesson.find({ offeringId, published: true }, { title: 1, kind: 1, moduleId: 1, order: 1 })
+      .limit(MAX_LESSONS)
+      .lean(),
+    LessonProgress.find({ offeringId, studentId }, { lessonId: 1, completedAt: 1, watchedSec: 1, updatedAt: 1 })
+      .limit(MAX_LESSONS)
+      .lean(),
+    EngagementDaily.findOne({ offeringId, studentId }, { day: 1 }).sort({ day: -1 }).lean(),
+    Assessment.find(
+      { offeringId, mode: 'quiz', status: { $ne: 'draft' } },
+      { status: 1, maxMarks: 1, attemptPolicy: 1 },
+    )
+      .limit(ASSESSMENT_LIMITS.perOffering)
+      .lean(),
+  ]);
+  if (!member || !offering) notFound();
+  const attempts =
+    quizzes.length === 0
+      ? []
+      : await Submission.find(
+          { assessmentId: { $in: quizzes.map((q) => q._id) }, studentId },
+          { assessmentId: 1, attemptNo: 1, status: 1, total: 1 },
+        ).lean();
+  const progressOn = new Map(progress.map((p) => [String(p.lessonId), p]));
+  const moduleOrder = new Map(offering.modules.map((m) => [String(m._id), m.order]));
+  const at = (lesson: (typeof lessons)[number]) => moduleOrder.get(String(lesson.moduleId)) ?? Infinity;
+  return {
+    id: String(enrolment._id),
+    studentId: String(studentId),
+    rollNo: viewerHas(viewer, 'structure') ? (member.rollNo ?? '—') : null,
+    name: member.name,
+    contact: contactOf(member),
+    status: enrolmentStatus(enrolment),
+    joinedAt: enrolment.createdAt,
+    completedAt: enrolment.completedAt ?? null,
+    lastActiveDay: progress.reduce((day, p) => lastDay(day, p.updatedAt), lastActive?.day ?? null),
+    engagement: readSnapshot(enrolment.engagement),
+    steps: lessons
+      .sort((a, b) => at(a) - at(b) || a.order - b.order)
+      .map((lesson) => ({
+        id: String(lesson._id),
+        title: lesson.title,
+        kind: lesson.kind,
+        doneAt: progressOn.get(String(lesson._id))?.completedAt ?? null,
+      })),
+    watchedMin: Math.round(progress.reduce((sum, p) => sum + p.watchedSec, 0) / 60),
+    quizzes:
+      quizzes.length === 0
+        ? null
+        : {
+            attempted: new Set(attempts.map((a) => String(a.assessmentId))).size,
+            avgPct: quizAveragePct(
+              quizzes
+                .filter((q) => q.status === 'results_published')
+                .map((q) => ({
+                  counted: countedScore(
+                    attempts.filter((a) => a.assessmentId.equals(q._id)),
+                    q.attemptPolicy,
+                  ),
+                  maxMarks: q.maxMarks,
+                })),
+            ),
+          },
   };
 }
 

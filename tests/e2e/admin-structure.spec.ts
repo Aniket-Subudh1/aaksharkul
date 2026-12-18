@@ -146,10 +146,10 @@ test('faculty drops and re-adds a student with a CSV of changes', async ({ page 
   await upload('rollNo,action\n2501CSE003,drop\n');
   await expect(dialog.getByText('Enrolment updated.')).toBeVisible();
   await expect(dialog).toBeHidden();
-  await expect(row).toContainText('dropped');
+  await expect(row).toContainText('Dropped');
   await upload('rollNo,action\n2501CSE003,add\n');
   await expect(dialog).toBeHidden();
-  await expect(row).toContainText('active');
+  await expect(row.getByText('Active', { exact: true })).toBeVisible();
 
   await upload('rollNo,action\nNOPE,add\n');
   await expect(dialog.getByText('No student has roll number NOPE.')).toBeVisible();

@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { joinCourse } from '@/app/(auth)/j/[token]/actions';
-import { addStudentsByEmail, createCourse, newJoinLink, setJoinLink } from '@/app/(app)/courses/actions';
+import { addStudents, checkStudents, createCourse, newJoinLink, setJoinLink } from '@/app/(app)/courses/actions';
 import { getJoinLanding, getJoinLink } from '@/lib/data/join';
 import { db } from '@/lib/db';
 import { AuditLog } from '@/lib/models/audit-log';
@@ -16,6 +16,7 @@ import { tally } from '@/lib/rate-limit';
 import type { ModuleKey } from '@/lib/schemas/modules';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { enroll, form, makeUser, newId, signInAs, signInAtAddress, TEST_WORKSPACE_ID } from '../factories';
+import { switchBrowser } from '../next-request';
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 const DAY = 24 * 60 * 60_000;
@@ -65,17 +66,25 @@ async function course() {
 const publish = (offeringId: string) => Offering.updateOne({ _id: offeringId }, { $set: { status: 'active' } });
 
 // M20 T6 (SMP-05).
-describe('addStudentsByEmail', () => {
-  it('names the first line that is not an address and writes nothing', async () => {
-    const { offeringId } = await course();
+describe('addStudents', () => {
+  it('names the first address that is not whole, or the ID nobody has, and writes nothing', async () => {
+    const { offeringId, teacher } = await course();
     const fresh = email('nobody');
-    expect(await addStudentsByEmail(form({ offeringId, emails: `${fresh}\nnot an address` }))).toMatchObject({
+    expect(await addStudents(form({ offeringId, people: `${fresh}\nriya@gmail` }))).toMatchObject({
       code: 'VALIDATION',
-      fieldErrors: { emails: ["Line 2: 'not an address' is not an e-mail address."] },
+      fieldErrors: { people: ['“riya@gmail” is not a full e-mail address.'] },
+    });
+    expect(await addStudents(form({ offeringId, people: `${fresh}\nNOBODY-1` }))).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { people: ['No student here has the ID NOBODY-1.'] },
+    });
+    expect(await addStudents(form({ offeringId, people: `${fresh}\n${teacher.email}` }))).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { people: [`${teacher.email} teaches this course.`] },
     });
     expect(await User.exists({ email: fresh })).toBeNull();
     const lines = Array.from({ length: 51 }, (_, i) => `s${i}@example.com`).join('\n');
-    expect(await addStudentsByEmail(form({ offeringId, emails: lines }))).toMatchObject({ code: 'VALIDATION' });
+    expect(await addStudents(form({ offeringId, people: lines }))).toMatchObject({ code: 'VALIDATION' });
   });
 
   it('invites someone new, enrolls someone known with a notice, and takes back a dropped student', async () => {
@@ -84,10 +93,8 @@ describe('addStudentsByEmail', () => {
     const dropped = await makeUser({ presets: ['student'], email: email('dropped') });
     await enroll(offering._id, dropped._id, 'dropped');
     const fresh = email('fresh');
-    const answer = await addStudentsByEmail(
-      form({ offeringId, emails: [fresh, known.email, dropped.email].join('\n') }),
-    );
-    expect(answer).toEqual({ ok: true, data: { message: '3 students added.' } });
+    const answer = await addStudents(form({ offeringId, people: [fresh, known.email, dropped.email].join('\n') }));
+    expect(answer).toEqual({ ok: true, data: { added: 3, already: 0 } });
     const invited = await User.findOne({ email: fresh }, { status: 1 }).lean();
     expect(invited?.status).toBe('invited');
     expect(await Membership.exists({ userId: invited?._id })).toBeTruthy();
@@ -109,12 +116,41 @@ describe('addStudentsByEmail', () => {
       ),
     ).toBe(true);
     expect(await AuditLog.findOne({ action: 'enrollment.changed', offeringId }).lean()).toMatchObject({
-      after: { added: 2, again: 1, already: 0, source: 'email' },
+      after: { added: 2, again: 1, already: 0, source: 'list' },
     });
-    expect(await addStudentsByEmail(form({ offeringId, emails: known.email }))).toEqual({
+    expect(await addStudents(form({ offeringId, people: known.email }))).toEqual({
       ok: true,
-      data: { message: '0 students added. 1 student was in this course already.' },
+      data: { added: 0, already: 1 },
     });
+  });
+
+  it('takes a student by the ID they were given or by roll number, once even if their e-mail is in the list too', async () => {
+    const { offeringId } = await course();
+    const tag = `${Date.now()}${++run}`;
+    const byId = await makeUser({ presets: ['student'] });
+    await Membership.updateOne({ userId: byId._id }, { $set: { loginId: `ID${tag}` } });
+    const byRoll = await makeUser({ presets: ['student'], rollNo: `RN${tag}`, email: email('roll') });
+    expect(await addStudents(form({ offeringId, people: `id${tag}\nrn${tag}\n${byRoll.email}` }))).toEqual({
+      ok: true,
+      data: { added: 2, already: 0 },
+    });
+    const active = await Enrollment.find({ offeringId, status: 'active' }, { studentId: 1 }).lean();
+    expect(active.map((e) => String(e.studentId)).sort()).toEqual([byId._id, byRoll._id].map(String).sort());
+  });
+
+  it('says beforehand who is in the course, who teaches it and which ID is nobody’s, to its teacher alone', async () => {
+    const { offeringId, offering, teacher } = await course();
+    const inside = await makeUser({ presets: ['student'], email: email('inside') });
+    await enroll(offering._id, inside._id, 'active');
+    const left = await makeUser({ presets: ['student'], email: email('left') });
+    await enroll(offering._id, left._id, 'dropped');
+    const people = [inside.email, left.email, teacher.email, email('stranger'), 'NOBODY-2'].join('\n');
+    expect(await checkStudents(form({ offeringId, people }))).toEqual({
+      ok: true,
+      data: { [inside.email]: 'in', [teacher.email]: 'teaches', 'NOBODY-2': 'unknown' },
+    });
+    await signInAs(await makeUser({ presets: ['teacher'] }));
+    await expect(checkStudents(form({ offeringId, people }))).rejects.toThrow(NOT_FOUND);
   });
 
   it('stops at the cap and at the day’s invitations', async () => {
@@ -126,13 +162,13 @@ describe('addStudentsByEmail', () => {
         status: 'dropped',
       })),
     );
-    expect(await addStudentsByEmail(form({ offeringId, emails: email('late') }))).toMatchObject({
+    expect(await addStudents(form({ offeringId, people: email('late') }))).toMatchObject({
       code: 'CONFLICT',
       message: 'A course holds at most 1,000 students, dropped ones included.',
     });
     await Enrollment.deleteMany({ offeringId });
     await tally('invite-ws', TEST_WORKSPACE_ID, DAY, 10_000);
-    expect(await addStudentsByEmail(form({ offeringId, emails: email('busy') }))).toMatchObject({
+    expect(await addStudents(form({ offeringId, people: email('busy') }))).toMatchObject({
       code: 'RATE_LIMITED',
     });
     await tally('invite-ws', TEST_WORKSPACE_ID, DAY, -10_000);
@@ -163,9 +199,20 @@ describe('the join link', () => {
     const { offeringId, token, teacher } = await course();
     expect(await getJoinLanding(token)).toMatchObject({
       state: 'draft',
-      enrolled: false,
-      course: { title: 'Spoken English', teachers: [teacher.name], lessons: 1, quizzes: 0 },
+      signedIn: true,
+      // Whoever teaches it opens it: the link does not make them its student.
+      enrolled: true,
+      course: {
+        title: 'Spoken English',
+        teachers: [teacher.name],
+        lessons: 1,
+        quizzes: 0,
+        videoSec: 0,
+        first: [{ title: 'Welcome', durationSec: null, questions: null }],
+      },
     });
+    switchBrowser(new Map());
+    expect(await getJoinLanding(token)).toMatchObject({ signedIn: false, enrolled: false });
     await publish(offeringId);
     expect((await getJoinLanding(token)).state).toBe('open');
     await Offering.updateOne({ _id: offeringId }, { $set: { joinOpen: false } });

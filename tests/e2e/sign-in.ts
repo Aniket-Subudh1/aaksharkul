@@ -54,6 +54,24 @@ export async function newBrowserCode(to: string, since: number): Promise<string>
   return code ?? '';
 }
 
+// The code a student is e-mailed at a school's address.
+export async function addressCode(to: string, school: string): Promise<string> {
+  let code: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const { messages } = Messages.parse(await (await fetch(`${MAILPIT}/api/v1/messages`)).json());
+        code = messages
+          .find((m) => m.To.some((t) => t.Address === to))
+          ?.Subject.match(new RegExp(`^(\\d{6}) is your code for ${school}$`))?.[1];
+        return code;
+      },
+      { timeout: 15_000 },
+    )
+    .toBeTruthy();
+  return code ?? '';
+}
+
 // The code someone signing up is e-mailed.
 export async function signUpCode(to: string): Promise<string> {
   let code: string | undefined;

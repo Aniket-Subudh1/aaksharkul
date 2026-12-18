@@ -396,11 +396,7 @@ export const ChangeEnrollments = z.object({ offeringId: objectId, file: csvFile 
 // A-83 (M03b): one offering holds at most this many enrolments, active and dropped together, so a roster search reads a
 // bounded set of students.
 export const MAX_ENROLLMENTS = 1000;
-// One student by roll number or email (M03b), and one student dropped or added again from the roster.
-export const AddStudent = z.object({
-  offeringId: objectId,
-  who: z.string().trim().min(1, 'Enter a roll number or an email.').max(254, 'Use at most 254 characters.'),
-});
+// One student dropped, or added again, from the roster.
 export const SetEnrollmentStatus = z.object({
   offeringId: objectId,
   enrollmentId: objectId,

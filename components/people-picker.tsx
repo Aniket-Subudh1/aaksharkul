@@ -1,15 +1,14 @@
 'use client';
 
 import { useEffect, useId, useState } from 'react';
-import { XIcon } from '@phosphor-icons/react';
 import { findPeople } from '@/app/(app)/meetings/actions';
-import { cn } from '@/lib/cn';
+import { PersonRow } from '@/components/people-input';
+import { Input } from '@/components/ui/input';
 import type { Person } from '@/lib/data/meetings';
 import type { PEOPLE_SCOPES } from '@/lib/schemas/live';
 
-// M03c T4: people picked from the LMS by name, roll number or email, shown as chips and posted as hidden `name`
-// inputs. The server searches only people the viewer may invite, and checks them again on save. The fields round
-// (mock-up F6): an offering's faculty from other departments, found by name instead of typed as emails.
+// People picked from the workspace by name, roll number or e-mail, listed under the search with Remove and posted as
+// hidden `name` inputs. The server searches only people the viewer may choose, and checks them again on save.
 export function PeoplePicker({
   name,
   initial,
@@ -67,25 +66,9 @@ export function PeoplePicker({
   };
 
   return (
-    <div className="relative grid gap-1.5">
-      <div className="border-input bg-card focus-within:ring-ring/50 flex min-h-8 flex-wrap items-center gap-1.5 rounded-md border p-1.5 focus-within:ring-[3px]">
-        {chosen.map((p) => (
-          <span key={p.id} className="bg-muted inline-flex h-6 max-w-full items-center gap-1.5 rounded pl-2 text-xs">
-            <span className="truncate">
-              {p.name} <span className="text-muted-foreground">· {p.detail}</span>
-            </span>
-            <button
-              type="button"
-              aria-label={`Remove ${p.name}`}
-              onClick={() => setChosen(chosen.filter((c) => c.id !== p.id))}
-              className="text-muted-foreground hover:text-foreground grid size-6 place-items-center rounded"
-            >
-              <XIcon className="size-3" />
-            </button>
-            <input type="hidden" name={name} value={p.id} />
-          </span>
-        ))}
-        <input
+    <div className="grid gap-3">
+      <div className="grid gap-1.5">
+        <Input
           value={q}
           onChange={(event) => setQ(event.target.value)}
           onKeyDown={(event) => {
@@ -100,34 +83,44 @@ export function PeoplePicker({
           aria-controls={listId}
           aria-label={placeholder}
           placeholder={full ? `At most ${max}` : one && chosen.length > 0 ? 'Search for someone else' : placeholder}
-          className="placeholder:text-muted-foreground h-6 min-w-40 flex-1 bg-transparent px-1 text-sm outline-none"
         />
+        {text.length >= 2 && found.q === text && (options.length > 0 || found.message) && (
+          <ul
+            id={listId}
+            role="listbox"
+            // In the flow of the dialog, which grows with it: laid over, it was cut off by the dialog's buttons.
+            className="bg-popover text-popover-foreground ring-foreground/10 grid max-h-60 w-full overflow-y-auto rounded-xl p-1 shadow-md ring-1"
+          >
+            {options.map((p) => (
+              <li key={p.id} role="option" aria-selected="false">
+                <button
+                  type="button"
+                  onClick={() => pick(p)}
+                  className="hover:bg-accent grid w-full rounded-lg px-2.5 py-1.5 text-left text-sm"
+                >
+                  <span>{p.name}</span>
+                  <span className="text-muted-foreground text-xs">{p.detail}</span>
+                </button>
+              </li>
+            ))}
+            {options.length === 0 && found.message && (
+              <li className="text-muted-foreground px-2.5 py-1.5 text-xs">{found.message}</li>
+            )}
+          </ul>
+        )}
       </div>
-      {text.length >= 2 && found.q === text && (options.length > 0 || found.message) && (
-        <ul
-          id={listId}
-          role="listbox"
-          // For one person the dialog is short, so the list makes it taller instead of being cut off by its buttons.
-          className={cn(
-            'bg-popover text-popover-foreground ring-foreground/10 grid w-full rounded-md p-1 shadow-md ring-1',
-            one ? 'max-h-60 overflow-y-auto' : 'absolute top-full z-10 mt-1',
-          )}
-        >
-          {options.map((p) => (
-            <li key={p.id} role="option" aria-selected="false">
-              <button
-                type="button"
-                onClick={() => pick(p)}
-                className="hover:bg-accent grid w-full rounded-sm px-2 py-1.5 text-left text-sm"
-              >
-                <span>{p.name}</span>
-                <span className="text-muted-foreground text-xs">{p.detail}</span>
-              </button>
-            </li>
+      {chosen.length > 0 && (
+        <ul aria-label="Chosen" className="border-y">
+          {chosen.map((p) => (
+            <PersonRow
+              key={p.id}
+              name={p.name}
+              note={p.detail}
+              onRemove={() => setChosen(chosen.filter((c) => c.id !== p.id))}
+            >
+              <input type="hidden" name={name} value={p.id} />
+            </PersonRow>
           ))}
-          {options.length === 0 && found.message && (
-            <li className="text-muted-foreground px-2 py-1.5 text-xs">{found.message}</li>
-          )}
         </ul>
       )}
     </div>

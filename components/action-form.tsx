@@ -35,6 +35,15 @@ const messageOf = (data: unknown) =>
     ? data.message
     : null;
 
+// What a page sends to an action, marked with the workspace the page belongs to (app-nav's WorkspaceTab), so that one
+// left open in a tab is refused after a switch in another (M19, J6).
+export function bodyOf(fields: Record<string, string>, body = new FormData()): FormData {
+  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  const workspace = document.querySelector<HTMLElement>('[data-ws]')?.dataset.ws;
+  if (workspace) body.set(TAB_WORKSPACE, workspace);
+  return body;
+}
+
 export function ActionForm({
   action,
   submitLabel,
@@ -128,11 +137,7 @@ export function ActionForm({
         if (onNext) return onNext();
         // The button that submitted the form posts its own name and value (M04: "Save and open the next").
         const submitter = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
-        const fd = new FormData(event.currentTarget, submitter);
-        // M19 (J6): which workspace this page belongs to (app-nav's WorkspaceTab), so that a form left open in a tab is
-        // refused after a switch in another.
-        const workspace = document.querySelector<HTMLElement>('[data-ws]')?.dataset.ws;
-        if (workspace) fd.set(TAB_WORKSPACE, workspace);
+        const fd = bodyOf({}, new FormData(event.currentTarget, submitter));
         startTransition(() => formAction(fd));
       }}
       className="grid gap-5"

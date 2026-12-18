@@ -1,18 +1,18 @@
-import { type ReactNode } from 'react';
-import { connection } from 'next/server';
+import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { connection } from 'next/server';
 import {
   ArrowClockwiseIcon,
-  ArrowCounterClockwiseIcon,
+  CheckIcon,
   DownloadSimpleIcon,
   FileArrowUpIcon,
-  UserMinusIcon,
-  UserPlusIcon,
+  PlusIcon,
 } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { addStudent, changeEnrollments, setEnrollmentStatus, setOfferingAssistants } from '../../actions';
+import { changeEnrollments, setEnrollmentStatus, setOfferingAssistants } from '../../actions';
 import { requestEngagement } from './actions';
+import { AddStudents } from './add-students';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
 import { EngagementMark } from '@/components/engagement-mark';
@@ -20,58 +20,68 @@ import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon } from '@/components/page-icon';
 import { PeoplePicker } from '@/components/people-picker';
-import { RowMenu } from '@/components/row-menu';
+import { ProgressRing } from '@/components/progress-ring';
 import { Section } from '@/components/section';
+import { SidePanel } from '@/components/side-panel';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Progress } from '@/components/ui/progress';
+import { viewerHas } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
 import { cn } from '@/lib/cn';
-import { getClassroom, listRoster, type Roster, type RosterRow, type Classroom } from '@/lib/data/classroom';
-import type { EngagementSignals } from '@/lib/domain/engagement';
+import {
+  getClassroom,
+  getCourseStudent,
+  listRoster,
+  type Classroom,
+  type CourseStudent,
+  type Roster,
+  type RosterRow,
+} from '@/lib/data/classroom';
+import { getJoinLink } from '@/lib/data/join';
 import { contactOf } from '@/lib/domain/student-id';
-import { istDateToDate } from '@/lib/domain/time';
+import { istDayKey } from '@/lib/domain/time';
+import { wordsFor, type Words } from '@/lib/domain/words';
 import {
   BAND_LABEL,
   ENGAGEMENT_TREND_LABEL,
   formatDate,
   formatDateTime,
+  formatDayAgo,
   formatPct,
+  formatShortDate,
   initials,
-  SIGNAL_LABEL,
   statusTone,
 } from '@/lib/format';
-import { page as pageParam, pageSize } from '@/lib/schemas/common';
-import {
-  ENGAGEMENT_BANDS,
-  ENGAGEMENT_SIGNALS,
-  ENGAGEMENT_TRENDS,
-  EngagementBand,
-  EngagementTrend,
-} from '@/lib/schemas/engagement';
+import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
+import { ENGAGEMENT_BANDS, ENGAGEMENT_TRENDS, EngagementBand, EngagementTrend } from '@/lib/schemas/engagement';
 
 export const metadata: Metadata = { title: 'People' };
 
 const Search = z.object({
   page: pageParam.catch(1),
   q: z.string().trim().max(80).optional().catch(undefined),
-  status: z.enum(['active', 'dropped']).optional().catch(undefined),
+  status: z.enum(['active', 'finished', 'dropped']).optional().catch(undefined),
   // M10 T4: the nightly engagement snapshot's band and trend, and the lowest score first.
   band: EngagementBand.optional().catch(undefined),
   trend: EngagementTrend.optional().catch(undefined),
   sort: z.literal('engagement').optional().catch(undefined),
-  // The dialog to show: student, csv (URL-driven, M03b).
+  // The dialog to show: students, csv (URL-driven, M03b).
   new: z.string().max(20).optional().catch(undefined),
+  // The enrolment open in the side panel.
+  student: objectId.optional().catch(undefined),
 });
 
 export default function PeoplePage({ params, searchParams }: PageProps<'/courses/[offeringId]/people'>) {
   return <People params={params} searchParams={searchParams} />;
 }
 
-// Round 4 (M03b T7): the students with number tiles, a search and status filter, and a ⋮ per row to drop or add again;
-// "Add student" and "Upload CSV" for the class's teachers and admins; then who teaches the class.
+// The course's students in one card (mock-ups approved 18 Dec 2026): search, filter, the progress file and Add students
+// in one row, the numbers in one line, and a table whose rows open a side panel, where a student is dropped or added
+// again. Then who teaches the course.
 async function People({
   params,
   searchParams,
@@ -81,168 +91,120 @@ async function People({
 }) {
   await connection();
   const { offeringId } = await params;
-  const { page, q, status, band, trend, sort, new: open } = Search.parse(await searchParams);
-  const [classroom, roster] = await Promise.all([
-    getClassroom(offeringId),
+  const { page, q, status, band, trend, sort, new: open, student } = Search.parse(await searchParams);
+  const viewer = await requireViewer('member');
+  const words = wordsFor(viewer.workspace?.kind ?? 'university');
+  const structure = viewerHas(viewer, 'structure');
+  const engagement = viewerHas(viewer, 'engagement');
+  const classroom = await getClassroom(offeringId);
+  const { canTeach } = classroom;
+  const [roster, link, person] = await Promise.all([
     listRoster(offeringId, page, { q, status, band, trend, sort }),
+    canTeach ? getJoinLink(offeringId) : null,
+    student ? getCourseStudent(offeringId, student) : null,
   ]);
   const base = `/courses/${offeringId}/people`;
-  const filters = {
-    ...(q ? { q } : {}),
-    ...(status ? { status } : {}),
-    ...(band ? { band } : {}),
-    ...(trend ? { trend } : {}),
-    ...(sort ? { sort } : {}),
+  const filters = Object.fromEntries(
+    Object.entries({ q, status, band, trend, sort }).filter((entry): entry is [string, string] => Boolean(entry[1])),
+  );
+  // A dialog or the side panel opens over the list as it is: closing it leaves the search, filter and page in place.
+  const at = (over: Record<string, string>) => {
+    const query = new URLSearchParams({ ...filters, ...(page > 1 && { page: String(page) }), ...over });
+    return query.size > 0 ? `${base}?${query}` : base;
   };
-  const query = { ...filters, ...(page > 1 ? { page: String(page) } : {}) };
-  // A dialog opens over the list as it is: closing it leaves the search, filter and page in place.
-  const dialog = (name: string) => `${base}?${new URLSearchParams({ ...query, new: name })}`;
-  const { counts } = roster;
-  const tiles: { icon: ReactNode; value: number; label: string; tone?: string; href?: string }[] = [
-    { icon: <PageIcon name="students" className="size-7" />, value: counts.enrolled, label: 'Enrolled' },
-    { icon: <PageIcon name="complete" className="size-7" />, value: counts.active, label: 'Active' },
-    { icon: <PageIcon name="dropping" className="size-7" />, value: counts.dropped, label: 'Dropped' },
-    ...(counts.short === null || roster.minPct === null
-      ? []
-      : [
-          {
-            icon: <PageIcon name="attendance" className="size-7" />,
-            value: counts.short,
-            label: `Below ${formatPct(roster.minPct)} attendance`,
-            tone: counts.short > 0 ? 'text-warning' : undefined,
-          },
-        ]),
-    // AC-M10-02: one click lists the students in the low band.
-    ...(roster.engagementAt
-      ? [
-          {
-            icon: <PageIcon name="engagement" className="size-7" />,
-            value: counts.lowEngagement,
-            label: 'Low engagement',
-            tone: counts.lowEngagement > 0 ? 'text-destructive' : undefined,
-            href: `${base}?${new URLSearchParams({ band: 'low', status: 'active' })}`,
-          },
-        ]
-      : []),
-  ];
+  const today = istDayKey(new Date());
   return (
-    <div className="grid gap-5">
-      <Section
-        icon={<PageIcon name="people" className="size-8" />}
-        title="Students"
-        description={
-          classroom.canTeach
-            ? 'Everyone enrolled in this class. Add one by roll number or email, or upload a list.'
-            : 'Everyone enrolled in this class.'
-        }
-        action={
-          classroom.canTeach && (
-            <>
-              <Button asChild variant="outline" size="sm">
-                <Link href={dialog('csv')} scroll={false}>
-                  <FileArrowUpIcon /> Upload CSV
-                </Link>
-              </Button>
-              <Button asChild size="sm">
-                <Link href={dialog('student')} scroll={false}>
-                  <UserPlusIcon /> Add student
-                </Link>
-              </Button>
-            </>
-          )
-        }
-      >
-        <dl
-          className={cn(
-            'grid grid-cols-2 gap-3',
-            tiles.length >= 5 ? 'lg:grid-cols-5' : tiles.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3',
+    <div className="grid gap-4">
+      <section aria-label="Students" className="surface grid gap-3.5 p-4 sm:p-5 [&>*]:min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className={cn('w-full min-w-0', !engagement && 'xl:w-auto xl:flex-1')}>
+            <FilterForm
+              action={base}
+              submitLabel="Search"
+              search={{
+                name: 'q',
+                label: 'Search students',
+                placeholder: structure ? 'Name, e-mail or roll number' : 'Name or e-mail',
+                defaultValue: q,
+              }}
+            >
+              <NativeSelect name="status" aria-label="Show" defaultValue={status ?? ''}>
+                <NativeSelectOption value="">All students</NativeSelectOption>
+                <NativeSelectOption value="active">In the {words.run}</NativeSelectOption>
+                <NativeSelectOption value="finished">Finished</NativeSelectOption>
+                <NativeSelectOption value="dropped">Dropped</NativeSelectOption>
+              </NativeSelect>
+              {engagement && <EngagementFilters band={band} trend={trend} sort={sort} structure={structure} />}
+            </FilterForm>
+          </div>
+          {/* With the engagement filters the first row is full, and on a wide screen the numbers stand beside the buttons of
+              the next. */}
+          <Counts
+            roster={roster}
+            base={base}
+            engagement={engagement}
+            className={cn('w-full', engagement ? 'xl:w-auto xl:min-w-72 xl:flex-1' : 'order-last pt-1.5')}
+          />
+          <Button asChild variant="outline" className="pointer-coarse:h-11">
+            <a href={`/api/exports/course-progress?offeringId=${offeringId}`} download>
+              <DownloadSimpleIcon /> <span className="max-sm:sr-only">Download progress</span>
+            </a>
+          </Button>
+          {canTeach && structure && (
+            <Button asChild variant="outline" className="pointer-coarse:h-11">
+              <Link href={at({ new: 'csv' })} scroll={false}>
+                <FileArrowUpIcon /> Upload CSV
+              </Link>
+            </Button>
           )}
-        >
-          {tiles.map((tile) => (
-            <div
-              key={tile.label}
-              className={cn(
-                'ring-border/70 relative flex items-center gap-3 rounded-md px-3.5 py-3 ring-1',
-                tile.href && 'hover:bg-muted/50 transition-colors',
-              )}
-            >
-              <span className="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-md">
-                {tile.icon}
-              </span>
-              <div className="grid min-w-0">
-                <dd className={cn('text-lg leading-tight font-semibold tabular-nums', tile.tone)}>{tile.value}</dd>
-                <dt className="text-muted-foreground order-first truncate text-xs">
-                  {tile.href ? (
-                    <Link href={tile.href} className="after:absolute after:inset-0 after:rounded-md">
-                      {tile.label}
-                    </Link>
-                  ) : (
-                    tile.label
-                  )}
-                </dt>
-              </div>
-            </div>
-          ))}
-        </dl>
-        <FilterForm
-          action={base}
-          submitLabel="Search"
-          search={{
-            name: 'q',
-            label: 'Search students',
-            placeholder: 'Search roll number, name or email',
-            defaultValue: q,
-          }}
-        >
-          <NativeSelect name="status" aria-label="Status" defaultValue={status ?? ''}>
-            <NativeSelectOption value="">Any status</NativeSelectOption>
-            <NativeSelectOption value="active">Active</NativeSelectOption>
-            <NativeSelectOption value="dropped">Dropped</NativeSelectOption>
-          </NativeSelect>
-          <NativeSelect name="band" aria-label="Engagement" defaultValue={band ?? ''}>
-            <NativeSelectOption value="">Any engagement</NativeSelectOption>
-            {ENGAGEMENT_BANDS.map((b) => (
-              <NativeSelectOption key={b} value={b}>
-                {BAND_LABEL[b]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <NativeSelect name="trend" aria-label="Trend" defaultValue={trend ?? ''}>
-            <NativeSelectOption value="">Any trend</NativeSelectOption>
-            {ENGAGEMENT_TRENDS.map((t) => (
-              <NativeSelectOption key={t} value={t}>
-                {ENGAGEMENT_TREND_LABEL[t]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <NativeSelect name="sort" aria-label="Order" defaultValue={sort ?? ''}>
-            <NativeSelectOption value="">By roll number</NativeSelectOption>
-            <NativeSelectOption value="engagement">Lowest engagement first</NativeSelectOption>
-          </NativeSelect>
-        </FilterForm>
-        <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs">
-          <p>
-            {roster.engagementAt
-              ? `Engagement looks at the last ${roster.engagementDays} days, worked out ${formatDateTime(roster.engagementAt)}. Open a student to see the numbers behind it.`
-              : 'Engagement is worked out each night; it shows here after the first run.'}
-          </p>
-          {classroom.canTeach && (
-            <ActionForm
-              action={requestEngagement}
-              submitLabel="Work it out again"
-              submitVariant="outline"
-              submitSize="sm"
-              submitIcon={<ArrowClockwiseIcon />}
-              successMessage="Queued. The new scores show here within a minute."
-            >
-              <input type="hidden" name="offeringId" value={offeringId} />
-            </ActionForm>
+          {link && (
+            <AddStudents
+              offeringId={offeringId}
+              course={classroom.courseTitle}
+              run={words.run}
+              rollNo={structure}
+              link={link}
+              trigger={
+                <Button className="pointer-coarse:h-11">
+                  <PlusIcon /> Add students
+                </Button>
+              }
+            />
           )}
         </div>
+        {engagement && (
+          <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs">
+            <p>
+              {roster.engagementAt
+                ? `Engagement looks at the last ${roster.engagementDays} days, worked out ${formatDateTime(roster.engagementAt)}.`
+                : 'Engagement is worked out each night; it shows here after the first run.'}
+            </p>
+            {canTeach && (
+              <ActionForm
+                action={requestEngagement}
+                submitLabel="Work it out again"
+                submitVariant="outline"
+                submitSize="sm"
+                submitIcon={<ArrowClockwiseIcon />}
+                successMessage="Queued. The new scores show here within a minute."
+              >
+                <input type="hidden" name="offeringId" value={offeringId} />
+              </ActionForm>
+            )}
+          </div>
+        )}
         <DataTable
-          columns={columns(roster, classroom)}
+          bare
+          cards
+          columns={columns(roster, {
+            engagement,
+            live: viewerHas(viewer, 'live'),
+            today,
+            href: (row) => at({ student: row.id }),
+          })}
           rows={roster.rows}
-          rowKey={(s) => s.id}
+          rowKey={(row) => row.id}
+          current={student}
           total={roster.total}
           page={page}
           pageSize={pageSize}
@@ -250,252 +212,424 @@ async function People({
           path={base}
           empty={
             Object.keys(filters).length > 0
-              ? 'No student matches. Clear the search or the filters.'
-              : 'Nobody is enrolled in this class yet.'
+              ? 'No student matches. Clear the search or the filter.'
+              : canTeach
+                ? 'Nobody is enrolled yet. Add students by e-mail, or share the join link.'
+                : 'Nobody is enrolled yet.'
           }
-          bare
         />
-      </Section>
-
-      <Section
-        icon={<PageIcon name="faculty" className="size-8" />}
-        title="Teaching staff"
-        description="Who teaches this class, and its teaching assistants. Teachers change from Offerings."
-        action={classroom.canTeach && <AssistantsDialog classroom={classroom} />}
-      >
-        {classroom.faculty.length === 0 && classroom.assistants.length === 0 ? (
-          <p className="text-muted-foreground text-[0.8125rem]">No faculty assigned yet.</p>
-        ) : (
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {[
-              ...classroom.faculty.map((f) => ({
-                ...f,
-                role: f.coordinator ? 'Faculty · course coordinator' : 'Faculty',
-              })),
-              ...classroom.assistants.map((a) => ({ ...a, role: 'Teaching assistant' })),
-            ].map((person) => (
-              <li key={person.id} className="flex min-w-0 items-center gap-3">
-                <Avatar className="size-9">
-                  <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
-                    {initials(person.name)}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="grid min-w-0">
-                  <span className="truncate text-[0.8125rem] font-semibold">{person.name}</span>
-                  <span className="text-muted-foreground truncate text-xs">
-                    {person.role} · {person.email}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
-
-      {classroom.canTeach && open === 'student' && <AddStudentDialog key={open} offeringId={offeringId} />}
-      {classroom.canTeach && open === 'csv' && <CsvDialog key={open} offeringId={offeringId} />}
+      </section>
+      <Staff classroom={classroom} words={words} />
+      {person && (
+        <SidePanel
+          title={person.name}
+          description={[person.contact, person.rollNo].filter(Boolean).join(' · ')}
+          closeHref={at({})}
+        >
+          <Student
+            student={person}
+            offeringId={offeringId}
+            canTeach={canTeach}
+            run={words.run}
+            today={today}
+            record={
+              engagement || viewerHas(viewer, 'live') || viewerHas(viewer, 'evaluation')
+                ? `${base}/${person.studentId}`
+                : null
+            }
+          />
+        </SidePanel>
+      )}
+      {canTeach && structure && open === 'csv' && <CsvDialog key={open} offeringId={offeringId} />}
     </div>
   );
 }
 
-function columns(roster: Roster, classroom: Classroom) {
-  type Column = { header: string; cell: (s: RosterRow) => ReactNode; className?: string };
-  const { publishedLessons } = roster;
-  // T9 (SKL-02, SKL-04): on a skill course, attendance is completed lessons over published lessons.
-  const skill: Column[] =
-    publishedLessons === null
+function EngagementFilters({
+  band,
+  trend,
+  sort,
+  structure,
+}: {
+  band?: EngagementBand;
+  trend?: EngagementTrend;
+  sort?: 'engagement';
+  structure: boolean;
+}) {
+  return (
+    <>
+      <NativeSelect name="band" aria-label="Engagement" defaultValue={band ?? ''}>
+        <NativeSelectOption value="">Any engagement</NativeSelectOption>
+        {ENGAGEMENT_BANDS.map((b) => (
+          <NativeSelectOption key={b} value={b}>
+            {BAND_LABEL[b]}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <NativeSelect name="trend" aria-label="Trend" defaultValue={trend ?? ''}>
+        <NativeSelectOption value="">Any trend</NativeSelectOption>
+        {ENGAGEMENT_TRENDS.map((t) => (
+          <NativeSelectOption key={t} value={t}>
+            {ENGAGEMENT_TREND_LABEL[t]}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
+      <NativeSelect name="sort" aria-label="Order" defaultValue={sort ?? ''}>
+        <NativeSelectOption value="">{structure ? 'By roll number' : 'By name'}</NativeSelectOption>
+        <NativeSelectOption value="engagement">Lowest engagement first</NativeSelectOption>
+      </NativeSelect>
+    </>
+  );
+}
+
+// The whole course in one line, whatever the filter. AC-M10-02: one click lists the students in the low band.
+function Counts({
+  roster,
+  base,
+  engagement,
+  className,
+}: {
+  roster: Roster;
+  base: string;
+  engagement: boolean;
+  className: string;
+}) {
+  const { counts, minPct } = roster;
+  const parts: { n: number; label: string; href?: string }[] = [
+    { n: counts.active, label: counts.active === 1 ? 'student' : 'students' },
+    { n: counts.learnedThisWeek, label: 'learned this week' },
+    { n: counts.finished, label: 'finished' },
+    { n: counts.dropped, label: 'dropped' },
+    ...(counts.short === null || minPct === null
       ? []
-      : [
-          {
-            header: 'Lessons done',
-            cell: (s) => (
-              <span className="tabular-nums">
-                {s.skill?.completed ?? 0} / {publishedLessons}
-              </span>
-            ),
-          },
-          { header: 'Attendance', cell: (s) => <Share pct={s.skill?.attendancePct ?? null} /> },
-          { header: 'Watched', cell: (s) => <span className="tabular-nums">{s.skill?.watchedMin ?? 0} min</span> },
-          // SKL-02 (M04 T9): quizzes with at least one attempt, and the average of those with published results.
-          {
-            header: 'Quizzes attempted',
-            cell: (s) => <span className="tabular-nums">{s.skill?.quizzesAttempted ?? 0}</span>,
-          },
-          { header: 'Quiz average', cell: (s) => <Share pct={s.skill?.quizAvgPct ?? null} /> },
-          {
-            header: 'Last active',
-            cell: (s) =>
-              s.skill?.lastActiveAt ? (
-                <span className="whitespace-nowrap">{formatDateTime(s.skill.lastActiveAt)}</span>
-              ) : (
-                'Not yet'
-              ),
-          },
-        ];
-  // M03 T9 (ATT-02): on a credit course, each student's share of the finished live classes they attended.
-  const live: Column[] =
-    publishedLessons === null
-      ? [
-          {
-            header: 'Live attendance',
-            cell: (s) => (
-              <Share
-                pct={s.live?.pct ?? null}
-                detail={s.live && s.live.held > 0 ? `${s.live.attended}/${s.live.held}` : undefined}
-                short={s.live?.pct != null && roster.minPct !== null && s.live.pct < roster.minPct}
-              />
-            ),
-          },
-        ]
-      : [];
-  // M10 T4 (ENG-02, DSH-01): the nightly snapshot's score, band and trend, and its five signals.
-  const engagement: Column[] = [
-    {
-      header: 'Engagement',
-      cell: (s) =>
-        s.engagement ? (
-          <EngagementMark score={s.engagement.score} band={s.engagement.band} trend={s.engagement.trend} />
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
-    },
-    {
-      header: 'Signals',
-      cell: (s) =>
-        s.engagement ? (
-          <span className="flex items-end gap-1" aria-label={signalSummary(s.engagement.signals)} role="img">
-            {ENGAGEMENT_SIGNALS.map((signal) => {
-              const value = s.engagement?.signals[signal] ?? null;
-              return (
-                <span
-                  key={signal}
-                  title={`${SIGNAL_LABEL[signal]}: ${value === null ? 'does not apply' : formatPct(Math.round(100 * value))}`}
-                  className="bg-muted relative h-5 w-1.5 overflow-hidden rounded-sm"
-                >
-                  {value !== null && (
-                    <span className="bg-primary absolute inset-x-0 bottom-0" style={{ height: `${100 * value}%` }} />
-                  )}
-                </span>
-              );
-            })}
-          </span>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
-    },
-    ...(publishedLessons === null
-      ? [
-          {
-            header: 'Last active',
-            cell: (s: RosterRow) =>
-              s.lastActiveDay ? (
-                <span className="whitespace-nowrap">{formatDate(istDateToDate(s.lastActiveDay))}</span>
-              ) : (
-                'Not yet'
-              ),
-          },
-        ]
+      : [{ n: counts.short, label: `below ${formatPct(minPct)} attendance` }]),
+    ...(engagement && roster.engagementAt
+      ? [{ n: counts.lowEngagement, label: 'low engagement', href: `${base}?band=low&status=active` }]
       : []),
   ];
+  return (
+    <p className={cn('text-muted-foreground text-sm', className)}>
+      {parts.map(({ n, label, href }, i) => (
+        <span key={label}>
+          {i > 0 && ' · '}
+          <b className="text-foreground font-semibold tabular-nums">{n}</b>{' '}
+          {href ? (
+            <Link href={href} className="underline-offset-4 hover:underline">
+              {label}
+            </Link>
+          ) : (
+            label
+          )}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+const STATUS = { active: 'Active', finished: 'Finished', dropped: 'Dropped' } as const;
+
+function StatusBadge({ status }: { status: RosterRow['status'] }) {
+  return (
+    <Badge variant={statusTone(status)} className={cn(status === 'finished' && 'bg-brand-soft text-brand-ink')}>
+      {STATUS[status]}
+    </Badge>
+  );
+}
+
+function columns(
+  roster: Roster,
+  view: { engagement: boolean; live: boolean; today: string; href: (row: RosterRow) => string },
+) {
+  type Column = { header: string; cell: (row: RosterRow) => ReactNode; className?: string };
+  const { minPct } = roster;
   return [
     {
       header: 'Student',
-      cell: (s) => (
+      cell: (row) => (
         <Link
-          href={`/courses/${classroom.id}/people/${s.studentId}`}
-          className={cn('group flex min-w-48 items-center gap-3', s.status === 'dropped' && 'opacity-60')}
+          href={view.href(row)}
+          scroll={false}
+          className={cn(
+            'group flex min-w-0 items-center gap-3 outline-none sm:min-w-52',
+            row.status === 'dropped' && 'opacity-60',
+          )}
         >
-          <Avatar className="size-8">
-            <AvatarFallback className="bg-primary/10 text-primary text-[0.6875rem] font-semibold">
-              {initials(s.name)}
+          <Avatar className="size-9">
+            <AvatarFallback className="bg-brand-soft text-brand-ink text-xs font-semibold">
+              {initials(row.name)}
             </AvatarFallback>
           </Avatar>
           <span className="grid min-w-0">
-            <span className="truncate font-semibold group-hover:underline">{s.name}</span>
-            <span className="text-muted-foreground truncate text-xs">{s.contact}</span>
+            <span className="truncate text-sm font-semibold group-hover:underline group-focus-visible:underline">
+              {row.name}
+            </span>
+            <span className="text-muted-foreground truncate text-xs">
+              {[row.rollNo, row.contact].filter(Boolean).join(' · ')}
+            </span>
           </span>
         </Link>
       ),
     },
-    { header: 'Roll no.', cell: (s) => <span className="whitespace-nowrap tabular-nums">{s.rollNo}</span> },
-    ...engagement,
-    ...live,
-    ...skill,
-    { header: 'Status', cell: (s) => <Badge variant={statusTone(s.status)}>{s.status}</Badge> },
-    ...(classroom.canTeach
-      ? [{ header: '', className: 'w-10', cell: (s: RosterRow) => <StudentMenu row={s} offeringId={classroom.id} /> }]
+    {
+      header: 'Progress',
+      className: 'max-sm:col-span-2 max-sm:row-start-2 max-sm:pl-13!',
+      cell: ({ progress: { done, total } }) =>
+        total === 0 ? (
+          <span className="text-muted-foreground whitespace-nowrap">No lessons yet</span>
+        ) : (
+          <span className="flex items-center gap-3 sm:min-w-36">
+            <Progress value={(100 * done) / total} className="bg-muted h-1.5 flex-1" aria-hidden="true" />
+            <span className="w-16 text-right whitespace-nowrap tabular-nums">
+              {done} of {total}
+            </span>
+          </span>
+        ),
+    },
+    // M03 T9 (ATT-02): each student's share of the finished live classes they attended.
+    ...(view.live && roster.rows.some((row) => row.live)
+      ? [
+          {
+            header: 'Live attendance',
+            className: 'max-sm:col-span-2 max-sm:pl-13!',
+            cell: ({ live }) =>
+              !live || live.pct === null ? (
+                <span className="text-muted-foreground max-sm:hidden">—</span>
+              ) : (
+                <span className="whitespace-nowrap tabular-nums">
+                  <span className={cn(minPct !== null && live.pct < minPct && 'text-warning font-medium')}>
+                    {formatPct(live.pct)}
+                  </span>{' '}
+                  <span className="text-muted-foreground text-xs">
+                    {live.attended} of {live.held}
+                    <span className="sm:hidden"> live classes</span>
+                  </span>
+                </span>
+              ),
+          } satisfies Column,
+        ]
       : []),
+    // M10 T4 (ENG-02): the nightly snapshot's score, band and trend.
+    ...(view.engagement
+      ? [
+          {
+            header: 'Engagement',
+            className: 'max-sm:col-span-2 max-sm:pl-13!',
+            cell: ({ engagement: e }) =>
+              e ? (
+                <EngagementMark score={e.score} band={e.band} trend={e.trend} />
+              ) : (
+                <span className="text-muted-foreground max-sm:hidden">—</span>
+              ),
+          } satisfies Column,
+        ]
+      : []),
+    {
+      header: 'Last active',
+      className: 'max-sm:col-span-2 max-sm:pl-13!',
+      cell: (row) => (
+        <span className="text-muted-foreground whitespace-nowrap">
+          <span className="sm:hidden">Last active: </span>
+          {formatDayAgo(row.lastActiveDay, view.today)}
+        </span>
+      ),
+    },
+    {
+      header: 'Status',
+      className: 'max-sm:col-start-2 max-sm:row-start-1',
+      cell: (row) => <StatusBadge status={row.status} />,
+    },
   ] satisfies Column[];
 }
 
-function Share({ pct, detail, short = false }: { pct: number | null; detail?: string; short?: boolean }) {
-  if (pct === null) return <span className="text-muted-foreground">—</span>;
+// How many steps show before "See all".
+const SHOWN = 5;
+
+// One student: where they are in the course, and the way out of it. Dropping takes effect at once and has an Undo;
+// what they did is kept.
+function Student({
+  student: s,
+  offeringId,
+  canTeach,
+  run,
+  today,
+  record,
+}: {
+  student: CourseStudent;
+  offeringId: string;
+  canTeach: boolean;
+  run: string;
+  today: string;
+  // Their page of attendance, engagement and marks, where the workspace has any of them.
+  record: string | null;
+}) {
+  const done = s.steps.filter((step) => step.doneAt).length;
+  const left = s.steps.length - done;
+  const facts: [string, ReactNode][] = [
+    ['Status', <StatusBadge key="status" status={s.status} />],
+    ['Joined', formatDate(s.joinedAt)],
+    ...(s.completedAt ? [['Finished', formatDate(s.completedAt)] satisfies [string, string]] : []),
+    ['Last active', formatDayAgo(s.lastActiveDay, today)],
+    ...(s.watchedMin > 0 ? [['Watched', `${s.watchedMin} min of video`] satisfies [string, string]] : []),
+    ...(s.quizzes
+      ? [
+          [
+            'Quizzes',
+            s.quizzes.avgPct === null
+              ? `${s.quizzes.attempted} taken`
+              : `${s.quizzes.attempted} taken · ${formatPct(s.quizzes.avgPct)} on average`,
+          ] satisfies [string, string],
+        ]
+      : []),
+    ...(s.engagement
+      ? [
+          [
+            'Engagement',
+            <EngagementMark
+              key="mark"
+              score={s.engagement.score}
+              band={s.engagement.band}
+              trend={s.engagement.trend}
+            />,
+          ] satisfies [string, ReactNode],
+        ]
+      : []),
+  ];
+  const fields = { offeringId, enrollmentId: s.id };
   return (
-    <span className="flex min-w-32 items-center gap-2">
-      <Progress value={pct} className="bg-muted h-1.5 w-16" aria-hidden="true" />
-      <span className={cn('tabular-nums', short && 'text-warning font-medium')}>{formatPct(pct)}</span>
-      {detail && <span className="text-muted-foreground text-xs tabular-nums">{detail}</span>}
-    </span>
+    <>
+      <dl className="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-y-2 text-sm">
+        {facts.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {s.steps.length === 0 ? (
+        <p className="text-muted-foreground text-sm">This {run} has no published lessons yet.</p>
+      ) : (
+        <>
+          <div className="bg-brand-soft/70 flex items-center gap-4 rounded-2xl p-4">
+            <ProgressRing
+              value={(100 * done) / s.steps.length}
+              label={`${done} of ${s.steps.length} steps done`}
+              size={56}
+              // Its track would not show on the tint.
+              className="[&_circle:first-child]:stroke-card"
+            />
+            <span className="grid gap-0.5">
+              <span className="font-semibold">
+                {done} of {s.steps.length} steps
+              </span>
+              <span className="text-muted-foreground text-sm">
+                {left === 0 ? 'Every step is done' : `${left} left to finish the ${run}`}
+              </span>
+            </span>
+          </div>
+          <div className="grid gap-2.5">
+            <h3 className="text-sm font-semibold">Steps</h3>
+            <Steps steps={s.steps.slice(0, SHOWN)} from={1} />
+            {s.steps.length > SHOWN && (
+              <details className="group grid gap-2.5">
+                <summary className="text-brand-ink w-fit cursor-pointer list-none text-sm font-semibold underline-offset-4 group-open:hidden hover:underline [&::-webkit-details-marker]:hidden">
+                  See all {s.steps.length}
+                </summary>
+                <Steps steps={s.steps.slice(SHOWN)} from={SHOWN + 1} />
+              </details>
+            )}
+          </div>
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {canTeach && (
+          <ActionForm
+            key={s.status === 'dropped' ? 'again' : 'drop'}
+            action={setEnrollmentStatus}
+            submitLabel={s.status === 'dropped' ? 'Add again' : `Drop from the ${run}`}
+            submitVariant="outline"
+            {...(s.status === 'dropped'
+              ? {}
+              : {
+                  undo: {
+                    message: `${s.name} is out of the ${run}.`,
+                    action: setEnrollmentStatus,
+                    fields: { ...fields, status: 'active' },
+                  },
+                })}
+          >
+            <input type="hidden" name="offeringId" value={offeringId} />
+            <input type="hidden" name="enrollmentId" value={s.id} />
+            <input type="hidden" name="status" value={s.status === 'dropped' ? 'active' : 'dropped'} />
+          </ActionForm>
+        )}
+        {record && (
+          <Button asChild variant="ghost">
+            <Link href={record}>Full record</Link>
+          </Button>
+        )}
+      </div>
+    </>
   );
 }
 
-const signalSummary = (signals: EngagementSignals) =>
-  ENGAGEMENT_SIGNALS.map((signal) => {
-    const value = signals[signal];
-    return `${SIGNAL_LABEL[signal]} ${value === null ? 'does not apply' : formatPct(Math.round(100 * value))}`;
-  }).join(', ');
-
-// Dropping keeps the student's progress and attendance; they can be added again until marks are locked.
-function StudentMenu({ row, offeringId }: { row: RosterRow; offeringId: string }) {
-  const fields = { offeringId, enrollmentId: row.id };
+function Steps({ steps, from }: { steps: CourseStudent['steps']; from: number }) {
   return (
-    <RowMenu
-      label={row.name}
-      items={[
-        row.status === 'active'
-          ? {
-              kind: 'action',
-              label: 'Drop from the class',
-              icon: <UserMinusIcon />,
-              destructive: true,
-              action: setEnrollmentStatus,
-              fields: { ...fields, status: 'dropped' },
-              confirm: {
-                title: `Drop ${row.name}?`,
-                message:
-                  'They leave the class now. Their progress and attendance are kept, and you can add them again.',
-                confirmLabel: 'Drop',
-                destructive: true,
-              },
-            }
-          : {
-              kind: 'action',
-              label: 'Add again',
-              icon: <ArrowCounterClockwiseIcon />,
-              action: setEnrollmentStatus,
-              fields: { ...fields, status: 'active' },
-            },
-      ]}
-    />
+    <ol start={from} className="grid gap-3">
+      {steps.map((step, i) => (
+        <li key={step.id} className="flex items-center gap-3 text-sm">
+          <span
+            aria-hidden="true"
+            className={cn(
+              'grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums',
+              step.doneAt ? 'bg-brand text-foreground' : 'text-muted-foreground ring-border ring-2 ring-inset',
+            )}
+          >
+            {step.doneAt ? <CheckIcon weight="bold" className="size-3.5" /> : from + i}
+          </span>
+          <span className="min-w-0 flex-1 truncate">{step.title}</span>
+          <span className="text-muted-foreground shrink-0 text-xs">
+            {step.doneAt ? `Done ${formatShortDate(step.doneAt)}` : 'Not yet'}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
-function AddStudentDialog({ offeringId }: { offeringId: string }) {
+function Staff({ classroom, words }: { classroom: Classroom; words: Words }) {
+  const people = [
+    ...classroom.faculty.map((f) => ({ ...f, role: f.coordinator ? 'Course coordinator' : null })),
+    ...classroom.assistants.map((a) => ({ ...a, role: 'Teaching assistant' })),
+  ];
   return (
-    <FormDialog
-      openParam="student"
-      icon={<PageIcon name="students" className="size-8" />}
-      title="Add a student"
-      description="They see the course at once. A student who was dropped is added again."
-      action={addStudent}
-      submitLabel="Add student"
-      successMessage="Student added."
+    <Section
+      icon={<PageIcon name="faculty" className="size-8" />}
+      title={words.teachers}
+      description={`Who teaches this ${words.run}, and who helps.`}
+      action={classroom.canTeach && <AssistantsDialog classroom={classroom} />}
     >
-      <input type="hidden" name="offeringId" value={offeringId} />
-      <Field name="who" label="Roll number or email" hint="For example 2501CSE004 or a.student@example.edu">
-        <Input name="who" required maxLength={254} autoComplete="off" />
-      </Field>
-    </FormDialog>
+      {people.length === 0 ? (
+        <p className="text-muted-foreground text-[0.8125rem]">{words.noTeacher}.</p>
+      ) : (
+        <ul className="grid gap-3 sm:grid-cols-2">
+          {people.map((person) => (
+            <li key={person.id} className="flex min-w-0 items-center gap-3">
+              <Avatar className="size-9">
+                <AvatarFallback className="bg-brand-soft text-brand-ink text-xs font-semibold">
+                  {initials(person.name)}
+                </AvatarFallback>
+              </Avatar>
+              <span className="grid min-w-0">
+                <span className="truncate text-sm font-semibold">{person.name}</span>
+                <span className="text-muted-foreground truncate text-xs">
+                  {[person.role, person.email].filter(Boolean).join(' · ')}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }
 
@@ -531,12 +665,12 @@ function AssistantsDialog({ classroom }: { classroom: Classroom }) {
     <FormDialog
       trigger={
         <Button variant="outline" size="sm">
-          <PageIcon name="people" className="size-4" /> Teaching assistants
+          Teaching assistants
         </Button>
       }
       icon={<PageIcon name="faculty" className="size-8" />}
       title="Teaching assistants"
-      description="They add lessons, run live classes and attendance, build and grade assessments, and run projects. Enrolment, the course plan, rubric marks and publishing results stay with the teachers."
+      description="They add lessons, build and grade quizzes and post announcements. Adding students and publishing results stay with the teachers."
       action={setOfferingAssistants}
       submitLabel="Save assistants"
       successMessage="Teaching assistants saved."
@@ -548,9 +682,8 @@ function AssistantsDialog({ classroom }: { classroom: Classroom }) {
           initial={classroom.assistants.map((a) => ({ id: a.id, name: a.name, detail: contactOf(a), staff: true }))}
           max={10}
           scope="faculty"
-          placeholder="Search faculty by name or email"
+          placeholder="Search by name or e-mail"
         />
-        <p className="text-muted-foreground text-xs">Up to 10 faculty accounts. Remove someone to take them off.</p>
         <FieldErrors name="assistants[]" />
       </div>
     </FormDialog>

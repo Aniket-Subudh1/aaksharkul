@@ -1,16 +1,19 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
+import type { Types } from 'mongoose';
 import { offeringAccess } from '@/lib/auth/access';
 import { workspaceUrl } from '@/lib/auth/address';
 import { getViewer, requireViewer } from '@/lib/auth/session';
 import { modulesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { moduleOn } from '@/lib/domain/modules';
+import { Assessment } from '@/lib/models/assessment';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Workspace } from '@/lib/models/workspace';
+import { MAX_LESSONS } from '@/lib/schemas/content';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
@@ -35,17 +38,34 @@ export async function getJoinLink(offeringId: string): Promise<JoinLink> {
 
 export type JoinState = 'open' | 'off' | 'draft' | 'full';
 
+export const JOIN_CLOSED: Record<Exclude<JoinState, 'open'>, string> = {
+  off: 'This link is turned off. Ask your teacher for a new one.',
+  draft: 'This course is not open yet.',
+  full: 'This course is full.',
+};
+
+// The steps the page names before "and N more".
+const FIRST = 3;
+
 export type JoinLanding = {
   state: JoinState;
   offeringId: string;
   workspaceId: string;
-  workspaceName: string;
-  // Whether the person signed in at this workspace's address is in the course already.
+  slug: string;
+  // Whether someone is signed in at this workspace, and whether they learn or teach in the course already.
+  signedIn: boolean;
   enrolled: boolean;
-  course: { title: string; teachers: string[]; lessons: number; quizzes: number; coverKey: string | null };
+  course: {
+    title: string;
+    teachers: string[];
+    lessons: number;
+    quizzes: number;
+    videoSec: number;
+    first: { title: string; durationSec: number | null; questions: number | null }[];
+  };
 };
 
-// The page a join link opens, signed in or out: the course's title, teachers, steps and cover, and whether it can be
+// The page a join link opens, signed in or out: the course's title, teachers and first steps, and whether it can be
 // joined now. Never who else is in it. A link that is not one, or of a workspace without courses, is not found.
 export async function getJoinLanding(token: string): Promise<JoinLanding> {
   await db();
@@ -55,7 +75,7 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
   const workspaceId = String(found.workspaceId);
   const offeringId = String(found._id);
   const [workspace, modules, viewer] = await Promise.all([
-    Workspace.findOne({ _id: workspaceId, status: 'active' }, { name: 1 }).lean(),
+    Workspace.findOne({ _id: workspaceId, status: 'active' }, { slug: 1 }).lean(),
     modulesOf(workspaceId),
     getViewer(),
   ]);
@@ -65,21 +85,30 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
     // A new link stops the old one at once: only the run's current token finds it.
     const offering = await Offering.findOne(
       { _id: offeringId, joinToken: token },
-      { title: 1, status: 1, joinOpen: 1, facultyIds: 1, coverKey: 1 },
+      { title: 1, status: 1, joinOpen: 1, facultyIds: 1, modules: 1 },
     ).lean();
     if (!offering) notFound();
-    const [teachers, steps, enrolments, enrolled] = await Promise.all([
+    const [teachers, steps, enrolments, enrolment] = await Promise.all([
       Membership.find({ userId: { $in: offering.facultyIds } }, { name: 1 })
         .limit(10)
         .lean(),
-      Lesson.aggregate<{ _id: string; n: number }>([
-        { $match: { offeringId: offering._id, published: true } },
-        { $group: { _id: '$kind', n: { $sum: 1 } } },
-      ]),
+      Lesson.find(
+        { offeringId, published: true },
+        { kind: 1, title: 1, durationSec: 1, moduleId: 1, order: 1, assessmentId: 1 },
+      )
+        .limit(MAX_LESSONS)
+        .lean(),
       Enrollment.countDocuments({ offeringId }),
       here ? Enrollment.exists({ offeringId, studentId: here.id, status: 'active' }) : null,
     ]);
-    const quizzes = steps.find((s) => s._id === 'quiz')?.n ?? 0;
+    const moduleOrder = new Map(offering.modules.map((m) => [String(m._id), m.order]));
+    const at = (step: (typeof steps)[number]) => moduleOrder.get(String(step.moduleId)) ?? Infinity;
+    const first = steps.sort((a, b) => at(a) - at(b) || a.order - b.order).slice(0, FIRST);
+    const questions = await Assessment.aggregate<{ _id: Types.ObjectId; n: number }>([
+      { $match: { _id: { $in: first.flatMap((step) => step.assessmentId ?? []) } } },
+      { $project: { n: { $add: [{ $size: '$items' }, { $sum: '$sections.draw.count' }] } } },
+    ]);
+    const quizzes = steps.filter((step) => step.kind === 'quiz').length;
     const state: JoinState =
       !offering.joinOpen || offering.status === 'completed'
         ? 'off'
@@ -92,14 +121,20 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
       state,
       offeringId,
       workspaceId,
-      workspaceName: workspace.name,
-      enrolled: Boolean(enrolled),
+      slug: workspace.slug,
+      signedIn: here !== null,
+      enrolled: Boolean(enrolment) || offering.facultyIds.some((id) => String(id) === here?.id),
       course: {
         title: offering.title,
         teachers: teachers.map((t) => t.name),
-        lessons: steps.reduce((n, s) => n + s.n, 0) - quizzes,
+        lessons: steps.length - quizzes,
         quizzes,
-        coverKey: offering.coverKey ?? null,
+        videoSec: steps.reduce((sum, step) => sum + (step.durationSec ?? 0), 0),
+        first: first.map((step) => ({
+          title: step.title,
+          durationSec: step.durationSec ?? null,
+          questions: questions.find((q) => step.assessmentId?.equals(q._id))?.n ?? null,
+        })),
       },
     };
   });

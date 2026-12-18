@@ -21,6 +21,25 @@ export function formatDate(date: Date): string {
   return dateFormat.format(date);
 }
 
+const shortDateFormat = new Intl.DateTimeFormat('en-IN', { timeZone: IST, day: 'numeric', month: 'short' });
+
+// `3 Feb`: beside a step of a course, where the year is plain.
+export function formatShortDate(date: Date): string {
+  return shortDateFormat.format(date);
+}
+
+const DAY_MS = 86_400_000;
+
+// How long ago a day (`2026-12-18`) was, seen from `today`: "Today", "Yesterday", "3 days ago", then the date; "Never"
+// for none.
+export function formatDayAgo(day: string | null, today: string): string {
+  if (day === null) return 'Never';
+  const days = Math.round((Date.parse(today) - Date.parse(day)) / DAY_MS);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return days < 7 ? `${days} days ago` : formatDate(new Date(day));
+}
+
 const dayFormat = new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'short', day: 'numeric', month: 'short' });
 
 // `Wed, 14 Oct`: a session in a course calendar.

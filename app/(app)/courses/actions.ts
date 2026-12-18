@@ -28,9 +28,8 @@ import { Lesson } from '@/lib/models/lesson';
 import { Offering } from '@/lib/models/offering';
 import { User } from '@/lib/models/user';
 import { queueInternalMarks } from '@/lib/queue';
-import { AddStudentsByEmail, CreateCourse, RenameCourse, SetJoinLink } from '@/lib/schemas/course';
+import { AddStudents, CreateCourse, RenameCourse, SetJoinLink, type Known } from '@/lib/schemas/course';
 import {
-  AddStudent,
   ChangeEnrollments,
   MAX_ENROLLMENTS,
   OfferingRef,
@@ -166,23 +165,90 @@ export const publishCourse = action(
   },
 );
 
-// M20 (SMP-05): students by e-mail, one a line. Someone new to the workspace becomes one of its students and is told
-// (M19's invitation, or "you were added"); everyone is enrolled, a dropped student again. Whoever already had an
-// account is told in the app too. The cap counts the run's enrolments before anyone is added.
-export const addStudentsByEmail = action(
-  { input: AddStudentsByEmail, can: 'member', module: 'courses' },
-  async ({ offeringId, emails }, viewer) => {
+// Whom the typed IDs or roll numbers name, among this workspace's students. Roll numbers are stored as typed, and are
+// usually written in capitals.
+async function studentsWithIds(ids: string[]): Promise<Map<string, Types.ObjectId>> {
+  if (ids.length === 0) return new Map();
+  const capitals = ids.map((id) => id.toUpperCase());
+  const found = await Membership.find(
+    {
+      ...activeOn(new Date()),
+      roleIds: { $in: await presetRoles('student') },
+      $or: [{ loginId: { $in: capitals } }, { rollNo: { $in: [...ids, ...capitals] } }],
+    },
+    { userId: 1, loginId: 1, rollNo: 1 },
+  ).lean();
+  return new Map(
+    found.flatMap((m) =>
+      ids
+        .filter((id) => [m.loginId, m.rollNo?.toUpperCase()].includes(id.toUpperCase()))
+        .map((id) => [id, m.userId] as const),
+    ),
+  );
+}
+
+// M20 (SMP-05): what the course knows of those in the list, before anyone is added: in it already, teaching it, or an ID
+// that is nobody's. Someone by e-mail whom nobody here knows is simply new, and is not in the answer.
+export const checkStudents = action(
+  { input: AddStudents, can: 'member', module: 'courses' },
+  async ({ offeringId, people: { emails, ids } }, viewer): Promise<Record<string, Known>> => {
+    await requireTeach(viewer, offeringId);
+    await db();
+    const [offering, members, byId] = await Promise.all([
+      Offering.findById(offeringId, { facultyIds: 1 }).lean(),
+      Membership.find({ email: { $in: emails } }, { email: 1, userId: 1 }).lean(),
+      studentsWithIds(ids),
+    ]);
+    const userOf = new Map(byId);
+    for (const m of members) if (m.email) userOf.set(m.email, m.userId);
+    const inCourse = await Enrollment.find(
+      { offeringId, status: 'active', studentId: { $in: [...userOf.values()] } },
+      { studentId: 1 },
+    ).lean();
+    return Object.fromEntries(
+      [...emails, ...ids].flatMap((typed): [string, Known][] => {
+        const user = userOf.get(typed);
+        if (!user) return ids.includes(typed) ? [[typed, 'unknown']] : [];
+        if (offering?.facultyIds.some((id) => id.equals(user))) return [[typed, 'teaches']];
+        return inCourse.some((e) => e.studentId.equals(user)) ? [[typed, 'in']] : [];
+      }),
+    );
+  },
+);
+
+// M20 (SMP-05): students by e-mail, ID or roll number, one a line. By e-mail, someone new to the workspace becomes one
+// of its students and is told (M19's invitation, or "you were added"); everyone is enrolled, a dropped student again.
+// Whoever already had an account is told in the app too. The cap counts the run's enrolments before anyone is added.
+export const addStudents = action(
+  { input: AddStudents, can: 'member', module: 'courses' },
+  async ({ offeringId, people: { emails, ids } }, viewer) => {
     await requireTeach(viewer, offeringId);
     await db();
     await requireUnlocked(offeringId);
     const [student] = await presetRoles('student');
-    const offering = await Offering.findById(offeringId, { title: 1 }).lean();
+    const offering = await Offering.findById(offeringId, { title: 1, facultyIds: 1 }).lean();
     if (!student || !offering) throw new AppError('INTERNAL', 'This workspace cannot take students right now.');
-    const accounts = await User.find({ email: { $in: emails } }, { _id: 1 }).lean();
-    const inRun = await Enrollment.countDocuments({ offeringId, studentId: { $in: accounts.map((a) => a._id) } });
-    if ((await Enrollment.countDocuments({ offeringId })) + emails.length - inRun > MAX_ENROLLMENTS) throw full(viewer);
+    const [accounts, byId] = await Promise.all([
+      User.find({ email: { $in: emails } }, { _id: 1, email: 1 }).lean(),
+      studentsWithIds(ids),
+    ]);
+    const nobody = ids.find((id) => !byId.has(id));
+    const teacher = accounts.find((a) => offering.facultyIds.some((id) => id.equals(a._id)));
+    if (nobody ?? teacher?.email) {
+      const message = nobody
+        ? `No student here has the ID ${nobody}.`
+        : `${teacher?.email} teaches this ${runWord(viewer)}.`;
+      throw new AppError('VALIDATION', message, { people: [message] });
+    }
+    const inRun = await Enrollment.countDocuments({
+      offeringId,
+      studentId: { $in: [...accounts.map((a) => a._id), ...byId.values()] },
+    });
+    const most = (await Enrollment.countDocuments({ offeringId })) + emails.length + byId.size - inRun;
+    if (most > MAX_ENROLLMENTS) throw full(viewer);
     const { added, invited, already } = await addMembersByEmail(viewer, emails, student);
-    const people = [...added, ...already];
+    // The same person may be in the list by their e-mail and by their ID.
+    const people = [...new Map([...added, ...already, ...byId.values()].map((id) => [String(id), id])).values()];
     const before = await Enrollment.find(
       { offeringId, studentId: { $in: people } },
       { studentId: 1, status: 1 },
@@ -212,7 +278,7 @@ export const addStudentsByEmail = action(
               added: joining.filter((id) => !was.has(String(id))).length,
               again: joining.filter((id) => was.has(String(id))).length,
               already: people.length - joining.length,
-              source: 'email',
+              source: 'list',
             },
           },
           session,
@@ -227,16 +293,7 @@ export const addStudentsByEmail = action(
       updateTag(cacheTags.classroom(offeringId));
     }
     refresh();
-    const counted = (n: number) => `${n.toLocaleString('en-IN')} ${n === 1 ? 'student' : 'students'}`;
-    return {
-      message: [
-        `${counted(joining.length)} added.`,
-        people.length > joining.length &&
-          `${counted(people.length - joining.length)} ${people.length - joining.length === 1 ? 'was' : 'were'} in this ${runWord(viewer)} already.`,
-      ]
-        .filter(Boolean)
-        .join(' '),
-    };
+    return { added: joining.length, already: people.length - joining.length };
   },
 );
 
@@ -441,58 +498,6 @@ export const clearOfferingCover = action(
       { projection: { coverKey: 1 } },
     ).lean();
     if (before?.coverKey) await deleteObjects([before.coverKey]);
-    refresh();
-  },
-);
-
-// M03b T7: one student by roll number or email; a dropped student is added again. Audited like a CSV change.
-export const addStudent = action(
-  { input: AddStudent, can: 'member', module: 'courses' },
-  async ({ offeringId, who }, viewer) => {
-    await requireTeach(viewer, offeringId);
-    await db();
-    await requireUnlocked(offeringId);
-    // M19: a Student of this workspace, found by the e-mail or roll number it keeps for them.
-    const member = await Membership.findOne(
-      {
-        ...activeOn(new Date()),
-        roleIds: { $in: await presetRoles('student') },
-        // Roll numbers are stored as typed, and are usually written in capitals.
-        ...(who.includes('@') ? { email: who.toLowerCase() } : { rollNo: { $in: [who, who.toUpperCase()] } }),
-      },
-      { userId: 1, rollNo: 1, name: 1 },
-    ).lean();
-    const student = member && { _id: member.userId, rollNo: member.rollNo, name: member.name };
-    if (!student) {
-      const message = who.includes('@') ? `No student has the email ${who}.` : `No student has roll number ${who}.`;
-      throw new AppError('VALIDATION', message, { who: [message] });
-    }
-    const current = await Enrollment.findOne({ offeringId, studentId: student._id }, { status: 1 }).lean();
-    if (current?.status === 'active') {
-      const already = `${student.name} is already in this ${runWord(viewer)}.`;
-      throw new AppError('CONFLICT', already, { who: [already] });
-    }
-    if (!current && (await Enrollment.countDocuments({ offeringId })) >= MAX_ENROLLMENTS) throw full(viewer);
-    await mongoose.connection.transaction(async (session) => {
-      await Enrollment.updateOne(
-        { offeringId, studentId: student._id },
-        { $set: { status: 'active' }, $setOnInsert: { offeringId, studentId: student._id } },
-        { upsert: true, session },
-      );
-      await writeAudit(
-        {
-          actorId: viewer.id,
-          action: 'enrollment.changed',
-          entity: 'offering',
-          entityId: offeringId,
-          offeringId,
-          after: { added: 1, dropped: 0, source: 'single', rollNo: student.rollNo ?? null },
-        },
-        session,
-      );
-    });
-    await queueInternalMarks(offeringId);
-    updateTag(cacheTags.classroom(offeringId));
     refresh();
   },
 );

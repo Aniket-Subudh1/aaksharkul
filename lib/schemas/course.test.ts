@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { CreateQuizStep } from './content';
-import { AddStudentsByEmail, CreateCourse, JoinCourse, PostAnnouncement, RenameCourse, SetJoinLink } from './course';
+import { AddStudents, CreateCourse, JoinCourse, PostAnnouncement, RenameCourse, SetJoinLink } from './course';
 
 const id = 'a'.repeat(24);
 const fieldErrors = (result: { success: boolean; error?: z.ZodError }) =>
@@ -28,32 +28,32 @@ describe('a course from its title', () => {
   });
 });
 
-describe('students by e-mail', () => {
-  it('reads one a line, skipping blank lines and repeats', () => {
+describe('students to add', () => {
+  it('reads one a line, addresses and IDs apart, skipping blank lines and repeats', () => {
     expect(
-      AddStudentsByEmail.parse({
+      AddStudents.parse({
         offeringId: id,
-        emails: ' Asha@Example.com \r\n\nasha@example.com\nravi@example.com\n',
-      }).emails,
-    ).toEqual(['asha@example.com', 'ravi@example.com']);
+        people: ' Asha@Example.com \r\n\nasha@example.com\n21cs045\nravi@example.com\n21cs045',
+      }).people,
+    ).toEqual({ emails: ['asha@example.com', 'ravi@example.com'], ids: ['21cs045'] });
   });
 
-  it('names the first line that is not an address', () => {
+  it('names the first address that is not whole', () => {
     expect(
-      fieldErrors(AddStudentsByEmail.safeParse({ offeringId: id, emails: 'asha@example.com\nravi\nmeera' })),
+      fieldErrors(AddStudents.safeParse({ offeringId: id, people: 'asha@example.com\nravi@gmail\nmeera@' })),
     ).toEqual({
-      emails: ["Line 2: 'ravi' is not an e-mail address."],
+      people: ['“ravi@gmail” is not a full e-mail address.'],
     });
   });
 
   it('takes 1 to 50', () => {
-    expect(fieldErrors(AddStudentsByEmail.safeParse({ offeringId: id, emails: ' \n ' }))).toEqual({
-      emails: ['Type at least one e-mail address.'],
+    expect(fieldErrors(AddStudents.safeParse({ offeringId: id, people: ' \n ' }))).toEqual({
+      people: ['Add at least one e-mail address.'],
     });
     const lines = (n: number) => Array.from({ length: n }, (_, i) => `s${i}@example.com`).join('\n');
-    expect(AddStudentsByEmail.parse({ offeringId: id, emails: lines(50) }).emails).toHaveLength(50);
-    expect(fieldErrors(AddStudentsByEmail.safeParse({ offeringId: id, emails: lines(51) }))).toEqual({
-      emails: ['Add up to 50 at a time, or import a file.'],
+    expect(AddStudents.parse({ offeringId: id, people: lines(50) }).people.emails).toHaveLength(50);
+    expect(fieldErrors(AddStudents.safeParse({ offeringId: id, people: lines(51) }))).toEqual({
+      people: ['Add up to 50 at a time.'],
     });
   });
 });

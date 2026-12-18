@@ -44,6 +44,7 @@ Install exact versions (`npm install --save-exact`). Before you use an API you h
 | `happy-dom` | 20.14.6 | Peer of `@tiptap/html` | — | Do not install 21.x. |
 | `papaparse` | 5.7.0 | CSV parse and unparse | `lib/domain/csv.ts` | |
 | `qrcode` | 1.5.4 | QR codes | `components/assessment-builder.tsx` (server), `worker/jobs/test-files.ts` | `await QRCode.toString(text, { type: 'svg', margin: 1 })`. Never in a browser bundle. |
+| `read-excel-file` | 9.3.20 | Reads the spreadsheet of students in the browser (M20 T16) | `…/people/add-students.tsx` | `readSheet` from `read-excel-file/web-worker`, imported when a file is first chosen; that build reads in place and starts no worker, so the content policy allows it. The file itself is never sent. |
 | `pdfkit`, `write-excel-file` | 0.17.2, 4.1.1 | Scorecards, certificates and reports; the Excel export of results | `worker/jobs/test-files.ts` | The built-in fonts print Windows-1252 only: text goes through `pdfSafe` (`lib/domain/test-files.ts`). `import writeXlsxFile from 'write-excel-file/node'`; dates are written as IST text. |
 | `ffmpeg-static` | 5.3.0 | A lesson's frame and its 480p copy | `worker/jobs/media.ts` | Spawned as a process, never linked; its install script is approved in `allowScripts`. Keep `-pix_fmt yuv420p -profile:v main -movflags +faststart`: phones cannot play some sources without them. |
 | `@uiw/react-codemirror`, `@codemirror/lang-cpp`, `@codemirror/lang-java` | 4.25.12, 6.0.3, 6.0.2 | Code editor | `components/code-editor.tsx` | |
@@ -53,7 +54,6 @@ Install exact versions (`npm install --save-exact`). Before you use an API you h
 | `clsx`, `tailwind-merge`, `tw-animate-css` | 2.1.1, 3.7.0, 1.4.0 | `cn()`; enter and exit animations | `lib/cn.ts`; `app/globals.css` (CSS only) | |
 | `@phosphor-icons/react` | 2.1.10 | Icons on controls | `app/`, `components/` | Server Components import from `@phosphor-icons/react/ssr`. Use the `…Icon` names. `weight="duotone"`; size with `size-*`. |
 | `server-only` | 0.0.1 | Keeps server modules out of the browser | server modules (§2.5) | Empty in Vitest and under `tsx --conditions=react-server`. |
-| `gsap` | 3.15.0 | — | nothing imports it | Unused. Remove it in the next commit that changes dependencies. |
 
 Development packages: `typescript` ^5 (5.9.3 installed, `strict`), `eslint` ^9 and `eslint-config-next` 16.4.6, `tailwindcss` and `@tailwindcss/turbopack` ^4 (4.3.3; no PostCSS config), `@types/node` 24.19.2 (Vitest 5 rejects 20), `@types/react` and `@types/react-dom` ^19, `vitest` 5.0.4, `mongodb-memory-server` 11.3.0, `tsx` 4.23.15, `@playwright/test` 1.64.0, `@next/playwright` 16.4.6 (kept at Next's version), `prettier` 3.9.10 with `prettier-plugin-tailwindcss` 0.8.1, and `@types/nodemailer` 8.0.2, `@types/papaparse` 5.5.2, `@types/qrcode` 1.5.6, `@types/pdfkit` 0.17.6.
 
@@ -261,6 +261,8 @@ Imports `zod` only. Messages are written for the person on screen. Form strings 
 - `Field` wraps a primitive control in its `<label>`, with the label text first and the hint and errors below.
 - The form submits through `startTransition` in `onSubmit`, not `<form action>`, which clears every field after an error. The button stays disabled until hydration and the form is `method="post"`, so a password never lands in a URL. While it runs, the fields sit in a disabled `<fieldset>` and the button spins.
 - `replaceOnSuccess` swaps the form for its success state (`FormDialog` always sets it); otherwise success is an inline `Alert`. `submitVariant="destructive"` for what cannot be undone; `confirm` asks first through `ConfirmSubmit`; `fullWidth` on sign-in forms. An action that answers `{ message }` says what it did in place of `successMessage` ("3 people added."). `undo` says it in a toast with the way back, in place of a confirm.
+- A `FormDialog` without an `action` has no form, only **Done**: what it shows takes effect by itself (the join link).
+- What a component sends to an action without a form goes through `bodyOf`, which marks it with the page's workspace as `ActionForm` does.
 
 ### 3.9 Job — `lib/queue.ts` `queueInternalMarks`, `queueRecompute`; `requestRecompute` in `app/(app)/courses/[offeringId]/marks/actions.ts`; `worker/jobs/mail.ts` `run`, `startMailWorker`; `worker/index.ts`
 
@@ -430,7 +432,7 @@ Every key has a Zod schema with defaults; `getSettings(key)` returns `Schema.par
 
 ### 4.8 CSV formats — `lib/domain/csv.ts`
 
-UTF-8, a header row, commas; parsed with papaparse (`header: true`, `skipEmptyLines: 'greedy'`), header names trimmed and lower-cased, a BOM stripped. At most 5,000 data rows unless the table says otherwise. **All or nothing:** if any row fails, nothing is saved and every row error comes back (`{ row, message }`, 1-based, header excluded). The parsers are pure. Every import offers a sample from `public/samples/` (people at `example.com`), and `lib/domain/csv.test.ts` parses each sample with its parser.
+UTF-8, a header row, commas; parsed with papaparse (`header: true`, `skipEmptyLines: 'greedy'`), header names trimmed and lower-cased, a BOM stripped. At most 5,000 data rows unless the table says otherwise. **All or nothing:** if any row fails, nothing is saved and every row error comes back (`{ row, message }`, 1-based, header excluded). The parsers are pure. Every import offers a sample from `public/samples/` (people at `example.com`), and `lib/domain/csv.test.ts` parses each sample with its parser. `students.xlsx` is the one Excel template (M20): the browser reads it (`readPeopleSheet`, `lib/domain/people-list.ts`), good rows can be added while the others are put right, and no file is sent.
 
 | File | Where | Columns | Rules |
 |---|---|---|---|
@@ -663,7 +665,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 |---|---|---|---|
 | `action-form`, `confirm-submit` (client) | `ActionForm`, `Field`, `FieldErrors`; `ConfirmSubmit` | A form that runs a Server Action (§3.8); its "are you sure" step | Every form |
 | `form-dialog` (client) | `FormDialog`, `DialogStep` | The modal for new and edit; opens from `?new=`; in two or three steps when its fields do not fit one | Many pages and components |
-| `side-panel` (client) | `SidePanel` | M19 T8: a row's details from the right, closing back to the list | `/people`, `/people/roles`, Overview (announcements) |
+| `side-panel` (client) | `SidePanel` | M19 T8: a row's details from the right, closing back to the list | `/people`, `/people/roles`, Overview (announcements), `…/people` (a student) |
 | `question-bank`, `question-dialog`, `ai-draft-dialog` (server); `suggest-outcomes` (client) | `QuestionBank`; `QuestionDialog`, `TYPE_ICON`; `AiDraftDialog`; `SuggestOutcomes` | A question bank; its question editor; "Create with AI"; the AI outcome and level suggestion | `…/bank`, `/tests/bank`; both dialogs also in `AssessmentBuilder`; the suggestion in `QuestionDialog` |
 | `app-nav`, `nav-progress` (client) | `AppNav`, `AppBreadcrumb`, `AppAccount`, `AppSwitcher`, `WorkspaceTab`; `NavProgress` | Sidebar, breadcrumb, account menu, workspace switcher with "Create a workspace", the banner of a tab left in another workspace; the bar after 150 ms of navigation | `(app)` layout |
 | `auth-screen` (server) | `AuthScreen`, `AuthHeading`, `AuthSkeleton`, `AUTH_ART`, `AUTH_INPUT` | The split screen of signing in and up: the school beside the form; at a workspace's address (M19 T7b) that workspace's building and name, and "Powered by" | `/login`, `/signup`, `/forgot-password`, `/reset-password`, `/sign-in` |
@@ -686,7 +688,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `code-editor` (client) | `CodeEditor` | CodeMirror (`value`, `language`, `label`, `onChange`) | in `AssessmentRunner` |
 | `copy-button` (client) | `CopyButton` | Copies a value | `/meetings/[meetingId]`, `/people`, builder, `AppSwitcher` |
 | `course-cover`, `offering-card` (server) | `CourseCover`, `coverTone`; `OfferingCard` | A class's cover tile; a class card | Cover: classroom layout, in `OfferingCard`. Card: `/courses`, `/home` |
-| `data-table` (server) | `DataTable`, `EmptyState`, `PageNav` | Large lists with an empty state and pager | About 33 routes |
+| `data-table` (server) | `DataTable`, `EmptyState`, `PageNav` | Large lists with an empty state and pager; with `cards`, a card per row on a phone; `current` tints the row open in the side panel | About 33 routes |
 | `date-tile`, `lesson-thumb`, `progress-ring` (server) | `DateTile`; `LessonThumb`; `ProgressRing` | A date tile; a lesson's picture; a progress ring | Date: Overview, `…/live`, `…/plan`. The others: Overview, `…/content`, `…/content/[lessonId]` |
 | `file-upload` (client) | `FileUpload`; `sendFile`, `toJpeg`, `videoDuration` | Presigned upload with progress and retry; the parts `PictureDrop` and `lesson-uploads` use | `…/content`, `…/content/[lessonId]`; in `AssessmentRunner`, `CourseSyllabus` |
 | `filter-form` (client) | `FilterForm` | GET search box and filters | List pages; in `HandInsView`, `QuestionBank` |
@@ -700,7 +702,8 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `page-header`, `page-icon`, `section` (server) | `PageHeader`; `PageIcon`, `pageIcons`, `PageIconName`; `Section`, `Fact` | Title, mark, description, actions; the page marks; a titled section and a label-value line | Most pages |
 | `password-input` (client) | `PasswordInput` | Password with Show | `/profile`, `/login`, `/reset-password`, `/t/[token]` |
 | `new-course-dialog` (client) | `NewCourseDialog` | M20 T14: the New course modal, one field and, if wanted, the files of its first lessons (T15) | `/courses`, `/home` |
-| `people-picker` (client) | `PeoplePicker` | Finds and picks people; where one is asked for, another replaces them | `/admin/offerings`, `…/people`, `/people` |
+| `people-input` (client) | `PeopleInput`, `PersonRow` | M20 T16: several people by e-mail or ID, listed under the box with Remove (04-UX §3) | `…/people`, `/people`; `PersonRow` in `people-picker` |
+| `people-picker` (client) | `PeoplePicker` | Finds and picks people, listed under the search; where one is asked for, another replaces them | `/admin/offerings`, `…/people`, `/people` |
 | `picture-drop` (client) | `PictureDrop` | M20 T14: a picture changed where it is shown, by a camera button or a drop (04-UX) | Classroom layout (the cover); Settings (the logo, T17) |
 | `rich-text-editor`, `rich-text-editor-tiptap` (client); `rich-text-view` (server) | `RichTextEditor`; `TiptapEditor`; `RichTextView` | Loads the editor on demand; the editor; renders stored rich text | Editor: `…/content`, `…/content/[lessonId]`, `…/plan`, project pages, builder, runner, `QuestionDialog`. View: `…/content/[lessonId]`, `…/plan`, attempt, builder, overview, `GradingPage` |
 | `row-menu` (client) | `RowMenu`, `RowMenuItem` | A row's ⋮ menu, with the likeliest action as a button before it where there is one | Classroom layout, Overview, `/admin/offerings`, `…/content`, `…/content/[lessonId]`, `…/live`, `…/people`, `…/plan`; in builder, `AssessmentLists`, `CourseOutcomes`, `CourseSyllabus`, `LiveMonitor`, `QuestionBank` |

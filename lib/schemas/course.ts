@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { objectId, richText } from '@/lib/schemas/common';
-import { AddMembersInput } from '@/lib/schemas/workspace';
+import { Email } from '@/lib/schemas/auth';
 
 // M20 (SMP-02, SMP-03, SMP-05, SMP-06): a course from its title, its students and its announcements.
 
@@ -14,8 +14,40 @@ export const courseTitle = z
 export const CreateCourse = z.object({ title: courseTitle });
 export const RenameCourse = z.object({ offeringId: objectId, title: courseTitle });
 
-// One e-mail a line, up to 50, as M19's Add people reads them: the first line that is not one is named.
-export const AddStudentsByEmail = z.object({ offeringId: objectId, emails: AddMembersInput.shape.emails });
+// One person a line, up to 50 at a time: an e-mail address, or the ID or roll number the workspace gave them. The first
+// line with an @ that is no address is named; whether an ID is anyone's is for the action to say.
+export const STUDENTS_AT_ONCE = 50;
+export const AddStudents = z.object({
+  offeringId: objectId,
+  people: z
+    .string()
+    .max(8_000)
+    .transform((text, ctx) => {
+      const lines = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const wrong = lines.find((line) => line.includes('@') && !Email.safeParse(line).success);
+      const message =
+        lines.length === 0
+          ? 'Add at least one e-mail address.'
+          : lines.length > STUDENTS_AT_ONCE
+            ? `Add up to ${STUDENTS_AT_ONCE} at a time.`
+            : wrong !== undefined
+              ? `“${wrong}” is not a full e-mail address.`
+              : null;
+      if (message) {
+        ctx.addIssue({ code: 'custom', message });
+        return z.NEVER;
+      }
+      return {
+        emails: [...new Set(lines.filter((line) => line.includes('@')).map((line) => line.toLowerCase()))],
+        ids: [...new Set(lines.filter((line) => !line.includes('@')))],
+      };
+    }),
+});
+// What the course already knows about someone in the list before they are added.
+export type Known = 'in' | 'teaches' | 'unknown';
 
 export const SetJoinLink = z.object({ offeringId: objectId, open: z.stringbool() });
 

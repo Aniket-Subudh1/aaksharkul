@@ -6,7 +6,7 @@ import { typePassword } from './sign-in';
 const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 
-test('a teacher drops a student from the roster and adds them back by roll number', async ({ page }) => {
+test('a teacher drops a student from their side panel and adds them back by roll number', async ({ page }) => {
   await page.goto('/login');
   await page.getByLabel('Email', { exact: true }).fill('faculty1@seed.example.test');
   await page.getByLabel('Password', { exact: true }).fill(password);
@@ -17,7 +17,7 @@ test('a teacher drops a student from the roster and adds them back by roll numbe
   await page.getByLabel('Search courses', { exact: true }).press('Enter');
   await page.getByRole('link', { name: COURSE }).click();
   await page.getByRole('tab', { name: 'People' }).click();
-  await expect(page.getByRole('heading', { name: 'Students', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Upload CSV' })).toBeVisible();
 
   // The search finds one student by roll number.
   await page.getByLabel('Search students').fill('2501CSE020');
@@ -25,18 +25,33 @@ test('a teacher drops a student from the roster and adds them back by roll numbe
   const row = page.getByRole('row').filter({ hasText: '2501CSE020' });
   await expect(row).toHaveCount(1);
 
-  await row.getByRole('button', { name: 'Actions for Student 20' }).click();
-  await page.getByRole('menuitem', { name: 'Drop from the class' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Drop' }).click();
-  await expect(row.getByText('dropped')).toBeVisible();
+  // Dropped at once, with the way back on the screen; the second time for good.
+  await row.getByRole('link', { name: /Student 20/ }).click();
+  const panel = page.getByRole('dialog', { name: 'Student 20' });
+  const drop = panel.getByRole('button', { name: 'Drop from the class' });
+  await drop.click();
+  await expect(panel.getByText('Dropped', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(panel.getByText('Active', { exact: true })).toBeVisible();
+  await drop.click();
+  await expect(panel.getByRole('button', { name: 'Add again' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(panel).toBeHidden();
+  await expect(row.getByText('Dropped', { exact: true })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Add student' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Add a student' });
-  await dialog.getByLabel('Roll number or email').fill('2501cse020');
-  await dialog.getByRole('button', { name: 'Add student' }).click();
-  await expect(dialog.getByText('Student added.')).toBeVisible();
+  await page.getByRole('button', { name: 'Add students' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add students' });
+  const box = dialog.getByLabel('E-mail address or roll number');
+  await box.fill('nobody-9');
+  await box.press('Enter');
+  await expect(dialog.getByText('No student here has this ID.', { exact: false })).toBeVisible();
+  await box.fill('2501cse020');
+  await box.press('Enter');
+  await expect(dialog.getByText('2 in the list · 1 will be added')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Add 1 student' }).click();
+  await expect(dialog.getByText('1 student added.')).toBeVisible();
   await expect(dialog).toBeHidden();
-  await expect(row.getByText('active')).toBeVisible();
+  await expect(row.getByText('Active', { exact: true })).toBeVisible();
 });
 
 // M10 T8 (AC-M10-01, AC-M10-02). The e2e seed gives DEMO1014 A's Student 01–10 a high score and Student 11–20 a low
@@ -65,7 +80,8 @@ test('a teacher lists the students with low engagement and opens one to see the 
     .filter({ hasText: 'Student 11' })
     .getByRole('link', { name: /Student 11/ })
     .click();
-  await expect(page.getByRole('heading', { name: 'Student 11', exact: true })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Student 11' }).getByRole('link', { name: 'Full record' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Student 11', exact: true })).toBeVisible();
   // One quiz attempt on one day, against the busiest tenth's 25 attempts on 5 days: (15 × 4% + 10 × 20%) ÷ 25 = 10.
   await expect(page.getByText('the busiest tenth of the class did 25.')).toBeVisible();
   await expect(page.getByText('Studied on 1 days; the busiest tenth of the class on 5.')).toBeVisible();

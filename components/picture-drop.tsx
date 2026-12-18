@@ -2,10 +2,11 @@
 
 import { useRef, useState, type ReactNode } from 'react';
 import { CameraIcon, CircleNotchIcon } from '@phosphor-icons/react';
+import { bodyOf } from '@/components/action-form';
 import { sendFile, toJpeg } from '@/components/file-upload';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
-import { TAB_WORKSPACE, type ActionResult } from '@/lib/errors';
+import type { ActionResult } from '@/lib/errors';
 import { UPLOAD_PURPOSES } from '@/lib/schemas/uploads';
 
 // A picture changed where it is shown, as a cover or a profile picture is on Facebook (Aniket, 18 Dec 2026): a camera
@@ -52,11 +53,8 @@ export function PictureDrop({
       const picture = await toJpeg(file, image.width, image.height);
       setPreview(URL.createObjectURL(picture));
       const value = await sendFile(picture, { purpose, contextId }, setProgress);
-      const body = new FormData();
-      for (const [field, text] of Object.entries(fields ?? {})) body.set(field, text);
+      const body = bodyOf(fields ?? {});
       body.append(`${name}[]`, JSON.stringify(value));
-      const workspace = document.querySelector<HTMLElement>('[data-ws]')?.dataset.ws;
-      if (workspace) body.set(TAB_WORKSPACE, workspace);
       const result = await action(body);
       if (!result.ok) throw new Error(result.message);
     } catch (cause) {

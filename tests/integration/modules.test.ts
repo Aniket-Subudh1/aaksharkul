@@ -9,7 +9,7 @@ import { saveProject } from '@/app/(app)/courses/[offeringId]/projects/actions';
 import { suggestMarks } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { setEnrollmentStatus } from '@/app/(app)/courses/actions';
 import { saveObjectives } from '@/app/(app)/catalog/actions';
-import { saveMeeting } from '@/app/(app)/meetings/actions';
+import { findPeople, saveMeeting } from '@/app/(app)/meetings/actions';
 import { assessmentAccess, offeringAccess, roomAccess } from '@/lib/auth/access';
 import { listOfferingAssessments, listTests } from '@/lib/data/assessments';
 import { attainmentSettings } from '@/lib/data/attainment';
@@ -119,6 +119,13 @@ describe('a workspace without a module', () => {
     expect(await meetingWorkspaceOf({ sessionId: String(session._id) })).toBeNull();
     expect(await scheduleSession(form({}))).toEqual(OFF);
     expect(await saveMeeting(form({}))).toEqual(OFF);
+    // The teaching assistants of a course are still found; whom to invite to a meeting is not.
+    await signInAs(w.teacher);
+    expect(await findPeople({ q: w.teacher.email, scope: 'faculty' })).toMatchObject({
+      ok: true,
+      data: [{ id: String(w.teacher._id) }],
+    });
+    expect(await findPeople({ q: w.teacher.email, scope: 'staff' })).toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('keeps a course’s quizzes apart from tests on their own', async () => {

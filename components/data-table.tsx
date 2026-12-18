@@ -7,6 +7,7 @@ import { Pagination, PaginationContent, PaginationItem } from '@/components/ui/p
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/cn';
 
+// `cards`: under 640 px each row is a card, a grid of two columns that its cells place themselves in by `className`.
 type Column<T> = { header: string; cell: (row: T) => ReactNode; className?: string };
 
 // `param` names the page parameter when a page has two paged lists (M03c T4: Meetings' upcoming list is `up`).
@@ -29,15 +30,18 @@ export function DataTable<T>(
     empty: string;
     // Inside a PageHeader card, which already draws the card.
     bare?: boolean;
+    cards?: boolean;
+    // The row whose details are open in the side panel.
+    current?: string;
   } & (Paging | { [K in keyof Paging]?: undefined }),
 ) {
-  const { columns, rows, rowKey, empty, bare = false } = props;
+  const { columns, rows, rowKey, empty, bare = false, cards = false, current } = props;
   if (rows.length === 0) return bare ? <EmptyMessage text={empty} /> : <EmptyState text={empty} />;
   return (
     <div className={cn('grid gap-3', !bare && 'surface p-3 sm:p-4')}>
       {/* Small muted headings in sentence case over a hairline, rows divided by hairlines. */}
       <Table className="border-separate border-spacing-0 text-[0.8125rem] [&_td]:px-3 [&_td]:py-2.5 [&_td]:whitespace-normal [&_th]:px-3">
-        <TableHeader className="[&_tr]:border-0">
+        <TableHeader className={cn('[&_tr]:border-0', cards && 'max-sm:sr-only')}>
           <TableRow className="hover:bg-transparent">
             {columns.map((c) => (
               <TableHead
@@ -49,11 +53,16 @@ export function DataTable<T>(
             ))}
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className={cn(cards && 'max-sm:grid')}>
           {rows.map((row) => (
             <TableRow
               key={rowKey(row)}
-              className="[&:hover>td]:bg-muted/50 [&>td]:border-border/70 border-0 hover:bg-transparent [&:not(:last-child)>td]:border-b"
+              data-state={rowKey(row) === current ? 'selected' : undefined}
+              className={cn(
+                '[&:hover>td]:bg-muted/50 [&>td]:border-border/70 border-0 hover:bg-transparent [&:not(:last-child)>td]:border-b',
+                cards &&
+                  'max-sm:[&:not(:last-child)]:border-border/70 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1.5 max-sm:py-3 max-sm:[&:hover>td]:bg-transparent max-sm:[&:not(:last-child)]:border-b max-sm:[&>td]:border-0! max-sm:[&>td]:px-1 max-sm:[&>td]:py-0',
+              )}
             >
               {columns.map((c) => (
                 <TableCell key={c.header} className={c.className}>

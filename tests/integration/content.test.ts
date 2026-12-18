@@ -29,8 +29,9 @@ import { POST as beacon } from '@/app/api/beacon/route';
 import { GET as download } from '@/app/api/files/[...key]/route';
 import { getLesson } from '@/lib/data/content';
 import { getSettings } from '@/lib/data/settings';
-import { listRoster } from '@/lib/data/classroom';
+import { getCourseStudent, listRoster } from '@/lib/data/classroom';
 import { db } from '@/lib/db';
+import { istDayKey } from '@/lib/domain/time';
 import { buildKey, fileUuid } from '@/lib/domain/uploads';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Course } from '@/lib/models/course';
@@ -587,10 +588,14 @@ describe('/api/beacon', () => {
   });
 });
 
-describe('listRoster on a skill course', () => {
-  it('counts attendance over published lessons only (AC-M02-06)', async () => {
+describe('a student’s steps on the People tab', () => {
+  it('counts published lessons only (AC-M02-06), for whoever sees the tab, dropped students too', async () => {
     const w = await world({ category: 'skill' });
-    const [a, b, hidden] = await Promise.all([lesson(w), lesson(w), lesson(w, { published: false })]);
+    const [a, b, hidden] = await Promise.all([
+      lesson(w, { order: 0 }),
+      lesson(w, { order: 1 }),
+      lesson(w, { order: 2, published: false }),
+    ]);
     await LessonProgress.create(
       [a, hidden].map((l) => ({
         lessonId: l._id,
@@ -607,9 +612,25 @@ describe('listRoster on a skill course', () => {
       watchedSec: 30,
     });
     await signInAs(w.faculty);
-    const { rows, publishedLessons } = await listRoster(w.offeringId, 1);
-    expect(publishedLessons).toBe(2);
-    expect(rows[0].skill).toMatchObject({ completed: 1, attendancePct: 50, watchedMin: 4 });
+    const [row] = (await listRoster(w.offeringId, 1)).rows.filter((r) => r.studentId === String(w.student._id));
+    expect(row).toMatchObject({
+      status: 'active',
+      progress: { done: 1, total: 2 },
+      lastActiveDay: istDayKey(new Date()),
+    });
+    await Enrollment.updateOne({ _id: row.id }, { $set: { completedAt: new Date() } });
+    expect((await listRoster(w.offeringId, 1, { status: 'finished' })).rows.map((r) => r.id)).toEqual([row.id]);
+    expect((await listRoster(w.offeringId, 1, { status: 'active' })).rows.map((r) => r.id)).toContain(row.id);
+    expect((await listRoster(w.offeringId, 1)).counts.finished).toBe(1);
+    await Enrollment.updateOne({ _id: row.id }, { $set: { status: 'dropped' } });
+    const student = await getCourseStudent(w.offeringId, row.id);
+    expect(student).toMatchObject({ name: w.student.name, status: 'dropped', watchedMin: 4, quizzes: null });
+    expect(student.steps.map((s) => [s.id, s.doneAt !== null])).toEqual([
+      [String(a._id), true],
+      [String(b._id), false],
+    ]);
+    await signInAs(w.student);
+    await expect(getCourseStudent(w.offeringId, row.id)).rejects.toThrow(NOT_FOUND);
   });
 });
 

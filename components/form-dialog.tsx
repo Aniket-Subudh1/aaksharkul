@@ -69,9 +69,11 @@ export function FormDialog({
   openParam?: string;
   // How many `DialogStep`s the children have; the last one's button runs the action.
   steps?: number;
-  // Rendered above the form, outside it: a GET step (pick a programme) that reloads the options the form needs.
+  // Rendered above the form, outside it: the tabs of a modal, or a GET step (pick a programme) that reloads the options
+  // the form needs.
   preface?: ReactNode;
-  action: (input: FormData) => Promise<ActionResult<unknown>>;
+  // Absent where what is shown takes effect by itself (a switch, a link to copy): no form, and Done closes it.
+  action?: (input: FormData) => Promise<ActionResult<unknown>>;
   submitLabel: string;
   successMessage: string;
   submitVariant?: 'default' | 'destructive';
@@ -135,38 +137,50 @@ export function FormDialog({
         </DialogHeader>
         <div className={BODY}>
           {!done && preface && <div className="border-b px-6 py-4">{preface}</div>}
-          <ActionForm
-            action={action}
-            submitLabel={step < steps ? 'Next' : submitLabel}
-            onNext={step < steps ? () => setStep(step + 1) : undefined}
-            successMessage={successMessage}
-            submitVariant={submitVariant}
-            replaceOnSuccess
-            onPendingChange={setPending}
-            onSuccess={(data) => {
-              setDone(true);
-              const next = nextOf(data);
-              setTimeout(() => {
-                close();
-                if (next) router.push(next);
-              }, SUCCESS_MS);
-            }}
-            secondary={
-              step > 1 ? (
-                <Button type="button" variant="outline" disabled={pending} onClick={() => setStep(step - 1)}>
-                  Back
-                </Button>
-              ) : (
+          {!action && (
+            <div className="grid gap-5 px-6 pt-5 [&>*]:min-w-0">
+              {children}
+              <div data-slot="form-footer" className="flex">
                 <DialogClose asChild>
-                  <Button type="button" variant="outline" disabled={pending}>
-                    Cancel
-                  </Button>
+                  <Button type="button">Done</Button>
                 </DialogClose>
-              )
-            }
-          >
-            <Step value={step}>{children}</Step>
-          </ActionForm>
+              </div>
+            </div>
+          )}
+          {action && (
+            <ActionForm
+              action={action}
+              submitLabel={step < steps ? 'Next' : submitLabel}
+              onNext={step < steps ? () => setStep(step + 1) : undefined}
+              successMessage={successMessage}
+              submitVariant={submitVariant}
+              replaceOnSuccess
+              onPendingChange={setPending}
+              onSuccess={(data) => {
+                setDone(true);
+                const next = nextOf(data);
+                setTimeout(() => {
+                  close();
+                  if (next) router.push(next);
+                }, SUCCESS_MS);
+              }}
+              secondary={
+                step > 1 ? (
+                  <Button type="button" variant="outline" disabled={pending} onClick={() => setStep(step - 1)}>
+                    Back
+                  </Button>
+                ) : (
+                  <DialogClose asChild>
+                    <Button type="button" variant="outline" disabled={pending}>
+                      Cancel
+                    </Button>
+                  </DialogClose>
+                )
+              }
+            >
+              <Step value={step}>{children}</Step>
+            </ActionForm>
+          )}
         </div>
       </DialogContent>
     </Dialog>

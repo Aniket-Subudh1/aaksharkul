@@ -58,11 +58,14 @@ test('an admin adds a teacher, writes a role, gives it to them and removes them'
   // J2: one e-mail, one role.
   await admin.getByRole('button', { name: 'Add people' }).click();
   const add = admin.getByRole('dialog', { name: 'Add people' });
-  await add.getByLabel('E-mail addresses').fill(`${email}\nnot-an-address`);
+  const box = add.getByLabel('E-mail address');
+  await box.fill('someone@example');
+  await box.press('Enter');
+  await expect(add.getByText('Not a full e-mail address.', { exact: false })).toBeVisible();
+  await add.getByRole('button', { name: 'Remove someone@example' }).click();
+  // What is still typed goes with the list.
+  await box.fill(email);
   await add.getByLabel('Role').selectOption({ label: 'Teacher: teaches courses' });
-  await add.getByRole('button', { name: 'Add people' }).click();
-  await expect(add.getByText("Line 2: 'not-an-address' is not an e-mail address.")).toBeVisible();
-  await add.getByLabel('E-mail addresses').fill(email);
   await add.getByRole('button', { name: 'Add people' }).click();
   await expect(add.getByText('1 person added.')).toBeVisible();
   const invited = await openPerson(admin, email, `new.teacher.${run}`);

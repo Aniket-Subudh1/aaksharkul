@@ -1,31 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { z } from 'zod';
-import { E2E_PIN, SCHOOL, signInWithPassword } from './sign-in';
+import { addressCode, E2E_PIN, SCHOOL, signInWithPassword } from './sign-in';
 
 // M19 T7b (J9, J10, J11, J12, J14): each workspace's own address, on `*.localhost:3100`. Demo University adds its
 // students; Evening Coding Club lets anyone join by signing in. Mailpit holds the codes.
-const MAILPIT = 'http://localhost:8025';
 const CLUB = 'http://evening-coding-club.localhost:3100';
-const MessageList = z.object({
-  messages: z.array(z.object({ Subject: z.string(), To: z.array(z.object({ Address: z.string() })) })),
-});
-
-async function emailedCode(to: string, school: string): Promise<string> {
-  let code: string | undefined;
-  await expect
-    .poll(
-      async () => {
-        const { messages } = MessageList.parse(await (await fetch(`${MAILPIT}/api/v1/messages`)).json());
-        code = messages
-          .find((m) => m.To.some((t) => t.Address === to))
-          ?.Subject.match(new RegExp(`^(\\d{6}) is your code for ${school}$`))?.[1];
-        return code;
-      },
-      { timeout: 15_000 },
-    )
-    .toBeTruthy();
-  return code ?? '';
-}
 
 test('a new student signs in at a school with a code, gives a name once, and is a stranger at the next', async ({
   page,
@@ -40,7 +18,7 @@ test('a new student signs in at a school with a code, gives a name once, and is 
   await expect(page.getByRole('heading', { name: 'Check your e-mail' })).toBeVisible();
   await expect(page).toHaveURL(/\/login\?otp=[a-f\d]{24}/);
 
-  await page.getByLabel('Code', { exact: true }).fill(await emailedCode(email, 'Evening Coding Club'));
+  await page.getByLabel('Code', { exact: true }).fill(await addressCode(email, 'Evening Coding Club'));
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'You are new here' })).toBeVisible();
   await page.getByLabel('Your name', { exact: true }).fill('Riya Sahu');
@@ -55,7 +33,7 @@ test('a new student signs in at a school with a code, gives a name once, and is 
   await expect(page).toHaveURL(`${SCHOOL}/login?next=%2Fhome`);
   await page.getByLabel('E-mail', { exact: true }).fill(email);
   await page.getByRole('button', { name: 'Send me a code' }).click();
-  await page.getByLabel('Code', { exact: true }).fill(await emailedCode(email, 'Demo University'));
+  await page.getByLabel('Code', { exact: true }).fill(await addressCode(email, 'Demo University'));
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(
     page.getByText(`You have not been added to Demo University yet. Ask them to add ${email}.`),

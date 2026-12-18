@@ -8,7 +8,12 @@ import {
 } from '@/app/(app)/admin/offerings/actions';
 import { saveModule } from '@/app/(app)/courses/[offeringId]/content/actions';
 import { publishResults } from '@/app/(app)/courses/[offeringId]/assessments/actions';
-import { addStudent, changeEnrollments, setEnrollmentStatus, setOfferingAssistants } from '@/app/(app)/courses/actions';
+import {
+  addStudents,
+  changeEnrollments,
+  setEnrollmentStatus,
+  setOfferingAssistants,
+} from '@/app/(app)/courses/actions';
 import { db } from '@/lib/db';
 import { getOfferingStats, listOfferings } from '@/lib/data/offerings';
 import { listMyOfferings, listRoster } from '@/lib/data/classroom';
@@ -466,8 +471,8 @@ describe('changeEnrollments', () => {
     await signInAs(faculty);
     const csv = `rollno,action\n${students[0].rollNo},add\n${students[1].rollNo},add\n`;
     expect(await changeEnrollments(upload(id, csv))).toMatchObject({ ok: false, code: 'CONFLICT' });
-    expect(await addStudent({ offeringId: id, who: students[0].rollNo ?? '' })).toMatchObject({ ok: true });
-    expect(await addStudent({ offeringId: id, who: students[1].rollNo ?? '' })).toMatchObject({
+    expect(await addStudents({ offeringId: id, people: students[0].rollNo ?? '' })).toMatchObject({ ok: true });
+    expect(await addStudents({ offeringId: id, people: students[1].rollNo ?? '' })).toMatchObject({
       ok: false,
       code: 'CONFLICT',
     });
@@ -492,25 +497,26 @@ describe('the roster (M03b T7)', () => {
     return { faculty, offering, id: String(offering._id), a, b, c };
   }
 
-  it('adds a student by roll number or email, refuses one already in or unknown, and audits each', async () => {
+  it('adds students by roll number or email, leaves one already in, refuses an unknown one, and audits each', async () => {
     const { faculty, offering, id, a, b } = await roster();
     await signInAs(faculty);
-    expect(await addStudent({ offeringId: id, who: (a.rollNo ?? '').toLowerCase() })).toMatchObject({ ok: true });
-    expect(await addStudent({ offeringId: id, who: b.email.toUpperCase() })).toMatchObject({ ok: true });
-    expect(await addStudent({ offeringId: id, who: a.email })).toMatchObject({ ok: false, code: 'CONFLICT' });
-    expect(await addStudent({ offeringId: id, who: 'NOBODY-1' })).toMatchObject({
+    const add = (people: string) => addStudents({ offeringId: id, people });
+    expect(await add((a.rollNo ?? '').toLowerCase())).toMatchObject({ ok: true, data: { added: 1 } });
+    expect(await add(b.email.toUpperCase())).toMatchObject({ ok: true, data: { added: 1 } });
+    expect(await add(a.email)).toMatchObject({ ok: true, data: { added: 0, already: 1 } });
+    expect(await add('NOBODY-1')).toMatchObject({
       ok: false,
       code: 'VALIDATION',
-      fieldErrors: { who: ['No student has roll number NOBODY-1.'] },
+      fieldErrors: { people: ['No student here has the ID NOBODY-1.'] },
     });
-    expect(await addStudent({ offeringId: id, who: faculty.email })).toMatchObject({ ok: false, code: 'VALIDATION' });
+    expect(await add(faculty.email)).toMatchObject({ ok: false, code: 'VALIDATION' });
     expect(
       (await AuditLog.find({ action: 'enrollment.changed', offeringId: offering._id }).sort({ _id: 1 }).lean()).map(
         (e) => e.after,
       ),
     ).toEqual([
-      { added: 1, dropped: 0, source: 'single', rollNo: a.rollNo },
-      { added: 1, dropped: 0, source: 'single', rollNo: b.rollNo },
+      { added: 1, again: 0, already: 0, source: 'list' },
+      { added: 1, again: 0, already: 0, source: 'list' },
     ]);
   });
 
@@ -536,7 +542,7 @@ describe('the roster (M03b T7)', () => {
     ]);
     await Offering.updateOne({ _id: offering._id }, { $set: { lockedAt: new Date() } });
     expect(await set('dropped')).toMatchObject({ ok: false, code: 'LOCKED' });
-    expect(await addStudent({ offeringId: id, who: a.email })).toMatchObject({ ok: false, code: 'LOCKED' });
+    expect(await addStudents({ offeringId: id, people: a.email })).toMatchObject({ ok: false, code: 'LOCKED' });
   });
 
   it('lists by roll number, searches and filters, and counts the class with those under the minimum', async () => {
@@ -568,7 +574,7 @@ describe('the roster (M03b T7)', () => {
       [b.rollNo, 'dropped'],
       [c.rollNo, 'active'],
     ]);
-    expect(all).toMatchObject({ total: 3, counts: { enrolled: 3, active: 2, dropped: 1, short: 1 }, minPct: 75 });
+    expect(all).toMatchObject({ total: 3, counts: { active: 2, finished: 0, dropped: 1, short: 1 }, minPct: 75 });
     expect(all.rows[0].live).toEqual({ attended: 3, held: 4, pct: 75 });
     expect((await listRoster(id, 1, { status: 'dropped' })).rows.map((r) => r.rollNo)).toEqual([b.rollNo]);
     expect((await listRoster(id, 1, { q: (c.rollNo ?? '').toLowerCase() })).rows.map((r) => r.rollNo)).toEqual([
@@ -750,9 +756,9 @@ describe('teaching assistants (M14)', () => {
     const offering = await makeOffering({ departmentId: s.department._id, assistantIds: [ta._id] });
     await signInAs(ta);
     expect(await saveModule(form({ offeringId: String(offering._id), title: 'Week 1' }))).toMatchObject({ ok: true });
-    await expect(addStudent(form({ offeringId: String(offering._id), who: 'someone@example.test' }))).rejects.toThrow(
-      NOT_FOUND,
-    );
+    await expect(
+      addStudents(form({ offeringId: String(offering._id), people: 'someone@example.test' })),
+    ).rejects.toThrow(NOT_FOUND);
     const assessment = await makeAssessment({ offeringId: offering._id });
     await expect(publishResults(form({ assessmentId: String(assessment._id) }))).rejects.toThrow(NOT_FOUND);
   });

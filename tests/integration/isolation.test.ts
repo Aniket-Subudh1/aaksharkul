@@ -157,7 +157,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       facultyIds: [teacher._id],
       title: 'CS101 · Programming · A',
     });
-    await enroll(offering._id, student._id);
+    const enrolment = await enroll(offering._id, student._id);
     if (sharedAs === 'student') await enroll(offering._id, shared._id);
     const lesson = await Lesson.create({
       offeringId: offering._id,
@@ -250,6 +250,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       term,
       course,
       offering,
+      enrolment,
       lesson,
       assessment,
       submission,
@@ -387,6 +388,10 @@ const TABLE: Record<string, Entry> = {
   'classroom.listRoster': {
     a: (c) => classroom.listRoster(id(c.A.offering), 1),
     b: (c) => classroom.listRoster(id(c.B.offering), 1),
+  },
+  'classroom.getCourseStudent': {
+    a: (c) => classroom.getCourseStudent(id(c.A.offering), id(c.A.enrolment)),
+    b: (c) => classroom.getCourseStudent(id(c.B.offering), id(c.B.enrolment)),
   },
   'classroom.getNextUp': {
     a: (c) => classroom.getNextUp(id(c.A.offering)),

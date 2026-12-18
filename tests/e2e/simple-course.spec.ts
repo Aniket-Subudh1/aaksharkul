@@ -1,5 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { signUpCode } from './sign-in';
+import writeXlsxFile from 'write-excel-file/node';
+import { addressCode, signUpCode } from './sign-in';
 
 // M20 (J1, J4; SMP-02, SMP-03, SMP-06): a teacher on their own goes from signing up to a published course with an
 // announcement. They are new, so no fixture account becomes an Owner (who is asked for a code at each new browser).
@@ -38,6 +40,18 @@ async function signUp(page: Page) {
   await field(page, 'Workspace name').fill("Asha's Spoken English");
   await page.getByRole('button', { name: 'Create workspace' }).click();
   await expect(page).toHaveURL(/\/home$/);
+}
+
+// The quiz builder's question whose answer is a number, for one mark.
+async function numberQuestion(page: Page, text: string, answer: string) {
+  await page.getByRole('link', { name: 'Number', exact: true }).click();
+  const question = page.getByRole('dialog', { name: /· Number$/ });
+  await question.locator('.ProseMirror').first().click();
+  await page.keyboard.type(text);
+  await question.getByLabel('Marks', { exact: true }).fill('1');
+  await question.getByLabel('Correct answer').fill(answer);
+  await question.getByRole('button', { name: 'Save question' }).click();
+  await expect(question).toBeHidden();
 }
 
 test('a teacher on their own: from signing up to a published course and its first announcement', async ({ page }) => {
@@ -162,14 +176,7 @@ test('files given with a new course become its lessons; a quiz goes between them
   await page.getByRole('button', { name: 'Publish: Check your words' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'OK' }).click();
   await page.getByRole('link', { name: /Check your words/ }).click();
-  await page.getByRole('link', { name: 'Number', exact: true }).click();
-  const question = page.getByRole('dialog', { name: /· Number$/ });
-  await question.locator('.ProseMirror').first().click();
-  await page.keyboard.type('How many words are on the list?');
-  await question.getByLabel('Marks', { exact: true }).fill('1');
-  await question.getByLabel('Correct answer').fill('12');
-  await question.getByRole('button', { name: 'Save question' }).click();
-  await expect(question).toBeHidden();
+  await numberQuestion(page, 'How many words are on the list?', '12');
   await page.getByRole('tab', { name: /Lessons/ }).click();
   await page.getByRole('button', { name: 'Publish: Check your words' }).click();
   await expect(rows.filter({ hasText: 'Check your words' }).getByText('Published', { exact: true })).toBeVisible();
@@ -191,4 +198,177 @@ test('files given with a new course become its lessons; a quiz goes between them
   // Every module can be closed, and one is open at a time.
   await page.getByRole('link', { name: /Module 1/ }).click();
   await expect(rows).toHaveCount(0);
+});
+
+// J2, J3, J6 (SMP-05, SMP-07, SMP-08, SMP-09), with Excel files and the join page approved on 18 Dec 2026.
+test('students come by e-mail, from a spreadsheet and by the join link; one finishes the course and the teacher sees it', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const run = Date.now();
+  const school = "Asha's Spoken English";
+  await signUp(page);
+  await page.goto('/courses?new=course');
+  const box = page.getByRole('dialog', { name: 'New course' });
+  await box.getByLabel('Course title').fill('Spoken English in 30 days');
+  await box.getByRole('button', { name: 'Create course' }).click();
+  await expect(page).toHaveURL(/\/courses\/[0-9a-f]{24}$/);
+  const course = new URL(page.url()).pathname;
+  await page.goto(`${course}/content?new=lesson-link`);
+  const lesson = page.getByRole('dialog', { name: 'Add a link' });
+  await lesson.getByLabel('Title').fill('Greetings');
+  await lesson.locator('input[name=url]').fill('https://example.com/greetings');
+  await lesson.getByRole('button', { name: 'Add lesson' }).click();
+  await expect(lesson).toBeHidden();
+  await page.getByRole('link', { name: 'Add a quiz' }).click();
+  const quiz = page.getByRole('dialog', { name: 'Add a quiz' });
+  await quiz.getByLabel('Title').fill('Check your greetings');
+  await quiz.getByRole('button', { name: 'Create quiz' }).click();
+  await numberQuestion(page, 'How many greetings did you hear?', '4');
+  await page.getByRole('tab', { name: /Lessons/ }).click();
+  await page.getByRole('button', { name: 'Publish: Check your greetings' }).click();
+  await page.getByRole('button', { name: 'Publish course' }).click();
+  await page
+    .getByRole('dialog', { name: /^Publish “/ })
+    .getByRole('button', { name: 'Publish course' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Publish course' })).toHaveCount(0);
+
+  // By e-mail: Enter adds one, a paste is split, and one that is not whole is told of and left out.
+  await page.getByRole('tab', { name: /Students/ }).click();
+  await expect(page.getByText('Nobody is enrolled yet.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Add students' }).click();
+  const add = page.getByRole('dialog', { name: 'Add students' });
+  const riya = `riya.${run}@example.local`;
+  const typed = add.getByLabel('E-mail address');
+  await typed.fill(riya);
+  await typed.press('Enter');
+  await typed.evaluate((input, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text', text);
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, `Kiran Rao <kiran.${run}@example.local>, arjun@gmail`);
+  await expect(add.getByText('3 in the list · 2 will be added')).toBeVisible();
+  await expect(add.getByText('Not a full e-mail address.', { exact: false })).toBeVisible();
+  await add.getByRole('button', { name: 'Remove arjun@gmail' }).click();
+  await add.getByRole('button', { name: 'Add 2 students' }).click();
+  await expect(add.getByText('2 students added.')).toBeVisible();
+  await expect(add).toBeHidden();
+  const rows = page.getByRole('row').filter({ hasText: '@example.local' });
+  await expect(rows).toHaveCount(2);
+
+  // From a spreadsheet: the rows with a fault are named by their number, the others are added.
+  await page.getByRole('button', { name: 'Add students' }).click();
+  await add.getByRole('tab', { name: 'From a spreadsheet' }).click();
+  const template = await page.request.get(
+    (await add.getByRole('link', { name: 'Download template' }).getAttribute('href')) ?? '',
+  );
+  expect(template.status()).toBe(200);
+  const sheet = (values: string[]) => writeXlsxFile(values.map((value) => [{ value }])).toBuffer();
+  const xlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  await add.getByLabel('Spreadsheet of students').setInputFiles({
+    name: 'batch-feb.xlsx',
+    mimeType: xlsx,
+    buffer: await sheet(['E-mail', `meera.${run}@example.local`, 'priya@', riya]),
+  });
+  await expect(add.getByText('2 are ready · 1 needs fixing')).toBeVisible();
+  await expect(add.getByText('Row 3: “priya@” is not a full e-mail address.')).toBeVisible();
+  await add.getByRole('button', { name: 'Add 2 students' }).click();
+  await expect(add.getByText('1 student added. 1 student was in this course already.')).toBeVisible();
+  await expect(add).toBeHidden();
+  await expect(rows).toHaveCount(3);
+
+  // The join link: off at once, on again, and a new one in its place.
+  await page.getByRole('button', { name: 'Add students' }).click();
+  await add.getByRole('tab', { name: 'Join link' }).click();
+  const shown = add.getByText(/\/j\/[\w-]{24}$/);
+  const link = async () => (await shown.textContent())?.trim() ?? '';
+  const old = await link();
+  await add.getByRole('switch', { name: /Join link on/ }).click();
+  await expect(add.getByText('Nobody can join with the link.')).toBeVisible();
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto(old);
+  await expect(visitor.getByText('This link is turned off. Ask your teacher for a new one.')).toBeVisible();
+  await add.getByRole('switch', { name: /Join link on/ }).click();
+  await expect(shown).toBeVisible();
+  await add.getByRole('button', { name: 'New link' }).click();
+  await add.getByRole('button', { name: 'Make new link' }).click();
+  await expect(shown).not.toHaveText(old);
+  await visitor.goto(old);
+  await expect(visitor.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  const url = await link();
+  await add.getByRole('button', { name: 'Done' }).click();
+
+  // Someone new joins by the link: an e-mail, its code, a name once, and they are in the course.
+  await visitor.goto(url);
+  await expect(visitor.getByRole('heading', { level: 1, name: 'Spoken English in 30 days' })).toBeVisible();
+  await expect(visitor.getByText('A course by Asha Rao')).toBeVisible();
+  await expect(visitor.getByText('1 lesson · 1 quiz')).toBeVisible();
+  await expect(visitor.getByText('Riya', { exact: false })).toHaveCount(0);
+  const neel = `neel.${run}@example.local`;
+  await visitor.getByLabel('Your e-mail').fill(neel);
+  await visitor.getByRole('button', { name: 'Join course' }).click();
+  await visitor.getByLabel('Code', { exact: true }).fill(await addressCode(neel, school));
+  await visitor.getByRole('button', { name: 'Sign in' }).click();
+  await visitor.getByLabel('Your name', { exact: true }).fill('Neel Das');
+  await visitor.getByRole('button', { name: 'Continue' }).click();
+  await expect(visitor).toHaveURL(new RegExp(`${course}$`));
+
+  // They finish the lesson and the quiz, and with them the course.
+  await visitor.getByRole('tab', { name: /Lessons/ }).click();
+  await visitor
+    .getByRole('link', { name: /Greetings/ })
+    .first()
+    .click();
+  await visitor.getByRole('button', { name: 'Mark as done' }).click();
+  await expect(visitor.getByText('You finished this on', { exact: false }).first()).toBeVisible();
+  await visitor.goto(new URL(`${course}/content`, url).href);
+  await visitor
+    .getByRole('link', { name: /Check your greetings/ })
+    .first()
+    .click();
+  await visitor.getByRole('checkbox', { name: /I have read the rules/ }).check();
+  await visitor.getByRole('button', { name: 'Start quiz' }).click();
+  await visitor.getByRole('textbox', { name: /How many greetings/ }).fill('4');
+  await visitor.getByRole('button', { name: 'Review answers' }).click();
+  await visitor.getByRole('button', { name: 'Hand in now' }).click();
+  await visitor.getByRole('alertdialog').getByRole('button', { name: 'Hand in' }).click();
+  await expect(visitor.getByText('Your answers are handed in.', { exact: false })).toBeVisible();
+  await visitor.goto(new URL(course, url).href);
+  await expect(visitor.getByText('You finished this course on', { exact: false })).toBeVisible();
+
+  // Opened again, the link leads into the course.
+  await visitor.goto(url);
+  await visitor.getByRole('link', { name: 'Open course' }).click();
+  await expect(visitor).toHaveURL(new RegExp(`${course}$`));
+
+  // Someone added by e-mail signs in at the same address with a code, and finds the course.
+  const invited = await (await browser.newContext({ baseURL: new URL(url).origin })).newPage();
+  await invited.goto('/login');
+  await invited.getByLabel('E-mail', { exact: true }).fill(riya);
+  await invited.getByRole('button', { name: 'Send me a code' }).click();
+  await invited.getByLabel('Code', { exact: true }).fill(await addressCode(riya, school));
+  await invited.getByRole('button', { name: 'Sign in' }).click();
+  await invited.getByLabel('Your name', { exact: true }).fill('Riya Patel');
+  await invited.getByRole('button', { name: 'Continue' }).click();
+  await expect(invited.getByRole('link', { name: /Spoken English in 30 days/ }).first()).toBeVisible();
+
+  // The teacher sees who finished, what each step came to, and has it all in a file.
+  await page.goto(`${course}/people`);
+  await expect(page.getByText(/4\s+students · 1\s+learned this week · 1\s+finished · 0\s+dropped/)).toBeVisible();
+  const row = page.getByRole('row').filter({ hasText: neel });
+  await expect(row).toContainText('2 of 2');
+  await expect(row).toContainText('Finished');
+  await row.getByRole('link', { name: /Neel Das/ }).click();
+  const panel = page.getByRole('dialog', { name: 'Neel Das' });
+  await expect(panel.getByText('2 of 2 steps', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Check your greetings' })).toContainText(/Done \d/);
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Show', { exact: true }).selectOption('finished');
+  await expect(rows).toHaveCount(1);
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download progress' }).click();
+  const file = await readFile(await (await download).path(), 'utf8');
+  expect(file.split('\n').find((line) => line.includes(neel))).toMatch(/Neel Das.*2,2,100/);
 });

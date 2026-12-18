@@ -3,10 +3,12 @@ import {
   formatBytes,
   formatDate,
   formatDay,
+  formatDayAgo,
   formatDateTime,
   formatDuration,
   formatLongDate,
   formatPct,
+  formatShortDate,
   formatTime,
   initials,
   statusTone,
@@ -27,6 +29,17 @@ describe('formatting', () => {
     expect(formatDate(new Date('2026-10-12T18:30:00Z'))).toBe('13 Oct 2026');
     expect(formatLongDate(new Date('2026-10-12T18:30:00Z'))).toBe('Tuesday, 13 October');
     expect(formatDay(new Date('2026-10-13T18:30:00Z'))).toBe('Wed, 14 Oct');
+    expect(formatShortDate(new Date('2026-10-13T18:30:00Z'))).toBe('14 Oct');
+  });
+
+  it.each([
+    [null, 'Never'],
+    ['2026-12-18', 'Today'],
+    ['2026-12-17', 'Yesterday'],
+    ['2026-12-12', '6 days ago'],
+    ['2026-12-11', '11 Dec 2026'],
+  ])('says how long ago %s was on 18 December', (day, text) => {
+    expect(formatDayAgo(day, '2026-12-18')).toBe(text);
   });
 
   it('maps statuses to a badge tone, with a neutral fallback', () => {
