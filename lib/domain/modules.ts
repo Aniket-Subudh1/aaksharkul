@@ -1,3 +1,4 @@
+import type { AssessmentMode } from '@/lib/schemas/assessment';
 import type { JobName } from '@/lib/schemas/jobs';
 import { MODULE_KEYS, MODULE_PARTS, NEEDS_COURSES, type CourseTab, type ModuleKey } from '@/lib/schemas/modules';
 import { PERMISSIONS, type Permission } from '@/lib/schemas/permissions';
@@ -37,6 +38,20 @@ export const jobRuns = (job: JobName, modules: readonly ModuleKey[]): boolean =>
 // The modules that list a job: a sweep visits only the workspaces that store one of them.
 export const jobModules = (job: JobName): ModuleKey[] =>
   MODULE_KEYS.filter((key) => MODULE_PARTS[key].jobs.includes(job));
+
+// The kinds of assessment that are another module's: records are part of the internal marks, programs of Coding.
+const MODE_MODULE: Partial<Record<AssessmentMode, ModuleKey>> = {
+  learning_record: 'evaluation',
+  lab_record: 'evaluation',
+  coding_test: 'lab',
+  lab_test: 'lab',
+  coding_competition: 'lab',
+};
+
+export const modeModule = (mode: AssessmentMode): ModuleKey => MODE_MODULE[mode] ?? 'core';
+
+export const modeOn = (mode: AssessmentMode, modules: readonly ModuleKey[]): boolean =>
+  moduleOn(modules, modeModule(mode));
 
 export const permissionOn = (permission: Permission, modules: readonly ModuleKey[]): boolean =>
   moduleOn(modules, PERMISSIONS[permission].module);

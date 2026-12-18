@@ -75,6 +75,15 @@ async function world() {
 // M20 T4 (SMP-01): with a module off, its data functions answer "not found" (or nothing, where Home reads them), its
 // actions say so before reading their input, and its jobs are skipped. Back on, everything returns.
 describe('a workspace without a module', () => {
+  it("keeps a teacher's courses on Home without engagement, with no one in the low band", async () => {
+    const w = await world();
+    await turnOff('engagement');
+    expect(await getHomeEngagement()).toEqual({
+      teaching: [{ id: w.offeringId, title: w.offering.title, students: 1, scored: 0, low: 0 }],
+      department: [],
+    });
+  });
+
   it('has no courses: no run, no list, no course action, and none of the modules that need courses', async () => {
     const w = await world();
     await turnOff('courses');

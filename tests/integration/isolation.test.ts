@@ -662,6 +662,7 @@ const TABLE: Record<string, Entry> = {
   },
   'questions.storedItem': { skip: pure },
   'questions.questionOf': { skip: pure },
+  'questions.tagsOf': { skip: pure },
   'questions.csvItem': { skip: pure },
   'questions.paragraph': { skip: pure },
   'questions.recountMarks': { b: (c) => questions.recountMarks(id(c.B.assessment)) },

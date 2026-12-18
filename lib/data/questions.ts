@@ -64,6 +64,15 @@ export function storedItem(input: ItemInput) {
 }
 export type StoredItem = ReturnType<typeof storedItem>;
 
+// M20 (SMP-04): a workspace without outcomes does not show a question's outcomes and thinking level, so saving the
+// question keeps those it has, and they are there when the module is turned on again.
+export const tagsOf = (
+  question: { coIds?: StoredItem['coIds']; bloomLevel?: StoredItem['bloomLevel'] } | null | undefined,
+): Pick<StoredItem, 'coIds' | 'bloomLevel'> => ({
+  coIds: question?.coIds ?? [],
+  bloomLevel: question?.bloomLevel ?? null,
+});
+
 // The question itself, without where it is kept: for copying between a test and a bank (TP-05). Its options keep their
 // ids, so its key still names them.
 export function questionOf<

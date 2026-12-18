@@ -66,7 +66,8 @@ export async function QuestionBank({
   const here = (name: string) => `${base}?${new URLSearchParams({ ...query, new: name })}`;
   const editId = open?.startsWith('edit-') ? open.slice(5) : undefined;
   const editing = editId ? await getBankItem(offeringId ?? undefined, editId) : undefined;
-  const newType = ITEM_TYPES.find((type) => `item-${type}` === open);
+  const types = ITEM_TYPES.filter((type) => type !== 'code' || bank.has.lab);
+  const newType = types.find((type) => `item-${type}` === open);
   const scope = offeringId ? <input type="hidden" name="offeringId" value={offeringId} /> : null;
   const share = (n: number) => (bank.stats.total === 0 ? 0 : Math.round((100 * n) / bank.stats.total));
   const tiles = [
@@ -75,7 +76,7 @@ export async function QuestionBank({
       label: 'Easy / medium / hard %',
       value: `${share(bank.stats.easy)} / ${share(bank.stats.medium)} / ${share(bank.stats.hard)}`,
     },
-    bank.courseTitle
+    bank.courseTitle && bank.has.outcomes
       ? { label: 'Without an outcome', value: bank.stats.untagged.toLocaleString('en-IN') }
       : { label: 'Topics', value: bank.topics.length.toLocaleString('en-IN') },
     {
@@ -94,7 +95,9 @@ export async function QuestionBank({
         title={bank.courseTitle ? `Question bank · ${bank.courseTitle}` : 'Your question bank'}
         description={
           bank.courseTitle
-            ? 'For every offering of this course, in any term. Tag questions so papers can be drawn by outcome, level and topic.'
+            ? bank.has.outcomes
+              ? 'For every offering of this course, in any term. Tag questions so papers can be drawn by outcome, level and topic.'
+              : 'The questions of this course, for its quizzes and tests. Papers can be drawn by level and topic.'
             : 'For your tests outside a course. Tag questions so papers can be drawn by level and topic.'
         }
         action={
@@ -122,11 +125,13 @@ export async function QuestionBank({
                   <UploadSimpleIcon /> Import CSV
                 </Link>
               </Button>
-              <Button asChild size="sm">
-                <Link href={here('ai')} scroll={false}>
-                  <SparkleIcon /> Create with AI
-                </Link>
-              </Button>
+              {bank.has.ai && (
+                <Button asChild size="sm">
+                  <Link href={here('ai')} scroll={false}>
+                    <SparkleIcon /> Create with AI
+                  </Link>
+                </Button>
+              )}
             </>
           )
         }
@@ -156,7 +161,7 @@ export async function QuestionBank({
               <PlusIcon className="size-4" /> Add a question
             </p>
             <div className="flex flex-wrap gap-2">
-              {ITEM_TYPES.map((type) => (
+              {types.map((type) => (
                 <Button key={type} asChild variant="outline" size="sm">
                   <Link href={here(`item-${type}`)} scroll={false}>
                     <PageIcon name={TYPE_ICON[type]} className="size-4" /> {ITEM_LABEL[type]}
@@ -173,7 +178,7 @@ export async function QuestionBank({
         >
           <NativeSelect name="type" aria-label="Type" defaultValue={filter.type ?? ''}>
             <NativeSelectOption value="">Any type</NativeSelectOption>
-            {ITEM_TYPES.map((type) => (
+            {types.map((type) => (
               <NativeSelectOption key={type} value={type}>
                 {ITEM_LABEL[type]}
               </NativeSelectOption>
@@ -247,7 +252,7 @@ export async function QuestionBank({
                       {code}
                     </span>
                   ))}
-                  {row.bloomLevel && <BloomChip level={row.bloomLevel} />}
+                  {bank.has.outcomes && row.bloomLevel && <BloomChip level={row.bloomLevel} />}
                 </span>
               ),
             },
@@ -345,14 +350,15 @@ export async function QuestionBank({
               {editing && <input type="hidden" name="bankItemId" value={editing.id} />}
             </>
           }
-          cos={offeringId ? bank.cos : null}
+          outcomes={bank.has.outcomes}
+          cos={offeringId && bank.has.outcomes ? bank.cos : null}
           credit={false}
           sections={[]}
           languages={bank.languages}
           ai={bank.aiReady}
         />
       )}
-      {bank.canEdit && open === 'ai' && (
+      {bank.has.ai && bank.canEdit && open === 'ai' && (
         <AiDraftDialog
           key={open}
           action={draftWithAi}

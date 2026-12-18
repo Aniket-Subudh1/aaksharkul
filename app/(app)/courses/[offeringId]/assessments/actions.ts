@@ -6,16 +6,18 @@ import mongoose, { Types } from 'mongoose';
 import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { assessmentAccess, requireInstructor, requireManage, requireTeach } from '@/lib/auth/access';
+import { requireOption, viewerHas } from '@/lib/auth/modules';
 import type { Viewer } from '@/lib/auth/session';
 import { handInAttempts, totalOf } from '@/lib/data/attempts';
 import { assertUnlocked } from '@/lib/data/offerings';
 import { publishAssessmentRecord } from '@/lib/data/assessments';
 import { requireOfferedLanguages } from '@/lib/data/code';
-import { questionOf, recountMarks, storedItem } from '@/lib/data/questions';
+import { questionOf, recountMarks, storedItem, tagsOf } from '@/lib/data/questions';
 import { releaseResults, rulesOf } from '@/lib/data/results';
 import { db } from '@/lib/db';
 import { countedAttempt, deadlineAt, windowState } from '@/lib/domain/attempts';
 import { rubricTotal } from '@/lib/domain/grading';
+import { modeModule } from '@/lib/domain/modules';
 import { isPermutation } from '@/lib/domain/order';
 import { plainText } from '@/lib/domain/rich-text';
 import { roundHalfUp } from '@/lib/domain/round';
@@ -93,10 +95,12 @@ async function requireLead(viewer: Viewer, assessment: { offeringId?: Types.Obje
 // M06 (Q-41): what a form posted for "Counts toward" — undefined when it had no such field. Only a credit course with
 // theory credits counts its assessments toward the theory parts.
 async function countsTowardOf(
+  viewer: Viewer,
   offeringId: Types.ObjectId | string | null | undefined,
   posted: CountsToward | 'none' | undefined,
 ): Promise<CountsToward | null | undefined> {
   if (posted === undefined) return undefined;
+  requireOption(viewer, 'evaluation', 'countsToward');
   const offering = offeringId ? await Offering.findById(offeringId, { category: 1, credits: 1 }).lean() : null;
   if (!offering || offering.category !== 'ugc' || offering.credits.theory === 0) {
     const message = 'Only an assessment of a course with theory credits counts toward the theory marks.';
@@ -107,12 +111,14 @@ async function countsTowardOf(
 
 // TP-09: at most ASSESSMENT_LIMITS.codeItems code questions a test, in languages the codeRunner setting offers.
 async function requireCode(
+  viewer: Viewer,
   items: readonly { _id: Types.ObjectId; type: string }[],
   adding: readonly { type: string; code?: { languages: readonly string[] } | null }[],
   replacing?: string,
 ) {
   const added = adding.filter((item) => item.type === 'code');
   if (added.length === 0) return;
+  requireOption(viewer, 'lab', 'type');
   const kept = items.filter((item) => item.type === 'code' && String(item._id) !== replacing).length;
   if (kept + added.length > ASSESSMENT_LIMITS.codeItems) {
     throw new AppError('CONFLICT', `A test holds at most ${ASSESSMENT_LIMITS.codeItems} code questions.`);
@@ -122,11 +128,13 @@ async function requireCode(
 
 // CPP-05/06: the outcomes must be the course's own; a standalone test has none (M04b).
 async function requireCourseCos(
+  viewer: Viewer,
   offeringId: Types.ObjectId | null | undefined,
   coIds: readonly string[],
   field: string,
 ) {
   if (coIds.length === 0) return;
+  requireOption(viewer, 'outcomes', field);
   if (!offeringId) {
     throw new AppError('VALIDATION', 'A test outside a course has no course outcomes.', {
       [field]: ['A test outside a course has no course outcomes.'],
@@ -149,8 +157,9 @@ export const createAssessment = action({ input: CreateAssessment, can: 'member' 
   if ((await Assessment.countDocuments({ offeringId: input.offeringId })) >= ASSESSMENT_LIMITS.perOffering) {
     throw new AppError('CONFLICT', `This class already has ${ASSESSMENT_LIMITS.perOffering} assessments.`);
   }
+  requireOption(viewer, modeModule(input.mode), 'mode');
   // Nothing is published yet, so no mark moves and there is nothing to audit.
-  const countsToward = await countsTowardOf(input.offeringId, input.countsToward);
+  const countsToward = await countsTowardOf(viewer, input.offeringId, input.countsToward);
   const [created] = await Assessment.create([
     {
       offeringId: input.offeringId,
@@ -179,7 +188,7 @@ export const updateAssessmentSettings = action(
       lateUntil: input.lateUntil ? parseIstLocal(input.lateUntil) : null,
     };
     // M06: what it counts toward may change after students start (it changes no answer), but moves internal marks.
-    const countsToward = await countsTowardOf(assessment.offeringId, input.countsToward);
+    const countsToward = await countsTowardOf(viewer, assessment.offeringId, input.countsToward);
     const before = assessment.countsToward ?? null;
     const moved = countsToward !== undefined && countsToward !== before;
     if (moved) await requireLead(viewer, assessment);
@@ -243,13 +252,15 @@ export const saveItem = action({ input: SaveItem, can: 'member' }, async (input,
   const offering = assessment.offeringId
     ? await Offering.findById(assessment.offeringId, { category: 1 }).lean()
     : null;
-  if (offering?.category === 'ugc' && input.coIds.length === 0) {
+  const outcomes = viewerHas(viewer, 'outcomes');
+  if (input.bloomLevel) requireOption(viewer, 'outcomes', 'bloomLevel');
+  if (outcomes && offering?.category === 'ugc' && input.coIds.length === 0) {
     throw new AppError('VALIDATION', 'Tag the question with at least one course outcome.', {
       'cos[]': ['Tick at least one course outcome.'],
     });
   }
-  await requireCourseCos(assessment.offeringId, input.coIds, 'cos[]');
-  await requireCode(assessment.items, [input], input.itemId);
+  await requireCourseCos(viewer, assessment.offeringId, input.coIds, 'cos[]');
+  await requireCode(viewer, assessment.items, [input], input.itemId);
   // M04b: a question belongs to a section once the test has any; a new one without a choice goes to the first.
   const sectionIds = assessment.sections.map((section) => String(section._id));
   if (input.sectionId && !sectionIds.includes(input.sectionId)) {
@@ -258,7 +269,7 @@ export const saveItem = action({ input: SaveItem, can: 'member' }, async (input,
   const current = assessment.items.find((i) => String(i._id) === input.itemId);
   const sectionId = input.sectionId ?? (current?.sectionId ? String(current.sectionId) : sectionIds[0]) ?? null;
   // A-108: the options get new ids; no attempt refers to them yet.
-  const item = { ...storedItem(input), sectionId };
+  const item = { ...storedItem(input), ...(outcomes ? {} : tagsOf(current)), sectionId };
   if (input.itemId) {
     const written = await Assessment.updateOne(
       { _id: assessment._id, 'items._id': input.itemId },
@@ -334,7 +345,7 @@ export const addFromBank = action({ input: AddFromBank, can: 'member' }, async (
   if (assessment.items.length + docs.length > ASSESSMENT_LIMITS.items) {
     throw new AppError('CONFLICT', `An assessment holds at most ${ASSESSMENT_LIMITS.items} questions.`);
   }
-  await requireCode(assessment.items, docs);
+  await requireCode(viewer, assessment.items, docs);
   const written = await Assessment.updateOne(
     { _id: assessment._id, items: { $size: assessment.items.length } },
     { $push: { items: { $each: docs.map((doc) => ({ ...questionOf(doc), sectionId })) } } },
@@ -362,7 +373,7 @@ export const draftIntoTest = action({ input: DraftIntoTest, can: 'member', modul
       type: ['Pick a kind of question this assessment uses.'],
     });
   }
-  await requireCourseCos(assessment.offeringId, input['coIds[]'], 'coIds[]');
+  await requireCourseCos(viewer, assessment.offeringId, input['coIds[]'], 'coIds[]');
   if (assessment.items.length + input.count > ASSESSMENT_LIMITS.items) {
     const room = ASSESSMENT_LIMITS.items - assessment.items.length;
     throw new AppError('VALIDATION', `This test has room for ${room} more question${room === 1 ? '' : 's'}.`, {
@@ -402,7 +413,11 @@ export const approveTestDrafts = action({ input: ApproveTestDrafts, can: 'member
 export const saveSection = action({ input: SaveSection, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
-  await requireCourseCos(assessment.offeringId, input['drawCos[]'], 'drawCos[]');
+  await requireCourseCos(viewer, assessment.offeringId, input['drawCos[]'], 'drawCos[]');
+  // Without outcomes the form has no choice of them, so a draw keeps the one it has.
+  const kept = viewerHas(viewer, 'outcomes')
+    ? null
+    : assessment.sections.find((s) => String(s._id) === input.sectionId)?.draw?.coIds;
   const section = {
     title: input.title,
     durationMin: input.durationMin ?? null,
@@ -416,7 +431,7 @@ export const saveSection = action({ input: SaveSection, can: 'member' }, async (
             easy: input.easy,
             medium: input.medium,
             hard: input.hard,
-            coIds: input['drawCos[]'].map((id) => new Types.ObjectId(id)),
+            coIds: kept ?? input['drawCos[]'].map((id) => new Types.ObjectId(id)),
             topics: input.drawTopics,
             marksEach: roundHalfUp(input.marksEach, 2),
             negativeEach: roundHalfUp(input.negativeEach, 2),
@@ -544,22 +559,27 @@ export const setExtraTime = action({ input: SetExtraTime, can: 'member' }, async
 
 // TP-08: proctoring is set while nobody has started, like the other settings, so every attempt runs under the same
 // rules. Unticking "Proctor this test" turns it off.
-export const saveProctoring = action({ input: SaveProctoring, can: 'member' }, async (input, viewer) => {
-  const assessment = await manageAssessment(viewer, input.assessmentId);
-  if (await Submission.exists({ assessmentId: assessment._id })) {
-    throw new AppError('CONFLICT', 'Proctoring cannot change after anyone has started.');
-  }
-  const { fullscreen, camera, snapshotEverySec, blockCopy, hardLimit, penaltyEach } = input;
-  await Assessment.updateOne(
-    { _id: assessment._id },
-    {
-      $set: {
-        proctoring: input.enabled ? { fullscreen, camera, snapshotEverySec, blockCopy, hardLimit, penaltyEach } : null,
+export const saveProctoring = action(
+  { input: SaveProctoring, can: 'member', module: 'proctoring' },
+  async (input, viewer) => {
+    const assessment = await manageAssessment(viewer, input.assessmentId);
+    if (await Submission.exists({ assessmentId: assessment._id })) {
+      throw new AppError('CONFLICT', 'Proctoring cannot change after anyone has started.');
+    }
+    const { fullscreen, camera, snapshotEverySec, blockCopy, hardLimit, penaltyEach } = input;
+    await Assessment.updateOne(
+      { _id: assessment._id },
+      {
+        $set: {
+          proctoring: input.enabled
+            ? { fullscreen, camera, snapshotEverySec, blockCopy, hardLimit, penaltyEach }
+            : null,
+        },
       },
-    },
-  );
-  refresh();
-});
+    );
+    refresh();
+  },
+);
 
 // --- The live monitor (TP-08). Each acts on one running attempt when a submission is posted, else on all of them. ---
 

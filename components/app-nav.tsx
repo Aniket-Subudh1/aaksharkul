@@ -48,7 +48,7 @@ type Item = { href: string; label: string; icon: PageIconName };
 type Group = { label: string; items: Item[] };
 
 // FleetYo's labelled groups (Aniket, 16 Dec 2026). Which items a viewer sees is worked out on the server from their
-// permissions and what they do in the workspace (app/(app)/layout.tsx, M19 §7.9). Notifications is the bell in the top
+// permissions, what they do in the workspace and its modules (app/(app)/layout.tsx, M19 §7.9, M20 §7.1). Notifications is the bell in the top
 // bar, and Profile and Sign out are in the account menu.
 const NAV: Group[] = [
   {
@@ -121,12 +121,15 @@ function useCurrent(groups: Group[]) {
     .sort((a, b) => b.item.href.length - a.item.href.length)[0];
 }
 
-export type Menu = { shown: string[]; learner: boolean };
+// `people` is the workspace's word for its page of people: Students for a teacher on their own.
+export type Menu = { shown: string[]; learner: boolean; people: string };
 
-function visible({ shown, learner }: Menu): Group[] {
+function visible({ shown, learner, people }: Menu): Group[] {
   return NAV.map((g) => ({
     label: g.label === 'Teaching' && learner ? 'Learning' : g.label,
-    items: g.items.filter((item) => shown.includes(item.href)),
+    items: g.items
+      .filter((item) => shown.includes(item.href))
+      .map((item) => (item.href === '/people' ? { ...item, label: people } : item)),
   })).filter((g) => g.items.length > 0);
 }
 

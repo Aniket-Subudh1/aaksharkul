@@ -4,9 +4,11 @@ import { randomBytes } from 'node:crypto';
 import { refresh } from 'next/cache';
 import { action } from '@/lib/action';
 import { requireManage } from '@/lib/auth/access';
+import { requireOption } from '@/lib/auth/modules';
 import { linkUrl } from '@/lib/data/test-links';
 import { db } from '@/lib/db';
 import { testInvitationEmail } from '@/lib/domain/email-templates';
+import { modeModule } from '@/lib/domain/modules';
 import { assessmentPath, emailAllowed, linkState } from '@/lib/domain/test-links';
 import { parseIstLocal } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
@@ -21,6 +23,7 @@ const DAY = 86_400_000;
 
 // TP-02: a test outside any course, owned by whoever made it. It opens in the builder, like a course's assessment.
 export const createTest = action({ input: CreateTest, can: 'tests.create' }, async (input, viewer) => {
+  requireOption(viewer, modeModule(input.mode), 'mode');
   await db();
   const [created] = await Assessment.create([
     {

@@ -13,6 +13,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireModule } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
+import { modeOn } from '@/lib/domain/modules';
 import { listOfferingAssessments, type AssessmentList } from '@/lib/data/assessments';
 import { getClassroom } from '@/lib/data/classroom';
 import { formatDateTime, formatDuration, MODE_LABEL, statusTone } from '@/lib/format';
@@ -43,6 +45,7 @@ async function Assessments({
 }) {
   await connection();
   await requireModule('assessments');
+  const modules = (await requireViewer('member')).workspace?.modules ?? [];
   const { offeringId } = await params;
   const { page, q, mode, state, new: open } = Search.parse(await searchParams);
   const [list, classroom] = await Promise.all([
@@ -60,7 +63,7 @@ async function Assessments({
     >
       <NativeSelect name="mode" aria-label="Type" defaultValue={mode ?? ''}>
         <NativeSelectOption value="">All types</NativeSelectOption>
-        {ASSESSMENT_MODES.map((m) => (
+        {ASSESSMENT_MODES.filter((m) => modeOn(m, modules)).map((m) => (
           <NativeSelectOption key={m} value={m}>
             {MODE_LABEL[m]}
           </NativeSelectOption>
@@ -115,12 +118,13 @@ async function Assessments({
         {toolbar}
         <TeacherTable list={list} offeringId={offeringId} page={page} query={query} filtered={filtered} />
       </Section>
-      {list.canTeach && open && (
+      {list.canTeach && open && modeOn(open, modules) && (
         <NewAssessmentDialog
           key={open}
           offeringId={offeringId}
           mode={open}
-          theory={classroom.category === 'ugc' && classroom.credits.theory > 0}
+          modules={modules}
+          theory={modules.includes('evaluation') && classroom.category === 'ugc' && classroom.credits.theory > 0}
         />
       )}
     </>

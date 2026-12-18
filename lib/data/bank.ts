@@ -2,6 +2,7 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types, type QueryFilter } from 'mongoose';
 import { bankAccess } from '@/lib/auth/access';
+import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { teacherItemOf, type TeacherItem } from '@/lib/data/assessments';
 import { escapeRegex } from '@/lib/data/courses';
@@ -41,6 +42,8 @@ export type BankPage = {
   stats: { total: number; easy: number; medium: number; hard: number; untagged: number; drafts: number };
   // TP-10: whether the AI helpers are set up (its key is on the server).
   aiReady: boolean;
+  // M20 (SMP-04): outcomes, thinking levels, programs and AI drafts, each only where the workspace has its module.
+  has: { outcomes: boolean; lab: boolean; ai: boolean };
   rows: BankRow[];
   total: number;
   // TP-09: the languages a code question may offer.
@@ -136,7 +139,14 @@ export async function getBank(offeringId: string | undefined, filter: BankFilter
       : null,
     getSettings('codeRunner'),
   ]);
-  const cos = (course?.cos ?? []).map((co) => ({ id: String(co._id), code: co.code, statement: co.statement }));
+  const has = {
+    outcomes: viewerHas(viewer, 'outcomes'),
+    lab: viewerHas(viewer, 'lab'),
+    ai: viewerHas(viewer, 'ai'),
+  };
+  const cos = has.outcomes
+    ? (course?.cos ?? []).map((co) => ({ id: String(co._id), code: co.code, statement: co.statement }))
+    : [];
   const codeOf = new Map(cos.map((co) => [co.id, co.code]));
   const level = (name: Difficulty) => levels.find((l) => l._id === name)?.n ?? 0;
   return {
@@ -156,7 +166,8 @@ export async function getBank(offeringId: string | undefined, filter: BankFilter
       untagged,
       drafts,
     },
-    aiReady: aiConfigured(),
+    aiReady: has.ai && aiConfigured(),
+    has,
     rows: docs.map((doc) => rowOf(doc, codeOf)),
     total,
   };

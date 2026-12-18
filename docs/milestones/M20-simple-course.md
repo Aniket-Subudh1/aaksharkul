@@ -411,7 +411,7 @@ A permission whose module is off is never granted: `permissionOn(p, modules)` dr
 | Home | engagement cards | `engagement` |
 | Home, Overview | today's live classes, next live class | `live` |
 
-An action never trusts a missing field: a module's field posted to a workspace without the module is refused with VALIDATION ("This option is not available in this workspace.").
+An action never trusts a missing field: a module's field posted to a workspace without the module is refused with VALIDATION ("This option is not available in this workspace.", `requireOption`). What a question already holds is kept while it is edited without the module, so it is there when the module comes back.
 
 ### 6.6 Building without seeing people (`courses.build`)
 
@@ -423,7 +423,7 @@ Patterns are those of 04-UX §2, controls those of 04-UX §3. Every screen: titl
 
 ### 7.1 The menu — `components/app-nav.tsx` (live, as today)
 
-Items keep their look, order and groups; **no restyle of the sidebar or the header is part of this milestone**. M19's conditions (M19 §7.9) stay; M20 adds `hrefOn(href, modules)` and labels by kind: the People item reads **Students** for an Individual and **People** otherwise (01 §6.4); "Dashboard" reads **Home**, the plan's word.
+Items keep their look, order and groups; **no restyle of the sidebar or the header is part of this milestone**. M19's conditions (M19 §7.9) stay; M20 adds `hrefOn(href, modules)` and labels by kind: the People item reads **Students** for an Individual and **People** otherwise (01 §6.4). "Dashboard" keeps its name: it is in the mock-ups approved on 18 Dec 2026.
 
 | Kind (starting modules, M21 built) | A solo Owner sees |
 |---|---|

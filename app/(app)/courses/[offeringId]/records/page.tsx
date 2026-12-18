@@ -12,6 +12,7 @@ import { StudentList } from '@/components/assessment-lists';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { requireModule } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
 import { getRecordsGrid, listOfferingAssessments, type RecordCell } from '@/lib/data/assessments';
 import { getClassroom } from '@/lib/data/classroom';
 import { formatDateTime, MODE_LABEL } from '@/lib/format';
@@ -44,6 +45,7 @@ async function Records({
   const { offeringId } = await params;
   const { page, q, new: open } = Search.parse(await searchParams);
   const classroom = await getClassroom(offeringId);
+  const modules = (await requireViewer('member')).workspace?.modules ?? [];
   const base = `/courses/${offeringId}/records`;
   const query: Record<string, string> = q ? { q } : {};
   if (classroom.access === 'learn') {
@@ -162,6 +164,7 @@ async function Records({
           key={open}
           offeringId={offeringId}
           mode={open}
+          modules={modules}
           theory={classroom.category === 'ugc' && classroom.credits.theory > 0}
         />
       )}

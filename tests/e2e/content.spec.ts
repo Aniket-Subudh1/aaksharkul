@@ -31,7 +31,7 @@ test('faculty builds a module, reorders it from the keyboard and publishes a vid
 }) => {
   test.setTimeout(180_000);
   const faculty = await signedIn(browser, 'faculty1@seed.example.test');
-  await faculty.getByRole('tab', { name: 'Content' }).click();
+  await faculty.getByRole('tab', { name: 'Lessons' }).click();
 
   // M03b builder: modules on the left, the chosen module's lessons on the right.
   const unit = `Unit ${run}`;

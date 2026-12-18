@@ -5,9 +5,12 @@ import { Field, FieldErrors } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { modeOn } from '@/lib/domain/modules';
 import { istDayKey, istTimeOfDay } from '@/lib/domain/time';
 import { MODE_LABEL, PART_LABEL } from '@/lib/format';
 import { ASSESSMENT_MODES, COUNTS_TOWARD, type AssessmentMode, type CountsToward } from '@/lib/schemas/assessment';
+import type { ModuleKey } from '@/lib/schemas/modules';
 
 export const MODE_ICON: Record<AssessmentMode, PageIconName> = {
   quiz: 'quiz',
@@ -78,16 +81,20 @@ export const istLocal = (date: Date) => `${istDayKey(date)}T${istTimeOfDay(date)
 
 // M04 decision 2 (A-107): the type, a title and the window; the builder changes the rest. Opened from the URL
 // (`?new=<mode>`) on the Assessments and Records tabs, with that type chosen; without a course, on Tests (M04b, TP-02).
+// M20 (SMP-04): the types are those of the workspace's modules: up to four side by side, more of them in a dropdown.
 export function NewAssessmentDialog({
   offeringId,
   mode,
+  modules,
   theory = false,
 }: {
   offeringId: string | null;
   mode: AssessmentMode;
+  modules: readonly ModuleKey[];
   // A credit course with theory credits (M06): the dialog asks what the assessment counts toward.
   theory?: boolean;
 }) {
+  const modes = ASSESSMENT_MODES.filter((value) => modeOn(value, modules));
   // The next whole hour, and an hour later for a timed one or a week later for work done at home.
   const opens = new Date(Math.ceil(new Date().getTime() / 3_600_000) * 3_600_000);
   const closes = new Date(opens.getTime() + (mode === 'quiz' || mode === 'written_test' ? 3_600_000 : 7 * 86_400_000));
@@ -103,27 +110,39 @@ export function NewAssessmentDialog({
       successMessage="Created. Opening the builder…"
     >
       {offeringId && <input type="hidden" name="offeringId" value={offeringId} />}
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">Type</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {ASSESSMENT_MODES.map((value) => (
-            <label
-              key={value}
-              className="ring-border has-checked:ring-foreground has-checked:bg-muted/40 has-focus-visible:ring-ring flex cursor-pointer items-start gap-3 rounded-md p-3 ring-1 transition-colors has-checked:ring-2"
-            >
-              <input type="radio" name="mode" value={value} defaultChecked={value === mode} className="sr-only" />
-              <span className="icon-chip size-8">
-                <PageIcon name={MODE_ICON[value]} className="size-7" />
-              </span>
-              <span className="grid gap-0.5">
-                <span className="text-[0.8125rem] font-semibold">{MODE_LABEL[value]}</span>
-                <span className="text-muted-foreground text-xs leading-relaxed">{MODE_HINT[value]}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        <FieldErrors name="mode" />
-      </fieldset>
+      {modes.length > 4 ? (
+        <Field name="mode" label="Type">
+          <NativeSelect name="mode" defaultValue={mode}>
+            {modes.map((value) => (
+              <NativeSelectOption key={value} value={value}>
+                {MODE_LABEL[value]}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+      ) : (
+        <fieldset className="grid gap-2">
+          <legend className="mb-1 text-sm font-medium">Type</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {modes.map((value) => (
+              <label
+                key={value}
+                className="ring-border has-checked:ring-foreground has-checked:bg-muted/40 has-focus-visible:ring-ring flex cursor-pointer items-start gap-3 rounded-md p-3 ring-1 transition-colors has-checked:ring-2"
+              >
+                <input type="radio" name="mode" value={value} defaultChecked={value === mode} className="sr-only" />
+                <span className="icon-chip size-8">
+                  <PageIcon name={MODE_ICON[value]} className="size-7" />
+                </span>
+                <span className="grid gap-0.5">
+                  <span className="text-[0.8125rem] font-semibold">{MODE_LABEL[value]}</span>
+                  <span className="text-muted-foreground text-xs leading-relaxed">{MODE_HINT[value]}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <FieldErrors name="mode" />
+        </fieldset>
+      )}
       <Field name="title" label="Title">
         <Input name="title" required minLength={3} maxLength={160} placeholder="Quiz 2 · Arrays" />
       </Field>

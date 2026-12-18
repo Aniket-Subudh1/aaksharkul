@@ -113,17 +113,16 @@ export async function AssessmentBuilder({
   const inviting = open?.startsWith('invite-') ? links.find((link) => link.id === open.slice(7)) : undefined;
   const editing = open?.startsWith('item-') ? open.slice(5) : undefined;
   const editItem = a.items.find((item) => item.id === editing);
-  const newType = MODE_ITEM_TYPES[a.mode].find((type) => type === editing);
+  const types = MODE_ITEM_TYPES[a.mode].filter((type) => type !== 'code' || b.has.lab);
+  const newType = types.find((type) => type === editing);
   const editingSection = open?.startsWith('section-') ? b.sections.find((s) => s.id === open.slice(8)) : undefined;
   const picking =
-    editQuestions && open === 'bank'
-      ? await pickFromBank(b.offeringId, MODE_ITEM_TYPES[a.mode], { q: bq, topic: btopic })
-      : null;
+    editQuestions && open === 'bank' ? await pickFromBank(b.offeringId, types, { q: bq, topic: btopic }) : null;
   const sectionTitle = new Map(b.sections.map((section) => [section.id, section.title]));
   // TP-10: the AI drafts into a test only before it is published, and only the kinds of question it uses.
   const aiTypes = DRAFT_TYPES.filter((type) => MODE_ITEM_TYPES[a.mode].includes(type));
   const aiRoom = Math.min(BANK_LIMITS.draft, ASSESSMENT_LIMITS.items - a.items.length);
-  const createWithAi = editQuestions && a.status === 'draft' && aiTypes.length > 0 && aiRoom > 0;
+  const createWithAi = b.has.ai && editQuestions && a.status === 'draft' && aiTypes.length > 0 && aiRoom > 0;
   const approveAll = editQuestions && b.aiDrafts.length > 0;
 
   const rows = a.items.map((item, i) => ({
@@ -272,7 +271,7 @@ export async function AssessmentBuilder({
             icon={<PageIcon name="evaluation" className="size-8" />}
             title="Questions"
             description={
-              !course
+              !course || !b.has.outcomes
                 ? 'Drag to reorder.'
                 : b.credit
                   ? 'Drag to reorder. Each question needs at least one course outcome.'
@@ -326,7 +325,7 @@ export async function AssessmentBuilder({
                   <PlusIcon className="size-4" /> Add a question
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {MODE_ITEM_TYPES[a.mode].map((type) => (
+                  {types.map((type) => (
                     <Button key={type} asChild variant="outline" size="sm">
                       <Link href={here(`item-${type}`)} scroll={false}>
                         <PageIcon name={TYPE_ICON[type]} className="size-4" /> {ITEM_LABEL[type]}
@@ -388,7 +387,7 @@ export async function AssessmentBuilder({
               ))}
             </dl>
           </Section>
-          <Proctoring b={b} here={here} />
+          {b.has.proctoring && <Proctoring b={b} here={here} />}
           <ResultRules b={b} here={here} />
           {b.canEdit && (
             <ShareLinks links={links} qr={qr} here={here} aid={aid} draft={a.status === 'draft'} course={course} />
@@ -418,7 +417,7 @@ export async function AssessmentBuilder({
       </div>
 
       {b.canEdit && open === 'settings' && <SettingsDialog key={open} b={b} />}
-      {editQuestions && open === 'proctoring' && <ProctoringDialog key={open} b={b} />}
+      {b.has.proctoring && editQuestions && open === 'proctoring' && <ProctoringDialog key={open} b={b} />}
       {b.canRelease && open === 'results' && <ResultRulesDialog key={open} b={b} />}
       {b.canEdit && open === 'instructions' && (
         <FormDialog
@@ -452,7 +451,8 @@ export async function AssessmentBuilder({
               {editItem && <input type="hidden" name="itemId" value={editItem.id} />}
             </>
           }
-          cos={course ? b.cos : null}
+          outcomes={b.has.outcomes}
+          cos={course && b.has.outcomes ? b.cos : null}
           credit={b.credit}
           sections={b.sections}
           languages={b.languages}
@@ -530,7 +530,7 @@ function QuestionRow({
               <WarningIcon className="size-3" /> No outcome
             </span>
           )}
-          {item.bloomLevel && <BloomChip level={item.bloomLevel} />}
+          {b.has.outcomes && item.bloomLevel && <BloomChip level={item.bloomLevel} />}
           {aiDraft && (
             <span className="bg-gold/10 text-gold inline-flex items-center gap-1 rounded-sm px-1.5 py-px text-[0.6875rem] font-medium">
               <PageIcon name="sparkle" className="size-3.5" /> AI draft · review it

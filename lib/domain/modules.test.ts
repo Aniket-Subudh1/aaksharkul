@@ -4,11 +4,13 @@ import {
   hrefOn,
   jobModules,
   jobRuns,
+  modeOn,
   moduleOn,
   permissionOn,
   settingsOn,
   tabOn,
 } from '@/lib/domain/modules';
+import { ASSESSMENT_MODES } from '@/lib/schemas/assessment';
 import { JOB_NAMES } from '@/lib/schemas/jobs';
 import { COURSE_TABS, KIND_MODULES, MODULE_KEYS, MODULE_PARTS } from '@/lib/schemas/modules';
 import { settingsKey } from '@/lib/schemas/settings';
@@ -97,5 +99,18 @@ describe('the registry', () => {
       expect(modules).not.toContain('live');
       expect(modules).toEqual(expect.arrayContaining(['core', 'courses']));
     }
+  });
+
+  it('offers the kinds of assessment of the workspace’s modules', () => {
+    const modes = (modules: Parameters<typeof modeOn>[1]) => ASSESSMENT_MODES.filter((m) => modeOn(m, modules));
+    expect(modes(KIND_MODULES.individual)).toEqual(['quiz', 'written_test', 'assignment']);
+    expect(modes(['core', 'evaluation'])).toEqual([
+      'quiz',
+      'written_test',
+      'assignment',
+      'learning_record',
+      'lab_record',
+    ]);
+    expect(modes(['core', 'evaluation', 'lab'])).toEqual([...ASSESSMENT_MODES]);
   });
 });

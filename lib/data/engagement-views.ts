@@ -2,7 +2,7 @@ import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
 import { departmentScope, offeringAccess, scopeFilter, type DepartmentScope } from '@/lib/auth/access';
-import { hasModule, requireModule } from '@/lib/auth/modules';
+import { requireModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import {
@@ -363,10 +363,14 @@ export type EngagementCourse = { id: string; title: string; students: number; sc
 // { offeringId, status }). Whoever oversees every course has the reports instead.
 export async function getHomeEngagement(): Promise<{ teaching: EngagementCourse[]; department: EngagementCourse[] }> {
   const viewer = await requireViewer('member');
-  if (!(await hasModule('engagement'))) return { teaching: [], department: [] };
-  const reach = (
-    await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')])
-  ).flatMap((filter) => filter?.$or ?? []);
+  if (!viewerHas(viewer, 'courses')) return { teaching: [], department: [] };
+  // M20 (SMP-01): the courses someone teaches are on their Home in any workspace; the bands only with engagement.
+  const banded = viewerHas(viewer, 'engagement');
+  const reach = banded
+    ? (await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')])).flatMap(
+        (filter) => filter?.$or ?? [],
+      )
+    : [];
   await db();
   const staff = new Types.ObjectId(viewer.staffId);
   const [taught, overseen] = await Promise.all([
@@ -398,8 +402,8 @@ export async function getHomeEngagement(): Promise<{ teaching: EngagementCourse[
       id: String(o._id),
       title: o.title,
       students: countOf.get(String(o._id))?.students ?? 0,
-      scored: countOf.get(String(o._id))?.scored ?? 0,
-      low: countOf.get(String(o._id))?.low ?? 0,
+      scored: (banded && countOf.get(String(o._id))?.scored) || 0,
+      low: (banded && countOf.get(String(o._id))?.low) || 0,
     }));
   };
   const [teaching, departmentRows] = await Promise.all([countsOf(taught, null), countsOf(overseen, 5)]);

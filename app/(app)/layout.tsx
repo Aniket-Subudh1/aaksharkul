@@ -29,7 +29,9 @@ import { learnsAnywhere } from '@/lib/data/learning';
 import { unreadCount } from '@/lib/data/notifications';
 import { workspacesOf } from '@/lib/data/workspaces';
 import { cn } from '@/lib/cn';
+import { hrefOn } from '@/lib/domain/modules';
 import { contactOf } from '@/lib/domain/student-id';
+import { wordsFor } from '@/lib/domain/words';
 import { formatLongDate, formatTime, initials } from '@/lib/format';
 import type { Permission } from '@/lib/schemas/permissions';
 
@@ -152,14 +154,16 @@ async function Bell() {
   );
 }
 
-// M19 §7.9: who sees each menu item, by permission and by what the viewer does in this workspace. A test candidate
-// has only their tests.
+// M19 §7.9: who sees each menu item, by permission and by what the viewer does in this workspace; M20 (SMP-01): and by
+// the workspace's modules. A test candidate has only their tests.
 async function menuOf(viewer: Viewer | null): Promise<Menu> {
-  if (!viewer) return { shown: [], learner: true };
+  const people = wordsFor(viewer?.workspace?.kind ?? 'institute').peoplePage;
+  if (!viewer) return { shown: [], learner: true, people };
   // My learning is the main site's: at a workspace's address the person is that school's student.
   const learning = !viewer.learner && (await learnsAnywhere()) ? ['/learning'] : [];
-  if (!viewer.membership) return { shown: learning, learner: true };
-  if (viewer.membership.candidate) return { shown: ['/tests', ...learning], learner: true };
+  if (!viewer.workspace || !viewer.membership) return { shown: learning, learner: true, people };
+  const { modules } = viewer.workspace;
+  if (viewer.membership.candidate) return { shown: ['/tests', ...learning], learner: true, people };
   const facts = await getViewerFacts();
   const has = (permission: Permission) => viewer.permissions.has(permission);
   const items: [string, boolean][] = [
@@ -182,8 +186,9 @@ async function menuOf(viewer: Viewer | null): Promise<Menu> {
     ['/admin/integrations', has('workspace.settings')],
   ];
   return {
-    shown: [...learning, ...items.flatMap(([href, shown]) => (shown ? [href] : []))],
+    shown: [...learning, ...items.flatMap(([href, shown]) => (shown && hrefOn(href, modules) ? [href] : []))],
     learner: viewer.permissions.size === 0 && !facts.teaches,
+    people,
   };
 }
 

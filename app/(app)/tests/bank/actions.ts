@@ -4,8 +4,9 @@ import { refresh } from 'next/cache';
 import { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { requireBankEditor, requireManage, type BankAccess } from '@/lib/auth/access';
+import { requireOption, viewerHas } from '@/lib/auth/modules';
 import { requireOfferedLanguages } from '@/lib/data/code';
-import { csvItem, questionOf, storedItem } from '@/lib/data/questions';
+import { csvItem, questionOf, storedItem, tagsOf } from '@/lib/data/questions';
 import { db } from '@/lib/db';
 import { formatCsvErrors, parseBankCsv } from '@/lib/domain/csv';
 import { plainText } from '@/lib/domain/rich-text';
@@ -49,8 +50,16 @@ export const saveBankItem = action({ input: SaveBankItem, can: 'member' }, async
     const message = bank.courseId ? 'Pick outcomes of this course only.' : 'Your own bank has no course outcomes.';
     throw new AppError('VALIDATION', message, { 'cos[]': [message] });
   }
+  const outcomes = viewerHas(viewer, 'outcomes');
+  if (input.coIds.length > 0) requireOption(viewer, 'outcomes', 'cos[]');
+  if (input.bloomLevel) requireOption(viewer, 'outcomes', 'bloomLevel');
+  if (input.type === 'code') requireOption(viewer, 'lab', 'type');
   await requireOfferedLanguages([input]);
-  const item = storedItem(input);
+  const kept =
+    outcomes || !input.bankItemId
+      ? {}
+      : tagsOf(await BankItem.findOne({ _id: input.bankItemId, ...bank.filter }, { coIds: 1, bloomLevel: 1 }).lean());
+  const item = { ...storedItem(input), ...kept };
   if (input.bankItemId) {
     // Saving an AI draft in its dialog is its review: it is accepted (TP-10).
     const written = await BankItem.updateOne(

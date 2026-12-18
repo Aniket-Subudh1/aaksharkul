@@ -1340,6 +1340,28 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 
 **Verification** — The changed boards rendered at 1440, 834 and 390 and looked at: a course just made, one ready to publish, and Settings · Your brand; nothing past the right edge on any of the 31 boards.
 
+### 2026-12-18 · M20/T13 · Claude Code
+
+**Created** — The menu, the course tabs, the words and the form fields follow the workspace's modules and kind (SMP-01, SMP-04).
+- Menu (`app/(app)/layout.tsx`, `components/app-nav.tsx`): `hrefOn` beside the permission checks; the People item reads Students for an Individual.
+- Course (`courses/[offeringId]/layout.tsx`): `tabOn`; the teacher's tab reads Lessons, as the student's; code, term, section and credits only with the academic structure; whoever only builds the course gets Overview, Lessons and Question bank.
+- Assessments (`components/{question-dialog,new-assessment-dialog,assessment-builder,question-bank}.tsx`, `lib/data/{assessments,bank,questions}.ts`, `lib/domain/modules.ts` `modeModule`, `modeOn`): outcomes and thinking levels, records and the theory part, programs, proctoring and AI each only with their module. Marks is a text box with the decimal keypad and Difficulty radio buttons.
+- Server (`requireOption` in `lib/auth/modules.ts`; the assessment, test and bank actions): such a field posted all the same is refused at the field. A question, a section's draw and a bank question edited without outcomes keep the ones they have.
+- Home and the course cards (`home/page.tsx`, `courses/page.tsx`, `components/offering-card.tsx`): the cards, tiles and quick actions of §6.5.
+- Tests: `tests/integration/module-fields.test.ts` (4), one case more in `modules.test.ts`, `course.test.ts` and `lib/domain/modules.test.ts`.
+
+Two faults of earlier M20 tasks, not yet pushed, found and put right, each with a test that failed first:
+- **A course made from its title could not be opened.** Its header looked up a term by the text "null" (T2, T5) and failed.
+- **A teacher's Home lost its teaching board where engagement is off**, which is every Individual (T4): `getHomeEngagement` answered with no courses at all. It now gives the courses, and the bands only with engagement.
+
+**Not done** — Settings and Integrations keep their old places in the menu until T17. The J8 journey in the browser comes with T21.
+
+**Assumptions** — "Dashboard" keeps its name in the menu, as in the approved mock-ups, where §7.1 had asked for "Home" (§7.1 changed). With five or more types New assessment shows a dropdown, so the line explaining each type shows only where there are four or fewer.
+
+**Open questions** — none.
+
+**Verification** — `npx tsc --noEmit`: clean. `npm run lint`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 840 of 840. `npm run test:integration`: 645 of 647; the two were the isolation table's missing row for `tagsOf` (added; that file passes since) and `attainment.test.ts`'s once-a-minute limit. That test waits about 5 s between two requests and the limit counts by the clock's minute, so it fails when the wait crosses one: shown by starting it at second 51 (fails) and at seconds 5 and 15 (passes). The test is at fault, not the limit; not changed here. Not yet looked at in a browser: done with T14, which changes the same pages.
+
 ### 2026-12-18 · The test server moves to aaksharkul.com · Claude Code
 
 **Created** — On the test server (no code pushed: it still runs `683b87c`):

@@ -6,6 +6,7 @@ import { RichTextEditor } from '@/components/rich-text-editor';
 import { SuggestOutcomes } from '@/components/suggest-outcomes';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/cn';
 import type { ActionResult } from '@/lib/errors';
@@ -48,7 +49,8 @@ const TYPE_HINT: Record<ItemType, string> = {
 const cap = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 // TP-05, TP-06: one question's dialog — for an assessment (builder) and for a question bank. `hidden` carries where
-// it is saved; `cos` is null where course outcomes do not apply (a standalone test, a personal bank); `sections` lets
+// it is saved; `outcomes` is whether the workspace has them, and with them the thinking levels; `cos` is null where
+// course outcomes do not apply (a standalone test, a personal bank); `sections` lets
 // an assessment's question move between its sections; `languages` are those a code question may offer (TP-09); `ai`
 // offers "Suggest outcomes (AI)" beside the course's outcomes (M09, CPP-07).
 export function QuestionDialog({
@@ -58,6 +60,7 @@ export function QuestionDialog({
   item,
   action,
   hidden,
+  outcomes,
   cos,
   credit,
   sections,
@@ -70,6 +73,7 @@ export function QuestionDialog({
   item: TeacherItem | undefined;
   action: (input: FormData) => Promise<ActionResult<unknown>>;
   hidden: ReactNode;
+  outcomes: boolean;
   cos: { id: string; code: string; statement: string }[] | null;
   credit: boolean;
   sections: { id: string; title: string }[];
@@ -236,38 +240,33 @@ export function QuestionDialog({
         <RichTextEditor name="prompt" initial={item?.prompt} placeholder="Write the question…" />
         <FieldErrors name="prompt" />
       </div>
-      <div className="grid gap-5 sm:grid-cols-4">
+      <fieldset className="grid gap-2">
+        <legend className="mb-1 text-sm font-medium">Difficulty</legend>
+        <RadioGroup name="difficulty" defaultValue={item?.difficulty ?? ''} className="flex flex-wrap gap-x-5 gap-y-2">
+          {['', ...DIFFICULTIES].map((level) => (
+            <label key={level} className="flex items-center gap-2 text-sm">
+              <RadioGroupItem value={level} /> {level ? cap(level) : 'Not set'}
+            </label>
+          ))}
+        </RadioGroup>
+        <FieldErrors name="difficulty" />
+      </fieldset>
+      <div className={cn('grid gap-5', outcomes ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
         <Field name="maxMarks" label="Marks">
-          <Input
-            name="maxMarks"
-            type="number"
-            required
-            min={0.01}
-            max={1000}
-            step={0.01}
-            defaultValue={item?.maxMarks ?? ''}
-          />
+          <Input name="maxMarks" inputMode="decimal" autoComplete="off" required defaultValue={item?.maxMarks ?? ''} />
         </Field>
-        <Field name="difficulty" label="Difficulty">
-          <NativeSelect name="difficulty" defaultValue={item?.difficulty ?? ''}>
-            <NativeSelectOption value="">Not set</NativeSelectOption>
-            {DIFFICULTIES.map((level) => (
-              <NativeSelectOption key={level} value={level}>
-                {cap(level)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field name="bloomLevel" label="Thinking level (Bloom)">
-          <NativeSelect name="bloomLevel" defaultValue={item?.bloomLevel ?? ''}>
-            <NativeSelectOption value="">Not set</NativeSelectOption>
-            {BLOOM_LEVELS.map((level) => (
-              <NativeSelectOption key={level} value={level}>
-                {cap(level)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
+        {outcomes && (
+          <Field name="bloomLevel" label="Thinking level (Bloom)">
+            <NativeSelect name="bloomLevel" defaultValue={item?.bloomLevel ?? ''}>
+              <NativeSelectOption value="">Not set</NativeSelectOption>
+              {BLOOM_LEVELS.map((level) => (
+                <NativeSelectOption key={level} value={level}>
+                  {cap(level)}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+        )}
         <Field name="topic" label="Topic">
           <Input
             name="topic"

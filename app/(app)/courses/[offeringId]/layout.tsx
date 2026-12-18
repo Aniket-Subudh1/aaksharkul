@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { cacheLife } from 'next/cache';
 import { Preload } from '@/components/preload';
 import { EyeIcon, ImageIcon } from '@phosphor-icons/react/ssr';
@@ -11,9 +12,14 @@ import { TabNav } from '@/components/tab-nav';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { viewerHas } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
 import { getClassroom, type Classroom } from '@/lib/data/classroom';
 import { creditTotal, formatCredits } from '@/lib/domain/catalog';
+import { tabOn } from '@/lib/domain/modules';
+import { wordsFor } from '@/lib/domain/words';
 import { formatDuration, initials, statusTone } from '@/lib/format';
+import type { CourseTab } from '@/lib/schemas/modules';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -23,36 +29,44 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
   'use cache: private';
   cacheLife('screen');
   const classroom = await getClassroom((await params).offeringId);
+  const viewer = await requireViewer('member');
+  const structure = viewerHas(viewer, 'structure');
+  const words = wordsFor(viewer.workspace?.kind ?? 'university');
   const base = `/courses/${classroom.id}`;
   const learn = classroom.access === 'learn';
   const mark = (name: PageIconName) => <PageIcon name={name} className="size-4" />;
-  const tabs = [
-    { href: base, label: 'Overview', icon: mark('overview') },
-    {
-      href: `${base}/content`,
-      label: learn ? 'Lessons' : 'Content',
-      icon: mark('lessons'),
-    },
-    { href: `${base}/plan`, label: 'Course plan', icon: mark('plan') },
-    { href: `${base}/live`, label: 'Live', icon: mark('live') },
-    { href: `${base}/syllabus`, label: 'Syllabus', icon: mark('books') },
+  const build = classroom.access === 'build';
+  const credit = classroom.category === 'ugc';
+  // Each tab with whether this course and this viewer have one; its module decides the rest (M20, SMP-01).
+  const all: [CourseTab, { href: string; label: string; icon: ReactNode }, boolean][] = [
+    ['overview', { href: base, label: 'Overview', icon: mark('overview') }, true],
+    ['content', { href: `${base}/content`, label: 'Lessons', icon: mark('lessons') }, true],
+    ['plan', { href: `${base}/plan`, label: 'Course plan', icon: mark('plan') }, !build],
+    ['live', { href: `${base}/live`, label: 'Live', icon: mark('live') }, !build],
+    ['syllabus', { href: `${base}/syllabus`, label: 'Syllabus', icon: mark('books') }, !build],
     // A non-credit course has no outcomes.
-    ...(classroom.category === 'ugc' ? [{ href: `${base}/outcomes`, label: 'Outcomes', icon: mark('outcomes') }] : []),
-    { href: `${base}/assessments`, label: 'Assessments', icon: mark('evaluation') },
-    // M04b (TP-05): the course's question bank, for whoever teaches or oversees it.
-    ...(learn ? [] : [{ href: `${base}/bank`, label: 'Question bank', icon: mark('bank') }]),
+    ['outcomes', { href: `${base}/outcomes`, label: 'Outcomes', icon: mark('outcomes') }, credit && !build],
+    ['assessments', { href: `${base}/assessments`, label: 'Assessments', icon: mark('evaluation') }, !build],
+    // M04b (TP-05): the course's question bank, for whoever teaches, oversees or builds it.
+    ['bank', { href: `${base}/bank`, label: 'Question bank', icon: mark('bank') }, !learn],
     // REC-01, REC-02: learning records for theory, lab records for practice.
-    ...(classroom.category === 'ugc' && (classroom.credits.theory > 0 || classroom.credits.practice > 0)
-      ? [{ href: `${base}/records`, label: 'Records', icon: mark('records') }]
-      : []),
+    [
+      'records',
+      { href: `${base}/records`, label: 'Records', icon: mark('records') },
+      credit && !build && (classroom.credits.theory > 0 || classroom.credits.practice > 0),
+    ],
     // M06 (CE-09, DSH-02): internal marks, for a credit course.
-    ...(classroom.category === 'ugc' ? [{ href: `${base}/marks`, label: 'Marks', icon: mark('marks') }] : []),
+    ['marks', { href: `${base}/marks`, label: 'Marks', icon: mark('marks') }, credit && !build],
     // M07 (PRJ-01): the class's teams, for a course with project credits.
-    ...(classroom.category === 'ugc' && classroom.credits.project > 0
-      ? [{ href: `${base}/projects`, label: 'Projects', icon: mark('projects') }]
-      : []),
-    ...(learn ? [] : [{ href: `${base}/people`, label: 'People', icon: mark('people') }]),
+    [
+      'projects',
+      { href: `${base}/projects`, label: 'Projects', icon: mark('projects') },
+      credit && !build && classroom.credits.project > 0,
+    ],
+    ['people', { href: `${base}/people`, label: words.peoplePage, icon: mark('people') }, !learn && !build],
   ];
+  const modules = viewer.workspace?.modules ?? [];
+  const tabs = all.flatMap(([key, tab, shown]) => (shown && tabOn(key, modules) ? [tab] : []));
   return (
     <>
       <header className="mb-5 flex flex-col gap-4 sm:flex-row">
@@ -66,11 +80,13 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
         <div className="flex min-w-0 flex-1 flex-col justify-between gap-2">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="grid min-w-0 gap-1.5">
-              <p className="text-muted-foreground text-xs">
-                {[classroom.code, classroom.termName, classroom.section && `Section ${classroom.section}`]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
+              {structure && (
+                <p className="text-muted-foreground text-xs">
+                  {[classroom.code, classroom.termName, classroom.section && `Section ${classroom.section}`]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              )}
               <h1 className="font-display text-xl leading-tight text-balance sm:text-[1.375rem]">
                 {classroom.courseTitle}
               </h1>
@@ -87,7 +103,7 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
                     </span>
                   ))
                 ) : (
-                  <span>No faculty assigned</span>
+                  <span>{words.noTeacher}</span>
                 )}
                 <Badge variant={statusTone(classroom.status)} className="capitalize">
                   {classroom.status}
@@ -96,13 +112,13 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
             </div>
             {classroom.canTeach && <CoverDialog classroom={classroom} />}
           </div>
-          <Chips classroom={classroom} />
+          <Chips classroom={classroom} structure={structure} />
         </div>
       </header>
       {classroom.access === 'oversee' && !classroom.canTeach && (
         <p className="text-muted-foreground mb-4 flex items-center gap-2 text-[0.8125rem]">
           <EyeIcon className="size-4 shrink-0" />
-          You are overseeing this class. Its teachers make the changes.
+          You are overseeing this {words.run}. Its teachers make the changes.
         </p>
       )}
       {classroom.access === 'assist' && (
@@ -117,7 +133,7 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
   );
 }
 
-function Chips({ classroom }: { classroom: Classroom }) {
+function Chips({ classroom, structure }: { classroom: Classroom; structure: boolean }) {
   const { stats } = classroom;
   const credits = creditTotal(classroom.credits);
   const chips = [
@@ -126,13 +142,17 @@ function Chips({ classroom }: { classroom: Classroom }) {
     ...(stats.videoSec > 0
       ? [{ icon: <PageIcon name="session" className="size-3.5" />, text: `${formatDuration(stats.videoSec)} of video` }]
       : []),
-    ...(classroom.access === 'learn'
+    ...(classroom.access === 'learn' || classroom.access === 'build'
       ? []
       : [{ icon: <PageIcon name="students" className="size-3.5" />, text: plural(stats.students, 'student') }]),
-    {
-      icon: <PageIcon name="credits" className="size-3.5" />,
-      text: credits > 0 ? `${plural(credits, 'credit')} · ${formatCredits(classroom.credits)}` : 'Non-credit',
-    },
+    ...(structure
+      ? [
+          {
+            icon: <PageIcon name="credits" className="size-3.5" />,
+            text: credits > 0 ? `${plural(credits, 'credit')} · ${formatCredits(classroom.credits)}` : 'Non-credit',
+          },
+        ]
+      : []),
   ];
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1">

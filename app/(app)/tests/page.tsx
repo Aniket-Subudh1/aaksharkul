@@ -13,7 +13,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { requireModule } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
 import { listTests, type TestList } from '@/lib/data/assessments';
+import { modeOn } from '@/lib/domain/modules';
 import { formatDateTime, formatDuration, MODE_LABEL, statusTone } from '@/lib/format';
 import { ASSESSMENT_MODES, ASSESSMENT_STATES } from '@/lib/schemas/assessment';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -37,6 +39,7 @@ export default function TestsPage({ searchParams }: PageProps<'/tests'>) {
 async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['searchParams'] }) {
   await connection();
   await requireModule('tests');
+  const modules = (await requireViewer('member')).workspace?.modules ?? [];
   const { page, view, q, mode, state, new: open } = Search.parse(await searchParams);
   const list = await listTests(view ?? 'own', { q, mode, state }, page);
   const query = {
@@ -105,7 +108,7 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
           {showPicker}
           <NativeSelect name="mode" aria-label="Type" defaultValue={mode ?? ''}>
             <NativeSelectOption value="">All types</NativeSelectOption>
-            {ASSESSMENT_MODES.map((m) => (
+            {ASSESSMENT_MODES.filter((m) => modeOn(m, modules)).map((m) => (
               <NativeSelectOption key={m} value={m}>
                 {MODE_LABEL[m]}
               </NativeSelectOption>
@@ -122,7 +125,9 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
         </FilterForm>
         <OwnTable list={list} page={page} query={query} filtered={filtered} />
       </Section>
-      {open && <NewAssessmentDialog key={open} offeringId={null} mode={open} />}
+      {open && modeOn(open, modules) && (
+        <NewAssessmentDialog key={open} offeringId={null} mode={open} modules={modules} />
+      )}
     </>
   );
 }

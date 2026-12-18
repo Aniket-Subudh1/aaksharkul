@@ -430,7 +430,8 @@ export type Classroom = {
 async function readClassroomFacts(
   workspaceId: string,
   offeringId: string,
-  termId: string,
+  // None for a course made from its title.
+  termId: string | null,
   courseId: string,
   facultyIds: string[],
   assistantIds: string[],
@@ -449,13 +450,14 @@ async function readClassroomFacts(
 
 async function classroomFacts(
   offeringId: string,
-  termId: string,
+  // None for a course made from its title.
+  termId: string | null,
   courseId: string,
   facultyIds: string[],
   assistantIds: string[],
 ) {
   const [term, course, faculty, assistants, lessonTotals, students] = await Promise.all([
-    Term.findById(termId, { name: 1 }).lean(),
+    termId ? Term.findById(termId, { name: 1 }).lean() : null,
     Course.findById(courseId, { code: 1, title: 1, coordinatorId: 1 }).lean(),
     User.find({ _id: { $in: facultyIds } }, { name: 1, email: 1 }).lean(),
     User.find({ _id: { $in: assistantIds } }, { name: 1, email: 1 })
@@ -505,7 +507,7 @@ export const getClassroom = cache(async (offeringId: string): Promise<Classroom>
     readClassroomFacts(
       await workspaceInScope(),
       String(offering._id),
-      String(offering.termId),
+      offering.termId ? String(offering.termId) : null,
       String(offering.courseId),
       offering.facultyIds.map(String),
       (offering.assistantIds ?? []).map(String),

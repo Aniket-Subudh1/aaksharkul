@@ -1,7 +1,16 @@
 import type { Types } from 'mongoose';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createCourse, publishCourse, renameCourse } from '@/app/(app)/courses/actions';
-import { getCourseChecklist } from '@/lib/data/classroom';
+import {
+  getClassProgress,
+  getClassroom,
+  getCourseChecklist,
+  getCourseSetup,
+  getNextUp,
+  listMyOfferings,
+} from '@/lib/data/classroom';
+import { getMyProgress } from '@/lib/data/content';
+import { getOfferingCourse } from '@/lib/data/courses';
 import { db } from '@/lib/db';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Course } from '@/lib/models/course';
@@ -51,6 +60,30 @@ const publishedLink = (offering: { _id: Types.ObjectId; modules: { _id: Types.Ob
     url: 'https://example.com/welcome',
     published: true,
   });
+
+// Everything the course's Overview reads, for a course with no term, code, batch or department.
+describe('a course made from its title', () => {
+  it('opens on its Overview and shows in My courses', async () => {
+    const { teacher, offeringId } = await newCourse();
+    expect(await getClassroom(offeringId)).toMatchObject({
+      courseTitle: 'Spoken English in 30 days',
+      code: '',
+      section: null,
+      canTeach: true,
+      faculty: [{ id: String(teacher._id), name: teacher.name }],
+      stats: { modules: 1, lessons: 0, students: 0 },
+    });
+    await Promise.all([
+      getOfferingCourse(offeringId),
+      getCourseSetup(offeringId).catch((error: Error) => expect(error.message).toBe(NOT_FOUND)),
+      getMyProgress(offeringId),
+      getNextUp(offeringId),
+      getClassProgress(offeringId),
+    ]);
+    const mine = await listMyOfferings(1, {});
+    expect(mine.rows).toMatchObject([{ id: offeringId, courseTitle: 'Spoken English in 30 days', code: '' }]);
+  });
+});
 
 // M20 T5 (SMP-02).
 describe('createCourse', () => {

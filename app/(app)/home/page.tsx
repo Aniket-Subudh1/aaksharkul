@@ -46,6 +46,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Welcome } from '@/components/welcome';
+import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { listToGrade, type ToGradeRow } from '@/lib/data/assessments';
 import { listContinueLearning } from '@/lib/data/content';
@@ -78,9 +79,12 @@ import {
   getViewerFacts,
 } from '@/lib/data/classroom';
 import { calendarGrid, heatOf, heatScaled, niceTicks } from '@/lib/domain/activity';
+import { hrefOn } from '@/lib/domain/modules';
+import { wordsFor } from '@/lib/domain/words';
 import { istDayKey } from '@/lib/domain/time';
 import { cn } from '@/lib/cn';
 import { env } from '@/lib/env';
+import type { ModuleKey } from '@/lib/schemas/modules';
 import type { Permission } from '@/lib/schemas/permissions';
 import { OFFERING_NEEDS, type OfferingNeed } from '@/lib/schemas/structure';
 import { formatDate, formatLongDate, formatTime, NEED_LABEL } from '@/lib/format';
@@ -146,6 +150,8 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
   const faculty = facts.teaches;
   const learns = facts.learns && !faculty;
   const oversees = scoped && (viewer.permissions.has('courses.view') || viewer.permissions.has('courses.manage'));
+  const on = (key: ModuleKey) => viewerHas(viewer, key);
+  const words = wordsFor(viewer.workspace?.kind ?? 'university');
   const { day } = Search.parse(await searchParams);
   const [
     summary,
@@ -234,12 +240,18 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
           teaching={engagement.teaching}
           toGrade={toGrade}
           planRequests={planRequests}
-          recent={recent}
+          recent={on('live') ? recent : null}
         />
       ) : learns && learningBoard ? (
-        <StudentBoard board={learningBoard} student={summary?.student ?? null} shown={shown} now={now} />
+        <StudentBoard
+          board={learningBoard}
+          student={summary?.student ?? null}
+          shown={shown}
+          now={now}
+          live={on('live')}
+        />
       ) : null}
-      {teaches && oversees && <DepartmentLow rows={engagement.department} />}
+      {teaches && oversees && on('engagement') && <DepartmentLow rows={engagement.department} />}
       {viewer.learner && !learns && school && (
         <p className="surface text-muted-foreground p-6 text-sm">
           You have no courses here yet. When {school.name} adds you to one, it will be here.
@@ -247,23 +259,36 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
       )}
       {!teaches && !learns && !viewer.learner && (
         <>
-          {summary?.admin && <Tiles admin={summary.admin} members={workspace?.members ?? []} />}
+          {summary?.admin && (
+            <Tiles
+              admin={summary.admin}
+              members={workspace?.members ?? []}
+              courses={on('courses')}
+              structure={on('structure')}
+              people={words.peoplePage}
+            />
+          )}
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
             <div className="grid min-w-0 gap-4">
               {workspace && <WorkspaceLearningCards learning={workspace} today={istDayKey(now)} />}
               {oversees && <NeedsAttention rows={[]} hod />}
-              {oversees && <DepartmentLow rows={engagement.department} />}
+              {oversees && on('engagement') && <DepartmentLow rows={engagement.department} />}
               {offerings && offerings.rows.length > 0 && (
-                <OfferingList rows={offerings.rows.slice(0, 3)} total={offerings.total} />
+                <OfferingList
+                  rows={offerings.rows.slice(0, 3)}
+                  total={offerings.total}
+                  structure={on('structure')}
+                  noTeacher={words.noTeacher}
+                />
               )}
-              {summary?.admin?.readiness && <ReadinessChart readiness={summary.admin.readiness} />}
+              {on('structure') && summary?.admin?.readiness && <ReadinessChart readiness={summary.admin.readiness} />}
             </div>
             <div className="grid min-w-0 gap-4">
-              {(oversees || today.length > 0) && <Today rows={today} hod={oversees} />}
+              {on('live') && (oversees || today.length > 0) && <Today rows={today} hod={oversees} />}
               {/* The top bar's bell carries the count too; the boards of students and teachers leave it there. */}
               <Notifications unread={unread} />
               {summary?.admin && <People admin={summary.admin} />}
-              {summary?.admin?.readiness && <NeedsSettingUp readiness={summary.admin.readiness} />}
+              {on('structure') && summary?.admin?.readiness && <NeedsSettingUp readiness={summary.admin.readiness} />}
             </div>
           </div>
         </>
@@ -356,7 +381,8 @@ function TeacherBoard({
   teaching: EngagementCourse[];
   toGrade: ToGradeRow[];
   planRequests: PlanRequestRow[];
-  recent: RecentClass[];
+  // The last classes; null in a workspace without live classes.
+  recent: RecentClass[] | null;
 }) {
   const waiting = [
     ...toGrade.slice(0, 3).map((row) => ({
@@ -388,7 +414,7 @@ function TeacherBoard({
   return (
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <div className="grid min-w-0 gap-4">
-        <Card title="Your week" aside={<KindKey kinds={['class', 'test', 'meeting']} />}>
+        <Card title="Your week" aside={<KindKey kinds={recent ? ['class', 'test', 'meeting'] : ['test']} />}>
           <DayStrip week={board.week} shown={shown} />
           <DayTimeline events={eventsOn(board.week, shown)} now={shown === board.week.today ? now : null} />
         </Card>
@@ -402,20 +428,22 @@ function TeacherBoard({
             height={210}
           />
         </Card>
-        <Card title="Attendance per class" aside={<span className="text-muted-foreground text-xs">Present</span>}>
-          {recent.length === 0 ? (
-            <Empty text="Shown once one of your classes has ended and its attendance is worked out." />
-          ) : (
-            <ColumnChart
-              values={recent.map((c) => pct(c.present, c.recorded))}
-              labels={recent.map((c) => dayMonth.format(c.scheduledStart))}
-              max={100}
-              unit="%"
-              highlight={recent.length - 1}
-              label="The share of students present in each of your last classes"
-            />
-          )}
-        </Card>
+        {recent && (
+          <Card title="Attendance per class" aside={<span className="text-muted-foreground text-xs">Present</span>}>
+            {recent.length === 0 ? (
+              <Empty text="Shown once one of your classes has ended and its attendance is worked out." />
+            ) : (
+              <ColumnChart
+                values={recent.map((c) => pct(c.present, c.recorded))}
+                labels={recent.map((c) => dayMonth.format(c.scheduledStart))}
+                max={100}
+                unit="%"
+                highlight={recent.length - 1}
+                label="The share of students present in each of your last classes"
+              />
+            )}
+          </Card>
+        )}
       </div>
       <div className="grid min-w-0 gap-4">
         <Card
@@ -425,7 +453,7 @@ function TeacherBoard({
           <Streak
             value={board.streak.current}
             unit="week"
-            note="in a row with a class held or work marked"
+            note={recent ? 'in a row with a class held or work marked' : 'in a row with work marked'}
             dots={board.dots}
           />
         </Card>
@@ -504,11 +532,13 @@ function StudentBoard({
   student,
   shown,
   now,
+  live,
 }: {
   board: LearningBoard;
   student: HomeSummary['student'];
   shown: string;
   now: Date;
+  live: boolean;
 }) {
   const ahead = eventsOn(board.week, shown).filter((e) => shown !== board.week.today || e.end > now);
   const learnedToday = board.dots.some((d) => d.today && d.done);
@@ -516,7 +546,11 @@ function StudentBoard({
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
       <div className="grid min-w-0 gap-4 max-lg:contents">
-        <Card title="This week" aside={<KindKey kinds={['class', 'test']} />} className="max-lg:order-2">
+        <Card
+          title="This week"
+          aside={<KindKey kinds={live ? ['class', 'test'] : ['test']} />}
+          className="max-lg:order-2"
+        >
           <DayStrip week={board.week} shown={shown} />
           {ahead.length === 0 ? (
             <Empty text={shown === board.week.today ? 'Nothing more today.' : 'Nothing on this day.'} />
@@ -710,29 +744,39 @@ function Scroller({ min, children }: { min: string; children: ReactNode }) {
   );
 }
 
-const ADMIN_TILES: {
-  href: string;
-  label: string;
-  value: (a: NonNullable<HomeSummary['admin']>) => number;
-}[] = [
-  { href: '/people', label: 'People', value: (a) => a.users },
-  { href: '/admin/offerings?status=active', label: 'Active offerings', value: (a) => a.activeOfferings },
-  { href: '/catalog', label: 'Courses', value: (a) => a.courses },
-  { href: '/admin/programs', label: 'Programmes', value: (a) => a.programs },
-];
-
-// An admin's four counts, each to the page that lists them; people with their last 12 weeks.
-function Tiles({ admin, members }: { admin: NonNullable<HomeSummary['admin']>; members: number[] }) {
+// An admin's counts, each to the page that lists them; people with their last 12 weeks. Offerings and programmes are
+// the academic structure's.
+function Tiles({
+  admin,
+  members,
+  courses,
+  structure,
+  people,
+}: {
+  admin: NonNullable<HomeSummary['admin']>;
+  members: number[];
+  courses: boolean;
+  structure: boolean;
+  people: string;
+}) {
+  const tiles = [
+    { href: '/people', label: people, value: admin.users },
+    ...(structure
+      ? [{ href: '/admin/offerings?status=active', label: 'Active offerings', value: admin.activeOfferings }]
+      : []),
+    ...(courses ? [{ href: structure ? '/catalog' : '/courses', label: 'Courses', value: admin.courses }] : []),
+    ...(structure ? [{ href: '/admin/programs', label: 'Programmes', value: admin.programs }] : []),
+  ];
   return (
     <ul className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-      {ADMIN_TILES.map((t) => (
+      {tiles.map((t) => (
         <li key={t.label}>
           <Link href={t.href} className="block rounded-[1.25rem] hover:[&>section]:ring-2">
             <StatTile
               label={t.label}
-              value={count.format(t.value(admin))}
+              value={count.format(t.value)}
               trend={
-                t.label === 'People' && members.some((n) => n > 0) ? (
+                t.href === '/people' && members.some((n) => n > 0) ? (
                   <Sparkline values={members} label="Members over the last 12 weeks" />
                 ) : undefined
               }
@@ -888,6 +932,7 @@ function quickActions(
 ): QuickAction[] {
   const actions: QuickAction[] = [];
   const has = (permission: Permission) => viewer.permissions.has(permission);
+  const on = (key: ModuleKey) => viewerHas(viewer, key);
   const inCourse = (label: string, icon: Icon, path: (id: string) => string): QuickAction | null =>
     teaching.length === 0
       ? null
@@ -897,22 +942,25 @@ function quickActions(
   if (does.teaches) {
     actions.push(
       ...[
-        inCourse('Schedule a class', CalendarPlusIcon, (id) => `/courses/${id}/live?new=schedule`),
-        inCourse('New assessment', ClipboardTextIcon, (id) => `/courses/${id}/assessments?new=quiz`),
+        on('live') ? inCourse('Schedule a class', CalendarPlusIcon, (id) => `/courses/${id}/live?new=schedule`) : null,
+        on('assessments')
+          ? inCourse('New assessment', ClipboardTextIcon, (id) => `/courses/${id}/assessments?new=quiz`)
+          : null,
       ].flatMap((a) => (a ? [a] : [])),
     );
   }
-  if (does.learns) actions.push({ label: 'My results', icon: MedalIcon, href: '/results' });
+  if (does.learns && hrefOn('/results', viewer.workspace?.modules ?? []))
+    actions.push({ label: 'My results', icon: MedalIcon, href: '/results' });
   if (does.oversees && has('reports.view')) {
     actions.push(
-      { label: 'Engagement report', icon: ChartBarIcon, href: '/reports/engagement' },
-      { label: 'Continuous evaluation', icon: ClipboardTextIcon, href: '/reports/ce' },
+      ...(on('engagement') ? [{ label: 'Engagement report', icon: ChartBarIcon, href: '/reports/engagement' }] : []),
+      ...(on('evaluation') ? [{ label: 'Continuous evaluation', icon: ClipboardTextIcon, href: '/reports/ce' }] : []),
       { label: 'Courses you oversee', icon: BooksIcon, href: '/courses' },
     );
   }
   if (has('meetings.host')) actions.push({ label: 'New meeting', icon: UsersThreeIcon, href: '/meetings?new=meeting' });
   if (has('members.manage')) actions.push({ label: 'Add people', icon: UserPlusIcon, href: '/people?new=people' });
-  if (has('courses.manage')) {
+  if (has('courses.manage') && on('structure')) {
     actions.push({ label: 'New offering', icon: PlusIcon, href: '/admin/offerings?new=offering' });
   }
   if (has('workspace.settings')) actions.push({ label: 'Settings', icon: GearIcon, href: '/admin/settings' });
@@ -1130,17 +1178,27 @@ function DepartmentLow({ rows }: { rows: EngagementCourse[] }) {
 }
 
 // An admin's newest offerings, as the course cards of /courses.
-function OfferingList({ rows, total }: { rows: MyOfferingRow[]; total: number }) {
+function OfferingList({
+  rows,
+  total,
+  structure,
+  noTeacher,
+}: {
+  rows: MyOfferingRow[];
+  total: number;
+  structure: boolean;
+  noTeacher: string;
+}) {
   return (
     <Card
-      title="Newest offerings"
+      title={structure ? 'Newest offerings' : 'Newest courses'}
       description={`${count.format(total)} in total, newest first.`}
       more={{ href: '/courses', label: 'View all' }}
     >
       <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {rows.map((o) => (
           <li key={o.id}>
-            <OfferingCard offering={o} />
+            <OfferingCard offering={o} structure={structure} noTeacher={noTeacher} />
           </li>
         ))}
       </ul>

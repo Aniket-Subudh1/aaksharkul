@@ -9,11 +9,12 @@ import { PageHeader } from '@/components/page-header';
 import { PageIcon } from '@/components/page-icon';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { can } from '@/lib/auth/access';
-import { requireModule } from '@/lib/auth/modules';
+import { requireModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { listTermsForSelect } from '@/lib/data/offerings';
 import { listDepartmentsForSelect } from '@/lib/data/structure';
 import { listMyOfferings } from '@/lib/data/classroom';
+import { wordsFor } from '@/lib/domain/words';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'My courses' };
@@ -41,10 +42,11 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
   const { page, q, term, department } = Search.parse(await searchParams);
   // Whoever oversees or runs every course sees every offering, with the term and department to narrow it.
   const isAdmin = can(viewer, 'courses.manage', {}) || can(viewer, 'courses.view', {});
+  const structure = viewerHas(viewer, 'structure');
   const [{ rows, total }, terms, departments] = await Promise.all([
     listMyOfferings(page, { q, termId: term, departmentId: department }),
-    isAdmin ? listTermsForSelect() : [],
-    isAdmin ? listDepartmentsForSelect() : [],
+    isAdmin && structure ? listTermsForSelect() : [],
+    isAdmin && structure ? listDepartmentsForSelect() : [],
   ]);
   const query = Object.fromEntries(
     Object.entries({ q, term, department }).filter((entry): entry is [string, string] => Boolean(entry[1])),
@@ -63,9 +65,14 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
         <FilterForm
           action="/courses"
           submitLabel="Search"
-          search={{ name: 'q', label: 'Search courses', placeholder: 'Course code or title', defaultValue: q }}
+          search={{
+            name: 'q',
+            label: 'Search courses',
+            placeholder: structure ? 'Course code or title' : 'Course title',
+            defaultValue: q,
+          }}
         >
-          {isAdmin && (
+          {isAdmin && structure && (
             <>
               <NativeSelect name="term" aria-label="Term" defaultValue={term ?? ''}>
                 <NativeSelectOption value="">All terms</NativeSelectOption>
@@ -106,7 +113,11 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3 sm:gap-4">
             {rows.map((o) => (
               <li key={o.id}>
-                <OfferingCard offering={o} />
+                <OfferingCard
+                  offering={o}
+                  structure={structure}
+                  noTeacher={wordsFor(viewer.workspace?.kind ?? 'university').noTeacher}
+                />
               </li>
             ))}
           </ul>

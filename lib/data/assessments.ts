@@ -10,8 +10,8 @@ import {
   offeringAccess,
 } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
-import { hasModule, requireModule } from '@/lib/auth/modules';
-import { requireViewer } from '@/lib/auth/session';
+import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
+import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { SAVE_GRACE_MS } from '@/lib/data/attempts';
 import { bankTopics, sectionPools, shortfallMessages } from '@/lib/data/papers';
 import {
@@ -86,10 +86,10 @@ const DAY_MS = 86_400_000;
 
 async function testAccess(
   assessmentId: string,
-): Promise<{ viewerId: string; access: AssessmentAccess; offeringId: string | null }> {
+): Promise<{ viewer: Viewer; viewerId: string; access: AssessmentAccess; offeringId: string | null }> {
   const viewer = await requireViewer('member');
   const found = await assessmentAccess(viewer, assessmentId);
-  return { viewerId: viewer.id, ...found };
+  return { viewer, viewerId: viewer.id, ...found };
 }
 
 async function viewerAccess(offeringId: string) {
@@ -616,6 +616,8 @@ export type Builder = {
   credit: boolean;
   // M06: a credit course with theory credits, whose assessments may count toward a theory part.
   theory: boolean;
+  // M20 (SMP-04): the parts of the builder that are a module's, shown only where the workspace has it.
+  has: { outcomes: boolean; lab: boolean; proctoring: boolean; ai: boolean };
   offeringTitle: string | null;
   cos: { id: string; code: string; statement: string }[];
   // M09 (CPP-07): whether the question dialog offers "Suggest outcomes (AI)".
@@ -648,7 +650,13 @@ export type Builder = {
 
 // T4: the builder for whoever teaches the class; a head of department reads it with no controls.
 export async function getBuilder(assessmentId: string): Promise<Builder> {
-  const { access, offeringId } = await testAccess(assessmentId);
+  const { viewer, access, offeringId } = await testAccess(assessmentId);
+  const has = {
+    outcomes: viewerHas(viewer, 'outcomes'),
+    lab: viewerHas(viewer, 'lab'),
+    proctoring: viewerHas(viewer, 'proctoring'),
+    ai: viewerHas(viewer, 'ai'),
+  };
   if (access === 'take') notFound();
   await db();
   const [doc, offering] = await Promise.all([
@@ -673,7 +681,8 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     offeringId ? Lesson.exists({ assessmentId: doc._id }) : null,
   ]);
   const n = (status: string) => statuses.find((s) => s._id === status)?.n ?? 0;
-  const credit = offering?.category === 'ugc';
+  // Where there are outcomes, every question of a credit course names one.
+  const credit = has.outcomes && offering?.category === 'ugc';
   const items = doc.items.map(teacherItemOf);
   const drawing = doc.sections.flatMap((section) =>
     section.draw
@@ -697,10 +706,13 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     step: Boolean(step),
     locked: statuses.length > 0,
     credit,
-    theory: credit && (offering?.credits.theory ?? 0) > 0,
+    theory: viewerHas(viewer, 'evaluation') && offering?.category === 'ugc' && offering.credits.theory > 0,
+    has,
     offeringTitle: offering?.title ?? null,
-    cos: (course?.cos ?? []).map((co) => ({ id: String(co._id), code: co.code, statement: co.statement })),
-    aiReady: aiConfigured(),
+    cos: has.outcomes
+      ? (course?.cos ?? []).map((co) => ({ id: String(co._id), code: co.code, statement: co.statement }))
+      : [],
+    aiReady: has.ai && aiConfigured(),
     assessment: {
       ...summaryOf({ ...doc, questions: questionsOf(doc) }, new Date()),
       status: doc.status,
@@ -1367,7 +1379,7 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
   return {
     path: assessmentPath(offeringId, assessmentId),
     canGrade: access === 'manage' && !locked,
-    aiReady: aiConfigured(),
+    aiReady: aiConfigured() && (await hasModule('ai')),
     locked,
     assessment: { id: String(doc._id), title: doc.title, maxMarks: doc.maxMarks, status: doc.status },
     items,
@@ -1917,7 +1929,7 @@ export async function publishAssessmentRecord(
     ? await Offering.findById(assessment.offeringId, { category: 1, title: 1 }).lean()
     : null;
   const untagged = assessment.items.flatMap((item, i) => (item.coIds.length === 0 ? [i + 1] : []));
-  if (offering?.category === 'ugc' && untagged.length > 0) {
+  if (offering?.category === 'ugc' && untagged.length > 0 && (await hasModule('outcomes'))) {
     const list = untagged.length === 1 ? `question ${untagged[0]}` : `questions ${untagged.join(', ')}`;
     throw new AppError('VALIDATION', `Tag ${list} with a course outcome before publishing.`);
   }

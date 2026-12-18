@@ -13,8 +13,17 @@ import { formatDuration, formatPct, initials, statusTone } from '@/lib/format';
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Design "A · Cover on top" (chosen by Aniket from three mock-ups, 17 Oct 2026): the class's cover (CourseCover),
-// then the credits, title, faculty, and the viewer's progress or the class at a glance.
-export function OfferingCard({ offering: o }: { offering: MyOfferingRow }) {
+// then the credits, title, faculty, and the viewer's progress or the class at a glance. M20 (SMP-04): the code, term,
+// section, credits and course plan show only with the academic structure.
+export function OfferingCard({
+  offering: o,
+  structure,
+  noTeacher,
+}: {
+  offering: MyOfferingRow;
+  structure: boolean;
+  noTeacher: string;
+}) {
   const [lead, ...others] = o.faculty;
   const credits = creditTotal(o.credits);
   const { view } = o;
@@ -24,15 +33,21 @@ export function OfferingCard({ offering: o }: { offering: MyOfferingRow }) {
     <IntentLink href={`/courses/${o.id}`} aria-label={o.title} className="surface-interactive flex h-full flex-col p-2">
       <CourseCover code={o.code} coverKey={o.coverKey} className="h-32 rounded-md px-4 py-3.5">
         <LinkSpinner className="absolute top-3 right-3" />
-        <span className="relative text-xl font-bold tracking-tight">{o.code}</span>
-        <span className="relative text-xs opacity-80">{o.termCode}</span>
+        {structure && (
+          <>
+            <span className="relative text-xl font-bold tracking-tight">{o.code}</span>
+            <span className="relative text-xs opacity-80">{o.termCode}</span>
+          </>
+        )}
       </CourseCover>
       <span className="flex flex-1 flex-col gap-2.5 px-2 pt-3 pb-2">
-        <span className="flex flex-wrap gap-1.5 text-xs font-medium">
-          <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5">
-            {credits > 0 ? `${plural(credits, 'credit')} · ${formatCredits(o.credits)}` : 'Non-credit'}
+        {structure && (
+          <span className="flex flex-wrap gap-1.5 text-xs font-medium">
+            <span className="bg-muted text-muted-foreground rounded-md px-2 py-0.5">
+              {credits > 0 ? `${plural(credits, 'credit')} · ${formatCredits(o.credits)}` : 'Non-credit'}
+            </span>
           </span>
-        </span>
+        )}
         <span className="line-clamp-2 text-base leading-snug font-semibold tracking-tight">{o.courseTitle}</span>
         <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-sm">
           <Avatar className="size-6">
@@ -41,9 +56,9 @@ export function OfferingCard({ offering: o }: { offering: MyOfferingRow }) {
             </AvatarFallback>
           </Avatar>
           <span className="truncate">
-            {lead ? `${lead}${others.length > 0 ? ` +${others.length}` : ''}` : 'Not assigned'}
+            {lead ? `${lead}${others.length > 0 ? ` +${others.length}` : ''}` : noTeacher}
           </span>
-          {o.section && <span className="shrink-0">· Section {o.section}</span>}
+          {structure && o.section && <span className="shrink-0">· Section {o.section}</span>}
         </span>
         {view.as === 'learner' ? (
           <span className="grid gap-1.5 text-xs">
@@ -62,9 +77,11 @@ export function OfferingCard({ offering: o }: { offering: MyOfferingRow }) {
         ) : (
           <span className="flex items-center justify-between gap-2 text-xs">
             <Badge variant={statusTone(o.status)}>{o.status}</Badge>
-            <span className="text-muted-foreground truncate">
-              {view.planPublished ? 'Course plan published' : 'No course plan yet'}
-            </span>
+            {structure && (
+              <span className="text-muted-foreground truncate">
+                {view.planPublished ? 'Course plan published' : 'No course plan yet'}
+              </span>
+            )}
           </span>
         )}
         <span className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-1">
@@ -75,14 +92,14 @@ export function OfferingCard({ offering: o }: { offering: MyOfferingRow }) {
                 <span className="truncate">
                   {view.published > 0
                     ? `${view.completed} of ${plural(view.published, 'lesson')}${view.videoSec > 0 ? ` · ${formatDuration(view.videoSec)}` : ''}`
-                    : plural(o.units, 'unit')}
+                    : plural(o.units, structure ? 'unit' : 'module')}
                 </span>
               </>
             ) : (
               <>
                 <PageIcon name="students" className="size-4 shrink-0" />
                 <span className="truncate">
-                  {plural(view.students, 'student')} · {plural(o.units, 'unit')}
+                  {plural(view.students, 'student')} · {plural(o.units, structure ? 'unit' : 'module')}
                 </span>
               </>
             )}
