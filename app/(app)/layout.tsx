@@ -181,10 +181,10 @@ async function menuOf(viewer: Viewer | null): Promise<Menu> {
     ['/admin/terms', has('structure.manage')],
     ['/admin/offerings', has('courses.manage')],
     ['/admin/exams', has('evaluation.manage')],
-    ['/admin/audit', has('audit.view')],
+    // For whoever keeps the settings too, it is the last section of Settings (M20 Q1).
+    ['/admin/audit', has('audit.view') && !has('workspace.settings')],
     ['/people', has('members.view')],
-    ['/admin/settings', has('workspace.settings')],
-    ['/admin/integrations', has('workspace.settings')],
+    ['/settings', has('workspace.settings')],
   ];
   return {
     shown: [...learning, ...items.flatMap(([href, shown]) => (shown && hrefOn(href, modules) ? [href] : []))],

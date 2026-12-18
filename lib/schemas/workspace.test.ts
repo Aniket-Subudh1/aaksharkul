@@ -41,7 +41,6 @@ describe('the brand and the address', () => {
     expect(
       SaveBrandInput.parse({ colour: '#ff812e', email: ' Help@Example.com ', whatsapp: '+91 98123-45678' }),
     ).toEqual({
-      'logo[]': [],
       colour: '#FF812E',
       email: 'help@example.com',
       whatsapp: '+919812345678',

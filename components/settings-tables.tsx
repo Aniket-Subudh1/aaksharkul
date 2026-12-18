@@ -120,11 +120,8 @@ export function GradeScaleEditor({
                     ) : (
                       <Input
                         value={r.minPct}
-                        type="number"
                         inputMode="decimal"
-                        min={0}
-                        max={100}
-                        step="any"
+                        autoComplete="off"
                         onChange={(event) => set(r.key, { minPct: event.target.value })}
                         aria-label={`From %, ${called}`}
                         className={number}
@@ -137,11 +134,8 @@ export function GradeScaleEditor({
                   <td className="px-2 py-1.5">
                     <Input
                       value={r.points}
-                      type="number"
                       inputMode="decimal"
-                      min={0}
-                      max={10}
-                      step={0.5}
+                      autoComplete="off"
                       onChange={(event) => set(r.key, { points: event.target.value })}
                       aria-label={`Points, ${called}`}
                       className={number}

@@ -372,3 +372,75 @@ test('students come by e-mail, from a spreadsheet and by the join link; one fini
   const file = await readFile(await (await download).path(), 'utf8');
   expect(file.split('\n').find((line) => line.includes(neel))).toMatch(/Neel Das.*2,2,100/);
 });
+
+test('a teacher changes a setting, their logo, their colour and their address on the one Settings page', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await withoutStorage(page);
+  await signUp(page);
+  // One Settings: no Integrations beside it, and the activity log is inside it.
+  const menu = page.locator('[data-slot=sidebar]');
+  await expect(menu.getByRole('link', { name: /Integrations|Audit log/ })).toHaveCount(0);
+  await menu.getByRole('link', { name: 'Settings' }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  const sections = page.getByRole('navigation', { name: 'Settings sections' });
+  await expect(sections.getByRole('link')).toHaveText([
+    'Workspace',
+    'Your brand',
+    'Lessons',
+    'Background work that failed',
+    'Activity log',
+  ]);
+
+  // The value is text until Edit; one number is typed, and the section shows it.
+  await sections.getByRole('link', { name: 'Lessons' }).click();
+  const section = (name: string) =>
+    page.locator('main section').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  const lessons = section('Lessons');
+  await expect(lessons.getByText('90 %')).toBeVisible();
+  await expect(lessons.getByText('The recommended values apply.')).toBeVisible();
+  await expect(page.locator('main').getByRole('textbox')).toHaveCount(0);
+  await lessons.getByRole('button', { name: 'Edit' }).click();
+  const edit = page.getByRole('dialog', { name: 'Lessons' });
+  const share = edit.getByLabel('Watched share that completes a video');
+  await share.fill('120');
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(edit.getByText('Use a percentage from 1 to 100.')).toBeVisible();
+  await share.fill('95');
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(edit).toBeHidden();
+  await expect(lessons.getByText('95 %')).toBeVisible();
+  await expect(lessons.getByText('Last changed by Asha Rao', { exact: false })).toBeVisible();
+  await expect(page).toHaveURL(/\/settings\?section=lessons$/);
+
+  // The logo is changed on the logo; the colour shows in the preview as it is chosen.
+  await sections.getByRole('link', { name: 'Your brand' }).click();
+  const brand = section('Your brand');
+  await brand.locator('input[type=file]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PHOTO });
+  await expect(brand.locator('img[src^="/api/files/"]').first()).toBeVisible();
+  await brand.getByRole('button', { name: 'Edit' }).click();
+  const contact = page.getByRole('dialog', { name: 'Colour and contact' });
+  await contact.getByRole('textbox', { name: 'Colour' }).fill('#2F7D6D');
+  await contact.getByLabel('E-mail for questions').fill('help@example.com');
+  await contact.getByLabel('WhatsApp number (optional)').fill('98123 45678');
+  await contact.getByRole('button', { name: 'Save changes' }).click();
+  await expect(contact).toBeHidden();
+  await expect(brand.getByText('#2F7D6D')).toBeVisible();
+  await expect(brand.getByText('+91 98123 45678')).toBeVisible();
+
+  // A new address, with the old one leading to it.
+  const before = (await brand.getByText(/^asha-s-spoken-english.*\.localhost/).textContent()) ?? '';
+  const slug = `asha-${Date.now()}`;
+  await brand.getByRole('button', { name: 'Change', exact: true }).click();
+  const address = page.getByRole('dialog', { name: 'Address' });
+  await address.getByLabel('Your address').fill(slug);
+  await address.getByRole('button', { name: 'Save changes' }).click();
+  await expect(address).toBeHidden();
+  await expect(brand.getByText(`${slug}.localhost`, { exact: false })).toBeVisible();
+  await expect(brand.getByText(`${before} leads here until`, { exact: false })).toBeVisible();
+
+  // What was done is in the activity log, the last section.
+  await sections.getByRole('link', { name: 'Activity log' }).click();
+  await expect(page.getByRole('row', { name: /Settings updated.*Asha Rao/ })).toBeVisible();
+});

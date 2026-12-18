@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { checkPassword } from '@/lib/auth/sign-in';
+import { QUEUE_NAMES, queueOf } from '@/lib/data/integrations';
 import { addressTaken, deleteEmptyWorkspace, whatIsInside } from '@/lib/data/workspaces';
 import { db, isDuplicateKey } from '@/lib/db';
 import { settingsOn } from '@/lib/domain/modules';
@@ -21,8 +22,9 @@ import {
   CreateWorkspaceInput,
   DeleteWorkspaceInput,
   SaveBrandInput,
+  SaveLogoInput,
 } from '@/lib/schemas/workspace';
-import { workspaceInScope } from '@/lib/tenancy';
+import { jobWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { cacheTags } from '@/lib/cache-tags';
 
 // The key picks the schema; the other fields are that key's form fields, checked by it below.
@@ -104,37 +106,47 @@ const DAY = 24 * 60 * 60_000;
 // How long a changed address keeps leading to the new one, and stays nobody else's.
 const OLD_ADDRESS_DAYS = 90;
 
-// M20 (SMP-11): the logo, the colour and how students reach the workspace. A new logo must be this workspace's own
-// upload; the one it replaces is deleted once the change is saved.
-export const saveBrand = action({ input: SaveBrandInput, can: 'workspace.settings' }, async (input, viewer) => {
-  await db();
-  const id = await workspaceInScope();
-  const before = (await Workspace.findById(id, { brand: 1 }).lean())?.brand ?? null;
+// M20 (SMP-11): the workspace's one logo, saved as soon as it is chosen. It must be this workspace's own upload; the one
+// it replaces is deleted once the change is saved.
+export const saveLogo = action({ input: SaveLogoInput, can: 'workspace.settings' }, async (input, viewer) => {
   const [logo] = input['logo[]'];
-  if (logo) {
-    const owner = parseKey(logo.key);
-    if (!owner || owner.purpose !== 'workspace-logo' || owner.workspaceId !== id || owner.contextId !== id) {
-      throw new AppError('VALIDATION', 'Upload the logo again.', { 'logo[]': ['Upload the logo again.'] });
-    }
+  const id = await workspaceInScope();
+  const owner = parseKey(logo.key);
+  if (!owner || owner.purpose !== 'workspace-logo' || owner.workspaceId !== id || owner.contextId !== id) {
+    throw new AppError('VALIDATION', 'Upload the logo again.', { 'logo[]': ['Upload the logo again.'] });
   }
+  const before = await changeBrand(id, viewer.id, { logoKey: logo.key });
+  if (before?.logoKey && before.logoKey !== logo.key) await deleteObjects([before.logoKey]);
+  refresh();
+});
+
+// M20 (SMP-11): the colour, and how students reach the workspace. An empty one goes back to the platform's colour and
+// the Owner's e-mail.
+export const saveBrand = action({ input: SaveBrandInput, can: 'workspace.settings' }, async (input, viewer) => {
+  await changeBrand(await workspaceInScope(), viewer.id, input);
+  refresh();
+});
+
+// Changes part of the brand, audited in the same transaction; answers with the brand as it was.
+async function changeBrand(
+  id: string,
+  actorId: string,
+  change: { logoKey?: string; colour?: string | null; email?: string | null; whatsapp?: string | null },
+) {
+  await db();
+  const before = (await Workspace.findById(id, { brand: 1 }).lean())?.brand ?? null;
   const brand = Object.fromEntries(
-    Object.entries({
-      logoKey: logo?.key ?? before?.logoKey ?? null,
-      colour: input.colour,
-      email: input.email,
-      whatsapp: input.whatsapp,
-    }).filter(([, value]) => value !== null),
+    Object.entries({ ...before, ...change }).filter(([, value]) => value !== null && value !== undefined),
   );
   await mongoose.connection.transaction(async (session) => {
     await Workspace.updateOne({ _id: id }, { $set: { brand } }, { session });
     await writeAudit(
-      { actorId: viewer.id, action: 'workspace.brand', entity: 'workspace', entityId: id, before, after: brand },
+      { actorId, action: 'workspace.brand', entity: 'workspace', entityId: id, before, after: brand },
       session,
     );
   });
-  if (logo && before?.logoKey && before.logoKey !== logo.key) await deleteObjects([before.logoKey]);
-  refresh();
-});
+  return before;
+}
 
 // M20 (SMP-11): a new address. The old one leads to it for 90 days and is nobody else's meanwhile; a second change
 // lets the first old one go. Students sign in once more at the new one.
@@ -210,5 +222,18 @@ export const deleteWorkspace = action(
     }
     await deleteEmptyWorkspace(viewer.workspace.id, viewer.id, viewer.workspace.name);
     return { next: '/home' };
+  },
+);
+
+// A job of this workspace that ran out of tries is tried again, once its cause is put right.
+export const retryJob = action(
+  { input: z.object({ queue: z.enum(QUEUE_NAMES), jobId: z.string().min(1).max(200) }), can: 'workspace.settings' },
+  async ({ queue, jobId }, viewer) => {
+    const job = await queueOf(queue).getJob(jobId);
+    if (!job || jobWorkspace(job.data) !== (await workspaceInScope()) || !(await job.isFailed()))
+      throw new AppError('NOT_FOUND', 'That job is no longer waiting for a retry.');
+    await job.retry('failed');
+    await writeAudit({ actorId: viewer.id, action: 'job.retried', entity: 'job', entityId: `${queue}:${jobId}` });
+    refresh();
   },
 );

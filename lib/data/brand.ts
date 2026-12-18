@@ -12,7 +12,11 @@ import { workspaceInScope } from '@/lib/tenancy';
 
 // M20 (SMP-11): Settings' "Your brand": what students see of the workspace, and the address it had before the last
 // change while that still leads here.
-export type BrandSection = Brand & { previous: { address: string; until: Date } | null };
+export type BrandSection = Brand & {
+  // The e-mail set for questions; null while the Owner's stands in for it.
+  ownEmail: string | null;
+  previous: { address: string; until: Date } | null;
+};
 
 const hostOf = (slug: string) => new URL(workspaceUrl(slug, '/')).host;
 
@@ -33,6 +37,7 @@ export async function getBrand(): Promise<BrandSection> {
   const now = new Date();
   return {
     ...brandOf({ ...workspace, ownerEmail: owner?.email ?? null }, hostOf(workspace.slug)),
+    ownEmail: workspace.brand?.email ?? null,
     previous:
       workspace.previousSlug && workspace.previousSlugUntil && workspace.previousSlugUntil > now
         ? { address: hostOf(workspace.previousSlug), until: workspace.previousSlugUntil }

@@ -1,6 +1,6 @@
 import mongoose, { Types } from 'mongoose';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { changeAddress, deleteWorkspace, saveBrand } from '@/app/(app)/settings/actions';
+import { changeAddress, deleteWorkspace, saveBrand, saveLogo } from '@/app/(app)/settings/actions';
 import { GET as download } from '@/app/api/files/[...key]/route';
 import { movedTo } from '@/lib/auth/host';
 import { hashPassword } from '@/lib/auth/password';
@@ -46,24 +46,41 @@ describe('the brand', () => {
     await signInAs(owner);
     expect(await getBrand()).toMatchObject({ logo: { building: 'university' }, tones: null, email: owner.email });
     const logo = logoOf(TEST_WORKSPACE_ID, owner._id);
-    expect(
-      await saveBrand(form({ 'logo[]': logo, colour: '#0f766e', email: 'help@example.com', whatsapp: '98123 45678' })),
-    ).toEqual({ ok: true, data: undefined });
+    expect(await saveLogo(form({ 'logo[]': logo }))).toEqual({ ok: true, data: undefined });
+    expect(await getBrand()).toMatchObject({ logo: { key: JSON.parse(logo).key }, tones: null, ownEmail: null });
+    expect(await saveBrand(form({ colour: '#0f766e', email: 'help@example.com', whatsapp: '98123 45678' }))).toEqual({
+      ok: true,
+      data: undefined,
+    });
     expect(await getBrand()).toMatchObject({
       logo: { key: JSON.parse(logo).key },
       tones: { brand: '#0F766E', ink: '#0F766E', soft: '#E2EFEE' },
       email: 'help@example.com',
       whatsapp: '+919812345678',
     });
-    expect(await AuditLog.exists({ action: 'workspace.brand', actorId: owner._id })).toBeTruthy();
+    expect(await AuditLog.countDocuments({ action: 'workspace.brand', actorId: owner._id })).toBe(2);
+    // Emptied, they go back to the platform's colour and the Owner's e-mail; the logo stays.
+    expect(await saveBrand(form({ colour: '', email: '', whatsapp: '' }))).toEqual({ ok: true, data: undefined });
+    expect(await getBrand()).toMatchObject({
+      logo: { key: JSON.parse(logo).key },
+      tones: null,
+      email: owner.email,
+      ownEmail: null,
+      whatsapp: null,
+    });
   });
 
-  it('refuses a logo uploaded for another workspace', async () => {
+  it('refuses a logo uploaded for another workspace, none at all, and anyone who does not keep the settings', async () => {
     const owner = await makeUser({ presets: ['owner'] });
     await signInAs(owner);
-    expect(await saveBrand(form({ 'logo[]': logoOf(String(newId()), owner._id) }))).toMatchObject({
+    expect(await saveLogo(form({}))).toMatchObject({ code: 'VALIDATION' });
+    expect(await saveLogo(form({ 'logo[]': logoOf(String(newId()), owner._id) }))).toMatchObject({
       code: 'VALIDATION',
       fieldErrors: { 'logo[]': ['Upload the logo again.'] },
+    });
+    await signInAs(await makeUser({ presets: ['teacher'] }));
+    expect(await saveLogo(form({ 'logo[]': logoOf(TEST_WORKSPACE_ID, owner._id) }))).toMatchObject({
+      code: 'FORBIDDEN',
     });
   });
 });

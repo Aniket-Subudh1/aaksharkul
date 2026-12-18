@@ -356,7 +356,7 @@ Each paste action: parse every line with the pure functions of §10.5, look up e
 | Name | File | Input | Output · errors | Audit · tags · jobs |
 |---|---|---|---|---|
 | `getMarkingPolicy()` | `lib/data/settings.ts` | — | `{ policy, olderCopies: number }` | — |
-| `saveMarkingPolicy` | `app/(app)/settings/actions.ts` | `SaveMarkingPolicy` = `{ policy: Policy }` (posted as JSON from the editor) | VALIDATION per field path; `evaluation.manage` unscoped | `settings.updated` for `evaluation` in a transaction (as `app/(app)/admin/settings/actions.ts:15-53`); its settings tag |
+| `saveMarkingPolicy` | `app/(app)/settings/actions.ts` | `SaveMarkingPolicy` = `{ policy: Policy }` (posted as JSON from the editor) | VALIDATION per field path; `evaluation.manage` unscoped | `settings.updated` for `evaluation` in a transaction (as `saveSettings` beside it); its settings tag |
 | `useCurrentPolicy` | `app/(app)/courses/[offeringId]/marks/actions.ts` | `{ offeringId }` | LOCKED when locked; CONFLICT "An assessment counts toward Mid-term I, which the current policy does not have. Change it first." | `offering.evaluation_refreshed` (as `app/(app)/admin/offerings/actions.ts:301-313`); `queueInternalMarks` |
 | `saveEnteredMarks` (was `SaveRubricMarks`) | same | `{ offeringId, component, 'student[]' ≤ 100, 'mark[]' ≤ 800 }` | VALIDATION "At most 10 marks for Lab work."; LOCKED | `marks.rubric_saved`; `queueInternalMarks` |
 | `getMarksSheet`, `getMyMarks`, `getCeReport` | `lib/data/marks.ts` | as today | parts from the class's copy (no `PART_LABEL`, `CRITERION_LABEL`, `lib/format.ts:200-219`) | — |

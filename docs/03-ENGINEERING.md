@@ -243,7 +243,7 @@ Imports `zod` only. Messages are written for the person on screen. Form strings 
 - Tags live in `lib/cache-tags.ts`; actions expire them with `updateTag`, the worker and route handlers with `expireTags`.
 - From M19: a cached reader takes the workspace id first and runs inside `withWorkspace` (`lib/tenancy.ts`); its tags carry the workspace id (`02-ARCHITECTURE.md` §6.3).
 
-### 3.6 Server Action — `lib/action.ts` `action`; `app/(app)/admin/settings/actions.ts` `saveSettings`; `app/(app)/admin/actions.ts` `saveTerm`
+### 3.6 Server Action — `lib/action.ts` `action`; `app/(app)/settings/actions.ts` `saveSettings`; `app/(app)/admin/actions.ts` `saveTerm`
 
 - `action({ input, can }, run)` (02 §9.2) parses `FormData` or a plain object with Zod, refuses without a viewer (UNAUTHENTICATED), without a workspace for a member gate or without the permission (FORBIDDEN), refuses a form whose page belongs to another workspace (`$ws`, sent by `ActionForm`; CONFLICT), expires `cacheTags.screens(viewer.id)` (not for the mobile API), runs `run` inside `withWorkspace(viewer.workspace.id)` (an `'account'` action without one), and turns errors into `ActionResult` (§4.1). The gate is coarse; the record check inside `run` is mandatory.
 - `publicAction(input, run)` only before sign-in: `app/(auth)/actions.ts`, `app/(auth)/t/[token]/actions.ts`, `app/(room)/m/[token]/actions.ts`.
@@ -371,7 +371,7 @@ The server builds the key, `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.
 
 Queues, their jobs and the six schedulers: `02-ARCHITECTURE.md` §11. Concurrency per process: `mail` 10, `compute` 4, `sync` 2 with at most one job a second, `media` 1. Every queue tries a job 5 times with exponential backoff from 30 s (`sync` from 60 s) and keeps 1,000 finished (`sync` 2,000) and 5,000 failed jobs. Schedulers are registered on every worker start with `upsertJobScheduler(<job name>, { pattern, tz: 'Asia/Kolkata' }, { name, data })`: BullMQ 6 names a scheduler after its job.
 
-- Every payload has a Zod schema in `lib/schemas/jobs.ts`; the consumer parses first. An invalid payload fails the job with the Zod error, shown on `/admin/integrations`; it is never retried into success.
+- Every payload has a Zod schema in `lib/schemas/jobs.ts`; the consumer parses first. An invalid payload fails the job with the Zod error, shown under Settings, **Background work that failed**; it is never retried into success.
 - Every job is idempotent with a deterministic id: `-` separators, never `:`, never a bare integer (BullMQ 6 rejects both). A duplicate id is ignored, and the returned job echoes your payload while the stored one keeps the first: never rely on the returned payload. A minute bucket, `Math.floor(now / 60000)`, folds repeats inside one minute.
 - **Work it out again** (`queueRecompute`): a waiting job does nothing; a finished or failed one is removed and added again; a running one gets a follow-up `<id>-<ms>`; a 5 s delay gathers a burst.
 - Mail fans out one `mail/send` per recipient in chunks of 500; push goes in jobs of up to 500 people, sent 100 tokens at a time.
@@ -415,7 +415,7 @@ Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.
 
 ### 4.7 Settings registry — `lib/schemas/settings.ts`, `lib/data/settings.ts`
 
-Every key has a Zod schema with defaults; `getSettings(key)` returns `Schema.parse(stored ?? {})` from a cached read tagged `settings:<workspaceId>:<key>` (`cacheTags.settings`); one document per workspace and key (`{ workspaceId, key }`). Admins edit a key on `/admin/settings/<key>`, a plain form with a labelled field per value, its help and the recommended value, never raw JSON. `saveSettings` (`app/(app)/settings/actions.ts` since M20) parses with the key's schema, saves and audits `settings.updated` in one transaction, then expires the tag; a key of a module the workspace does not have is refused as not found (`settingsOn`). Secrets are never settings. `04-UX.md` UX-11 makes Settings one page of read-only sections, each with Edit (M20): `getSettingsOverview` reads every section the workspace's modules allow in one go, and `renameWorkspace` changes the workspace's name (audited `workspace.renamed`). The sections' names and help are in plain words in the registry.
+Every key has a Zod schema with defaults; `getSettings(key)` returns `Schema.parse(stored ?? {})` from a cached read tagged `settings:<workspaceId>:<key>` (`cacheTags.settings`); one document per workspace and key (`{ workspaceId, key }`). A key is a section of `/settings` (`04-UX.md` UX-11): its values as text, and Edit, a modal with a labelled field per value, its help and the recommended value, never raw JSON. What each section shows and which control changes it is the typed table `FORMS` in `app/(app)/settings/forms.tsx`; a new key needs its row there. The marking policy alone is changed on a page of its own, `/settings/marking-policy`. `saveSettings` (`app/(app)/settings/actions.ts`) parses with the key's schema, saves and audits `settings.updated` in one transaction, then expires the tag; a key of a module the workspace does not have is refused as not found (`settingsOn`). Secrets are never settings. The page reads only the section it shows (`getSettingsPage`), and `renameWorkspace` changes the workspace's name (audited `workspace.renamed`). The sections' names and help are in plain words in the registry.
 
 | Key | Fields (default; range) |
 |---|---|
@@ -655,7 +655,7 @@ Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`
 | An order | `SortableList` | Built |
 | Keywords | `ui/input`, comma-separated | `ChipInput` |
 
-**Pills and chips are never controls (UX-16).** `ChipInput` (`/admin/settings/[key]`, `/admin/programs/[id]`, three places in the builder) and the checkbox and radio groups drawn as pills (the catalogue's filter toggles, a plan's class days and outcomes, an outcome's levels, the live room's option buttons) are replaced by the milestones that touch their screens (`04-UX.md` §6).
+**Pills and chips are never controls (UX-16).** `ChipInput` (`/admin/programs/[id]`, three places in the builder) and the checkbox and radio groups drawn as pills (the catalogue's filter toggles, a plan's class days and outcomes, an outcome's levels, the live room's option buttons) are replaced by the milestones that touch their screens (`04-UX.md` §6).
 
 ### 6.4 App components — `components/` (closed list)
 
@@ -682,7 +682,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `bloom-chip`, `engagement-mark` (server) | `BloomChip`; `EngagementMark` | A thinking-level label; an engagement band | Bloom: Overview, `…/outcomes`, builder, `CourseOutcomes`, `QuestionBank`. Band: `…/people`, `…/people/[studentId]` |
 | `brand-mark` (server) | `BrandMark` | The product mark | `(app)` and `(auth)` layouts, `not-found` |
 | `checklist` (server) | `Checklist`, `ChecklistStep` | A set-up checklist | `/catalog/[id]`, Overview |
-| `chip-input` (client) | `ChipInput` | Values typed as chips; replaced under UX-16 | `/admin/programs/[id]`, `/admin/settings/[key]`, builder |
+| `chip-input` (client) | `ChipInput` | Values typed as chips; replaced under UX-16 | `/admin/programs/[id]`, builder |
 | `course-outcomes`, `co-po-matrix` (server); `co-po-editor` (client) | `CourseOutcomes`; `CoPoMatrix`, `MatrixFrame`, `OutcomeColumn`, `AttainmentRow`, `levelTone`; `CoPoEditor` | A course's outcomes; the outcome matrix and attainment rows; the map editor | `/catalog/[id]`, `…/outcomes` |
 | `course-syllabus` (server), `list-editor` (client) | `CourseSyllabus`; `ListEditor` | A course's syllabus; editing a list of lines | `/catalog/[id]`, `…/syllabus` |
 | `code-editor` (client) | `CodeEditor` | CodeMirror (`value`, `language`, `label`, `onChange`) | in `AssessmentRunner` |
@@ -694,7 +694,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `filter-form` (client) | `FilterForm` | GET search box and filters | List pages; in `HandInsView`, `QuestionBank` |
 | `grade-sheet` (server), `print-button` (client) | `GradeSheetCard`; `PrintButton` | A printable grade sheet; prints the page | `/admin/exams/[batchId]/[studentId]`, `/results`; printing also `…/outcomes`, `/reports/attainment`, `/people/sheet` |
 | `grading-view`, `hand-ins` (server); `suggest-marks` (client) | `GradingPage`; `HandInsView`; `SuggestMarks` | Grading one hand-in; the hand-ins to grade; the AI mark suggestion, which fills the form and counts only when the grader saves. **`suggest-marks` is new to this list** | `…/assessments/[aid]/grade` and `…/grade/[submissionId]`, the same under `/tests/[aid]`; the suggestion in `GradingPage` |
-| `intent-link`, `link-spinner` (client); `preload`, `page-skeleton` (server) | `IntentLink`; `LinkSpinner`; `Preload`; `PageSkeleton` | A link that pre-loads on intent; a pending link's spinner; a pre-loadable region; the skeleton (§6.5) | Link: in `AppNav`, `DataTable`, `OfferingCard`, `TabNav`. Spinner: `/admin`, `/admin/settings`, `/catalog`, `/home`, Overview, `…/content`, `…/content/[lessonId]`, `…/live`, and in `AppNav`, `OfferingCard`, `TabNav`. Preload: the 16 regions. Skeleton: `(app)` layout, the slow pages |
+| `intent-link`, `link-spinner` (client); `preload`, `page-skeleton` (server) | `IntentLink`; `LinkSpinner`; `Preload`; `PageSkeleton` | A link that pre-loads on intent; a pending link's spinner; a pre-loadable region; the skeleton (§6.5) | Link: in `AppNav`, `DataTable`, `OfferingCard`, `TabNav`. Spinner: `/admin`, `/catalog`, `/home`, Overview, `…/content`, `…/content/[lessonId]`, `…/live`, and in `AppNav`, `OfferingCard`, `TabNav`. Preload: the 15 regions. Skeleton: `(app)` layout, the slow pages |
 | `lesson-uploads` (client) | `LessonUploads`, `LessonDrop`; `addLessons`, `purposeOf`, `NOT_A_LESSON`, `LESSON_FILES` | M20 T15: files that become lessons, sent one after another while the person moves about the app; their panel; the drop on the whole page | Classroom layout, `…/content`; in `NewCourseDialog` |
 | `live-monitor` (server) | `LiveMonitor` | Live monitor of a running test | `…/assessments/[aid]/monitor`, `/tests/[aid]/monitor` |
 | `live-room`, `whiteboard`, `video-player` (client); `room-notice`, `recording-list` (server) | `LiveRoom`; `Whiteboard`; `VideoPlayer`; `RoomNotice`; `RecordingList` | The live room; its Excalidraw board (dynamic); native `<video>` with progress beacons; a room-state notice; saved recordings | Room and notice: the class room, `/m/[token]`, `/meetings/[meetingId]/room`. Recordings: `…/live/[sessionId]`, `/meetings/[meetingId]`. Player: `…/content/[lessonId]`, in `RecordingList` |
@@ -707,7 +707,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `picture-drop` (client) | `PictureDrop` | M20 T14: a picture changed where it is shown, by a camera button or a drop (04-UX) | Classroom layout (the cover); Settings (the logo, T17) |
 | `rich-text-editor`, `rich-text-editor-tiptap` (client); `rich-text-view` (server) | `RichTextEditor`; `TiptapEditor`; `RichTextView` | Loads the editor on demand; the editor; renders stored rich text | Editor: `…/content`, `…/content/[lessonId]`, `…/plan`, project pages, builder, runner, `QuestionDialog`. View: `…/content/[lessonId]`, `…/plan`, attempt, builder, overview, `GradingPage` |
 | `row-menu` (client) | `RowMenu`, `RowMenuItem` | A row's ⋮ menu, with the likeliest action as a button before it where there is one | Classroom layout, Overview, `/admin/offerings`, `…/content`, `…/content/[lessonId]`, `…/live`, `…/people`, `…/plan`; in builder, `AssessmentLists`, `CourseOutcomes`, `CourseSyllabus`, `LiveMonitor`, `QuestionBank` |
-| `settings-tables` (client) | `GradeScaleEditor`, `LanguagesEditor` | Table editors in settings | `/admin/settings/[key]` |
+| `settings-tables` (client) | `GradeScaleEditor`, `LanguagesEditor` | Table editors in settings | `/settings` |
 | `sortable-list` (client) | `SortableList` | Reorder by drag, keyboard or menu | `…/content`, builder, `CourseSyllabus` |
 | `tab-nav` (client) | `TabNav` | Tabs of a course and of Reports | Classroom layout, reports layout |
 | `toaster` (client) | `Toaster`; `useUndo`, `bodyOf`, `Undo` | M20 T15: what was done, with Undo, at the foot of the screen for 8 seconds | `(app)` layout; in `ActionForm`, `RowMenu` |
@@ -720,8 +720,8 @@ Not components (primitives, markup and the `surface` utilities): stat tiles, Hom
 **Speed rules (M18; reasons and measurements in `02-ARCHITECTURE.md` §6).**
 - One boundary: `<Suspense fallback={<PageSkeleton />}>` round `{children}` in `app/(app)/layout.tsx`; no `loading.tsx` anywhere. A page under `(app)` adds no boundary except the slow pages below. A click holds the current screen with the link's spinner and, after 150 ms, `NavProgress`; the skeleton shows on a full load only. The shell's own parts (account, bell, nav, breadcrumb, date) read the session each in its own `<Suspense>`; a layout never awaits it at the top.
 - Every async component a page or layout renders begins with one of two stages. **Live:** `await connection()`; no browser keeps it. **Pre-loadable:** the page wraps it in `<Preload>` and it begins `'use cache: private'; cacheLife('screen')`; an `IntentLink` loads it before the click and the browser may show it again for 60 s.
-- A region is pre-loadable only if it shows no record and changes only through Server Actions or other people. Records: marks, grades, attendance, attempts, grading, results, progress, live classes and rooms, exams, the audit log, reports. A page that shows one beside other things is live: Home, My courses, a course's Overview, Lessons, Assessments, Tests, People, Outcomes. `action()` expires `cacheTags.screens(viewer.id)` before every action, so the person acting sees the result at once; data changed without an action (video progress by beacon) stays live.
-- Pre-loadable today (16 regions): `/admin` with its departments, offerings, programmes, a programme, settings, a setting and terms; `/catalog` and a catalogue course; the classroom header (`ClassroomHeader` in `app/(app)/courses/[offeringId]/layout.tsx`); the Course plan, Projects and Syllabus tabs; `/notifications`; `/profile`.
+- A region is pre-loadable only if it shows no record and changes only through Server Actions or other people. Records: marks, grades, attendance, attempts, grading, results, progress, live classes and rooms, exams, the audit log, reports. A page that shows one beside other things is live: Home, My courses, a course's Overview, Lessons, Assessments, Tests, People, Outcomes, and Settings, which shows the activity log and the exam section's files. `action()` expires `cacheTags.screens(viewer.id)` before every action, so the person acting sees the result at once; data changed without an action (video progress by beacon) stays live.
+- Pre-loadable today (15 regions): `/admin` with its departments, offerings, programmes, a programme and terms; `/settings/marking-policy`; `/catalog` and a catalogue course; the classroom header (`ClassroomHeader` in `app/(app)/courses/[offeringId]/layout.tsx`); the Course plan, Projects and Syllabus tabs; `/notifications`; `/profile`.
 - Slow pages keep `<Suspense fallback={<PageSkeleton />}>` in the page: the three reports, the exam pages (`/admin/exams`, a batch, a student), the audit log, Integrations, and a learner's page under People (it can call the AI). `(auth)`, `(room)` and `(attempt)` have no shared boundary; each page keeps its own.
 
 **Page kinds.**
@@ -873,7 +873,7 @@ Needs Node.js 24 and Docker with Compose. `compose.yaml` runs `mongo:8.0` (repli
 | Uptime | An outside monitor on `/api/health` every minute | 2 failures in a row |
 | Errors | JSON logs, `level: "error"` | More than 1 % of requests over 5 min |
 | Latency | Load balancer metrics | p95 above 1.5 s over 10 min |
-| Failed jobs | `/admin/integrations` (every queue's jobs out of tries, with Retry); the worker logs `job failed` | More than 20 in an hour, or a sync failing 3 times |
+| Failed jobs | Settings, **Background work that failed** (the workspace's own jobs out of tries, with Retry), and `/platform/health` (every queue's); the worker logs `job failed` | More than 20 in an hour, or a sync failing 3 times |
 | Live engine; database | LiveKit's metrics; MongoDB's metrics | Its documented thresholds; replication lag above 10 s or disk above 80 % |
 
 From M19: failed jobs move to the superadmin console (`platformRetryJob`).
@@ -886,5 +886,5 @@ From M19: failed jobs move to the superadmin console (`platformRetryJob`).
 | Cannot see a course | Support, then admin | Check the enrolment on the class's People tab |
 | Wrong attendance; wrong mark | Teacher | Mark attendance by hand on the class; regrade the hand-in (both audited). Locked marks need an admin to unlock with a reason |
 | End-semester import errors | Admin | `/admin/exams/<batchId>`: read the row errors, fix the file, upload again |
-| GitHub commits missing; a failed job | Admin | `/admin/integrations`: retry the project's sync or the job (audited `job.retried`); check the App installation |
+| GitHub commits missing; a failed job | Admin | Settings: retry the project's sync under **GitHub**, or the job under **Background work that failed** (audited `job.retried`); check the App installation |
 | A live class failing | Admin | Check LiveKit; reschedule; mark attendance by hand |

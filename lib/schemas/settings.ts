@@ -86,7 +86,7 @@ const gradePoints = z.coerce
   .max(10, 'Use 0 to 10 points.')
   .multipleOf(0.5, 'Use steps of 0.5.');
 
-// The settings registry. Each later milestone adds its key here and its form on /admin/settings/[key].
+// The settings registry. Each later milestone adds its key here and its section on /settings.
 // A missing document means the defaults; `getSettings(key)` returns `schema.parse(stored ?? {})`.
 export const SETTINGS = {
   lessons: {
@@ -362,9 +362,13 @@ export const SETTINGS = {
         .max(4, 'Keep it to 4 characters, like Ab.')
         .default('Ab'),
       absentPoints: gradePoints.default(0),
-      // A select posts `yes` or `no`; a stored value is the boolean.
+      // The check box posts `no` from the hidden field before it, and `yes` after it when ticked; a stored value is the
+      // boolean.
       showSgpa: z
-        .preprocess((value) => (value === 'yes' ? true : value === 'no' ? false : value), z.boolean())
+        .preprocess(
+          (value) => (Array.isArray(value) ? value.includes('yes') : value === 'no' ? false : value),
+          z.boolean(),
+        )
         .default(true),
     }),
     label: 'Grades',

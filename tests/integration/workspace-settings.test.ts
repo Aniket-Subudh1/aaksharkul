@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { renameWorkspace, saveSettings } from '@/app/(app)/settings/actions';
-import { getSettingsOverview } from '@/lib/data/settings';
+import { getSettingsPage } from '@/lib/data/settings';
 import { db } from '@/lib/db';
+import { SETTINGS } from '@/lib/schemas/settings';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Workspace } from '@/lib/models/workspace';
 import type { ModuleKey } from '@/lib/schemas/modules';
@@ -26,22 +27,34 @@ const without = (...keys: ModuleKey[]) =>
 
 // M20 T11 (SMP-10).
 describe('Settings', () => {
-  it('lists only the sections of modules the workspace has, in plain words', async () => {
+  it('has only the sections of modules the workspace has, in plain words', async () => {
     await signInAs(await makeUser({ presets: ['owner'] }));
-    const all = (await getSettingsOverview()).map((s) => s.key);
-    expect(all).toContain('attainment');
+    expect(await getSettingsPage('attainment')).toMatchObject({ label: 'Outcomes', updated: null });
     await without('outcomes', 'live');
-    const some = await getSettingsOverview();
-    expect(some.map((s) => s.key)).not.toContain('attainment');
-    expect(some.map((s) => s.key)).not.toContain('attendance');
-    expect(some.find((s) => s.key === 'lessons')).toMatchObject({ label: 'Lessons', updated: null });
-    expect(some.map((s) => `${s.label} ${s.description}`).join(' ')).not.toMatch(/skill-course|CE report|university/i);
+    await expect(getSettingsPage('attainment')).rejects.toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
+    await expect(getSettingsPage('attendance')).rejects.toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
+    expect(await getSettingsPage('lessons')).toMatchObject({ label: 'Lessons', updated: null });
+    const words = Object.values(SETTINGS).map((s) => `${s.label} ${s.description}`);
+    expect(words.join(' ')).not.toMatch(/skill-course|CE report|university/i);
+  });
+
+  it('reads the grades’ check box: a hidden "no", and "yes" after it when ticked', async () => {
+    await signInAs(await makeUser({ presets: ['owner'] }));
+    const save = (...showSgpa: string[]) => {
+      const body = form({ key: 'grading', scale: 'A | 50 | 10\nF | 0 | 0', absentGrade: 'Ab', absentPoints: '0' });
+      for (const value of showSgpa) body.append('showSgpa', value);
+      return saveSettings(body);
+    };
+    expect(await save('no')).toMatchObject({ ok: true });
+    expect((await getSettingsPage('grading')).value.showSgpa).toBe(false);
+    expect(await save('no', 'yes')).toMatchObject({ ok: true });
+    expect((await getSettingsPage('grading')).value.showSgpa).toBe(true);
   });
 
   it('saves a section, and refuses one of a module that is off', async () => {
     await signInAs(await makeUser({ presets: ['owner'] }));
     expect(await saveSettings(form({ key: 'lessons', completePct: '80' }))).toEqual({ ok: true, data: undefined });
-    expect((await getSettingsOverview()).find((s) => s.key === 'lessons')).toMatchObject({
+    expect(await getSettingsPage('lessons')).toMatchObject({
       value: { completePct: 80 },
       updated: { by: expect.any(String) },
     });

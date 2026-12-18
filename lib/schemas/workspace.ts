@@ -189,9 +189,11 @@ export const RoleRef = z.object({ roleId: objectId });
 const blankToNull = (value: unknown) =>
   value === undefined || (typeof value === 'string' && value.trim() === '') ? null : value;
 
+export const SaveLogoInput = z.object({
+  'logo[]': uploadedFiles(1).refine((files) => files.length === 1, 'Choose a picture.'),
+});
+
 export const SaveBrandInput = z.object({
-  // A new logo when one was chosen; none keeps the one there is.
-  'logo[]': uploadedFiles(1),
   colour: z.preprocess(
     (value) => blankToNull(typeof value === 'string' ? value.toUpperCase() : value),
     z

@@ -982,7 +982,7 @@ function quickActions(
   if (has('courses.manage') && on('structure')) {
     actions.push({ label: 'New offering', icon: PlusIcon, href: '/admin/offerings?new=offering' });
   }
-  if (has('workspace.settings')) actions.push({ label: 'Settings', icon: GearIcon, href: '/admin/settings' });
+  if (has('workspace.settings')) actions.push({ label: 'Settings', icon: GearIcon, href: '/settings' });
   else if (has('members.view') && !has('members.manage')) {
     actions.push({ label: 'Find a person', icon: MagnifyingGlassIcon, href: '/people' });
   }

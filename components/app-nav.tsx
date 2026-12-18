@@ -100,9 +100,7 @@ const NAV: Group[] = [
     label: 'System',
     items: [
       { href: '/people', label: 'People', icon: 'users' },
-      { href: '/admin/settings', label: 'Settings', icon: 'settings' },
-      // M07 T9: GitHub's state and every queue's failed jobs.
-      { href: '/admin/integrations', label: 'Integrations', icon: 'integrations' },
+      { href: '/settings', label: 'Settings', icon: 'settings' },
     ],
   },
 ];

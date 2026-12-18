@@ -8,7 +8,7 @@ import { settingsOn } from '@/lib/domain/modules';
 import { listLanguages } from '@/lib/integrations/code-runner';
 import { Setting } from '@/lib/models/setting';
 import { User } from '@/lib/models/user';
-import { SETTINGS, settingsKey, type SettingsKey, type SettingsValue } from '@/lib/schemas/settings';
+import { SETTINGS, type SettingsKey, type SettingsValue } from '@/lib/schemas/settings';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 // The only cached read of settings, one entry per workspace and key; `saveSettings` invalidates the tag.
@@ -39,21 +39,6 @@ export async function getSettings<K extends SettingsKey>(key: K): Promise<Settin
   return PARSE[key](await readStored(await workspaceInScope(), key));
 }
 
-export type SettingsCard = { key: SettingsKey; label: string; description: string; updatedAt: Date | null };
-
-export async function listSettings(): Promise<SettingsCard[]> {
-  await requireViewer('workspace.settings');
-  await db();
-  const docs = await Setting.find({}, { key: 1, updatedAt: 1 }).limit(settingsKey.options.length).lean();
-  const updated = new Map(docs.map((doc) => [doc.key, doc.updatedAt]));
-  return settingsKey.options.map((key) => ({
-    key,
-    label: SETTINGS[key].label,
-    description: SETTINGS[key].description,
-    updatedAt: updated.get(key) ?? null,
-  }));
-}
-
 // TP-09: the code runner's own languages, to check the ids in the codeRunner setting; null when it does not answer
 // (the adapter logs why).
 export async function getRunnerLanguages(): Promise<{ id: number; name: string }[] | null> {
@@ -74,6 +59,7 @@ export type SettingsPage<K extends SettingsKey> = {
   updated: { at: Date; by: string } | null;
 };
 
+// One section of Settings: its values, the recommended ones and who changed it last.
 export async function getSettingsPage<K extends SettingsKey>(key: K): Promise<SettingsPage<K>> {
   const viewer = await requireViewer('workspace.settings');
   // M20: a section of a module the workspace does not have is not found.
@@ -91,32 +77,4 @@ export async function getSettingsPage<K extends SettingsKey>(key: K): Promise<Se
     fieldHelp: entry.fieldHelp,
     updated: doc ? { at: doc.updatedAt, by: by?.name ?? 'an administrator' } : null,
   };
-}
-
-// M20 (SMP-10): the one Settings page: each section of a module the workspace has, in the registry's order, with its
-// values, its defaults and who changed it last. One read of the stored sections and one of who changed them.
-export type SettingsOverview = SettingsPage<SettingsKey>[];
-
-export async function getSettingsOverview(): Promise<SettingsOverview> {
-  const viewer = await requireViewer('workspace.settings');
-  const keys = settingsKey.options.filter((key) => settingsOn(key, viewer.workspace?.modules ?? []));
-  await db();
-  const docs = await Setting.find({ key: { $in: keys } }, { key: 1, value: 1, updatedBy: 1, updatedAt: 1 }).lean();
-  const people = await User.find({ _id: { $in: docs.map((d) => d.updatedBy) } }, { name: 1 }).lean();
-  const nameOf = new Map(people.map((p) => [String(p._id), p.name]));
-  const docOf = new Map(docs.map((d) => [d.key, d]));
-  const pageOf = <K extends SettingsKey>(key: K): SettingsPage<K> => {
-    const doc = docOf.get(key);
-    const entry = SETTINGS[key];
-    return {
-      key,
-      label: entry.label,
-      description: entry.description,
-      value: PARSE[key](doc?.value),
-      defaults: PARSE[key](null),
-      fieldHelp: entry.fieldHelp,
-      updated: doc ? { at: doc.updatedAt, by: nameOf.get(String(doc.updatedBy)) ?? 'an administrator' } : null,
-    };
-  };
-  return keys.map(pageOf);
 }
