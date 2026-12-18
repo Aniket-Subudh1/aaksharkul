@@ -28,6 +28,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { bodyOf, useUndo, type Undo } from '@/components/toaster';
+import { cn } from '@/lib/cn';
 import type { ActionResult } from '@/lib/errors';
 
 type Action = (input: FormData) => Promise<ActionResult<unknown>>;
@@ -43,6 +45,8 @@ export type RowMenuItem =
       fields: Record<string, string | string[]>;
       confirm?: Confirm;
       destructive?: boolean;
+      // Said once it is done, with the way back (UX-27); then it needs no confirm.
+      undo?: Undo;
     }
   | { kind: 'disabled'; label: string; reason: string; icon?: ReactNode }
   | { kind: 'separator' }
@@ -53,6 +57,8 @@ export type RowMenuItem =
 type Move = { id: string; ids: string[]; action: Action; fields: Record<string, string> };
 
 type Running = Extract<RowMenuItem, { kind: 'action' }>;
+// One of the row's actions as a button before the ⋮, the likeliest next one; `soft` gives it the peach pill.
+type Lead = Running & { soft?: boolean };
 
 function moves({ id, ids, action, fields }: Move): Running[] {
   const at = ids.indexOf(id);
@@ -76,25 +82,48 @@ function moves({ id, ids, action, fields }: Move): Running[] {
 // The ⋮ menu at the end of a row (M03b). Links open a page or a dialog through the URL; an action item sends its
 // `fields` as form data, asking first when it has `confirm`. The confirmation, and the message of an action that failed,
 // show in one AlertDialog held outside the menu, which closes as soon as an item is chosen.
-export function RowMenu({ label, items, move }: { label: string; items: RowMenuItem[]; move?: Move }) {
+export function RowMenu({
+  label,
+  items,
+  move,
+  lead,
+}: {
+  label: string;
+  items: RowMenuItem[];
+  move?: Move;
+  lead?: Lead;
+}) {
+  const showUndo = useUndo();
   const [asking, setAsking] = useState<Running | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function run(item: Running) {
-    const body = new FormData();
-    for (const [name, value] of Object.entries(item.fields)) {
-      for (const one of Array.isArray(value) ? value : [value]) body.append(name, one);
-    }
     setBusy(true);
-    const result = await item.action(body);
+    const result = await item.action(bodyOf(item.fields));
     setBusy(false);
     setAsking(null);
     if (!result.ok) setError(result.message);
+    else if (item.undo) showUndo(item.undo);
   }
 
   return (
     <>
+      {lead && (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          aria-label={`${lead.label}: ${label}`}
+          onClick={() => (lead.confirm ? setAsking(lead) : void run(lead))}
+          className={cn(
+            'text-brand-ink hover:text-brand-ink hover:bg-brand-soft text-[0.8125rem] font-semibold pointer-coarse:h-11',
+            lead.soft && 'bg-brand-soft hover:bg-brand-soft/70 h-9 px-4',
+          )}
+        >
+          {lead.label}
+        </Button>
+      )}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
@@ -102,7 +131,7 @@ export function RowMenu({ label, items, move }: { label: string; items: RowMenuI
             size="icon-sm"
             aria-label={`Actions for ${label}`}
             disabled={busy}
-            className="text-muted-foreground shrink-0"
+            className="text-muted-foreground shrink-0 pointer-coarse:-my-1.5 pointer-coarse:size-11"
           >
             {busy ? <CircleNotchIcon className="animate-spin" /> : <DotsThreeVerticalIcon weight="bold" />}
           </Button>

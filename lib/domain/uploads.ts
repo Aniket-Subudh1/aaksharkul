@@ -57,6 +57,15 @@ export function frameAtSec(durationSec: number): number {
   return Math.min(Math.max(1, Math.round(durationSec / 10)), Math.max(0, durationSec - 1));
 }
 
+// What a lesson made from a file is called until someone renames it: the file's name without its extension.
+export function lessonTitle(fileName: string): string {
+  const name = fileName
+    .replace(/\.[a-z\d]{1,5}$/i, '')
+    .replace(/[\s_]+/g, ' ')
+    .trim();
+  return name.slice(0, 160).trim() || 'Lesson';
+}
+
 // Strips path separators, reserved and control characters, collapses spaces and keeps at most 120 characters,
 // shortening the name in front of its extension.
 export function sanitizeFileName(name: string): string {

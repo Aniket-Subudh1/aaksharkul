@@ -6,6 +6,7 @@ import { clearOfferingCover, publishCourse } from '../actions';
 import { CourseBanner } from './course-banner';
 import { CourseCover } from '@/components/course-cover';
 import { FormDialog } from '@/components/form-dialog';
+import { LessonUploads } from '@/components/lesson-uploads';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { RowMenu, type RowMenuItem } from '@/components/row-menu';
 import { WorkspaceTile } from '@/components/school-art';
@@ -164,6 +165,7 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
           <TabNav tabs={tabs} inCard />
         </div>
       </section>
+      {!learn && classroom.access !== 'oversee' && <LessonUploads offeringId={classroom.id} />}
       {classroom.access === 'oversee' && !classroom.canTeach && (
         <p className="text-muted-foreground mb-4 flex items-center gap-2 text-[0.8125rem]">
           <EyeIcon className="size-4 shrink-0" />

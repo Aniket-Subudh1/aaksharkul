@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildKey, derivedKey, extFor, fileUuid, frameAtSec, parseKey, sanitizeFileName } from './uploads';
+import { buildKey, derivedKey, extFor, fileUuid, frameAtSec, lessonTitle, parseKey, sanitizeFileName } from './uploads';
 
 const ctx = '507f1f77bcf86cd799439011';
 const uid = '507f191e810c19729de860ea';
@@ -25,6 +25,15 @@ describe('uploads', () => {
     expect(parseKey(`${ws}/lesson-video/${ctx}/${uid}/abc-123-frame.jpg`)).toEqual(owner);
     expect(parseKey(`${ws}/lesson-thumb/${ctx}/${uid}/abc-123.jpg`)).toEqual({ ...owner, purpose: 'lesson-thumb' });
   });
+
+  it.each([
+    ['Greetings and introductions.mp4', 'Greetings and introductions'],
+    ['02_past_tense  (final).PDF', '02 past tense (final)'],
+    ['Chapter 1.2 notes.pdf', 'Chapter 1.2 notes'],
+    ['Version 2.5 intro', 'Version 2.5 intro'],
+    ['.mp4', 'Lesson'],
+    [`${'a'.repeat(200)}.mp4`, 'a'.repeat(160)],
+  ])('names a lesson after its file: %s', (file, title) => expect(lessonTitle(file)).toBe(title));
 
   it('names the worker files beside the original and finds the upload id', () => {
     const key = `lesson-video/${ctx}/${uid}/abc-123.webm`;

@@ -8,6 +8,7 @@ import { AppAccount, AppBreadcrumb, AppNav, AppSwitcher, WorkspaceTab, type Menu
 import { Lockup, PoweredBy } from '@/components/lockup';
 import { NavProgress } from '@/components/nav-progress';
 import { PageSkeleton } from '@/components/page-skeleton';
+import { Toaster } from '@/components/toaster';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Sidebar,
@@ -295,7 +296,9 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
         <div className="motion-safe:animate-in motion-safe:fade-in-0 min-w-0 flex-1 motion-safe:duration-500">
           {/* M18: this boundary belongs to the layout, so it shows on a full page load only; a click between pages keeps
               the current one until the next is ready (a skeleton, once shown, stays 300 ms). */}
-          <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+          <Toaster>
+            <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+          </Toaster>
         </div>
       </SidebarInset>
     </SidebarProvider>

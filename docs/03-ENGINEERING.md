@@ -49,7 +49,7 @@ Install exact versions (`npm install --save-exact`). Before you use an API you h
 | `@uiw/react-codemirror`, `@codemirror/lang-cpp`, `@codemirror/lang-java` | 4.25.12, 6.0.3, 6.0.2 | Code editor | `components/code-editor.tsx` | |
 | `@dnd-kit/core`, `@dnd-kit/sortable` | 6.3.1, 10.0.0 | Reordering, with a keyboard sensor | `components/sortable-list.tsx` | Give `DndContext` an `id` from `useId()`. |
 | `recharts`, `react-is` | 3.10.1, 19.3.0 | Charts | `components/ui/chart.tsx`, `components/bar-chart.tsx` | Client only: a Server Component that imports `BarChart` ships Recharts with its page. `Cell` is deprecated: colour a bar with `shape`. Never run `shadcn add chart`. |
-| `radix-ui`, `class-variance-authority` | 1.6.7, 0.7.1 | Primitives and variants under shadcn | `components/ui/` | The unified package: `import { Dialog as SheetPrimitive } from 'radix-ui'`. It also holds `Checkbox`, `RadioGroup`, `Popover`, `Select` and `Toast`, not vendored yet (§6.3). |
+| `radix-ui`, `class-variance-authority` | 1.6.7, 0.7.1 | Primitives and variants under shadcn | `components/ui/` | The unified package: `import { Dialog as SheetPrimitive } from 'radix-ui'`. It also holds `Checkbox`, `RadioGroup`, `Popover` and `Select`, not vendored yet (§6.3), and `Toast`, used by `components/toaster.tsx`. |
 | `clsx`, `tailwind-merge`, `tw-animate-css` | 2.1.1, 3.7.0, 1.4.0 | `cn()`; enter and exit animations | `lib/cn.ts`; `app/globals.css` (CSS only) | |
 | `@phosphor-icons/react` | 2.1.10 | Icons on controls | `app/`, `components/` | Server Components import from `@phosphor-icons/react/ssr`. Use the `…Icon` names. `weight="duotone"`; size with `size-*`. |
 | `server-only` | 0.0.1 | Keeps server modules out of the browser | server modules (§2.5) | Empty in Vitest and under `tsx --conditions=react-server`. |
@@ -78,7 +78,7 @@ If one is needed, raise an `@dev` question in `PROGRESS.md` with the concrete pr
 | Not used | Use instead | Why |
 |---|---|---|
 | Other UI kits (MUI, Chakra, Mantine, Ant, daisyUI); other chart libraries | shadcn/ui (§6.3); shadcn `chart` (Recharts), `Progress`, server-drawn columns | One design system, its source in the repository, one look |
-| Toast libraries | Radix `Toast` from the installed `radix-ui`, when the toast of `04-UX.md` §2 is first built | The pinned shadcn's toast is `sonner`, which also pulls `next-themes` |
+| Toast libraries | Radix `Toast` from the installed `radix-ui`, in `components/toaster.tsx` | The pinned shadcn's toast is `sonner`, which also pulls `next-themes` |
 | Form libraries; client data libraries (TanStack Query, SWR, Redux, Zustand); tRPC, GraphQL, axios | Native forms, Server Actions and Zod; Server Components and `refresh()`; `fetch` inside adapters | Data and validation live on the server; no internal API |
 | Prisma, TypeORM; Auth.js, Better Auth, Passport | Mongoose; iron-session and argon2 | |
 | moment, date-fns, dayjs, luxon; lodash, ramda | `Intl` in `lib/format.ts` and `lib/domain/time.ts`; plain TypeScript | Built in |
@@ -260,7 +260,7 @@ Imports `zod` only. Messages are written for the person on screen. Form strings 
 
 - `Field` wraps a primitive control in its `<label>`, with the label text first and the hint and errors below.
 - The form submits through `startTransition` in `onSubmit`, not `<form action>`, which clears every field after an error. The button stays disabled until hydration and the form is `method="post"`, so a password never lands in a URL. While it runs, the fields sit in a disabled `<fieldset>` and the button spins.
-- `replaceOnSuccess` swaps the form for its success state (`FormDialog` always sets it); otherwise success is an inline `Alert`. `submitVariant="destructive"` for what cannot be undone; `confirm` asks first through `ConfirmSubmit`; `fullWidth` on sign-in forms. An action that answers `{ message }` says what it did in place of `successMessage` ("3 people added.").
+- `replaceOnSuccess` swaps the form for its success state (`FormDialog` always sets it); otherwise success is an inline `Alert`. `submitVariant="destructive"` for what cannot be undone; `confirm` asks first through `ConfirmSubmit`; `fullWidth` on sign-in forms. An action that answers `{ message }` says what it did in place of `successMessage` ("3 people added."). `undo` says it in a toast with the way back, in place of a confirm.
 
 ### 3.9 Job — `lib/queue.ts` `queueInternalMarks`, `queueRecompute`; `requestRecompute` in `app/(app)/courses/[offeringId]/marks/actions.ts`; `worker/jobs/mail.ts` `run`, `startMailWorker`; `worker/index.ts`
 
@@ -631,7 +631,7 @@ Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`
 | A full-screen editor | UX-06 | A route of its own: the builder (`…/assessments/[aid]/edit`, `/tests/[aid]/edit`); the attempt in `(attempt)` | Built |
 | Settings | UX-11 | One page: a section list and one `Section` with Edit | Today a page per key (§4.7); M20 |
 | Notifications from the bell; menus; hints | UX-13 | A popover; `RowMenu` on `ui/dropdown-menu`; `ui/tooltip` | `popover` missing (shadcn 4.21.4's needs only `radix-ui`); the bell links to `/notifications` |
-| A toast after an action, with Undo | UX-26, UX-27 | Radix `Toast` from the installed `radix-ui` (§1.4) | Missing |
+| A toast after an action, with Undo | UX-26, UX-27 | `undo` on `ActionForm` and on a `RowMenu` action, shown by `Toaster` on Radix `Toast` | Built in M20 T15 |
 | A banner for a page-wide problem | `04-UX.md` §2 | `ui/alert` | Built |
 
 **Controls** (`04-UX.md` §3, UX-15):
@@ -688,24 +688,26 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `course-cover`, `offering-card` (server) | `CourseCover`, `coverTone`; `OfferingCard` | A class's cover tile; a class card | Cover: classroom layout, in `OfferingCard`. Card: `/courses`, `/home` |
 | `data-table` (server) | `DataTable`, `EmptyState`, `PageNav` | Large lists with an empty state and pager | About 33 routes |
 | `date-tile`, `lesson-thumb`, `progress-ring` (server) | `DateTile`; `LessonThumb`; `ProgressRing` | A date tile; a lesson's picture; a progress ring | Date: Overview, `…/live`, `…/plan`. The others: Overview, `…/content`, `…/content/[lessonId]` |
-| `file-upload` (client) | `FileUpload`; `sendFile`, `toJpeg` | Presigned upload with progress and retry; the sending and the cutting of a picture, for `PictureDrop` | `…/content`, `…/content/[lessonId]`; in `AssessmentRunner`, `CourseSyllabus` |
+| `file-upload` (client) | `FileUpload`; `sendFile`, `toJpeg`, `videoDuration` | Presigned upload with progress and retry; the parts `PictureDrop` and `lesson-uploads` use | `…/content`, `…/content/[lessonId]`; in `AssessmentRunner`, `CourseSyllabus` |
 | `filter-form` (client) | `FilterForm` | GET search box and filters | List pages; in `HandInsView`, `QuestionBank` |
 | `grade-sheet` (server), `print-button` (client) | `GradeSheetCard`; `PrintButton` | A printable grade sheet; prints the page | `/admin/exams/[batchId]/[studentId]`, `/results`; printing also `…/outcomes`, `/reports/attainment`, `/people/sheet` |
 | `grading-view`, `hand-ins` (server); `suggest-marks` (client) | `GradingPage`; `HandInsView`; `SuggestMarks` | Grading one hand-in; the hand-ins to grade; the AI mark suggestion, which fills the form and counts only when the grader saves. **`suggest-marks` is new to this list** | `…/assessments/[aid]/grade` and `…/grade/[submissionId]`, the same under `/tests/[aid]`; the suggestion in `GradingPage` |
 | `intent-link`, `link-spinner` (client); `preload`, `page-skeleton` (server) | `IntentLink`; `LinkSpinner`; `Preload`; `PageSkeleton` | A link that pre-loads on intent; a pending link's spinner; a pre-loadable region; the skeleton (§6.5) | Link: in `AppNav`, `DataTable`, `OfferingCard`, `TabNav`. Spinner: `/admin`, `/admin/settings`, `/catalog`, `/home`, Overview, `…/content`, `…/content/[lessonId]`, `…/live`, and in `AppNav`, `OfferingCard`, `TabNav`. Preload: the 16 regions. Skeleton: `(app)` layout, the slow pages |
+| `lesson-uploads` (client) | `LessonUploads`, `LessonDrop`; `addLessons`, `purposeOf`, `NOT_A_LESSON`, `LESSON_FILES` | M20 T15: files that become lessons, sent one after another while the person moves about the app; their panel; the drop on the whole page | Classroom layout, `…/content`; in `NewCourseDialog` |
 | `live-monitor` (server) | `LiveMonitor` | Live monitor of a running test | `…/assessments/[aid]/monitor`, `/tests/[aid]/monitor` |
 | `live-room`, `whiteboard`, `video-player` (client); `room-notice`, `recording-list` (server) | `LiveRoom`; `Whiteboard`; `VideoPlayer`; `RoomNotice`; `RecordingList` | The live room; its Excalidraw board (dynamic); native `<video>` with progress beacons; a room-state notice; saved recordings | Room and notice: the class room, `/m/[token]`, `/meetings/[meetingId]/room`. Recordings: `…/live/[sessionId]`, `/meetings/[meetingId]`. Player: `…/content/[lessonId]`, in `RecordingList` |
 | `meeting-dialog` (server), `meeting-people` (client) | `MeetingDialog`; `MeetingPeople` | Schedules or edits a meeting; its people field | `/meetings`, `/meetings/[meetingId]` |
 | `page-header`, `page-icon`, `section` (server) | `PageHeader`; `PageIcon`, `pageIcons`, `PageIconName`; `Section`, `Fact` | Title, mark, description, actions; the page marks; a titled section and a label-value line | Most pages |
 | `password-input` (client) | `PasswordInput` | Password with Show | `/profile`, `/login`, `/reset-password`, `/t/[token]` |
-| `new-course-dialog` (server) | `NewCourseDialog` | M20 T14: the New course modal, one field | `/courses`, `/home` |
+| `new-course-dialog` (client) | `NewCourseDialog` | M20 T14: the New course modal, one field and, if wanted, the files of its first lessons (T15) | `/courses`, `/home` |
 | `people-picker` (client) | `PeoplePicker` | Finds and picks people; where one is asked for, another replaces them | `/admin/offerings`, `…/people`, `/people` |
 | `picture-drop` (client) | `PictureDrop` | M20 T14: a picture changed where it is shown, by a camera button or a drop (04-UX) | Classroom layout (the cover); Settings (the logo, T17) |
 | `rich-text-editor`, `rich-text-editor-tiptap` (client); `rich-text-view` (server) | `RichTextEditor`; `TiptapEditor`; `RichTextView` | Loads the editor on demand; the editor; renders stored rich text | Editor: `…/content`, `…/content/[lessonId]`, `…/plan`, project pages, builder, runner, `QuestionDialog`. View: `…/content/[lessonId]`, `…/plan`, attempt, builder, overview, `GradingPage` |
-| `row-menu` (client) | `RowMenu`, `RowMenuItem` | A row's ⋮ menu | Classroom layout, `/admin/offerings`, `…/content`, `…/content/[lessonId]`, `…/live`, `…/people`, `…/plan`; in builder, `AssessmentLists`, `CourseOutcomes`, `CourseSyllabus`, `LiveMonitor`, `QuestionBank` |
+| `row-menu` (client) | `RowMenu`, `RowMenuItem` | A row's ⋮ menu, with the likeliest action as a button before it where there is one | Classroom layout, Overview, `/admin/offerings`, `…/content`, `…/content/[lessonId]`, `…/live`, `…/people`, `…/plan`; in builder, `AssessmentLists`, `CourseOutcomes`, `CourseSyllabus`, `LiveMonitor`, `QuestionBank` |
 | `settings-tables` (client) | `GradeScaleEditor`, `LanguagesEditor` | Table editors in settings | `/admin/settings/[key]` |
 | `sortable-list` (client) | `SortableList` | Reorder by drag, keyboard or menu | `…/content`, builder, `CourseSyllabus` |
 | `tab-nav` (client) | `TabNav` | Tabs of a course and of Reports | Classroom layout, reports layout |
+| `toaster` (client) | `Toaster`; `useUndo`, `bodyOf`, `Undo` | M20 T15: what was done, with Undo, at the foot of the screen for 8 seconds | `(app)` layout; in `ActionForm`, `RowMenu` |
 | `test-results` (server), `test-file-button` (server) | `TestResultsView`; `TestFileButton` | A test's results; asks for and downloads a results file | `…/assessments/[aid]/results`, `/tests/[aid]/results`; the button also in `AssessmentOverview` |
 
 Not components (primitives, markup and the `surface` utilities): stat tiles, Home's cards and rows, badges, empty states, the task board, notification lists.

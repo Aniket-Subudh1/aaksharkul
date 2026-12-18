@@ -13,6 +13,7 @@ import {
 import { CheckCircleIcon, CircleNotchIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ConfirmSubmit } from '@/components/confirm-submit';
+import { useUndo, type Undo } from '@/components/toaster';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { TAB_WORKSPACE, type ActionResult } from '@/lib/errors';
@@ -44,6 +45,7 @@ export function ActionForm({
   iconOnly = false,
   fullWidth = false,
   confirm,
+  undo,
   replaceOnSuccess = false,
   keepValues = false,
   onNext,
@@ -63,6 +65,8 @@ export function ActionForm({
   fullWidth?: boolean;
   // Asks first: the submit button opens a dialog and only its confirm button submits the form.
   confirm?: { title: string; message: string };
+  // Said once it is done, with the way back (UX-27); then it needs no confirm.
+  undo?: Undo;
   replaceOnSuccess?: boolean;
   // Leaves the fields as typed after a success the caller answers by asking for more (T7b: the code, then the name).
   keepValues?: boolean;
@@ -74,11 +78,13 @@ export function ActionForm({
   children?: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
+  const showUndo = useUndo();
   const [state, formAction, pending] = useActionState<Result, FormData>(async (_prev, fd) => {
     const result = await action(fd);
     if (result.ok) {
       if (!keepValues) form.current?.reset();
       onSuccess?.(result.data);
+      if (undo) showUndo(undo);
       // Without a caller that handles it (FormDialog), `next` opens as a page load of its own: entering a workspace
       // (M19) must not reuse anything the browser or the action's own request read before.
       const next = nextOf(result.data);

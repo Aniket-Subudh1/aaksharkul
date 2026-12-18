@@ -33,44 +33,61 @@ test('faculty builds a module, reorders it from the keyboard and publishes a vid
   const faculty = await signedIn(browser, 'faculty1@seed.example.test');
   await faculty.getByRole('tab', { name: 'Lessons' }).click();
 
-  // M03b builder: modules on the left, the chosen module's lessons on the right.
+  // M20 T15: every module is a card, one open at a time.
   const unit = `Unit ${run}`;
-  await faculty.getByRole('link', { name: 'Add', exact: true }).click();
+  await faculty.getByRole('link', { name: 'Add a module' }).click();
   const moduleDialog = faculty.getByRole('dialog', { name: 'Add a module' });
   await moduleDialog.getByLabel('Module name').fill(unit);
   await moduleDialog.getByRole('button', { name: 'Add module' }).click();
   await expect(moduleDialog).toBeHidden();
 
-  // AC-M03b-1: the new module (last) moves up one place from the keyboard alone, and stays there after a reload. The
-  // page first settles: closing the dialog rewrites the URL and refreshes the list under a drag that started meanwhile.
+  // AC-M03b-1: the new module (last) moves up one place from its menu, which the keyboard reaches.
+  const order = () => faculty.locator('h3 a[href*="?module="]').allInnerTexts();
+  const last = (await order()).length - 1;
+  expect((await order()).findIndex((text) => text.includes(unit))).toBe(last);
+  const menu = faculty.getByRole('button', { name: `Actions for ${unit}` });
+  await menu.focus();
+  await menu.press('Enter');
+  await faculty.getByRole('menuitem', { name: 'Move up' }).press('Enter');
+  await expect.poll(async () => (await order()).findIndex((text) => text.includes(unit))).toBe(last - 1);
+
+  await faculty.locator('h3 a[href*="?module="]').filter({ hasText: unit }).click();
+  await expect(faculty.getByRole('link', { name: unit })).toHaveAttribute('aria-expanded', 'true');
+
+  // Two links, then the second goes first: dragged from the keyboard alone, and it stays there after a reload.
+  for (const name of ['Arrays', 'Strings']) {
+    await faculty.getByRole('link', { name: 'Add a link' }).click();
+    const link = faculty.getByRole('dialog', { name: 'Add a link' });
+    await link.getByRole('textbox', { name: 'Link' }).fill('https://example.com/notes');
+    await link.getByLabel('Title').fill(`${name} ${run}`);
+    await link.getByRole('button', { name: 'Add lesson' }).click();
+    await expect(link).toBeHidden();
+  }
   await faculty.reload();
   // The drag help and its live region are added once the page is interactive; a key pressed before then is lost.
   await expect(faculty.locator('[id^="DndLiveRegion"]').first()).toBeAttached();
-  // The module links; the "Add" link above them carries `?module=` too, with `new=module`.
-  const order = () => faculty.locator('aside a[href*="?module="]:not([href*="new="])').allInnerTexts();
-  const before = await order();
-  const last = before.findIndex((text) => text.includes(unit));
-  expect(last).toBe(before.length - 1);
-  const handle = faculty.getByRole('button', { name: `Move module: ${unit}` });
+  const handles = faculty.getByRole('button', { name: /^Move lesson: / });
+  const handle = faculty.getByRole('button', { name: `Move lesson: Strings ${run}` });
   // Each step waits for what a screen reader is told, so no key arrives before the drag has started.
-  const told = (text: RegExp) => expect(faculty.getByRole('status').filter({ hasText: text })).toHaveCount(1);
+  const told = (text: RegExp, timeout = 5_000) =>
+    expect(faculty.getByRole('status').filter({ hasText: text })).toHaveCount(1, { timeout });
   await handle.focus();
   await handle.press('Space');
-  await told(new RegExp(`${unit} is over position ${before.length} of ${before.length}`));
-  await faculty.keyboard.press('ArrowUp');
-  await told(new RegExp(`${unit} is over position ${before.length - 1} of`));
+  await told(/Strings \d+ is over position 2 of 2/);
+  // The arrows are listened to a moment after Space; pressed again on the first row, the key changes nothing.
+  await expect(async () => {
+    await faculty.keyboard.press('ArrowUp');
+    await told(/Strings \d+ is over position 1 of 2/, 1_000);
+  }).toPass({ timeout: 10_000 });
   await faculty.keyboard.press('Space');
-  await told(new RegExp(`${unit} dropped at position ${before.length - 1} of`));
+  await told(/Strings \d+ dropped at position 1 of 2/);
   await expect(async () => {
     await faculty.reload();
-    expect((await order()).findIndex((text) => text.includes(unit))).toBe(last - 1);
+    await expect(handles.first()).toHaveAccessibleName(`Move lesson: Strings ${run}`, { timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
 
-  await faculty.locator('aside a[href*="?module="]').filter({ hasText: unit }).click();
-  await expect(faculty.getByRole('heading', { name: unit })).toBeVisible();
-  await faculty.getByRole('button', { name: 'Add lesson' }).click();
-  await faculty.getByRole('menuitem', { name: 'Video' }).click();
-  const lessonDialog = faculty.getByRole('dialog', { name: 'Add a video lesson' });
+  await faculty.getByRole('link', { name: 'Add a video' }).click();
+  const lessonDialog = faculty.getByRole('dialog', { name: 'Add a video' });
   const title = `Pointers ${run}`;
   await lessonDialog.getByLabel('Title').fill(title);
   // AC-M02-01: the browser sends the file straight to object storage with a presigned PUT.
@@ -81,7 +98,7 @@ test('faculty builds a module, reorders it from the keyboard and publishes a vid
 
   const row = faculty.getByRole('listitem').filter({ hasText: title });
   await expect(row.getByText('Draft')).toBeVisible();
-  await faculty.getByRole('button', { name: 'Publish all' }).click();
+  await faculty.getByRole('button', { name: `Publish all: ${unit}` }).click();
   await expect(row.getByText('Published')).toBeVisible();
   // AC-M03b-2: the worker takes a frame of the new video as its thumbnail.
   await expect(async () => {

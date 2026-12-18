@@ -457,6 +457,7 @@ The approved plan named five items for a solo teacher; Tests is on for an Indivi
 | Pattern | Modal, small (UX-04, 04-UX §2) |
 | Title, help | **New course** · "Give it a name. You can change it later and add everything else inside." |
 | Field | **Course title**: text box (UX-15), required, 3–160 characters; placeholder "For example: Spoken English in 30 days" (UX-17) |
+| First lessons (optional) | A drop area for videos and PDFs, several at once, with the list of what was chosen (approved with version 2 of the mock-ups). Each file becomes a draft lesson of Module 1, named after its file, in the order given. They are sent once the course is made, while the teacher goes on working: nothing is stored for a course nobody made |
 | Button | **Create course** (UX-25); on success the course opens (UX-26) |
 | Errors beside the field (UX-19) | "Enter a title of at least 3 characters." · "Use at most 160 characters." |
 | Errors at the top | With `structure` on: "In this workspace, courses are set up from the catalogue." · no `courses.create`: "You do not have access to this action." |
@@ -491,12 +492,13 @@ Learner: **Start here** or **Resume** with the next step; "4 of 12 steps done"; 
 
 ### 7.7 Lessons — `/courses/[offeringId]/content` (live, as today)
 
-- Pattern: page, modules on the left, the chosen module's steps on the right (today's builder layout). A new course has **Module 1**, so the empty state is: "No lessons yet. Add the first lesson to Module 1." with **Add lesson** (UX-28).
-- **Add lesson** ▾: **Video**, **PDF notes**, **Link**, **Quiz** (only with `assessments`). No other change to the menu's look.
+- Pattern (approved with version 2 of the mock-ups, 18 Dec 2026): page; every module is a card that opens in place to its steps, one open at a time (`?module=`, `none` for all closed), and **Add a module** under the last. A card says its number, name, "2 of 5 published" and **Publish all**, and, open, what is included. Modules are put in order from their ⋮, steps by their handle or their ⋮.
+- Four buttons beside the title, not a menu: **+ Video**, **+ PDF**, **+ Link**, **+ Quiz** (only with `assessments`), each into the open module. A new course has **Module 1**, open and empty: "No lessons yet" with the same ways to begin (UX-28).
+- **Files dropped anywhere** on the page, or chosen several at once, become draft lessons of the open module, named after their files, one after another in the order given. A small panel at the foot of the screen shows each file's progress, with **Retry** and **Remove**; it stays while the teacher moves about the app, and leaving the site meanwhile is asked about.
 - **Add a video** (modal, medium): **Video file** drop area with Browse, name, size and progress (UX-15); **Title** text box, filled from the file name without its extension and changeable (UX-20); **Module** dropdown, shown only when the run has two or more modules (UX-15, 5–15 options; 40 at most, so a searchable dropdown is not needed); **More options** (one level, UX-05): **Description** (rich text, optional), **Thumbnail** (drop area, optional), **PDF notes** (drop area, up to 5, optional). Button **Add lesson**. **Add PDF notes** and **Add a link** are the same with **PDF file** or **Link** (text box with the URL keyboard, "The full address, starting with https://").
 - **Add a quiz** (modal, small): **Title** text box; **Module** dropdown as above. Button **Create quiz**; on success the builder opens (UX-26: a place to work in).
-- A quiz step's row: a quiz mark, title, "Quiz", status label (no question count: the lesson tree is a server cache that question edits do not expire); it links to the quiz's page (learner) or its builder (teacher). Row ⋮ for a published quiz step: **Unpublish** and **Delete** disabled with "A published quiz stays published: students may have answered it." (UX-03).
-- **Unpublish** of a video, PDF or link happens at once with "“Lesson 1 greetings” unpublished. **Undo**" (UX-27); **Delete** keeps its confirm (the file is removed for good).
+- A quiz step's row: a quiz mark, title, "Quiz", status label (no question count: the lesson tree is a server cache that question edits do not expire); it links to the quiz's page (learner) or its builder (teacher). A draft step has **Publish** in its row. Row ⋮ for a published quiz step: **Unpublish** and **Delete** disabled with "A published quiz stays published: students may have answered it." (UX-03).
+- **Unpublish** of a video, PDF or link, or of all a module holds, happens at once with "“Lesson 1 greetings” unpublished. **Undo**" (UX-27); **Delete** keeps its confirm (the file is removed for good).
 - Learner: unchanged, with quiz steps in order and "Done" after a hand-in.
 - The lesson page `/content/[lessonId]` (teacher: read-only sections with Edit modals, the full-screen lesson editor of UX-06) is unchanged, except that a quiz step's id redirects to its builder (teacher) or its page (learner).
 
@@ -721,7 +723,7 @@ Ids use `-`, never `:` (03 §4.5); M19 §8.7's example uses `:` (§19 Q12).
 
 ### 8.6 Undo
 
-`ActionForm` and `RowMenu` take `undo: { label, action, fields }`. After the action succeeds they show "<what happened>. **Undo**" in a `role="status"` line where the change was made, for 8 seconds; **Undo** runs the reverse action, which checks access like any action. Used for: dropping a student (reverse: `setEnrollmentStatus` active), deleting an announcement or a notice (`restoreAnnouncement`), taking someone out of a group (`addToGroup`), hiding a question (`showQuestion`), unpublishing a video, PDF or link (`setLessonPublished` true). Confirms stay only where nothing can undo (UX-27): deleting a lesson or a module, publishing a course, a new join link.
+`ActionForm` and `RowMenu` take `undo: { message, action, fields }`. After the action succeeds they show "<what happened>. **Undo**" in a toast at the foot of the screen for 8 seconds (`components/toaster.tsx`, in the `(app)` layout): the row it was about may be gone, so it cannot say so itself. It waits while it is pointed at or focused, F8 takes the keyboard to it, it can be reached over an open side panel, and it says why when the way back is refused. **Undo** runs the reverse action, which checks access like any action. Used for: dropping a student (reverse: `setEnrollmentStatus` active), deleting an announcement or a notice (`restoreAnnouncement`), taking someone out of a group (`addToGroup`), hiding a question (`showQuestion`), unpublishing a video, PDF or link (`setLessonPublished` true) or a module's (the same steps again). Confirms stay only where nothing can undo (UX-27): deleting a lesson or a module, publishing a course, a new join link.
 
 ## 9. Integrations
 
@@ -846,7 +848,7 @@ Used by: the menu (People item), the course header, the People tab's title and *
 - **Seeing it as a student** reads with the teacher's own rights and writes nothing; its paper never becomes an attempt. It is refused to anyone who may not already see the course or the test.
 - **Deleting a workspace** is possible only while nothing of a student is in it, and needs the Owner's password.
 - **Completion.** Never set by a request: the beacon's guard against inflated progress stays; a quiz step completes only through a server-side hand-in.
-- **Undo** runs an ordinary action with its own checks; nothing is trusted from the status line.
+- **Undo** runs an ordinary action with its own checks; nothing is trusted from the toast.
 - **Personal data.** Collected only when the module that needs it is on (01 §7.1): no roll number without `structure`. DPDP duties (notice, consent, children) land in M26 (LCH-04), before 13 May 2027.
 
 ## 12. Performance and cost
@@ -937,7 +939,7 @@ Database, then rules, then server, then the owner's approval of the mock-ups, th
 
 **T14.** `NewCourseDialog` wraps `FormDialog`; its `next` opens the course. `SidePanel` wraps the `sheet` primitive (480 px; full width on a phone) and opens from a search parameter (UX-14). My courses drops `'use cache: private'` and begins with `await connection()`.
 
-**T15.** Undo lives in `ActionForm` and `RowMenu` (§8.6); no toast library is added. The file name fills **Title** in the browser when a file is chosen.
+**T15.** Undo lives in `ActionForm` and `RowMenu` (§8.6), shown by Radix `Toast` from the installed `radix-ui`: no library is added. The file name fills **Title** in the browser when a file is chosen.
 
 **T16.** `PeoplePicker` shows the chosen people as a list with **Remove**; the offerings page (M24) gets the same look without other changes. The join page copies `/t/[token]`'s layout.
 

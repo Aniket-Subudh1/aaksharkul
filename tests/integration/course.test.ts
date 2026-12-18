@@ -51,7 +51,7 @@ async function newCourse(title = 'Spoken English in 30 days') {
   const offeringId = made.data.next.split('/').at(-1) ?? '';
   const offering = await Offering.findById(offeringId).lean();
   if (!offering) throw new Error('no run');
-  return { teacher, offeringId, offering };
+  return { teacher, offeringId, offering, made: made.data };
 }
 
 const publishedLink = (offering: { _id: Types.ObjectId; modules: { _id: Types.ObjectId }[] }) =>
@@ -92,7 +92,9 @@ describe('a course made from its title', () => {
 // M20 T5 (SMP-02).
 describe('createCourse', () => {
   it('makes the course and its one run from a title, and audits it', async () => {
-    const { teacher, offeringId, offering } = await newCourse();
+    const { teacher, offeringId, offering, made } = await newCourse();
+    // Where files chosen with the title become its first lessons.
+    expect(made).toEqual({ next: `/courses/${offeringId}`, offeringId, moduleId: String(offering.modules[0]._id) });
     expect(offering).toMatchObject({
       title: 'Spoken English in 30 days',
       category: 'skill',

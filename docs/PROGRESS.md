@@ -25,7 +25,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3. Left: Integrations (Q15) |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
-| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 and T14 are done |
+| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13, T14 and T15 are done |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -1396,3 +1396,26 @@ Two faults of earlier M20 tasks, not yet pushed, found and put right, each with 
 **Open questions** — none.
 
 **Verification** — `npm run check` (types, lint with the 2 known warnings, formatting, unit): 841 of 841. `npm run test:integration`: 650 of 650. `npm run build:e2e`, then `npm run test:e2e` on a fresh local database: 41 passed, 4 failed, the four that cannot pass on this machine (an AI key is set here; no object storage for the video and the certificate; no media server for the live class). Uploading was checked with storage simulated in the browser (refused, retried, uploaded, cancelled), not against real storage. Looked at at 1440, 834 and 390: a new teacher's whole journey, and a university teacher's and student's course; nothing too wide, no error in the console. Database reads for a student's page (`node tests/load/page-cost.mjs`, 100 views each), after T4 and now: Home 24.6 → 24.3, My courses 17 → 16, Overview 17 → 17.2 with the announcements, Lessons 13 → 13, Assessments 14 → 14, Notifications 10 → 10, Tests 11 → 11.
+
+### 2026-12-18 · M20/T15 · Claude Code
+
+**Created** — The Lessons tab as approved, and Undo (SMP-07, SMP-02, SMP-06).
+- **Lessons** (`courses/[offeringId]/content/page.tsx`): every module is a card that opens in place, one at a time, with "2 of 5 published", **Publish all** and what is included. **+ Video**, **+ PDF**, **+ Link** and **+ Quiz** stand beside the title; a draft step has **Publish** in its row. A lesson's modal asks for the file first and takes the title from its name; the module only where there are two or more; the rest is under More options.
+- **A quiz between lessons**: **Add a quiz** makes the step and opens its builder; its row opens the builder (teacher) or the quiz (student); the step's own address redirects there (`content/[lessonId]/page.tsx`). A published one keeps Unpublish and Delete disabled, with the reason.
+- **Several files at once** (new: `components/lesson-uploads.tsx`): dropped anywhere on the page, chosen together, or given with New course (`components/new-course-dialog.tsx`; `createCourse` now answers with the course and its module), they become draft lessons in their order, named after their files (`lessonTitle`, `lib/domain/uploads.ts`). A small panel shows each one's progress, with Retry and Remove, while the teacher moves about the app.
+- **Undo** (new: `components/toaster.tsx`; `undo` on `ActionForm` and `RowMenu`): unpublishing a lesson or a whole module, and deleting an announcement, which the Overview and its panel now offer. Radix `Toast` from the installed `radix-ui`; no library added.
+- `components/sortable-list.tsx` (the handle may stand after the row), `components/file-upload.tsx` (`videoDuration`, and a title filled from the file's name), `lib/data/content.ts` (a quiz step's quiz; whether the course is a draft).
+- Tests: J5 and the files of New course in `simple-course.spec.ts`; `content.spec.ts` follows the new page; `uploads.test.ts`, `course.test.ts`.
+- Documents: M20 §7.4, §7.7, §8.6; 03 §1, §3.8, §6.3, §6.4.
+
+Two faults found on the way and put right, each held by a browser test:
+- **Undo could not be reached by keyboard or screen reader while a side panel was open**: a panel hides the rest of the page from them. The toast now stays reachable.
+- **Dropping files on Lessons did nothing after making a course**: the closed New course box stays in the page, hidden, and counted as an open modal. Only what can be seen counts now.
+
+**Not done** — J5's last part, a student taking the quiz step in the browser: with the join page in T16, which brings the student. On a phone the panel of files shows no share for a file the phone is still copying from its cloud: the browser does not tell.
+
+**Assumptions** — Files chosen with a new course are sent once the course is made, where the drawing shows them being sent while the box is open: nobody waits, and nothing is stored for a course nobody made. Modules are put in order from their ⋮ menu, without a handle, as drawn.
+
+**Open questions** — none.
+
+**Verification** — `npm run check` (types, lint with the 2 known warnings, formatting, unit): 847 of 847. `npm run test:integration`: 650 of 650. `npm run check:bundle`: clean. `npm run build:e2e`, then `npm run test:e2e` on a fresh local database: 42 passed, 4 failed, the four that cannot pass on this machine (an AI key is set here; no object storage for the video and the certificate; no media server for the live class). So adding a video is checked up to its upload, and the files that become lessons with storage simulated in the browser, not against real storage. Looked at at 1440, 834 and 390: a teacher's whole way through Lessons; nothing too wide. `node tests/load/page-cost.mjs` (100 views each, a student): Lessons 13 reads, as before; the Overview 14 once a course's facts are in the cache and 22 at its first visit (17.2 in T14 was a mix of both); the others as in T14.

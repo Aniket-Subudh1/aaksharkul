@@ -1,10 +1,10 @@
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowRightIcon, PlayIcon, PlusIcon, VideoCameraIcon } from '@phosphor-icons/react/ssr';
+import { ArrowRightIcon, PlayIcon, PlusIcon, TrashIcon, VideoCameraIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { renameCourse } from '../actions';
-import { postAnnouncement } from './actions';
+import { deleteAnnouncement, postAnnouncement, restoreAnnouncement } from './actions';
 import { Field, FieldErrors } from '@/components/action-form';
 import { Sparkline, StatTile } from '@/components/charts';
 import { Checklist } from '@/components/checklist';
@@ -19,6 +19,7 @@ import { PageIcon } from '@/components/page-icon';
 import { ProgressRing } from '@/components/progress-ring';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { RichTextView } from '@/components/rich-text-view';
+import { RowMenu } from '@/components/row-menu';
 import { Section } from '@/components/section';
 import { SidePanel } from '@/components/side-panel';
 import { Badge } from '@/components/ui/badge';
@@ -162,7 +163,10 @@ async function Overview({
                 post.id === announcement && 'bg-muted rounded-xl p-4',
               )}
             >
-              <h3 className="text-base font-semibold">{post.title}</h3>
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="text-base font-semibold">{post.title}</h3>
+                {post.canDelete && <PostMenu post={post} />}
+              </div>
               <p className="text-muted-foreground text-sm">
                 {post.author} · {formatDateTime(post.createdAt)}
               </p>
@@ -314,6 +318,27 @@ function JoinCard({ url, open, draft, base }: { url: string; open: boolean; draf
   );
 }
 
+// Deleted at once, with the way back: the e-mail already sent stays sent.
+function PostMenu({ post }: { post: AnnouncementRow }) {
+  const fields = { announcementId: post.id };
+  return (
+    <RowMenu
+      label={post.title}
+      items={[
+        {
+          kind: 'action',
+          label: 'Delete',
+          icon: <TrashIcon />,
+          destructive: true,
+          action: deleteAnnouncement,
+          fields,
+          undo: { message: 'Announcement deleted.', action: restoreAnnouncement, fields },
+        },
+      ]}
+    />
+  );
+}
+
 function Announcements({
   posts,
   base,
@@ -368,14 +393,19 @@ function Announcements({
       ) : (
         <ul className="grid divide-y">
           {posts.rows.map((post) => (
-            <li key={post.id} className="py-3 first:pt-0 last:pb-0">
-              <Link href={`${base}?announcement=${post.id}`} scroll={false} className="group grid gap-0.5">
+            <li key={post.id} className="flex items-start gap-2 py-3 first:pt-0 last:pb-0">
+              <Link
+                href={`${base}?announcement=${post.id}`}
+                scroll={false}
+                className="group grid min-w-0 flex-1 gap-0.5"
+              >
                 <span className="text-[0.9375rem] font-semibold group-hover:underline">{post.title}</span>
                 <span className="text-muted-foreground line-clamp-2 text-sm">{plainText(post.body)}</span>
                 <span className="text-muted-foreground mt-0.5 text-[0.8125rem]">
                   {post.author} · {formatDateTime(post.createdAt)}
                 </span>
               </Link>
+              {post.canDelete && <PostMenu post={post} />}
             </li>
           ))}
         </ul>

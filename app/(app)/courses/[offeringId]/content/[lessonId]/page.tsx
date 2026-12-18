@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { notFound, redirect } from 'next/navigation';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -64,6 +65,7 @@ import {
 } from '@/lib/data/content';
 import { getSettings } from '@/lib/data/settings';
 import { cn } from '@/lib/cn';
+import { assessmentPath } from '@/lib/domain/test-links';
 import { formatBytes, formatDate, formatDateTime, formatDuration, formatPct } from '@/lib/format';
 import { MAX_NOTES, type LessonKind } from '@/lib/schemas/content';
 
@@ -90,6 +92,12 @@ async function LessonView({ params }: { params: PageProps<'/courses/[offeringId]
     getSettings('lessons'),
     getMyProgress(offeringId),
   ]);
+  // M20 (SMP-07): a quiz between lessons has pages of its own; a link to the step leads there.
+  const quizId = content.modules.flatMap((m) => m.lessons).find((l) => l.id === lesson.id)?.assessmentId;
+  if (quizId) {
+    if (content.access === 'build') notFound();
+    redirect(`${assessmentPath(offeringId, quizId)}${content.canTeach ? '/edit' : ''}`);
+  }
   if (content.access === 'learn') {
     return (
       <Player
@@ -181,9 +189,10 @@ function Editor({ lesson, content, activity }: { lesson: LessonDetail; content: 
                 submitVariant={lesson.published ? 'outline' : 'default'}
                 submitIcon={lesson.published ? <EyeSlashIcon /> : <EyeIcon />}
                 {...(lesson.published && {
-                  confirm: {
-                    title: 'Unpublish this lesson?',
-                    message: 'Students stop seeing it right away. Their progress on it is kept.',
+                  undo: {
+                    message: `“${lesson.title}” unpublished.`,
+                    action: setLessonPublished,
+                    fields: { offeringId, lessonId: lesson.id, published: 'true' },
                   },
                 })}
               >

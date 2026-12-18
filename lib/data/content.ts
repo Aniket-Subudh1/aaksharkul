@@ -3,7 +3,14 @@ import { cache } from 'react';
 import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
-import { activeEnrolment, builds, contentAccess, enrolledOfferingIds, type ContentAccess } from '@/lib/auth/access';
+import {
+  activeEnrolment,
+  builds,
+  contentAccess,
+  enrolledOfferingIds,
+  offeringFacts,
+  type ContentAccess,
+} from '@/lib/auth/access';
 import { hasModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
@@ -26,6 +33,8 @@ export type ContentLesson = {
   thumb: string | null;
   notes: number;
   transcode: 'pending' | 'ready' | 'failed' | null;
+  // M20 (SMP-07): a quiz step's quiz, which is where the step opens.
+  assessmentId: string | null;
   // Learner only: the viewer's own progress.
   progressPct: number;
   completed: boolean;
@@ -37,6 +46,8 @@ export type Content = {
   access: ContentAccess;
   // Admin and the offering's faculty manage modules and lessons; a head of department only looks.
   canTeach: boolean;
+  // Not published yet: its header asks for that first.
+  draft: boolean;
   category: 'ugc' | 'skill';
   modules: ContentModule[];
 };
@@ -64,6 +75,7 @@ async function readLessonTree(workspaceId: string, offeringId: string) {
           frameKey: 1,
           transcode: 1,
           attachments: 1,
+          assessmentId: 1,
         },
       )
         .sort({ moduleId: 1, order: 1 })
@@ -87,6 +99,7 @@ async function readLessonTree(workspaceId: string, offeringId: string) {
         // Lessons saved before M03b have no `attachments` (a lean read applies no default).
         notes: lesson.attachments?.length ?? 0,
         transcode: lesson.transcode ?? null,
+        assessmentId: lesson.assessmentId ? String(lesson.assessmentId) : null,
       })),
     };
   });
@@ -106,8 +119,9 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
   // Someone whose roles give no permission is most likely a learner here, so their progress is asked for beside the
   // access check (and thrown away if the check refuses them or finds they teach).
   const onlyLearns = viewer.permissions.size === 0;
-  const [access, tree, early] = await Promise.all([
+  const [access, offering, tree, early] = await Promise.all([
     contentAccess(viewer, offeringId),
+    offeringFacts(offeringId),
     // An id that is not one fails the access check; it must not reach the reads, which would throw on it.
     known ? readLessonTree(await workspaceInScope(), offeringId) : null,
     known && onlyLearns ? readProgress() : null,
@@ -133,6 +147,7 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
         thumb: lesson.thumb,
         notes: lesson.notes,
         transcode: lesson.transcode,
+        assessmentId: lesson.assessmentId,
         progressPct: own?.progressPct ?? 0,
         completed: Boolean(own?.completedAt),
       };
@@ -143,6 +158,7 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
     offeringId,
     access,
     canTeach: builds(access),
+    draft: offering?.status === 'draft',
     category: tree.category,
     modules: learn ? modules.filter((m) => m.lessons.length > 0) : modules,
   };

@@ -6,6 +6,7 @@ import { createUpload } from '@/app/(app)/actions';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/cn';
+import { lessonTitle } from '@/lib/domain/uploads';
 import { formatBytes, formatDuration } from '@/lib/format';
 import { UPLOAD_PURPOSES, type UploadedFile, type UploadPurpose } from '@/lib/schemas/uploads';
 
@@ -41,9 +42,16 @@ export async function toJpeg(file: File, width: number, height: number): Promise
   return new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'picture'}.jpg`, { type: 'image/jpeg' });
 }
 
-// T2: a video's length is read in the browser from its metadata before the upload starts.
-function videoDuration(file: File): Promise<number | undefined> {
-  if (!file.type.startsWith('video/')) return Promise.resolve(undefined);
+// T2: a video's length is read in the browser from its metadata before the upload starts; without it a student's progress
+// cannot be measured, so such a video is refused.
+export async function videoDuration(file: File): Promise<number | undefined> {
+  if (!file.type.startsWith('video/')) return undefined;
+  const seconds = await readDuration(file);
+  if (!seconds) throw new Error('This video could not be read. Export it again as MP4 and upload that file.');
+  return seconds;
+}
+
+function readDuration(file: File): Promise<number | undefined> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
@@ -92,6 +100,7 @@ export function FileUpload({
   required = false,
   max,
   initial = [],
+  titles,
   onChange,
 }: {
   name: string;
@@ -103,6 +112,8 @@ export function FileUpload({
   max?: number;
   // M04: files saved before (an answer being resumed), shown as uploaded.
   initial?: UploadedFile[];
+  // The form's field that takes the file's name until someone types in it (UX-20).
+  titles?: string;
   // M04: the uploaded files whenever one finishes or is removed, for a parent that saves as the person goes.
   onChange?: (files: UploadedFile[]) => void;
 }) {
@@ -110,6 +121,7 @@ export function FileUpload({
   const frame = 'image' in rule ? rule.image : undefined;
   const input = useRef<HTMLInputElement>(null);
   const xhrs = useRef(new Map<string, XMLHttpRequest>());
+  const given = useRef('');
   const [rows, setRows] = useState<Row[]>(() =>
     initial.map((value) => ({
       id: value.key,
@@ -154,9 +166,6 @@ export function FileUpload({
         update(id, { file, name: file.name, size: file.size, preview: URL.createObjectURL(file) });
       }
       const durationSec = await videoDuration(file);
-      if (file.type.startsWith('video/') && !durationSec) {
-        throw new Error('This video could not be read. Export it again as MP4 and upload that file.');
-      }
       const value = await sendFile(
         file,
         { purpose, contextId, durationSec },
@@ -187,6 +196,11 @@ export function FileUpload({
         state: 'uploading',
       }));
     if (!multiple) for (const xhr of xhrs.current.values()) xhr.abort();
+    const title = titles ? input.current?.form?.elements.namedItem(titles) : null;
+    if (title instanceof HTMLInputElement && added[0] && title.value === given.current) {
+      given.current = lessonTitle(added[0].name);
+      title.value = given.current;
+    }
     setRows((current) => (multiple ? [...current, ...added] : added));
     for (const row of added) void start(row);
   }
@@ -200,10 +214,11 @@ export function FileUpload({
   return (
     <div className="grid gap-3">
       <div
-        className={cn(
-          'border-input hover:border-primary/50 hover:bg-primary/3 focus-within:border-primary focus-within:ring-ring/30 relative flex items-center gap-4 rounded-md border border-dashed px-4 py-4 transition-colors focus-within:ring-[3px]',
-          !showPicker && 'sr-only',
-        )}
+        className={
+          showPicker
+            ? 'border-input hover:border-primary/50 hover:bg-primary/3 focus-within:border-primary focus-within:ring-ring/30 relative flex items-center gap-4 rounded-md border border-dashed px-4 py-4 transition-colors focus-within:ring-[3px]'
+            : 'sr-only'
+        }
       >
         <span className="bg-primary/10 text-primary grid size-10 shrink-0 place-items-center rounded-lg">
           <CloudArrowUpIcon weight="duotone" className="size-5" />

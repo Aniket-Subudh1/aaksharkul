@@ -51,6 +51,7 @@ export const createCourse = action(
     await db();
     const courseId = new Types.ObjectId();
     const offeringId = new Types.ObjectId();
+    const moduleId = new Types.ObjectId();
     await mongoose.connection.transaction(async (session) => {
       await Course.create([{ _id: courseId, title, status: 'draft' }], { session });
       await Offering.create(
@@ -62,7 +63,7 @@ export const createCourse = action(
             category: 'skill',
             facultyIds: [viewer.staffId],
             credits: { theory: 0, practice: 0, project: 0 },
-            modules: [{ title: 'Module 1', order: 0 }],
+            modules: [{ _id: moduleId, title: 'Module 1', order: 0 }],
             status: 'draft',
             joinToken: randomBytes(18).toString('base64url'),
             joinOpen: true,
@@ -82,7 +83,8 @@ export const createCourse = action(
         session,
       );
     });
-    return { next: `/courses/${String(offeringId)}` };
+    // Where files chosen with the title become its first lessons.
+    return { next: `/courses/${String(offeringId)}`, offeringId: String(offeringId), moduleId: String(moduleId) };
   },
 );
 

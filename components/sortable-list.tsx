@@ -34,6 +34,7 @@ export function SortableList({
   fields,
   noun,
   disabled = false,
+  handleAtEnd = false,
   className,
 }: {
   items: Item[];
@@ -41,6 +42,8 @@ export function SortableList({
   fields: Record<string, string>;
   noun: string;
   disabled?: boolean;
+  // The handle after the row instead of before it, and none on a phone, where the row's menu moves it.
+  handleAtEnd?: boolean;
   className?: string;
 }) {
   const saved = items.map((item) => item.id);
@@ -103,7 +106,9 @@ export function SortableList({
           <ol className={cn('grid gap-2', saving && 'opacity-70 transition-opacity')} aria-busy={saving}>
             {order.flatMap((id) => {
               const item = byId.get(id);
-              return item ? [<Row key={id} item={item} noun={noun} disabled={disabled || saving} />] : [];
+              return item
+                ? [<Row key={id} item={item} noun={noun} disabled={disabled || saving} atEnd={handleAtEnd} />]
+                : [];
             })}
           </ol>
         </SortableContext>
@@ -112,10 +117,25 @@ export function SortableList({
   );
 }
 
-function Row({ item, noun, disabled }: { item: Item; noun: string; disabled: boolean }) {
+function Row({ item, noun, disabled, atEnd }: { item: Item; noun: string; disabled: boolean; atEnd: boolean }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
   });
+  const handle = !disabled && (
+    <button
+      type="button"
+      ref={setActivatorNodeRef}
+      {...attributes}
+      {...listeners}
+      aria-label={`Move ${noun}: ${item.label}`}
+      className={cn(
+        'text-muted-foreground/70 hover:bg-muted hover:text-foreground focus-visible:ring-ring grid h-9 w-6 shrink-0 cursor-grab touch-none place-items-center rounded-md outline-none focus-visible:ring-2 active:cursor-grabbing',
+        atEnd && 'max-sm:hidden',
+      )}
+    >
+      <DotsSixVerticalIcon weight="bold" className="size-4" />
+    </button>
+  );
   return (
     <li
       ref={setNodeRef}
@@ -125,19 +145,9 @@ function Row({ item, noun, disabled }: { item: Item; noun: string; disabled: boo
         isDragging && 'bg-card ring-foreground/30 z-10 ring-1',
       )}
     >
-      {!disabled && (
-        <button
-          type="button"
-          ref={setActivatorNodeRef}
-          {...attributes}
-          {...listeners}
-          aria-label={`Move ${noun}: ${item.label}`}
-          className="text-muted-foreground/70 hover:bg-muted hover:text-foreground focus-visible:ring-ring grid h-9 w-6 shrink-0 cursor-grab touch-none place-items-center rounded-md outline-none focus-visible:ring-2 active:cursor-grabbing"
-        >
-          <DotsSixVerticalIcon weight="bold" className="size-4" />
-        </button>
-      )}
+      {!atEnd && handle}
       <div className="min-w-0 flex-1">{item.node}</div>
+      {atEnd && handle}
     </li>
   );
 }
