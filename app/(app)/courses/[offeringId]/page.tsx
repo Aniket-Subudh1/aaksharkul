@@ -133,7 +133,8 @@ async function Overview({
           )}
           {cls && <ClassCard cls={cls} live={viewerHas(viewer, 'live')} />}
         </div>
-        <div className="grid min-w-0 gap-4">
+        {/* A class live now comes first on a phone, with the way into it. */}
+        <div className={cn('grid min-w-0 gap-4', nextUp?.live?.status === 'live' && 'max-lg:order-first')}>
           {nextUp && (
             <UpNextCard nextUp={nextUp} base={base} learner={learner} canTeach={canTeach} structure={structure} />
           )}
@@ -735,10 +736,10 @@ function UpNextCard({
       ) : (
         <ul className="grid divide-y">
           {live && (
-            <li className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+            <li className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
               <DateTile date={live.start} />
-              <div className="grid min-w-0 flex-1 gap-0.5">
-                <span className="flex items-center gap-2 text-sm font-semibold">
+              <div className="grid min-w-0 flex-1 basis-40 gap-0.5">
+                <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                   <span className="truncate">Live class · {live.title}</span>
                   {live.status === 'live' && <Badge variant="danger">Live now</Badge>}
                 </span>

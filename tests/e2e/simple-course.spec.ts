@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import writeXlsxFile from 'write-excel-file/node';
-import { addressCode, signUpCode } from './sign-in';
+import { addressCode, signedInPage, signUpCode, typePassword } from './sign-in';
 
 // M20 (J1, J4; SMP-02, SMP-03, SMP-06): a teacher on their own goes from signing up to a published course with an
 // announcement. They are new, so no fixture account becomes an Owner (who is asked for a code at each new browser).
@@ -475,4 +475,190 @@ test('a teacher changes a setting, their logo, their colour and their address on
   // What was done is in the activity log, the last section.
   await sections.getByRole('link', { name: 'Activity log' }).click();
   await expect(page.getByRole('row', { name: /Settings updated.*Asha Rao/ })).toBeVisible();
+});
+
+// T21 (AC-M20-05): from New course to Publish course, a person types the title and gives one file; nothing else.
+test('from New course to a published course takes two entries: the title and the file', async ({ page }) => {
+  await withoutStorage(page);
+  await signUp(page);
+  let entries = 0;
+  const count = <T>(entry: Promise<T>) => ((entries += 1), entry);
+  await page.goto('/courses?new=course');
+  const box = page.getByRole('dialog', { name: 'New course' });
+  await count(box.getByLabel('Course title').fill('Grammar in a week'));
+  await count(
+    box
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'Tenses.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') }),
+  );
+  await box.getByRole('button', { name: 'Create course' }).click();
+  await expect(page.getByText('Ready to publish')).toBeVisible();
+  await page.getByRole('button', { name: 'Publish course' }).click();
+  await page
+    .getByRole('dialog', { name: 'Publish “Grammar in a week”?' })
+    .getByRole('button', { name: 'Publish course' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Publish course' })).toHaveCount(0);
+  expect(entries).toBeLessThanOrEqual(2);
+});
+
+const DEMO = 'DEMO1602 · Programming in C · 2026-ODD · A';
+
+async function openDemo(page: Page) {
+  await page.goto('/courses');
+  await page.getByLabel('Search courses', { exact: true }).fill(DEMO);
+  await page.getByLabel('Search courses', { exact: true }).press('Enter');
+  await page.getByRole('link', { name: DEMO }).click();
+  await expect(page.getByRole('heading', { name: 'Programming in C', exact: true })).toBeVisible();
+  return new URL(page.url()).pathname;
+}
+
+// §4.9 to §4.11 (SMP-12 to SMP-15): a question asked, answered and seen by another student without a name; a notice to
+// a group; the course and a test seen as a student, which leaves no hand-in.
+test('a question under a lesson, a notice to a group, and the course and a test seen as a student', async ({
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  const run = String(Date.now()).slice(-6);
+  const teacher = await signedInPage(browser, 'faculty1@seed.example.test');
+  const course = await openDemo(teacher);
+  await teacher.getByRole('tab', { name: 'Lessons' }).click();
+  const unit = `Unit ${run}`;
+  await teacher.getByRole('link', { name: 'Add a module' }).click();
+  const moduleBox = teacher.getByRole('dialog', { name: 'Add a module' });
+  await moduleBox.getByLabel('Module name').fill(unit);
+  await moduleBox.getByRole('button', { name: 'Add module' }).click();
+  await expect(moduleBox).toBeHidden();
+  await teacher.locator('h3 a[href*="?module="]').filter({ hasText: unit }).click();
+  await teacher.getByRole('link', { name: 'Add a link' }).click();
+  const linkBox = teacher.getByRole('dialog', { name: 'Add a link' });
+  await linkBox.getByRole('textbox', { name: 'Link' }).fill('https://example.com/pointers');
+  await linkBox.getByLabel('Title').fill(`Pointers ${run}`);
+  await linkBox.getByRole('button', { name: 'Add lesson' }).click();
+  await expect(linkBox).toBeHidden();
+  await teacher.getByRole('button', { name: `Publish all: ${unit}` }).click();
+  await expect(teacher.getByText('Published', { exact: true }).first()).toBeVisible();
+
+  // The course as a student meets it, in a tab of its own.
+  await teacher.goto(course);
+  await teacher.getByRole('button', { name: 'Actions for Programming in C' }).click();
+  const [seen] = await Promise.all([
+    teacher.context().waitForEvent('page'),
+    teacher.getByRole('menuitem', { name: 'See it as a student' }).click(),
+  ]);
+  await expect(seen.getByText('You are seeing this as a student. Nothing you do here is kept.')).toBeVisible();
+  await expect(seen.getByRole('button', { name: 'Mark as done' })).toHaveCount(0);
+  await seen.close();
+
+  const asker = await signedInPage(browser, 'student01@seed.example.test');
+  await openDemo(asker);
+  await asker.getByRole('tab', { name: 'Lessons' }).click();
+  await asker
+    .getByRole('link', { name: new RegExp(`Pointers ${run}`) })
+    .first()
+    .click();
+  const lesson = new URL(asker.url()).pathname;
+  await asker.getByLabel('Ask a question about this lesson').fill(`Why does a pointer need a type? ${run}`);
+  await asker.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(asker.getByText('Asked. You get a notice when it is answered.')).toBeVisible();
+
+  await teacher.goto(course);
+  await expect(teacher.getByText(/questions? waits? for an answer/)).toBeVisible();
+  await teacher.getByRole('link', { name: 'Answer', exact: true }).click();
+  const waiting = teacher.getByRole('dialog', { name: 'Questions' });
+  const mine = waiting.getByRole('article').filter({ hasText: run });
+  await expect(mine).toContainText('Student 01');
+  await mine.getByLabel('Your answer').fill('So the compiler knows how far each step goes.');
+  await mine.getByRole('button', { name: 'Answer' }).click();
+  // Answered, it leaves the list of those waiting.
+  await expect(mine).toHaveCount(0);
+
+  const other = await signedInPage(browser, 'student02@seed.example.test');
+  await other.goto(lesson);
+  const shown = other.getByRole('listitem').filter({ hasText: run });
+  await expect(shown).toContainText('A student asked');
+  await expect(shown).toContainText('So the compiler knows how far each step goes.');
+  await expect(shown).not.toContainText('Student 01');
+
+  // A group, and a notice to it that only its students find on Home.
+  const admin = await signedInPage(browser, 'admin@seed.example.test');
+  await admin.goto('/people/groups?new=group');
+  const make = admin.getByRole('dialog', { name: 'New group' });
+  await make.getByLabel('Name').fill(`Evening ${run}`);
+  await make.getByRole('button', { name: 'Create group' }).click();
+  await expect(make.getByText(/Group created/)).toBeVisible();
+  await admin.keyboard.press('Escape');
+  await admin.getByRole('link', { name: `Evening ${run}` }).click();
+  await admin.getByRole('button', { name: 'Add students' }).click();
+  const add = admin.getByRole('dialog', { name: `Add students to Evening ${run}` });
+  await add.getByLabel('E-mail or ID').fill('student01@seed.example.test');
+  await add.getByLabel('E-mail or ID').press('Enter');
+  await add.getByRole('button', { name: 'Add students' }).click();
+  await expect(add.getByText(`1 student added to Evening ${run}.`)).toBeVisible();
+  await admin.keyboard.press('Escape');
+
+  await admin.goto('/home');
+  await admin.getByRole('button', { name: 'Post a notice' }).click();
+  const notice = admin.getByRole('dialog', { name: 'Post a notice' });
+  await notice.getByLabel('Some groups').check();
+  await notice.getByLabel(`Evening ${run}`).check();
+  await notice.getByLabel('Title').fill(`Lab moved ${run}`);
+  await notice.locator('[contenteditable=true]').fill('The lab is in room 4 tomorrow.');
+  await notice.getByRole('button', { name: 'Post notice' }).click();
+  await expect(notice.getByText(/Posted/)).toBeVisible();
+  await asker.goto('/home');
+  await expect(asker.getByText(`Lab moved ${run}`)).toBeVisible();
+  await other.goto('/home');
+  await expect(other.getByText(`Lab moved ${run}`)).toHaveCount(0);
+
+  // The seeded quiz tried as a student: handed in, marked, and no hand-in added.
+  await teacher.goto(`${course}/assessments`);
+  const quiz = (await teacher.locator('main a[href*="/assessments/"]').first().getAttribute('href')) ?? '';
+  const paper = quiz.replace(/\/edit$/, '');
+  await teacher.goto(`${paper}/grade`);
+  const before = await teacher.locator('main tbody tr').count();
+  await teacher.goto(`${paper}/preview`);
+  await expect(teacher.getByText('You are seeing this as a student. Nothing you do here is kept.')).toBeVisible();
+  await teacher.getByRole('button', { name: 'Submit' }).click();
+  await teacher.getByRole('button', { name: /Hand in now/ }).click();
+  await teacher.getByRole('button', { name: 'Hand in', exact: true }).click();
+  await expect(
+    teacher.getByRole('heading', { name: /^Your answers were not kept\. They would have got/ }),
+  ).toBeVisible();
+  await teacher.goto(`${paper}/grade`);
+  await expect(teacher.locator('main tbody tr')).toHaveCount(before);
+});
+
+// J8 (§4.12): with Outcomes off a University workspace shows no Outcomes tab and its address is not found; on again,
+// it is back. The fixture's workspace is shared by the other specs, so it is put back whatever happens.
+test('the superadmin turns Outcomes off for a university, and on again', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const platform = await (await browser.newContext()).newPage();
+  await platform.goto('/login');
+  await typePassword(platform, 'platform@seed.example.test');
+  await expect(platform).toHaveURL(/\/platform$/);
+  const outcomes = async (on: boolean) => {
+    await platform.goto('/platform/workspaces');
+    await platform.getByRole('link', { name: /Demo University/ }).click();
+    const window = platform.getByRole('dialog', { name: 'Demo University' });
+    await window.getByRole('link', { name: 'Change', exact: true }).click();
+    await window.getByRole('checkbox', { name: /^Outcomes/ }).setChecked(on);
+    await window.getByRole('button', { name: 'Save' }).click();
+    await expect(window.getByRole('link', { name: 'Change', exact: true })).toBeVisible();
+  };
+  const teacher = await signedInPage(browser, 'faculty1@seed.example.test');
+  const course = await openDemo(teacher);
+  await expect(teacher.getByRole('tab', { name: /Outcomes/ })).toBeVisible();
+  try {
+    await outcomes(false);
+    await teacher.goto(course);
+    await expect(teacher.getByRole('tab', { name: /Overview/ })).toBeVisible();
+    await expect(teacher.getByRole('tab', { name: /Outcomes/ })).toHaveCount(0);
+    await teacher.goto(`${course}/outcomes`);
+    await expect(teacher.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+  } finally {
+    await outcomes(true);
+  }
+  await teacher.goto(course);
+  await expect(teacher.getByRole('tab', { name: /Outcomes/ })).toBeVisible();
 });

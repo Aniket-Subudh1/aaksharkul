@@ -166,7 +166,10 @@ function OwnTable({
           header: 'Test',
           cell: (row: OwnRow) => (
             <span className="grid min-w-48 gap-1">
-              <Link href={`/tests/${row.id}/edit`} className="font-medium hover:underline">
+              <Link
+                href={`/tests/${row.id}/edit`}
+                className="inline-flex min-h-6 items-center font-medium hover:underline"
+              >
                 {row.title}
               </Link>
               <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
@@ -204,7 +207,10 @@ function OwnTable({
                   {row.handedIn} handed in · {row.joined} joined
                 </span>
                 {row.toGrade > 0 && (
-                  <Link href={`/tests/${row.id}/grade`} className="text-warning text-xs font-medium hover:underline">
+                  <Link
+                    href={`/tests/${row.id}/grade`}
+                    className="text-warning inline-flex min-h-6 items-center text-xs font-medium hover:underline"
+                  >
                     {row.toGrade} to grade
                   </Link>
                 )}

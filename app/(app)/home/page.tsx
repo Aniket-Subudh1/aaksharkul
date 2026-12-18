@@ -202,7 +202,8 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     faculty ? getTeachingBoard() : null,
     learns ? getLearningBoard() : null,
     admin && !faculty && !learns ? getWorkspaceLearning() : null,
-    viewer.workspace ? listNotices({ page: 1, size: NOTICES }) : null,
+    // Whoever sends them knows them: the newest is enough beside the way to post one.
+    viewer.workspace ? listNotices({ page: 1, size: sends ? 1 : NOTICES }) : null,
     sends && viewer.permissions.has('members.view') ? listGroups() : [],
     allNotices && viewer.workspace ? listNotices({ page, size: NOTICE_PAGE }) : null,
   ]);
@@ -386,6 +387,8 @@ function Notices({
 }) {
   return (
     <Card
+      // A student meets a notice open; whoever posts them opens it on a phone to post one.
+      fold={sends}
       title="Notices"
       aside={
         sends && (

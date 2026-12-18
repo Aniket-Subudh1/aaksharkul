@@ -413,17 +413,21 @@ function AttendanceList({
       title={live ? 'Attendance so far' : 'Attendance'}
       description={`${sheet.total} ${sheet.total === 1 ? 'student' : 'students'}, by roll number.${unmarkedNote}`}
     >
-      <DataTable
-        columns={columns}
-        rows={sheet.rows}
-        rowKey={(r) => r.studentId}
-        total={sheet.total}
-        page={page}
-        pageSize={sheet.pageSize}
-        query={{}}
-        path={path}
-        empty="Nobody is enrolled in this course."
-      />
+      {/* Up to a hundred students a page: the list scrolls in its own box under its headings, so the page keeps its
+          buttons in view (UX-22). */}
+      <div className="[&_thead_th]:bg-card [&_[data-slot=table-container]]:max-h-[55dvh] [&_[data-slot=table-container]]:overflow-y-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-1">
+        <DataTable
+          columns={columns}
+          rows={sheet.rows}
+          rowKey={(r) => r.studentId}
+          total={sheet.total}
+          page={page}
+          pageSize={sheet.pageSize}
+          query={{}}
+          path={path}
+          empty="Nobody is enrolled in this course."
+        />
+      </div>
     </Section>
   );
 }
@@ -466,7 +470,8 @@ function AttendanceDialog({
           ? `Students ${first}–${first + sheet.rows.length - 1} of ${sheet.total}. Save this page, then open the next page of the list.`
           : `${sheet.total} ${sheet.total === 1 ? 'student' : 'students'}${live ? ` · ${detail.inClass} in class now` : ''}`}
       </p>
-      <ul className="divide-border/70 divide-y border-y">
+      {/* The roster scrolls in its own box, so the window keeps its heading and Save in view (UX-05). */}
+      <ul className="divide-border/70 max-h-[45dvh] divide-y overflow-y-auto border-y">
         {sheet.rows.map((row) => (
           <li key={row.studentId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
             <span className="grid min-w-0">
