@@ -201,7 +201,7 @@ function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | n
         </p>
         {w.suspendedReason && <p className="text-welcome-ink text-sm">Why: {w.suspendedReason}</p>}
         {at && (
-          <div className="mt-4 grid gap-2 [&_a]:h-10.5">
+          <div className="mt-4 grid gap-2 [&_a]:h-10.5 pointer-coarse:[&_a]:h-11">
             <Button asChild className="bg-foreground text-background hover:bg-foreground/90 w-full">
               <Link href={at('enter')} replace scroll={false}>
                 Enter workspace

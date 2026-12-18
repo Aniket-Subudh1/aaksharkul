@@ -29,7 +29,7 @@ export default function PlatformLayout({ children }: LayoutProps<'/'>) {
         </Link>
         <PlatformNav />
         <div className="ml-auto flex items-center gap-2">
-          <Button asChild variant="outline" className="h-10 rounded-full">
+          <Button asChild variant="outline" className="h-10 rounded-full pointer-coarse:h-11">
             <Link href="/home">My workspaces</Link>
           </Button>
           <Suspense>

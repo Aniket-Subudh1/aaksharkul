@@ -19,7 +19,7 @@ export function PlatformNav() {
           key={href}
           href={href}
           aria-current={pathname === href ? 'page' : undefined}
-          className="hover:bg-accent aria-[current=page]:bg-brand-soft aria-[current=page]:text-brand-ink flex h-10 shrink-0 items-center rounded-xl px-4 text-[0.9375rem] font-medium aria-[current=page]:font-semibold"
+          className="hover:bg-accent aria-[current=page]:bg-brand-soft aria-[current=page]:text-brand-ink flex h-10 shrink-0 items-center rounded-xl px-4 text-[0.9375rem] font-medium aria-[current=page]:font-semibold pointer-coarse:h-11"
         >
           {label}
         </IntentLink>

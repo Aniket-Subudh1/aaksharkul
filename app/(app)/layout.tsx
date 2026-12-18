@@ -148,7 +148,7 @@ async function Bell() {
         <button
           type="button"
           aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
-          className={`${PILL} relative grid size-10 place-items-center`}
+          className={`${PILL} relative grid size-10 place-items-center pointer-coarse:size-11`}
         >
           <BellIcon className="size-5" />
           {unread > 0 && (
@@ -279,7 +279,7 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
           <header className="surface flex h-15 items-center gap-3 pr-2.5 pl-3 md:pl-5">
             {/* Below 768 px the sidebar is a sheet this button opens; folded to the rail, it unfolds it. */}
             <SidebarTrigger
-              className={`${PILL} size-10 md:hidden md:group-has-data-[state=collapsed]/sidebar-wrapper:inline-flex`}
+              className={`${PILL} size-10 md:hidden md:group-has-data-[state=collapsed]/sidebar-wrapper:inline-flex pointer-coarse:size-11`}
             />
             <Suspense fallback={<Skeleton className="h-4 w-32" />}>
               <Crumbs />

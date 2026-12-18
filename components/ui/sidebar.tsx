@@ -7,7 +7,7 @@ import { cn } from '@/lib/cn';
 import { SidebarSimpleIcon } from '@phosphor-icons/react';
 import { Slot } from 'radix-ui';
 
-import { useIsMobile } from '@/hooks/use-mobile';
+import { useIsMobile, useIsTablet } from '@/hooks/use-mobile';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
@@ -62,10 +62,18 @@ function SidebarProvider({
   // This is the internal state of the sidebar.
   // We use openProp and setOpenProp for control from outside the component.
   const [_open, _setOpen] = React.useState(defaultOpen);
-  const open = openProp ?? _open;
+  // Local change from shadcn 4.21.4: on a tablet the sidebar starts folded to its icons, and unfolding it there lasts
+  // until the next page load; the cookie keeps only a computer's choice.
+  const isTablet = useIsTablet();
+  const [openTablet, setOpenTablet] = React.useState(false);
+  const open = openProp ?? (isTablet ? openTablet : _open);
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
       const openState = typeof value === 'function' ? value(open) : value;
+      if (isTablet && !setOpenProp) {
+        setOpenTablet(openState);
+        return;
+      }
       if (setOpenProp) {
         setOpenProp(openState);
       } else {
@@ -75,7 +83,7 @@ function SidebarProvider({
       // This sets the cookie to keep the sidebar state.
       document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
     },
-    [setOpenProp, open],
+    [setOpenProp, open, isTablet],
   );
 
   // Helper to toggle the sidebar.

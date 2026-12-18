@@ -50,7 +50,7 @@ export default async function PlatformPage() {
       >
         <NewWorkspace />
         {o.failed.count > 0 && (
-          <Button asChild variant="outline" className="bg-card h-10.5 rounded-full">
+          <Button asChild variant="outline" className="bg-card h-10.5 rounded-full pointer-coarse:h-11">
             <Link href="/platform/health">See the failed jobs</Link>
           </Button>
         )}

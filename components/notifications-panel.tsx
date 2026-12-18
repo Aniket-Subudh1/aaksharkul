@@ -73,7 +73,7 @@ export function NotificationsPanel({
             </p>
           )}
         </div>
-        <Button asChild variant="ghost" className="m-1.5 h-10 rounded-xl">
+        <Button asChild variant="ghost" className="m-1.5 h-10 rounded-xl pointer-coarse:h-11">
           <Link href="/notifications" onClick={() => setOpen(false)}>
             See all
           </Link>

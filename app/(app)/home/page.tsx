@@ -219,14 +219,14 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
         text={hero.text}
       >
         {hero.go && (
-          <Button asChild className="h-10.5 rounded-full px-5">
+          <Button asChild className="h-10.5 rounded-full px-5 pointer-coarse:h-11">
             <Link href={hero.go.href} target={hero.go.newTab ? '_blank' : undefined}>
               {hero.go.label}
             </Link>
           </Button>
         )}
         {learns && (
-          <Button asChild variant="outline" className="bg-card h-10.5 rounded-full px-5">
+          <Button asChild variant="outline" className="bg-card h-10.5 rounded-full px-5 pointer-coarse:h-11">
             <Link href="/courses">My courses</Link>
           </Button>
         )}
@@ -588,7 +588,12 @@ function StudentBoard({
                       {formatTime(e.start)} · {e.detail}
                     </span>
                   </span>
-                  <Button asChild size="sm" variant={e.live ? 'default' : 'outline'} className="h-9 rounded-full px-4">
+                  <Button
+                    asChild
+                    size="sm"
+                    variant={e.live ? 'default' : 'outline'}
+                    className="h-9 rounded-full px-4 pointer-coarse:h-11"
+                  >
                     <Link href={e.live ? `${e.href}/room` : e.href} target={e.live ? '_blank' : undefined}>
                       {e.live ? 'Join' : 'Open'}
                     </Link>
@@ -1004,7 +1009,7 @@ function quickActions(
 }
 
 function QuickActions({ actions }: { actions: QuickAction[] }) {
-  const pill = `${PILL} h-10 gap-2 px-4 text-sm [&_svg]:size-4.5`;
+  const pill = `${PILL} h-10 gap-2 pointer-coarse:h-11 px-4 text-sm [&_svg]:size-4.5`;
   return (
     <nav aria-label="Quick actions" className="flex flex-wrap gap-2">
       {actions.map((a) =>

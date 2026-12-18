@@ -12,7 +12,7 @@ export function NewWorkspace() {
   return (
     <FormDialog
       trigger={
-        <Button className="h-10.5 rounded-full px-5">
+        <Button className="h-10.5 rounded-full px-5 pointer-coarse:h-11">
           <PlusIcon /> New workspace
         </Button>
       }

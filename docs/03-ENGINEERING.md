@@ -620,6 +620,7 @@ Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`
 
 - A missing primitive is added in the commit that first uses it, copied from the same tag (`shadcn view <name>`) with imports rewritten to our aliases and Phosphor in place of lucide, then `npm run format`. Never `shadcn add`, which changes packages.
 - Never restyle per page: extend with `className` at the call site. Edit a vendored file only for a lint or type fix or a sanctioned restyle, marked `Local change from shadcn 4.21.4`.
+- The `sidebar` starts folded to its icons on a tablet, 768 to 1023 px wide (`useIsTablet` in `hooks/use-mobile.ts`); unfolded there, it stays so until the next page load, and the cookie keeps only a computer's choice (M20, approved in the mock-ups).
 - Radix's `Checkbox`, `RadioGroup`, `Switch` and `Select` render a hidden native input inside a form, so they post with `FormData` like native controls.
 
 **Patterns** (`04-UX.md` §2):
