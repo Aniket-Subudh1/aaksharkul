@@ -69,7 +69,7 @@ import {
   type RecentClass,
   type TodayClass,
 } from '@/lib/data/live';
-import { unreadCount } from '@/lib/data/notifications';
+import { listRecentNotifications } from '@/lib/data/notifications';
 import {
   getHomeSummary,
   listMyOfferings,
@@ -159,7 +159,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     offerings,
     continueLearning,
     planRequests,
-    unread,
+    { unread },
     today,
     toGrade,
     recent,
@@ -172,7 +172,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     admin ? listMyOfferings(1, {}) : null,
     learns ? listContinueLearning() : [],
     faculty ? listPlanRequests() : [],
-    unreadCount(),
+    listRecentNotifications(),
     learns || faculty || oversees || admin ? listTodaysLiveSessions() : [],
     faculty ? listToGrade() : [],
     faculty ? listRecentClassAttendance() : [],

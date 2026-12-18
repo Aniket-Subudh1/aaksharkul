@@ -50,7 +50,7 @@ Install exact versions (`npm install --save-exact`). Before you use an API you h
 | `@uiw/react-codemirror`, `@codemirror/lang-cpp`, `@codemirror/lang-java` | 4.25.12, 6.0.3, 6.0.2 | Code editor | `components/code-editor.tsx` | |
 | `@dnd-kit/core`, `@dnd-kit/sortable` | 6.3.1, 10.0.0 | Reordering, with a keyboard sensor | `components/sortable-list.tsx` | Give `DndContext` an `id` from `useId()`. |
 | `recharts`, `react-is` | 3.10.1, 19.3.0 | Charts | `components/ui/chart.tsx`, `components/bar-chart.tsx` | Client only: a Server Component that imports `BarChart` ships Recharts with its page. `Cell` is deprecated: colour a bar with `shape`. Never run `shadcn add chart`. |
-| `radix-ui`, `class-variance-authority` | 1.6.7, 0.7.1 | Primitives and variants under shadcn | `components/ui/` | The unified package: `import { Dialog as SheetPrimitive } from 'radix-ui'`. It also holds `Checkbox`, `RadioGroup`, `Popover` and `Select`, not vendored yet (§6.3), and `Toast`, used by `components/toaster.tsx`. |
+| `radix-ui`, `class-variance-authority` | 1.6.7, 0.7.1 | Primitives and variants under shadcn | `components/ui/` | The unified package: `import { Dialog as SheetPrimitive } from 'radix-ui'`. It also holds `Select`, not vendored yet (§6.3), and `Toast`, used by `components/toaster.tsx`. |
 | `clsx`, `tailwind-merge`, `tw-animate-css` | 2.1.1, 3.7.0, 1.4.0 | `cn()`; enter and exit animations | `lib/cn.ts`; `app/globals.css` (CSS only) | |
 | `@phosphor-icons/react` | 2.1.10 | Icons on controls | `app/`, `components/` | Server Components import from `@phosphor-icons/react/ssr`. Use the `…Icon` names. `weight="duotone"`; size with `size-*`. |
 | `server-only` | 0.0.1 | Keeps server modules out of the browser | server modules (§2.5) | Empty in Vitest and under `tsx --conditions=react-server`. |
@@ -396,7 +396,7 @@ Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.
 
 ### 4.6 Notification kinds — `lib/models/notification.ts`, `notify` in `lib/data/notify.ts`
 
-`notify(userIds, { kind, title, href })` drops repeats, inserts in chunks of 1,000, sets `expiresAt` 90 days ahead (a TTL index) and queues one `mail/push` per 500 recipients. Results and grade sheets are in-app notices only. Today the bell links to `/notifications`; `04-UX.md` UX-13 moves them into a panel from the bell.
+`notify(userIds, { kind, title, href, lessonId? })` drops repeats, inserts in chunks of 1,000, sets `expiresAt` 90 days ahead (a TTL index) and queues one `mail/push` per 500 recipients. Results and grade sheets are in-app notices only. The bell opens the newest eight in a panel (UX-13): `listRecentNotifications`, read once per request in the shell's live `Bell` region with the number unread, which is counted on its own only for someone with eight or more. `/notifications` searches the older ones. A kind's name, picture and module are a row of `NOTICE` (`components/notification-list.tsx`); a new kind needs one. `video.ready` goes to whoever uploaded a draft lesson's video once its copy for phones is made (`worker/jobs/media.ts`), and the notice itself can publish that lesson.
 
 | Kind | To | When | `href` |
 |---|---|---|---|
@@ -616,7 +616,7 @@ On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'
 
 ### 6.3 Primitives — `components/ui/`
 
-Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`; aliases `@/components/ui`, `@/lib/cn`, `@/hooks`). Today: `alert`, `alert-dialog`, `avatar`, `badge`, `button`, `chart`, `checkbox`, `dialog`, `dropdown-menu`, `empty`, `input`, `native-select`, `pagination`, `progress`, `radio-group`, `separator`, `sheet`, `sidebar`, `skeleton`, `switch`, `table`, `tabs`, `textarea`, `tooltip`, and `hooks/use-mobile.ts`.
+Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`; aliases `@/components/ui`, `@/lib/cn`, `@/hooks`). Today: `alert`, `alert-dialog`, `avatar`, `badge`, `button`, `chart`, `checkbox`, `dialog`, `dropdown-menu`, `empty`, `input`, `native-select`, `pagination`, `popover`, `progress`, `radio-group`, `separator`, `sheet`, `sidebar`, `skeleton`, `switch`, `table`, `tabs`, `textarea`, `tooltip`, and `hooks/use-mobile.ts`.
 
 - A missing primitive is added in the commit that first uses it, copied from the same tag (`shadcn view <name>`) with imports rewritten to our aliases and Phosphor in place of lucide, then `npm run format`. Never `shadcn add`, which changes packages.
 - Never restyle per page: extend with `className` at the call site. Edit a vendored file only for a lint or type fix or a sanctioned restyle, marked `Local change from shadcn 4.21.4`.
@@ -632,7 +632,7 @@ Vendored from shadcn/ui **`shadcn@4.21.4`** (`components.json`: style `new-york`
 | A side panel for a row's details | UX-12, UX-14 | `SidePanel` on `ui/sheet` with `side="right"`; the page renders it while its parameter (`?member=`) is in the address | Built in M19 T8 for People and Roles |
 | A full-screen editor | UX-06 | A route of its own: the builder (`…/assessments/[aid]/edit`, `/tests/[aid]/edit`); the attempt in `(attempt)` | Built |
 | Settings | UX-11 | One page: a section list and one `Section` with Edit | Today a page per key (§4.7); M20 |
-| Notifications from the bell; menus; hints | UX-13 | A popover; `RowMenu` on `ui/dropdown-menu`; `ui/tooltip` | `popover` missing (shadcn 4.21.4's needs only `radix-ui`); the bell links to `/notifications` |
+| Notifications from the bell; menus; hints | UX-13 | A popover; `RowMenu` on `ui/dropdown-menu`; `ui/tooltip` | `ui/popover` and `NotificationsPanel` (M20 T18) |
 | A toast after an action, with Undo | UX-26, UX-27 | `undo` on `ActionForm` and on a `RowMenu` action, shown by `Toaster` on Radix `Toast` | Built in M20 T15 |
 | A banner for a page-wide problem | `04-UX.md` §2 | `ui/alert` | Built |
 
@@ -700,6 +700,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `live-room`, `whiteboard`, `video-player` (client); `room-notice`, `recording-list` (server) | `LiveRoom`; `Whiteboard`; `VideoPlayer`; `RoomNotice`; `RecordingList` | The live room; its Excalidraw board (dynamic); native `<video>` with progress beacons; a room-state notice; saved recordings | Room and notice: the class room, `/m/[token]`, `/meetings/[meetingId]/room`. Recordings: `…/live/[sessionId]`, `/meetings/[meetingId]`. Player: `…/content/[lessonId]`, in `RecordingList` |
 | `meeting-dialog` (server), `meeting-people` (client) | `MeetingDialog`; `MeetingPeople` | Schedules or edits a meeting; its people field | `/meetings`, `/meetings/[meetingId]` |
 | `page-header`, `page-icon`, `section` (server) | `PageHeader`; `PageIcon`, `pageIcons`, `PageIconName`; `Section`, `Fact` | Title, mark, description, actions; the page marks; a titled section and a label-value line | Most pages |
+| `notifications-panel` (client), `notification-list` (server and client) | `NotificationsPanel`; `NotificationList`, `NOTICE` | M20 T18: the bell's panel; the notices in it and on their page, with what each kind is called | `(app)` layout; `/notifications` |
 | `password-input` (client) | `PasswordInput` | Password with Show | `/profile`, `/login`, `/reset-password`, `/t/[token]` |
 | `new-course-dialog` (client) | `NewCourseDialog` | M20 T14: the New course modal, one field and, if wanted, the files of its first lessons (T15) | `/courses`, `/home` |
 | `people-input` (client) | `PeopleInput`, `PersonRow` | M20 T16: several people by e-mail or ID, listed under the box with Remove (04-UX §3) | `…/people`, `/people`; `PersonRow` in `people-picker` |
@@ -713,7 +714,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `toaster` (client) | `Toaster`; `useUndo`, `bodyOf`, `Undo` | M20 T15: what was done, with Undo, at the foot of the screen for 8 seconds | `(app)` layout; in `ActionForm`, `RowMenu` |
 | `test-results` (server), `test-file-button` (server) | `TestResultsView`; `TestFileButton` | A test's results; asks for and downloads a results file | `…/assessments/[aid]/results`, `/tests/[aid]/results`; the button also in `AssessmentOverview` |
 
-Not components (primitives, markup and the `surface` utilities): stat tiles, Home's cards and rows, badges, empty states, the task board, notification lists.
+Not components (primitives, markup and the `surface` utilities): stat tiles, Home's cards and rows, badges, empty states, the task board.
 
 ### 6.5 Page patterns
 

@@ -10,7 +10,12 @@ import { GET as appNotifications } from '@/app/api/mobile/v1/notifications/route
 import { hashPassword } from '@/lib/auth/password';
 import { getViewer } from '@/lib/auth/session';
 import { learnsAnywhere, listMySchools } from '@/lib/data/learning';
-import { listMyNotifications, readAllNotifications, unreadCount } from '@/lib/data/notifications';
+import {
+  listMyNotifications,
+  listRecentNotifications,
+  readAllNotifications,
+  unreadCount,
+} from '@/lib/data/notifications';
 import { createWorkspaceFor, enterWorkspace, landingOf, workspacesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -252,6 +257,36 @@ describe('notifications', () => {
     await signInAs(user);
     await readAllNotifications();
     expect(await unreadCount()).toBe(0);
+  });
+
+  // M20 (T18): the bell.
+  it('show the newest eight in the bell with the number unread, and a ready video with its lesson', async () => {
+    const user = await makeUser({ presets: ['teacher'] });
+    await signInAs(user);
+    expect(await listRecentNotifications()).toEqual({ rows: [], unread: 0 });
+    const offering = await courseWith(user._id, 'Waves', 1, 0);
+    const lesson = await Lesson.findOneAndUpdate(
+      { offeringId: offering._id },
+      { $set: { published: false } },
+      { returnDocument: 'after' },
+    ).lean();
+    const ready = await notify(user._id, 'Past tense is ready to watch on phones.');
+    await Notification.updateOne({ _id: ready._id }, { $set: { kind: 'video.ready', lessonId: lesson?._id } });
+    const few = await listRecentNotifications();
+    expect(few.unread).toBe(1);
+    expect(few.rows[0].lesson).toEqual({
+      id: String(lesson?._id),
+      offeringId: String(offering._id),
+      published: false,
+    });
+    for (let i = 0; i < 9; i += 1) await notify(user._id, `Plan ${i}`);
+    const many = await listRecentNotifications();
+    expect(many.rows.map((row) => row.title)).toEqual([8, 7, 6, 5, 4, 3, 2, 1].map((i) => `Plan ${i}`));
+    expect(many.unread).toBe(10);
+
+    expect((await listMyNotifications(1, { q: 'PAST tense' })).rows.map((row) => row.id)).toEqual([String(ready._id)]);
+    expect((await listMyNotifications(1, { q: '.*' })).total).toBe(0);
+    expect((await listMyNotifications(1, { kind: 'video.ready' })).total).toBe(1);
   });
 
   // T7b (LRN-03): a workspace's address shows nothing of another workspace.

@@ -602,11 +602,12 @@ const TABLE: Record<string, Entry> = {
   },
   'notifications.listMyNotifications': {
     a: async () => [
-      await notifications.listMyNotifications(1, 'everywhere'),
-      await notifications.listMyNotifications(1, 'here'),
+      await notifications.listMyNotifications(1, {}, 'everywhere'),
+      await notifications.listMyNotifications(1, {}, 'here'),
     ],
     own: true,
   },
+  'notifications.listRecentNotifications': { a: () => notifications.listRecentNotifications(), own: true },
   'notifications.unreadCount': { a: () => notifications.unreadCount('everywhere'), own: true },
   'notifications.readNotification': { b: (c) => notifications.readNotification(id(c.B.notification), 'here') },
   'notifications.readAllNotifications': { a: () => notifications.readAllNotifications('here') },
@@ -917,9 +918,12 @@ describe('every function of lib/data stays in the viewer’s workspace', () => {
   // The account's notifications from every workspace are its own (M19-A3); "this workspace only" shows none of B's.
   it('keeps the account’s notifications of B out of this workspace’s list', async () => {
     await signInAs(ctx.shared, ctx.A.id);
-    const here = text([await notifications.listMyNotifications(1, 'here'), await notifications.unreadCount('here')]);
+    const here = text([
+      await notifications.listMyNotifications(1, {}, 'here'),
+      await notifications.unreadCount('here'),
+    ]);
     expect([...ownInB].filter((ref) => here.includes(ref))).toEqual([]);
-    expect(text(await notifications.listMyNotifications(1, 'everywhere'))).toContain(id(ctx.B.notification));
+    expect(text(await notifications.listMyNotifications(1, {}, 'everywhere'))).toContain(id(ctx.B.notification));
   });
 
   it('changed nothing of B', async () => {

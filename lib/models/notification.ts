@@ -26,6 +26,8 @@ export const NOTIFICATION_KINDS = [
   'notice.posted',
   'question.asked',
   'question.answered',
+  // M20 (T18): the copy for phones of a draft lesson's video is made; the notice can publish the lesson.
+  'video.ready',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -36,6 +38,8 @@ const notificationSchema = new Schema(
     kind: { type: String, enum: NOTIFICATION_KINDS, required: true },
     title: { type: String, required: true, trim: true, maxlength: 160 },
     href: { type: String, required: true, trim: true, maxlength: 240 },
+    // `video.ready` only.
+    lessonId: { type: Schema.Types.ObjectId },
     readAt: { type: Date },
     expiresAt: { type: Date, required: true },
   },

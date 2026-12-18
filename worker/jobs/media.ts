@@ -6,7 +6,8 @@ import { Worker, type Job } from 'bullmq';
 import ffmpegPath from 'ffmpeg-static';
 import { Redis } from 'ioredis';
 import { cacheTags, expireTags } from '@/lib/cache-tags';
-import { derivedKey, frameAtSec } from '@/lib/domain/uploads';
+import { notify } from '@/lib/data/notify';
+import { derivedKey, frameAtSec, parseKey } from '@/lib/domain/uploads';
 import { deleteObjects, downloadToFile, uploadFromFile } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
 import { Lesson } from '@/lib/models/lesson';
@@ -50,12 +51,26 @@ async function keep(lessonId: string, fileKey: string, fields: Record<string, st
   const lesson = await Lesson.findOneAndUpdate(
     { _id: lessonId, fileKey },
     { $set: fields },
-    { projection: { offeringId: 1 } },
+    { projection: { offeringId: 1, title: 1, published: 1 } },
   ).lean();
   if (!lesson) await deleteObjects([uploaded]);
   // M18 T2: the lesson tree is cached, and this changes what it shows of the lesson (its frame, its copy, its state).
   else await expireTags([cacheTags.content(String(lesson.offeringId))]);
-  return Boolean(lesson);
+  return lesson;
+}
+
+// A draft whose video is ready is told to whoever uploaded it, with the way to publish it.
+async function tellUploader(fileKey: string, lesson: NonNullable<Awaited<ReturnType<typeof keep>>>) {
+  const owner = parseKey(fileKey);
+  if (!owner || lesson.published) return;
+  const lessonId = String(lesson._id);
+  const name = lesson.title.length > 120 ? `${lesson.title.slice(0, 119)}…` : lesson.title;
+  await notify([owner.userId], {
+    kind: 'video.ready',
+    title: `${name} is ready to watch on phones.`,
+    href: `/courses/${String(lesson.offeringId)}/content/${lessonId}`,
+    lessonId,
+  });
 }
 
 async function transcodeLesson({ lessonId, fileKey }: MediaJob): Promise<void> {
@@ -75,7 +90,8 @@ async function transcodeLesson({ lessonId, fileKey }: MediaJob): Promise<void> {
     if (!(await keep(lessonId, fileKey, { frameKey }, frameKey))) return;
     await ffmpeg(ARGS(input, output));
     await uploadFromFile(lowKey, output, 'video/mp4');
-    await keep(lessonId, fileKey, { lowKey, transcode: 'ready' }, lowKey);
+    const ready = await keep(lessonId, fileKey, { lowKey, transcode: 'ready' }, lowKey);
+    if (ready) await tellUploader(fileKey, ready);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

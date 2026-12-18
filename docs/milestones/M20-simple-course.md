@@ -72,7 +72,7 @@ Facts in the code:
 - `My courses` is pre-loadable (`app/(app)/courses/page.tsx:26-36`) but its learner cards show lesson progress (`lib/data/classroom.ts:68-70`, `:208-214`), a record (02 §6.2).
 - Settings are ten groups with 60 fields on a page each (`lib/schemas/settings.ts`, `app/(app)/admin/settings/[key]/page.tsx`); labels name "Skill-course attendance", "the Examination Policy" and "CE report".
 - No announcement feature exists. Fan-out of a plan e-mail in chunks of 500 with one job id per student is the pattern to copy (`worker/jobs/mail.ts:48-111`).
-- The bell links to `/notifications` (`Bell`, `app/(app)/layout.tsx:135`).
+- The bell links to `/notifications` (`Bell`, `app/(app)/layout.tsx:135`) until T18.
 - `/admin/integrations` holds three things with no other home: GitHub's state and the projects whose sync failed, the exam section's file exchanges, and the workspace's own jobs that ran out of tries, with **Retry** (M19-A13). The platform's own failed jobs are on `/platform/health`.
 - The viewer carries `workspace.modules` already (`lib/auth/session.ts`), and they are read in one place: `permissionsOf` (`lib/domain/permissions.ts`). Nothing is gated by module yet.
 - M19b cut a page's reads: the session at an address reads its workspace once (`activeWorkspaceAt`, `lib/auth/host.ts`), `getViewerFacts` takes a student's enrolments from `enrolledOfferingIds`, and a lesson's own document is cached (`readLesson`, `lib/data/content.ts`). The gates of §6.2 add no query.
@@ -273,7 +273,7 @@ No new index: completion reads `{ offeringId, studentId }` (unique) and the expo
 
 ### 5.6 `notifications` (changed)
 
-`NOTIFICATION_KINDS` (`lib/models/notification.ts:4`) gains `announcement.posted` (to the run's active students; `href` the course with `?announcement=<id>`), `course.enrolled` (to an existing account added by a teacher; `href` the course), `notice.posted` (`href` `/home?notice=<id>`), `question.asked` (to the run's teachers and assistants) and `question.answered` (to who asked; both `href` the lesson with `?question=<id>`). On the main site M19 adds `?w=<slug>`; on an address the path is enough.
+`NOTIFICATION_KINDS` (`lib/models/notification.ts:4`) gains `announcement.posted` (to the run's active students; `href` the course with `?announcement=<id>`), `course.enrolled` (to an existing account added by a teacher; `href` the course), `notice.posted` (`href` `/home?notice=<id>`), `question.asked` (to the run's teachers and assistants) and `question.answered` (to who asked; both `href` the lesson with `?question=<id>`). T18 adds `video.ready` (choice D, approved 18 Dec 2026): to whoever uploaded a draft lesson's video, when its copy for phones is made; `href` the lesson, and `lessonId`, a new optional field, names it for the notice's **Publish lesson**. On the main site M19 adds `?w=<slug>`; on an address the path is enough.
 
 ### 5.7 `workspaces` (changed)
 
@@ -565,8 +565,8 @@ Empty: "Nobody is enrolled yet. Add students by e-mail, or share the join link."
 
 ### 7.12 Notifications — the bell's panel and `/notifications`
 
-- **Bell** (in the header; its button is unchanged): a click opens a popover (UX-13; on a phone it fills the width) built from the vendored `popover` primitive inside `NotificationsPanel`. Heading **Notifications**, **Mark all as read**, the 8 newest across workspaces (M19 reads them): mark, title, "Announcement · 3 Feb, 10:30 AM", an unread dot. A row opens its link and marks it read (`openNotification`). Footer **See all**. Empty: "Nothing yet. Updates about your courses appear here." The 8 rows are read in the live `Bell` region with the count.
-- **`/notifications`** (pre-loadable, as today): for older notices only. Search "Search notifications" (title) and a **Kind** dropdown (All kinds and the 21 kinds' labels); 10 a page; no **Mark all as read** here (it is in the panel).
+- **Bell** (in the header; its button is unchanged): a click opens a popover (UX-13; on a phone it fills the width) built from the vendored `popover` primitive inside `NotificationsPanel`. Heading **Notifications**, **Mark all as read**, the 8 newest across workspaces (M19 reads them): mark, title, "Announcement · 3 Feb, 10:30 AM", an unread dot. A row opens its link and marks it read (`openNotification`). A `video.ready` row carries **Publish lesson** until the lesson is out, then says Published. Footer **See all**. Empty: "Nothing yet. Updates about your courses appear here." The 8 rows are read in the live `Bell` region with the count; the shell stays while someone moves between pages, so opening a list read more than a minute ago shows it at once and reads it again.
+- **`/notifications`** (pre-loadable, as today): for older notices only. Search "Search notifications" (title) and a **Kind** dropdown (All kinds, then those of the workspace's modules); 10 a page; no **Mark all as read** here (it is in the panel).
 
 ### 7.13 Assessments, the builder and the question modal (changed fields only)
 

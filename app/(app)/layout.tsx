@@ -6,6 +6,7 @@ import { platformLeave } from '@/app/(platform)/platform/actions';
 import { ActionForm } from '@/components/action-form';
 import { AppAccount, AppBreadcrumb, AppNav, AppSwitcher, WorkspaceTab, type Menu } from '@/components/app-nav';
 import { Lockup, PoweredBy } from '@/components/lockup';
+import { NotificationsPanel } from '@/components/notifications-panel';
 import { NavProgress } from '@/components/nav-progress';
 import { PageSkeleton } from '@/components/page-skeleton';
 import { Toaster } from '@/components/toaster';
@@ -27,7 +28,7 @@ import { hostSchool, requestHost } from '@/lib/auth/host';
 import { getViewer, type Viewer } from '@/lib/auth/session';
 import { getViewerFacts } from '@/lib/data/classroom';
 import { learnsAnywhere } from '@/lib/data/learning';
-import { unreadCount } from '@/lib/data/notifications';
+import { listRecentNotifications } from '@/lib/data/notifications';
 import { workspacesOf } from '@/lib/data/workspaces';
 import { cn } from '@/lib/cn';
 import { hrefOn } from '@/lib/domain/modules';
@@ -134,24 +135,30 @@ async function Visit() {
   );
 }
 
-// COM-03: the unread count on a small red badge over the bell.
+// COM-03: the unread count on a small red badge over the bell, which opens the newest notices where one is (UX-13).
 async function Bell() {
   await connection();
-  // Someone with no workspace (their profile only) has no notifications to count.
-  const unread = (await getViewer())?.workspace ? await unreadCount() : 0;
+  // Someone with no workspace (their profile only) has no notifications.
+  const { rows, unread } = (await getViewer())?.workspace ? await listRecentNotifications() : { rows: [], unread: 0 };
   return (
-    <Link
-      href="/notifications"
-      aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
-      className={`${PILL} relative grid size-10 place-items-center`}
-    >
-      <BellIcon className="size-5" />
-      {unread > 0 && (
-        <span className="bg-destructive ring-card absolute -top-1 -right-1 grid h-4.5 min-w-4.5 place-items-center rounded-full px-1 text-[0.6875rem] font-semibold text-white tabular-nums ring-2">
-          {unread > 99 ? '99+' : unread}
-        </span>
-      )}
-    </Link>
+    <NotificationsPanel
+      unread={unread}
+      rows={rows}
+      trigger={
+        <button
+          type="button"
+          aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+          className={`${PILL} relative grid size-10 place-items-center`}
+        >
+          <BellIcon className="size-5" />
+          {unread > 0 && (
+            <span className="bg-destructive ring-card absolute -top-1 -right-1 grid h-4.5 min-w-4.5 place-items-center rounded-full px-1 text-[0.6875rem] font-semibold text-white tabular-nums ring-2">
+              {unread > 99 ? '99+' : unread}
+            </span>
+          )}
+        </button>
+      }
+    />
   );
 }
 

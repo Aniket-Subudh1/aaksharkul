@@ -343,7 +343,14 @@ test('students come by e-mail, from a spreadsheet and by the join link; one fini
   await visitor.getByRole('link', { name: 'Open course' }).click();
   await expect(visitor).toHaveURL(new RegExp(`${course}$`));
 
-  // Someone added by e-mail signs in at the same address with a code, and finds the course.
+  // Someone added by e-mail signs in at the same address with a code, and finds the course and what was announced.
+  await page.goto(course);
+  await page.getByRole('button', { name: 'Post announcement' }).click();
+  const post = page.getByRole('dialog', { name: 'Post an announcement' });
+  await post.getByLabel('Title').fill('Doubt session on Saturday');
+  await post.locator('[contenteditable=true]').fill('Bring your questions at 6 pm.');
+  await post.getByRole('button', { name: 'Post announcement' }).click();
+  await expect(post).toBeHidden();
   const invited = await (await browser.newContext({ baseURL: new URL(url).origin })).newPage();
   await invited.goto('/login');
   await invited.getByLabel('E-mail', { exact: true }).fill(riya);
@@ -353,6 +360,30 @@ test('students come by e-mail, from a spreadsheet and by the join link; one fini
   await invited.getByLabel('Your name', { exact: true }).fill('Riya Patel');
   await invited.getByRole('button', { name: 'Continue' }).click();
   await expect(invited.getByRole('link', { name: /Spoken English in 30 days/ }).first()).toBeVisible();
+
+  // The bell opens over the page they are on; pressing a notice opens its page and marks it read. The older ones are
+  // searched on a page of their own.
+  const bell = invited.getByRole('button', { name: /^Notifications/ });
+  await expect(async () => {
+    await invited.reload();
+    await expect(bell).toHaveAccessibleName('Notifications, 1 unread', { timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await bell.click();
+  const notices = invited.getByRole('dialog', { name: 'Notifications' });
+  await expect(notices.getByText('Announcement · ', { exact: false })).toBeVisible();
+  await notices.getByRole('link', { name: 'See all' }).click();
+  await expect(invited).toHaveURL(/\/notifications$/);
+  await expect(notices).toBeHidden();
+  const search = invited.getByLabel('Search', { exact: true });
+  await search.fill('a lesson nobody made');
+  await search.press('Enter');
+  await expect(invited.getByText('Nothing matches.', { exact: false })).toBeVisible();
+  await bell.click();
+  await notices.getByRole('button', { name: /Doubt session on Saturday/ }).click();
+  await expect(invited.getByRole('dialog', { name: 'Announcements' })).toContainText('Bring your questions at 6 pm.');
+  await expect(notices).toBeHidden();
+  await invited.keyboard.press('Escape');
+  await expect(bell).toHaveAccessibleName('Notifications');
 
   // The teacher sees who finished, what each step came to, and has it all in a file.
   await page.goto(`${course}/people`);

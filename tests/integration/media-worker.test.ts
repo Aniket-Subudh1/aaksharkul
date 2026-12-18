@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { QueueEvents } from 'bullmq';
 import ffmpegPath from 'ffmpeg-static';
 import { Redis } from 'ioredis';
-import { newId } from '../factories';
+import { newId, TEST_WORKSPACE_ID } from '../factories';
 
 const objects = new Map<string, Buffer>();
 const deleted: string[] = [];
@@ -26,6 +26,8 @@ vi.mock('@/lib/integrations/storage', () => ({
 }));
 
 type Loaded = {
+  Notification: typeof import('@/lib/models/notification').Notification;
+  mailQueue: typeof import('@/lib/queue').mailQueue;
   mediaQueue: typeof import('@/lib/queue').mediaQueue;
   redis: typeof import('@/lib/queue').redis;
   Lesson: typeof import('@/lib/models/lesson').Lesson;
@@ -100,7 +102,11 @@ beforeAll(async () => {
   const { env } = await import('@/lib/env');
   const { db } = await import('@/lib/db');
   const { startMediaWorker } = await import('@/worker/jobs/media');
-  m = { ...(await import('@/lib/queue')), ...(await import('@/lib/models/lesson')) };
+  m = {
+    ...(await import('@/lib/queue')),
+    ...(await import('@/lib/models/lesson')),
+    ...(await import('@/lib/models/notification')),
+  };
   await db();
   await m.Lesson.createCollection();
   worker = startMediaWorker(env().REDIS_URL);
@@ -109,7 +115,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await Promise.all([worker.close(), events.close(), m.mediaQueue().close()]);
+  await Promise.all([worker.close(), events.close(), m.mediaQueue().close(), m.mailQueue().close()]);
   await m.redis().quit();
 });
 
@@ -147,6 +153,32 @@ describe('media worker', () => {
     const details = await decodeVideo(low);
     expect(details).toMatch(/x480[,\s]/);
     expect(details).toMatch(/h264 \(Main\)/);
+  });
+
+  // M20 (T18): the notice that can publish the lesson.
+  it('tells whoever uploaded it when a draft lesson’s video is ready, and nobody when it is published already', async () => {
+    const [offeringId, userId] = [newId(), newId()];
+    const upload = async (file: string, published: boolean) => {
+      const key = `${TEST_WORKSPACE_ID}/lesson-video/${offeringId}/${userId}/${file}.mp4`;
+      objects.set(key, await generateFixture());
+      const lesson = await m.Lesson.create({
+        ...{ offeringId, moduleId: newId(), order: 1, kind: 'video', title: 'Past tense', published },
+        ...{ fileKey: key, fileName: 'a.mp4', contentType: 'video/mp4', size: 1, durationSec: 3, transcode: 'pending' },
+      });
+      const job = await m.mediaQueue().add('transcodeLesson', { lessonId: String(lesson._id), fileKey: key });
+      await job.waitUntilFinished(events);
+      return lesson;
+    };
+    const draft = await upload('draft', false);
+    await upload('out', true);
+    const told = await m.Notification.find({ userId }).lean();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({
+      kind: 'video.ready',
+      title: 'Past tense is ready to watch on phones.',
+      href: `/courses/${offeringId}/content/${String(draft._id)}`,
+    });
+    expect(String(told[0].lessonId)).toBe(String(draft._id));
   });
 
   it('marks the lesson failed after a corrupt input and leaves the original object intact', async () => {

@@ -9,7 +9,7 @@ const KEEP_MS = 90 * 86_400_000;
 // file imports nothing from next/* or the session. MOB-08: each chunk also goes to its recipients' phones (`mail/push`).
 export async function notify(
   userIds: readonly string[],
-  input: { kind: NotificationKind; title: string; href: string },
+  input: { kind: NotificationKind; title: string; href: string; lessonId?: string },
 ) {
   const unique = [...new Set(userIds)];
   await db();

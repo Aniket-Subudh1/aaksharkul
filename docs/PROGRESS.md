@@ -25,7 +25,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
-| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T17 are done |
+| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T18 are done; the UX rules are being applied to every screen, none left for M24 (the owner, 18 Dec 2026) |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -1447,7 +1447,7 @@ Two faults of earlier tasks, not yet pushed, found and put right, each held by a
 
 ### 2026-12-18 · M20/T17 · Claude Code
 
-**Created** — Settings as one page of read-only sections, as approved (SMP-10, SMP-11).
+**Created** — Settings as one page of read-only sections, as approved (SMP-09, SMP-11).
 - **`/settings`** (new: `app/(app)/settings/{page,forms,rows,brand-fields}.tsx`): the sections on the left, a **Section** dropdown on a tablet or a phone, and the chosen one on the right: its values as text, who changed them last, and **Edit**, a modal with that section's fields. A section is there only with its module: a new teacher sees five, a university sixteen. Numbers are typed in text boxes with their unit; nothing in Settings is `type="number"` or a chip any more.
 - **Your brand**: the logo at the top, changed where it is shown (its camera, or a picture dropped on it) for the whole workspace; **Colour and contact** in a modal whose preview follows what is typed; the **Address** on its own. Beside them, what students see.
 - **GitHub**, the **Exam section** and **Background work that failed** came from `/admin/integrations`, and the **Activity log** is the last section, as M20 Q1 settled. `/admin/settings/**` and `/admin/integrations/**` are deleted; the menu has one item, Settings. M19 Q15 is settled.
@@ -1463,3 +1463,23 @@ Two faults of earlier tasks, not yet pushed, found and put right, each held by a
 **Open questions** — none.
 
 **Verification** — `npx tsc --noEmit`: clean. `npx eslint .`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 869 of 869. `npm run test:integration`: 653 of 653. `npm run check:bundle`: clean. `npx prettier --check .` names only the three vendored primitives it named before (`components/ui/{alert-dialog,dialog,dropdown-menu}.tsx`). `npm run build:e2e`, then the whole browser suite on a fresh local database: 44 passed, 4 failed, the four that cannot pass on this machine (an AI key is set here; no object storage for the video and the certificate; no media server for the live class). The logo was set with storage simulated in the browser, not against real storage. Opened at 1440, 834 and 390, with nothing too wide and no error in the console: a new teacher's five sections and three modals, and five sections, five modals and the marking policy of a university; of those 57 pictures about 25 were looked at. Found there and put right: on a tablet a long e-mail ran past its card; a value and its unit could stand on two lines. `node tests/load/page-cost.mjs` was not run: it measures a student's pages, which this task does not change.
+
+### 2026-12-18 · M20/T18 · Claude Code
+
+**Created** — Notifications from the bell, as approved, with choice D (SMP-06, UX-13).
+- **The bell** (new: `components/notifications-panel.tsx`, `components/notification-list.tsx`, `components/ui/popover.tsx` from shadcn 4.21.4) opens the newest eight over the page that is open, with **Mark all as read** and **See all**. `listRecentNotifications` reads them once per request; the number unread is counted on its own only for someone with eight or more, so for most people the bell costs the one read it cost before.
+- **A video is ready** (`video.ready`, `lessonId` on a notification; `worker/jobs/media.ts`): whoever uploaded a draft lesson's video is told when its copy for phones is made, and publishes the lesson from the notice itself.
+- **`/notifications`** searches the older ones, by title and by kind.
+- The shared list toolbar no longer drops its filter to a second line on a tablet (`components/filter-form.tsx`).
+- Tests: `media-worker.test.ts`, `learning.test.ts`, the isolation rows; the browser journey of `simple-course.spec.ts` opens an announcement from the bell.
+- Documents: M20 §5.6, §7.12; 03 §4.6, §6.3, §6.4.
+
+A fault older than this task, put right and held by that journey: **after a notice was opened, the number on the bell stayed as it was until the page was loaded again.**
+
+**Not done** — The drawing also showed "joined by your link" and "finished the course" notices, and a question's own words in its notice with Answer. The first two are no kind of the milestone (the Overview counts both); the question's comes with the questions on screen, T19b.
+
+**Assumptions** — A video's notice is sent only while its lesson is a draft: its purpose is to publish it. The Kind dropdown lists the kinds of the workspace's modules, not all 22.
+
+**Open questions** — M20 Q-T18 (@owner): should a teacher be told when someone joins by their link, or finishes a course? Recommended: no, as the Overview shows both and a popular course would fill the bell.
+
+**Verification** — `npx tsc --noEmit`: clean. `npx eslint .`: 0 errors, the 2 known warnings. `npx vitest run --project unit`: 869 of 869. `npm run test:integration`: 655 of 655. `npm run build:e2e`, then that one journey on a fresh local database: passed; the whole browser suite runs at the end of the next task, which touches every screen. The panel was opened at 1440, 834 and 390 with twelve notices; a lesson was published from it. No video was made ready end to end: there is no object storage on this machine, so the worker's part is checked with storage simulated.
