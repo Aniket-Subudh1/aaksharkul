@@ -25,7 +25,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3. Left: Integrations (Q15) |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
-| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2 of 18 Dec at laptop, tablet and phone widths) wait for the owner's approval before any screen |
+| M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; the screens (T13 to T19b) are being built |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -77,8 +77,6 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | M19b T12's deploy under load; T8 |
 | M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
 | M19b Q8 | The database user's password was printed in the conversation of 18 Dec 2026 (M19b T10's entry). Change it in Atlas, and the address on the server and in the laptop's `.env` and `.env.local`? | @owner | Yes, now; put the new address in `/etc/aaksharkul/pending.env` as `MONGODB_URI_NEW` | — |
-| M20 Q-T12 | Approve the mock-ups of M20's screens (design canvas, link in the conversation; version 2 of 18 Dec on its own page, at laptop, tablet and phone widths), or say what to change | @owner | Version 2 | every M20 screen task (T13 to T19b) |
-| M20 Q-V2 | Version 2's six choices beyond M20's plan: A videos dropped in New course become its lessons and Publish course publishes them; B several files dropped anywhere on Lessons; C Excel (.xlsx) files for adding students, which needs one library to read them (CSV needs none); D a notice when a video is ready, with Publish lesson in it; E on a tablet the menu starts folded to its icons; F 04-UX §3's e-mail list becomes a box, Add and a list | @owner | All six | T13 to T16; 04-UX §3 |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
 | Q-P13 | A design for heavy traffic on a small database (18 Dec 2026, not chosen yet): "who you are" and each student's few facts kept in Redis and cleared when they change, lesson progress written in batches, tests at the edge (M20c). It changes how D1's live access checks are made (clearing memory instead of a read each request) | @owner | Decide before a workspace expects thousands at once on Atlas Free or Flex; measure first on a spare free cluster | nothing now |
 | M20b Q1–Q5 | A question left out lowers the maximum; full marks also to those who left it; students see that a question was put right; a helper cannot publish; 5,000 starts in a minute is the promise | @owner | As written | M20b T2, T4, T10, T11 |
@@ -1326,6 +1324,21 @@ Asked: "ok proceed with the next milestone". Answers given through the question 
 **Open questions** — M20 Q-T12 (@owner) now covers both versions. M20 Q-V2 (@owner): the six choices.
 
 **Verification** — Each board rendered in a local browser at its width (Playwright, the canvas's pictures served from `public/`): heights measured into the boards, no element past the right edge at 390, 834 or 1440 after two fixes (the join page's lesson card, the Lessons buttons on a phone). This entry first said every screenshot had been looked at; five had not (Lessons, the lesson page and the join page on a tablet, and the published Overview at both widths after its last change). Looked at later the same day, with two faults found and put right: the Quiz button alone on a line of its own on a tablet and a phone, and two main buttons at once (UX-25) on Add students, the published Overview and Groups. A count over the 28 boards now finds one main button on each. The owner's look is the check.
+
+### 2026-12-18 · M20/T12, the mock-ups approved · Claude Code
+
+**Created** — Aniket's answer to version 2: "Everything looks good just banner upload should be in top like fb or insta where you upload a photo and it shows like a banner not in the bottom list same for the logo one and logo can be a universal one so instead of asking it here it can be asked for the whole workspace … and then publish button should be on top with mini progress bar where after filling all the mandatory stuff you can click publish". M20 Q-T12 is settled, and T13 to T19b may be built. Drawn on the canvas the same day:
+- **Cover**: a banner at the top of the Overview with a camera button on it; it is not a step of the checklist any more. The other tabs keep one slim row, so they do not grow.
+- **Logo**: one for the whole workspace, changed by the camera on it in Settings · Your brand, and shown on every course; no course asks for it.
+- **Publish course**: at the top of the course on every tab while it is a draft, beside a small bar of what is needed (a name, a published lesson); it can be pressed once both are done.
+
+**Not done** — Nothing in the application yet.
+
+**Assumptions** — M20 Q-V2's six choices are taken as approved with the rest: they were drawn in what he called good, recommended to him in the message he answered, and he changed none of them.
+
+**Open questions** — none.
+
+**Verification** — The changed boards rendered at 1440, 834 and 390 and looked at: a course just made, one ready to publish, and Settings · Your brand; nothing past the right edge on any of the 31 boards.
 
 ### 2026-12-18 · The test server moves to aaksharkul.com · Claude Code
 
