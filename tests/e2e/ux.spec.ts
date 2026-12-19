@@ -61,7 +61,8 @@ const look = (phone: boolean): [string, string][] => {
         /auto|scroll/.test(s.overflowY) &&
         down > 2 &&
         el.clientHeight > 0 &&
-        el.tagName !== 'TEXTAREA'
+        el.tagName !== 'TEXTAREA' &&
+        !el.hasAttribute('data-scroll-box')
       )
         out.push(['UX-05', `the modal scrolls ${down}px`]);
       if (/auto|scroll/.test(s.overflowX) && el.scrollWidth > el.clientWidth + 2 && !el.querySelector(':scope > table'))

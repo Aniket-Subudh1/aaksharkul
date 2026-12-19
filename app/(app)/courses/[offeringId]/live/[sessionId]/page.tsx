@@ -470,8 +470,9 @@ function AttendanceDialog({
           ? `Students ${first}–${first + sheet.rows.length - 1} of ${sheet.total}. Save this page, then open the next page of the list.`
           : `${sheet.total} ${sheet.total === 1 ? 'student' : 'students'}${live ? ` · ${detail.inClass} in class now` : ''}`}
       </p>
-      {/* The roster scrolls in its own box, so the window keeps its heading and Save in view (UX-05). */}
-      <ul className="divide-border/70 max-h-[45dvh] divide-y overflow-y-auto border-y">
+      {/* The roster scrolls in its own box, so the window keeps its heading and Save in view: the owner's exception to
+          a window that never scrolls (19 Dec 2026). */}
+      <ul data-scroll-box className="divide-border/70 max-h-[45dvh] divide-y overflow-y-auto border-y">
         {sheet.rows.map((row) => (
           <li key={row.studentId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
             <span className="grid min-w-0">
