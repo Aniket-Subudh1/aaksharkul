@@ -2,8 +2,9 @@ import 'server-only';
 import mongoose, { Types } from 'mongoose';
 import { settleCompletion } from '@/lib/data/completion';
 import { addEngagement } from '@/lib/data/engagement';
-import { paperOf, type PaperItem, type PaperReader } from '@/lib/data/papers';
+import { paperOf, type PaperReader } from '@/lib/data/papers';
 import { isLate } from '@/lib/domain/attempts';
+import { markWith, type Correction } from '@/lib/domain/corrections';
 import { attemptTotal, autoGrade, type GivenAnswer, type GradableItem } from '@/lib/domain/grading';
 import { proctorPenalty, withPenalty } from '@/lib/domain/proctoring';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
@@ -11,7 +12,7 @@ import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Submission, type SubmissionDoc } from '@/lib/models/submission';
 import { queueGradeCode } from '@/lib/queue';
-import type { ENDED_BY } from '@/lib/schemas/assessment';
+import type { CorrectionKind, ENDED_BY, ItemType } from '@/lib/schemas/assessment';
 
 // A save sent just before 0:00 may arrive a moment after the deadline (M04 T5).
 export const SAVE_GRACE_MS = 5_000;
@@ -20,8 +21,19 @@ const ids = (values: readonly Types.ObjectId[] | null | undefined) => (values ??
 
 type StoredAnswer = NonNullable<SubmissionDoc['answers']>[string];
 
-// A paper question as the grading rules read it.
-export function gradableOf(item: PaperItem): GradableItem {
+// What marking reads of a question, wherever it is held: an attempt's paper, a test, a bank.
+export type Markable = {
+  type: ItemType;
+  maxMarks: number;
+  negativeMarks?: number | null;
+  partialCredit?: boolean | null;
+  answer?: StoredCorrection['answer'];
+  blanks?: { accepted: string[] }[] | null;
+  pairs?: { _id: Types.ObjectId; rightId: Types.ObjectId }[] | null;
+};
+
+// A question as the grading rules read it.
+export function gradableOf(item: Markable): GradableItem {
   const key = item.answer;
   return {
     type: item.type,
@@ -40,6 +52,84 @@ export function gradableOf(item: PaperItem): GradableItem {
     blanks: item.blanks?.map((blank) => ({ accepted: blank.accepted })) ?? null,
     pairs: item.pairs?.map((pair) => ({ id: String(pair._id), rightId: String(pair.rightId) })) ?? null,
   };
+}
+
+// --- Corrections (M20b, TST-04) ---
+
+// A correction as a test keeps it (lib/models/assessment.ts): the question, what is done, and for another answer the
+// new key by the ids of the question's own options and pairs.
+export type StoredCorrection = {
+  itemId: Types.ObjectId;
+  kind: CorrectionKind;
+  answer?: {
+    optionId?: Types.ObjectId | null;
+    optionIds?: Types.ObjectId[] | null;
+    value?: number | null;
+    tolerance?: number | null;
+    truth?: boolean | null;
+  } | null;
+  blanks?: { accepted?: string[] | null }[] | null;
+  pairs?: { id: Types.ObjectId; rightId: Types.ObjectId }[] | null;
+  accept?: Types.ObjectId[] | null;
+};
+
+// A question's score as an attempt keeps it; `was` is what it had before a correction decided it.
+export type Score = {
+  marks: number;
+  by: string;
+  comment?: string | null;
+  criteria?: { criterionId: Types.ObjectId; marks: number }[] | null;
+  was?: { marks?: number | null; by?: string | null } | null;
+};
+type Plain = Omit<Score, 'was'>;
+
+// The correction in force for a question an attempt was given: by the test's question, or the bank's for a drawn one.
+export function correctionFor(
+  item: { _id: Types.ObjectId; bankItemId?: Types.ObjectId | null },
+  corrections: readonly StoredCorrection[] | null | undefined,
+): Correction | null {
+  const found = corrections?.find((c) => c.itemId.equals(item.bankItemId ?? item._id));
+  if (!found) return null;
+  const key = found.answer;
+  return {
+    kind: found.kind,
+    answer: key
+      ? {
+          optionId: key.optionId ? String(key.optionId) : null,
+          optionIds: ids(key.optionIds),
+          value: key.value,
+          tolerance: key.tolerance,
+          truth: key.truth,
+        }
+      : null,
+    blanks: found.blanks?.map((blank) => ({ accepted: blank.accepted ?? [] })) ?? null,
+    pairs: found.pairs?.map((pair) => ({ id: String(pair.id), rightId: String(pair.rightId) })) ?? null,
+    accept: found.accept ? ids(found.accept) : null,
+  };
+}
+
+// What a question had before a correction touched it; undefined when it was not marked.
+export function uncorrected(score: Score | undefined): Plain | undefined {
+  if (!score?.was) return score;
+  const { was, ...rest } = score;
+  return was.marks === null || was.marks === undefined
+    ? undefined
+    : { ...rest, marks: was.marks, by: was.by ?? rest.by };
+}
+
+// The score to keep for a question, given what it has without a correction (`plain`): with one in force, the marks
+// the correction gives (lib/domain/corrections.ts) and, beside them, what it had. Every writer of a score goes
+// through here, so a correction holds whoever marks and whenever, and taking it back gives the plain score again.
+export function settle(
+  plain: Plain | undefined,
+  item: Markable,
+  correction: Correction | null,
+  given: GivenAnswer | null,
+): Score | undefined {
+  if (!correction) return plain;
+  const marks = markWith(gradableOf(item), correction, given, plain?.marks ?? null);
+  if (marks === null) return plain;
+  return { ...plain, marks, by: plain?.by ?? 'auto', was: { marks: plain?.marks ?? null, by: plain?.by ?? null } };
 }
 
 export function givenOf(answer: StoredAnswer | undefined): GivenAnswer | null {
@@ -93,7 +183,7 @@ export async function handInAttempts(
   const papers = await paperOf(attempts, read);
   const assessments = await Assessment.find(
     { _id: { $in: [...new Set(attempts.map((a) => String(a.assessmentId)))] } },
-    { closesAt: 1, extraTime: 1, proctoring: 1 },
+    { closesAt: 1, extraTime: 1, proctoring: 1, corrections: 1 },
   ).lean();
   const assessmentOf = new Map(assessments.map((a) => [String(a._id), a]));
   // M20 (SMP-08): a quiz between lessons is done once handed in, whatever its marks.
@@ -110,10 +200,18 @@ export async function handInAttempts(
       (assessment.extraTime.find((entry) => entry.userId.equals(attempt.studentId))?.minutes ?? 0) +
       (attempt.proctor?.addedMin ?? 0);
     const late = isLate(submittedAt, new Date(assessment.closesAt.getTime() + allowedMin * 60_000));
-    const scores: Record<string, { marks: number; by: string }> = {};
+    // M20b: an answer key put right before this hand-in marks it as it marks the others.
+    const scores: Record<string, Score> = {};
     for (const item of paper) {
-      const marks = autoGrade(gradableOf(item), givenOf(attempt.answers?.[String(item._id)]));
-      if (marks !== null) scores[String(item._id)] = { marks, by: 'auto' };
+      const given = givenOf(attempt.answers?.[String(item._id)]);
+      const marks = autoGrade(gradableOf(item), given);
+      const score = settle(
+        marks === null ? undefined : { marks, by: 'auto' },
+        item,
+        correctionFor(item, assessment.corrections),
+        given,
+      );
+      if (score) scores[String(item._id)] = score;
     }
     const total = totalOf(paper, scores, assessment.proctoring, attempt.proctor);
     const changed = await mongoose.connection.transaction(async (session) => {

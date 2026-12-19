@@ -32,6 +32,7 @@ import type {
   ProctorRetentionJob,
   PushJob,
   PushSend,
+  RemarkJob,
   TestStatsJob,
   JOB_NAMES,
   JobName,
@@ -84,6 +85,7 @@ type ComputeData =
   | ProctorRetentionJob
   | GradeCodeJob
   | TestStatsJob
+  | RemarkJob
   | MoveRecordsJob
   | ActivityDayJob
   | MakeTestFileJob
@@ -300,6 +302,16 @@ export async function queueTestFile(fileId: string, requestedAt: Date): Promise<
 // failure tells the teacher, who asks again.
 export async function queueDraftQuestions(job: DraftQuestionsJob): Promise<void> {
   await computeQueue().add('draftQuestions', job, { jobId: `draft-${job.requestedBy}-${Date.now()}`, attempts: 1 });
+}
+
+// M20b (TST-04): mark a test's hand-ins again by its corrections. One run a test at a time: a change made while one
+// runs gets a run of its own after it (`queueRecompute`).
+export async function queueRemark(job: RemarkJob): Promise<void> {
+  await queueRecompute(
+    (jobId, delay) => computeQueue().add('remark', job, { jobId, delay }),
+    computeQueue(),
+    `remark-${job.assessmentId}`,
+  );
 }
 
 // M20b (TST-02): tell those a published standalone test is given to. Whoever was told before is not told again

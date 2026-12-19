@@ -15,7 +15,7 @@ import {
 } from '@/lib/auth/access';
 import { requireOption, viewerHas } from '@/lib/auth/modules';
 import type { Viewer } from '@/lib/auth/session';
-import { handInAttempts, totalOf } from '@/lib/data/attempts';
+import { correctionFor, handInAttempts, totalOf, type Score } from '@/lib/data/attempts';
 import { paperOf } from '@/lib/data/papers';
 import { assertUnlocked } from '@/lib/data/offerings';
 import { publishAssessmentRecord } from '@/lib/data/assessments';
@@ -773,7 +773,7 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
   const { offeringId } = await requireMark(viewer, String(attempt.assessmentId));
   await assertUnlocked(offeringId);
   if (attempt.status === 'in_progress') throw new AppError('CONFLICT', 'This attempt is still running.');
-  const rules = await Assessment.findById(attempt.assessmentId, { proctoring: 1, status: 1 }).lean();
+  const rules = await Assessment.findById(attempt.assessmentId, { proctoring: 1, status: 1, corrections: 1 }).lean();
   // M04b: the questions this attempt was given.
   const [paper] = await paperOf([attempt]);
   const posted = input['item[]'];
@@ -795,13 +795,16 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
     return roundHalfUp(value, 2);
   };
   const before = attempt.scores ?? {};
-  const scores: Record<
-    string,
-    { marks: number; by: string; comment?: string; criteria?: { criterionId: Types.ObjectId; marks: number }[] }
-  > = {};
+  const scores: Record<string, Score> = {};
   posted.forEach((itemId, row) => {
     const item = paper.find((i) => String(i._id) === itemId);
     if (!item) return;
+    const previous = before[itemId];
+    // M20b (TST-04): a question the test's correction decides is not a grader's to mark: its score stays as it is.
+    if (previous && correctionFor(item, rules?.corrections)) {
+      scores[itemId] = previous;
+      return;
+    }
     const comment = input['comment[]'][row];
     let marks: number | null | undefined;
     let criteria: { criterionId: Types.ObjectId; marks: number }[] | undefined;
@@ -823,7 +826,6 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
       marks = readMarks(input['marks[]'][row], item.maxMarks, `marks-${itemId}`, -item.negativeMarks);
     }
     if (marks === undefined) return;
-    const previous = before[itemId];
     // TP-09: a code question's mark left empty keeps the one its tests gave (they may have finished after the page
     // was opened).
     if (marks === null && item.type === 'code' && previous) {

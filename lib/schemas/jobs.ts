@@ -15,6 +15,7 @@ export const JOB_NAMES = {
     'proctorRetention',
     'gradeCode',
     'testStats',
+    'remark',
     'moveRecords',
     'activityDay',
     'platformDay',
@@ -125,6 +126,17 @@ export type MakeTestFileJob = z.infer<typeof MakeTestFileJob>;
 
 // `compute/testStats` (M04b TP-11): a test's ranks, item analysis, histogram, similarity flags and leaderboard.
 export const TestStatsJob = z.object({ assessmentId: objectId });
+
+// `compute/remark` (M20b, TST-04): every hand-in of a test brought in line with its corrections. `actorId` put a
+// question right or took that back, and is named in each changed attempt's audit row; `itemId` and `undone` say
+// which and how, for the students' notice.
+export const RemarkJob = z.object({
+  assessmentId: objectId,
+  actorId: objectId,
+  itemId: objectId,
+  undone: z.boolean().default(false),
+});
+export type RemarkJob = z.infer<typeof RemarkJob>;
 export type TestStatsJob = z.infer<typeof TestStatsJob>;
 
 // `compute/moveRecords` (M19 T8): a student's records in this workspace given to another account; the membership says

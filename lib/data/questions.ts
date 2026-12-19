@@ -1,4 +1,4 @@
-import mongoose, { Types } from 'mongoose';
+import mongoose, { Types, type ClientSession } from 'mongoose';
 import { rubricTotal } from '@/lib/domain/grading';
 import { roundHalfUp } from '@/lib/domain/round';
 import { AppError } from '@/lib/errors';
@@ -156,7 +156,22 @@ export function csvItem(row: BankCsvRow, coIds: string[]): ItemInput {
 }
 
 // The stored total follows every change to the questions and to the sections' draws (M04b).
-export const recountMarks = (assessmentId: string) =>
+// The questions a correction left out (M20b, TST-04), for the pipeline below.
+const LEFT_OUT = {
+  $map: {
+    input: {
+      $filter: {
+        input: { $ifNull: ['$corrections', []] },
+        as: 'correction',
+        cond: { $eq: ['$$correction.kind', 'leave_out'] },
+      },
+    },
+    as: 'correction',
+    in: '$$correction.itemId',
+  },
+};
+
+export const recountMarks = (assessmentId: string, session?: ClientSession) =>
   Assessment.updateOne(
     { _id: assessmentId },
     [
@@ -166,7 +181,17 @@ export const recountMarks = (assessmentId: string) =>
             $round: [
               {
                 $add: [
-                  { $sum: '$items.maxMarks' },
+                  {
+                    $sum: {
+                      $map: {
+                        input: {
+                          $filter: { input: '$items', as: 'item', cond: { $not: { $in: ['$$item._id', LEFT_OUT] } } },
+                        },
+                        as: 'item',
+                        in: '$$item.maxMarks',
+                      },
+                    },
+                  },
                   {
                     $sum: {
                       $map: {
@@ -189,5 +214,5 @@ export const recountMarks = (assessmentId: string) =>
         },
       },
     ],
-    { updatePipeline: true },
+    { updatePipeline: true, session },
   );

@@ -1717,3 +1717,40 @@ Asked by Aniket: "continue with T4".
 - `npm run test:integration` → Test Files 62 passed (62) · Tests 672 passed (672), in 323 s.
 - `npm run build` → exit 0. `npm run check:bundle` → 399 files scanned for 4 names and 6 secret values; clean.
 - Found on the way: two reads side by side inside one transaction fail on MongoDB ("Only servers in a sharded cluster can start a new transaction…"); `giveTest` reads one after the other. A job of the mail queue waits as `prioritized`, not `waiting`: the test that counts them looks there.
+
+### 2026-12-20 · M20b/T5 · Claude Code
+
+Asked by Aniket: "continue with T5".
+
+**Created** — a wrong answer put right, and everyone marked again (TST-04; the owner's answers Q1 to Q3).
+- `lib/models/submission.ts`: a score's `was`. `lib/data/attempts.ts`: `StoredCorrection`, `Markable`, `Score`, `correctionFor`, `uncorrected`, `settle`; `handInAttempts` marks with the corrections in force.
+- `lib/data/corrections.ts` (new): `correctable` (whoever manages; a course's by its teachers while marks are not locked; the test's own question or a bank question it drew; someone must have taken it), `storedCorrection` (the key checked against the question), `correctionEffect` (the preview: hand-ins, students who gain, students who lose; nothing written; up to 20,000 hand-ins).
+- `app/(app)/tests/[aid]/actions.ts` (new): `correctItem`, `takeBackCorrection`: the correction, the test's maximum and the log's line in one transaction, then the job. `lib/data/questions.ts`: `recountMarks` leaves out what a correction left out, and takes a session.
+- `worker/jobs/remark.ts` (new) and its line in `worker/jobs/compute.ts`; `queueRemark` (`lib/queue.ts`); `RemarkJob` and the job's name (`lib/schemas/jobs.ts`, `lib/schemas/modules.ts`); `CorrectItem` (`lib/schemas/assessment.ts`).
+- Marking elsewhere: the code-grading job applies a correction to a code question; `gradeSubmission` leaves a corrected question's score alone.
+- What is shown and worked out: `correctText` by the key that holds ("A or B"), the student's result names each question put right with its reason and date (`corrected`), the scorecard shows the corrected answer; `figuresOf`, the item analysis of `testStats` and `lib/data/attainment.ts` leave a left-out question out; the certificate's check gets `correctedAt`.
+- Tests, `tests/integration/tests-own.test.ts` (6 more cases, with the compute worker): §10.1's nine rows through the action and the job; the number's three; a written answer's full marks, the teacher's 3 kept and given back; one audit row for each changed attempt and none for the others; the same job twice; a hand-in after the correction; the preview's counts; what the student's page says; notices only for those whose total changed and only once results are out, the same job telling nobody again; `testStats` asked for; who may not; a key not of the question; a kind the question does not take; nobody has taken it; the only question left out; a locked course. `tests/integration/isolation.test.ts`: the new functions.
+- Documents: 03 §4.5, §4.6, §5.3, §5.5, §5.9; M20b §14.
+
+**Not done**
+- No screen: **Put it right**, its preview and **Take this back**, the line on a result, the certificate page's sentence are T10.
+- "A teacher who marks another question at the same moment loses nothing" rests on the `updatedAt` guard and the re-read in `remark`; no test makes two writes collide.
+- A code question under a correction (`gradeCode` with `settle`) has no test of its own: the test runner has no code runner.
+- A drawn question put right is checked for its key and its kinds, and `leave_out` is refused for it by rule; the integration cases correct the test's own questions.
+- The browser suite was not run: no screen changed.
+
+**Assumptions**
+- A grader cannot override a question a correction decides; the correction is taken back or replaced instead.
+- The preview and the notice count by student; the audit rows are one for each attempt.
+- The notice names the question by its number among the test's own; a drawn one is "a question".
+- The activity log keeps a new key by option ids and numbers, and the count of blanks, not their words.
+
+**Open questions** — none.
+
+**Files** — `app/(app)/tests/[aid]/actions.ts`, `app/(app)/courses/[offeringId]/assessments/actions.ts`, `lib/data/{assessments,attainment,attempts,corrections,questions,results}.ts`, `lib/models/submission.ts`, `lib/queue.ts`, `lib/schemas/{assessment,jobs,modules}.ts`, `worker/jobs/{compute,remark,test-files}.ts`, `tests/integration/{tests-own,isolation}.test.ts`, `docs/03-ENGINEERING.md`, `docs/milestones/M20b-tests.md`.
+
+**Verification**
+- `npm run check` → eslint: 0 errors, the 2 known warnings · typecheck clean · Test Files 67 passed (67) · Tests 922 passed (922).
+- `npm run test:integration` → Test Files 62 passed (62) · Tests 678 passed (678), in 323 s.
+- `npm run build` → exit 0. `npm run check:bundle` → 399 files scanned for 4 names and 6 secret values; clean.
+- Two of the new cases failed on their first run, both my own expectation: an objective question left unanswered scores 0, not "unmarked". The cases now say so.

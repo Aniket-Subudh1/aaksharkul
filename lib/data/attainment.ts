@@ -37,7 +37,9 @@ type Published = {
   _id: Types.ObjectId;
   title: string;
   attemptPolicy: AttemptPolicy;
-  items: { coIds: Types.ObjectId[]; maxMarks: number }[];
+  items: { _id: Types.ObjectId; coIds: Types.ObjectId[]; maxMarks: number }[];
+  // M20b (TST-04): a question left out is assessed for nobody.
+  corrections?: { itemId: Types.ObjectId; kind: string }[] | null;
   sections: { draw?: { coIds: Types.ObjectId[]; count: number; marksEach: number } | null }[];
 };
 type PaperRow = {
@@ -82,7 +84,10 @@ async function countedAttempts(
 
 // The counted attempts' papers, slim: each question's outcomes and maximum, and the marks it scored. Read 500 at a
 // time, as the `testStats` job reads them; the papers they name are read once, without the questions' words (M20b).
-async function papersOf(ids: readonly Types.ObjectId[]): Promise<Map<string, AssessedItem[]>> {
+async function papersOf(
+  ids: readonly Types.ObjectId[],
+  leftOut: ReadonlySet<string>,
+): Promise<Map<string, AssessedItem[]>> {
   const out = new Map<string, AssessedItem[]>();
   const read = readOnce(true);
   for (let at = 0; at < ids.length; at += 500) {
@@ -107,11 +112,13 @@ async function papersOf(ids: readonly Types.ObjectId[]): Promise<Map<string, Ass
       const marks = new Map(row.scores.map((s) => [s.k, s.m]));
       out.set(
         String(row._id),
-        papers[n].map((item) => ({
-          coIds: item.coIds.map(String),
-          maxMarks: item.maxMarks,
-          marks: marks.get(String(item._id)) ?? 0,
-        })),
+        papers[n]
+          .filter((item) => !leftOut.has(String(item._id)))
+          .map((item) => ({
+            coIds: item.coIds.map(String),
+            maxMarks: item.maxMarks,
+            marks: marks.get(String(item._id)) ?? 0,
+          })),
       );
     }
   }
@@ -142,7 +149,16 @@ export async function recomputeAttainment(
     Course.findById(offering.courseId, { 'cos._id': 1, 'cos.code': 1, 'cos.statement': 1, coMap: 1 }).lean(),
     Assessment.find(
       { offeringId: offering._id, status: 'results_published' },
-      { title: 1, attemptPolicy: 1, 'items.coIds': 1, 'items.maxMarks': 1, 'sections.draw': 1 },
+      {
+        title: 1,
+        attemptPolicy: 1,
+        'items._id': 1,
+        'items.coIds': 1,
+        'items.maxMarks': 1,
+        'sections.draw': 1,
+        'corrections.itemId': 1,
+        'corrections.kind': 1,
+      },
     )
       .limit(ASSESSMENT_LIMITS.perOffering)
       .lean<Published[]>(),
@@ -151,7 +167,13 @@ export async function recomputeAttainment(
   ]);
   const studentIds = enrolments.map((e) => e.studentId);
   const counted = await countedAttempts(assessments, studentIds);
-  const papers = await papersOf([...counted.values()]);
+  // Only a test's own question can be left out, and its id is its own on the platform.
+  const leftOut = new Set(
+    assessments.flatMap((a) =>
+      (a.corrections ?? []).flatMap((c) => (c.kind === 'leave_out' ? [String(c.itemId)] : [])),
+    ),
+  );
+  const papers = await papersOf([...counted.values()], leftOut);
   const seeOf = new Map(
     endSem.map((row) => [
       String(row.studentId),
@@ -166,7 +188,9 @@ export async function recomputeAttainment(
     assessments.map((a) => [
       String(a._id),
       missedItems({
-        items: a.items.map((item) => ({ coIds: item.coIds.map(String), maxMarks: item.maxMarks })),
+        items: a.items
+          .filter((item) => !leftOut.has(String(item._id)))
+          .map((item) => ({ coIds: item.coIds.map(String), maxMarks: item.maxMarks })),
         draws: a.sections.flatMap((s) =>
           s.draw ? [{ coIds: s.draw.coIds.map(String), count: s.draw.count, marksEach: s.draw.marksEach }] : [],
         ),

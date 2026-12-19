@@ -136,7 +136,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     menu: [],
     tabs: ['assessments', 'bank'],
     settings: [],
-    jobs: ['assessmentSweep', 'testStats', 'makeTestFile'],
+    jobs: ['assessmentSweep', 'testStats', 'makeTestFile', 'remark'],
   },
   live: {
     menu: ['/meetings'],
@@ -144,7 +144,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     settings: ['attendance'],
     jobs: ['finalizeLiveSession', 'liveSweep', 'liveControl'],
   },
-  tests: { menu: ['/tests'], tabs: [], settings: [], jobs: ['assessmentSweep', 'testStats', 'makeTestFile'] },
+  tests: { menu: ['/tests'], tabs: [], settings: [], jobs: ['assessmentSweep', 'testStats', 'makeTestFile', 'remark'] },
   store: none,
   batches: none,
   // Syllabus and Course plan come from a university's course records (M20 §19 Q2).

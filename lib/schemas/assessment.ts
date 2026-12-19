@@ -206,6 +206,31 @@ export const AssessmentRef = z.object({ assessmentId: objectId });
 // test, exactly what is watched. Continuing an attempt asks nothing.
 export const StartAttempt = AssessmentRef.extend({ agree: z.stringbool().default(false) });
 export const ItemRef = z.object({ ...AssessmentRef.shape, itemId: objectId });
+
+// M20b (TST-04): a question put right after the test was taken. `itemId` is the test's question, or the bank's for a
+// drawn one. For another answer, the new key in the fields of that kind of question: the right options (one or more
+// for a single choice, the set for several, every step in order for an ordering), true or false, a number and its
+// margin, each blank's answers as the question's own form takes them ("base|base case"), or for each pair in the
+// question's order the right side that goes with it. The reason is shown to the students.
+export const CorrectItem = z.object({
+  ...ItemRef.shape,
+  kind: z.enum(CORRECTION_KINDS, 'Choose what to do with the question.'),
+  reason: z
+    .string()
+    .trim()
+    .min(3, 'Say why in a few words: your students see this.')
+    .max(ASSESSMENT_LIMITS.reason, `Use at most ${ASSESSMENT_LIMITS.reason} characters.`),
+  'optionIds[]': z.array(objectId).max(ASSESSMENT_LIMITS.options).default([]),
+  truth: blankIsMissing(z.stringbool()),
+  value: blankIsMissing(z.coerce.number({ error: 'Enter a number.' }).min(-1e12).max(1e12)),
+  tolerance: blankIsMissing(z.coerce.number({ error: 'Enter a number.' }).min(0, 'Use 0 or more.').max(1e12)),
+  'accepted[]': z
+    .array(z.string().trim().max(ASSESSMENT_LIMITS.blankText * 4))
+    .max(ASSESSMENT_LIMITS.blanks)
+    .default([]),
+  'rightIds[]': z.array(objectId).max(ASSESSMENT_LIMITS.pairs).default([]),
+});
+export type CorrectItem = z.output<typeof CorrectItem>;
 // A drag or a Move menu sends the whole new order (lib/domain/order.ts).
 export const ReorderItems = z.object({
   ...AssessmentRef.shape,

@@ -384,7 +384,7 @@ Queues, their jobs and the six schedulers: `02-ARCHITECTURE.md` §11. Concurrenc
 | `mail/push`, `mail/pushSend` | none; then `push-<pushJobId>-<n>` |
 | `media/transcodeLesson` | `transcode-<lessonId>-<file uuid>`: a replaced video is a new job |
 | `compute/finalizeLiveSession`, `compute/gradeCode` | `live-final-<sessionId>`, `code-<submissionId>` |
-| `compute/testStats`, `internalMarks`, `attainment`, `courseCompletion` (M20); `sync/githubProject` | `stats-<assessmentId>`, `ce-<offeringId>`, `att-<offeringId>`, `completion-<offeringId>`; `gh-<projectId>` (work it out again) |
+| `compute/testStats`, `internalMarks`, `attainment`, `courseCompletion` (M20), `remark` (M20b); `sync/githubProject` | `stats-<assessmentId>`, `ce-<offeringId>`, `att-<offeringId>`, `completion-<offeringId>`, `remark-<assessmentId>`; `gh-<projectId>` (work it out again) |
 | `compute/moveRecords` | `move-<membershipId>-<ms>`; added inside the transaction that records the move, and run 3 s later |
 | `compute/engagementSnapshot` | `eng-<offeringId>-<IST day>` |
 | `compute/makeTestFile` | `file-<fileId>-<requestedAt ms>`; 3 tries, 10 s apart |
@@ -412,7 +412,7 @@ Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.
 | `course.enrolled` (M20) | An account that already existed, added by a teacher | Added to a course by e-mail | `/courses/<id>` |
 | `notice.posted` (M20) | The workspace's students, or those of its chosen groups (each once) | A notice of the workspace is posted | `/home?notice=<announcementId>` |
 | `question.asked`, `question.answered` (M20) | The course's teachers and assistants; who asked | A question under a lesson; its answer | the lesson, `?question=<questionId>` |
-| `test.given` (M20b T4; also e-mailed), `test.tomorrow`, `test.corrected` (the last two exist from T1 and are sent from T8 and T5) | Those a published standalone test is given to: everyone, its groups, or people named, each once (and from T6 those given a second chance); those who can take a test that opens the next day; those whose total a correction changed, once results are out | Published, or who takes it changed; six in the evening of the day before; marked again | the test |
+| `test.given` (M20b T4; also e-mailed), `test.corrected` (T5), `test.tomorrow` (exists from T1, sent from T8) | Those a published standalone test is given to: everyone, its groups, or people named, each once (and from T6 those given a second chance); those who can take a test that opens the next day; those whose total a correction changed, once results are out | Published, or who takes it changed; six in the evening of the day before; marked again | the test |
 
 ### 4.7 Settings registry — `lib/schemas/settings.ts`, `lib/data/settings.ts`
 
@@ -508,6 +508,7 @@ From M19: every tenant-owned record carries `workspaceId`; a query outside `with
 | `lesson-question` (M20) | user and course | 10 per day | Questions under a lesson |
 | `meeting-resend` | meeting and person | 3 per hour | Sending an invitation again |
 | `test-invite` | user | 20 per day, ≤ 500 addresses each | Test invitations |
+| `test-correct` (M20b) | test | 20 per day | Putting a question right, and taking that back |
 | `upload`; `snapshot` | user | 60 per hour; 4 per minute (and 240 an attempt) | `createUpload`; camera snapshots, not counted in `upload` |
 | `autosave`, `proctor`, `monitor-message` | user | 60, 30 and 30 per minute | Saving answers; proctoring beats; live monitor messages |
 | `code-run-wait`, `code-run` | user | 1 per `runCooldownSec`; 200 per hour (and each question's run limit) | Running code |
@@ -537,7 +538,7 @@ Every change to a mark, attendance record, scheme, lock or sync is audited, in t
 | Catalogue; M20's courses made from a title | `course.created`, `course.updated`, `course.published` (M20), `course.coordinator_changed`, `course.content_changed`, `course.cos_changed`, `course.map_changed`, `programme.outcomes_changed`, `programme.curriculum_changed` | The changed part; a deleted outcome records what it took with it |
 | Classes | `offering.faculty_changed`, `offering.assistants_changed`, `offering.join_link_changed` (M20), `offering.evaluation_refreshed`, `offering.deleted`, `enrollment.changed`, `plan.published`, `lesson.deleted`, `announcement.posted`, `announcement.deleted`, `announcement.restored`, `question.hidden`, `question.shown` (M20) | Ids, counts, version, title |
 | Live | `attendance.marked`, `live.deleted`, `live.removed`, `live.allowed_back`, `live.recording_started`, `live.recording_stopped` | Status and source; the recording's key |
-| Assessments | `assessment.published`, `assessment.results_published`, `assessment.counts_toward`, `assessment.time_added`, `assessment.extra_time`, `submission.graded`, `submission.code_rerun`, `submission.ended`, `submission.penalty_waived`, `submission.penalty_restored`; M20b: `test.given`, `test.helpers` | Status, minutes, per-question marks, totals; for a test given, whether to everyone and the counts of groups and of people named, before and after; the count of helpers |
+| Assessments | `assessment.published`, `assessment.results_published`, `assessment.counts_toward`, `assessment.time_added`, `assessment.extra_time`, `submission.graded`, `submission.code_rerun`, `submission.ended`, `submission.penalty_waived`, `submission.penalty_restored`; M20b: `test.given`, `test.helpers`, `assessment.corrected`, `assessment.correction_taken_back`, `submission.corrected` (one for each attempt whose marks a correction changed, by whoever made it) | Status, minutes, per-question marks, totals; for a test given, whether to everyone and the counts of groups and of people named, before and after; the count of helpers; for a correction, the question, what was done, its reason and the key by ids and numbers, never a question's or an answer's words; for a corrected attempt, the changed questions' marks and the total, before and after |
 | Marks | `marks.rubric_saved`, `marks.locked`, `marks.unlocked` (reason required), `endsem.imported`, `ce.exported`, `gradesheet.published`, `gradesheet.unpublished` (reason required) | Criteria, `lockedAt`, term, batch, counts |
 | Projects; operations | `project.review_marked`, `project.repo_linked`; `job.retried` | Criteria per member, the repository; the queue and job retried |
 
@@ -570,6 +571,7 @@ On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'
 ### 5.9 Assessment secrecy
 
 - A question reaches a taker only through `toStudentItem()` (`lib/data/assessments.ts`), which omits the answer, accepted blanks, outcome tags and thinking levels, the rubric until results are published, and every hidden test case. Matching sides carry different ids and are shuffled; ordering steps never start in order; the taker's own answers are called `saved`.
+- M20b (TST-04): a correction never changes a question a student was shown. It stands beside the question on the test (`assessments.corrections`), every writer of a score applies it through `settle` (`lib/data/attempts.ts`), and each score it decides remembers what it had (`scores.<id>.was`), so taking it back gives exactly that again.
 - An attempt's questions are its own paper: a later edit to the bank or the assessment changes no attempt. Since M20b the questions are kept once, in `papers`, and the attempt names them (`submissions.paperId` and `paper`); `paperOf` and `withPapers` (`lib/data/papers.ts`) give them back in full. A paper holds answer keys and hidden test cases: it is read on the server only, from the database or from the copy in server memory (`papersInMemory`), and reaches a taker only through `toStudentItem()`. A closed section refuses saves (CLOSED).
 - Grading runs on the server against stored keys; no score reaches the browser before results are published. `deadlineAt` is set when the attempt starts; a save more than 5 s late (`SAVE_GRACE_MS`) is refused and the attempt handed in; the countdown follows the server's clock.
 - Hidden code tests run only in the worker after hand-in; `runCode` runs and answers with the visible ones only.

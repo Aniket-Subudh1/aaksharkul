@@ -17,6 +17,7 @@ import * as classroom from '@/lib/data/classroom';
 import * as code from '@/lib/data/code';
 import * as completion from '@/lib/data/completion';
 import * as content from '@/lib/data/content';
+import * as corrections from '@/lib/data/corrections';
 import * as courses from '@/lib/data/courses';
 import * as engagement from '@/lib/data/engagement';
 import * as engagementViews from '@/lib/data/engagement-views';
@@ -75,6 +76,7 @@ import { TestLink } from '@/lib/models/test-link';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue } from '@/lib/queue';
+import { CorrectItem } from '@/lib/schemas/assessment';
 import { MODULE_KEYS } from '@/lib/schemas/modules';
 import type { PresetKey } from '@/lib/schemas/permissions';
 import { acrossWorkspaces, setFallbackWorkspace, withWorkspace } from '@/lib/tenancy';
@@ -359,6 +361,9 @@ const TABLE: Record<string, Entry> = {
   'attempts.gradableOf': { skip: pure },
   'attempts.givenOf': { skip: pure },
   'attempts.totalOf': { skip: pure },
+  'attempts.correctionFor': { skip: pure },
+  'attempts.uncorrected': { skip: pure },
+  'attempts.settle': { skip: pure },
   'attempts.handInAttempts': { b: (c) => attempts.handInAttempts([id(c.B.submission)], new Date()) },
   'audit.getAuditStats': { a: () => audit.getAuditStats() },
   'audit.listAuditEntities': { a: () => audit.listAuditEntities() },
@@ -437,6 +442,22 @@ const TABLE: Record<string, Entry> = {
   'content.getLessonActivity': {
     a: (c) => content.getLessonActivity(id(c.A.offering), [id(c.A.lesson)]),
     b: (c) => content.getLessonActivity(id(c.B.offering), [id(c.B.lesson)]),
+  },
+  'corrections.correctable': {
+    b: async (c) =>
+      corrections.correctable(await viewer(), { assessmentId: id(c.B.assessment), itemId: id(c.B.paper.items[0]) }),
+  },
+  'corrections.storedCorrection': { skip: pure },
+  'corrections.correctionEffect': {
+    b: (c) =>
+      corrections.correctionEffect(
+        CorrectItem.parse({
+          assessmentId: id(c.B.assessment),
+          itemId: id(c.B.paper.items[0]),
+          kind: 'full',
+          reason: 'A reason.',
+        }),
+      ),
   },
   'courses.listProgramsForSelect': { a: () => courses.listProgramsForSelect() },
   'courses.getCatalogStats': { a: () => courses.getCatalogStats() },
@@ -793,6 +814,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   classroom,
   code,
   completion,
+  corrections,
   content,
   courses,
   engagement,

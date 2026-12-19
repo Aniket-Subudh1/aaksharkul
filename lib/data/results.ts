@@ -1,9 +1,11 @@
 import 'server-only';
 import mongoose, { type Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
+import { correctionFor, gradableOf } from '@/lib/data/attempts';
 import { notify } from '@/lib/data/notify';
 import type { PaperItem } from '@/lib/data/papers';
 import { db } from '@/lib/db';
+import { withCorrection, type Correction } from '@/lib/domain/corrections';
 import { proctorPenalty } from '@/lib/domain/proctoring';
 import { bandOf, breakdown } from '@/lib/domain/results';
 import { docOf, plainText } from '@/lib/domain/rich-text';
@@ -77,24 +79,33 @@ export function givenText(item: PaperItem, answer: StoredAnswer | undefined, cod
   }
 }
 
-export function correctText(item: PaperItem): string | null {
-  const key = item.answer;
-  const option = (id: Types.ObjectId) => item.options?.find((o) => o._id.equals(id))?.text ?? '?';
+// The right answer in words. M20b (TST-04): by the key that now holds, when the question was put right; a question
+// given to everyone or left out has no one right answer to show.
+export function correctText(item: PaperItem, correction: Correction | null = null): string | null {
+  if (correction && correction.kind !== 'answer') return null;
+  const keyed = withCorrection(gradableOf(item), correction);
+  const key = keyed.answer;
+  const option = (id: string) => item.options?.find((o) => String(o._id) === id)?.text ?? '?';
   switch (item.type) {
     case 'mcq':
-      return key?.optionId ? option(key.optionId) : null;
+      return key?.optionId ? [key.optionId, ...(keyed.accept ?? [])].map(option).join(' or ') : null;
     case 'msq':
-      return key?.optionIds ? key.optionIds.map(option).join(', ') : null;
+      return key?.optionIds?.length ? key.optionIds.map(option).join(', ') : null;
     case 'ordering':
-      return key?.optionIds ? key.optionIds.map(option).join(' → ') : null;
+      return key?.optionIds?.length ? key.optionIds.map(option).join(' → ') : null;
     case 'true_false':
       return typeof key?.truth === 'boolean' ? (key.truth ? 'True' : 'False') : null;
     case 'numeric':
       return typeof key?.value === 'number' ? `${key.value}${key.tolerance ? ` ± ${key.tolerance}` : ''}` : null;
     case 'fill_blank':
-      return item.blanks ? item.blanks.map((blank) => blank.accepted[0] ?? '').join(' · ') : null;
-    case 'matching':
-      return item.pairs ? item.pairs.map((pair) => `${pair.left} → ${pair.right}`).join('; ') : null;
+      return keyed.blanks ? keyed.blanks.map((blank) => blank.accepted[0] ?? '').join(' · ') : null;
+    case 'matching': {
+      const left = new Map((item.pairs ?? []).map((pair) => [String(pair._id), pair.left]));
+      const right = new Map((item.pairs ?? []).map((pair) => [String(pair.rightId), pair.right]));
+      return keyed.pairs
+        ? keyed.pairs.map((pair) => `${left.get(pair.id)} → ${right.get(pair.rightId)}`).join('; ')
+        : null;
+    }
     case 'text':
     case 'code':
     case 'file':
@@ -121,7 +132,7 @@ export type ResultFigures = {
 // TP-11 and TP-12: a counted attempt's figures, the same on its result page, scorecard and certificate. `takers` is
 // given once the results are published and worked out; the course's outcomes name the per-outcome marks.
 export function figuresOf(
-  test: Pick<AssessmentDoc, 'maxMarks' | 'sections' | 'proctoring' | 'results'>,
+  test: Pick<AssessmentDoc, 'maxMarks' | 'sections' | 'proctoring' | 'results' | 'corrections'>,
   paper: { paper: readonly PaperItem[] } & Pick<SubmissionDoc, 'scores' | 'rank' | 'percentile' | 'proctor'>,
   total: number,
   { takers, cos }: { takers: number | null; cos: readonly { _id: Types.ObjectId; code: string; statement: string }[] },
@@ -129,13 +140,15 @@ export function figuresOf(
   const pct = test.maxMarks > 0 ? roundHalfUp((100 * total) / test.maxMarks, 2) : 0;
   const sectionTitle = new Map(test.sections.map((section) => [String(section._id), section.title]));
   const marksOf = (item: PaperItem) => paper.scores?.[String(item._id)]?.marks ?? null;
+  // M20b (TST-04): a question left out counts in no section's and no outcome's maximum, as it counts in no total.
+  const counted = paper.paper.filter((item) => correctionFor(item, test.corrections)?.kind !== 'leave_out');
   const bySection = breakdown(
-    paper.paper.flatMap((item) =>
+    counted.flatMap((item) =>
       item.sectionId ? [{ groups: [String(item.sectionId)], maxMarks: item.maxMarks, marks: marksOf(item) }] : [],
     ),
   );
   const byCo = breakdown(
-    paper.paper.map((item) => ({ groups: item.coIds.map(String), maxMarks: item.maxMarks, marks: marksOf(item) })),
+    counted.map((item) => ({ groups: item.coIds.map(String), maxMarks: item.maxMarks, marks: marksOf(item) })),
   );
   return {
     total,
@@ -221,6 +234,9 @@ export type CertificateCheck = {
   standing: { rank: number; of: number } | null;
   // False when a later change of marks took the result below the test's threshold.
   valid: boolean;
+  // M20b (TST-04): when a question of the test was last put right, if any was: a certificate that is no longer
+  // valid says so with this date.
+  correctedAt: Date | null;
 };
 
 // TP-12: the public check of a certificate (/v/<code>) for whoever holds one — no session. It states what the
@@ -239,7 +255,14 @@ async function certificateIn(code: string): Promise<CertificateCheck | null> {
   ).lean();
   if (!paper) return null;
   const [test, person] = await Promise.all([
-    Assessment.findById(paper.assessmentId, { title: 1, maxMarks: 1, results: 1, offeringId: 1, status: 1 }).lean(),
+    Assessment.findById(paper.assessmentId, {
+      title: 1,
+      maxMarks: 1,
+      results: 1,
+      offeringId: 1,
+      status: 1,
+      'corrections.at': 1,
+    }).lean(),
     User.findById(paper.studentId, { name: 1 }).lean(),
   ]);
   if (!test || !person) return null;
@@ -263,5 +286,10 @@ async function certificateIn(code: string): Promise<CertificateCheck | null> {
     band: bandOf(pct, rules.bands),
     standing: stats && paper.rank !== null && paper.rank !== undefined ? { rank: paper.rank, of: stats.takers } : null,
     valid: total !== null && earnsCertificate(pct, rules.certificateFromPct),
+    correctedAt:
+      (test.corrections ?? [])
+        .map((correction) => correction.at)
+        .sort((a, b) => b.getTime() - a.getTime())
+        .at(0) ?? null,
   };
 }

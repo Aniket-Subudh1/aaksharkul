@@ -1,7 +1,15 @@
 import { Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import mongoose, { type Types } from 'mongoose';
-import { handInAttempts, totalOf } from '@/lib/data/attempts';
+import {
+  correctionFor,
+  gradableOf,
+  handInAttempts,
+  settle,
+  totalOf,
+  uncorrected,
+  type Score,
+} from '@/lib/data/attempts';
 import { rollUpPlatformDay, rollUpWorkspaceDay } from '@/lib/data/activity';
 import { recomputeAttainment } from '@/lib/data/attainment';
 import { recomputeCompletion } from '@/lib/data/completion';
@@ -16,6 +24,7 @@ import { releaseResults } from '@/lib/data/results';
 import { countedAttempt, windowState } from '@/lib/domain/attempts';
 import { deriveAttendance } from '@/lib/domain/attendance';
 import { codeItemMarks, testStatus } from '@/lib/domain/code';
+import { withCorrection } from '@/lib/domain/corrections';
 import { histogram, itemStats, rankAll, type ItemRow } from '@/lib/domain/results';
 import { plainText } from '@/lib/domain/rich-text';
 import { roundHalfUp } from '@/lib/domain/round';
@@ -72,6 +81,7 @@ import {
   ProctorRetentionJob,
   MoveRecordsJob,
   ActivityDayJob,
+  RemarkJob,
   TestStatsJob,
   CourseCompletionJob,
 } from '@/lib/schemas/jobs';
@@ -80,6 +90,7 @@ import { SETTINGS } from '@/lib/schemas/settings';
 import { jobWorkspace } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
 import { moveRecords } from '@/worker/jobs/move-records';
+import { remark } from '@/worker/jobs/remark';
 import { makeTestFile } from '@/worker/jobs/test-files';
 
 type ComputeData =
@@ -90,6 +101,7 @@ type ComputeData =
   | ProctorRetentionJob
   | GradeCodeJob
   | TestStatsJob
+  | RemarkJob
   | MoveRecordsJob
   | ActivityDayJob
   | MakeTestFileJob
@@ -444,12 +456,16 @@ async function gradeCode({ submissionId }: GradeCodeJob): Promise<void> {
       updatedAt: 1,
     }).lean();
     if (!current || current.status === 'in_progress') return;
-    const scores = { ...current.scores };
+    const rules = await Assessment.findById(current.assessmentId, { proctoring: 1, corrections: 1 }).lean();
+    const scores: Record<string, Score> = { ...current.scores };
     for (const [itemId, marks] of codeMarks) {
-      const kept = scores[itemId];
-      if (!kept || kept.by === 'auto') scores[itemId] = { marks, by: 'auto' };
+      // A mark a grader gave stays. M20b: a correction of the test still decides what the question is worth.
+      const kept = uncorrected(scores[itemId]);
+      const item = paper.find((i) => String(i._id) === itemId);
+      if (!item || (kept && kept.by !== 'auto')) continue;
+      const score = settle({ marks, by: 'auto' }, item, correctionFor(item, rules?.corrections), null);
+      if (score) scores[itemId] = score;
     }
-    const rules = await Assessment.findById(current.assessmentId, { proctoring: 1 }).lean();
     const total = totalOf(current.paper, scores, rules?.proctoring, current.proctor);
     const now = new Date();
     const written = await Submission.updateOne(
@@ -507,7 +523,13 @@ type StatsRow = {
 // counts how often each bank question was drawn and adds the change to the bank's "Used" count, which starting an
 // attempt no longer writes (TST-08).
 async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
-  const test = await Assessment.findById(assessmentId, { attemptPolicy: 1, maxMarks: 1, items: 1, sections: 1 }).lean();
+  const test = await Assessment.findById(assessmentId, {
+    attemptPolicy: 1,
+    maxMarks: 1,
+    items: 1,
+    sections: 1,
+    corrections: 1,
+  }).lean();
   if (!test) return;
   const attempts = await Submission.find(
     { assessmentId: test._id, status: { $ne: 'in_progress' } },
@@ -572,7 +594,11 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
       const items: Record<string, { earned: number; picked: string | null }> = {};
       for (const item of papers[n]) {
         const score = doc.scores?.[String(item._id)];
-        if (!score) continue;
+        // M20b (TST-04): a question left out is no part of the analysis; one put right is judged by the key that
+        // now holds, and by none when more than one option is right.
+        const correction = correctionFor(item, test.corrections);
+        if (!score || correction?.kind === 'leave_out') continue;
+        const keyed = withCorrection(gradableOf(item), correction);
         const key = String(item.bankItemId ?? item._id);
         const pick = picks.get(String(item._id));
         const picked =
@@ -588,10 +614,10 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
             sectionId: item.sectionId ?? null,
             coIds: item.coIds,
             right:
-              item.type === 'mcq' && item.answer?.optionId
-                ? String(item.answer.optionId)
-                : item.type === 'true_false' && typeof item.answer?.truth === 'boolean'
-                  ? String(item.answer.truth)
+              item.type === 'mcq' && keyed.answer?.optionId && !keyed.accept?.length
+                ? keyed.answer.optionId
+                : item.type === 'true_false' && typeof keyed.answer?.truth === 'boolean'
+                  ? String(keyed.answer.truth)
                   : null,
             options: new Map([
               ...(item.options ?? []).map((option): [string, string] => [String(option._id), option.text]),
@@ -887,6 +913,7 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   }
   if (job.name === 'gradeCode') return gradeCode(GradeCodeJob.parse(job.data));
   if (job.name === 'testStats') return testStats(TestStatsJob.parse(job.data));
+  if (job.name === 'remark') return remark(RemarkJob.parse(job.data), new Date());
   if (job.name === 'courseCompletion') {
     const finished = await recomputeCompletion(CourseCompletionJob.parse(job.data).offeringId, new Date());
     if (finished > 0) log.info('course completions settled', { finished });

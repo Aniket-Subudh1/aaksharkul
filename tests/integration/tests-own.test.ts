@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Types } from 'mongoose';
+import { QueueEvents } from 'bullmq';
+import { Redis } from 'ioredis';
+import type { AnyKeys, Types } from 'mongoose';
 import {
   addFromBank,
   extendAttempts,
@@ -10,30 +12,47 @@ import {
   saveSection,
 } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { giveTest, setHelpers } from '@/app/(app)/tests/actions';
+import { correctItem, takeBackCorrection } from '@/app/(app)/tests/[aid]/actions';
 import { copyToShared, deleteBankItem, saveBankItem } from '@/app/(app)/tests/bank/actions';
 import { startAttempt, submitAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { getAssessmentPage, getBuilder, getSubmissionForGrading, listTests } from '@/lib/data/assessments';
+import { handInAttempts } from '@/lib/data/attempts';
 import { getBank } from '@/lib/data/bank';
+import { correctionEffect } from '@/lib/data/corrections';
 import { whoTakes } from '@/lib/data/test-people';
 import { listLinks } from '@/lib/data/test-links';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
+import { env } from '@/lib/env';
 import { Assessment } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
 import { BankItem } from '@/lib/models/bank-item';
 import { Group } from '@/lib/models/group';
 import { Membership } from '@/lib/models/membership';
+import { Notification } from '@/lib/models/notification';
+import { Offering } from '@/lib/models/offering';
 import { Paper } from '@/lib/models/paper';
 import { Role } from '@/lib/models/role';
-import { Submission } from '@/lib/models/submission';
+import { Submission, type SubmissionDoc } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestLink } from '@/lib/models/test-link';
 import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
+import { CorrectItem } from '@/lib/schemas/assessment';
 import { withWorkspace } from '@/lib/tenancy';
-import { makeAssessment, makeUser, newId, signInAs, signInAtAddress, TEST_WORKSPACE_ID } from '../factories';
+import { startComputeWorker } from '@/worker/jobs/compute';
+import {
+  makeAssessment,
+  makeOffering,
+  makeUser,
+  newId,
+  paperFields,
+  signInAs,
+  signInAtAddress,
+  TEST_WORKSPACE_ID,
+} from '../factories';
 
 // M20b (TST-02, TST-03): a test on its own belongs to the workspace. Who takes it, who runs it, who helps, and the
 // shared question bank.
@@ -42,18 +61,26 @@ const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', con
 const prompt = (text: string) => JSON.stringify(doc(text));
 let n = 0;
 
+let worker: ReturnType<typeof startComputeWorker>;
+let queueEvents: QueueEvents;
+
 beforeAll(async () => {
   await db();
   await Promise.all(
-    [Assessment, AuditLog, BankItem, Group, Paper, Submission, TestGrant, TestLink, TestSeries].map(async (m) => {
-      await m.createCollection();
-      await m.createIndexes();
-    }),
+    [Assessment, AuditLog, BankItem, Group, Notification, Paper, Submission, TestGrant, TestLink, TestSeries].map(
+      async (m) => {
+        await m.createCollection();
+        await m.createIndexes();
+      },
+    ),
   );
+  worker = startComputeWorker(env().REDIS_URL);
+  queueEvents = new QueueEvents('compute', { connection: new Redis(env().REDIS_URL, { maxRetriesPerRequest: null }) });
+  await queueEvents.waitUntilReady();
 });
 
 afterAll(async () => {
-  await Promise.all([computeQueue().close(), mailQueue().close()]);
+  await Promise.all([worker.close(), queueEvents.close(), computeQueue().close(), mailQueue().close()]);
   await redis().quit();
 });
 
@@ -542,5 +569,397 @@ describe('the shared question bank (TST-03)', () => {
     expect(built?.sections[0]?.draw?.from).toBe('shared');
     // The draw finds its question in the shared bank: publishing would refuse a bank too small.
     expect(await publishAssessment({ assessmentId: aid })).toMatchObject({ ok: true });
+  });
+});
+
+// M20b §10.1, through the action and the job. A single choice worth 4, −1 when wrong, key A; a number worth 2,
+// 9.8 ± 0.1; a written answer worth 5.
+describe('putting an answer right (TST-04)', () => {
+  async function taken() {
+    const owner = await makeUser({ presets: ['teacher'] });
+    const [a, b, c] = [newId(), newId(), newId()];
+    const choice = {
+      _id: newId(),
+      type: 'mcq',
+      prompt: doc('Pick one.'),
+      maxMarks: 4,
+      negativeMarks: 1,
+      options: [
+        { _id: a, text: 'A' },
+        { _id: b, text: 'B' },
+        { _id: c, text: 'C' },
+      ],
+      answer: { optionId: a },
+    };
+    const number = {
+      _id: newId(),
+      type: 'numeric',
+      prompt: doc('g?'),
+      maxMarks: 2,
+      answer: { value: 9.8, tolerance: 0.1 },
+    };
+    const written = { _id: newId(), type: 'text', prompt: doc('Explain.'), maxMarks: 5 };
+    const test = await makeAssessment({
+      offeringId: null,
+      ownerIds: [owner._id],
+      mode: 'written_test',
+      title: `Unit Test ${++n}`,
+      items: [choice, number, written],
+      maxMarks: 11,
+      results: { showAnswers: true },
+      createdBy: owner._id,
+    });
+    const answers = [
+      { pick: a, value: 9.9 },
+      { pick: b, value: 9.85 },
+      { pick: c, value: 9.7 },
+      { pick: null, value: null },
+    ];
+    const students = await Promise.all(answers.map(() => makeUser()));
+    const attempts = await Submission.create(
+      await Promise.all(
+        students.map(async (student, i): Promise<AnyKeys<SubmissionDoc>> => ({
+          assessmentId: test._id,
+          studentId: student._id,
+          attemptNo: 1,
+          status: 'in_progress',
+          startedAt: new Date(Date.now() - 600_000),
+          deadlineAt: new Date(Date.now() + 600_000),
+          ...(await paperFields(test._id, test.items)),
+          answers: {
+            ...(answers[i].pick ? { [String(choice._id)]: { optionId: answers[i].pick } } : {}),
+            ...(answers[i].value === null ? {} : { [String(number._id)]: { value: answers[i].value } }),
+            [String(written._id)]: { text: doc('Because.') },
+          },
+        })),
+      ),
+    );
+    await handInAttempts(
+      attempts.map((attempt) => String(attempt._id)),
+      new Date(),
+    );
+    const ids = { choice: String(choice._id), number: String(number._id), written: String(written._id) };
+    return {
+      owner,
+      test,
+      aid: String(test._id),
+      ids,
+      options: { a: String(a), b: String(b), c: String(c) },
+      students,
+      attempts,
+    };
+  }
+  type Taken = Awaited<ReturnType<typeof taken>>;
+
+  // The job the action asked for runs a few seconds later; the test runs one at once and waits for it.
+  async function remarked(t: Taken, itemId: string, undone = false) {
+    const job = await computeQueue().add(
+      'remark',
+      { assessmentId: t.aid, actorId: String(t.owner._id), itemId, undone },
+      { jobId: `remark-test-${newId()}` },
+    );
+    await job.waitUntilFinished(queueEvents);
+  }
+  const marksOf = async (t: Taken, itemId: string) =>
+    Promise.all(
+      t.attempts.map(
+        async (attempt) => (await Submission.findById(attempt._id).lean())?.scores?.[itemId]?.marks ?? null,
+      ),
+    );
+  const changedRows = (t: Taken) =>
+    AuditLog.countDocuments({ action: 'submission.corrected', entityId: { $in: t.attempts.map((a) => a._id) } });
+  const reason = 'The key was wrong.';
+
+  it('marks everyone again by each kind of correction, logs each changed attempt, and takes it back', async () => {
+    const t = await taken();
+    const { choice } = t.ids;
+    // Nothing answered is 0 for a question the server marks; the written answer waits, so there is no total yet.
+    expect(await marksOf(t, choice)).toEqual([4, -1, -1, 0]);
+    expect((await Submission.findById(t.attempts[3]._id).lean())?.total).toBeNull();
+    await signInAs(t.owner);
+    const base = { assessmentId: t.aid, itemId: choice, reason };
+
+    // The answer is B: A 4 → −1, B −1 → 4, C stays −1, nothing stays 0.
+    const isB = { ...base, kind: 'answer' as const, 'optionIds[]': [t.options.b] };
+    expect(await correctionEffect(CorrectItem.parse(isB))).toEqual({ answers: 4, gain: 1, lose: 1 });
+    expect(await marksOf(t, choice)).toEqual([4, -1, -1, 0]);
+    expect(await correctItem(isB)).toMatchObject({ ok: true });
+    await remarked(t, choice);
+    expect(await marksOf(t, choice)).toEqual([-1, 4, -1, 0]);
+    expect(await changedRows(t)).toBe(2);
+    expect(
+      await AuditLog.findOne({ action: 'submission.corrected', entityId: t.attempts[0]._id }).lean(),
+    ).toMatchObject({ before: { marks: { [choice]: 4 } }, after: { marks: { [choice]: -1 } } });
+
+    // A or B is right: only the one who lost by the first correction changes.
+    expect(await correctItem({ ...isB, 'optionIds[]': [t.options.a, t.options.b] })).toMatchObject({ ok: true });
+    await remarked(t, choice);
+    expect(await marksOf(t, choice)).toEqual([4, 4, -1, 0]);
+    expect(await changedRows(t)).toBe(3);
+
+    // Everyone gets the marks, also who left it.
+    expect(await correctItem({ ...base, kind: 'full' })).toMatchObject({ ok: true });
+    await remarked(t, choice);
+    expect(await marksOf(t, choice)).toEqual([4, 4, 4, 4]);
+    expect(await changedRows(t)).toBe(5);
+    // The same job again changes nothing and logs nothing.
+    await remarked(t, choice);
+    expect(await changedRows(t)).toBe(5);
+
+    // Left out: 0 for everyone, and the test is out of 7.
+    expect(await correctItem({ ...base, kind: 'leave_out' })).toMatchObject({ ok: true });
+    await remarked(t, choice);
+    expect(await marksOf(t, choice)).toEqual([0, 0, 0, 0]);
+    expect((await Assessment.findById(t.aid).lean())?.maxMarks).toBe(7);
+    expect((await Assessment.findById(t.aid).lean())?.corrections).toHaveLength(1);
+
+    // Taken back: as it was before any correction, and out of 11 again.
+    expect(await takeBackCorrection({ assessmentId: t.aid, itemId: choice })).toMatchObject({ ok: true });
+    await remarked(t, choice, true);
+    expect(await marksOf(t, choice)).toEqual([4, -1, -1, 0]);
+    const back = await Assessment.findById(t.aid).lean();
+    expect(back).toMatchObject({ maxMarks: 11, corrections: [] });
+    expect(await takeBackCorrection({ assessmentId: t.aid, itemId: choice })).toMatchObject({ code: 'NOT_FOUND' });
+
+    const log = await AuditLog.find({ entityId: t.test._id, action: /^assessment\.correct/ })
+      .sort({ at: 1 })
+      .lean();
+    expect(log.map((row) => row.action)).toEqual([
+      'assessment.corrected',
+      'assessment.corrected',
+      'assessment.corrected',
+      'assessment.corrected',
+      'assessment.correction_taken_back',
+    ]);
+    expect(log[0]).toMatchObject({ after: { question: choice, kind: 'answer', reason } });
+    // The log names options by id, never a question's or an answer's words.
+    expect(JSON.stringify(log)).not.toContain('Pick one.');
+  });
+
+  it('corrects a number’s key and gives a written answer its marks, keeping what a teacher gave', async () => {
+    const t = await taken();
+    const { number, written, choice } = t.ids;
+    expect(await marksOf(t, number)).toEqual([2, 2, 2, 0]);
+    await signInAs(t.owner);
+    // The teacher marks the first student's written answer 3 of 5.
+    const first = String(t.attempts[0]._id);
+    expect(
+      await gradeSubmission({
+        submissionId: first,
+        'item[]': [choice, number, written],
+        'marks[]': ['4', '2', '3'],
+        'comment[]': ['', '', 'Thin.'],
+        'criterion[]': [],
+        'criterionMarks[]': [],
+      }),
+    ).toMatchObject({ ok: true });
+    expect((await Submission.findById(first).lean())?.total).toBe(9);
+
+    // 9.81 ± 0.05: 9.9 and 9.7 lose their 2, 9.85 keeps it.
+    const closer = {
+      assessmentId: t.aid,
+      itemId: number,
+      reason,
+      kind: 'answer' as const,
+      value: '9.81',
+      tolerance: '0.05',
+    };
+    expect(await correctionEffect(CorrectItem.parse(closer))).toEqual({ answers: 4, gain: 0, lose: 2 });
+    expect(await correctItem(closer)).toMatchObject({ ok: true });
+    await remarked(t, number);
+    expect(await marksOf(t, number)).toEqual([0, 2, 0, 0]);
+    expect((await Submission.findById(first).lean())?.total).toBe(7);
+
+    // Full marks for the written answer: 5 for everyone; the attempts become marked in full.
+    expect(await correctItem({ assessmentId: t.aid, itemId: written, reason, kind: 'full' })).toMatchObject({
+      ok: true,
+    });
+    await remarked(t, written);
+    expect(await marksOf(t, written)).toEqual([5, 5, 5, 5]);
+    expect((await Submission.findById(first).lean())?.total).toBe(9);
+    expect((await Submission.findById(t.attempts[1]._id).lean())?.status).toBe('graded');
+    // While the correction holds, marking the hand-in leaves the corrected question as it is.
+    expect(
+      await gradeSubmission({
+        submissionId: first,
+        'item[]': [choice, number, written],
+        'marks[]': ['4', '0', '1'],
+        'comment[]': ['', '', ''],
+        'criterion[]': [],
+        'criterionMarks[]': [],
+      }),
+    ).toMatchObject({ ok: true });
+    expect((await Submission.findById(first).lean())?.scores?.[written]).toMatchObject({ marks: 5, was: { marks: 3 } });
+
+    // Taken back: the teacher's 3 is there again, and those nobody marked wait for marking again.
+    expect(await takeBackCorrection({ assessmentId: t.aid, itemId: written })).toMatchObject({ ok: true });
+    await remarked(t, written, true);
+    expect(await marksOf(t, written)).toEqual([3, null, null, null]);
+    expect(await Submission.findById(first).lean()).toMatchObject({ status: 'graded', total: 7 });
+    expect(await Submission.findById(t.attempts[1]._id).lean()).toMatchObject({ status: 'submitted', total: null });
+  });
+
+  it('marks a hand-in that comes after the correction by it, and shows students what was put right', async () => {
+    const t = await taken();
+    const { choice } = t.ids;
+    await signInAs(t.owner);
+    await correctItem({
+      assessmentId: t.aid,
+      itemId: choice,
+      reason: 'More than one answer was right.',
+      kind: 'answer',
+      'optionIds[]': [t.options.a, t.options.b],
+    });
+    await remarked(t, choice);
+    const late = await makeUser();
+    const attempt = await Submission.create({
+      assessmentId: t.test._id,
+      studentId: late._id,
+      attemptNo: 1,
+      status: 'in_progress',
+      startedAt: new Date(Date.now() - 600_000),
+      deadlineAt: new Date(Date.now() + 600_000),
+      ...(await paperFields(t.test._id, t.test.items)),
+      answers: { [choice]: { optionId: t.options.b } },
+    });
+    await handInAttempts([String(attempt._id)], new Date());
+    expect((await Submission.findById(attempt._id).lean())?.scores?.[choice]).toMatchObject({
+      marks: 4,
+      was: { marks: -1, by: 'auto' },
+    });
+
+    // Results out: the student's page names the correction with its reason, and the answer as corrected.
+    await Assessment.updateOne(
+      { _id: t.test._id },
+      { $set: { status: 'results_published', resultsPublishedAt: new Date() } },
+    );
+    await Submission.updateMany({ assessmentId: t.test._id }, { $set: { status: 'graded', total: 4 } });
+    await TestGrant.create({ assessmentId: t.test._id, userId: late._id, by: t.owner._id, grantedAt: new Date() });
+    await signInAs(late);
+    const page = await getAssessmentPage(t.aid);
+    const item = page.view === 'student' ? page.result?.items.find((i) => i.id === choice) : undefined;
+    expect(item).toMatchObject({
+      correct: 'A or B',
+      corrected: { kind: 'answer', reason: 'More than one answer was right.' },
+    });
+    expect(page.view === 'student' ? page.result?.items.find((i) => i.id === t.ids.number)?.corrected : 0).toBeNull();
+  });
+
+  it('tells only those whose total changed, once results are out, and has the ranks worked out again', async () => {
+    const t = await taken();
+    const { choice } = t.ids;
+    const tellings = () => Notification.find({ kind: 'test.corrected', href: `/tests/${t.aid}` }).lean();
+    await signInAs(t.owner);
+    const isB = { assessmentId: t.aid, itemId: choice, reason, kind: 'answer' as const, 'optionIds[]': [t.options.b] };
+    // Give the written answers their marks, so that every attempt has a total: 6, 1, 1 and 0 with the choice.
+    await correctItem({ assessmentId: t.aid, itemId: t.ids.written, reason, kind: 'leave_out' });
+    await remarked(t, t.ids.written);
+    expect(await Promise.all(t.attempts.map(async (a) => (await Submission.findById(a._id).lean())?.total))).toEqual([
+      6, 1, 1, 0,
+    ]);
+    // Results are not out: nobody is told.
+    await correctItem(isB);
+    await remarked(t, choice);
+    expect(await tellings()).toHaveLength(0);
+    await takeBackCorrection({ assessmentId: t.aid, itemId: choice });
+    await remarked(t, choice, true);
+
+    await Assessment.updateOne(
+      { _id: t.test._id },
+      { $set: { status: 'results_published', resultsPublishedAt: new Date() } },
+    );
+    await correctItem(isB);
+    await remarked(t, choice);
+    // 6 → 1 and 1 → 6; the third and fourth keep 1 and 0 and hear nothing.
+    const told = await tellings();
+    expect(told.map((row) => String(row.userId)).sort()).toEqual(
+      [t.students[0], t.students[1]].map((s) => String(s._id)).sort(),
+    );
+    expect(told.find((row) => row.userId.equals(t.students[1]._id))?.title).toBe(
+      `${t.test.title}: your marks changed from 1 to 6. Question 1 was put right.`,
+    );
+    await remarked(t, choice);
+    expect(await tellings()).toHaveLength(2);
+    const jobs = await computeQueue().getJobs(['waiting', 'delayed', 'prioritized', 'active', 'completed']);
+    expect(jobs.some((job) => job.name === 'testStats' && job.data && 'assessmentId' in job.data)).toBe(true);
+  });
+
+  it('is for whoever manages the test, on a test someone took, with a key of the question’s own', async () => {
+    const t = await taken();
+    const { choice, written } = t.ids;
+    const base = { assessmentId: t.aid, itemId: choice, reason };
+    const [helper, colleague] = await Promise.all([
+      makeUser({ presets: ['teacher'] }),
+      makeUser({ presets: ['teacher'] }),
+    ]);
+    await Assessment.updateOne({ _id: t.test._id }, { $set: { helperIds: [helper._id] } });
+    for (const person of [helper, colleague]) {
+      await signInAs(person);
+      await expect(correctItem({ ...base, kind: 'full' })).rejects.toMatchObject(NOT_FOUND);
+      await expect(takeBackCorrection(base)).rejects.toMatchObject(NOT_FOUND);
+      await expect(correctionEffect(CorrectItem.parse({ ...base, kind: 'full' }))).rejects.toMatchObject(NOT_FOUND);
+    }
+    await signInAs(t.owner);
+    expect(await correctItem({ ...base, kind: 'full', reason: 'x' })).toMatchObject({ code: 'VALIDATION' });
+    expect(await correctItem({ ...base, kind: 'answer', 'optionIds[]': [String(newId())] })).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { 'optionIds[]': ['Tick the option that is right, or every one that is.'] },
+    });
+    expect(await correctItem({ ...base, itemId: written, kind: 'answer' })).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { kind: ['This kind of question has no answer key to change.'] },
+    });
+    expect(await correctItem({ ...base, itemId: String(newId()), kind: 'full' })).toMatchObject({ code: 'NOT_FOUND' });
+    expect((await Assessment.findById(t.aid).lean())?.corrections).toEqual([]);
+
+    // Nobody has taken it: the question itself can still be changed.
+    const fresh = await standalone();
+    await signInAs(fresh.owner);
+    expect(await correctItem({ assessmentId: fresh.aid, itemId: fresh.itemId, reason, kind: 'full' })).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Nobody has taken this test yet. Change the question itself.',
+    });
+    // Its only question cannot be left out.
+    await Submission.create({
+      assessmentId: fresh.test._id,
+      studentId: newId(),
+      attemptNo: 1,
+      status: 'graded',
+      total: 0,
+      startedAt: new Date(),
+      deadlineAt: new Date(),
+      ...(await paperFields(fresh.test._id, fresh.test.items)),
+    });
+    expect(
+      await correctItem({ assessmentId: fresh.aid, itemId: fresh.itemId, reason, kind: 'leave_out' }),
+    ).toMatchObject({ code: 'VALIDATION', message: 'A test needs one question that counts.' });
+  });
+
+  it('refuses a course’s test while its marks are locked', async () => {
+    const teacher = await makeUser({ presets: ['teacher'] });
+    const offering = await makeOffering({ facultyIds: [teacher._id] });
+    const quiz = await makeAssessment({
+      offeringId: offering._id,
+      items: [{ _id: newId(), type: 'text', prompt: doc('Q'), maxMarks: 5 }],
+      maxMarks: 5,
+      createdBy: teacher._id,
+    });
+    await Submission.create({
+      assessmentId: quiz._id,
+      offeringId: offering._id,
+      studentId: newId(),
+      attemptNo: 1,
+      status: 'submitted',
+      startedAt: new Date(),
+      deadlineAt: new Date(),
+      ...(await paperFields(quiz._id, quiz.items)),
+    });
+    const input = { assessmentId: String(quiz._id), itemId: String(quiz.items[0]._id), reason, kind: 'full' as const };
+    await Offering.updateOne({ _id: offering._id }, { $set: { lockedAt: new Date(), lockedBy: teacher._id } });
+    await signInAs(teacher);
+    expect(await correctItem(input)).toMatchObject({ code: 'LOCKED' });
+    await Offering.updateOne({ _id: offering._id }, { $set: { lockedAt: null } });
+    expect(await correctItem(input)).toMatchObject({ ok: true });
+    expect((await Assessment.findById(quiz._id).lean())?.corrections).toHaveLength(1);
   });
 });

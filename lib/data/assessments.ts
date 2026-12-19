@@ -16,7 +16,7 @@ import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
 import { cacheTags } from '@/lib/cache-tags';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
-import { SAVE_GRACE_MS } from '@/lib/data/attempts';
+import { correctionFor, SAVE_GRACE_MS } from '@/lib/data/attempts';
 import {
   bankTopics,
   readPapers,
@@ -75,6 +75,7 @@ import {
   ASSESSMENT_LIMITS,
   RECORD_MODES,
   type AssessmentMode,
+  type CorrectionKind,
   type AssessmentState,
   type AttemptPolicy,
   type CountsToward,
@@ -975,6 +976,17 @@ function fileState(
   return { state: 'ask', failed: file !== undefined && file.status !== 'ready' };
 }
 
+// M20b (TST-04): what a student is told of a question put right: always, with the reason.
+export type PutRight = { kind: CorrectionKind; at: Date; reason: string };
+
+const putRight = (
+  item: { _id: Types.ObjectId; bankItemId?: Types.ObjectId | null },
+  corrections: AssessmentDoc['corrections'] | null | undefined,
+): PutRight | null => {
+  const found = corrections?.find((c) => c.itemId.equals(item.bankItemId ?? item._id));
+  return found ? { kind: found.kind, at: found.at, reason: found.reason } : null;
+};
+
 export type MyResult = ResultFigures & {
   // TP-12: the scorecard, and the certificate when the result earns one.
   files: { scorecard: TestFileState; certificate: TestFileState | null };
@@ -987,6 +999,8 @@ export type MyResult = ResultFigures & {
     // What this person answered, in words; the right answer and the explanation only when the rules show them.
     given: string | null;
     correct: string | null;
+    // M20b (TST-04): the question was put right after the test: how, when and why, as its teacher wrote it.
+    corrected: PutRight | null;
     explanation: RichTextDoc | null;
   })[];
 };
@@ -1108,7 +1122,8 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
                 }))
               : null,
             given: givenText(raw, paper.answers?.[item.id], 'Your code'),
-            correct: rules.showAnswers ? correctText(raw) : null,
+            correct: rules.showAnswers ? correctText(raw, correctionFor(raw, doc.corrections)) : null,
+            corrected: putRight(raw, doc.corrections),
             explanation: rules.showExplanations ? docOf(raw.explanation) : null,
           };
         }),

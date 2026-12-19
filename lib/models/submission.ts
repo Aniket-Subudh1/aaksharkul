@@ -73,6 +73,12 @@ const scoreSchema = new Schema(
     // 'auto' for a question the server marked, otherwise the grader's user id.
     by: { type: String, required: true },
     comment: { type: String, trim: true, maxlength: ASSESSMENT_LIMITS.comment },
+    // M20b (TST-04): set while a correction of the test decides this question's marks: what it had without one
+    // (`marks` null: it was not marked yet), so that taking the correction back gives exactly that again.
+    was: {
+      type: new Schema({ marks: { type: Number, default: null }, by: { type: String, default: null } }, { _id: false }),
+      default: undefined,
+    },
   },
   { _id: false },
 );

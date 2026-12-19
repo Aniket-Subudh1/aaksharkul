@@ -8,6 +8,7 @@ import type { Types } from 'mongoose';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import writeXlsxFile, { type Row } from 'write-excel-file/node';
+import { correctionFor } from '@/lib/data/attempts';
 import { readOnce, withPapers } from '@/lib/data/papers';
 import { correctText, figuresOf, givenText, rulesOf, type ResultFigures } from '@/lib/data/results';
 import { countedAttempt } from '@/lib/domain/attempts';
@@ -329,7 +330,8 @@ function drawScorecard(
         String(i + 1),
         promptOf(item.prompt),
         givenText(item, paper.answers?.[String(item._id)], 'Your code') ?? 'Not answered',
-        ...(rules.showAnswers ? [correctText(item) ?? '—'] : []),
+        // M20b: the answer as corrected, when the question was put right.
+        ...(rules.showAnswers ? [correctText(item, correctionFor(item, test.corrections)) ?? '—'] : []),
         `${marks(score?.marks)} / ${item.maxMarks}`,
       ];
     }),
