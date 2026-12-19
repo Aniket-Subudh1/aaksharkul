@@ -53,7 +53,7 @@ Every Server Action, route handler and DAL function checks the session, the view
 - Locked marks are immutable; unlocking needs a reason. Money is integer paise, and the earnings ledger is append-only: a correction is a new line.
 
 ### 8 · Vendors stay behind adapters
-Only `lib/integrations/<name>.ts` may import a vendor SDK or call a vendor API (storage, mail, push, LiveKit, the code runner, GitHub, AI, payments, the CDN, the edge service). The service in `edge/` runs on Cloudflare by design and is reached only through `lib/integrations/edge.ts`. If a vendor quirk forces a change anywhere else, the adapter's interface is wrong: **stop and report it** rather than special-casing.
+Only `lib/integrations/<name>.ts` may import a vendor SDK or call a vendor API (storage, mail, push, LiveKit, the code runner, GitHub, AI, payments, the CDN, the edge service). The service in `edge/` runs on Cloudflare by design and is reached only through `lib/integrations/edge.ts`. The code runner in `runner/` (M20d) runs there too and is reached only through `lib/integrations/code-runner.ts`. If a vendor quirk forces a change anywhere else, the adapter's interface is wrong: **stop and report it** rather than special-casing.
 
 ### 9 · Every screen follows the UX rules
 `docs/04-UX.md` is binding: details are read-only until **Edit** is pressed; new and edit open a modal, not a page; a row opens its details in a side panel; the control fits the data and pills are never controls; the main information and button are visible without scrolling. A milestone names each screen's pattern and each field's control; a screen that breaks a rule is not merged. New looks are shown to the owner as a mock-up before they are built, and the menu and header are not restyled without his word.
@@ -97,6 +97,7 @@ This codebase is handed over to other teams. Every file must earn its place.
 | Routes/UI | `app/**`, `components/**` | DAL, actions, components | models, integrations, vendor SDKs |
 | Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens`, `lib/auth/address`, `lib/auth/meeting-link` | `app/`, `components/`, `next/*` |
 | Edge (M20c) | `edge/` | `lib/schemas`, `lib/domain`, Cloudflare's Workers runtime | everything else of ours, Node-only modules, an answer key |
+| Runner (M20d) | `runner/` | `lib/schemas`, `lib/domain`, Cloudflare's Workers runtime | everything else of ours, Node-only modules, an expected output |
 
 ## Contracts
 

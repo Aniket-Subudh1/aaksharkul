@@ -61,7 +61,7 @@ Facts from the code (17 Dec 2026), to be read again after M20b T3:
 
 | Out | Why |
 |---|---|
-| Coding questions | `runCode` needs the code runner; a test with one keeps today's path. EXM-08 (Could) |
+| Coding questions | `runCode` needs the code runner; a test with one keeps today's path. EXM-08 (Could). M20d moves the runner itself to Cloudflare; the answers of such a test still go through the origin |
 | Proctoring photos and beats through the service | Photos already go straight to storage; beats keep today's path until measured. EXM-08 |
 | Written answers longer than 100 KB, and file answers | They keep today's path: an upload is a presigned PUT already |
 | Results, ranks and analysis | Unchanged: the job worker computes them after marking (`testStats`) |

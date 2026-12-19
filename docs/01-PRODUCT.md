@@ -33,7 +33,7 @@ Each request is quoted from the owner's messages of 16 Dec 2026 (R11 and R12: 17
 
 ## 3. Decisions
 
-Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec), in answer to the questions shown. Where he wrote his own answer it is quoted in full. A milestone that implements a decision cites its number.
+Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec), in answer to the questions shown. Where he wrote his own answer it is quoted in full. A milestone that implements a decision cites its number.
 
 | # | Question | Decision | What it means |
 |---|---|---|---|
@@ -67,6 +67,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec), in answer to the questio
 | D28 | How is a test taken when tens of thousands sit it together? | At the edge of the network, "more optimal and better", so that it "can still handle the scale" | The paper is on the device before the start, answers are stored on Cloudflare near the student, and hand-ins reach the database through a queue. The database takes no part while a test is taken (M20c) |
 | D29 | What is served from the CDN? | "we can also put many heavy things on cdns which will significantly make it cheaper" | Everything heavy or the same for everyone: video, files, pictures, scripts, the background-blur engine, test papers, and pages every visitor sees alike. Never a record, and nothing about one person (`02-ARCHITECTURE.md` §6.5) |
 | D30 | Which video qualities are kept? | Approved with the plan of 17 Dec 2026 | 240p, 360p and 480p for every video; 720p when the workspace turns it on. Half of what a video hour stores is its 720p copy |
+| D31 | Who runs a learner's code? | A code runner of our own "where it can use cloudflare architecture to execute the code", "very very and real cheap"; "the system design should be top notch research about it , so it would cost us pennies to run it" (19 Dec 2026) | Learners' code is compiled and run by a small service of ours on Cloudflare: an open-source sandbox in containers that are paid for by the second, sleep when nobody runs code and open in number with the load. Judge0 goes. A trial on Cloudflare decides first (M20d) |
 
 ## 4. Who it is for, and what the research says each needs
 
@@ -166,7 +167,7 @@ A module is a group of features that can be given to a workspace (R5). With a mo
 | `structure` | Academic structure | Schools, departments, programmes and their yearly intakes, terms, sections, course codes and credits | off | off | on | yes; reshaped in M24 |
 | `evaluation` | Internal marks | The marking policy, internal marks, records, locks, grade sheets, marks exchange with the exam section | off | off | on request | yes; reshaped in M24 |
 | `outcomes` | Outcomes (CO-PO) | Course outcomes, programme outcomes, their mapping, attainment | off | off | on request | yes; reshaped in M24 |
-| `lab` | Coding | Coding questions and the code runner | off | on request | on request | yes |
+| `lab` | Coding | Coding questions and the code runner | off | on request | on request | yes; the runner our own from M20d (D31) |
 | `proctoring` | Proctoring | Full screen, camera snapshots and warnings in tests | off | on request | on request | yes |
 | `projects` | Projects | Project groups, a task board, GitHub, reviews | off | on request | on request | yes |
 | `engagement` | Engagement | An engagement score and trend for each student | off | on request | on request | yes |
@@ -370,6 +371,7 @@ Nothing here is built without the owner's approval recorded in `PROGRESS.md`.
 | Branches as a thing of their own; moving a course between workspaces; paper tests read by machine | Nobody asked; a membership limited to batches covers a branch (`05-CASES.md`) |
 | WhatsApp and SMS sent by the platform | E-mail and in-app notices are the default; one marketing WhatsApp per learner would cost more than all infrastructure (`video-live-and-hosting-cost.md` §5). A workspace's own WhatsApp is its own cost |
 | AI that writes a mark, an attendance record or a grade; AI verdicts of cheating | Marks are sacred (AGENTS.md law 7) |
+| Learners' code run in the student's browser, or sent to a code-running service | Marks must come from a runner of ours, and learners' code stays with us (D31; `milestones/M20d-runner.md` §2.1) |
 | A server from a bargain host; a database we run ourselves | D25, D26. Our own database is looked at again only when Atlas's large plans are needed (`02-ARCHITECTURE.md` §15.4) |
 | The web application on Cloudflare Workers, or any other serverless rewrite | The adapter does not yet support `proxy.ts` and Cache Components fully, and a Worker opens a new database connection for every request (`02-ARCHITECTURE.md` §17, ADR-38). One small service at the edge takes the bursts instead (D28) |
 
@@ -384,6 +386,7 @@ Built in this order (D11). Each milestone has its own file in `milestones/`.
 | M20 | **Simple course and modules** | The module registry gating menus, tabs, forms, settings and jobs; a course from one field and a checklist; announcements and notices; questions under a lesson; quizzes as steps in a course; the workspace's brand; plain words by kind |
 | M20b | **Tests on their own** | A workspace with only tests, or only courses; tests for chosen people and groups; helpers and a shared question bank; a wrong answer put right; 200 questions; a second chance; test series |
 | M20c | **Sittings at the edge** | An objective test is started, answered and handed in on Cloudflare, with our server and the database out of the way; 50,000 starts in one second |
+| M20d | **The code runner** | Learners' code compiled and run by our own service on Cloudflare, which costs nothing while nobody runs code; Judge0 gone. Independent of M20b and M20c |
 | M21 | **Store and marketplace** | Pages for courses, tests and series, and the marketplace; checkout with the platform as seller; orders and invoices; coupons and own-link tracking; refunds; earnings and payouts; reviews; course certificates; the legal pages; reports and takedown |
 | M22 | **Video delivery and protection** | Adaptive streaming from R2; expiring links; the moving watermark; a limit on simultaneous sign-ins |
 | M23 | **Institutes** | Batches with dates; bulk invites; large live classes by broadcast; a series for a batch; questions in two languages |
@@ -492,6 +495,19 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | EXM-06 | The teacher sees how many have started and handed in while the test runs | Must |
 | EXM-07 | 50,000 students start in one second, under load test, and a sitting costs under Rs 0.01 | Must |
 | EXM-08 | Coding questions and proctoring events are taken through the service too | Could |
+
+### 12.2d The code runner (M20d)
+
+| ID | Requirement | Priority |
+|---|---|---|
+| RUN-01 | Learners' code is compiled and run by a service of our own on Cloudflare, in a sandbox with no network inside a machine of its own; none of it runs on our servers or at a third party's code-running service | Must |
+| RUN-02 | A program is compiled once and run on every test of its question; the reply gives each test's status, output, time and memory. Expected outputs never leave our server | Must |
+| RUN-03 | The runner costs nothing while nobody runs code: its machines sleep within a minute of the last run and wake by themselves | Must |
+| RUN-04 | It grows with the number of people running code and shrinks again; when it is full a run waits or is told "busy", and marking a hand-in never takes the last free seat from someone pressing Run | Must |
+| RUN-05 | A fault of the runner is never a mark: a run it could not complete is tried again, and no test is stored as failed because of it | Must |
+| RUN-06 | A list of attacks (an endless loop, memory, processes, output, the disk, the network, the file system, other runs, namespaces) is run against every image before it is used, and each is refused | Must |
+| RUN-07 | Load proof: 1,000 programs in a minute, then 10,000 in five, 95 in 100 answered within 5 seconds and none lost; a program costs under Rs 0.01 by the bill | Must |
+| RUN-08 | Python and JavaScript beside C, C++ and Java | Could |
 
 ### 12.3 Store and marketplace (M21)
 

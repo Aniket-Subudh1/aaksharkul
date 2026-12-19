@@ -28,6 +28,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written, its full re-run and the load run not done (see its entry); the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
+| M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
@@ -84,6 +85,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | Q-P14 | `npm audit` (18 Dec 2026) names faults in mongoose 9.11.1 with mongodb 7.7.0, and in `ws`. Upgrade to mongoose 9.13 with its driver, and `ws`, as a task of its own? | @dev | Yes, before the first paid sale; not urgent: the options concerned (`timeoutMS`, `sanitizeFilter`) are not used here, and the third fault needs control of our DNS | — |
 | M20b Q1–Q5 | A question left out lowers the maximum; full marks also to those who left it; students see that a question was put right; a helper cannot publish; 5,000 starts in a minute is the promise | @owner | As written | M20b T2, T4, T10, T11 |
 | M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit; as written; 30 days | M20c T4, T6, T2 |
+| M20d Q1–Q5 | The Workers Paid plan ($5 a month) on the Cloudflare account and a token that may deploy Workers and containers; a Docker-compatible engine on the laptop, to build the image; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Yes; yes (Colima, free); not until a customer asks; no, every test runs; later | Q1 and Q2 block M20d T0 and everything after it |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | 7 days; yes; 72 h; to supply; 7 days; Monday; Rs 50,000 | M21 |
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
@@ -1554,3 +1556,23 @@ A fault older than this task, put right and held by that journey: **after a noti
 
 **Deploy** — On Aniket's word ("do whats best and then push", 19 Dec 2026): `scripts/add-courses-module.ts --dry-run` on the test server's database (Atlas `test`): 2 workspaces would get courses and 2 lose live classes; the run: 2 and 2; a second dry run: 0. Live classes are off on both until the superadmin turns them on in the console. Then `main` pushed to GitHub. The test server answered nothing at the time (no ping, SSH or web at 65.20.89.9; Cloudflare 522), so its deploy timer builds it when the machine is back; not yet seen deployed.
 
+### 2026-12-19 · M20d/docs · Claude Code
+
+Asked by Aniket: a code runner of our own on Cloudflare in place of Judge0, "very very and real cheap … make it happen"; then "the system design should be top notch research about it , so it would cost us pennies to run it". Decision D31.
+
+**Created** — New: `docs/milestones/M20d-runner.md`. Changed: `AGENTS.md` (law 8's sentence on the runner, a layer row for `runner/`); `docs/00-START-HERE.md` (the milestone's row); `docs/01-PRODUCT.md` (D31; the `lab` row; one row out of scope; M20d in the roadmap; RUN-01 to RUN-08 in new §12.2d); `docs/02-ARCHITECTURE.md` (§1, §2, §4.2, new §12.6, §14, §15.3, ADR-42); `docs/milestones/M20c-sittings.md` (the row on coding questions); this file's status and questions.
+- **The design.** One Worker on Cloudflare in `runner/`, reached only through `lib/integrations/code-runner.ts`. A bench is a Durable Object with a container of its own: a virtual machine holding go-judge (an open-source sandbox, MIT) and the compilers, with no network. A program is compiled once and run on all its tests side by side. A bench sleeps 60 seconds after its last run; a desk object opens more benches when they refuse work and closes them when it is quiet; work prefers the lower-numbered benches so that the others fall asleep. Bench 0 is small, because an awake bench is charged for its memory and CPU only when used. Expected outputs stay at the origin; a sandbox fault throws and is never stored as a result.
+- **What was weighed** (M20d §2.1): Judge0 on a server of ours, Judge0 as a service, the sandbox on the web server, one cloud function a program, code run in the browser, Cloudflare's isolates.
+- **Read on 19 Dec 2026**, linked in M20d §2: Cloudflare's pages on container prices, limits, scheduling policies and the container interface, and on Workers and Durable Objects prices; go-judge's README, its API page and its newest release (v1.14.2, 26 Nov 2026); the records of Judge0's three faults of 2024; a listing of Judge0's price as a service.
+
+**Not done** — No code. T0, the trial on Cloudflare, is not run: it needs the Workers Paid plan and a token (M20d Q1) and an engine to build the image, and this laptop has none (`docker`, `colima` and `podman` are not installed; Q2). Nothing about the sandbox inside Cloudflare's containers is verified here; the trial's pass marks are in M20d §14.
+
+**Assumptions**
+- Every figure of M20d §12 is an estimate: Cloudflare's list prices, Rs 90 to the dollar, and a planned 2 vCPU-seconds a program that nothing here measured.
+- Cloudflare's limits page gives 1/16 vCPU and 256 MiB as the smallest custom size under the `durable_object` policy and names no ratio; its changelog of 29 Sep 2026 still speaks of "3 GiB of memory per vCPU". M20d §12 carries both columns until T0 tries it (Q6).
+- The `durable_object` scheduling policy is in public beta and the `default` policy is deprecated, by Cloudflare's page of the same day.
+- The sentence on AWS Lambda in M20d §2.1 and the price of Judge0 as a service are not verified beyond what is cited.
+
+**Open questions** — M20d Q1 to Q5 (@owner; copied in §3) and Q6, Q7 (@dev), in its §19.
+
+**Verification** — `npx prettier --check` on the seven changed documents: clean. The sums of M20d §12 were worked by hand from the prices in its §2: an idle hour of each size, one program ($0.000040 of CPU, $0.000010 of memory, $0.000004 of requests and object time), a lab of 60 ($0.11), a test for 5,000 ($7.40; $12 on `standard-4`) and for 50,000 ($74). RUN-01 to RUN-08 are in 01 §12.2d and each is named in M20d §3. No test was run: no code changed.

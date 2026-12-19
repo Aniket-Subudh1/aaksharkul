@@ -31,7 +31,7 @@ A section marked with a milestone (for example "M19") describes a design that mi
    web ──► code runner (Judge0) for coding questions          web ──► payment gateway, behind one adapter (M21)
 ```
 
-One web application and one worker, from one repository, on flat-priced servers in India with Cloudflare in front. Files and video never pass through the web processes. Whatever is heavy or the same for everyone is served by Cloudflare's CDN (§6.5), and from M20c a test in progress is held by one small service at Cloudflare's edge (§12.5). Live media runs on LiveKit; long or wide work runs in the worker.
+One web application and one worker, from one repository, on flat-priced servers in India with Cloudflare in front. Files and video never pass through the web processes. Whatever is heavy or the same for everyone is served by Cloudflare's CDN (§6.5), and from M20c a test in progress is held by one small service at Cloudflare's edge (§12.5). From M20d learners' code is run there too, by a second small service that sleeps when nobody runs code (§12.6). Live media runs on LiveKit; long or wide work runs in the worker.
 
 ## 2. Processes and services
 
@@ -45,11 +45,12 @@ One web application and one worker, from one repository, on flat-priced servers 
 | Cloudflare CDN | Scripts, styles, fonts, the live room's background-blur engine and pages that are the same for everyone (M19b, §6.5); video and files from M22 | Provider-managed; **traffic is not charged** | A cache: everything in it can be made again |
 | Edge service (M20c) | `edge/`: one Cloudflare Worker, a Durable Object for each sitting and each test, one queue (§12.5) | Provider-managed, paid per use | A sitting's answers until they are marked, and 30 days after |
 | LiveKit, self-hosted | Live classes and meetings in the browser, a paid extra (D27); egress to recordings and, from M23, to HLS broadcasts | More nodes; a room lives on one node | Ephemeral |
-| Code runner (Judge0 CE) | Compiling and running learners' code (`lab` module) | Its own workers | Ephemeral |
+| Code runner (Judge0 CE) | Compiling and running learners' code (`lab` module), until M20d | Its own workers | Ephemeral |
+| Code runner of our own (M20d) | `runner/`: one Cloudflare Worker and containers holding a sandbox and the compilers, asleep when idle (§12.6) | Provider-managed, paid per second of use | None |
 | SMTP relay | Outbound e-mail | Provider | — |
 | Payment gateway (M21) | Checkout, payment confirmation, refunds | Provider | — |
 
-Nothing else: no microservices, no separate API server, no search cluster. The one thing of ours that runs outside the two processes is the edge service, which holds a test while it is taken and nothing more (ADR-40). LiveKit, the code runner and the payment gateway are systems we integrate with through adapters (§14), not services we write.
+Nothing else: no microservices, no separate API server, no search cluster. Two things of ours run outside the two processes: the edge service, which holds a test while it is taken and nothing more (ADR-40), and from M20d the code runner, which runs a learner's program and keeps nothing (ADR-42). LiveKit and the payment gateway are systems we integrate with through adapters (§14), not services we write; so is Judge0 until M20d replaces it.
 
 ## 3. Repository layout
 
@@ -137,6 +138,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 | Routes and UI | `app/**`, `components/**` | DAL, actions, components | models, integrations, vendor SDKs |
 | Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens`, `lib/auth/address`, `lib/auth/meeting-link` | `app/`, `components/`, `next/*` |
 | Edge (M20c) | `edge/` | `lib/schemas`, `lib/domain`, Cloudflare's Workers runtime | everything else of ours; Node-only modules; an answer key |
+| Runner (M20d) | `runner/` | `lib/schemas`, `lib/domain`, Cloudflare's Workers runtime | everything else of ours; Node-only modules; an expected output |
 
 ## 5. Request flows
 
@@ -507,6 +509,10 @@ A workspace's address is free and finds it by host (§8.5, D18). With the paid a
 
 An objective test is started, answered and handed in on Cloudflare (D28). Publishing packs the paper, without keys, into R2; the student's page downloads it, locked, and gets a signed ticket from the origin, which checks who they are as today. At the start the device connects to a Durable Object of its own, which gives the paper's key, keeps the clock, stores each save and answers "saved" only then. A hand-in, by the student or by the object's alarm at the deadline, seals the sheet into R2 and puts a notice on a queue. The job worker pulls a hundred notices at a time, writes the attempts in one go, and marks them with the pure functions of `lib/domain`, with their audit rows. Neither the web processes nor the database take part while the test runs; answer keys never leave the origin. Coding questions keep the origin's path.
 
+### 12.6 A learner's code (M20d)
+
+From M20d a learner's program is compiled and run by a service of ours on Cloudflare (D31), not by Judge0. The origin sends one request a program: the language, the source, the limits and the inputs of the question's tests, never an expected output. A Worker gives it to a bench: a Durable Object with a container of its own, which is a small virtual machine holding an open-source sandbox and the compilers, with no network. The program is compiled once and run on every input, side by side; the reply gives each run's status, output, time and memory, and `lib/domain/code.ts` compares and marks at the origin as before. A bench sleeps a minute after its last run and costs nothing asleep; one desk object opens more benches when they refuse work and closes them when it is quiet. A fault of the sandbox is thrown, never stored as a result. The service stores nothing and is told no person's or workspace's id.
+
 ## 13. Money
 
 Built in M21. The platform is the seller (D12); the rule is in 01 §8.
@@ -528,7 +534,7 @@ Only the adapter imports the vendor's SDK or calls its URL (AGENTS.md law 8). If
 | E-mail | `mail.ts` | `nodemailer` over SMTP | first build |
 | Push to the student app | `push.ts` | Expo's push service over `fetch`; the platform holds no Firebase credential | first build |
 | Live classes | `live.ts` | `livekit-server-sdk` against self-hosted LiveKit; egress to MP4, and to HLS from M23 | first build |
-| Code runner | `code-runner.ts` | Judge0 CE HTTP API | first build |
+| Code runner | `code-runner.ts` | Judge0 CE HTTP API; from M20d our service in `runner/` over `fetch`, one request a program | first build; M20d |
 | GitHub | `github.ts` | `octokit`: an App installation and OAuth for linking an account | first build |
 | AI | `ai.ts` | `openai`, structured output; suggestions only, a person always confirms | first build |
 | Payments | `payments.ts` | chosen and verified in M21 | M21 |
@@ -595,6 +601,7 @@ The same video and live workload on managed services (Cloudflare Stream, LiveKit
 - The fixed cost is one small server. It does not fall further while courses, video and the store need a server that is always on; what falls is the cost of each learner and of each test sitting (about Rs 0.006, M20c §12).
 - Atlas is the line where convenience costs money, and only on its large plans: about $850 to $1,800 a month more than a database of our own at a million learners. §15.4 says when that is looked at.
 - The lines no CDN touches are the database's size, stored video and e-mail.
+- Learners' code (M20d) adds no line while nobody codes, because the runner sleeps. A program is about Rs 0.005 and a coding test for 5,000 about $7 (estimates, M20d §12); the $5 plan it needs is the one in the edge service's line.
 
 ### 15.4 The database ladder
 
@@ -670,3 +677,4 @@ Numbers are kept from the first build so that older references stay true. A deci
 | ADR-39 | **MongoDB on Atlas, raised a plan at a time** (D26, §15.4) | No database to nurse. Free and Flex cost $0–30 a month. With tests and progress kept off the database Flex holds about the first 64,000 learners at today's 17 operations a page, and about 90,000 at 12 (estimates, §15.4). Nothing in the code is Atlas-only | A replica set of our own now; another managed MongoDB |
 | ADR-40 | **A test is taken at Cloudflare's edge: the paper on the device, a Durable Object for each sitting, hand-ins through a queue the worker pulls** (D28, M20c) | Starts and saves are the one load that arrives all at once. Held at the edge they cost about Rs 0.006 a sitting and need no database plan sized for the worst minute, and the server and the database can be down during a test | Every save a database write (M20b's 250 a second does not pass below Atlas M30); a larger database for exam hours; a collector of our own on a server |
 | ADR-41 | **Everything heavy or the same for everyone on the CDN; records never** (D29, M19b, §6.5) | Cloudflare does not charge CDN traffic; Next's own headers decide what may be cached, so nothing personal can be | Static files from the web processes; caching signed-in pages; a rule that overrides the origin's header |
+| ADR-42 | **Learners' code runs in a service of ours on Cloudflare: an open-source sandbox in containers that sleep when idle and open with the load** (D31, M20d, §12.6) | Paid by the second of use: nothing in an idle month and about Rs 0.005 a program (estimate), where a Judge0 server costs $24 to $48 a month idle and has four seats on the day of a test. A virtual machine round every bench, no network, and no key of ours inside. A program is compiled once, not once a test | Judge0 on a server of ours; Judge0 as a service; the sandbox on the web server; one cloud function a program; code run in the browser (M20d §2.1) |
