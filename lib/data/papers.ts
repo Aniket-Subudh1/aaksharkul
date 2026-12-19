@@ -1,15 +1,20 @@
+import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
-import { drawQuestions, shortfall, type Candidate, type DrawRule } from '@/lib/domain/papers';
+import { questionOf } from '@/lib/data/questions';
+import { isDuplicateKey } from '@/lib/db';
+import { drawQuestions, inOrder, orderOf, shortfall, type Candidate, type DrawRule } from '@/lib/domain/papers';
 import { seededShuffle } from '@/lib/domain/shuffle';
 import { AppError } from '@/lib/errors';
+import { Assessment } from '@/lib/models/assessment';
 import { BankItem } from '@/lib/models/bank-item';
 import { Offering } from '@/lib/models/offering';
+import { Paper } from '@/lib/models/paper';
 import { MODE_ITEM_TYPES, OBJECTIVE_TYPES, type AssessmentMode, type ItemType } from '@/lib/schemas/assessment';
 import { BANK_LIMITS } from '@/lib/schemas/bank';
 
 // M04b (TP-05). Worker-safe like attempts.ts: nothing from next/* or the session.
 
-type Option = { _id: Types.ObjectId; text: string };
+type Option = { _id: Types.ObjectId };
 type SourceItem = {
   _id: Types.ObjectId;
   type: ItemType;
@@ -27,11 +32,11 @@ type DrawSpec = {
   marksEach: number;
   negativeEach: number;
 };
-export type PaperSource<I extends SourceItem> = {
+export type PaperSource = {
+  _id: Types.ObjectId;
   offeringId?: Types.ObjectId | null;
   ownerIds: Types.ObjectId[];
   mode: AssessmentMode;
-  items: I[];
   sections: { _id: Types.ObjectId; draw?: DrawSpec | null }[];
   shuffleItems: boolean;
   shuffleOptions: boolean;
@@ -66,7 +71,7 @@ export async function bankTopics(source: { offeringId?: Types.ObjectId | null; o
 // (a drawn question is worth the section's marks, which a rubric could not follow, A-118), matching its
 // outcomes and topics. Bounded by BANK_LIMITS.perBank.
 export async function sectionPools(
-  source: Pick<PaperSource<SourceItem>, 'offeringId' | 'ownerIds' | 'mode' | 'sections'>,
+  source: Pick<PaperSource, 'offeringId' | 'ownerIds' | 'mode' | 'sections'>,
 ): Promise<Map<string, Candidate[]>> {
   const scope = await bankScope(source);
   const types = MODE_ITEM_TYPES[source.mode].filter((type) => OBJECTIVE_TYPES.some((t) => t === type));
@@ -126,20 +131,158 @@ function arrange<I extends SourceItem>(item: I, shuffleOptions: boolean, seed: s
   return item;
 }
 
-export type DrawnItem = Awaited<ReturnType<typeof readBankItems>>[number];
 const readBankItems = (ids: string[]) => BankItem.find({ _id: { $in: ids } }).lean();
 
-// M04b (TP-05): the questions one attempt is given, in order: each section's own questions (shuffled when the test
-// says so), then those it draws from the bank for this attempt, each worth the section's marks. Questions without a
-// section come first (a test without sections). The same seed gives the same paper. CONFLICT when the bank cannot
-// meet a rule any more (a question was deleted after publishing).
-export async function buildPaper<I extends SourceItem>(
-  source: PaperSource<I>,
+// --- A paper stored once (M20b, TST-05) ---
+
+// What marking, checking a saved answer and adding up outcomes read of a question: no words, no explanation, no tests
+// of a code question.
+const LIGHT = [
+  'items._id',
+  'items.type',
+  'items.sectionId',
+  'items.coIds',
+  'items.maxMarks',
+  'items.negativeMarks',
+  'items.partialCredit',
+  'items.options._id',
+  'items.answer',
+  'items.blanks',
+  'items.pairs._id',
+  'items.pairs.rightId',
+  'items.code.languages',
+];
+
+// Papers by id, with their questions. `light` leaves out everything but what LIGHT names: the caller must read no
+// other field of a question. They hold answer keys: for the server only, never for a page (03 §5.9).
+export const readPapers = (ids: readonly string[], light = false) =>
+  Paper.find({ _id: { $in: ids } })
+    .select(light ? LIGHT : ['items'])
+    .lean();
+export type StoredPaper = Awaited<ReturnType<typeof readPapers>>[number];
+export type PaperReader = (ids: string[]) => Promise<StoredPaper[]>;
+
+// A reader for one job that goes through attempts in batches: each paper is read from the database once.
+export function readOnce(light = false): PaperReader {
+  const held = new Map<string, StoredPaper>();
+  return async (ids) => {
+    const missing = ids.filter((id) => !held.has(id));
+    for (const paper of missing.length > 0 ? await readPapers(missing, light) : []) held.set(String(paper._id), paper);
+    return ids.flatMap((id) => held.get(id) ?? []);
+  };
+}
+
+// What an attempt keeps of a question it was given (lib/models/submission.ts), and the part of an attempt that names
+// its papers.
+type PaperRef = {
+  _id: Types.ObjectId;
+  paperId?: Types.ObjectId | null;
+  sectionId?: Types.ObjectId | null;
+  maxMarks?: number | null;
+  negativeMarks?: number | null;
+  order?: string | null;
+};
+type NamesPapers = { paperId?: Types.ObjectId | null; paper: readonly PaperRef[] };
+
+type Question = { _id: Types.ObjectId } & Parameters<typeof questionOf>[0];
+const stored = (doc: Question, sectionId: Types.ObjectId | null) => ({ _id: doc._id, ...questionOf(doc), sectionId });
+
+// Keeps these questions once for the test and answers their paper's id. The same questions have the same hash, so
+// students starting together make one document, and a test changed before anyone starts gets another.
+async function keep(
+  assessmentId: Types.ObjectId,
+  bankItemId: Types.ObjectId | null,
+  items: ReturnType<typeof stored>[],
+): Promise<Types.ObjectId> {
+  const hash = createHash('sha256').update(JSON.stringify(items)).digest('hex');
+  const key = { assessmentId, bankItemId, hash };
+  const found = await Paper.findOne(key, { _id: 1 }).lean();
+  if (found) return found._id;
+  try {
+    return (await Paper.create({ ...key, items }))._id;
+  } catch (error) {
+    const made = isDuplicateKey(error) ? await Paper.findOne(key, { _id: 1 }).lean() : null;
+    if (!made) throw error;
+    return made._id;
+  }
+}
+
+// The paper of a test's own questions as they are now; null for a test that only draws from a bank.
+export async function storeOwnPaper(assessmentId: string): Promise<string | null> {
+  const test = await Assessment.findById(assessmentId, { items: 1 }).lean();
+  if (!test || test.items.length === 0) return null;
+  return String(
+    await keep(
+      test._id,
+      null,
+      test.items.map((item) => stored(item, item.sectionId ?? null)),
+    ),
+  );
+}
+
+// The questions each attempt was given, in full and in its order, as `attempt.paper` held them before M20b. One read
+// for all the papers they name. A question a paper does not hold is a fault: nothing is left out silently.
+export async function paperOf(attempts: readonly NamesPapers[], read: PaperReader = readPapers) {
+  const ids = new Set<string>();
+  for (const attempt of attempts) {
+    if (attempt.paperId) ids.add(String(attempt.paperId));
+    for (const ref of attempt.paper) if (ref.paperId) ids.add(String(ref.paperId));
+  }
+  const papers = ids.size > 0 ? await read([...ids]) : [];
+  const itemsOf = new Map(
+    papers.map((paper) => [String(paper._id), new Map(paper.items.map((item) => [String(item._id), item]))]),
+  );
+  return attempts.map((attempt) =>
+    attempt.paper.map((ref) => {
+      const item = itemsOf.get(String(ref.paperId ?? attempt.paperId))?.get(String(ref._id));
+      if (!item) throw new Error(`No paper holds question ${String(ref._id)}.`);
+      const options = item.options ? inOrder(item.options, ref.order) : item.options;
+      return {
+        ...item,
+        options,
+        sectionId: (ref.paperId ? ref.sectionId : item.sectionId) ?? null,
+        bankItemId: ref.paperId ? ref._id : null,
+        maxMarks: ref.maxMarks ?? item.maxMarks,
+        negativeMarks: ref.negativeMarks ?? item.negativeMarks,
+      };
+    }),
+  );
+}
+
+// A question as an attempt was given it: the stored question with its options in the attempt's order and, for a drawn
+// one, its section and what it is worth there.
+export type PaperItem = Awaited<ReturnType<typeof paperOf>>[number][number];
+
+// The attempts with `paper` as their questions in full: what a reader of an attempt held before M20b.
+export async function withPapers<A extends NamesPapers>(
+  attempts: readonly A[],
+  read?: PaperReader,
+): Promise<(Omit<A, 'paper'> & { paper: PaperItem[] })[]> {
+  const papers = await paperOf(attempts, read);
+  return attempts.map((attempt, n) => ({ ...attempt, paper: papers[n] }));
+}
+
+// The order an attempt is given a question's options in, as it keeps it.
+function orderIn(item: SourceItem, shuffleOptions: boolean, seed: string): { order?: string } {
+  const given = arrange(item, shuffleOptions, seed).options;
+  if (!item.options || !given) return {};
+  const order = orderOf(
+    item.options.map((o) => String(o._id)),
+    given.map((o) => String(o._id)),
+  );
+  return order ? { order } : {};
+}
+
+// M04b (TP-05), M20b (TST-05): what one attempt is given, in order: each section's own questions (shuffled when the
+// test says so), then those it draws from the bank for this attempt, each worth the section's marks. Questions without
+// a section come first (a test without sections). `own` is the paper of the test's own questions (`storeOwnPaper`). A
+// drawn question is kept once for the test, as it is now. The same seed gives the same paper. CONFLICT when the bank
+// cannot meet a rule any more (a question was deleted after publishing).
+export async function buildPaper(
+  source: PaperSource,
+  own: Pick<StoredPaper, 'items'> | null,
   seed: string,
-): Promise<{
-  paper: (I | (DrawnItem & { sectionId: Types.ObjectId; bankItemId: Types.ObjectId }))[];
-  drawn: string[];
-}> {
+): Promise<PaperRef[]> {
   const pools = await sectionPools(source);
   const groups: { sectionId: Types.ObjectId | null; draw: DrawSpec | null }[] = [
     { sectionId: null, draw: null },
@@ -163,24 +306,28 @@ export async function buildPaper<I extends SourceItem>(
   }
   const drawnDocs = taken.size > 0 ? await readBankItems([...taken]) : [];
   const drawnOf = new Map(drawnDocs.map((doc) => [String(doc._id), doc]));
-  const paper: (I | (DrawnItem & { sectionId: Types.ObjectId; bankItemId: Types.ObjectId }))[] = [];
+  const paperIdOf = new Map<string, Types.ObjectId>();
+  for (const doc of drawnDocs) paperIdOf.set(String(doc._id), await keep(source._id, doc._id, [stored(doc, null)]));
+  const paper: PaperRef[] = [];
   for (const group of groups) {
-    const own = source.items.filter((item) => String(item.sectionId ?? null) === String(group.sectionId));
-    const ordered = source.shuffleItems ? seededShuffle(own, `${seed}:${String(group.sectionId)}`) : own;
-    paper.push(...ordered.map((item) => arrange(item, source.shuffleOptions, seed)));
+    const mine = (own?.items ?? []).filter((item) => String(item.sectionId ?? null) === String(group.sectionId));
+    const ordered = source.shuffleItems ? seededShuffle(mine, `${seed}:${String(group.sectionId)}`) : mine;
+    paper.push(...ordered.map((item) => ({ _id: item._id, ...orderIn(item, source.shuffleOptions, seed) })));
     if (!group.sectionId || !group.draw) continue;
     const { marksEach, negativeEach } = group.draw;
     for (const id of picks.get(String(group.sectionId)) ?? []) {
       const doc = drawnOf.get(id);
-      if (!doc) throw new AppError('CONFLICT', 'A question changed while your paper was drawn. Try again.');
-      paper.push(
-        arrange(
-          { ...doc, sectionId: group.sectionId, bankItemId: doc._id, maxMarks: marksEach, negativeMarks: negativeEach },
-          source.shuffleOptions,
-          seed,
-        ),
-      );
+      const paperId = paperIdOf.get(id);
+      if (!doc || !paperId) throw new AppError('CONFLICT', 'A question changed while your paper was drawn. Try again.');
+      paper.push({
+        _id: doc._id,
+        paperId,
+        sectionId: group.sectionId,
+        maxMarks: marksEach,
+        negativeMarks: negativeEach,
+        ...orderIn(doc, source.shuffleOptions, seed),
+      });
     }
   }
-  return { paper, drawn: [...taken] };
+  return paper;
 }

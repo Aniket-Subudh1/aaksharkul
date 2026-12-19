@@ -89,7 +89,10 @@ export type AttemptPolicy = (typeof ATTEMPT_POLICIES)[number];
 // Bounds. An offering holds at most MAX_ASSESSMENTS (A-102), so its lists are single bounded reads.
 export const ASSESSMENT_LIMITS = {
   perOffering: 200,
-  items: 100,
+  // M20b (TST-05): a full NEET paper is 180 questions. At 100 KB a question, 200 would pass MongoDB's 16 MB for one
+  // document, so a test's questions together stay under `bytes` (`fits`, lib/data/questions.ts).
+  items: 200,
+  bytes: 12_000_000,
   options: 8,
   optionText: 500,
   criteria: 10,

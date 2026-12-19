@@ -1,6 +1,5 @@
 import mongoose, { Schema, type FlattenMaps, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
-import { itemDefinition } from '@/lib/models/assessment';
 import {
   ASSESSMENT_LIMITS,
   ENDED_BY,
@@ -78,13 +77,17 @@ const scoreSchema = new Schema(
   { _id: false },
 );
 
-// M04b (TP-05): a question as this attempt was given it — the assessment's question or one drawn from the bank (then
-// `bankItemId`), in this attempt's order with its options in this attempt's order. Editing the assessment or the bank
-// later never changes it; grading reads it.
-const paperItemSchema = new Schema({
-  ...itemDefinition,
-  sectionId: { type: Schema.Types.ObjectId, default: null },
-  bankItemId: { type: Schema.Types.ObjectId, default: null },
+// M20b (TST-05): a question this attempt was given, by its id (`_id`: the test's question, or the bank's for a drawn
+// one), in this attempt's order. The question itself is kept once, in `papers`: the attempt's own `paperId` holds the
+// test's questions; a drawn question names the paper that holds it, with the section it was drawn into and what it is
+// worth there. `order` is this attempt's order of its options (lib/domain/papers.ts). Editing the test or the bank
+// later changes none of it. `paperOf` (lib/data/papers.ts) gives the questions back in full; grading reads that.
+const paperRefSchema = new Schema({
+  paperId: { type: Schema.Types.ObjectId, default: undefined },
+  sectionId: { type: Schema.Types.ObjectId, default: undefined },
+  maxMarks: { type: Number, default: undefined },
+  negativeMarks: { type: Number, default: undefined },
+  order: { type: String, maxlength: ASSESSMENT_LIMITS.options, default: undefined },
 });
 
 // M04b (TP-08): the runner's beats and what proctoring noticed, kept for every attempt — the live monitor shows when
@@ -154,7 +157,9 @@ const submissionSchema = new Schema(
     autoSubmitted: { type: Boolean, required: true, default: false },
     // TP-08: handed in at the serious-warning limit, or by the teacher from the live monitor.
     endedBy: { type: String, enum: ENDED_BY, default: null },
-    paper: { type: [paperItemSchema], default: [] },
+    // The paper that holds the test's own questions; null when it only draws from a bank.
+    paperId: { type: Schema.Types.ObjectId, default: null },
+    paper: { type: [paperRefSchema], default: [] },
     answers: { type: Map, of: answerSchema, default: {} },
     // TP-07: questions flagged for review, and seconds spent on each (time per question).
     flags: { type: [Schema.Types.ObjectId], default: [] },

@@ -8,6 +8,7 @@ import type { Types } from 'mongoose';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import writeXlsxFile, { type Row } from 'write-excel-file/node';
+import { readOnce, withPapers } from '@/lib/data/papers';
 import { correctText, figuresOf, givenText, rulesOf, type ResultFigures } from '@/lib/data/results';
 import { countedAttempt } from '@/lib/domain/attempts';
 import { difficultyLabel, rankAll } from '@/lib/domain/results';
@@ -65,8 +66,11 @@ type Context = {
 type Made = { contentType: string; fileName: string; ownerId: string };
 
 const readTest = (id: Types.ObjectId) => Assessment.findById(id).lean();
-const readPaper = (id: Types.ObjectId) =>
-  Submission.findById(id, { 'proctor.events': 0, 'proctor.snapshots': 0, similar: 0 }).lean();
+// An attempt with its questions in full (M20b: they are kept once, in `papers`).
+async function readPaper(id: Types.ObjectId) {
+  const doc = await Submission.findById(id, { 'proctor.events': 0, 'proctor.snapshots': 0, similar: 0 }).lean();
+  return doc ? (await withPapers([doc]))[0] : null;
+}
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const promptOf = (prompt: unknown) => clip(plainText(docOf(prompt)).trim() || 'Question', 160);
@@ -448,12 +452,16 @@ async function drawReports(doc: PDFKit.PDFDocument, test: Test, context: Context
   doc.moveDown(1).font('Helvetica').fontSize(9).fillColor(MUTED);
   doc.text('One report for each hand-in, by name, with the marks on record when this file was made.', MARGIN);
 
+  const read = readOnce();
   for (let at = 0; at < order.length; at += BATCH) {
     const batch = order.slice(at, at + BATCH);
-    const papers = await Submission.find(
-      { _id: { $in: batch.map((attempt) => attempt._id) } },
-      { 'proctor.events': 0, 'proctor.snapshots': 0, similar: 0 },
-    ).lean();
+    const papers = await withPapers(
+      await Submission.find(
+        { _id: { $in: batch.map((attempt) => attempt._id) } },
+        { 'proctor.events': 0, 'proctor.snapshots': 0, similar: 0 },
+      ).lean(),
+      read,
+    );
     const byId = new Map(papers.map((paper) => [String(paper._id), paper]));
     for (const attempt of batch) {
       const paper = byId.get(String(attempt._id));
@@ -550,12 +558,17 @@ async function writeResults(path: string, test: Test, context: Context): Promise
     ...test.items.map((item, i) => `Q${i + 1} (${item.maxMarks})`),
   ].map(bold);
   const data: Row[] = [header];
+  // The figures need each question's section, outcomes and marks, not its words.
+  const read = readOnce(true);
   for (let at = 0; at < rows.length; at += BATCH) {
     const batch = rows.slice(at, at + BATCH);
-    const papers = await Submission.find(
-      { _id: { $in: batch.map((row) => row.shown._id) } },
-      { answers: 0, results: 0, similar: 0, 'proctor.events': 0, 'proctor.snapshots': 0 },
-    ).lean();
+    const papers = await withPapers(
+      await Submission.find(
+        { _id: { $in: batch.map((row) => row.shown._id) } },
+        { answers: 0, results: 0, similar: 0, 'proctor.events': 0, 'proctor.snapshots': 0 },
+      ).lean(),
+      read,
+    );
     const byId = new Map(papers.map((paper) => [String(paper._id), paper]));
     for (const { counted, shown, tries } of batch) {
       const paper = byId.get(String(shown._id));

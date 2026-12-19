@@ -11,7 +11,7 @@ import { settleRecordings } from '@/lib/data/recordings';
 import { lockForRun } from '@/lib/data/locks';
 import { addEngagement, snapshotEngagement, type EngagementRow } from '@/lib/data/engagement';
 import { notify } from '@/lib/data/notify';
-import { csvItem, paragraph, recountMarks, storedItem } from '@/lib/data/questions';
+import { csvItem, fits, paragraph, recountMarks, storedItem } from '@/lib/data/questions';
 import { releaseResults } from '@/lib/data/results';
 import { countedAttempt, windowState } from '@/lib/domain/attempts';
 import { deriveAttendance } from '@/lib/domain/attendance';
@@ -24,6 +24,7 @@ import { assessmentPath } from '@/lib/domain/test-links';
 import { draftQuestions } from '@/lib/integrations/ai';
 import { closeRoom, muteMicrophone, roomPeople, setRights, tell } from '@/lib/integrations/live';
 import { runBatch, type RunJob } from '@/lib/integrations/code-runner';
+import { paperOf, readOnce } from '@/lib/data/papers';
 import { deleteObjects } from '@/lib/integrations/storage';
 import { formatDateTime } from '@/lib/format';
 import { log } from '@/lib/log';
@@ -36,6 +37,7 @@ import { LiveSession } from '@/lib/models/live-session';
 import { Offering } from '@/lib/models/offering';
 import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
+import { NO_ID } from '@/lib/models/tenant';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
@@ -369,11 +371,12 @@ async function proctorRetention(now: Date): Promise<void> {
 async function gradeCode({ submissionId }: GradeCodeJob): Promise<void> {
   const stored = await Setting.findOne({ key: 'codeRunner' }, { value: 1 }).lean();
   const { languages } = SETTINGS.codeRunner.schema.parse(stored?.value ?? {});
-  const attempt = await Submission.findById(submissionId, { status: 1, paper: 1, answers: 1 }).lean();
+  const attempt = await Submission.findById(submissionId, { status: 1, paperId: 1, paper: 1, answers: 1 }).lean();
   if (!attempt || attempt.status === 'in_progress') return;
+  const [paper] = await paperOf([attempt]);
   const jobs: RunJob[] = [];
   const tests: { itemId: Types.ObjectId; testCaseId: Types.ObjectId; expected: string; run: number | null }[] = [];
-  for (const item of attempt.paper) {
+  for (const item of paper) {
     if (item.type !== 'code' || !item.code) continue;
     const answer = attempt.answers?.[String(item._id)]?.code;
     if (!answer || answer.source.trim() === '') continue;
@@ -411,7 +414,7 @@ async function gradeCode({ submissionId }: GradeCodeJob): Promise<void> {
     };
   });
   const codeMarks = new Map(
-    attempt.paper.flatMap((item) =>
+    paper.flatMap((item) =>
       item.type === 'code' && item.code
         ? [
             [
@@ -492,23 +495,17 @@ type StatsRow = {
   _id: Types.ObjectId;
   total: number;
   scores: Record<string, { marks: number } | undefined>;
-  paper: {
-    _id: Types.ObjectId;
-    type: string;
-    maxMarks: number;
-    bankItemId: Types.ObjectId | null;
-    sectionId: Types.ObjectId | null;
-    coIds: Types.ObjectId[];
-    options: { _id: Types.ObjectId; text: string }[] | null;
-    answer: { optionId?: Types.ObjectId; truth?: boolean } | null;
-  }[];
+  paperId: Types.ObjectId | null;
+  paper: Parameters<typeof paperOf>[0][number]['paper'];
   picks: { k: string; optionId?: Types.ObjectId; truth?: boolean }[];
 };
 
 // `compute/testStats` (TP-11): a test's results over each taker's counted attempt — rank and percentile
 // on those attempts (cleared on the others), the histogram, item analysis (a drawn question by its bank id, across
 // papers), alike written and code answers, and the leaderboard — into `testStats`, rebuilt whole, so a repeat writes
-// the same. Attempts are read slim and in batches.
+// the same. Attempts are read slim and in batches; the papers they name are read once for the job (M20b). It also
+// counts how often each bank question was drawn and adds the change to the bank's "Used" count, which starting an
+// attempt no longer writes (TST-08).
 async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
   const test = await Assessment.findById(assessmentId, { attemptPolicy: 1, maxMarks: 1, items: 1, sections: 1 }).lean();
   if (!test) return;
@@ -549,6 +546,7 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
       options: Map<string, string>;
     }
   >();
+  const read = readOnce();
   for (let at = 0; at < counted.length; at += 500) {
     const docs = await Submission.aggregate<StatsRow>([
       { $match: { _id: { $in: counted.slice(at, at + 500).map((attempt) => attempt._id) } } },
@@ -556,22 +554,8 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
         $project: {
           total: 1,
           scores: 1,
-          paper: {
-            $map: {
-              input: '$paper',
-              as: 'p',
-              in: {
-                _id: '$$p._id',
-                type: '$$p.type',
-                maxMarks: '$$p.maxMarks',
-                bankItemId: { $ifNull: ['$$p.bankItemId', null] },
-                sectionId: { $ifNull: ['$$p.sectionId', null] },
-                coIds: { $ifNull: ['$$p.coIds', []] },
-                options: { $ifNull: ['$$p.options', null] },
-                answer: { $ifNull: ['$$p.answer', null] },
-              },
-            },
-          },
+          paperId: 1,
+          paper: 1,
           picks: {
             $map: {
               input: { $objectToArray: { $ifNull: ['$answers', {}] } },
@@ -582,10 +566,11 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
         },
       },
     ]);
-    for (const doc of docs) {
+    const papers = await paperOf(docs, read);
+    for (const [n, doc] of docs.entries()) {
       const picks = new Map(doc.picks.map((pick) => [pick.k, pick]));
       const items: Record<string, { earned: number; picked: string | null }> = {};
-      for (const item of doc.paper) {
+      for (const item of papers[n]) {
         const score = doc.scores?.[String(item._id)];
         if (!score) continue;
         const key = String(item.bankItemId ?? item._id);
@@ -600,7 +585,7 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
         if (!meta.has(key)) {
           meta.set(key, {
             type: item.type,
-            sectionId: item.sectionId,
+            sectionId: item.sectionId ?? null,
             coIds: item.coIds,
             right:
               item.type === 'mcq' && item.answer?.optionId
@@ -682,41 +667,58 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
   const people = await User.find({ _id: { $in: top.map((t) => t.attempt.studentId) } }, { name: 1 }).lean();
   const nameOf = new Map(people.map((person) => [String(person._id), person.name]));
   const pcts = counted.map((attempt) => pctOf(attempt.total));
-  await TestStats.replaceOne(
-    { _id: test._id },
-    {
-      _id: test._id,
-      computedAt: new Date(),
-      takers: counted.length,
-      averagePct: pcts.length > 0 ? roundHalfUp(pcts.reduce((sum, pct) => sum + pct, 0) / pcts.length, 2) : null,
-      highestPct: pcts.length > 0 ? Math.max(...pcts) : null,
-      histogram: histogram(pcts),
-      items: [...analysed].slice(0, RESULT_LIMITS.statsItems).map(([key, stat]) => {
-        const about = meta.get(key);
-        return {
-          key: new mongoose.Types.ObjectId(key),
-          type: about?.type ?? 'text',
-          title: titleOf(prompts.get(key)),
-          sectionTitle: about?.sectionId ? (sectionTitle.get(String(about.sectionId)) ?? null) : null,
-          coIds: about?.coIds ?? [],
-          n: stat.n,
-          correctPct: stat.correctPct,
-          discrimination: stat.discrimination,
-          wrongPick: stat.wrongPick
-            ? { text: about?.options.get(stat.wrongPick.optionId) ?? 'Another option', pct: stat.wrongPick.pct }
-            : null,
-        };
-      }),
-      flagged: alike.size,
-      leaderboard: top.map(({ attempt, rank }) => ({
-        studentId: attempt.studentId,
-        name: nameOf.get(String(attempt.studentId)) ?? 'Unknown',
-        total: attempt.total,
-        rank,
-      })),
-    },
-    { upsert: true },
-  );
+  // Every attempt counts here, not only the counted ones: a question drawn is a question used.
+  const drawnNow = test.sections.some((section) => section.draw)
+    ? await Submission.aggregate<{ _id: Types.ObjectId; n: number }>([
+        { $match: { assessmentId: test._id } },
+        { $unwind: '$paper' },
+        { $match: { 'paper.paperId': { $gt: NO_ID } } },
+        { $group: { _id: '$paper._id', n: { $sum: 1 } } },
+      ])
+    : [];
+  const before = await TestStats.findById(test._id, { drawn: 1 }).lean();
+  const was = new Map((before?.drawn ?? []).map((row) => [String(row.bankItemId), row.n]));
+  const moved = drawnNow.flatMap((row) => {
+    const by = row.n - (was.get(String(row._id)) ?? 0);
+    return by === 0 ? [] : [{ updateOne: { filter: { _id: row._id }, update: { $inc: { usedCount: by } } } }];
+  });
+  const stats = {
+    _id: test._id,
+    computedAt: new Date(),
+    takers: counted.length,
+    averagePct: pcts.length > 0 ? roundHalfUp(pcts.reduce((sum, pct) => sum + pct, 0) / pcts.length, 2) : null,
+    highestPct: pcts.length > 0 ? Math.max(...pcts) : null,
+    histogram: histogram(pcts),
+    items: [...analysed].slice(0, RESULT_LIMITS.statsItems).map(([key, stat]) => {
+      const about = meta.get(key);
+      return {
+        key: new mongoose.Types.ObjectId(key),
+        type: about?.type ?? 'text',
+        title: titleOf(prompts.get(key)),
+        sectionTitle: about?.sectionId ? (sectionTitle.get(String(about.sectionId)) ?? null) : null,
+        coIds: about?.coIds ?? [],
+        n: stat.n,
+        correctPct: stat.correctPct,
+        discrimination: stat.discrimination,
+        wrongPick: stat.wrongPick
+          ? { text: about?.options.get(stat.wrongPick.optionId) ?? 'Another option', pct: stat.wrongPick.pct }
+          : null,
+      };
+    }),
+    flagged: alike.size,
+    leaderboard: top.map(({ attempt, rank }) => ({
+      studentId: attempt.studentId,
+      name: nameOf.get(String(attempt.studentId)) ?? 'Unknown',
+      total: attempt.total,
+      rank,
+    })),
+    drawn: drawnNow.map((row) => ({ bankItemId: row._id, n: row.n })),
+  };
+  // The bank's counts and the numbers they were worked out from are written together, or neither.
+  await mongoose.connection.transaction(async (session) => {
+    if (moved.length > 0) await BankItem.bulkWrite(moved, { session, timestamps: false });
+    await TestStats.replaceOne({ _id: test._id }, stats, { upsert: true, session });
+  });
   log.info('test stats', { assessmentId, takers: counted.length, flagged: alike.size });
 }
 
@@ -787,6 +789,8 @@ async function draftBankQuestions(job: DraftQuestionsJob): Promise<void> {
   let kept: typeof items = [];
   if (test) {
     kept = items.slice(0, Math.max(0, ASSESSMENT_LIMITS.items - test.items.length));
+    // M20b: drafts that would make the test too long to keep are not added; the teacher is told none could be used.
+    if (!fits(test.items, kept)) kept = [];
     const sectionId = test.sections[0]?._id ?? null;
     // Only while it is a draft, and only with room left: the filter holds both, against a publish or an add meanwhile.
     const written =

@@ -34,6 +34,18 @@ const testStatsSchema = new Schema(
     },
     // Hand-ins with at least one alike answer.
     flagged: { type: Number, required: true, default: 0 },
+    // M20b: how many of this test's attempts were given each bank question it drew, as last counted (at most a bank's
+    // BANK_LIMITS.perBank). The job adds the change since to the bank's "Used" count, so a repeat adds nothing.
+    drawn: {
+      type: [
+        {
+          _id: false,
+          bankItemId: { type: Schema.Types.ObjectId, required: true },
+          n: { type: Number, required: true, min: 0 },
+        },
+      ],
+      default: [],
+    },
     // The first RESULT_LIMITS.leaderboard by counted total.
     leaderboard: {
       type: [

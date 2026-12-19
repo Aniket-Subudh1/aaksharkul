@@ -2,6 +2,7 @@ import 'server-only';
 import mongoose, { type Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { notify } from '@/lib/data/notify';
+import type { PaperItem } from '@/lib/data/papers';
 import { db } from '@/lib/db';
 import { proctorPenalty } from '@/lib/domain/proctoring';
 import { bandOf, breakdown } from '@/lib/domain/results';
@@ -19,7 +20,6 @@ import { queueAttainment, queueInternalMarks, queueTestStats } from '@/lib/queue
 import type { ReleaseRule } from '@/lib/schemas/assessment';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
-export type PaperItem = SubmissionDoc['paper'][number];
 type StoredAnswer = NonNullable<SubmissionDoc['answers']>[string];
 
 // TP-11: when a test's results go out and what they show (an assessment saved before M04b has none: the defaults).
@@ -122,7 +122,7 @@ export type ResultFigures = {
 // given once the results are published and worked out; the course's outcomes name the per-outcome marks.
 export function figuresOf(
   test: Pick<AssessmentDoc, 'maxMarks' | 'sections' | 'proctoring' | 'results'>,
-  paper: Pick<SubmissionDoc, 'paper' | 'scores' | 'rank' | 'percentile' | 'proctor'>,
+  paper: { paper: readonly PaperItem[] } & Pick<SubmissionDoc, 'scores' | 'rank' | 'percentile' | 'proctor'>,
   total: number,
   { takers, cos }: { takers: number | null; cos: readonly { _id: Types.ObjectId; code: string; statement: string }[] },
 ): ResultFigures {

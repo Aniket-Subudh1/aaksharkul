@@ -2,6 +2,7 @@ import 'server-only';
 import mongoose, { Types } from 'mongoose';
 import { settleCompletion } from '@/lib/data/completion';
 import { addEngagement } from '@/lib/data/engagement';
+import { paperOf, type PaperItem, type PaperReader } from '@/lib/data/papers';
 import { isLate } from '@/lib/domain/attempts';
 import { attemptTotal, autoGrade, type GivenAnswer, type GradableItem } from '@/lib/domain/grading';
 import { proctorPenalty, withPenalty } from '@/lib/domain/proctoring';
@@ -17,7 +18,6 @@ export const SAVE_GRACE_MS = 5_000;
 
 const ids = (values: readonly Types.ObjectId[] | null | undefined) => (values ?? []).map(String);
 
-type PaperItem = SubmissionDoc['paper'][number];
 type StoredAnswer = NonNullable<SubmissionDoc['answers']>[string];
 
 // A paper question as the grading rules read it.
@@ -77,17 +77,20 @@ export function totalOf(
 // its time is the deadline, so a sweep that comes later does not make it late (A-104). Late means after the closing
 // time plus the person's extra time and the minutes the monitor added. The change is written only while the attempt
 // is still in progress, together with its engagement counters, so a second run changes nothing. The worker calls this
-// too, so the file imports nothing from next/* or the session.
+// too, so the file imports nothing from next/* or the session. `read` gives the papers the attempts name: the database
+// by default; a page's action passes the copy kept in memory, which need hold only what marking reads (M20b).
 export async function handInAttempts(
   submissionIds: readonly string[],
   now: Date,
   endedBy: (typeof ENDED_BY)[number] | null = null,
+  read?: PaperReader,
 ): Promise<number> {
   const attempts = await Submission.find(
     { _id: { $in: submissionIds }, status: 'in_progress' },
-    { assessmentId: 1, offeringId: 1, studentId: 1, deadlineAt: 1, answers: 1, paper: 1, proctor: 1 },
+    { assessmentId: 1, offeringId: 1, studentId: 1, deadlineAt: 1, answers: 1, paperId: 1, paper: 1, proctor: 1 },
   ).lean();
   if (attempts.length === 0) return 0;
+  const papers = await paperOf(attempts, read);
   const assessments = await Assessment.find(
     { _id: { $in: [...new Set(attempts.map((a) => String(a.assessmentId)))] } },
     { closesAt: 1, extraTime: 1, proctoring: 1 },
@@ -97,7 +100,8 @@ export async function handInAttempts(
   const steps = await Lesson.find({ assessmentId: { $in: assessments.map((a) => a._id) } }, { assessmentId: 1 }).lean();
   const stepOf = new Map(steps.map((s) => [String(s.assessmentId), s._id]));
   let handedIn = 0;
-  for (const attempt of attempts) {
+  for (const [at, attempt] of attempts.entries()) {
+    const paper = papers[at];
     const assessment = assessmentOf.get(String(attempt.assessmentId));
     if (!assessment) continue;
     const timeUp = now >= attempt.deadlineAt;
@@ -107,11 +111,11 @@ export async function handInAttempts(
       (attempt.proctor?.addedMin ?? 0);
     const late = isLate(submittedAt, new Date(assessment.closesAt.getTime() + allowedMin * 60_000));
     const scores: Record<string, { marks: number; by: string }> = {};
-    for (const item of attempt.paper) {
+    for (const item of paper) {
       const marks = autoGrade(gradableOf(item), givenOf(attempt.answers?.[String(item._id)]));
       if (marks !== null) scores[String(item._id)] = { marks, by: 'auto' };
     }
-    const total = totalOf(attempt.paper, scores, assessment.proctoring, attempt.proctor);
+    const total = totalOf(paper, scores, assessment.proctoring, attempt.proctor);
     const changed = await mongoose.connection.transaction(async (session) => {
       const written = await Submission.updateOne(
         { _id: attempt._id, status: 'in_progress' },
@@ -162,7 +166,7 @@ export async function handInAttempts(
     if (attempt.offeringId && stepOf.has(String(attempt.assessmentId))) {
       await settleCompletion(String(attempt.offeringId), String(attempt.studentId), now);
     }
-    if (attempt.paper.some((item) => item.type === 'code')) await queueGradeCode(String(attempt._id));
+    if (paper.some((item) => item.type === 'code')) await queueGradeCode(String(attempt._id));
   }
   return handedIn;
 }

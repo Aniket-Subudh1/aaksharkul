@@ -19,6 +19,8 @@ export const cacheTags = {
   classroom: (offeringId: string) => `classroom:${offeringId}`,
   // A catalogue course's code, title and coordinator, shown on each of its offerings.
   course: (courseId: string) => `course:${courseId}`,
+  // M20b: the questions a test asked, kept once (`papers`). A paper never changes, so nothing expires this.
+  paper: (paperId: string) => `paper:${paperId}`,
   // Nothing on a server carries this one. Every Server Action expires it (`lib/action.ts`) so that the browser of the
   // person acting drops the page regions it holds; the cache handler does not pass it on to other processes.
   screens: (userId: string) => `${BROWSER_ONLY}${userId}`,

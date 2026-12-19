@@ -9,6 +9,7 @@ import {
   type AssessedItem,
   type SeeResult,
 } from '@/lib/domain/attainment';
+import { paperOf, readOnce } from '@/lib/data/papers';
 import { Assessment } from '@/lib/models/assessment';
 import { Attainment } from '@/lib/models/attainment';
 import { Course } from '@/lib/models/course';
@@ -41,7 +42,8 @@ type Published = {
 };
 type PaperRow = {
   _id: Types.ObjectId;
-  paper: { _id: Types.ObjectId; maxMarks: number; coIds: Types.ObjectId[] }[];
+  paperId: Types.ObjectId | null;
+  paper: Parameters<typeof paperOf>[0][number]['paper'];
   scores: { k: string; m: number }[];
 };
 
@@ -79,21 +81,17 @@ async function countedAttempts(
 }
 
 // The counted attempts' papers, slim: each question's outcomes and maximum, and the marks it scored. Read 500 at a
-// time, as the `testStats` job reads them.
+// time, as the `testStats` job reads them; the papers they name are read once, without the questions' words (M20b).
 async function papersOf(ids: readonly Types.ObjectId[]): Promise<Map<string, AssessedItem[]>> {
   const out = new Map<string, AssessedItem[]>();
+  const read = readOnce(true);
   for (let at = 0; at < ids.length; at += 500) {
     const rows = await Submission.aggregate<PaperRow>([
       { $match: { _id: { $in: ids.slice(at, at + 500) } } },
       {
         $project: {
-          paper: {
-            $map: {
-              input: '$paper',
-              as: 'p',
-              in: { _id: '$$p._id', maxMarks: '$$p.maxMarks', coIds: { $ifNull: ['$$p.coIds', []] } },
-            },
-          },
+          paperId: 1,
+          paper: 1,
           scores: {
             $map: {
               input: { $objectToArray: { $ifNull: ['$scores', {}] } },
@@ -104,11 +102,12 @@ async function papersOf(ids: readonly Types.ObjectId[]): Promise<Map<string, Ass
         },
       },
     ]);
-    for (const row of rows) {
+    const papers = await paperOf(rows, read);
+    for (const [n, row] of rows.entries()) {
       const marks = new Map(row.scores.map((s) => [s.k, s.m]));
       out.set(
         String(row._id),
-        row.paper.map((item) => ({
+        papers[n].map((item) => ({
           coIds: item.coIds.map(String),
           maxMarks: item.maxMarks,
           marks: marks.get(String(item._id)) ?? 0,

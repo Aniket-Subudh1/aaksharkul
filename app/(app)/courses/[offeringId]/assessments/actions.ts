@@ -9,10 +9,11 @@ import { assessmentAccess, requireInstructor, requireManage, requireTeach } from
 import { requireOption, viewerHas } from '@/lib/auth/modules';
 import type { Viewer } from '@/lib/auth/session';
 import { handInAttempts, totalOf } from '@/lib/data/attempts';
+import { paperOf } from '@/lib/data/papers';
 import { assertUnlocked } from '@/lib/data/offerings';
 import { publishAssessmentRecord } from '@/lib/data/assessments';
 import { requireOfferedLanguages } from '@/lib/data/code';
-import { questionOf, recountMarks, storedItem, tagsOf } from '@/lib/data/questions';
+import { fits, questionOf, recountMarks, storedItem, tagsOf, TOO_LONG } from '@/lib/data/questions';
 import { releaseResults, rulesOf } from '@/lib/data/results';
 import { db } from '@/lib/db';
 import { countedAttempt, deadlineAt, windowState } from '@/lib/domain/attempts';
@@ -270,6 +271,7 @@ export const saveItem = action({ input: SaveItem, can: 'member' }, async (input,
   const sectionId = input.sectionId ?? (current?.sectionId ? String(current.sectionId) : sectionIds[0]) ?? null;
   // A-108: the options get new ids; no attempt refers to them yet.
   const item = { ...storedItem(input), ...(outcomes ? {} : tagsOf(current)), sectionId };
+  if (!fits(assessment.items, [item], current)) throw new AppError('CONFLICT', TOO_LONG);
   if (input.itemId) {
     const written = await Assessment.updateOne(
       { _id: assessment._id, 'items._id': input.itemId },
@@ -346,9 +348,11 @@ export const addFromBank = action({ input: AddFromBank, can: 'member' }, async (
     throw new AppError('CONFLICT', `An assessment holds at most ${ASSESSMENT_LIMITS.items} questions.`);
   }
   await requireCode(viewer, assessment.items, docs);
+  const added = docs.map((doc) => ({ ...questionOf(doc), sectionId }));
+  if (!fits(assessment.items, added)) throw new AppError('CONFLICT', TOO_LONG);
   const written = await Assessment.updateOne(
     { _id: assessment._id, items: { $size: assessment.items.length } },
-    { $push: { items: { $each: docs.map((doc) => ({ ...questionOf(doc), sectionId })) } } },
+    { $push: { items: { $each: added } } },
   );
   if (written.matchedCount === 0) {
     throw new AppError('CONFLICT', 'The questions changed meanwhile. Reload the page and try again.');
@@ -741,6 +745,7 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
     assessmentId: 1,
     status: 1,
     scores: 1,
+    paperId: 1,
     paper: 1,
     proctor: 1,
   }).lean();
@@ -750,7 +755,7 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
   if (attempt.status === 'in_progress') throw new AppError('CONFLICT', 'This attempt is still running.');
   const rules = await Assessment.findById(attempt.assessmentId, { proctoring: 1, status: 1 }).lean();
   // M04b: the questions this attempt was given.
-  const paper = attempt.paper;
+  const [paper] = await paperOf([attempt]);
   const posted = input['item[]'];
   const itemIds = paper.map((item) => String(item._id));
   if (!isPermutation(itemIds, posted)) {
@@ -899,6 +904,7 @@ export const suggestMarks = action({ input: SuggestMarks, can: 'member', module:
   const attempt = await Submission.findById(input.submissionId, {
     assessmentId: 1,
     status: 1,
+    paperId: 1,
     paper: 1,
     answers: 1,
     results: 1,
@@ -908,7 +914,8 @@ export const suggestMarks = action({ input: SuggestMarks, can: 'member', module:
   await assertUnlocked(offeringId);
   if (attempt.status === 'in_progress') throw new AppError('CONFLICT', 'This attempt is still running.');
   if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
-  const asked = attempt.paper.flatMap((item, i) => {
+  const [paper] = await paperOf([attempt]);
+  const asked = paper.flatMap((item, i) => {
     const stored = attempt.answers?.[String(item._id)];
     const answer =
       item.type === 'text' ? textOf(stored?.text) : item.type === 'code' ? (stored?.code?.source ?? '') : '';
@@ -1030,12 +1037,18 @@ export const requestTestFile = action({ input: RequestTestFile, can: 'member' },
 // locked.
 export const rerunCode = action({ input: SubmissionRef, can: 'member' }, async (input, viewer) => {
   await db();
-  const attempt = await Submission.findById(input.submissionId, { assessmentId: 1, status: 1, paper: 1 }).lean();
+  const attempt = await Submission.findById(input.submissionId, {
+    assessmentId: 1,
+    status: 1,
+    paperId: 1,
+    paper: 1,
+  }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Hand-in not found.');
   const { offeringId } = await requireManage(viewer, String(attempt.assessmentId));
   await assertUnlocked(offeringId);
   if (attempt.status === 'in_progress') throw new AppError('CONFLICT', 'This attempt is still running.');
-  if (!attempt.paper.some((item) => item.type === 'code')) {
+  const [paper] = await paperOf([attempt]);
+  if (!paper.some((item) => item.type === 'code')) {
     throw new AppError('VALIDATION', 'This attempt has no code questions.');
   }
   await queueGradeCode(input.submissionId, true);

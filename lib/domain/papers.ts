@@ -79,3 +79,17 @@ function choose(n: number, k: number): number {
   }
   return Math.round(result);
 }
+
+// --- A paper stored once (M20b, TST-05) ---
+
+// An attempt keeps the order it was given a question's options in as their places in the stored question, one digit
+// each (a question has at most 8): "2031" shows the third first. Null when the order is the stored one.
+export function orderOf(stored: readonly string[], given: readonly string[]): string | null {
+  const places = given.map((id) => stored.indexOf(id));
+  return places.every((place, i) => place === i) ? null : places.join('');
+}
+
+// The stored options in the order an attempt was given them.
+export function inOrder<T>(options: readonly T[], order: string | null | undefined): T[] {
+  return order ? [...order].map((place) => options[Number(place)]) : [...options];
+}

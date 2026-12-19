@@ -163,7 +163,7 @@ What was asked, kept once. A document is never changed.
 
 Index `{ assessmentId: 1, bankItemId: 1, hash: 1 }` unique: two students starting at once make one document. A test whose questions change before anyone starts simply gets another.
 
-**`submissions.paper`** becomes the list of what this attempt was given, in its order: `[{ _id, paperId, sectionId, bankItemId, maxMarks, negativeMarks, options: [ObjectId] }]`, about 110 bytes a question. `paperOf(attempts)` (`lib/data/papers.ts`) gives back exactly what `attempt.paper` was before, the full questions with the options in this attempt's order, so a reader that holds the attempt changes one line. The two that ask the database for a question's fields (`testStats`, `lib/data/attainment.ts`) read the `papers` documents of their batch and join them in code. `submissions.chanceId` (optional) names the second chance an attempt was started under.
+**`submissions.paper`** becomes the list of what this attempt was given, in its order. As built (T3), smaller than first written, because four option ids alone are 74 bytes and 200 such entries would not fit in 30 KB: the attempt's own `paperId` names the paper of the test's own questions, and an entry is `{ _id, order }` for one of them, or `{ _id, paperId, sectionId, maxMarks, negativeMarks, order }` for a drawn one (`_id` is then the bank question's). `order` is this attempt's order of the options as their places in the stored question, one digit each ("2031"), left out when it is the stored order (`orderOf`, `inOrder`, `lib/domain/papers.ts`). About 45 bytes a question. `paperOf(attempts)` (`lib/data/papers.ts`) gives back exactly what `attempt.paper` was before, the full questions with the options in this attempt's order, and `withPapers(attempts)` the attempts with them, so a reader that holds the attempt changes one line. The two that ask the database for a question's fields (`testStats`, `lib/data/attainment.ts`) read the `papers` documents of their batch and join them in code. `submissions.chanceId` (optional) names the second chance an attempt was started under.
 
 ### 5.3 `testgrants` (changed)
 
@@ -282,7 +282,8 @@ Each is `action({ input, can: 'member' }, …)` with the record check named, unl
 
 ### 8.4 Starting and handing in, five thousand at once (TST-08)
 
-- **Starting** writes one small document (22 KB at 200 questions instead of 600 KB) and reads the paper from memory. The transaction that also wrote to the bank is gone: nothing is written by two students at once.
+- **Starting** writes one small document (measured in T3: 9 KB at 200 questions instead of 658 KB) and reads the paper from memory: `ownPaperId` answers which paper holds the test's questions, by the moment the test last changed, and `papersInMemory` gives it. The transaction that also wrote to the bank is gone: nothing is written by two students at once; a course's quiz still writes its engagement count with the attempt. The bank's "Used" count is added up by `testStats` from what it counted last time (`testStats.drawn`), so a second run adds nothing.
+- **Saving an answer** checks it against the question from a light copy of the paper in memory (ids, kinds and keys, no words), and so does marking a hand-in from the student's own Submit: neither reads the paper from the database.
 - **Handing in at the last second:** the answers are already saved, so the page waits between 0 and 20 seconds, by the attempt's id, before it sends the hand-in; the hand-in counts as made at the deadline however late it arrives (`handInAttempts`, today). Whoever closed the page is handed in by the sweep, as today.
 - **Codes:** a student signed in on any day of the last 30 needs none. The notice of the day before asks them to sign in early; on the day, codes go before every other e-mail (M19 LRN-08); in a hall, IDs and PINs need no e-mail.
 
@@ -383,7 +384,7 @@ Released: T1 (100 marks), T2 (50), T3 (50); 200 together.
 | A correction for 5,000 attempts | 10 pages of 500; only changed ones are written, each with its audit row; about a minute in the worker |
 | A series of 50 tests for 2,000 students | 100,000 counted totals read once for each release |
 
-**Storage.** At 3 KB a question, a 200-question test taken by 5,000 students: 600 KB of paper once and 22 KB an attempt, 110 MB; as built today it would be 3 GB.
+**Storage.** At 3 KB a question, a 200-question test taken by 5,000 students: 600 KB of paper once and, as measured in T3, 9 KB an attempt before any answer: 45 MB, where it was 3.3 GB.
 
 **The bar (TST-08)**, `tests/load/exam-start.js`, on the local stack and then on the real servers (M26): 5,000 students, already signed in, open the test and start within 60 seconds (83 a second), save an answer every 20 seconds for ten minutes (250 a second), and hand in. Starts p95 under 1.5 s, saves p95 under 800 ms, errors under 0.1 %, and every answer sent is there afterwards.
 
@@ -415,6 +416,8 @@ The saves of this bar are database writes: 250 a second is past Atlas Free (100 
 | T11 | Proof | `tests/e2e/tests-only.spec.ts`, `tests/e2e/ux.spec.ts`, `tests/load/exam-start.js`, `scripts/seed-load.ts` | §12's bar, recorded with its numbers | `M20b(load): five thousand students start in a minute` |
 
 **T1 as built** (19 Dec 2026): the models, their indexes and the constants they need. Three things of its row come with the task that first uses them, so that no commit holds a half of anything: `ASSESSMENT_LIMITS.items` becomes 200, with `bytes` and its refusal, in T3, where a paper stored once makes 200 questions affordable; the payloads of `remark` and `seriesSummary` in `lib/schemas/jobs.ts` come with their jobs in T5 and T7; the inputs of the new actions (`lib/schemas/{tests,series,bank}.ts`) come with those actions in T4 to T7. `papers` is named as its collection, since Mongoose leaves "paper" without a plural. `submissions.attemptNo` may reach 60: the test's ten and one for each second chance.
+
+**T3 as built** (20 Dec 2026): measured on this laptop with MongoDB in memory, 200 single-choice questions of about 3.3 KB with shuffled options, 30 students one after another. Before: an attempt 657,775 bytes, `startAttempt` 38 ms at the median and 42 ms at the ninetieth of a hundred. After: an attempt 9,006 bytes, one `papers` document for all thirty, `startAttempt` 23 ms and 24 ms. In that test nothing is kept in memory (the test runner has no cache), so every start read the paper from the database; on a server it is read once. `ASSESSMENT_LIMITS.items` is 200 with `bytes` and `fits` (`lib/data/questions.ts`) from this task.
 
 **T3** first measures: the size of an attempt and the time of `startAttempt` before and after, on 200 questions, into `PROGRESS.md`. **T5**: `remark` must never run beside itself for one test (`queueRecompute` follows a running one with another). **T8** goes through every page and job that says "course" and asks whether it needs `courses`; the list goes into `PROGRESS.md`.
 

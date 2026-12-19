@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Types } from 'mongoose';
+import { QueueEvents } from 'bullmq';
+import { Redis } from 'ioredis';
+import mongoose, { Types } from 'mongoose';
 import {
   addFromBank,
   deleteSection,
@@ -19,15 +21,21 @@ import {
 } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { getAttemptForStudent, getBuilder, getSubmissionForGrading } from '@/lib/data/assessments';
 import { getBank } from '@/lib/data/bank';
+import { readPapers, storeOwnPaper, withPapers } from '@/lib/data/papers';
+import { fits } from '@/lib/data/questions';
 import { db } from '@/lib/db';
+import { seededShuffle } from '@/lib/domain/shuffle';
+import { env } from '@/lib/env';
 import { Assessment } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
 import { BankItem } from '@/lib/models/bank-item';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Offering } from '@/lib/models/offering';
+import { Paper } from '@/lib/models/paper';
 import { Submission } from '@/lib/models/submission';
-import { mailQueue, redis } from '@/lib/queue';
+import { TestStats } from '@/lib/models/test-stats';
+import { computeQueue, mailQueue, redis } from '@/lib/queue';
 import {
   enroll,
   makeAssessment,
@@ -38,6 +46,7 @@ import {
   newId,
   signInAs,
 } from '../factories';
+import { startComputeWorker } from '@/worker/jobs/compute';
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 const MIN = 60_000;
@@ -45,18 +54,24 @@ const prompt = (text: string) =>
   JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 
+let worker: ReturnType<typeof startComputeWorker>;
+let queueEvents: QueueEvents;
+
 beforeAll(async () => {
   await db();
   await Promise.all(
-    [Assessment, AuditLog, BankItem, Course, Enrollment, Offering, Submission].map(async (m) => {
+    [Assessment, AuditLog, BankItem, Course, Enrollment, Offering, Paper, Submission, TestStats].map(async (m) => {
       await m.createCollection();
       await m.createIndexes();
     }),
   );
+  worker = startComputeWorker(env().REDIS_URL);
+  queueEvents = new QueueEvents('compute', { connection: new Redis(env().REDIS_URL, { maxRetriesPerRequest: null }) });
+  await queueEvents.waitUntilReady();
 });
 
 afterAll(async () => {
-  await mailQueue().close();
+  await Promise.all([worker.close(), queueEvents.close(), computeQueue().close(), mailQueue().close()]);
   await redis().quit();
 });
 
@@ -389,6 +404,110 @@ describe('papers drawn per attempt (TP-05)', () => {
     expect(await publishAssessment({ assessmentId: w.aid })).toEqual({ ok: true, data: undefined });
   });
 
+  it('keeps a test’s questions once however many start together, and again when they change (TST-05)', async () => {
+    const w = await world();
+    const quiz = await makeAssessment({
+      offeringId: w.offering._id,
+      items: [{ type: 'text', prompt: doc('Explain a pointer.'), maxMarks: 5 }],
+      maxMarks: 5,
+      createdBy: w.faculty._id,
+    });
+    const aid = String(quiz._id);
+    const ids = await Promise.all(Array.from({ length: 50 }, () => storeOwnPaper(aid)));
+    expect(new Set(ids).size).toBe(1);
+    expect(await Paper.countDocuments({ assessmentId: quiz._id })).toBe(1);
+    // Nobody has started, and the question changes: the next start gets another paper; the first is not touched.
+    await Assessment.updateOne({ _id: quiz._id }, { $set: { 'items.0.maxMarks': 6 } });
+    expect(await storeOwnPaper(aid)).not.toBe(ids[0]);
+    expect(await Paper.countDocuments({ assessmentId: quiz._id })).toBe(2);
+    expect((await readPapers([ids[0] ?? '']))[0]?.items[0]?.maxMarks).toBe(5);
+    // A test with no question of its own has no paper of its own.
+    const empty = await makeAssessment({ offeringId: w.offering._id, createdBy: w.faculty._id });
+    expect(await storeOwnPaper(String(empty._id))).toBeNull();
+  });
+
+  it('refuses a question that would make the test too long to keep in one document (TST-05)', async () => {
+    const big = { type: 'text', prompt: doc('x'.repeat(6_000_000)), maxMarks: 1 };
+    expect(fits([big], [big])).toBe(false);
+    expect(fits([big], [{ ...big, prompt: doc('short') }])).toBe(true);
+    // Replacing a long question with a short one is always room made, never refused.
+    expect(fits([big, big], [{ ...big, prompt: doc('short') }], big)).toBe(true);
+
+    const w = await world();
+    await Assessment.updateOne(
+      { _id: w.aid },
+      { $set: { items: [big, { ...big, prompt: doc('x'.repeat(5_990_000)) }] } },
+    );
+    await signInAs(w.faculty);
+    const add = (text: string) =>
+      saveItem({
+        assessmentId: w.aid,
+        type: 'true_false',
+        prompt: prompt(text),
+        maxMarks: '1',
+        'cos[]': [],
+        truth: 'true',
+      });
+    expect(await add('y'.repeat(20_000))).toMatchObject({
+      code: 'CONFLICT',
+      message: 'This test has become too long to keep. Shorten a question, or split the test.',
+    });
+    expect((await Assessment.findById(w.aid, { items: 1 }).lean())?.items).toHaveLength(2);
+    expect(await add('A short one.')).toMatchObject({ ok: true });
+  });
+
+  it('gives an attempt its options in the order its id always gave them (TST-05)', async () => {
+    const w = await world();
+    const option = (text: string) => ({ _id: newId(), text });
+    const items = Array.from({ length: 6 }, (_, n) => {
+      const options = ['A', 'B', 'C', 'D', 'E'].map((letter) => option(`${letter}${n}`));
+      return {
+        _id: newId(),
+        type: n === 5 ? 'ordering' : 'mcq',
+        prompt: doc(`Question ${n}`),
+        maxMarks: 1,
+        options,
+        answer: n === 5 ? { optionIds: options.map((o) => o._id) } : { optionId: options[0]._id },
+      };
+    });
+    const quiz = await makeAssessment({
+      offeringId: w.offering._id,
+      items,
+      maxMarks: 6,
+      shuffleItems: true,
+      shuffleOptions: true,
+      createdBy: w.faculty._id,
+    });
+    await signInAs(w.student);
+    await started(String(quiz._id));
+    const attempt = await Submission.findOne({ assessmentId: quiz._id, studentId: w.student._id }).lean();
+    if (!attempt) throw new Error('No attempt was started.');
+    const [{ paper }] = await withPapers([attempt]);
+    const seed = String(attempt._id);
+    // The order of the questions, and of each one's options, is the one this seed gave before M20b.
+    expect(paper.map((item) => String(item._id))).toEqual(
+      seededShuffle(items, `${seed}:null`).map((i) => String(i._id)),
+    );
+    for (const item of paper) {
+      const stored = items.find((i) => i._id.equals(item._id));
+      const expected = seededShuffle(stored?.options ?? [], `${seed}:${String(item._id)}`).map((o) => o.text);
+      const right = stored?.options.map((o) => o.text);
+      const given = item.options?.map((o) => o.text);
+      // An ordering question is never left in its right order.
+      if (item.type === 'ordering' && expected.join() === right?.join()) expect(given).not.toEqual(right);
+      else expect(given).toEqual(expected);
+      expect(item.answer).toBeDefined();
+    }
+    // The student's page shows the same order, without a key.
+    const shown = await getAttemptForStudent(String(quiz._id));
+    expect(shown?.items.map((item) => item.options?.map((o) => o.text))).toEqual(
+      paper.map((item) => item.options?.map((o) => o.text)),
+    );
+    expect(JSON.stringify(shown)).not.toContain('"answer"');
+    // The attempt names its questions and holds none of their words.
+    expect(mongoose.mongo.BSON.calculateObjectSize(attempt)).toBeLessThan(1_000);
+  });
+
   it('gives each attempt its own frozen paper, graded from it, and counts the bank’s use', async () => {
     const w = await world();
     await drawnTest(w);
@@ -401,24 +520,50 @@ describe('papers drawn per attempt (TP-05)', () => {
     await started(w.aid);
     await signInAs(w.second);
     await started(w.aid);
-    const [one, two] = await Promise.all(
-      [w.student, w.second].map((s) => Submission.findOne({ assessmentId: w.aid, studentId: s._id }).lean()),
-    );
-    const drawnIds = (paper: typeof one) =>
-      (paper?.paper ?? []).flatMap((item) => (item.bankItemId ? [String(item.bankItemId)] : []));
-    expect(one?.paper).toHaveLength(5);
+    const attemptOf = async (student: { _id: Types.ObjectId }) => {
+      const found = await Submission.findOne({ assessmentId: w.aid, studentId: student._id }).lean();
+      if (!found) throw new Error('No attempt was started.');
+      return found;
+    };
+    const stored = await Promise.all([w.student, w.second].map(attemptOf));
+    const [one, two] = await withPapers(stored);
+    const drawnIds = (attempt: typeof one) =>
+      attempt.paper.flatMap((item) => (item.bankItemId ? [String(item.bankItemId)] : []));
+    expect(one.paper).toHaveLength(5);
     expect(drawnIds(one)).toHaveLength(4);
     expect(drawnIds(one)).not.toEqual(drawnIds(two));
     expect(
-      one?.paper.filter((item) => item.bankItemId).every((item) => item.maxMarks === 2 && item.negativeMarks === 0.5),
+      one.paper.filter((item) => item.bankItemId).every((item) => item.maxMarks === 2 && item.negativeMarks === 0.5),
     ).toBe(true);
-    const used = await BankItem.find({ _id: { $in: bank.map((b) => b._id) } }, { usedCount: 1 }).lean();
-    expect(used.reduce((sum, b) => sum + b.usedCount, 0)).toBe(8);
+
+    // M20b (TST-05): the attempt names its questions; they are kept once. The test's own question is one paper for
+    // both students, and a question both drew is one paper too.
+    expect(stored[0].paper.every((ref) => !('prompt' in ref) && !('answer' in ref))).toBe(true);
+    expect(String(stored[0].paperId)).toBe(String(stored[1].paperId));
+    const drawnOnce = new Set([...drawnIds(one), ...drawnIds(two)]);
+    expect(await Paper.countDocuments({ assessmentId: w.aid, bankItemId: null })).toBe(1);
+    expect(await Paper.countDocuments({ assessmentId: w.aid, bankItemId: { $ne: null } })).toBe(drawnOnce.size);
+
+    // The bank's "Used" count is worked out by the results job, not written at each start; a second run adds nothing.
+    const usedSum = async () =>
+      (await BankItem.find({ _id: { $in: bank.map((b) => b._id) } }, { usedCount: 1 }).lean()).reduce(
+        (sum, b) => sum + b.usedCount,
+        0,
+      );
+    expect(await usedSum()).toBe(0);
+    for (let run = 0; run < 2; run++) {
+      const job = await computeQueue().add('testStats', { assessmentId: w.aid }, { jobId: `stats-test-${newId()}` });
+      await job.waitUntilFinished(queueEvents);
+      expect(await usedSum()).toBe(8);
+    }
 
     // Editing the bank after the start changes no paper.
-    const first = one?.paper.find((item) => item.bankItemId);
+    const first = one.paper.find((item) => item.bankItemId);
     await BankItem.updateOne({ _id: first?.bankItemId }, { $set: { maxMarks: 9, prompt: doc('Changed') } });
-    expect((await Submission.findById(one?._id).lean())?.paper.find((i) => i._id.equals(first?._id))?.maxMarks).toBe(2);
+    const [again] = await withPapers([await attemptOf(w.student)]);
+    const same = again.paper.find((item) => item._id.equals(first?._id));
+    expect(same?.maxMarks).toBe(2);
+    expect(same?.prompt).toEqual(first?.prompt);
 
     // Right on the drawn question, wrong on another drawn one (−0.5), the fixed one left: 2 − 0.5 = 1.5.
     await signInAs(w.student);
@@ -428,23 +573,23 @@ describe('papers drawn per attempt (TP-05)', () => {
     const no = (item: (typeof drawn)[number]) => item.options?.find((o) => o.text === 'No')?.id ?? null;
     expect(
       await saveAnswer({
-        submissionId: String(one?._id),
+        submissionId: String(one._id),
         itemId: drawn[0].id,
         answer: { type: 'mcq', optionId: yes(drawn[0]) },
       }),
     ).toMatchObject({ ok: true });
     expect(
       await saveAnswer({
-        submissionId: String(one?._id),
+        submissionId: String(one._id),
         itemId: drawn[1].id,
         answer: { type: 'mcq', optionId: no(drawn[1]) },
       }),
     ).toMatchObject({ ok: true });
-    await expect(submitAttempt({ submissionId: String(one?._id) })).rejects.toMatchObject({
+    await expect(submitAttempt({ submissionId: String(one._id) })).rejects.toMatchObject({
       digest: expect.any(String),
     });
     // Every question is marked automatically, so the attempt is graded at once: 2 − 0.5 + 0 + 0 + 0.
-    const graded = await Submission.findById(one?._id).lean();
+    const graded = await Submission.findById(one._id).lean();
     expect(graded).toMatchObject({ status: 'graded', total: 1.5 });
     expect(graded?.scores?.[drawn[0].id]?.marks).toBe(2);
     expect(graded?.scores?.[drawn[1].id]?.marks).toBe(-0.5);

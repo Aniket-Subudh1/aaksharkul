@@ -1643,4 +1643,43 @@ Asked by Aniket: "start building next milestone"; of the three offered he chose 
 
 **Files** — `lib/domain/{corrections,series}.ts`, `lib/domain/{corrections,series,attempts}.test.ts`, `lib/domain/{attempts,grading}.ts`, `docs/milestones/M20b-tests.md`.
 
-**Verification** — `npm run check` → eslint: 0 errors, the 2 known warnings · typecheck clean · Test Files 67 passed (67) · Tests 915 passed (915): 45 more than T1's 870. Every row of §10.1's three tables, §10.2's table (twelve cells) and `lastClose`, §10.3's four ids and §10.4's five students is a case. The integration suite was not run: no code it reaches changed but `autoGrade`, whose own cases pass unchanged.
+**Verification** — `npm run check` → eslint: 0 errors, the 2 known warnings · typecheck clean · Test Files 67 passed (67) · Tests 915 passed (915): 45 more than T1's 870. Every row of §10.1's three tables, §10.2's table (twelve cells) and `lastClose`, §10.3's four ids and §10.4's five students is a case. `npm run test:integration`, run on the commit after it was made → Test Files 61 passed (61) · Tests 656 passed (656), in 308 s.
+
+### 2026-12-20 · M20b/T3 · Claude Code
+
+**Created** — a paper is stored once, and an attempt names its questions (TST-05; M20b-A1 holds).
+- **Measured first** (30 students one after another, 200 single-choice questions of about 3.3 KB, options shuffled; MongoDB in memory on this laptop):
+
+  | | An attempt | `startAttempt`, median | ninetieth of a hundred | `papers` documents |
+  |---|---|---|---|---|
+  | Before | 657,775 bytes | 38 ms | 42 ms | none |
+  | After | 9,006 bytes | 23 ms | 24 ms | 1 for all thirty |
+
+- `lib/models/submission.ts`: `paperId` (the paper of the test's own questions) and `paper` as entries `{ _id, order }`, with `paperId`, `sectionId`, `maxMarks` and `negativeMarks` for a drawn question only. `lib/domain/papers.ts`: `orderOf`, `inOrder` (an attempt's order of a question's options as one digit a place), with tests.
+- `lib/data/papers.ts`: `storeOwnPaper` and the private `keep` (find by the unique key, else create, else find again on a duplicate), `buildPaper` (gives the entries; keeps each drawn question once), `readPapers(ids, light)`, `readOnce`, `paperOf`, `withPapers`. No `next/*` in the file.
+- `lib/data/assessments.ts`: `papersInMemory(light)` and `ownPaperId` over two cached reads (`paperText`, `ownPaperIdIn`: `cacheLife('facts')`, tag `paper:<id>` in `lib/cache-tags.ts`); `readSubmission` gives an attempt with its questions in full, so the student's attempt and result pages and the grading page changed in that one place.
+- Readers: `handInAttempts` (takes a reader; a student's own Submit marks from the light copy in memory), `startAttempt` (no bank write; a transaction only for a course quiz's engagement count), `saveAnswer` and `runCode` (one question from memory), `gradeSubmission`, `suggestMarks`, `rerunCode`, `gradeCode`, `worker/jobs/test-files.ts` (three reads). The two joins: `testStats` and `lib/data/attainment.ts` read the papers of their batches once (`readOnce`) and put them together in code.
+- `testStats` counts how often each bank question was drawn and adds the change since its last count to the bank's `usedCount`, in one transaction with its own record (`lib/models/test-stats.ts` `drawn`).
+- `ASSESSMENT_LIMITS.items` 200 and `bytes` 12,000,000; `fits` and `TOO_LONG` (`lib/data/questions.ts`) refuse a question that would make the test too long, in `saveItem`, `addFromBank` and the AI's drafts into a test.
+- Tests: `tests/factories.ts` `paperFields` for a test that writes an attempt by hand; `scripts/seed.ts` keeps the seeded quiz's paper. `tests/integration/build.test.ts`: fifty `storeOwnPaper` at once make one document, a changed question makes a second and leaves the first; an attempt's order of questions and options equals what its id gave before M20b; the attempt holds no word and no key; the bank's count is 0 after two starts and 8 after `testStats`, and 8 after a second run; a question that would pass 12 MB is refused. `tests/integration/isolation.test.ts`: a paper in each world and a case for each new function.
+- Documents: 02 §6.3 (the two cached reads), 03 §5.9, M20b §5.2, §8.4, §12, §14.
+
+**Not done**
+- The copy in memory is not exercised by any test: the test runner has no cache, so `'use cache'` does nothing there and every read went to the database. That it compiles is shown by the build; that a server reads a paper once is not shown until T11's load run.
+- The browser suite was not run (no screen changed; `tests/e2e/assessments.spec.ts` and `tests.spec.ts` take a test end to end and would be the check).
+- A grading page and the files made from results read papers from the database, not from memory: a person's page, not five thousand.
+
+**Assumptions**
+- The entries of `submissions.paper` are smaller than M20b §5.2 first said, and the order of options is kept as places, not ids; without it 200 questions are about 38 KB and AC-M20b-07's 30 KB is missed.
+- A paper kept in server memory is not a "record" in D1's sense: it never changes. The attempts, answers and marks beside it are read live as before.
+- For someone who only watches (a head of department) nothing changed: `getSubmissionForGrading` still shows the key.
+
+**Open questions** — for @dev: `tests/integration/attainment.test.ts` "Work it out again … once a minute" fails when a minute begins between its two requests five seconds apart (`limit` counts in windows that begin on the clock's minute). It failed once in five runs of that file today and passed alone.
+
+**Files** — `app/(app)/courses/[offeringId]/assessments/actions.ts`, `app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions.ts`, `lib/cache-tags.ts`, `lib/data/{assessments,attainment,attempts,papers,questions,results}.ts`, `lib/domain/papers.ts`, `lib/domain/papers.test.ts`, `lib/models/{submission,test-stats}.ts`, `lib/schemas/assessment.ts`, `scripts/seed.ts`, `tests/factories.ts`, `tests/integration/{assessments,attainment,build,isolation}.test.ts`, `worker/jobs/{compute,test-files}.ts`, `docs/02-ARCHITECTURE.md`, `docs/03-ENGINEERING.md`, `docs/milestones/M20b-tests.md`.
+
+**Verification**
+- `npm run check` → eslint: 0 errors, the 2 known warnings · typecheck clean · Test Files 67 passed (67) · Tests 920 passed (920). `lib/outside-next.test.ts` is among them: the worker still reaches no `next/*`.
+- `npm run test:integration` → Test Files 61 passed (61) · Tests 659 passed (659), in 316 s (three new cases in `build.test.ts`). Earlier in the task, five files run together gave 64 of 65: the once-a-minute case above.
+- `npm run build` → exit 0. `npm run check:bundle` → 399 files scanned for 4 names and 6 secret values; clean.
+- The measurement: a test file written for it, run alone twice before the change and twice after, then deleted; its four lines are the table above.

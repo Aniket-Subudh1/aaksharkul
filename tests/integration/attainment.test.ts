@@ -36,6 +36,7 @@ import {
   makeProgram,
   makeUser,
   newId,
+  paperFields,
   signInAs,
 } from '../factories';
 
@@ -199,6 +200,7 @@ async function marked(w: World, questions: { co: Types.ObjectId; max: number }[]
     status: 'results_published',
   });
   const now = new Date();
+  const given = await paperFields(test._id, test.items);
   await Submission.create(
     w.students.flatMap((student, s) =>
       marks[s] === undefined
@@ -213,7 +215,7 @@ async function marked(w: World, questions: { co: Types.ObjectId; max: number }[]
               startedAt: now,
               deadlineAt: now,
               submittedAt: now,
-              paper: items,
+              ...given,
               scores: Object.fromEntries(
                 items.map((item, q) => [String(item._id), { marks: marks[s][q] ?? 0, by: 'auto' }]),
               ),
@@ -376,7 +378,7 @@ describe('working attainment out', () => {
       ],
     });
     const now = new Date();
-    const attempt = (student: World['students'][number], paper: ReturnType<typeof q>[], marks: number[]) => ({
+    const attempt = async (student: World['students'][number], paper: ReturnType<typeof q>[], marks: number[]) => ({
       assessmentId: test._id,
       offeringId: w.offering._id,
       studentId: student._id,
@@ -385,13 +387,16 @@ describe('working attainment out', () => {
       startedAt: now,
       deadlineAt: now,
       submittedAt: now,
-      paper: paper.map((p) => ({ ...p, sectionId: section })),
+      ...(await paperFields(
+        test._id,
+        paper.map((p) => ({ ...p, sectionId: section })),
+      )),
       scores: Object.fromEntries(paper.map((p, i) => [String(p._id), { marks: marks[i], by: 'auto' }])),
       total: marks.reduce((a, b) => a + b, 0),
     });
     await Submission.create([
-      attempt(w.students[0], [q(d1, [w.cos.co1]), q(d2, [w.cos.co2])], [2, 0]),
-      attempt(w.students[1], [q(d3, [w.cos.co2]), q(d4, [w.cos.co2, w.cos.co3])], [2, 1]),
+      await attempt(w.students[0], [q(d1, [w.cos.co1]), q(d2, [w.cos.co2])], [2, 0]),
+      await attempt(w.students[1], [q(d3, [w.cos.co2]), q(d4, [w.cos.co2, w.cos.co3])], [2, 1]),
     ]);
     await recomputeAttainment(w.id, new Date());
     const r = await record(w);

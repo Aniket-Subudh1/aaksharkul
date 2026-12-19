@@ -1,11 +1,19 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { rubricTotal } from '@/lib/domain/grading';
 import { roundHalfUp } from '@/lib/domain/round';
 import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
-import type { ItemInput } from '@/lib/schemas/assessment';
+import { ASSESSMENT_LIMITS, type ItemInput } from '@/lib/schemas/assessment';
 import type { BankCsvRow } from '@/lib/schemas/bank';
 import type { RichTextDoc } from '@/lib/schemas/common';
+
+// M20b (TST-05): whether a test's questions, with those being added and without the one being replaced, still fit in
+// one document. Sizes are what MongoDB will store (BSON).
+export function fits(items: readonly unknown[], adding: readonly unknown[], replacing?: unknown): boolean {
+  const size = (value: unknown) => mongoose.mongo.BSON.calculateObjectSize({ value });
+  return size(items) + size(adding) - (replacing === undefined ? 0 : size(replacing)) <= ASSESSMENT_LIMITS.bytes;
+}
+export const TOO_LONG = 'This test has become too long to keep. Shorten a question, or split the test.';
 
 // One question as stored, from its dialog or a CSV row: options, criteria, blanks, pairs and tests get new ids
 // (A-108), the key names options by id, and marks are rounded once. Shared by an assessment's questions and the

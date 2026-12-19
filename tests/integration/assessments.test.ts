@@ -53,6 +53,7 @@ import {
   makeOffering,
   makeUser,
   newId,
+  paperFields,
   signInAs,
   TEST_WORKSPACE_ID,
 } from '../factories';
@@ -622,7 +623,7 @@ describe('grading and results (T6)', () => {
       deadlineAt: new Date(Date.now() - 5 * MIN),
       submittedAt: new Date(Date.now() - 10 * MIN),
       // The paper the attempt was given (M04b): the quiz's own questions.
-      paper: q.a.items,
+      ...(await paperFields(q.a._id, q.a.items)),
       answers: { [String(q.essay._id)]: { text: doc('for (i = 0; i < n; i++) s += a[i];') } },
       scores: { [String(q.pick._id)]: { marks: 2, by: 'auto' }, [String(q.num._id)]: { marks: 0, by: 'auto' } },
     });
@@ -693,7 +694,7 @@ describe('grading and results (T6)', () => {
       status: 'in_progress',
       startedAt: new Date(Date.now() - 40 * MIN),
       deadlineAt: new Date(Date.now() - 20 * MIN),
-      paper: s.a.items,
+      ...(await paperFields(s.a._id, s.a.items)),
     });
     const ref = { assessmentId: s.aid };
     await signInAs(w.faculty);
@@ -830,7 +831,7 @@ describe('the hourly sweep (T8)', () => {
       status: 'in_progress',
       startedAt: new Date(Date.now() - 40 * MIN),
       deadlineAt: new Date(Date.now() - 10 * MIN),
-      paper: other.a.items,
+      ...(await paperFields(other.a._id, other.a.items)),
     });
     for (let run = 0; run < 2; run++) {
       const job = await computeQueue().add('assessmentSweep', {}, { jobId: `test-sweep-${crypto.randomUUID()}` });

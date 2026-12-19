@@ -4,6 +4,7 @@ import { Course, type CourseDoc } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { Offering, type OfferingDoc } from '@/lib/models/offering';
+import { Paper, type PaperDoc } from '@/lib/models/paper';
 import { Program, type ProgramDoc } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { User, type UserDoc } from '@/lib/models/user';
@@ -142,6 +143,14 @@ export async function makeAssessment(over: AnyKeys<AssessmentDoc> = {}) {
     createdBy: newId(),
     ...over,
   });
+}
+
+// What an attempt holds of the questions it was given (M20b): they are kept once, in `papers`, and the attempt names
+// each by its id. For a test that writes an attempt by hand: `...(await paperFields(test._id, items))`.
+export async function paperFields(assessmentId: Types.ObjectId, items: readonly { _id: Types.ObjectId }[]) {
+  const fields: AnyKeys<PaperDoc> = { assessmentId, hash: String(newId()), items };
+  const kept = await Paper.create(fields);
+  return { paperId: kept._id, paper: items.map((item) => ({ _id: item._id })) };
 }
 
 export function enroll(offeringId: Types.ObjectId, studentId: Types.ObjectId, status: 'active' | 'dropped' = 'active') {

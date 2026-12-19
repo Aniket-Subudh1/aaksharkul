@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { allocate, distinctPapers, drawQuestions, PAPERS_CAP, shortfall, type Candidate } from './papers';
+import {
+  allocate,
+  distinctPapers,
+  drawQuestions,
+  inOrder,
+  orderOf,
+  PAPERS_CAP,
+  shortfall,
+  type Candidate,
+} from './papers';
+import { seededShuffle } from './shuffle';
 
 const pool = (easy: number, medium: number, hard: number): Candidate[] => [
   ...Array.from({ length: easy }, (_, i) => ({ id: `e${i}`, difficulty: 'easy' as const })),
@@ -62,5 +72,30 @@ describe('distinctPapers', () => {
     ).toBe(12);
     expect(distinctPapers([{ pool: pool(2, 0, 0), rule: { count: 3, mix: none } }])).toBe(0);
     expect(distinctPapers([{ pool: pool(200, 0, 0), rule: { count: 15, mix: none } }])).toBe(PAPERS_CAP);
+  });
+});
+
+describe('the order of a question’s options in an attempt (TST-05)', () => {
+  const stored = ['a', 'b', 'c', 'd'];
+  it.each([
+    [['a', 'b', 'c', 'd'], null],
+    [['c', 'a', 'd', 'b'], '2031'],
+    [['d', 'c', 'b', 'a'], '3210'],
+  ])('%j is kept as %s', (given, order) => {
+    expect(orderOf(stored, given)).toBe(order);
+    expect(inOrder(stored, order)).toEqual(given);
+  });
+
+  it('gives back every shuffle of up to eight options', () => {
+    const eight = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    for (let seed = 0; seed < 50; seed++) {
+      const given = seededShuffle(eight, `attempt-${seed}`);
+      expect(inOrder(eight, orderOf(eight, given))).toEqual(given);
+    }
+  });
+
+  it('leaves a question without options as it is', () => {
+    expect(orderOf([], [])).toBeNull();
+    expect(inOrder([], null)).toEqual([]);
   });
 });

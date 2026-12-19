@@ -23,6 +23,7 @@ import { Program } from '@/lib/models/program';
 import { School } from '@/lib/models/school';
 import { RubricMark } from '@/lib/models/rubric-mark';
 import { Submission } from '@/lib/models/submission';
+import { storeOwnPaper } from '@/lib/data/papers';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
@@ -757,6 +758,7 @@ await withWorkspace(String(workspace._id), async () => {
       EndSemMark.deleteMany({ offeringId: offering._id }),
       Attainment.deleteMany({ offeringId: offering._id }),
     ]);
+    const paperId = await storeOwnPaper(String(quiz._id));
     await Submission.insertMany(
       enrolled.map((s, i) => {
         const marks = quiz.items.map((_, q) => (i < reached[q] ? 4 : 2));
@@ -769,7 +771,8 @@ await withWorkspace(String(workspace._id), async () => {
           startedAt: quiz.opensAt,
           deadlineAt: quiz.closesAt,
           submittedAt: quiz.opensAt,
-          paper: quiz.items,
+          paperId,
+          paper: quiz.items.map((item) => ({ _id: item._id })),
           scores: Object.fromEntries(quiz.items.map((item, q) => [String(item._id), { marks: marks[q], by: 'auto' }])),
           total: marks.reduce((sum, m) => sum + m, 0),
         };

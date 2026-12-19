@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import mongoose, { type Types } from 'mongoose';
+import mongoose, { type AnyKeys, type Types } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { writeAudit } from '@/lib/audit';
 import { requireViewer, setWorkspace, signIn } from '@/lib/auth/session';
@@ -65,6 +65,7 @@ import { Lesson } from '@/lib/models/lesson';
 import { LiveSession } from '@/lib/models/live-session';
 import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
+import { Paper, type PaperDoc } from '@/lib/models/paper';
 import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { Submission } from '@/lib/models/submission';
@@ -179,6 +180,12 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       startedAt: new Date(),
       deadlineAt: new Date(),
     });
+    const kept: AnyKeys<PaperDoc> = {
+      assessmentId: assessment._id,
+      hash: `hash-${name}`,
+      items: [{ _id: newId(), type: 'text', prompt: { type: 'doc', content: [] }, maxMarks: 5 }],
+    };
+    const paper = await Paper.create(kept);
     const sessionId = newId();
     const session = await LiveSession.create({
       _id: sessionId,
@@ -254,6 +261,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       lesson,
       assessment,
       submission,
+      paper,
       session,
       meeting,
       notification,
@@ -286,6 +294,8 @@ const TABLE: Record<string, Entry> = {
     b: (c) => announcements.listAnnouncements(id(c.B.offering), { page: 1, size: 10 }),
   },
   'assessments.toStudentItem': { skip: pure },
+  'assessments.papersInMemory': { b: (c) => assessments.papersInMemory()([id(c.B.paper)]) },
+  'assessments.ownPaperId': { b: (c) => assessments.ownPaperId(id(c.B.assessment), new Date()) },
   'assessments.publishAssessmentRecord': {
     skip: 'publishes an assessment its caller has read in scope and checked (quiz-steps.test.ts, assessments.test.ts)',
   },
@@ -637,6 +647,14 @@ const TABLE: Record<string, Entry> = {
     a: (c) => papers.bankTopics({ offeringId: c.A.offering._id, ownerIds: [] }),
     b: (c) => papers.bankTopics({ offeringId: c.B.offering._id, ownerIds: [] }),
   },
+  'papers.readPapers': {
+    a: (c) => papers.readPapers([id(c.A.paper)]),
+    b: (c) => papers.readPapers([id(c.B.paper)]),
+  },
+  'papers.readOnce': { b: (c) => papers.readOnce()([id(c.B.paper)]) },
+  'papers.storeOwnPaper': { b: (c) => papers.storeOwnPaper(id(c.B.assessment)) },
+  'papers.paperOf': { skip: 'puts together what its reader gives it; the readers are readPapers and papersInMemory' },
+  'papers.withPapers': { skip: 'paperOf beside the attempts it was given' },
   'papers.sectionPools': { skip: 'a step of building a paper from a test already read in scope (tests.test.ts)' },
   'papers.shortfallMessages': { skip: pure },
   'papers.buildPaper': { skip: 'builds a paper from a test already read in scope (tests.test.ts)' },
@@ -675,6 +693,7 @@ const TABLE: Record<string, Entry> = {
   'projects.getReviewSheet': {
     b: (c) => projects.getReviewSheet(id(c.B.offering), String(newId()), String(newId())),
   },
+  'questions.fits': { skip: pure },
   'questions.storedItem': { skip: pure },
   'questions.questionOf': { skip: pure },
   'questions.tagsOf': { skip: pure },

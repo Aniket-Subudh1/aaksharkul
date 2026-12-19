@@ -1,4 +1,5 @@
 import 'server-only';
+import { cacheLife, cacheTag } from 'next/cache';
 import { notFound } from 'next/navigation';
 import mongoose, { Types, type QueryFilter } from 'mongoose';
 import {
@@ -11,18 +12,22 @@ import {
 } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
 import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
+import { cacheTags } from '@/lib/cache-tags';
+import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { SAVE_GRACE_MS } from '@/lib/data/attempts';
-import { bankTopics, sectionPools, shortfallMessages } from '@/lib/data/papers';
 import {
-  correctText,
-  figuresOf,
-  givenText,
-  rulesOf,
+  bankTopics,
+  readPapers,
+  sectionPools,
+  shortfallMessages,
+  storeOwnPaper,
+  withPapers,
   type PaperItem,
-  type ResultFigures,
-  type ResultRules,
-} from '@/lib/data/results';
+  type PaperReader,
+  type StoredPaper,
+} from '@/lib/data/papers';
+import { correctText, figuresOf, givenText, rulesOf, type ResultFigures, type ResultRules } from '@/lib/data/results';
 import { getSettings } from '@/lib/data/settings';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
@@ -809,8 +814,51 @@ function answerOf(type: ItemType, stored: StoredAnswer | undefined): AnswerValue
   }
 }
 
-async function readSubmission(filter: QueryFilter<SubmissionDoc>) {
-  return Submission.findOne(filter).lean();
+// M20b (TST-05): a paper never changes and a whole test's students read the same one, so it is kept in this server's
+// memory, as text with its ids (EJSON). It holds answer keys: it never goes to a page (03 §5.9). `light` keeps only
+// what marking and checking a saved answer read (`readPapers`).
+async function paperText(workspaceId: string, paperId: string, light: boolean): Promise<string> {
+  'use cache';
+  cacheLife('facts');
+  cacheTag(cacheTags.paper(paperId));
+  await db();
+  const [paper] = await withWorkspace(workspaceId, () => readPapers([paperId], light));
+  return paper ? mongoose.mongo.BSON.EJSON.stringify(paper) : '';
+}
+
+const isPaper = (value: unknown): value is StoredPaper =>
+  typeof value === 'object' && value !== null && 'items' in value && Array.isArray(value.items);
+
+// The papers an attempt names, from memory, for `paperOf` and `handInAttempts`.
+export function papersInMemory(light = false): PaperReader {
+  return async (ids) => {
+    const workspaceId = await workspaceInScope();
+    const texts = await Promise.all(ids.map((id) => paperText(workspaceId, id, light)));
+    return texts.flatMap((text) => {
+      const paper: unknown = text ? mongoose.mongo.BSON.EJSON.parse(text) : null;
+      return isPaper(paper) ? [paper] : [];
+    });
+  };
+}
+
+// The paper of a test's own questions as they are now (`storeOwnPaper`), by the moment the test last changed: looked
+// for once, then answered from memory until the test changes again.
+export async function ownPaperId(assessmentId: string, changedAt: Date): Promise<string | null> {
+  return ownPaperIdIn(await workspaceInScope(), assessmentId, changedAt.getTime());
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- `changedAt` is read by the cache alone, as part of the key
+async function ownPaperIdIn(workspaceId: string, assessmentId: string, changedAt: number): Promise<string | null> {
+  'use cache';
+  cacheLife('facts');
+  await db();
+  return withWorkspace(workspaceId, () => storeOwnPaper(assessmentId));
+}
+
+// An attempt with its questions in full, as every reader below held it before M20b.
+async function readSubmission(filter: QueryFilter<SubmissionDoc>, read?: PaperReader) {
+  const doc = await Submission.findOne(filter).lean();
+  return doc ? (await withPapers([doc], read))[0] : null;
 }
 
 // TP-12: a made file as its button shows it — to ask for (never asked for, out of date, or it failed), being made, or
@@ -905,7 +953,7 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
   const counted = countedAttempt(mine, doc.attemptPolicy);
   if (counted && (assessment.resultsPublished || rules.release === 'instant')) {
     const [paper, stats, course, files] = await Promise.all([
-      readSubmission({ _id: counted._id }),
+      readSubmission({ _id: counted._id }, papersInMemory()),
       assessment.resultsPublished
         ? TestStats.findById(doc._id, { takers: 1, leaderboard: 1, computedAt: 1 }).lean()
         : null,
@@ -1034,7 +1082,7 @@ export async function getAttemptForStudent(assessmentId: string): Promise<Attemp
   await db();
   const doc = await readAssessment(assessmentId);
   const [attempt, offering, viewer, runner] = await Promise.all([
-    readSubmission({ assessmentId: doc._id, studentId: viewerId, status: 'in_progress' }),
+    readSubmission({ assessmentId: doc._id, studentId: viewerId, status: 'in_progress' }, papersInMemory()),
     offeringId ? Offering.findById(offeringId, { title: 1 }).lean() : null,
     requireViewer('member'),
     getSettings('codeRunner'),

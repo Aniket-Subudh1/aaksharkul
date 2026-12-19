@@ -570,7 +570,7 @@ On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'
 ### 5.9 Assessment secrecy
 
 - A question reaches a taker only through `toStudentItem()` (`lib/data/assessments.ts`), which omits the answer, accepted blanks, outcome tags and thinking levels, the rubric until results are published, and every hidden test case. Matching sides carry different ids and are shuffled; ordering steps never start in order; the taker's own answers are called `saved`.
-- An attempt's questions are its own paper: a later edit to the bank or the assessment changes no attempt. A closed section refuses saves (CLOSED).
+- An attempt's questions are its own paper: a later edit to the bank or the assessment changes no attempt. Since M20b the questions are kept once, in `papers`, and the attempt names them (`submissions.paperId` and `paper`); `paperOf` and `withPapers` (`lib/data/papers.ts`) give them back in full. A paper holds answer keys and hidden test cases: it is read on the server only, from the database or from the copy in server memory (`papersInMemory`), and reaches a taker only through `toStudentItem()`. A closed section refuses saves (CLOSED).
 - Grading runs on the server against stored keys; no score reaches the browser before results are published. `deadlineAt` is set when the attempt starts; a save more than 5 s late (`SAVE_GRACE_MS`) is refused and the attempt handed in; the countdown follows the server's clock.
 - Hidden code tests run only in the worker after hand-in; `runCode` runs and answers with the visible ones only.
 - `tests/integration/assessments.test.ts` serializes a learner's DTO of an assessment with answers and hidden cases and asserts neither appears. Keep it passing.

@@ -229,6 +229,8 @@ Rules for a cached read:
 | Structure counts and the lists of departments, terms and batches | `'facts'` | `structure:<workspaceId>` | the school, department, batch and term actions |
 | A run's modules and lessons (`readLessonTree`) | `'facts'` | `content:<offeringId>` | every lesson and module action; `expireTags` in the media worker when a video is ready or fails |
 | A course page's header facts (`readClassroomFacts`) | `'facts'` | `classroom:<offeringId>`, `content:<offeringId>`, `course:<courseId>`, `structure:<workspaceId>` | enrolment changes; content as above; course edits; term edits |
+| The questions a test asked, kept once in `papers` (`paperText` in `lib/data/assessments.ts`, M20b) | `'facts'` | `paper:<paperId>` | nothing: a paper never changes. It holds answer keys, so it is read only by server code that marks or strips it, never given to a page (03 §5.9). It is not a record: the attempts, answers and marks beside it are read live |
+| Which paper holds a test's own questions now (`ownPaperIdIn`, M20b) | `'facts'` | none | nothing: the moment the test last changed is part of the key |
 | Public listings and the marketplace (M21) | set in M21 | set in M21 | listing, price, review and workspace-status changes |
 
 The `'facts'` lifetime refreshes an entry in the background after five minutes and drops it after an hour, so a missed expiry cannot outlive that. Workspace status, modules, memberships and roles are access checks and are never cached (§8.3).

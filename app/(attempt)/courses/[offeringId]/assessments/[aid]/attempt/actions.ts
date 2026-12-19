@@ -5,10 +5,11 @@ import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { assessmentAccess, requireManage } from '@/lib/auth/access';
 import { session, signOut, type Viewer } from '@/lib/auth/session';
+import { ownPaperId, papersInMemory } from '@/lib/data/assessments';
 import { givenOf, gradableOf, handInAttempts, SAVE_GRACE_MS } from '@/lib/data/attempts';
 import { addEngagement } from '@/lib/data/engagement';
 import { runSamples } from '@/lib/data/code';
-import { buildPaper } from '@/lib/data/papers';
+import { buildPaper, paperOf, type PaperItem } from '@/lib/data/papers';
 import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { canStart, deadlineAt, planSectionMove, sectionOpen, type SectionRule } from '@/lib/domain/attempts';
@@ -20,8 +21,7 @@ import { parseKey, sanitizeFileName } from '@/lib/domain/uploads';
 import { AppError } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { Assessment } from '@/lib/models/assessment';
-import { BankItem } from '@/lib/models/bank-item';
-import { Submission, type SubmissionDoc } from '@/lib/models/submission';
+import { Submission } from '@/lib/models/submission';
 import { limit } from '@/lib/rate-limit';
 import {
   AddSnapshot,
@@ -38,8 +38,6 @@ import {
   type ProctorEvent,
 } from '@/lib/schemas/assessment';
 
-type PaperItem = SubmissionDoc['paper'][number];
-
 // A course's students, and the candidates and LMS users a share link let into a standalone test (M04b).
 const RELOAD = 'Reload the page and answer again.';
 
@@ -55,7 +53,9 @@ const isExpired = (attempt: { deadlineAt: Date }, now: Date) =>
 
 // T5. An attempt left running past its deadline is handed in first; a second tab starting at the same moment finds the
 // unique attempt number taken and resumes the first one. M04b: the attempt keeps its own paper (drawn from the bank
-// where sections say so), opens the first section, and gets the person's extra time.
+// where sections say so), opens the first section, and gets the person's extra time. M20b (TST-05, TST-08): the paper
+// is the test's, kept once and read from memory; the attempt names its questions, and nothing is written that two
+// students share.
 export const startAttempt = action({ input: StartAttempt, can: 'member' }, async ({ assessmentId, agree }, viewer) => {
   const offeringId = await requireTake(viewer, assessmentId);
   const assessment = await Assessment.findOne(
@@ -71,9 +71,9 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
       attemptsAllowed: 1,
       shuffleItems: 1,
       shuffleOptions: 1,
-      items: 1,
       sections: 1,
       extraTime: 1,
+      updatedAt: 1,
     },
   ).lean();
   if (!assessment) throw new AppError('NOT_FOUND', 'Assessment not found.');
@@ -84,6 +84,8 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
     await handInAttempts(
       expired.map((s) => String(s._id)),
       now,
+      null,
+      papersInMemory(true),
     );
   const lateUntil = assessment.lateUntil ?? null;
   const check = canStart({
@@ -103,41 +105,37 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
   if (check === 'start') {
     if (!agree) throw new AppError('VALIDATION', 'Tick that you have read the rules, then start.');
     const _id = new Types.ObjectId();
-    const { paper, drawn } = await buildPaper(assessment, String(_id));
+    const paperId = await ownPaperId(assessmentId, assessment.updatedAt);
+    const [own] = paperId ? await papersInMemory()([paperId]) : [];
+    const paper = await buildPaper(assessment, own ?? null, String(_id));
     const first = assessment.sections[0];
+    const attempt = {
+      _id,
+      assessmentId,
+      offeringId,
+      studentId: viewer.id,
+      attemptNo: mine.length + 1,
+      startedAt: now,
+      deadlineAt: deadlineAt({
+        startedAt: now,
+        durationMin: assessment.durationMin ?? null,
+        closesAt: assessment.closesAt,
+        lateUntil,
+        extraMin: assessment.extraTime.find((entry) => entry.userId.equals(viewer.id))?.minutes ?? 0,
+      }),
+      paperId,
+      paper,
+      visits: first ? [{ sectionId: first._id, startedAt: now, closedAt: null }] : [],
+      currentSectionId: first?._id ?? null,
+    };
     try {
-      await mongoose.connection.transaction(async (session) => {
-        await Submission.create(
-          [
-            {
-              _id,
-              assessmentId,
-              offeringId,
-              studentId: viewer.id,
-              attemptNo: mine.length + 1,
-              startedAt: now,
-              deadlineAt: deadlineAt({
-                startedAt: now,
-                durationMin: assessment.durationMin ?? null,
-                closesAt: assessment.closesAt,
-                lateUntil,
-                extraMin: assessment.extraTime.find((entry) => entry.userId.equals(viewer.id))?.minutes ?? 0,
-              }),
-              paper,
-              visits: first ? [{ sectionId: first._id, startedAt: now, closedAt: null }] : [],
-              currentSectionId: first?._id ?? null,
-            },
-          ],
-          { session },
-        );
-        // The bank's "Used" column (TP-05).
-        if (drawn.length > 0)
-          await BankItem.updateMany({ _id: { $in: drawn } }, { $inc: { usedCount: 1 } }, { session });
-        // SKL-02, ENG-01: a quiz attempt counts once, when it starts (a course's quizzes only).
-        if (offeringId && assessment.mode === 'quiz') {
+      // SKL-02, ENG-01: a quiz attempt counts once, when it starts (a course's quizzes only), with the attempt.
+      if (offeringId && assessment.mode === 'quiz') {
+        await mongoose.connection.transaction(async (session) => {
+          await Submission.create([attempt], { session });
           await addEngagement([{ offeringId, studentId: viewer.id, at: now, inc: { quizAttempts: 1 } }], session);
-        }
-      });
+        });
+      } else await Submission.create(attempt);
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
     }
@@ -150,16 +148,33 @@ async function runningAttempt(viewer: Viewer, submissionId: string) {
   await db();
   const attempt = await Submission.findOne(
     { _id: submissionId, studentId: viewer.id },
-    { assessmentId: 1, offeringId: 1, status: 1, deadlineAt: 1, paper: 1, visits: 1, currentSectionId: 1, runs: 1 },
+    {
+      assessmentId: 1,
+      offeringId: 1,
+      status: 1,
+      deadlineAt: 1,
+      paperId: 1,
+      paper: 1,
+      visits: 1,
+      currentSectionId: 1,
+      runs: 1,
+    },
   ).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Attempt not found.');
   await requireTake(viewer, String(attempt.assessmentId));
   if (attempt.status !== 'in_progress') throw new AppError('CLOSED', 'These answers were already handed in.');
   const now = new Date();
   if (isExpired(attempt, now)) {
-    await handInAttempts([String(attempt._id)], now);
+    await handInAttempts([String(attempt._id)], now, null, papersInMemory(true));
     throw new AppError('CLOSED', 'Time is up — your answers were submitted.');
   }
+  // One question of the attempt, from the paper in memory: `light` for what checking an answer reads, else in full.
+  const question = async (itemId: string, light: boolean): Promise<PaperItem | undefined> => {
+    const ref = attempt.paper.find((r) => String(r._id) === itemId);
+    if (!ref) return undefined;
+    const [[item]] = await paperOf([{ paperId: attempt.paperId, paper: [ref] }], papersInMemory(light));
+    return item;
+  };
   const assessment = await Assessment.findById(attempt.assessmentId, { sections: 1 }).lean();
   const rules: SectionRule[] = (assessment?.sections ?? []).map((section) => ({
     id: String(section._id),
@@ -180,7 +195,7 @@ async function runningAttempt(viewer: Viewer, submissionId: string) {
       throw new AppError('CLOSED', 'This section is closed; its answers can no longer change.');
     }
   };
-  return { attempt, now, rules, visits, requireOpen };
+  return { attempt, now, rules, visits, requireOpen, question };
 }
 
 // T5: one question's answer, an atomic $set on its key, checked against the question on this attempt's
@@ -265,9 +280,9 @@ function storedAnswer(
 }
 
 export const saveAnswer = action({ input: SaveAnswer, can: 'member' }, async (input, viewer) => {
-  const { attempt, now, requireOpen } = await runningAttempt(viewer, input.submissionId);
+  const { attempt, now, requireOpen, question } = await runningAttempt(viewer, input.submissionId);
   await limit('autosave', viewer.id, 60, 60_000);
-  const item = attempt.paper.find((i) => String(i._id) === input.itemId);
+  const item = await question(input.itemId, true);
   const { answer } = input;
   if (!item || item.type !== answer.type) throw new AppError('VALIDATION', RELOAD);
   requireOpen(item);
@@ -287,8 +302,8 @@ export const saveAnswer = action({ input: SaveAnswer, can: 'member' }, async (in
 // attempt; a person one run every `runCooldownSec` and 200 an hour. Each run is kept for the grader (`runs`)
 // and counted in the course's engagement (ENG-01).
 export const runCode = action({ input: RunCode, can: 'member' }, async (input, viewer) => {
-  const { attempt, now, requireOpen } = await runningAttempt(viewer, input.submissionId);
-  const item = attempt.paper.find((i) => String(i._id) === input.itemId);
+  const { attempt, now, requireOpen, question } = await runningAttempt(viewer, input.submissionId);
+  const item = await question(input.itemId, false);
   if (!item || item.type !== 'code' || !item.code) throw new AppError('VALIDATION', RELOAD);
   requireOpen(item);
   const code = item.code;
@@ -494,7 +509,7 @@ export const submitAttempt = action({ input: SubmissionRef, can: 'member' }, asy
   if (!attempt) throw new AppError('NOT_FOUND', 'Attempt not found.');
   const offeringId = await requireTake(viewer, String(attempt.assessmentId));
   const handedAt = new Date();
-  await handInAttempts([submissionId], handedAt);
+  await handInAttempts([submissionId], handedAt, null, papersInMemory(true));
   // T7b (§8.9, J13): on a shared computer handing in signs the browser out, so the next student signs in as
   // themselves; the sign-in page, which says the answers are in, opens as a page load.
   if ((await session()).shared) {
