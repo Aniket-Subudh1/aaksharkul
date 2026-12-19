@@ -52,6 +52,7 @@ import * as settings from '@/lib/data/settings';
 import * as structure from '@/lib/data/structure';
 import * as studentIds from '@/lib/data/student-ids';
 import * as testLinks from '@/lib/data/test-links';
+import * as testPeople from '@/lib/data/test-people';
 import * as users from '@/lib/data/users';
 import * as workspaces from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
@@ -747,6 +748,10 @@ const TABLE: Record<string, Entry> = {
     a: (c) => testLinks.listLinks(id(c.A.assessment)),
     b: (c) => testLinks.listLinks(id(c.B.assessment)),
   },
+  'test-people.whoTakes': {
+    a: (c) => testPeople.whoTakes(id(c.A.assessment), 1),
+    b: (c) => testPeople.whoTakes(id(c.B.assessment), 1),
+  },
   'test-links.getLinkLanding': { skip: 'a test’s public link: found by its token, any workspace (tests.test.ts)' },
   'users.getPendingSignup': { skip: 'a sign-up’s code, before there is any workspace (signup.test.ts)' },
   'users.getGithubLink': { a: () => users.getGithubLink() },
@@ -824,6 +829,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   structure,
   'student-ids': studentIds,
   'test-links': testLinks,
+  'test-people': testPeople,
   users,
   workspaces,
 };

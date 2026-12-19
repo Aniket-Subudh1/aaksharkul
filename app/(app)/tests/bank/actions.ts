@@ -24,6 +24,7 @@ import {
   BANK_LIMITS,
   BankItemRef,
   CopyToBank,
+  CopyToShared,
   DraftQuestions,
   ImportBankCsv,
   SaveBankItem,
@@ -43,7 +44,7 @@ async function requireRoom(bank: BankAccess, adding: number) {
 }
 
 export const saveBankItem = action({ input: SaveBankItem, can: 'member' }, async (input, viewer) => {
-  const bank = await requireBankEditor(viewer, input.offeringId);
+  const bank = await requireBankEditor(viewer, input.offeringId, input.shared);
   await db();
   const known = await courseCos(bank);
   if (input.coIds.some((id) => !known.has(id))) {
@@ -77,7 +78,7 @@ export const saveBankItem = action({ input: SaveBankItem, can: 'member' }, async
 // TP-10: the AI drafts questions into the bank, in the worker; they wait there as AI drafts until reviewed.
 // Only the topic, the chosen outcomes' statements and the level are sent. Limited as AI suggestions.
 export const draftWithAi = action({ input: DraftQuestions, can: 'member', module: 'ai' }, async (input, viewer) => {
-  const bank = await requireBankEditor(viewer, input.offeringId);
+  const bank = await requireBankEditor(viewer, input.offeringId, input.shared);
   if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
   await db();
   const known = await courseCos(bank);
@@ -90,7 +91,11 @@ export const draftWithAi = action({ input: DraftQuestions, can: 'member', module
   await limit('ai', viewer.id, 30, 60 * 60_000);
   await queueDraftQuestions({
     into:
-      'courseId' in bank.filter ? { courseId: String(bank.filter.courseId) } : { ownerId: String(bank.filter.ownerId) },
+      'courseId' in bank.filter
+        ? { courseId: String(bank.filter.courseId) }
+        : 'ownerId' in bank.filter
+          ? { ownerId: String(bank.filter.ownerId) }
+          : { shared: true },
     offeringId: input.offeringId ?? null,
     requestedBy: viewer.id,
     topic: input.topic,
@@ -103,7 +108,7 @@ export const draftWithAi = action({ input: DraftQuestions, can: 'member', module
 
 // TP-10: "Approve all" accepts every draft in the bank at once, as the AI wrote it, instead of saving each in its dialog.
 export const approveBankDrafts = action({ input: ApproveBankDrafts, can: 'member' }, async (input, viewer) => {
-  const bank = await requireBankEditor(viewer, input.offeringId);
+  const bank = await requireBankEditor(viewer, input.offeringId, input.shared);
   await db();
   const waiting = { ...bank.filter, aiDraft: true };
   if ((await BankItem.countDocuments(waiting)) !== input.drafts) {
@@ -150,7 +155,7 @@ export const suggestItemTags = action(
 
 // Papers keep their own copies, so a deleted bank question changes no attempt (TP-05).
 export const deleteBankItem = action({ input: BankItemRef, can: 'member' }, async (input, viewer) => {
-  const bank = await requireBankEditor(viewer, input.offeringId);
+  const bank = await requireBankEditor(viewer, input.offeringId, input.shared);
   await db();
   await BankItem.deleteOne({ _id: input.bankItemId, ...bank.filter });
   refresh();
@@ -158,7 +163,7 @@ export const deleteBankItem = action({ input: BankItemRef, can: 'member' }, asyn
 
 // Every row is checked before any is saved; CO codes must be the course's.
 export const importBankCsv = action({ input: ImportBankCsv, can: 'member' }, async (input, viewer) => {
-  const bank = await requireBankEditor(viewer, input.offeringId);
+  const bank = await requireBankEditor(viewer, input.offeringId, input.shared);
   const parsed = parseBankCsv(await input.file.text());
   if (!parsed.ok) throw csvRejected(formatCsvErrors(parsed.errors));
   await db();
@@ -206,5 +211,22 @@ export const copyToBank = action({ input: CopyToBank, can: 'member' }, async (in
   await BankItem.insertMany(
     items.map((item) => ({ ...filter, ...questionOf(item), aiDraft: item.aiDraft, createdBy: viewer.id })),
   );
+  return { added: items.length };
+});
+
+// M20b (TST-03): chosen questions of one's own bank, copied into the workspace's shared one. The copies are the shared
+// bank's from then on; one's own stay as they are. An AI draft not yet reviewed is not copied.
+export const copyToShared = action({ input: CopyToShared, can: 'bank.manage' }, async (input, viewer) => {
+  const shared = await requireBankEditor(viewer, undefined, true);
+  await db();
+  const items = await BankItem.find({
+    _id: { $in: input['bankItemIds[]'] },
+    ownerId: viewer.staffId,
+    aiDraft: { $ne: true },
+  }).lean();
+  if (items.length === 0) throw new AppError('NOT_FOUND', 'Those questions were deleted. Reload the page.');
+  await requireRoom(shared, items.length);
+  await BankItem.insertMany(items.map((item) => ({ ...shared.filter, ...questionOf(item), createdBy: viewer.id })));
+  refresh();
   return { added: items.length };
 });

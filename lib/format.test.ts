@@ -10,6 +10,7 @@ import {
   formatPct,
   formatShortDate,
   formatTime,
+  formatWindow,
   initials,
   statusTone,
 } from './format';
@@ -79,5 +80,19 @@ describe('formatting', () => {
     [3900, '1 h 5 min'],
   ])('prints %d seconds as %s', (seconds, text) => {
     expect(formatDuration(seconds)).toBe(text);
+  });
+});
+
+describe('formatWindow (M20b)', () => {
+  it('names the day once for a test within a day, and both days otherwise', () => {
+    const opens = new Date('2027-01-10T04:30:00Z');
+    expect(formatWindow(opens, new Date('2027-01-10T07:30:00Z'))).toBe('Sunday 10 Jan, 10:00 AM to 1:00 PM');
+    expect(formatWindow(opens, new Date('2027-01-11T07:30:00Z'))).toBe(
+      'Sunday 10 Jan, 10:00 AM to Monday 11 Jan, 1:00 PM',
+    );
+    // A day is India's: 11:30 PM to 12:30 AM IST crosses midnight there, not in UTC.
+    expect(formatWindow(new Date('2027-01-10T18:00:00Z'), new Date('2027-01-10T19:00:00Z'))).toBe(
+      'Sunday 10 Jan, 11:30 PM to Monday 11 Jan, 12:30 AM',
+    );
   });
 });

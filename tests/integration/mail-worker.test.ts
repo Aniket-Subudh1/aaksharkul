@@ -219,6 +219,83 @@ describe('mail worker', () => {
     expect(notices.map((n) => String(n.userId)).sort()).toEqual([people[0]._id, people[1]._id].map(String).sort());
   });
 
+  // M20b (TST-02).
+  it('tells those a test is given to once each, and after a change only those it is new for', async () => {
+    sendMail.mockClear();
+    const { Assessment } = await import('@/lib/models/assessment');
+    const { Notification } = await import('@/lib/models/notification');
+    const { TestGrant } = await import('@/lib/models/test-grant');
+    const student = await m.Role.findOne({ preset: 'student' }, { _id: 1 }).lean();
+    if (!student) throw new Error('no Student role');
+    const group = new Types.ObjectId();
+    const people = await m.User.create([
+      { name: 'In the group', email: 'group.given@example.test', status: 'active' },
+      { name: 'Group and name', email: 'both.given@example.test', status: 'active' },
+      { name: 'By name', email: 'name.given@example.test', status: 'active' },
+      { name: 'Later', email: 'later.given@example.test', status: 'active' },
+      { name: 'By link', email: 'link.given@example.test', status: 'active' },
+    ]);
+    const groupsOf = [[group], [group], [], [], []];
+    await m.Membership.create(
+      people.map((p, i) => ({
+        userId: p._id,
+        name: p.name,
+        email: p.email,
+        roleIds: [student._id],
+        groupIds: groupsOf[i],
+        addedBy: p._id,
+      })),
+    );
+    const test = await Assessment.create({
+      offeringId: null,
+      ownerIds: [people[0]._id],
+      mode: 'written_test',
+      title: 'Unit Test 3',
+      opensAt: new Date('2027-01-10T04:30:00Z'),
+      closesAt: new Date('2027-01-10T07:30:00Z'),
+      status: 'published',
+      givenTo: { everyone: false, groupIds: [group] },
+      createdBy: people[0]._id,
+    });
+    const by = people[0]._id;
+    await TestGrant.create([
+      { assessmentId: test._id, userId: people[1]._id, by, grantedAt: new Date() },
+      { assessmentId: test._id, userId: people[2]._id, by, grantedAt: new Date() },
+      // Someone a link let in knows of the test already: nobody chose them by name.
+      { assessmentId: test._id, userId: people[4]._id, linkId: new Types.ObjectId(), grantedAt: new Date() },
+    ]);
+    const tell = async (run: number) =>
+      (
+        await m
+          .mailQueue()
+          .add('fanout', { kind: 'testGiven', assessmentId: String(test._id) }, { jobId: `given-${test._id}-${run}` })
+      ).waitUntilFinished(events);
+    await tell(1);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(3));
+    expect(sendMail.mock.calls.map(([message]) => message.to).sort()).toEqual([
+      'both.given@example.test',
+      'group.given@example.test',
+      'name.given@example.test',
+    ]);
+    expect(sendMail.mock.calls[0][0].text).toContain('Unit Test 3 is on Sunday 10 Jan, 10:00 AM to 1:00 PM.');
+    const href = `/tests/${test._id}`;
+    const told = async () =>
+      (await Notification.find({ kind: 'test.given', href }, { userId: 1, title: 1 }).lean()).map((n) =>
+        String(n.userId),
+      );
+    expect((await told()).sort()).toEqual([people[0], people[1], people[2]].map((p) => String(p._id)).sort());
+    // One more is named: the next run tells only them.
+    await TestGrant.create({ assessmentId: test._id, userId: people[3]._id, by, grantedAt: new Date() });
+    await tell(2);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(4));
+    expect(sendMail.mock.calls[3][0].to).toBe('later.given@example.test');
+    expect(await told()).toHaveLength(4);
+    // A draft tells nobody.
+    await Assessment.updateOne({ _id: test._id }, { $set: { status: 'draft', 'givenTo.everyone': true } });
+    await tell(3);
+    expect(await told()).toHaveLength(4);
+  });
+
   it('emails the course plan once to each active student of the offering (COM-01, AC-M02-04)', async () => {
     sendMail.mockClear();
     const departmentId = new Types.ObjectId();

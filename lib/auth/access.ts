@@ -12,7 +12,9 @@ import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession } from '@/lib/models/live-session';
 import { Offering } from '@/lib/models/offering';
+import { Submission } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
+import { TestSeries } from '@/lib/models/test-series';
 import type { Viewer } from '@/lib/auth/session';
 import type { ModuleKey } from '@/lib/schemas/modules';
 import type { Permission } from '@/lib/schemas/permissions';
@@ -297,33 +299,73 @@ export async function requireCourseEditor(viewer: Viewer, courseId: string): Pro
   }
 }
 
-export type AssessmentAccess = 'manage' | 'oversee' | 'take';
+export type AssessmentAccess = 'manage' | 'help' | 'oversee' | 'take';
 
-// M04b (TP-02): who may do what with an assessment. A course's assessment follows its offering: whoever teaches, runs
-// or assists in it manages, whoever oversees it oversees, an enrolled student takes it. A standalone test belongs to
-// its owners (M19 §6.4), and is taken by those a share link let in (`testGrants`). Takers never see a draft.
+type GivenTo = { everyone?: boolean | null; groupIds?: Types.ObjectId[] | null } | null | undefined;
+
+// M20b (TST-02): whether what a test or a series is given to reaches the viewer without a grant: everyone means every
+// member with the Student role (someone a link let in is not one), a group means one of the groups their membership
+// holds. Never from anything the request says.
+export function reachedBy(viewer: Viewer, givenTo: GivenTo): boolean {
+  const member = viewer.membership;
+  if (!member || !givenTo) return false;
+  if (givenTo.everyone && !member.candidate && member.presets.includes('student')) return true;
+  return (givenTo.groupIds ?? []).some((id) => member.groupIds.includes(String(id)));
+}
+
+// A test is given to someone by what it says itself, by a grant in their name (a link they came through, or a member
+// of staff who chose them), or through a published series that holds it and is given to them.
+async function isGiven(viewer: Viewer, test: { _id: Types.ObjectId; givenTo?: GivenTo }): Promise<boolean> {
+  if (reachedBy(viewer, test.givenTo)) return true;
+  const [grant, series] = await Promise.all([
+    TestGrant.exists({ assessmentId: test._id, userId: viewer.id }),
+    TestSeries.find({ testIds: test._id, status: 'published' }, { givenTo: 1 }).limit(100).lean(),
+  ]);
+  if (grant || series.some((s) => reachedBy(viewer, s.givenTo))) return true;
+  if (series.length === 0) return false;
+  return Boolean(await TestGrant.exists({ seriesId: { $in: series.map((s) => s._id) }, userId: viewer.id }));
+}
+
+// M04b (TP-02), M20b (TST-02, TST-03): who may do what with an assessment. A course's assessment follows its offering:
+// whoever teaches, runs or assists in it manages, whoever oversees it oversees, an enrolled student takes it. A
+// standalone test is managed by its owners (M19 §6.4) and by whoever holds `tests.manage`; its helpers watch and mark
+// it (`help`); those it is given to take it. `given` is false for someone who has an attempt at it but is no longer
+// among those: they see what they did, and start nothing. Takers never see a draft. Staff are found by `staffId`, so
+// on a workspace's address only `take` is ever answered.
 export const assessmentAccess = cache(
-  async (viewer: Viewer, assessmentId: string): Promise<{ access: AssessmentAccess; offeringId: string | null }> => {
+  async (
+    viewer: Viewer,
+    assessmentId: string,
+  ): Promise<{ access: AssessmentAccess; offeringId: string | null; given: boolean }> => {
     if (!isValidObjectId(assessmentId)) notFound();
     await db();
-    const assessment = await Assessment.findById(assessmentId, { offeringId: 1, ownerIds: 1, status: 1 }).lean();
+    const assessment = await Assessment.findById(assessmentId, {
+      offeringId: 1,
+      ownerIds: 1,
+      helperIds: 1,
+      givenTo: 1,
+      status: 1,
+    }).lean();
     if (!assessment) notFound();
     const offeringId = assessment.offeringId ? String(assessment.offeringId) : null;
     // M20: a course's quiz or assignment is of `assessments`, a test on its own of `tests`.
     requireOn(viewer, offeringId ? 'assessments' : 'tests');
     let access: AssessmentAccess;
+    let given = true;
     if (offeringId) {
       const via = await offeringAccess(viewer, offeringId);
       access = instructs(via) ? 'manage' : via === 'oversee' ? 'oversee' : 'take';
-    } else if (assessment.ownerIds.some((id) => id.equals(viewer.staffId))) {
+    } else if (assessment.ownerIds.some((id) => id.equals(viewer.staffId)) || can(viewer, 'tests.manage')) {
       access = 'manage';
-    } else if (await TestGrant.exists({ assessmentId, userId: viewer.id })) {
-      access = 'take';
+    } else if ((assessment.helperIds ?? []).some((id) => id.equals(viewer.staffId))) {
+      access = 'help';
     } else {
-      notFound();
+      given = await isGiven(viewer, assessment);
+      if (!given && !(await Submission.exists({ assessmentId, studentId: viewer.id }))) notFound();
+      access = 'take';
     }
     if (access === 'take' && assessment.status === 'draft') notFound();
-    return { access, offeringId };
+    return { access, offeringId, given };
   },
 );
 
@@ -333,16 +375,29 @@ export async function requireManage(viewer: Viewer, assessmentId: string) {
   return found;
 }
 
+// M20b (TST-03): marking, and adding minutes while a test runs, are also a helper's.
+export async function requireMark(viewer: Viewer, assessmentId: string) {
+  const found = await assessmentAccess(viewer, assessmentId);
+  if (found.access !== 'manage' && found.access !== 'help') notFound();
+  return found;
+}
+
 // M04b (TP-05): a question bank. Through an offering it is the course's bank, shared by every offering of the course:
 // whoever teaches, runs or assists in the offering changes it, whoever oversees it reads it. Without one it is the
-// viewer's own bank, for their standalone tests (`tests.create`).
+// viewer's own bank, for their standalone tests (`tests.create`), or, with `shared`, the workspace's (M20b, TST-03):
+// whoever makes tests reads and uses it, and `bank.manage` changes it. It holds the answers of tests to come, and a
+// learner holds neither permission.
 export type BankAccess = {
-  filter: { courseId: Types.ObjectId } | { ownerId: Types.ObjectId };
+  filter: { courseId: Types.ObjectId } | { ownerId: Types.ObjectId } | { shared: true };
   courseId: string | null;
   canEdit: boolean;
 };
 
-export async function bankAccess(viewer: Viewer, offeringId: string | undefined): Promise<BankAccess> {
+export async function bankAccess(viewer: Viewer, offeringId: string | undefined, shared = false): Promise<BankAccess> {
+  if (!offeringId && shared) {
+    if (!can(viewer, 'tests.create') && !can(viewer, 'bank.manage')) notFound();
+    return { filter: { shared: true }, courseId: null, canEdit: can(viewer, 'bank.manage') };
+  }
   if (!offeringId) {
     if (!can(viewer, 'tests.create')) notFound();
     return { filter: { ownerId: new Types.ObjectId(viewer.staffId) }, courseId: null, canEdit: true };
@@ -359,8 +414,19 @@ export async function bankAccess(viewer: Viewer, offeringId: string | undefined)
   };
 }
 
-export async function requireBankEditor(viewer: Viewer, offeringId: string | undefined): Promise<BankAccess> {
-  const bank = await bankAccess(viewer, offeringId);
-  if (!bank.canEdit) throw new AppError('FORBIDDEN', 'Only the course’s teachers change its question bank.');
+export async function requireBankEditor(
+  viewer: Viewer,
+  offeringId: string | undefined,
+  shared = false,
+): Promise<BankAccess> {
+  const bank = await bankAccess(viewer, offeringId, shared);
+  if (!bank.canEdit) {
+    throw new AppError(
+      'FORBIDDEN',
+      offeringId
+        ? 'Only the course’s teachers change its question bank.'
+        : 'Only people who look after the shared question bank change it.',
+    );
+  }
   return bank;
 }

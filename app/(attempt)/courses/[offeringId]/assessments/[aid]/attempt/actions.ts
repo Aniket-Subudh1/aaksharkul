@@ -45,7 +45,7 @@ async function requireTake(viewer: Viewer, assessmentId: string) {
   const found = await assessmentAccess(viewer, assessmentId);
   if (found.access !== 'take') throw new AppError('FORBIDDEN', 'Only the people this test was set for take it.');
   await db();
-  return found.offeringId;
+  return found;
 }
 
 const isExpired = (attempt: { deadlineAt: Date }, now: Date) =>
@@ -57,7 +57,7 @@ const isExpired = (attempt: { deadlineAt: Date }, now: Date) =>
 // is the test's, kept once and read from memory; the attempt names its questions, and nothing is written that two
 // students share.
 export const startAttempt = action({ input: StartAttempt, can: 'member' }, async ({ assessmentId, agree }, viewer) => {
-  const offeringId = await requireTake(viewer, assessmentId);
+  const { offeringId, given } = await requireTake(viewer, assessmentId);
   const assessment = await Assessment.findOne(
     { _id: assessmentId, status: { $ne: 'draft' } },
     {
@@ -103,6 +103,8 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
     throw new AppError('CLOSED', `This closed on ${formatDateTime(lateUntil ?? assessment.closesAt)}.`);
   if (check === 'no_attempts_left') throw new AppError('CONFLICT', 'You have used all your attempts.');
   if (check === 'start') {
+    // M20b (TST-02): someone taken out of who the test is given to keeps what they did, and starts nothing more.
+    if (!given) throw new AppError('FORBIDDEN', 'You are no longer in this test. Ask your teacher.');
     if (!agree) throw new AppError('VALIDATION', 'Tick that you have read the rules, then start.');
     const _id = new Types.ObjectId();
     const paperId = await ownPaperId(assessmentId, assessment.updatedAt);
@@ -507,7 +509,7 @@ export const submitAttempt = action({ input: SubmissionRef, can: 'member' }, asy
   await db();
   const attempt = await Submission.findOne({ _id: submissionId, studentId: viewer.id }, { assessmentId: 1 }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Attempt not found.');
-  const offeringId = await requireTake(viewer, String(attempt.assessmentId));
+  const { offeringId } = await requireTake(viewer, String(attempt.assessmentId));
   const handedAt = new Date();
   await handInAttempts([submissionId], handedAt, null, papersInMemory(true));
   // T7b (§8.9, J13): on a shared computer handing in signs the browser out, so the next student signs in as

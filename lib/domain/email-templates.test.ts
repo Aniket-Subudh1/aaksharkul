@@ -13,6 +13,7 @@ import {
   signupCodeEmail,
   deviceCodeEmail,
   studentInvitationEmail,
+  testGivenEmail,
 } from '@/lib/domain/email-templates';
 
 describe('email templates', () => {
@@ -322,5 +323,25 @@ describe('a notice of the workspace', () => {
     expect(notice.subject).toBe('Physics Classes: Holiday on Monday');
     expect(notice.text).toContain('Meera Iyer posted a notice:');
     expect(notice.text).toContain('Open the notice: https://physics.lms.example.org/home?notice=abc');
+  });
+});
+
+describe('testGivenEmail (M20b)', () => {
+  const mail = testGivenEmail({
+    to: 'riya@example.org',
+    name: 'Riya',
+    link: 'https://physics.lms.example.org/tests/abc',
+    school: { name: "Asha's Physics Classes", kind: 'individual' },
+    test: 'Unit Test 3 <b>',
+    when: 'Sunday 10 Jan, 10:00 AM to 1:00 PM',
+  });
+
+  it('says when the test is, from the workspace, and escapes its title', () => {
+    expect(mail).toMatchObject({ to: 'riya@example.org', fromName: "Asha's Physics Classes" });
+    expect(mail.subject).toBe("Asha's Physics Classes: Unit Test 3 <b>");
+    expect(mail.text).toContain('Unit Test 3 <b> is on Sunday 10 Jan, 10:00 AM to 1:00 PM.');
+    expect(mail.text).toContain('Open the test: https://physics.lms.example.org/tests/abc');
+    expect(mail.html).not.toContain('<b>');
+    expect(mail.html).toContain('Unit Test 3 &#60;b&#62; is on Sunday 10 Jan, 10:00 AM to 1:00 PM.');
   });
 });

@@ -5,7 +5,14 @@ import { redirect } from 'next/navigation';
 import mongoose, { Types } from 'mongoose';
 import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
-import { assessmentAccess, requireInstructor, requireManage, requireTeach } from '@/lib/auth/access';
+import {
+  assessmentAccess,
+  bankAccess,
+  requireInstructor,
+  requireManage,
+  requireMark,
+  requireTeach,
+} from '@/lib/auth/access';
 import { requireOption, viewerHas } from '@/lib/auth/modules';
 import type { Viewer } from '@/lib/auth/session';
 import { handInAttempts, totalOf } from '@/lib/data/attempts';
@@ -79,8 +86,9 @@ import { marks as marksInput, RichTextDoc } from '@/lib/schemas/common';
 // These actions serve a course's assessments and standalone tests alike (M04b): access comes from the assessment.
 const questionsFixed = () => new AppError('CONFLICT', 'Questions cannot change after students have started.');
 
-async function manageAssessment(viewer: Viewer, assessmentId: string) {
-  await requireManage(viewer, assessmentId);
+// `allowed` is requireManage, or requireMark for what a test's helper may also do (M20b, TST-03).
+async function manageAssessment(viewer: Viewer, assessmentId: string, allowed = requireManage) {
+  await allowed(viewer, assessmentId);
   await db();
   const assessment = await Assessment.findById(assessmentId).lean();
   if (!assessment) throw new AppError('NOT_FOUND', 'Assessment not found.');
@@ -328,9 +336,11 @@ export const addFromBank = action({ input: AddFromBank, can: 'member' }, async (
   const offering = assessment.offeringId
     ? await Offering.findById(assessment.offeringId, { courseId: 1 }).lean()
     : null;
+  // M20b (TST-03): a standalone test may also take from the workspace's shared bank, by whoever may read it.
+  const shared = !offering && input.shared ? (await bankAccess(viewer, undefined, true)).filter : null;
   const docs = await BankItem.find({
     _id: { $in: input['bankItemIds[]'] },
-    ...(offering ? { courseId: offering.courseId } : { ownerId: viewer.staffId }),
+    ...(offering ? { courseId: offering.courseId } : (shared ?? { ownerId: viewer.staffId })),
     // TP-10: an AI draft waits for its review.
     aiDraft: { $ne: true },
   }).lean();
@@ -418,6 +428,15 @@ export const saveSection = action({ input: SaveSection, can: 'member' }, async (
   const assessment = await manageAssessment(viewer, input.assessmentId);
   if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
   await requireCourseCos(viewer, assessment.offeringId, input['drawCos[]'], 'drawCos[]');
+  // M20b (TST-03): only a standalone test draws from the shared bank, and only for someone who may read it.
+  if (input.drawFrom === 'shared') {
+    if (assessment.offeringId) {
+      throw new AppError('VALIDATION', 'A course’s test draws from its course’s bank.', {
+        drawFrom: ['A course’s test draws from its course’s bank.'],
+      });
+    }
+    await bankAccess(viewer, undefined, true);
+  }
   // Without outcomes the form has no choice of them, so a draw keeps the one it has.
   const kept = viewerHas(viewer, 'outcomes')
     ? null
@@ -439,6 +458,7 @@ export const saveSection = action({ input: SaveSection, can: 'member' }, async (
             topics: input.drawTopics,
             marksEach: roundHalfUp(input.marksEach, 2),
             negativeEach: roundHalfUp(input.negativeEach, 2),
+            from: input.drawFrom,
           },
   };
   if (input.sectionId) {
@@ -600,9 +620,9 @@ const nobodyRunning = (submissionId: string | undefined) =>
   );
 
 // Minutes added to running attempts reach each runner at its next beat. Audited, as the time a person had bears on
-// their marks.
+// their marks. A helper may add them too.
 export const extendAttempts = action({ input: ExtendAttempts, can: 'member' }, async (input, viewer) => {
-  const assessment = await manageAssessment(viewer, input.assessmentId);
+  const assessment = await manageAssessment(viewer, input.assessmentId, requireMark);
   const now = new Date();
   await mongoose.connection.transaction(async (session) => {
     const written = await Submission.updateMany(
@@ -679,7 +699,7 @@ export const waivePenalty = action({ input: WaivePenalty, can: 'member' }, async
     total: 1,
   }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Hand-in not found.');
-  const { offeringId } = await requireManage(viewer, String(attempt.assessmentId));
+  const { offeringId } = await requireMark(viewer, String(attempt.assessmentId));
   await assertUnlocked(offeringId);
   if (attempt.status === 'in_progress') throw new AppError('CONFLICT', 'This attempt is still running.');
   const rules = await Assessment.findById(attempt.assessmentId, { proctoring: 1, status: 1 }).lean();
@@ -750,7 +770,7 @@ export const gradeSubmission = action({ input: GradeSubmission, can: 'member' },
     proctor: 1,
   }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Hand-in not found.');
-  const { offeringId } = await requireManage(viewer, String(attempt.assessmentId));
+  const { offeringId } = await requireMark(viewer, String(attempt.assessmentId));
   await assertUnlocked(offeringId);
   if (attempt.status === 'in_progress') throw new AppError('CONFLICT', 'This attempt is still running.');
   const rules = await Assessment.findById(attempt.assessmentId, { proctoring: 1, status: 1 }).lean();
@@ -910,7 +930,7 @@ export const suggestMarks = action({ input: SuggestMarks, can: 'member', module:
     results: 1,
   }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Hand-in not found.');
-  const { offeringId } = await requireManage(viewer, String(attempt.assessmentId));
+  const { offeringId } = await requireMark(viewer, String(attempt.assessmentId));
   await assertUnlocked(offeringId);
   if (attempt.status === 'in_progress') throw new AppError('CONFLICT', 'This attempt is still running.');
   if (!aiConfigured()) throw new AppError('CONFLICT', 'AI suggestions are not set up.');
@@ -1044,7 +1064,7 @@ export const rerunCode = action({ input: SubmissionRef, can: 'member' }, async (
     paper: 1,
   }).lean();
   if (!attempt) throw new AppError('NOT_FOUND', 'Hand-in not found.');
-  const { offeringId } = await requireManage(viewer, String(attempt.assessmentId));
+  const { offeringId } = await requireMark(viewer, String(attempt.assessmentId));
   await assertUnlocked(offeringId);
   if (attempt.status === 'in_progress') throw new AppError('CONFLICT', 'This attempt is still running.');
   const [paper] = await paperOf([attempt]);

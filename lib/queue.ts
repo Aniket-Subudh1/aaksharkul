@@ -302,6 +302,16 @@ export async function queueDraftQuestions(job: DraftQuestionsJob): Promise<void>
   await computeQueue().add('draftQuestions', job, { jobId: `draft-${job.requestedBy}-${Date.now()}`, attempts: 1 });
 }
 
+// M20b (TST-02): tell those a published standalone test is given to. Whoever was told before is not told again
+// (the worker looks for their notice), so it is asked for at publishing and after every change to who takes it.
+export async function queueTestGiven(assessmentId: string): Promise<void> {
+  await mailQueue().add(
+    'fanout',
+    { kind: 'testGiven', assessmentId },
+    { jobId: `test-given-${assessmentId}-${Date.now()}` },
+  );
+}
+
 // M08: one course of a "Lock the complete courses" run.
 export async function queueLockOffering(job: LockOfferingJob): Promise<void> {
   await computeQueue().add('lockOffering', job, { jobId: `lock-${job.syncRunId}-${job.offeringId}` });

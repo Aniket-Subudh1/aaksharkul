@@ -9,6 +9,7 @@ import {
   instructs,
   leads,
   offeringAccess,
+  reachedBy,
 } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
 import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
@@ -32,6 +33,7 @@ import { getSettings } from '@/lib/data/settings';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
+import { queueTestGiven } from '@/lib/queue';
 import { db } from '@/lib/db';
 import { rubricTotal } from '@/lib/domain/grading';
 import { AppError } from '@/lib/errors';
@@ -65,6 +67,7 @@ import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Submission, type SubmissionDoc } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
+import { TestSeries } from '@/lib/models/test-series';
 import { TestFile, type TestFileDoc } from '@/lib/models/test-file';
 import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
@@ -89,9 +92,13 @@ import type { UploadedFile } from '@/lib/schemas/uploads';
 type BloomLevel = (typeof BLOOM_LEVELS)[number];
 const DAY_MS = 86_400_000;
 
-async function testAccess(
-  assessmentId: string,
-): Promise<{ viewer: Viewer; viewerId: string; access: AssessmentAccess; offeringId: string | null }> {
+async function testAccess(assessmentId: string): Promise<{
+  viewer: Viewer;
+  viewerId: string;
+  access: AssessmentAccess;
+  offeringId: string | null;
+  given: boolean;
+}> {
   const viewer = await requireViewer('member');
   const found = await assessmentAccess(viewer, assessmentId);
   return { viewer, viewerId: viewer.id, ...found };
@@ -211,7 +218,14 @@ export type AssessmentList =
     }
   | { view: 'student'; rows: (AssessmentSummary & { mine: MyAttempts })[]; total: number };
 
-export type AssessmentListFilter = { q?: string; mode?: AssessmentMode; state?: AssessmentState; records?: boolean };
+// `whose: 'mine'` narrows the Tests page of someone who sees every test to their own (M20b).
+export type AssessmentListFilter = {
+  q?: string;
+  mode?: AssessmentMode;
+  state?: AssessmentState;
+  records?: boolean;
+  whose?: 'mine';
+};
 
 // T3: students see what is published, with their own attempts; whoever teaches or oversees sees every assessment with
 // how many students handed in and how many hand-ins wait for marks (one $group over the page's ids).
@@ -309,69 +323,150 @@ export type TestListView = 'own' | 'take';
 export type TestList =
   | {
       view: 'own';
-      canCreate: true;
-      rows: (AssessmentSummary & HandInCounts & { joined: number })[];
+      canCreate: boolean;
+      // M20b (TST-03): whoever holds `tests.manage` sees every standalone test, and may narrow to their own.
+      canManageAll: boolean;
+      rows: (AssessmentSummary &
+        HandInCounts & {
+          joined: number;
+          // Who made it; whether the viewer is one of its makers, or helps with it; who it is given to without a link.
+          by: string | null;
+          yours: boolean;
+          helping: boolean;
+          everyone: boolean;
+          groups: number;
+        })[];
       total: number;
     }
   | { view: 'take'; canCreate: boolean; rows: (AssessmentSummary & { mine: MyAttempts })[]; total: number };
 
-// TP-02: the Tests page. Whoever may create tests sees the standalone tests they own with who joined and handed in;
-// everyone sees the tests a share link let them into, newest first.
+// The most grants, attempts and series looked at to find the tests someone may take.
+const TAKE_CAP = 1_000;
+
+// TP-02, M20b (TST-02, TST-03): the Tests page. Staff see the standalone tests they made or help with, and with
+// `tests.manage` every one of the workspace, with who joined and handed in. Everyone else, and staff who ask, see the
+// tests they may take: given to everyone, to one of their groups, to them by name or through a link, through a
+// published series, or already attempted. The latest closing first.
 export async function listTests(view: TestListView, filter: AssessmentListFilter, page: number): Promise<TestList> {
   const viewer = await requireViewer('member');
   await requireModule('tests');
   const canCreate = viewer.permissions.has('tests.create');
+  const canManageAll = viewer.permissions.has('tests.manage');
   await db();
   const now = new Date();
-  if (view === 'own' && canCreate) {
-    const q = filter.q?.trim();
+  const q = filter.q?.trim();
+  const narrowed = {
+    offeringId: null,
+    ...(filter.mode ? { mode: filter.mode } : {}),
+    ...(q ? { title: { $regex: escapeRegex(q), $options: 'i' } } : {}),
+  };
+  // The state names an "or" of its own, so it and who the test is for are joined, never spread into one another.
+  const inState = stateFilter(filter.state, now);
+  const staff = new Types.ObjectId(viewer.staffId);
+  const runs =
+    canCreate ||
+    canManageAll ||
+    (!viewer.learner && Boolean(await Assessment.exists({ offeringId: null, helperIds: staff })));
+  if (view === 'own' && runs) {
     const query: QueryFilter<AssessmentDoc> = {
-      offeringId: null,
-      ownerIds: new Types.ObjectId(viewer.staffId),
-      ...(filter.mode ? { mode: filter.mode } : {}),
-      ...(q ? { title: { $regex: escapeRegex(q), $options: 'i' } } : {}),
-      ...stateFilter(filter.state, now),
+      ...narrowed,
+      $and: [
+        inState,
+        canManageAll && filter.whose !== 'mine' ? {} : { $or: [{ ownerIds: staff }, { helperIds: staff }] },
+      ],
     };
     const [docs, total] = await Promise.all([
-      Assessment.aggregate<SummaryRow>([
+      Assessment.aggregate<SummaryRow & Pick<AssessmentDoc, 'ownerIds' | 'helperIds' | 'givenTo'>>([
         { $match: query },
         { $sort: { closesAt: -1, _id: -1 } },
         { $skip: (page - 1) * pageSize },
         { $limit: pageSize },
-        { $project: SUMMARY },
+        { $project: { ...SUMMARY, ownerIds: 1, helperIds: 1, givenTo: 1 } },
       ]),
       Assessment.countDocuments(query),
     ]);
-    const [rows, joined] = await Promise.all([
+    const [rows, joined, makers] = await Promise.all([
       withHandIns(docs, now),
       TestGrant.aggregate<{ _id: Types.ObjectId; n: number }>([
         { $match: { assessmentId: { $in: docs.map((d) => d._id) } } },
         { $group: { _id: '$assessmentId', n: { $sum: 1 } } },
       ]),
+      Membership.find({ userId: { $in: docs.flatMap((d) => d.ownerIds.slice(0, 1)) } }, { userId: 1, name: 1 }).lean(),
     ]);
     const joinedOf = new Map(joined.map((j) => [String(j._id), j.n]));
+    const nameOf = new Map(makers.map((m) => [String(m.userId), m.name]));
+    const docOf = new Map(docs.map((d) => [String(d._id), d]));
     return {
       view: 'own',
       canCreate,
+      canManageAll,
       total,
-      rows: rows.map((row) => ({ ...row, joined: joinedOf.get(row.id) ?? 0 })),
+      rows: rows.map((row) => {
+        const doc = docOf.get(row.id);
+        return {
+          ...row,
+          joined: joinedOf.get(row.id) ?? 0,
+          by: nameOf.get(String(doc?.ownerIds[0])) ?? null,
+          yours: Boolean(doc?.ownerIds.some((id) => id.equals(staff))),
+          helping: Boolean(doc?.helperIds?.some((id) => id.equals(staff))),
+          everyone: Boolean(doc?.givenTo?.everyone),
+          groups: doc?.givenTo?.groupIds?.length ?? 0,
+        };
+      }),
     };
   }
-  const [grants, total] = await Promise.all([
-    TestGrant.find({ userId: viewer.id }, { assessmentId: 1 })
+  const groups = (viewer.membership?.groupIds ?? []).map((id) => new Types.ObjectId(id));
+  const toAll = reachedBy(viewer, { everyone: true });
+  const [grants, attempted] = await Promise.all([
+    TestGrant.find({ userId: viewer.id }, { assessmentId: 1, seriesId: 1 })
       .sort({ grantedAt: -1 })
-      .skip((page - 1) * pageSize)
-      .limit(pageSize)
+      .limit(TAKE_CAP)
       .lean(),
-    TestGrant.countDocuments({ userId: viewer.id }),
+    Submission.find({ offeringId: null, studentId: viewer.id }, { assessmentId: 1 }).limit(TAKE_CAP).lean(),
   ]);
-  const ids = grants.map((g) => g.assessmentId);
-  const docs = await Assessment.aggregate<SummaryRow>([
-    { $match: { _id: { $in: ids }, status: { $ne: 'draft' } } },
-    { $project: SUMMARY },
+  const series = await TestSeries.find(
+    {
+      status: 'published',
+      $or: [
+        { _id: { $in: grants.flatMap((g) => g.seriesId ?? []) } },
+        ...(toAll ? [{ 'givenTo.everyone': true }] : []),
+        ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
+      ],
+    },
+    { testIds: 1 },
+  )
+    .limit(TAKE_CAP)
+    .lean();
+  const named = [
+    ...grants.flatMap((g) => g.assessmentId ?? []),
+    ...attempted.map((a) => a.assessmentId),
+    ...series.flatMap((s) => s.testIds),
+  ];
+  // Nobody takes a draft.
+  if (filter.state === 'draft') return { view: 'take', canCreate, total: 0, rows: [] };
+  const query: QueryFilter<AssessmentDoc> = {
+    ...narrowed,
+    $and: [
+      filter.state ? inState : { status: { $ne: 'draft' } },
+      {
+        $or: [
+          { _id: { $in: named } },
+          ...(toAll ? [{ 'givenTo.everyone': true }] : []),
+          ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
+        ],
+      },
+    ],
+  };
+  const [docs, total] = await Promise.all([
+    Assessment.aggregate<SummaryRow>([
+      { $match: query },
+      { $sort: { closesAt: -1, _id: -1 } },
+      { $skip: (page - 1) * pageSize },
+      { $limit: pageSize },
+      { $project: SUMMARY },
+    ]),
+    Assessment.countDocuments(query),
   ]);
-  const order = new Map(ids.map((id, i) => [String(id), i]));
-  docs.sort((a, b) => (order.get(String(a._id)) ?? 0) - (order.get(String(b._id)) ?? 0));
   return { view: 'take', canCreate, total, rows: await withMyAttempts(docs, viewer.id, now) };
 }
 
@@ -904,6 +999,9 @@ export type AssessmentPage =
       assessment: StudentAssessment;
       state: DisplayState;
       check: StartCheck;
+      // M20b (TST-02): false for someone taken out of who the test is given to: they see what they did and start
+      // nothing more.
+      given: boolean;
       // TP-07: extra minutes this person was given.
       extraMin: number;
       attempts: {
@@ -920,7 +1018,7 @@ export type AssessmentPage =
 
 // T5: a student's page of one assessment. Teachers are sent to the builder by the page; a head of department reads it.
 export async function getAssessmentPage(assessmentId: string): Promise<AssessmentPage> {
-  const { viewerId, access, offeringId } = await testAccess(assessmentId);
+  const { viewerId, access, offeringId, given } = await testAccess(assessmentId);
   const path = assessmentPath(offeringId, assessmentId);
   if (access !== 'take') return { view: 'staff', canTeach: access === 'manage', path };
   await db();
@@ -1023,6 +1121,7 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
     assessment,
     state: stateOf(doc, now),
     check,
+    given,
     extraMin: doc.extraTime.find((entry) => String(entry.userId) === viewerId)?.minutes ?? 0,
     attempts: mine.map((s) => ({
       attemptNo: s.attemptNo,
@@ -1474,7 +1573,8 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
   const held = attempt.proctor;
   return {
     path: assessmentPath(offeringId, assessmentId),
-    canGrade: access === 'manage' && !locked,
+    // M20b (TST-03): a helper marks too.
+    canGrade: (access === 'manage' || access === 'help') && !locked,
     aiReady: aiConfigured() && (await hasModule('ai')),
     locked,
     assessment: { id: String(doc._id), title: doc.title, maxMarks: doc.maxMarks, status: doc.status },
@@ -2063,7 +2163,9 @@ export async function publishAssessmentRecord(
       session,
     );
   });
-  // COM-03: a course's students are told; a standalone test reaches people through its share links.
+  // M20b (TST-02): those a standalone test is given to are told, in the worker; a share link tells nobody.
+  if (!assessment.offeringId && tell) await queueTestGiven(String(assessment._id));
+  // COM-03: a course's students are told.
   if (offering && tell) {
     const students = await Enrollment.distinct('studentId', { offeringId: offering._id, status: 'active' });
     await notify(students.map(String), {

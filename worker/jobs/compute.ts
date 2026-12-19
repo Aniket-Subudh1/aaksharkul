@@ -748,7 +748,9 @@ async function draftBankQuestions(job: DraftQuestionsJob): Promise<void> {
         ? `${assessmentPath(test.offeringId ? String(test.offeringId) : null, String(test._id))}/edit`
         : job.offeringId
           ? `/courses/${job.offeringId}/bank`
-          : '/tests/bank',
+          : 'shared' in into
+            ? '/tests/bank?bank=shared'
+            : '/tests/bank',
     });
   if ('assessmentId' in into && !test) {
     await tellTeacher(`The test for the AI’s drafts on “${job.topic}” was deleted.`);
@@ -806,7 +808,9 @@ async function draftBankQuestions(job: DraftQuestionsJob): Promise<void> {
     const bank =
       'courseId' in into
         ? { courseId: new mongoose.Types.ObjectId(into.courseId) }
-        : { ownerId: new mongoose.Types.ObjectId(into.ownerId) };
+        : 'ownerId' in into
+          ? { ownerId: new mongoose.Types.ObjectId(into.ownerId) }
+          : { shared: true };
     const room = Math.max(0, BANK_LIMITS.perBank - (await BankItem.countDocuments(bank)));
     kept = items.slice(0, room);
     if (kept.length > 0) {

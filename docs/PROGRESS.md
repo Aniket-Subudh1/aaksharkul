@@ -1683,3 +1683,37 @@ Asked by Aniket: "start building next milestone"; of the three offered he chose 
 - `npm run test:integration` → Test Files 61 passed (61) · Tests 659 passed (659), in 316 s (three new cases in `build.test.ts`). Earlier in the task, five files run together gave 64 of 65: the once-a-minute case above.
 - `npm run build` → exit 0. `npm run check:bundle` → 399 files scanned for 4 names and 6 secret values; clean.
 - The measurement: a test file written for it, run alone twice before the change and twice after, then deleted; its four lines are the table above.
+
+### 2026-12-20 · M20b/T4 · Claude Code
+
+Asked by Aniket: "continue with T4".
+
+**Created** — a test on its own belongs to the workspace (TST-02, TST-03).
+- `lib/auth/access.ts`: `assessmentAccess` answers `manage` (its makers, and whoever holds `tests.manage`), `help` (its helpers), `take`, and `given`; `reachedBy` and the private `isGiven` (everyone, a group of the viewer's membership, a grant, a published series); `requireMark`; `bankAccess` and `requireBankEditor` know the shared bank and `bank.manage`. `lib/auth/session.ts`: a viewer's membership carries `groupIds`.
+- `lib/data/assessments.ts`: `listTests` (staff: their own and those they help with, every test with `tests.manage`, `whose: 'mine'`; students: what they may take, the latest closing first); a helper may mark (`canGrade`); the student's page says `given`. `lib/data/test-people.ts` (new): `whoTakes`. `lib/data/bank.ts` and `lib/data/papers.ts`: the shared bank is read, picked from and drawn from (`draw.from`).
+- Actions: `giveTest`, `setHelpers` (`app/(app)/tests/actions.ts`); `copyToShared` and `shared` on the bank's actions (`app/(app)/tests/bank/actions.ts`); `addFromBank` and `saveSection` take the shared bank for a standalone test; marking, waiving a penalty, the AI's suggestion, running code again and adding minutes pass a helper (`requireMark`); `startAttempt` refuses someone no longer given the test.
+- Telling them: `queueTestGiven` (`lib/queue.ts`), the mail worker's `testGiven` and `takersOf` (`worker/jobs/mail.ts`), `testGivenEmail` (`lib/domain/email-templates.ts`), `formatWindow` (`lib/format.ts`); `publishAssessmentRecord` asks for it for a standalone test.
+- Schemas: `GiveTest`, `SetHelpers`, `GIVEN_TO`, `TEST_LIMITS.named` (`lib/schemas/tests.ts`); `CopyToShared`, `shared`, `bank` in the filter (`lib/schemas/bank.ts`); `drawFrom` (`lib/schemas/assessment.ts`); the job `testGiven` and AI drafts into the shared bank (`lib/schemas/jobs.ts`).
+- Tests: `tests/integration/tests-own.test.ts` (new, 11 cases, with a second workspace): each way in alone and nobody else, in the page and in the list; a link's guest and staff are not "everyone"; a draft is nobody's; taken out before starting and after handing in; `giveTest` with its grants, its counts in the log and its refusals of another workspace's group, student and e-mail and of a member of staff; the job asked for only once published; `tests.manage` and without it; the maker at the workspace's address; a helper's yes and no, ended at the next request; the shared bank read and changed, copied into, added from and drawn from. `tests/integration/mail-worker.test.ts`: each taker told once, a later run tells only the new one, a draft tells nobody. `tests/integration/tests.test.ts`: an admin now runs a colleague's test (the old rule said not). `tests/integration/isolation.test.ts`: `whoTakes`. Unit: `formatWindow`, `testGivenEmail`.
+- Documents: 03 §4.5, §4.6, §5.5; M20b §6, §14.
+
+**Not done**
+- No screen: the Tests page, a test's **Who takes it** and **Helpers**, the bank's **Mine** and **Shared** are T10. Until then a helper finds no button for minutes (the action lets them), and nothing on a page calls `giveTest`, `setHelpers` or `copyToShared`.
+- A second chance's notice (T6) and the notice of the day before (T8) use the kinds T1 added; T4 sends `test.given` only.
+- The browser suite was not run: no screen changed.
+
+**Assumptions**
+- A grant by name is removed when the person is no longer named, used or not (M20b §14, T4 as built).
+- At most 500 people by name on one test; more is a group's work.
+- A helper waives a warning's penalty; ending an attempt and writing to the takers are for whoever manages.
+- `listTests` for students sorts by the closing time, where it sorted by when a link let them in.
+
+**Open questions** — none.
+
+**Files** — `app/(app)/courses/[offeringId]/assessments/actions.ts`, `app/(app)/tests/actions.ts`, `app/(app)/tests/bank/actions.ts`, `app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions.ts`, `lib/auth/{access,session}.ts`, `lib/data/{assessments,bank,papers,test-people}.ts`, `lib/domain/email-templates.ts`, `lib/format.ts`, `lib/queue.ts`, `lib/schemas/{assessment,bank,jobs,tests}.ts`, `worker/jobs/{compute,mail}.ts`, `tests/integration/{tests-own,tests,mail-worker,isolation}.test.ts`, `lib/format.test.ts`, `lib/domain/email-templates.test.ts`, `docs/03-ENGINEERING.md`, `docs/milestones/M20b-tests.md`.
+
+**Verification**
+- `npm run check` → eslint: 0 errors, the 2 known warnings · typecheck clean · Test Files 67 passed (67) · Tests 922 passed (922).
+- `npm run test:integration` → Test Files 62 passed (62) · Tests 672 passed (672), in 323 s.
+- `npm run build` → exit 0. `npm run check:bundle` → 399 files scanned for 4 names and 6 secret values; clean.
+- Found on the way: two reads side by side inside one transaction fail on MongoDB ("Only servers in a sharded cluster can start a new transaction…"); `giveTest` reads one after the other. A job of the mail queue waits as `prioritized`, not `waiting`: the test that counts them looks there.

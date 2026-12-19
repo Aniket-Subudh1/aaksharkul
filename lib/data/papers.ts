@@ -23,6 +23,8 @@ type SourceItem = {
   answer?: { optionIds?: Types.ObjectId[] | null } | null;
 };
 type DrawSpec = {
+  // M20b (TST-03): the workspace's shared bank in place of the test's own.
+  from?: 'own' | 'shared' | null;
   count: number;
   easy: number;
   medium: number;
@@ -48,8 +50,9 @@ const ruleOf = (draw: DrawSpec): DrawRule => ({
 });
 
 // Which bank a test draws from: its course's (shared by every offering of the course), or its owners' for a
-// standalone test.
-async function bankScope(source: { offeringId?: Types.ObjectId | null; ownerIds: Types.ObjectId[] }) {
+// standalone test, which may draw from the workspace's shared bank instead (M20b).
+async function bankScope(source: { offeringId?: Types.ObjectId | null; ownerIds: Types.ObjectId[] }, shared = false) {
+  if (!source.offeringId && shared) return { shared: true };
   if (!source.offeringId) return { ownerId: { $in: source.ownerIds } };
   const offering = await Offering.findById(source.offeringId, { courseId: 1 }).lean();
   return { courseId: offering?.courseId ?? new Types.ObjectId() };
@@ -73,7 +76,6 @@ export async function bankTopics(source: { offeringId?: Types.ObjectId | null; o
 export async function sectionPools(
   source: Pick<PaperSource, 'offeringId' | 'ownerIds' | 'mode' | 'sections'>,
 ): Promise<Map<string, Candidate[]>> {
-  const scope = await bankScope(source);
   const types = MODE_ITEM_TYPES[source.mode].filter((type) => OBJECTIVE_TYPES.some((t) => t === type));
   const pools = new Map<string, Candidate[]>();
   for (const section of source.sections) {
@@ -81,7 +83,7 @@ export async function sectionPools(
     if (!draw) continue;
     const found = await BankItem.find(
       {
-        ...scope,
+        ...(await bankScope(source, draw.from === 'shared')),
         type: { $in: types },
         ...(draw.coIds.length > 0 ? { coIds: { $in: draw.coIds } } : {}),
         ...(draw.topics.length > 0 ? { topic: { $in: draw.topics } } : {}),

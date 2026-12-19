@@ -4,13 +4,16 @@ import { objectId } from '@/lib/schemas/common';
 import { BLOOM_LEVELS, csvFile } from '@/lib/schemas/structure';
 
 // M04b (TP-05): the question bank. A course's bank is reached through an offering of it (whoever teaches the offering
-// edits its course's bank); without an offering it is the viewer's own bank, for their standalone tests.
+// edits its course's bank); without an offering it is the viewer's own bank, for their standalone tests, or with
+// `shared` the workspace's (M20b, TST-03).
 export const BANK_LIMITS = { perBank: 5000, csvRows: 500, pick: 100, draft: 20 } as const;
 
 const blankIsMissing = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
-const scope = { offeringId: blankIsMissing(objectId) };
+// A form says `shared=true`; without it, the viewer's own bank.
+const shared = z.preprocess((value) => value === true || value === 'true', z.boolean()).optional();
+const scope = { offeringId: blankIsMissing(objectId), shared };
 
 export const SaveBankItem = z.intersection(z.object({ ...scope, bankItemId: blankIsMissing(objectId) }), ItemInput);
 export type SaveBankItem = z.output<typeof SaveBankItem>;
@@ -21,8 +24,13 @@ export const CopyToBank = z.object({
   assessmentId: objectId,
   'itemIds[]': z.array(objectId).min(1, 'Pick at least one question.').max(ASSESSMENT_LIMITS.items),
 });
+// M20b: chosen questions of one's own bank, copied into the workspace's shared one.
+export const CopyToShared = z.object({
+  'bankItemIds[]': z.array(objectId).min(1, 'Pick at least one question.').max(BANK_LIMITS.pick),
+});
 export const AddFromBank = z.object({
   assessmentId: objectId,
+  shared,
   sectionId: blankIsMissing(objectId),
   'bankItemIds[]': z.array(objectId).min(1, 'Pick at least one question.').max(BANK_LIMITS.pick),
 });
@@ -79,6 +87,8 @@ export const BankFilter = z.object({
   difficulty: z.enum(DIFFICULTIES).optional().catch(undefined),
   coId: objectId.optional().catch(undefined),
   topic: z.string().trim().toLowerCase().max(ASSESSMENT_LIMITS.topic).optional().catch(undefined),
+  // M20b: `bank=shared` shows the workspace's shared bank in place of one's own.
+  bank: z.literal('shared').optional().catch(undefined),
 });
 export type BankFilter = z.output<typeof BankFilter>;
 

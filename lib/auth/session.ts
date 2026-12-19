@@ -73,6 +73,8 @@ export type Viewer = {
     presets: PresetKey[];
     // T7b: the ID the person signs in with here, if they have one.
     loginId: string | null;
+    // M20b (TST-02): the groups they are in here, by which a test or a series is given to them.
+    groupIds: string[];
   } | null;
   permissions: ReadonlySet<Permission>;
   // T9 (02 §9.5): the account's roles on the platform itself; none at a workspace's address or in the app.
@@ -236,7 +238,7 @@ async function readViewer(): Promise<Viewer | null> {
 
 export const getViewer = cache(readViewer);
 
-const MEMBER_FIELDS = { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1, loginId: 1 } as const;
+const MEMBER_FIELDS = { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1, loginId: 1, groupIds: 1 } as const;
 const WORKSPACE_FIELDS = { slug: 1, name: 1, kind: 1, modules: 1, status: 1, brand: 1 } as const;
 
 const rolesOf = (workspaceId: string, roleIds: readonly Types.ObjectId[]) =>
@@ -349,6 +351,7 @@ export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {
         roleNames: ['Platform support'],
         presets: [],
         loginId: null,
+        groupIds: [],
       },
       permissions: permissionsOf([{ preset: 'owner', permissions: [] }], effectiveModules(visited.modules)),
       entry: { id: visit.id, endsAt: new Date(visit.at + ENTRY_MS) },
@@ -380,6 +383,7 @@ export async function loadViewer(uid: string, sv: number, where: ViewerPlace = {
       roleNames: roles.map((r) => r.name),
       presets: roles.flatMap((r) => (r.preset ? [r.preset] : [])),
       loginId: membership.loginId ?? null,
+      groupIds: (membership.groupIds ?? []).map(String),
     },
     permissions: learner ? new Set<Permission>() : permissionsOf(roles, effectiveModules(workspace.modules)),
   };

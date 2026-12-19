@@ -15,16 +15,20 @@ import {
   meetingEmail,
   schoolLook,
   studentInvitationEmail,
+  testGivenEmail,
 } from '@/lib/domain/email-templates';
 import { visibleInSwitcher } from '@/lib/domain/permissions';
 import { meetingIcs } from '@/lib/domain/ics';
 import { activeOn } from '@/lib/domain/membership';
+import { assessmentPath } from '@/lib/domain/test-links';
 import { docOf } from '@/lib/domain/rich-text';
 import { env } from '@/lib/env';
+import { formatWindow } from '@/lib/format';
 import { sendMail } from '@/lib/integrations/mail';
 import { PUSH_BATCH, sendPush } from '@/lib/integrations/push';
 import { log } from '@/lib/log';
 import { Announcement } from '@/lib/models/announcement';
+import { Assessment } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
 import { Device } from '@/lib/models/device';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -34,6 +38,8 @@ import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
+import { NO_ID } from '@/lib/models/tenant';
+import { TestGrant } from '@/lib/models/test-grant';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue, type MailData, type MailName } from '@/lib/queue';
@@ -379,6 +385,85 @@ async function pushSend({ tokens, notice }: PushSend): Promise<void> {
   if (gone.length > 0) await Device.deleteMany({ token: { $in: gone } });
 }
 
+// M20b (TST-02): whom a standalone test is given to without a link, 500 at a time by `_id`: the workspace's students
+// when it is for everyone, else those of its groups; then the people a member of staff chose by name. Someone reached
+// both ways comes twice, and is told once.
+async function* takersOf(test: {
+  _id: Types.ObjectId;
+  givenTo?: { everyone?: boolean | null; groupIds?: Types.ObjectId[] | null } | null;
+}) {
+  const everyone = Boolean(test.givenTo?.everyone);
+  const groupIds = test.givenTo?.groupIds ?? [];
+  const students = everyone ? await presetRoles('student') : [];
+  const lists = [
+    ...(everyone || groupIds.length > 0
+      ? [
+          (from: object) =>
+            Membership.find(
+              {
+                ...activeOn(new Date()),
+                ...(everyone
+                  ? { roleIds: { $in: students }, candidate: { $ne: true } }
+                  : { groupIds: { $in: groupIds } }),
+                ...from,
+              },
+              { userId: 1 },
+            ),
+        ]
+      : []),
+    (from: object) => TestGrant.find({ assessmentId: test._id, by: { $gt: NO_ID }, ...from }, { userId: 1 }),
+  ];
+  for (const list of lists) {
+    let after: Types.ObjectId | null = null;
+    for (;;) {
+      const page: { _id: Types.ObjectId; userId: Types.ObjectId }[] = await list(after ? { _id: { $gt: after } } : {})
+        .sort({ _id: 1 })
+        .limit(500)
+        .lean();
+      if (page.length === 0) break;
+      after = page[page.length - 1]._id;
+      yield page.map((row) => row.userId);
+    }
+  }
+}
+
+// M20b (TST-02): a published standalone test, to those it is given to: an e-mail from the workspace, then the notice
+// in the app, which also marks them as told, so a second run (and a run after who takes it changed) tells only those it
+// is new for.
+async function testGiven(assessmentId: string): Promise<void> {
+  const test = await Assessment.findOne(
+    { _id: assessmentId, offeringId: null, status: { $ne: 'draft' } },
+    { title: 1, opensAt: 1, closesAt: 1, givenTo: 1 },
+  ).lean();
+  const school = test && (await schoolOfJob());
+  if (!test || !school) return;
+  const href = assessmentPath(null, assessmentId);
+  const kind = 'test.given' as const;
+  const when = formatWindow(test.opensAt, test.closesAt);
+  const notice = `${test.title} is on ${when}.`;
+  for await (const ids of takersOf(test)) {
+    const told = new Set((await Notification.distinct('userId', { userId: { $in: ids }, kind, href })).map(String));
+    const fresh = [...new Set(ids.map(String))].filter((id) => !told.has(id));
+    if (fresh.length === 0) continue;
+    const people = await User.find({ _id: { $in: fresh }, status: { $ne: 'disabled' } }, { name: 1, email: 1 }).lean();
+    await mailQueue().addBulk(
+      withEmail(people).map((person) => ({
+        name: 'send' as const,
+        data: testGivenEmail({
+          to: person.email,
+          name: person.name,
+          link: workspaceUrl(school.slug, href),
+          school,
+          test: test.title,
+          when,
+        }),
+        opts: { jobId: `mail-test-given-${assessmentId}-${String(person._id)}` },
+      })),
+    );
+    await notify(fresh, { kind, title: notice.length > 160 ? `${notice.slice(0, 159)}…` : notice, href });
+  }
+}
+
 // M19: a job runs in the workspace it was added in; a message rendered before (a sign-in code) needs none.
 const run = (job: Job<MailData, void, MailName>): Promise<void> => runInWorkspace(job.name, job.data, () => runIn(job));
 
@@ -390,6 +475,7 @@ async function runIn(job: Job<MailData, void, MailName>): Promise<void> {
   if (mail.kind === 'invitation') return invite(mail.userIds, mail.invitedBy);
   if (mail.kind === 'meetingInvites') return meetingInvites(mail);
   if (mail.kind === 'announcement') return announcementPosted(mail.announcementId);
+  if (mail.kind === 'testGiven') return testGiven(mail.assessmentId);
   return coursePlanPublished(mail.offeringId, mail.version);
 }
 

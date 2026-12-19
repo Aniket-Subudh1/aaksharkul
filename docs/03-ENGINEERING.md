@@ -374,7 +374,7 @@ Queues, their jobs and the six schedulers: `02-ARCHITECTURE.md` §11. Concurrenc
 - Every payload has a Zod schema in `lib/schemas/jobs.ts`; the consumer parses first. An invalid payload fails the job with the Zod error, shown under Settings, **Background work that failed**; it is never retried into success.
 - Every job is idempotent with a deterministic id: `-` separators, never `:`, never a bare integer (BullMQ 6 rejects both). A duplicate id is ignored, and the returned job echoes your payload while the stored one keeps the first: never rely on the returned payload. A minute bucket, `Math.floor(now / 60000)`, folds repeats inside one minute.
 - **Work it out again** (`queueRecompute`): a waiting job does nothing; a finished or failed one is removed and added again; a running one gets a follow-up `<id>-<ms>`; a 5 s delay gathers a burst.
-- Mail fans out one `mail/send` per recipient in chunks of 500; push goes in jobs of up to 500 people, sent 100 tokens at a time.
+- Mail fans out one `mail/send` per recipient in chunks of 500; push goes in jobs of up to 500 people, sent 100 tokens at a time. A fan-out that may run again (an announcement, a test given: `queueTestGiven`) looks for each reader's notice first, so nobody is told twice.
 - On `SIGINT`/`SIGTERM` the worker closes its workers, disconnects MongoDB and exits.
 
 | Job | Id |
@@ -412,7 +412,7 @@ Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.
 | `course.enrolled` (M20) | An account that already existed, added by a teacher | Added to a course by e-mail | `/courses/<id>` |
 | `notice.posted` (M20) | The workspace's students, or those of its chosen groups (each once) | A notice of the workspace is posted | `/home?notice=<announcementId>` |
 | `question.asked`, `question.answered` (M20) | The course's teachers and assistants; who asked | A question under a lesson; its answer | the lesson, `?question=<questionId>` |
-| `test.given`, `test.tomorrow`, `test.corrected` (M20b; the kinds exist from T1 and are sent from T6, T8 and T5) | Those a standalone test is given to by name or given a second chance; those who can take a test that opens the next day; those whose total a correction changed, once results are out | Given; six in the evening of the day before; marked again | the test |
+| `test.given` (M20b T4; also e-mailed), `test.tomorrow`, `test.corrected` (the last two exist from T1 and are sent from T8 and T5) | Those a published standalone test is given to: everyone, its groups, or people named, each once (and from T6 those given a second chance); those who can take a test that opens the next day; those whose total a correction changed, once results are out | Published, or who takes it changed; six in the evening of the day before; marked again | the test |
 
 ### 4.7 Settings registry — `lib/schemas/settings.ts`, `lib/data/settings.ts`
 
@@ -537,7 +537,7 @@ Every change to a mark, attendance record, scheme, lock or sync is audited, in t
 | Catalogue; M20's courses made from a title | `course.created`, `course.updated`, `course.published` (M20), `course.coordinator_changed`, `course.content_changed`, `course.cos_changed`, `course.map_changed`, `programme.outcomes_changed`, `programme.curriculum_changed` | The changed part; a deleted outcome records what it took with it |
 | Classes | `offering.faculty_changed`, `offering.assistants_changed`, `offering.join_link_changed` (M20), `offering.evaluation_refreshed`, `offering.deleted`, `enrollment.changed`, `plan.published`, `lesson.deleted`, `announcement.posted`, `announcement.deleted`, `announcement.restored`, `question.hidden`, `question.shown` (M20) | Ids, counts, version, title |
 | Live | `attendance.marked`, `live.deleted`, `live.removed`, `live.allowed_back`, `live.recording_started`, `live.recording_stopped` | Status and source; the recording's key |
-| Assessments | `assessment.published`, `assessment.results_published`, `assessment.counts_toward`, `assessment.time_added`, `assessment.extra_time`, `submission.graded`, `submission.code_rerun`, `submission.ended`, `submission.penalty_waived`, `submission.penalty_restored` | Status, minutes, per-question marks, totals |
+| Assessments | `assessment.published`, `assessment.results_published`, `assessment.counts_toward`, `assessment.time_added`, `assessment.extra_time`, `submission.graded`, `submission.code_rerun`, `submission.ended`, `submission.penalty_waived`, `submission.penalty_restored`; M20b: `test.given`, `test.helpers` | Status, minutes, per-question marks, totals; for a test given, whether to everyone and the counts of groups and of people named, before and after; the count of helpers |
 | Marks | `marks.rubric_saved`, `marks.locked`, `marks.unlocked` (reason required), `endsem.imported`, `ce.exported`, `gradesheet.published`, `gradesheet.unpublished` (reason required) | Criteria, `lockedAt`, term, batch, counts |
 | Projects; operations | `project.review_marked`, `project.repo_linked`; `job.retried` | Criteria per member, the repository; the queue and job retried |
 

@@ -94,7 +94,7 @@ const rowOf = (doc: RowSource, codeOf: ReadonlyMap<string, string>): BankRow => 
 // TP-05: a bank's page of questions, newest first, with its counts by level and how many lack a course outcome.
 export async function getBank(offeringId: string | undefined, filter: BankFilter, page: number): Promise<BankPage> {
   const viewer = await requireViewer('member');
-  const bank = await bankAccess(viewer, offeringId);
+  const bank = await bankAccess(viewer, offeringId, filter.bank === 'shared');
   await db();
   const q = filter.q?.trim();
   const type = ITEM_TYPES.find((t) => t === filter.type);
@@ -178,9 +178,10 @@ export async function getBank(offeringId: string | undefined, filter: BankFilter
 export async function getBankItem(
   offeringId: string | undefined,
   bankItemId: string,
+  shared = false,
 ): Promise<TeacherItem & { aiDraft: boolean }> {
   const viewer = await requireViewer('member');
-  const bank = await bankAccess(viewer, offeringId);
+  const bank = await bankAccess(viewer, offeringId, shared);
   if (!Types.ObjectId.isValid(bankItemId)) notFound();
   await db();
   const doc = await BankItem.findOne({ _id: bankItemId, ...bank.filter }).lean();
@@ -189,14 +190,15 @@ export async function getBankItem(
 }
 
 // TP-05: the builder's "Add from the bank": up to BANK_LIMITS.pick of the newest questions of the types the test
-// uses, found by words or topic. The bank is the test's course's, or the viewer's own for a standalone test.
+// uses, found by words or topic. The bank is the test's course's, or for a standalone test the viewer's own or, with
+// `shared`, the workspace's (M20b).
 export async function pickFromBank(
   offeringId: string | null,
   types: readonly ItemType[],
-  filter: { q?: string; topic?: string },
+  filter: { q?: string; topic?: string; shared?: boolean },
 ): Promise<BankRow[]> {
   const viewer = await requireViewer('member');
-  const bank = await bankAccess(viewer, offeringId ?? undefined);
+  const bank = await bankAccess(viewer, offeringId ?? undefined, filter.shared);
   await db();
   const q = filter.q?.trim();
   const [docs, course] = await Promise.all([

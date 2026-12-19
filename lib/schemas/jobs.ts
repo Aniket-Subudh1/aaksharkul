@@ -55,6 +55,8 @@ export const MailJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('coursePlanPublished'), offeringId: objectId, version: z.number().int().min(1) }),
   // M20 (SMP-06): a course's announcement to its active students.
   z.object({ kind: z.literal('announcement'), announcementId: objectId }),
+  // M20b (TST-02): a published standalone test, to those it is given to and has not told yet.
+  z.object({ kind: z.literal('testGiven'), assessmentId: objectId }),
   // M03c T4: a meeting's invitation (or its cancellation) to the people named; `cancelTo` are people taken off it,
   // whose address the meeting no longer holds. T14: `changed` says the meeting itself changed (people only added get
   // a plain invitation); `resentAt` makes a host's "Send again" a new email rather than a repeat of the last.
@@ -166,12 +168,13 @@ export type GithubNightlyJob = z.infer<typeof GithubNightlyJob>;
 export const ProctorRetentionJob = z.object({});
 export type ProctorRetentionJob = z.infer<typeof ProctorRetentionJob>;
 
-// `compute/draftQuestions` (M04b TP-10): AI drafts into a bank — a course's or one person's — or straight into a
-// draft test. `offeringId` is where the bank page was opened, for the notice's link.
+// `compute/draftQuestions` (M04b TP-10): AI drafts into a bank — a course's, one person's or the workspace's shared
+// one (M20b) — or straight into a draft test. `offeringId` is where the bank page was opened, for the notice's link.
 export const DraftQuestionsJob = z.object({
   into: z.union([
     z.object({ courseId: objectId }),
     z.object({ ownerId: objectId }),
+    z.object({ shared: z.literal(true) }),
     z.object({ assessmentId: objectId }),
   ]),
   offeringId: objectId.nullable(),

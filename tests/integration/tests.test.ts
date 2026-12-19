@@ -142,8 +142,9 @@ describe('standalone tests (TP-02)', () => {
     expect(await getBuilder(aid)).toMatchObject({ offeringId: null, path: `/tests/${aid}`, canEdit: true, cos: [] });
     await signInAs(other);
     await expect(getBuilder(aid)).rejects.toThrow(NOT_FOUND);
+    // M20b (TST-03): an admin holds `tests.manage`, and so runs a colleague's test; another teacher does not.
     await signInAs(admin);
-    await expect(getBuilder(aid)).rejects.toThrow(NOT_FOUND);
+    expect(await getBuilder(aid)).toMatchObject({ canEdit: true });
     expect(await createTest({ ...input, title: 'Admin round' })).toMatchObject({ ok: true });
   });
 

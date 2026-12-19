@@ -89,6 +89,20 @@ export function formatDateTime(date: Date): string {
   return dateTimeFormat.format(date).replace(/\b(am|pm)$/i, (m) => m.toUpperCase());
 }
 
+const weekdayFormat = new Intl.DateTimeFormat('en-IN', {
+  timeZone: IST,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'short',
+});
+
+// `Sunday 10 Jan, 10:00 AM to 1:00 PM` for a test within one day; over several, both ends with their days (M20b).
+export function formatWindow(opensAt: Date, closesAt: Date): string {
+  const day = (date: Date) => weekdayFormat.format(date).replace(',', '');
+  const until = day(opensAt) === day(closesAt) ? formatTime(closesAt) : `${day(closesAt)}, ${formatTime(closesAt)}`;
+  return `${day(opensAt)}, ${formatTime(opensAt)} to ${until}`;
+}
+
 type Tone = 'success' | 'warning' | 'danger' | 'secondary' | 'outline';
 
 const TONE: Record<string, Tone> = {

@@ -541,6 +541,32 @@ export function announcementEmail(
   };
 }
 
+// M20b (TST-02): a test given to a student by name, by a group or to everyone, from the workspace. `when` is already in
+// words ("Sunday 10 Jan, 10:00 AM to 1:00 PM").
+export function testGivenEmail(mail: Recipient & { school: School; test: string; when: string }): MailSend {
+  const line = `${mail.test} is on ${mail.when}.`;
+  return {
+    to: mail.to,
+    fromName: mail.school.name,
+    subject: subjectOf(`${mail.school.name}: ${mail.test}`),
+    text:
+      `Hello ${mail.name},\n\n${line}\n\nOpen the test: ${mail.link}` +
+      `\n\n—\n${mail.school.name} · Powered by ${BRAND.product}\n`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: line,
+      label: 'Test',
+      heading: mail.test,
+      school: mail.school,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(line) +
+        button('Open the test', mail.link) +
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
 // TP-03: the one-time code a guest confirms. It is in the subject too, so a phone's notification shows it.
 export function guestCodeEmail(mail: { to: string; name: string; code: string; test: string; link: string }): MailSend {
   return {

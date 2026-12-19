@@ -605,6 +605,8 @@ export const SaveSection = z
       .pipe(z.array(z.string().max(ASSESSMENT_LIMITS.topic)).max(10, 'Use at most 10 topics.')),
     marksEach: blankIsMissing(z.coerce.number().gt(0, 'Give each more than 0 marks.').max(1000)),
     negativeEach: z.coerce.number().min(0, 'Use 0 or more.').max(1000).default(0),
+    // M20b (TST-03): the bank to draw from; a course's test has only its course's.
+    drawFrom: z.enum(DRAW_FROM).default('own'),
   })
   .superRefine((input, ctx) => {
     const mix = input.easy + input.medium + input.hard;

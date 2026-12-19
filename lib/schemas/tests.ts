@@ -1,14 +1,22 @@
 import { z } from 'zod';
 import { Email } from '@/lib/schemas/auth';
 import { istDateTime, objectId } from '@/lib/schemas/common';
-import { ASSESSMENT_MODES } from '@/lib/schemas/assessment';
+import { ASSESSMENT_LIMITS, ASSESSMENT_MODES } from '@/lib/schemas/assessment';
 
 // M04b (TP-01–TP-03): standalone tests, share links and guest registration.
 
 export const LINK_AUDIENCES = ['class', 'guests'] as const;
 export type LinkAudience = (typeof LINK_AUDIENCES)[number];
 
-export const TEST_LIMITS = { linksPerTest: 20, domains: 10, invitesPerSend: 500, label: 80, code: 40 } as const;
+// `named`: people a test is given to by name; more than that is a group.
+export const TEST_LIMITS = {
+  linksPerTest: 20,
+  domains: 10,
+  invitesPerSend: 500,
+  label: 80,
+  code: 40,
+  named: 500,
+} as const;
 
 const blankIsMissing = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
@@ -107,3 +115,41 @@ export const VerifyGuestCode = z.object({
 export const ReturnAsGuest = z.object({ token: linkToken, email: Email });
 // TP-01: someone already signed in continues to the test.
 export const OpenLink = z.object({ token: linkToken, accessCode });
+
+// --- M20b (TST-02, TST-03): who takes a test, and who helps with it ---
+
+const ids = (max: number, message: string) =>
+  z
+    .array(objectId)
+    .max(max, message)
+    .default([])
+    .transform((list) => [...new Set(list)]);
+
+// Everyone in the workspace, or the groups and people chosen, or nobody but those with a link. A pasted list names
+// people by their e-mail or their ID, one a line.
+export const GIVEN_TO = ['everyone', 'chosen', 'link'] as const;
+export const GiveTest = z.object({
+  assessmentId: objectId,
+  to: z.enum(GIVEN_TO, 'Choose who takes it.'),
+  'groupIds[]': ids(ASSESSMENT_LIMITS.givenGroups, `Choose at most ${ASSESSMENT_LIMITS.givenGroups} groups.`),
+  'memberIds[]': ids(TEST_LIMITS.named, `Choose at most ${TEST_LIMITS.named} people, or use a group.`),
+  names: z
+    .string()
+    .max(40_000)
+    .default('')
+    .transform((value) => [
+      ...new Set(
+        value
+          .split(/[\n,;]+/)
+          .map((line) => line.trim())
+          .filter(Boolean),
+      ),
+    ])
+    .pipe(z.array(z.string().max(254)).max(TEST_LIMITS.named, `Paste at most ${TEST_LIMITS.named} lines.`)),
+});
+export type GiveTest = z.output<typeof GiveTest>;
+
+export const SetHelpers = z.object({
+  assessmentId: objectId,
+  'memberIds[]': ids(ASSESSMENT_LIMITS.helpers, `A test has at most ${ASSESSMENT_LIMITS.helpers} helpers.`),
+});
