@@ -30,6 +30,8 @@ export type GradableItem = {
   answer: AnswerKey | null;
   blanks?: readonly { accepted: readonly string[] }[] | null;
   pairs?: readonly { id: string; rightId: string }[] | null;
+  // M20b (TST-04): for a single choice put right, the options that are right besides the key.
+  accept?: readonly string[] | null;
 };
 
 // A blank matches when it reads the same ignoring case, the spaces around it and repeated spaces inside it.
@@ -46,8 +48,9 @@ function judge(item: GradableItem, given: GivenAnswer | null): { right: number; 
       return null;
     case 'mcq': {
       if (!key) return null;
-      const answered = Boolean(given?.optionId);
-      return { answered, right: answered && given?.optionId === key.optionId ? 1 : 0 };
+      const chosen = given?.optionId;
+      if (!chosen) return { answered: false, right: 0 };
+      return { answered: true, right: chosen === key.optionId || (item.accept ?? []).includes(chosen) ? 1 : 0 };
     }
     case 'true_false': {
       if (!key || key.truth === null || key.truth === undefined) return null;

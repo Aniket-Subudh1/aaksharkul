@@ -298,7 +298,7 @@ Pure functions in `lib/domain/`, with these tables as their tests.
 
 ### 10.1 Marking with a correction — `lib/domain/corrections.ts`
 
-`withCorrection(item, correction)` answers the question to mark by: for `answer`, the same question with the new key; `autoGrade` gains `accept` for a single choice (right when the option given is the key or one of `accept`). `markWith(item, correction, given, before)`: `full` → `maxMarks`, whatever was given, also nothing, also for a question a person marks; `leave_out` → 0, and the question's marks leave the test's maximum; `answer` → `autoGrade`, or `before` for a question a person marks, for which `answer` is not offered. `leave_out` is not offered for a drawn question: only some students had it, and their maximum would differ.
+`withCorrection(item, correction)` answers the question to mark by: for `answer`, the same question with the new key; `autoGrade` gains `accept` for a single choice (right when the option given is the key or one of `accept`). `markWith(item, correction, given, before)`: `full` → `maxMarks`, whatever was given, also nothing, also for a question a person marks; `leave_out` → 0, and the question's marks leave the test's maximum (`maxWithout(items, leftOut)`); `answer`, or no correction → `autoGrade`, or `before` for a question a person or the code runner marks, `before` being what the question had without a correction. `correctionKinds(type, drawn)` says what is offered: `answer` only for a question with a key; `leave_out` not for a drawn question, since only some students had it and their maximum would differ.
 
 A single choice worth 4, −1 when wrong, key A:
 
@@ -327,7 +327,7 @@ Totals, three questions of 4 marks:
 
 ### 10.2 Windows with a second chance — `lib/domain/attempts.ts`
 
-`windowsFor(test, person)`: the test's own window and the chances that name the person or one of their groups. `standing(windows, now, attempts)`: the open one; else the next to open; else closed. Attempts allowed: the test's, plus one for each chance.
+`windowsFor(test, person)`: the test's own window and the chances that name the person or one of their groups. `standing(windows, now, attempts, attemptsAllowed)`: an open window with an attempt left (`open`, with the attempt's number); else an open one whose attempts are used (`used`); else the next to open (`upcoming`); else `closed`. Attempts allowed: the test's in its own window, and one in each chance; an attempt belongs to the window it was started in (`chanceId`).
 
 The test runs on 10 Jan, 10:00 to 13:00, one attempt; Riya has a chance on 12 Jan, 16:00 to 19:00:
 
@@ -346,7 +346,7 @@ The test runs on 10 Jan, 10:00 to 13:00, one attempt; Riya has a chance on 12 Ja
 
 ### 10.4 A student's place in a series — `lib/domain/series.ts`
 
-Over the tests of the series whose results are out (modes `written_test`, `coding_test` and `lab_test`; quizzes and assignments are practice). For each student it is given to: `scored` = the counted totals added up, a test not taken counting 0; `maxMarks` = the maximum marks of the released tests; `overallPct` = `roundHalfUp(100 × scored ÷ maxMarks, 2)`; `averagePct` and `bestPct` over the tests taken; `averagePercentile`, the mean of `testStats`' percentiles; `recent`, the last five taken; `rank`, by `overallPct` among those who took at least one, equal ones sharing a place and the next place skipping (`rankAll`, `lib/domain/results.ts:7`); `of`, how many those are.
+`seriesStandings(tests, students)`, over the tests of the series whose results are out (modes `written_test`, `coding_test` and `lab_test`; quizzes and assignments are practice). For each student it is given to: `scored` = the counted totals added up, a test not taken counting 0; `maxMarks` = the maximum marks of the released tests; `overallPct` = `roundHalfUp(100 × scored ÷ maxMarks, 2)`; `averagePct` and `bestPct` over the tests taken; `averagePercentile`, the mean of `testStats`' percentiles; `recent`, the last five taken; `rank`, by `overallPct` among those who took at least one, equal ones sharing a place and the next place skipping (`rankAll`, `lib/domain/results.ts:7`); `of`, how many those are.
 
 A test not taken counts 0 because everyone is measured over the same tests: leaving out a hard one must not raise a place. The student still sees their average over the tests they took.
 

@@ -3,11 +3,15 @@ import {
   canStart,
   countedScore,
   deadlineAt,
+  handInDelay,
   isLate,
+  lastClose,
   planSectionMove,
   sectionDeadline,
   sectionOpen,
+  standing,
   stepWindow,
+  windowsFor,
   windowState,
 } from './attempts';
 
@@ -161,5 +165,88 @@ describe('stepWindow', () => {
       opensAt: new Date('2027-01-01T00:00:00Z'),
       closesAt: new Date('2037-01-01T00:00:00Z'),
     });
+  });
+});
+
+// M20b §10.2: the test runs on 10 Jan, 10:00 to 13:00, one attempt; Riya has a chance on 12 Jan, 16:00 to 19:00.
+describe('second chances (TST-06)', () => {
+  const on = (day: number, time: string) => new Date(`2027-01-${day}T${time}:00+05:30`);
+  const test = {
+    opensAt: on(10, '10:00'),
+    closesAt: on(10, '13:00'),
+    lateUntil: null,
+    chances: [
+      { id: 'c1', userIds: ['riya'], groupIds: [], opensAt: on(12, '16:00'), closesAt: on(12, '19:00') },
+      { id: 'c2', userIds: [], groupIds: ['g-evening'], opensAt: on(14, '16:00'), closesAt: on(14, '19:00') },
+    ],
+  };
+  const riya = windowsFor(test, { id: 'riya', groupIds: [] });
+  const other = windowsFor(test, { id: 'arjun', groupIds: ['g-morning'] });
+  const none: { chanceId: string | null }[] = [];
+  const took = [{ chanceId: null }];
+
+  it('gives the test’s own window, then the chances that name the person or one of their groups', () => {
+    expect(riya.map((w) => w.chanceId)).toEqual([null, 'c1']);
+    expect(other.map((w) => w.chanceId)).toEqual([null]);
+    expect(windowsFor(test, { id: 'meera', groupIds: ['g-evening'] }).map((w) => w.chanceId)).toEqual([null, 'c2']);
+  });
+
+  it.each([
+    ['10 Jan 11:00', on(10, '11:00'), 'open until 13:00', 'used', 'open until 13:00'],
+    ['11 Jan 09:00', on(11, '09:00'), 'opens 12 Jan 16:00', 'opens 12 Jan 16:00', 'closed'],
+    ['12 Jan 17:00', on(12, '17:00'), 'open until 19:00', 'open until 19:00, attempt 2', 'closed'],
+    ['13 Jan 09:00', on(13, '09:00'), 'closed', 'closed', 'closed'],
+  ])('%s', (_, now, notTaken, taken, anyoneElse) => {
+    const ist = (date: Date) =>
+      date
+        .toLocaleString('en-GB', {
+          timeZone: 'Asia/Kolkata',
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        })
+        .split(', ');
+    const say = (s: ReturnType<typeof standing>) => {
+      if (s.state === 'closed' || s.state === 'used') return s.state;
+      if (s.state === 'upcoming') return `opens ${ist(s.window.opensAt).join(' ')}`;
+      return `open until ${ist(s.window.closesAt)[1]}${s.attemptNo > 1 ? `, attempt ${s.attemptNo}` : ''}`;
+    };
+    expect(say(standing(riya, now, none, 1))).toBe(notTaken);
+    expect(say(standing(riya, now, took, 1))).toBe(taken);
+    expect(say(standing(other, now, none, 1))).toBe(anyoneElse);
+  });
+
+  it('allows one attempt in a chance, and the test’s own number in its own window', () => {
+    expect(standing(riya, on(12, '17:00'), [{ chanceId: null }, { chanceId: 'c1' }], 1).state).toBe('used');
+    expect(standing(other, on(10, '11:00'), took, 2)).toMatchObject({ state: 'open', attemptNo: 2 });
+    expect(standing(other, on(10, '11:00'), [...took, ...took], 2).state).toBe('used');
+  });
+
+  it('counts the time for late hand-ins as open', () => {
+    const late = windowsFor({ ...test, lateUntil: on(10, '14:00') }, { id: 'arjun', groupIds: [] });
+    expect(standing(late, on(10, '13:30'), none, 1).state).toBe('open');
+    expect(standing(late, on(10, '14:00'), none, 1).state).toBe('closed');
+  });
+
+  it('ends for the last time with the last chance and the longest extra time', () => {
+    const one = { ...test, chances: [test.chances[0]] };
+    expect(lastClose({ ...one, extraTime: [] })).toEqual(on(12, '19:00'));
+    expect(lastClose({ ...one, extraTime: [{ minutes: 10 }, { minutes: 30 }] })).toEqual(on(12, '19:30'));
+    expect(lastClose({ ...one, chances: [], lateUntil: on(10, '14:00'), extraTime: [] })).toEqual(on(10, '14:00'));
+    expect(lastClose({ ...one, chances: [], extraTime: [] })).toEqual(on(10, '13:00'));
+  });
+});
+
+// M20b §10.3.
+describe('handInDelay', () => {
+  it.each([
+    ['65a1b2c3d4e5f60718290000', 0],
+    ['65a1b2c3d4e5f60718294e20', 20_000],
+    ['65a1b2c3d4e5f60718294e21', 0],
+    ['65a1b2c3d4e5f6071829ffff', 5_532],
+  ])('%s waits %d ms', (id, ms) => {
+    expect(handInDelay(id)).toBe(ms);
   });
 });

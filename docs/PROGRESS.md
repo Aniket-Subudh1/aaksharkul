@@ -1623,3 +1623,24 @@ Asked by Aniket: "start building next milestone"; of the three offered he chose 
 - `npm run test:integration` (a local Redis on 6379, MongoDB in memory) → Test Files 61 passed (61) · Tests 656 passed (656), in 315 s.
 - `npm run db:indexes` with `MONGODB_URI` set to a throwaway local database (`lms_m20b_scratch`, dropped afterwards), on which the old unique index of `testgrants` was made first: the old index was dropped; 48 collections ensured; listed afterwards: the four new indexes of `assessments` (the first partial on `givenTo.everyone: true`), the two unique partial indexes of `testgrants`, the shared bank's partial index, the unique index of `papers`, three of `testseries`, two of `seriesresults`. The first run named the collection `paper`; it is now named in the model and the run repeated.
 - Not run: the build and the browser suite (no page or action changed).
+
+### 2026-12-20 · M20b/T2 · Claude Code
+
+**Created** — the pure rules of M20b §10, each with its table as its test.
+- `lib/domain/corrections.ts` (new) and its test: `withCorrection`, `markWith`, `maxWithout`, `correctionKinds`. `lib/domain/grading.ts`: a single choice is also right when the option given is one of `accept`.
+- `lib/domain/attempts.ts`: `windowsFor`, `standing`, `lastClose`, `handInDelay`, beside `canStart` and `windowState`, which stay as they are until T6 uses the new ones.
+- `lib/domain/series.ts` (new) and its test: `seriesStandings`, with `rankAll` for the places.
+- M20b §10.1, §10.2 and §10.4 name the functions as built.
+
+**Not done** — Nothing calls these yet: `remark` and the correcting actions (T5), `startAttempt` (T6), `seriesSummary` (T7).
+
+**Assumptions**
+- `standing` answers `used` when the only open window has no attempt left, even if a second chance opens later; §10.2's table says "used" for Riya on the 10th.
+- `before` in `markWith` is what the question had without a correction. T5 must therefore keep a person's or the code runner's marks when "full marks" or "left out" replaces them, or taking the correction back could not give them again.
+- The average percentile of a series is the mean of the whole-number percentiles `testStats` gives, to two places.
+
+**Open questions** — none.
+
+**Files** — `lib/domain/{corrections,series}.ts`, `lib/domain/{corrections,series,attempts}.test.ts`, `lib/domain/{attempts,grading}.ts`, `docs/milestones/M20b-tests.md`.
+
+**Verification** — `npm run check` → eslint: 0 errors, the 2 known warnings · typecheck clean · Test Files 67 passed (67) · Tests 915 passed (915): 45 more than T1's 870. Every row of §10.1's three tables, §10.2's table (twelve cells) and `lastClose`, §10.3's four ids and §10.4's five students is a case. The integration suite was not run: no code it reaches changed but `autoGrade`, whose own cases pass unchanged.

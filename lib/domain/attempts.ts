@@ -131,3 +131,75 @@ export function countedScore(
 ): number {
   return countedAttempt(attempts, policy)?.total ?? 0;
 }
+
+// --- Second chances (M20b, TST-06) ---
+
+// A time in which someone may take a test: the test's own (`chanceId` null), or a second chance given to them.
+export type TestWindow = Window & { chanceId: string | null };
+export type Chance = {
+  id: string;
+  userIds: readonly string[];
+  groupIds: readonly string[];
+  opensAt: Date;
+  closesAt: Date;
+};
+
+// The test's own window, then the chances that name the person or one of their groups, the earliest first.
+export function windowsFor(
+  test: Window & { chances: readonly Chance[] },
+  person: { id: string; groupIds: readonly string[] },
+): TestWindow[] {
+  const mine = test.chances
+    .filter((c) => c.userIds.includes(person.id) || c.groupIds.some((id) => person.groupIds.includes(id)))
+    .sort((a, b) => a.opensAt.getTime() - b.opensAt.getTime());
+  return [
+    { opensAt: test.opensAt, closesAt: test.closesAt, lateUntil: test.lateUntil, chanceId: null },
+    ...mine.map((c) => ({ opensAt: c.opensAt, closesAt: c.closesAt, lateUntil: null, chanceId: c.id })),
+  ];
+}
+
+export type Standing =
+  | { state: 'open'; window: TestWindow; attemptNo: number }
+  | { state: 'used'; window: TestWindow }
+  | { state: 'upcoming'; window: TestWindow }
+  | { state: 'closed' };
+
+// Where someone stands with a test now. The test's own window allows the test's attempts; each second chance allows
+// one more, in its own time. An open window with an attempt left comes first; then an open one already used; then the
+// next to open; else the test is closed for them. The caller has handed in an attempt whose time ran out.
+export function standing(
+  windows: readonly TestWindow[],
+  now: Date,
+  attempts: readonly { chanceId: string | null }[],
+  attemptsAllowed: number,
+): Standing {
+  const open = windows.filter((w) => ['open', 'late'].includes(windowState({ ...w, now })));
+  const room = (w: TestWindow) =>
+    attempts.filter((a) => a.chanceId === w.chanceId).length < (w.chanceId === null ? attemptsAllowed : 1);
+  const free = open.find(room);
+  if (free) return { state: 'open', window: free, attemptNo: attempts.length + 1 };
+  if (open.length > 0) return { state: 'used', window: open[0] };
+  const next = windows
+    .filter((w) => now < w.opensAt)
+    .sort((a, b) => a.opensAt.getTime() - b.opensAt.getTime())
+    .at(0);
+  return next ? { state: 'upcoming', window: next } : { state: 'closed' };
+}
+
+// When the last attempt at a test can end: the latest of its own end and every second chance's, with the longest
+// extra time anyone has. Results that go out by themselves wait for it.
+export function lastClose(test: {
+  closesAt: Date;
+  lateUntil: Date | null;
+  chances: readonly { closesAt: Date }[];
+  extraTime: readonly { minutes: number }[];
+}): Date {
+  const end = Math.max((test.lateUntil ?? test.closesAt).getTime(), ...test.chances.map((c) => c.closesAt.getTime()));
+  return new Date(end + Math.max(0, ...test.extraTime.map((e) => e.minutes)) * 60_000);
+}
+
+// M20b (TST-08): at a deadline the answers are already saved, so each page waits before it sends its hand-in, up to
+// 20 seconds by the attempt's id, and thousands of hand-ins do not arrive in one second.
+export function handInDelay(attemptId: string): number {
+  return Number.parseInt(attemptId.slice(-4), 16) % 20_001;
+}
