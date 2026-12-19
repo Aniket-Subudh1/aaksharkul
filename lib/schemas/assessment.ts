@@ -117,7 +117,25 @@ export const ASSESSMENT_LIMITS = {
   starter: 16_000,
   source: 64_000,
   runLimit: 30,
+  // M20b: who a standalone test is given to, who helps with it, what was put right and who gets a second chance.
+  givenGroups: 20,
+  helpers: 50,
+  corrections: 50,
+  chances: 50,
+  chanceUsers: 200,
+  chanceGroups: 10,
+  reason: 300,
 } as const;
+
+// M20b (TST-04): how a question's marking is put right once a test was taken. `answer`: another key; `full`: everyone
+// gets the marks; `leave_out`: the question leaves the test's maximum.
+export const CORRECTION_KINDS = ['answer', 'full', 'leave_out'] as const;
+export type CorrectionKind = (typeof CORRECTION_KINDS)[number];
+
+// M20b (TST-03): the bank a section draws from. `own` is the course's, or the owners' for a standalone test; `shared`
+// is the workspace's.
+export const DRAW_FROM = ['own', 'shared'] as const;
+export type DrawFrom = (typeof DRAW_FROM)[number];
 
 // What happened to one run of a test; "wrong_answer" is ours, from comparing outputs.
 export const RUN_STATUSES = [

@@ -27,6 +27,7 @@ import { Membership } from '@/lib/models/membership';
 import { PollAnswer } from '@/lib/models/poll-answer';
 import { Notification } from '@/lib/models/notification';
 import { Otp } from '@/lib/models/otp';
+import { Paper } from '@/lib/models/paper';
 import { Offering } from '@/lib/models/offering';
 import { PlatformDay } from '@/lib/models/platform-day';
 import { Program } from '@/lib/models/program';
@@ -36,6 +37,7 @@ import { ProjectTask } from '@/lib/models/project-task';
 import { Role } from '@/lib/models/role';
 import { RubricMark } from '@/lib/models/rubric-mark';
 import { School } from '@/lib/models/school';
+import { SeriesResult } from '@/lib/models/series-result';
 import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
 import { SyncRun } from '@/lib/models/sync-run';
@@ -43,6 +45,7 @@ import { Term } from '@/lib/models/term';
 import { TestFile } from '@/lib/models/test-file';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestLink } from '@/lib/models/test-link';
+import { TestSeries } from '@/lib/models/test-series';
 import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
@@ -73,6 +76,8 @@ const retired: Readonly<Record<string, readonly string[]>> = {
   Submission: ['certificateCode_1'],
   TestFile: ['key_1'],
   BankItem: ['courseId_1_createdAt_-1', 'ownerId_1_createdAt_-1'],
+  // M20b: a grant is for a test or for a series, so its unique index counts only the grants of a test.
+  TestGrant: ['assessmentId_1_userId_1'],
 };
 const models = [
   Workspace,
@@ -120,6 +125,9 @@ const models = [
   Announcement,
   Group,
   LessonQuestion,
+  Paper,
+  TestSeries,
+  SeriesResult,
 ];
 
 await db();

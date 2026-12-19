@@ -142,7 +142,10 @@ const submissionSchema = new Schema(
     // Null for an attempt at a standalone test (M04b).
     offeringId: { type: Schema.Types.ObjectId, default: null },
     studentId: { type: Schema.Types.ObjectId, required: true },
-    attemptNo: { type: Number, required: true, min: 1, max: 10 },
+    // The test allows at most 10; each second chance adds one (M20b, TST-06).
+    attemptNo: { type: Number, required: true, min: 1, max: 10 + ASSESSMENT_LIMITS.chances },
+    // M20b: the second chance this attempt was started under (assessments.chances._id); null in the test's own window.
+    chanceId: { type: Schema.Types.ObjectId, default: null },
     status: { type: String, enum: SUBMISSION_STATUSES, required: true, default: 'in_progress' },
     startedAt: { type: Date, required: true },
     deadlineAt: { type: Date, required: true },

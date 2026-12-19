@@ -28,6 +28,10 @@ export const NOTIFICATION_KINDS = [
   'question.answered',
   // M20 (T18): the copy for phones of a draft lesson's video is made; the notice can publish the lesson.
   'video.ready',
+  // M20b: a test given by name or a second chance at one; the notice of the day before; marks changed by a correction.
+  'test.given',
+  'test.tomorrow',
+  'test.corrected',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 

@@ -414,6 +414,8 @@ The saves of this bar are database writes: 250 a second is past Atlas Free (100 
 | T10 | Screens | `/signup`, `components/app-nav.tsx`, `/home`, `/tests/**`, `/tests/series/**`, `/settings`, result pages | J1 to J8 | `M20b(screens)`, one for each journey |
 | T11 | Proof | `tests/e2e/tests-only.spec.ts`, `tests/e2e/ux.spec.ts`, `tests/load/exam-start.js`, `scripts/seed-load.ts` | §12's bar, recorded with its numbers | `M20b(load): five thousand students start in a minute` |
 
+**T1 as built** (19 Dec 2026): the models, their indexes and the constants they need. Three things of its row come with the task that first uses them, so that no commit holds a half of anything: `ASSESSMENT_LIMITS.items` becomes 200, with `bytes` and its refusal, in T3, where a paper stored once makes 200 questions affordable; the payloads of `remark` and `seriesSummary` in `lib/schemas/jobs.ts` come with their jobs in T5 and T7; the inputs of the new actions (`lib/schemas/{tests,series,bank}.ts`) come with those actions in T4 to T7. `papers` is named as its collection, since Mongoose leaves "paper" without a plural. `submissions.attemptNo` may reach 60: the test's ten and one for each second chance.
+
 **T3** first measures: the size of an attempt and the time of `startAttempt` before and after, on 200 questions, into `PROGRESS.md`. **T5**: `remark` must never run beside itself for one test (`queueRecompute` follows a running one with another). **T8** goes through every page and job that says "course" and asks whether it needs `courses`; the list goes into `PROGRESS.md`.
 
 ## 15. Tests

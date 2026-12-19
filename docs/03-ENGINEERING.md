@@ -412,6 +412,7 @@ Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.
 | `course.enrolled` (M20) | An account that already existed, added by a teacher | Added to a course by e-mail | `/courses/<id>` |
 | `notice.posted` (M20) | The workspace's students, or those of its chosen groups (each once) | A notice of the workspace is posted | `/home?notice=<announcementId>` |
 | `question.asked`, `question.answered` (M20) | The course's teachers and assistants; who asked | A question under a lesson; its answer | the lesson, `?question=<questionId>` |
+| `test.given`, `test.tomorrow`, `test.corrected` (M20b; the kinds exist from T1 and are sent from T6, T8 and T5) | Those a standalone test is given to by name or given a second chance; those who can take a test that opens the next day; those whose total a correction changed, once results are out | Given; six in the evening of the day before; marked again | the test |
 
 ### 4.7 Settings registry — `lib/schemas/settings.ts`, `lib/data/settings.ts`
 

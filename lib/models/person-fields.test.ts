@@ -35,7 +35,7 @@ describe('the fields that name a student', () => {
     expect(new Set(found)).toEqual(new Set([...PERSON_FIELDS.map(key), ...Object.keys(NOT_MOVED)]));
   });
 
-  it('name as their thing the rest of the model’s unique index on the person', () => {
+  it('name as their thing the rest of the model’s unique indexes on the person', () => {
     for (const step of PERSON_FIELDS) {
       const unique = mongoose
         .model(step.model)
@@ -48,7 +48,7 @@ describe('the fields that name a student', () => {
       }
       // All of a person's attempts at a test go together.
       const rest = step.model === 'Submission' ? ['assessmentId', 'attemptNo'] : [...step.thing];
-      expect(unique, key(step)).toEqual(rest.length > 0 ? [rest] : []);
+      expect(unique.flat(), key(step)).toEqual(rest);
     }
   });
 });

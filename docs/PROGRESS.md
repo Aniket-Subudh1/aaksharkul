@@ -1593,3 +1593,33 @@ Asked by Aniket: "start building next milestone"; of the three offered he chose 
 **Open questions** — M20b Q5 (@owner), for T11.
 
 **Verification** — The line numbers and names in the corrected §2 were read in the files on 19 Dec 2026. `npx prettier --check` on the two documents: clean. No test was run: no code changed.
+
+### 2026-12-20 · M20b/T1 · Claude Code
+
+**Created**
+- New models: `lib/models/paper.ts` (`papers`: what a test asked, kept once; unique on the test, the drawn question and the hash), `lib/models/test-series.ts` (`testseries`), `lib/models/series-result.ts` (`seriesresults`: one student's standing, unique on the series and the student). New: `lib/schemas/series.ts` (statuses and limits).
+- `lib/models/assessment.ts`: `givenTo` (everyone, groups, batches; exported as `givenToDefinition` for a series too), `helperIds`, `corrections`, `chances`, `sections.draw.from`, `reminderSentAt`, and four indexes that begin with the workspace (given to everyone, to a group, a helper's, every standalone test).
+- `lib/models/submission.ts`: `chanceId`; `attemptNo` up to 60. `paper` keeps its shape until T3.
+- `lib/models/test-grant.ts`: a grant is for a test or for a series (`seriesId`), `linkId` optional, `by`; two unique partial indexes, `assessmentId_1_userId_1_set` and `seriesId_1_userId_1_set`.
+- `lib/models/bank-item.ts`: `shared`, with its partial index. `lib/models/notification.ts`: `test.given`, `test.tomorrow`, `test.corrected`, each with its row in `components/notification-list.tsx`.
+- `lib/schemas/assessment.ts`: `CORRECTION_KINDS`, `DRAW_FROM`, and the bounds of the new lists in `ASSESSMENT_LIMITS`.
+- Guards: `lib/models/person-fields.ts` names a grant's thing as a test or a series, and `SeriesResult.studentId` as worked out again; its test now compares a model's unique indexes on the person together. `scripts/sync-indexes.ts` lists the three models and retires `assessmentId_1_userId_1` on `testgrants`.
+- Documents: 03 §4.6 (the three kinds); M20b §14 (T1 as built).
+
+**Not done**
+- `ASSESSMENT_LIMITS.items` is still 100. It becomes 200 with `bytes` and its refusal in T3.
+- The payloads of `remark` and `seriesSummary`, and the inputs of the new actions, come with the tasks that add them (M20b §14).
+- A second chance names students in `chances.userIds`, which the job that moves a student's records to a new account does not know yet (its guard looks for `userId`, `studentId`, `memberIds`, `assigneeId`). T6, which first writes a chance, adds it to the guard and the job.
+- Nothing reads or writes the new fields yet: T2 to T8.
+
+**Assumptions** — The bounds of the new lists (20 groups, 50 helpers, 50 corrections, 50 chances of 200 people and 10 groups) are checked by the actions that write them, as `extraTime`'s is today; the models hold the lists without a validator. "Exactly one of" a grant's test and series, and of a bank question's three owners, is kept by the code that writes them, as it was for the bank.
+
+**Open questions** — none.
+
+**Files** — `lib/models/{assessment,bank-item,notification,paper,person-fields,series-result,submission,test-grant,test-series}.ts`, `lib/models/person-fields.test.ts`, `lib/schemas/{assessment,series}.ts`, `scripts/sync-indexes.ts`, `components/notification-list.tsx`, `docs/03-ENGINEERING.md`, `docs/milestones/M20b-tests.md`.
+
+**Verification**
+- `npm run check` → eslint: 0 errors, the 2 known warnings · typecheck clean · Tests 870 passed (870), 65 files. The two guards (`lib/models/tenant.test.ts`, `person-fields.test.ts`): 4 of 4.
+- `npm run test:integration` (a local Redis on 6379, MongoDB in memory) → Test Files 61 passed (61) · Tests 656 passed (656), in 315 s.
+- `npm run db:indexes` with `MONGODB_URI` set to a throwaway local database (`lms_m20b_scratch`, dropped afterwards), on which the old unique index of `testgrants` was made first: the old index was dropped; 48 collections ensured; listed afterwards: the four new indexes of `assessments` (the first partial on `givenTo.everyone: true`), the two unique partial indexes of `testgrants`, the shared bank's partial index, the unique index of `papers`, three of `testseries`, two of `seriesresults`. The first run named the collection `paper`; it is now named in the model and the run repeated.
+- Not run: the build and the browser suite (no page or action changed).

@@ -5,8 +5,10 @@ import {
   ASSESSMENT_MODES,
   ASSESSMENT_STATUSES,
   ATTEMPT_POLICIES,
+  CORRECTION_KINDS,
   COUNTS_TOWARD,
   DIFFICULTIES,
+  DRAW_FROM,
   ITEM_TYPES,
   PROCTOR_LIMITS,
   RELEASE_RULES,
@@ -134,11 +136,69 @@ const sectionSchema = new Schema({
         topics: { type: [String], default: [] },
         marksEach: { type: Number, required: true, min: 0.01, max: 1000 },
         negativeEach: { type: Number, required: true, min: 0, max: 1000, default: 0 },
+        // M20b (TST-03): the course's or the owners' bank, or the workspace's shared one.
+        from: { type: String, enum: DRAW_FROM, required: true, default: 'own' },
       },
       { _id: false },
     ),
     default: null,
   },
+});
+
+// M20b (TST-02): who a standalone test or a series is given to without a link. `everyone` is every active member with
+// the Student role; at most ASSESSMENT_LIMITS.givenGroups groups. People chosen by name are rows of `testgrants`.
+// `batchIds` waits for M23.
+export const givenToDefinition = {
+  type: new Schema(
+    {
+      everyone: { type: Boolean, required: true, default: false },
+      groupIds: { type: [Schema.Types.ObjectId], default: [] },
+      batchIds: { type: [Schema.Types.ObjectId], default: [] },
+    },
+    { _id: false },
+  ),
+  default: () => ({}),
+};
+
+// M20b (TST-04): a question's marking put right after the test was taken. The question itself never changes
+// (`questionsFixed`): marking reads the correction beside it (lib/domain/corrections.ts). `itemId` is the test's
+// question, or the bank's for a drawn one; one correction a question.
+const correctionSchema = new Schema({
+  itemId: { type: Schema.Types.ObjectId, required: true },
+  kind: { type: String, enum: CORRECTION_KINDS, required: true },
+  // `answer` only: the new key, in the fields the marking reads a key from.
+  answer: { type: answerKeySchema, default: undefined },
+  blanks: {
+    type: [{ _id: false, accepted: { type: [{ type: String, trim: true, maxlength: ASSESSMENT_LIMITS.blankText }] } }],
+    default: undefined,
+  },
+  pairs: {
+    type: [
+      {
+        _id: false,
+        id: { type: Schema.Types.ObjectId, required: true },
+        rightId: { type: Schema.Types.ObjectId, required: true },
+      },
+    ],
+    default: undefined,
+  },
+  // A single choice: the options that are right besides `answer.optionId`.
+  accept: { type: [Schema.Types.ObjectId], default: undefined },
+  // Shown to the students whose marks it changed.
+  reason: { type: String, required: true, trim: true, maxlength: ASSESSMENT_LIMITS.reason },
+  by: { type: Schema.Types.ObjectId, required: true },
+  at: { type: Date, required: true },
+});
+
+// M20b (TST-06): one more attempt for the people and groups named, in a window of its own.
+const chanceSchema = new Schema({
+  userIds: { type: [Schema.Types.ObjectId], default: [] },
+  groupIds: { type: [Schema.Types.ObjectId], default: [] },
+  opensAt: { type: Date, required: true },
+  closesAt: { type: Date, required: true },
+  reason: { type: String, trim: true, maxlength: ASSESSMENT_LIMITS.reason, default: '' },
+  by: { type: Schema.Types.ObjectId, required: true },
+  at: { type: Date, required: true },
 });
 
 const assessmentSchema = new Schema(
@@ -147,6 +207,10 @@ const assessmentSchema = new Schema(
     // Null for a standalone test (M04b, TP-02): it belongs to `ownerIds` and never feeds CE or attainment.
     offeringId: { type: Schema.Types.ObjectId, default: null },
     ownerIds: { type: [Schema.Types.ObjectId], default: [] },
+    // M20b, a standalone test only: who takes it (TST-02), and the staff who watch and mark it without managing it
+    // (TST-03; at most ASSESSMENT_LIMITS.helpers).
+    givenTo: givenToDefinition,
+    helperIds: { type: [Schema.Types.ObjectId], default: [] },
     mode: { type: String, enum: ASSESSMENT_MODES, required: true },
     // M06 (Q-41): the theory part its published marks count toward; null is not counted.
     countsToward: { type: String, enum: COUNTS_TOWARD, default: null },
@@ -155,8 +219,12 @@ const assessmentSchema = new Schema(
     items: { type: [itemSchema], default: [] },
     // At most ASSESSMENT_LIMITS.sections; empty means one part holding every question.
     sections: { type: [sectionSchema], default: [] },
-    // Σ items.maxMarks + Σ sections' draw.count × marksEach, kept with every change to the questions and sections.
+    // Σ items.maxMarks + Σ sections' draw.count × marksEach, kept with every change to the questions and sections;
+    // a question a correction left out is not counted (M20b).
     maxMarks: { type: Number, required: true, default: 0 },
+    // M20b: at most ASSESSMENT_LIMITS.corrections and ASSESSMENT_LIMITS.chances.
+    corrections: { type: [correctionSchema], default: [] },
+    chances: { type: [chanceSchema], default: [] },
     opensAt: { type: Date, required: true },
     closesAt: { type: Date, required: true },
     lateUntil: { type: Date, default: null },
@@ -230,6 +298,8 @@ const assessmentSchema = new Schema(
     resultsPublishedAt: { type: Date },
     // Set when the 24-hour reminder was sent (the hourly sweep, M04 T8).
     dueNotifiedAt: { type: Date, default: null },
+    // M20b (TST-08): set when the notice of the day before was sent (the same sweep, at six in the evening).
+    reminderSentAt: { type: Date, default: null },
     createdBy: { type: Schema.Types.ObjectId, required: true },
   },
   { timestamps: true },
@@ -248,6 +318,15 @@ assessmentSchema.index({ ownerIds: 1, closesAt: -1, _id: -1 });
 assessmentSchema.index({ 'results.release': 1, status: 1, closesAt: 1 });
 // The daily proctorRetention job: tests with camera snapshots whose results went out long enough ago.
 assessmentSchema.index({ 'proctoring.camera': 1, snapshotsDeletedAt: 1, resultsPublishedAt: 1 });
+// M20b (TST-02, TST-03): the tests a student may take without a link, by what gave them, and a helper's tests; then
+// every standalone test of the workspace (`offeringId` null), for whoever has `tests.manage`. The latest closing first.
+assessmentSchema.index(
+  { workspaceId: 1, 'givenTo.everyone': 1, closesAt: -1 },
+  { partialFilterExpression: { 'givenTo.everyone': true } },
+);
+assessmentSchema.index({ workspaceId: 1, 'givenTo.groupIds': 1, closesAt: -1 });
+assessmentSchema.index({ workspaceId: 1, helperIds: 1, closesAt: -1 });
+assessmentSchema.index({ workspaceId: 1, offeringId: 1, closesAt: -1 });
 
 export type AssessmentDoc = InferSchemaType<typeof assessmentSchema>;
 export const Assessment: Model<AssessmentDoc> =

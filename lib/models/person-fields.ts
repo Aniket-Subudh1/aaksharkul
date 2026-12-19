@@ -1,8 +1,9 @@
 // M19 T8 (WSP-17, §8.11): every field that names a student, in one place, for moving their records to another account.
 // person-fields.test.ts fails when a tenant model gains such a field and neither list has it.
 //
-// `own`: a record of one person; `thing` is the rest of its unique index, so two records with the same thing clash.
-// Attempts are kept together: a test is one thing, whatever the attempt's number. `ids`: a list of accounts. `rows`: a
+// `own`: a record of one person; `thing` is the rest of its unique indexes, so two records with the same thing clash.
+// Attempts are kept together: a test is one thing, whatever the attempt's number. A grant is for a test or for a
+// series (M20b), each with a unique index of its own. `ids`: a list of accounts. `rows`: a
 // list of rows that name one each.
 export type PersonField =
   | { model: string; field: string; shape: 'own'; thing: readonly string[] }
@@ -10,7 +11,7 @@ export type PersonField =
 
 export const PERSON_FIELDS: readonly PersonField[] = [
   { model: 'Enrollment', field: 'studentId', shape: 'own', thing: ['offeringId'] },
-  { model: 'TestGrant', field: 'userId', shape: 'own', thing: ['assessmentId'] },
+  { model: 'TestGrant', field: 'userId', shape: 'own', thing: ['assessmentId', 'seriesId'] },
   { model: 'Submission', field: 'studentId', shape: 'own', thing: ['assessmentId'] },
   { model: 'Assessment', field: 'extraTime.userId', shape: 'rows' },
   { model: 'InternalMark', field: 'studentId', shape: 'own', thing: ['offeringId'] },
@@ -35,4 +36,5 @@ export const PERSON_FIELDS: readonly PersonField[] = [
 export const NOT_MOVED: Readonly<Record<string, string>> = {
   'Membership.userId': 'the two memberships are changed when the move is confirmed',
   'TestStats.leaderboard.studentId': 'worked out again from the hand-ins',
+  'SeriesResult.studentId': 'worked out again from the hand-ins',
 };
