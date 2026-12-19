@@ -33,18 +33,23 @@ A test stops being one teacher's private thing. It is given by name to everyone,
 | 03 §5.9 | "An attempt's questions are its own paper: a later edit … changes no attempt" | A correction is a record of its own, applied when marking; it never rewrites what a student was shown |
 | AGENTS.md law 7 | Every change to a mark is written to the audit log; locked marks do not change | One audit row for every attempt whose marks change; refused while marks are locked |
 
-Facts from the code (17 Dec 2026):
+Facts from the code (17 Dec 2026; read again on 19 Dec 2026, after M20, and corrected):
 
-- A standalone test has `offeringId: null` and belongs to `ownerIds` (`lib/models/assessment.ts:147-149`); only its owners manage it and only a `TestGrant` lets anyone take it (`lib/auth/access.ts:259-280`). `listTests` shows a teacher only their own (`lib/data/assessments.ts:305-320`).
+- A standalone test has `offeringId: null` and belongs to `ownerIds` (`lib/models/assessment.ts:147-149`); only its owners manage it and only a `TestGrant` lets anyone take it (`assessmentAccess`, `lib/auth/access.ts:305-328`, which answers `manage`, `oversee` or `take`). `listTests` shows a teacher only their own (`lib/data/assessments.ts:315-372`). `tests.manage` and `bank.manage` are permissions (`lib/schemas/permissions.ts:23-24`) that nothing checks yet.
 - A grant needs the link it came through (`lib/models/test-grant.ts:9`).
 - Once anyone has started, every change to a question is refused (`questionsFixed`, `app/(app)/courses/[offeringId]/assessments/actions.ts:79`, asked in 7 places).
-- An attempt holds a full copy of its paper, answers included (`lib/models/submission.ts:84-88`, `:154`). Twenty-odd places read it. At 3 KB a question, 200 questions are 600 KB in every attempt and 3 GB for 5,000 students.
+- An attempt holds a full copy of its paper, answers included (`lib/models/submission.ts:84-88`, `:154`). Eight files of the application read it, in about forty places, besides the seed and four test files. At 3 KB a question, 200 questions are 600 KB in every attempt and 3 GB for 5,000 students.
 - `ASSESSMENT_LIMITS.items` is 100 (`lib/schemas/assessment.ts:92`). A question's text may be 100 KB, and a MongoDB document at most 16 MB.
 - The order of an attempt's questions and options comes from its id, so the same attempt always gives the same paper (`buildPaper(source, seed)`, `lib/data/papers.ts:136`).
-- Starting an attempt that draws from the bank raises `usedCount` on every drawn question inside the transaction (`attempt/actions.ts:129-130`): when thousands start together they all write the same few hundred documents.
+- Starting an attempt that draws from the bank raises `usedCount` on every drawn question inside the transaction (`attempt/actions.ts:134-135`): when thousands start together they all write the same few hundred documents.
 - A bank question belongs to a course or to one person, "exactly one of `courseId` and `ownerId`" (`lib/models/bank-item.ts:5-11`).
 - Extra minutes for a person and minutes for everyone exist (TP-07); another date for one person does not.
-- `testStats` works out ranks, percentiles and the analysis again from the attempts whenever it is asked (`worker/jobs/compute.ts:519`), so after a correction it only has to be asked.
+- `testStats` works out ranks, percentiles and the analysis again from the attempts whenever it is asked (`worker/jobs/compute.ts:512`), so after a correction it only has to be asked.
+- The attempt's total is `totalOf` (`lib/data/attempts.ts:59`), over the pure `attemptTotal` (`lib/domain/grading.ts:123`). `lib/domain/attempts.ts` and `grading.ts` exist; `corrections.ts` and `series.ts` do not.
+- The job worker must never reach `next/*` (`lib/outside-next.test.ts`), and it imports `lib/data/attempts.ts`. What that file uses of `lib/data/papers.ts` therefore cannot import `next/cache`.
+- Two readers ask the database for fields of each question that an attempt will no longer hold (`type`, `coIds`, `answer`): `testStats` (`worker/jobs/compute.ts:548-575`) and `lib/data/attainment.ts:44-111`.
+- `lib/models/person-fields.test.ts` allows a model one unique index on the field that names a person; `scripts/sync-indexes.ts` lists every model, and the index names it retires, by hand. `components/notification-list.tsx` must name every kind of notification, or it does not compile.
+- There is no `app/(app)/tests/[aid]/actions.ts`: the actions of a test, in a course or on its own, are in `app/(app)/courses/[offeringId]/assessments/actions.ts`.
 
 ## 3. Scope
 
@@ -158,7 +163,7 @@ What was asked, kept once. A document is never changed.
 
 Index `{ assessmentId: 1, bankItemId: 1, hash: 1 }` unique: two students starting at once make one document. A test whose questions change before anyone starts simply gets another.
 
-**`submissions.paper`** becomes the list of what this attempt was given, in its order: `[{ _id, paperId, sectionId, bankItemId, maxMarks, negativeMarks, options: [ObjectId] }]`, about 110 bytes a question. `paperOf(attempts)` (`lib/data/papers.ts`) gives back exactly what `attempt.paper` was before, the full questions with the options in this attempt's order, so every reader changes one line. `submissions.chanceId` (optional) names the second chance an attempt was started under.
+**`submissions.paper`** becomes the list of what this attempt was given, in its order: `[{ _id, paperId, sectionId, bankItemId, maxMarks, negativeMarks, options: [ObjectId] }]`, about 110 bytes a question. `paperOf(attempts)` (`lib/data/papers.ts`) gives back exactly what `attempt.paper` was before, the full questions with the options in this attempt's order, so a reader that holds the attempt changes one line. The two that ask the database for a question's fields (`testStats`, `lib/data/attainment.ts`) read the `papers` documents of their batch and join them in code. `submissions.chanceId` (optional) names the second chance an attempt was started under.
 
 ### 5.3 `testgrants` (changed)
 
@@ -244,7 +249,7 @@ A result page shows, for a corrected question, the line of J4 step 4 and the ans
 | `listTests(view, filter, page)` (changed) | `lib/data/assessments.ts` | `'member'` | view `own`: with `tests.manage` every standalone test, `mine` narrows; a helper's are there too. View `take`: one query with `$or` over grants, everyone, groups, series and attempts |
 | `whoTakes(assessmentId)` | `lib/data/test-people.ts` (new) | `manage`, `help` | counts for the page; the list of people, ten a page |
 | `getTestHome()` | `lib/data/test-home.ts` (new) | `'member'` | Home of a workspace with only tests, for either side |
-| `paperOf(attempts)` | `lib/data/papers.ts` | callers check | reads `papers` by id; the test's own questions come from a cached read (`cacheLife('facts')`, tag `paper:<id>`): the document never changes, and 5,000 students share it. It holds answers, so it stays in server memory and is never given to a page (03 §5.9) |
+| `paperOf(attempts)` | `lib/data/papers.ts` | callers check | reads `papers` by id, with no `next/*` in the file, since the job worker uses it. For a page or an action the test's own questions come from a cached read beside the student's reads in `lib/data/assessments.ts` (`cacheLife('facts')`, tag `paper:<id>`): the document never changes, and 5,000 students share it. It holds answers, so it stays in server memory and is never given to a page (03 §5.9) |
 | `correctionEffect(assessmentId, correction)` | `lib/data/corrections.ts` (new) | `manage` | J4 step 3: marks that one question again for every attempt without writing. Reads only that answer and that score; up to 20,000 attempts in the request, above that it answers the number of attempts alone |
 | `listSeries(view, page)`, `getSeries(id)`, `seriesResults(id, { q, page })`, `mySeriesResult(id)` | `lib/data/series.ts` (new) | staff with `tests.create` or `tests.manage`; or given it | a student gets their own line only |
 
@@ -397,9 +402,9 @@ The saves of this bar are database writes: 250 a second is past Atlas Free (100 
 
 | # | Task | Files | Done when | Commit |
 |---|---|---|---|---|
-| T1 | Models and schemas | `lib/models/{assessment,paper,submission,test-grant,bank-item,test-series,series-result,notification}.ts`, `lib/schemas/{assessment,tests,series,bank,jobs}.ts` | `npm run db:indexes` makes every index of §5; the guard tests on tenant models and on `PERSON_FIELDS` pass | `M20b(models): who takes a test, corrections, second chances and series` |
+| T1 | Models and schemas | `lib/models/{assessment,paper,submission,test-grant,bank-item,test-series,series-result,notification,person-fields}.ts`, `lib/schemas/{assessment,tests,series,bank,jobs}.ts`, `scripts/sync-indexes.ts`, the three kinds' rows in `components/notification-list.tsx` | `npm run db:indexes` makes every index of §5; the guard tests on tenant models and on `PERSON_FIELDS` pass | `M20b(models): who takes a test, corrections, second chances and series` |
 | T2 | Pure rules | `lib/domain/{corrections,attempts,grading,series}.ts` with tests | every table of §10 | `M20b(domain): marking with a correction, windows, a place in a series` |
-| T3 | A paper stored once | `lib/data/papers.ts`, `startAttempt`, every reader of `attempt.paper`, `lib/cache-tags.ts` | the suites pass unchanged; an attempt at 200 questions is under 30 KB | `M20b(papers): keep what was asked once, not in every attempt` |
+| T3 | A paper stored once | `lib/domain/papers.ts`, `lib/data/papers.ts`, `startAttempt`, every reader of `attempt.paper` (the two joins rewritten), `lib/cache-tags.ts`, `tests/factories.ts` | the suites pass unchanged; an attempt at 200 questions is under 30 KB | `M20b(papers): keep what was asked once, not in every attempt` |
 | T4 | Who takes it, and who runs it | `lib/auth/access.ts`, `lib/data/{assessments,test-people,bank}.ts`, `app/(app)/tests/actions.ts`, `app/(app)/tests/bank/actions.ts` | §15's cases | `M20b(access): a test belongs to the workspace and is given by name` |
 | T5 | Corrections | `lib/data/corrections.ts`, `app/(app)/tests/[aid]/actions.ts`, `lib/data/attempts.ts`, `worker/jobs/compute.ts` | §15's cases; running the job twice changes nothing | `M20b(corrections): put an answer right and mark everyone again` |
 | T6 | Second chances | the same actions, `startAttempt`, the sweep | §10.2 through the actions | `M20b(chances): a second chance with dates of its own` |
@@ -480,9 +485,9 @@ The saves of this bar are database writes: 250 a second is past Atlas Free (100 
 
 | # | Question | For | Recommendation | Blocks |
 |---|---|---|---|---|
-| Q1 | When a question is left out, does everyone's percentage go over the smaller maximum? | @owner | Yes: "out of 176". The other common way is full marks for everyone, which the same window offers | T2 (written as recommended) |
-| Q2 | "Give everyone the marks": also to a student who left the question? | @owner | Yes. The question was faulty for everyone; many leave such a question because it is faulty | T2 (as recommended) |
-| Q3 | Should students always see that a question was put right? | @owner | Yes, with the reason: silence after marks change is what makes people write to support | T10 |
-| Q4 | May a helper publish results? | @owner | No: the maker, or someone with `tests.manage` | T4 |
+| Q1 | When a question is left out, does everyone's percentage go over the smaller maximum? | @owner | Settled 19 Dec 2026: yes, "out of 176". Full marks for everyone stays a choice of its own in the same window | — |
+| Q2 | "Give everyone the marks": also to a student who left the question? | @owner | Settled 19 Dec 2026: yes, everyone | — |
+| Q3 | Should students always see that a question was put right? | @owner | Settled 19 Dec 2026: yes, always, with the reason | — |
+| Q4 | May a helper publish results? | @owner | Settled 19 Dec 2026: no. The maker, or someone with `tests.manage` | — |
 | Q5 | Is 5,000 in a minute the right number to promise? | @owner | Yes for launch; an institute that needs more is measured for (M26) | T11 |
 | Q6 | M19 Q9 asked whether staff may run one another's tests | @owner | Settled 17 Dec 2026 by TST-03: `tests.manage`, helpers and the shared bank | — |

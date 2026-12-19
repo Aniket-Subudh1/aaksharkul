@@ -26,7 +26,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written, its full re-run and the load run not done (see its entry); the one-time script run and `main` pushed on 19 Dec 2026 |
-| M20b Tests on their own | Not started | Planned 17 Dec 2026 (R11) |
+| M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -83,7 +83,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20 Q-UX1 | A student's record with the AI's explanation open is up to 2.3 phone screens (UX-22 allows 2). Allow it, or fold the score's details while it is open? | @owner | Allow it: the explanation is what was asked for, and the rest of the record folds | — |
 | Q-P13 | A design for heavy traffic on a small database (18 Dec 2026, not chosen yet): "who you are" and each student's few facts kept in Redis and cleared when they change, lesson progress written in batches, tests at the edge (M20c). It changes how D1's live access checks are made (clearing memory instead of a read each request) | @owner | Decide before a workspace expects thousands at once on Atlas Free or Flex; measure first on a spare free cluster | nothing now |
 | Q-P14 | `npm audit` (18 Dec 2026) names faults in mongoose 9.11.1 with mongodb 7.7.0, and in `ws`. Upgrade to mongoose 9.13 with its driver, and `ws`, as a task of its own? | @dev | Yes, before the first paid sale; not urgent: the options concerned (`timeoutMS`, `sanitizeFilter`) are not used here, and the third fault needs control of our DNS | — |
-| M20b Q1–Q5 | A question left out lowers the maximum; full marks also to those who left it; students see that a question was put right; a helper cannot publish; 5,000 starts in a minute is the promise | @owner | As written | M20b T2, T4, T10, T11 |
+| M20b Q1–Q4 | A question left out lowers the maximum; full marks also to those who left it; students see that a question was put right; a helper cannot publish | @owner | Settled 19 Dec 2026, each as recommended: out of the smaller total; everyone; always, with the reason; no | — |
+| M20b Q5 | Is 5,000 starts in a minute the number to promise? | @owner | Yes for launch; an institute that needs more is measured for (M26) | M20b T11 |
 | M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit; as written; 30 days | M20c T4, T6, T2 |
 | M20d Q1–Q5 | The Workers Paid plan ($5 a month) on the Cloudflare account and a token that may deploy Workers and containers; a Docker-compatible engine on the laptop, to build the image; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Yes; yes (Colima, free); not until a customer asks; no, every test runs; later | Q1 and Q2 block M20d T0 and everything after it |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
@@ -1576,3 +1577,19 @@ Asked by Aniket: a code runner of our own on Cloudflare in place of Judge0, "ver
 **Open questions** — M20d Q1 to Q5 (@owner; copied in §3) and Q6, Q7 (@dev), in its §19.
 
 **Verification** — `npx prettier --check` on the seven changed documents: clean. The sums of M20d §12 were worked by hand from the prices in its §2: an idle hour of each size, one program ($0.000040 of CPU, $0.000010 of memory, $0.000004 of requests and object time), a lab of 60 ($0.11), a test for 5,000 ($7.40; $12 on `standard-4`) and for 50,000 ($74). RUN-01 to RUN-08 are in 01 §12.2d and each is named in M20d §3. No test was run: no code changed.
+
+### 2026-12-19 · M20b/T0 · Claude Code
+
+Asked by Aniket: "start building next milestone"; of the three offered he chose M20b, and approved the plan for its server tasks (T1 to T8, then the mock-ups).
+
+**Created** — Changed: `docs/milestones/M20b-tests.md` (§2's facts read again after M20 and corrected; §5.2 and §8.1 on who reads a paper and where its cached read may live; T1's and T3's files in §14; Q1 to Q4 settled in §19); this file's status and questions.
+- **The owner's answers** (19 Dec 2026, each as the milestone recommended): a question left out lowers the maximum, "out of 176"; "give everyone the marks" also to a student who left it; students always see that a question was put right, with the reason; a helper cannot publish results.
+- **What reading the code changed.** `assessmentAccess` is at `lib/auth/access.ts:305` and answers `manage`, `oversee` or `take`; nothing checks `tests.manage` or `bank.manage` yet. An attempt's paper is read in eight files of the application, not twenty-odd places. Two readers ask the database for a question's fields and cannot "change one line": `testStats` and `lib/data/attainment.ts` join the `papers` documents in code. The job worker may not reach `next/*`, so `paperOf` has no cache of Next's in its file. A grant for a test or a series needs two unique indexes where the guard on the fields that name a person allows one. `scripts/sync-indexes.ts` and `components/notification-list.tsx` each list by hand what T1 adds.
+
+**Not done** — No code. M20's own leftovers stay open and are not part of this milestone: its browser suite was not run again after T21's fixes, and three pages are over the UX check's limits (its entry above).
+
+**Assumptions** — none new. M20b-A1 and M20b-A2 stand.
+
+**Open questions** — M20b Q5 (@owner), for T11.
+
+**Verification** — The line numbers and names in the corrected §2 were read in the files on 19 Dec 2026. `npx prettier --check` on the two documents: clean. No test was run: no code changed.
