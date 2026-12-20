@@ -7,31 +7,33 @@ live classes, `/etc/livekit/livekit.yaml`). How to deploy is below; which server
 
 | File | Installed as | What it is |
 |---|---|---|
-| `bootstrap.sh` | run from a copy of the repository | Firewall, SSH by key only, the journal capped, swap, Node, Redis, Caddy with the layer-4 module, the app's user and folders, the services and the deploy timer; `--live` adds LiveKit on the same server, which is not done since 21 Dec 2026 (the servers, below) |
+| `bootstrap.sh` | run from a copy of the repository | Firewall, SSH by key only, the journal capped, swap, Redis, Caddy with the layer-4 module; then Node, the app's user and folders, the services and the deploy timer. `--live` sets up the live server instead: LiveKit behind Caddy, nothing of the app |
 | `deploy.sh` | `/usr/local/bin/aaksharkul-deploy` | Every minute: builds the newest commit on GitHub `main` beside the running release, syncs the indexes, restarts the worker and the web processes one at a time, goes back if one is unhealthy, clears the edge |
-| `caddy.json` | `/etc/caddy/caddy.json` | Port 443 for the main site, `www.` sent to it, and the addresses, read by name (layer 4) so that another name can be sent elsewhere; addresses' certificates on demand, asked of `/api/address/known`; the two web processes behind one name, with health checks |
+| `caddy.json` | `/etc/caddy/caddy.json` on the main server | Port 443 for the main site, `www.` sent to it, and the addresses, read by name (layer 4) so that another name can be sent elsewhere; addresses' certificates on demand, asked of `/api/address/known`; the two web processes behind one name, with health checks |
+| `caddy.live.json` | `/etc/caddy/caddy.json` on the live server | Port 443 for `live.` (LiveKit's signalling, 7880) and `turn.` (its relay over TLS, 5349), told apart by name; Caddy holds both certificates; port 80 for their renewal |
 | `caddy.service.d/json.conf` | `/etc/systemd/system/caddy.service.d/` | Caddy reads the JSON above instead of a Caddyfile |
 | `units/aaksharkul-web@.service` | `/etc/systemd/system/` | One web process per port: `aaksharkul-web@3100`, `aaksharkul-web@3101` |
 | `units/aaksharkul-worker.service` | `/etc/systemd/system/` | The job worker |
 | `units/aaksharkul-deploy.{service,timer}` | `/etc/systemd/system/` | The deploy, every minute |
 | `units/aaksharkul-copy.{service,timer}` | `/etc/systemd/system/` | A copy of the database every six hours to the bucket of copies (`scripts/db-copy.ts`) |
 | `units/aaksharkul-copy-check.{service,timer}` | `/etc/systemd/system/` | Every Sunday, the newest copy restored into a temporary MongoDB and counted (`scripts/db-copy-check.ts`) |
-| `units/livekit.service`, `livekit.example.yaml` | with `--live` | The live classes' media server and its settings, to fill in |
+| `units/livekit.service`, `livekit.example.yaml` | on the live server | LiveKit and its settings, to fill in |
 
 The domains in `caddy.json` and `livekit.example.yaml` are the test server's (`aaksharkul.com`, `www.` sent to it, its
-addresses `*.aaksharkul.com`; `live.` and `turn.aaksharkul.com` for the media server; since 18 Dec 2026, before which it
+addresses `*.aaksharkul.com`; `live.` and `turn.aaksharkul.com` for the live server; since 18 Dec 2026, before which it
 was `lms.devsomeware.com`). Another server changes them there. In Cloudflare, `turn.` and `live.` are "DNS only": the
 relay and the media are not web traffic. The addresses and `www.` may be proxied, as Cloudflare's free certificate covers
 one level under the domain.
 
 ## The servers
 
-Since 21 Dec 2026 (the owner's word) the app has a server of its own, and live classes, their relay and files another.
+Since 21 Dec 2026 (the owner's word) the app has a server of its own, and live classes and their relay another. Files
+are in Cloudflare R2 (`aaksharkul-files`), sent and fetched by presigned addresses: no server of ours holds them.
 
 | Server | Runs | Names |
 |---|---|---|
 | main | Caddy, the two web processes, the worker, the deploy timer, the database's copies; Redis, idle since 21 Dec 2026, when the queues moved to an Aiven Valkey (M19b Q9) | `aaksharkul.com`, `www.`, `*.aaksharkul.com` |
-| media (to come) | LiveKit, its TURN relay, files | `live.`, `turn.`, `files.aaksharkul.com` |
+| live | LiveKit and its TURN relay behind Caddy; Redis for LiveKit | `live.`, `turn.aaksharkul.com` ("DNS only") |
 
 The server that ran all of these until 20 Dec 2026 no longer answers. Their addresses, SSH users and keys, and what is
 set on each, are in `infra/servers.local.md`.
@@ -50,8 +52,11 @@ When the owner says "deploy", any agent does this, from the owner's laptop:
 4. Check: `curl -s https://aaksharkul.com/api/health` answers `"ok":true`, and a page opens through the site.
 5. Report the commit deployed and what was checked.
 
-A push changes the app only. A change in this folder is put on a server by "Changing what runs" below. Never print a
-value from `/etc/aaksharkul/*.env`: read names, or yes and no.
+A push changes the app only. A change in this folder is put on a server by "Changing what runs" below: when the owner
+says "deploy" after such a change, do that too, on the server the file belongs to (the live server for `caddy.live.json`,
+`livekit.example.yaml`, `units/livekit.service` and the `--live` part of `bootstrap.sh`), and check the live server with
+`curl -s https://live.aaksharkul.com`, which answers `OK`. Never print a value from `/etc/aaksharkul/*.env` or
+`/etc/livekit/livekit.yaml`: read names, or yes and no.
 
 ## A new server
 
@@ -59,11 +64,16 @@ value from `/etc/aaksharkul/*.env`: read names, or yes and no.
    a user with `sudo`; the DNS names above pointing at it. A disk made larger after the server started is grown with
    `growpart /dev/sda 1 && resize2fs /dev/sda1` (`apt-get install cloud-guest-utils`).
 2. As root: `mkdir -p /etc/aaksharkul`, then write `/etc/aaksharkul/app.env` from the repository's `.env.example`, with
-   production values. For live classes also `/etc/livekit/livekit.yaml` from `livekit.example.yaml`.
+   production values. For the live server instead, `mkdir -p /etc/livekit` and write `/etc/livekit/livekit.yaml` from
+   `livekit.example.yaml`, its key pair that of `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` in the main server's
+   `app.env`, copied from server to server, never printed.
 3. `git clone https://github.com/Aniket-Subudh1/aaksharkul.git /root/aaksharkul && /root/aaksharkul/infra/bootstrap.sh`
-   (add `--live` for live classes).
-4. The first deploy starts within two minutes: `journalctl -fu aaksharkul-deploy`. It ends with `deployed <commit>`.
-5. Check: `curl -s https://<main site>/api/health` answers `"ok":true`.
+   (`--live` on the live server).
+4. The main server's first deploy starts within two minutes: `journalctl -fu aaksharkul-deploy`. It ends with
+   `deployed <commit>`. The live server needs, in its cloud's firewall, TCP 80, 443 and 7881 and UDP 3478 and
+   50000–60000 let in; Caddy fetches its two certificates once `live.` and `turn.` point at it.
+5. Check: `curl -s https://<main site>/api/health` answers `"ok":true`; `curl -s https://live.aaksharkul.com` answers
+   `OK`.
 
 The recorder of live classes (LiveKit Egress) runs in Docker beside LiveKit and is set up by hand when a workspace pays
 for recordings: `docker run -d --name livekit-egress --restart unless-stopped --network host -e
@@ -79,8 +89,10 @@ bucket's own keys. `bootstrap.sh` then starts both timers. By hand: `systemctl s
 
 ## Changing what runs
 
-Edit the file here, commit it, then on the server pull the repository copy and run `bootstrap.sh` again. It changes
-only what differs. A deploy (`git push` to `main`) changes the app, never these files.
+Edit the file here, commit and push it, then on the server: `sudo git -C /root/aaksharkul pull && sudo
+/root/aaksharkul/infra/bootstrap.sh` (`--live` on the live server). It changes only what differs, but on the live
+server it restarts LiveKit, which ends the classes in progress: do it when none runs. A deploy (`git push` to `main`)
+changes the app, never these files.
 
 ## A deploy without a gap
 

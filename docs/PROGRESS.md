@@ -24,7 +24,7 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
-| M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5). Left: T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
+| M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. Left: T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written, its full re-run and the load run not done (see its entry); the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. Left: T11, 5,000 starts in a minute, and the browser suite |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
@@ -77,6 +77,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b Q3 | Who gets the alerts, and how | @owner | E-mail and a push to the owner's phone from a free uptime service | M19b T11 |
 | M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Settled 21 Dec 2026: the old server is gone, and the main server that replaced it was set up with `infra/` | — |
 | M19b Q9 | The main server uses Redis of its own. Move to the Aiven Valkey of the laptop's `.env` instead? Nine other apps share its 297 MB, it keeps no AOF, a round trip takes 34 ms, and its `bull:mail` holds five old mails (M19 Q16); its database 1 is empty | @owner | Settled 21 Dec 2026: the Valkey ("its fine it just use it"), its database 1 | — |
+| M19b Q10 | The live server's cloud firewall lets in TCP 80 and 443 only: TCP 7881 and UDP 3478 and 50000–60000 (LiveKit's media and its relay over UDP) do not reach it | @owner | Add a Google Cloud firewall rule for them, on a tag the live server carries | live classes over UDP and TCP 7881; only the relay over TLS on 443 can reach LiveKit until then |
 | M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
 | M19b Q8 | The database user's password was printed in the conversation of 18 Dec 2026 (M19b T10's entry). Change it in Atlas, and the address on the server and in the laptop's `.env` and `.env.local`? | @owner | Yes, now; put the new address in `/etc/aaksharkul/pending.env` as `MONGODB_URI_NEW` | — |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -2058,3 +2059,34 @@ Asked by Aniket: "use this redis if it works", then, told why it was not used, "
 - After `deployed 2f4b638`: the settings line replaced on the server (one `REDIS_URL='rediss://…'`), the worker and the two web processes restarted one at a time, each waited for. `/api/health` on 3100 → `"redis":"up","redisMs":16`; on 3101 → `"redisMs":130`; through the site → `"redisMs":18`; `/login` → 200. The worker logged "worker started" with its four queues.
 - On the Valkey, read with `redis-cli`, no password printed: database 1 holds 32 keys, among them 7 schedules of `compute` and 1 of `sync`; database 0's `bull:mail:wait` still holds 5.
 - Not checked: a mail sent through the queue on the Valkey.
+
+### 2026-12-21 · M19b, the live server · Claude Code
+
+Asked by Aniket, with a second Google Cloud VM: "deploy live in the second one now and make the deploy ready as previous one".
+
+**Created**
+- `infra/bootstrap.sh`: `--live` sets up the live server instead of adding LiveKit to the app's: the common steps (firewall, SSH by key only, the journal, swap, Redis, Caddy with layer 4), then LiveKit, its settings readable by it alone, `caddy.live.json`, and nothing of the app (no Node, `app.env` or deploy timer).
+- `infra/caddy.live.json` (new): port 443 for `live.` (signalling, 7880) and `turn.` (the relay over TLS, 5349), told apart by name, as on the old server; port 80 for the certificates.
+- `infra/livekit.example.yaml`: the webhook goes to `https://aaksharkul.com/api/webhooks/live`, the app being on the main server.
+- `infra/README.md`: the live server in the files, the servers, Deploying (a change to its files is put on it when the owner says "deploy"), A new server and Changing what runs (a clone of the repository in `/root/aaksharkul` on each server). Files are in R2, so no server holds them: the `files.` name written there on 21 Dec 2026 is gone. `AGENTS.md` and M19b §8.6 follow.
+- On the live server (Google Cloud, Mumbai, Debian 13, 2 vCPU, 3.8 GB): `/etc/livekit/livekit.yaml` with the main server's key pair, copied from server to server without being printed; `bootstrap.sh --live` run; LiveKit 1.14.1.
+
+**Not done**
+- Google Cloud's firewall: TCP 7881 and UDP 3478 and 50000–60000 do not reach the server (M19b Q10). The server's own firewall lets them in.
+- A class held end to end: no room was joined from a browser.
+- The recorder (Egress) is not set up; `LIVEKIT_EGRESS` stays `off`.
+
+**Assumptions**
+- LiveKit's own list of ports (docs.livekit.io, "Ports and firewall", read 21 Dec 2026) is what is opened: 443, TCP 7881, UDP 3478 and 50000–60000. Its relay logs a relay range of 30000–40000, which that list does not name; it is not opened. Unverified until a class goes through the relay.
+- The app reaches LiveKit, and LiveKit the app, by their public names over TLS, not by the cloud's private network.
+
+**Open questions** — M19b Q10 (§3).
+
+**Files** — `AGENTS.md`, `infra/{README.md,bootstrap.sh,caddy.live.json,livekit.example.yaml}`, `docs/milestones/M19b-edge.md`, this file.
+
+**Verification**
+- On the live server: `bootstrap.sh --live` → "done" on the first run (the Caddy restart of the entry before holds). `systemctl is-active livekit caddy redis-server` → active ×3. `ss -tulpn`: Caddy on 80 and 443; LiveKit on 7880, 7881, 5349 and UDP 3478. `curl http://127.0.0.1:7880` → `OK`. LiveKit's log: its public IP found by STUN, then "could not validate external IP" (the UDP that M19b Q10 is about). Caddy's log: certificates obtained for `live.` and `turn.` from Let's Encrypt. `ufw status`: 22, 80, 443, 7881/tcp, 3478/udp, 50000:60000/udp.
+- From this laptop: `curl https://live.aaksharkul.com` → 200 `OK` in 0.15 s; `openssl s_client` to `turn.aaksharkul.com:443` → `CN=turn.aaksharkul.com`, Let's Encrypt. `nc -z` to TCP 7881 → no answer; a STUN binding request to UDP 3478 → no answer in 5 s (M19b Q10).
+- Between the servers: from the main server, with its `app.env`, `RoomServiceClient.listRooms()` at `https://live.aaksharkul.com` → 0 rooms in 159 ms (the keys match); from the live server, an unsigned POST to `https://aaksharkul.com/api/webhooks/live` → 401.
+- Locally: `bash -n infra/bootstrap.sh` → ok; `caddy.live.json` parses.
+- A person checks, after M19b Q10: a live class from two browsers, one on a network that blocks UDP.

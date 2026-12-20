@@ -137,7 +137,7 @@ Never commit `.env*`, a secret, `node_modules`, uploaded files, or a fixture wit
 
 When the owner says "deploy", follow `infra/README.md` → Deploying: the checks, `git push origin main`, then the
 server's deploy log until it says `deployed <commit>`. The servers and how to reach them are in `infra/servers.local.md`
-(on the owner's laptop only). Live classes, their relay and files run on a server of their own.
+(on the owner's laptop only). Live classes and their relay run on a server of their own (`--live`).
 
 ## When you are unsure
 
