@@ -34,6 +34,11 @@ export type BankRow = {
 
 export type BankPage = {
   canEdit: boolean;
+  // M20b (TST-03, J8): without a course, whether this is the workspace's shared bank; whether the viewer may look at
+  // the shared one (anyone who makes tests, and `bank.manage`) and copy their own questions into it (`bank.manage`).
+  shared: boolean;
+  seesShared: boolean;
+  copiesToShared: boolean;
   // The course's title, or null for the viewer's own bank.
   courseTitle: string | null;
   cos: { id: string; code: string; statement: string }[];
@@ -149,8 +154,12 @@ export async function getBank(offeringId: string | undefined, filter: BankFilter
     : [];
   const codeOf = new Map(cos.map((co) => [co.id, co.code]));
   const level = (name: Difficulty) => levels.find((l) => l._id === name)?.n ?? 0;
+  const own = !offeringId;
   return {
     canEdit: bank.canEdit,
+    shared: 'shared' in bank.filter,
+    seesShared: own && (viewer.permissions.has('tests.create') || viewer.permissions.has('bank.manage')),
+    copiesToShared: 'ownerId' in bank.filter && viewer.permissions.has('bank.manage'),
     courseTitle: course?.title ?? null,
     languages: runner.languages.map(({ key, label }) => ({ key, label })),
     cos,

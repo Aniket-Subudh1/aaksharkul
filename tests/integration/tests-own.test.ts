@@ -527,10 +527,13 @@ describe('the shared question bank (TST-03)', () => {
 
     await signInAs(teacher);
     const shared = await getBank(undefined, { bank: 'shared' }, 1);
-    expect(shared.canEdit).toBe(false);
+    // The page: the shared bank, which they may look at, without the right to change it or copy into it.
+    expect(shared).toMatchObject({ canEdit: false, shared: true, seesShared: true, copiesToShared: false });
     expect(shared.rows.map((row) => row.id)).toContain(bankItemId);
     // Their own bank is another: the shared question is not in it.
-    expect((await getBank(undefined, {}, 1)).rows.map((row) => row.id)).not.toContain(bankItemId);
+    const mine = await getBank(undefined, {}, 1);
+    expect(mine.rows.map((row) => row.id)).not.toContain(bankItemId);
+    expect(mine).toMatchObject({ shared: false, seesShared: true, copiesToShared: false });
     expect(await saveBankItem({ ...question('Mine'), shared: 'true' })).toMatchObject({ code: 'FORBIDDEN' });
     expect(await deleteBankItem({ bankItemId, shared: 'true' })).toMatchObject({ code: 'FORBIDDEN' });
     // Without `shared` the id is looked for in their own bank, where it is not.
@@ -546,6 +549,7 @@ describe('the shared question bank (TST-03)', () => {
     const keeper = await makeUser({ presets: ['admin'] });
     await signInAs(keeper);
     await saveBankItem(question(`Own ${++n}`));
+    expect(await getBank(undefined, {}, 1)).toMatchObject({ shared: false, copiesToShared: true });
     const own = await BankItem.findOne({ ownerId: keeper._id }).sort({ _id: -1 }).lean();
     expect(await copyToShared({ 'bankItemIds[]': [String(own?._id)] })).toEqual({ ok: true, data: { added: 1 } });
     const copy = await BankItem.findOne({ shared: true, createdBy: keeper._id }).sort({ _id: -1 }).lean();
@@ -580,6 +584,8 @@ describe('the shared question bank (TST-03)', () => {
     ).toMatchObject({ ok: true });
     const built = await Assessment.findById(aid, { sections: 1 }).lean();
     expect(built?.sections[0]?.draw?.from).toBe('shared');
+    // The builder says which bank the section draws from.
+    expect((await getBuilder(aid)).sections[0]?.draw).toMatchObject({ from: 'shared', count: 1 });
     // The draw finds its question in the shared bank: publishing would refuse a bank too small.
     expect(await publishAssessment({ assessmentId: aid })).toMatchObject({ ok: true });
   });

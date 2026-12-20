@@ -82,6 +82,7 @@ import {
   type AttemptPolicy,
   type CountsToward,
   type Difficulty,
+  type DrawFrom,
   type ItemType,
   type ProctorEvent,
   type RunStatus,
@@ -716,6 +717,8 @@ export function teacherItemOf(item: AnyItem): TeacherItem {
 export type BuilderSection = SectionSummary & {
   passage: RichTextDoc | null;
   draw: {
+    // M20b (J8): a standalone test's own bank, or the workspace's shared one.
+    from: DrawFrom;
     count: number;
     easy: number;
     medium: number;
@@ -854,6 +857,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
         passage: docOf(doc.sections[i].passage),
         draw: draw
           ? {
+              from: draw.from,
               count: draw.count,
               easy: draw.easy,
               medium: draw.medium,

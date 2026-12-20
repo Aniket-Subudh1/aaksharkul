@@ -54,6 +54,7 @@ import { ModeChip, STATE_LABEL } from '@/components/assessment-lists';
 import { BloomChip } from '@/components/bloom-chip';
 import { Choice, Several } from '@/components/choice';
 import { CopyButton } from '@/components/copy-button';
+import { FilterForm } from '@/components/filter-form';
 import { DialogStep, FormDialog } from '@/components/form-dialog';
 import { InviteToTest } from '@/components/invite-to-test';
 import { MoreOptions } from '@/components/more-options';
@@ -111,6 +112,8 @@ const Search = z.object({
   // The "Add from the bank" dialog's own search (TP-05).
   bq: z.string().trim().max(80).optional().catch(undefined),
   btopic: z.string().trim().max(60).optional().catch(undefined),
+  // M20b (J8): a standalone test's picker shows the workspace's shared bank in place of one's own.
+  bfrom: z.enum(['shared']).optional().catch(undefined),
   tab: z.enum(['settings', 'share']).optional().catch(undefined),
 });
 
@@ -136,7 +139,7 @@ export async function AssessmentBuilder({
 }) {
   await connection();
   const { offeringId, aid } = await params;
-  const { new: open, bq, btopic, tab: asked } = Search.parse(await searchParams);
+  const { new: open, bq, btopic, bfrom, tab: asked } = Search.parse(await searchParams);
   const tab = asked ?? tabOf(open);
   const b = await getBuilder(aid);
   if (b.offeringId !== (offeringId ?? null)) notFound();
@@ -167,7 +170,9 @@ export async function AssessmentBuilder({
   const fixing =
     b.canEdit && b.locked && open?.startsWith('fix-') ? a.items.find((item) => item.id === open.slice(4)) : undefined;
   const picking =
-    editQuestions && open === 'bank' ? await pickFromBank(b.offeringId, types, { q: bq, topic: btopic }) : null;
+    editQuestions && open === 'bank'
+      ? await pickFromBank(b.offeringId, types, { q: bq, topic: btopic, shared: !course && bfrom === 'shared' })
+      : null;
   const sectionTitle = new Map(b.sections.map((section) => [section.id, section.title]));
   // TP-10: the AI drafts into a test only before it is published, and only the kinds of question it uses.
   const aiTypes = DRAFT_TYPES.filter((type) => MODE_ITEM_TYPES[a.mode].includes(type));
@@ -593,7 +598,16 @@ export async function AssessmentBuilder({
           aiReady={b.aiReady}
         />
       )}
-      {picking && <BankPicker key={`${bq}-${btopic}`} b={b} rows={picking} base={base} bq={bq} />}
+      {picking && (
+        <BankPicker
+          key={`${bfrom}-${bq}-${btopic}`}
+          b={b}
+          rows={picking}
+          base={base}
+          bq={bq}
+          shared={!course && bfrom === 'shared'}
+        />
+      )}
     </>
   );
 }
@@ -1250,7 +1264,10 @@ function Sections({ b, editable, here }: { b: Builder; editable: boolean; here: 
                   </span>
                   {draw && (
                     <>
-                      <span className={chip}>{draw.count} drawn from the bank</span>
+                      <span className={chip}>
+                        {draw.count} drawn from{' '}
+                        {b.offeringId ? 'the bank' : draw.from === 'shared' ? 'the shared bank' : 'your bank'}
+                      </span>
                       <span className={chip}>
                         {mix ? `Easy ${draw.easy}% · medium ${draw.medium}% · hard ${draw.hard}%` : 'Any level'}
                       </span>
@@ -1357,9 +1374,21 @@ function SectionDialog({
       </DialogStep>
       <DialogStep n={2}>
         <p className="text-muted-foreground text-sm">
-          Each person can get their own questions from {b.offeringId ? 'the course’s' : 'your'} bank, besides the
+          Each person can get their own questions from {b.offeringId ? 'the course’s bank' : 'a bank'}, besides the
           section’s own. Only questions marked automatically are drawn.
         </p>
+        {/* M20b (J8): a standalone test draws from one's own bank or the workspace's shared one. */}
+        {!b.offeringId && (
+          <Choice
+            name="drawFrom"
+            label="Draw from"
+            options={[
+              { value: 'own', label: 'Your bank' },
+              { value: 'shared', label: 'The shared bank' },
+            ]}
+            defaultValue={draw?.from ?? 'own'}
+          />
+        )}
         <Field name="drawCount" label="How many to draw" hint="Leave it empty to draw none.">
           <NumberInput name="drawCount" min={1} max={ASSESSMENT_LIMITS.items} defaultValue={draw?.count ?? ''} />
         </Field>
@@ -1436,36 +1465,65 @@ function SectionDialog({
 }
 
 // TP-05: questions copied from the bank into this test (its course's bank, or the owner's own for a standalone test).
-function BankPicker({ b, rows, base, bq }: { b: Builder; rows: BankRow[]; base: string; bq: string | undefined }) {
+function BankPicker({
+  b,
+  rows,
+  base,
+  bq,
+  shared,
+}: {
+  b: Builder;
+  rows: BankRow[];
+  base: string;
+  bq: string | undefined;
+  shared: boolean;
+}) {
   return (
     <FormDialog
       openParam="bank"
       size="wide"
       icon={<PageIcon name="bank" className="size-8" />}
       title="Add from the bank"
-      description={`Copies questions from ${b.offeringId ? 'the course’s' : 'your'} bank into this test. Changing them here leaves the bank as it is.`}
+      description={`Copies questions from ${b.offeringId ? 'the course’s' : shared ? 'the shared' : 'your'} bank into this test. Changing them here leaves the bank as it is.`}
       preface={
-        (bq || rows.length === BANK_LIMITS.pick) && (
-          <Form action={base} scroll={false} className="flex gap-2">
-            <input type="hidden" name="new" value="bank" />
-            <Input
-              type="search"
-              name="bq"
-              defaultValue={bq}
-              placeholder="Search the whole bank"
-              aria-label="Search the whole bank"
-            />
-            <Button type="submit" variant="outline">
-              Search
-            </Button>
-          </Form>
-        )
+        <>
+          {/* M20b (J8): one's own bank, or the workspace's shared one. */}
+          {!b.offeringId && (
+            <FilterForm action={base}>
+              <input type="hidden" name="new" value="bank" />
+              <Choice
+                name="bfrom"
+                label="Bank"
+                none="Mine"
+                options={[{ value: 'shared', label: 'Shared' }]}
+                defaultValue={shared ? 'shared' : ''}
+              />
+            </FilterForm>
+          )}
+          {(bq || rows.length === BANK_LIMITS.pick) && (
+            <Form action={base} scroll={false} className="flex gap-2">
+              <input type="hidden" name="new" value="bank" />
+              {shared && <input type="hidden" name="bfrom" value="shared" />}
+              <Input
+                type="search"
+                name="bq"
+                defaultValue={bq}
+                placeholder="Search the whole bank"
+                aria-label="Search the whole bank"
+              />
+              <Button type="submit" variant="outline">
+                Search
+              </Button>
+            </Form>
+          )}
+        </>
       }
       action={addFromBank}
       submitLabel="Add questions"
       successMessage="Questions added."
     >
       <input type="hidden" name="assessmentId" value={b.assessment.id} />
+      {shared && <input type="hidden" name="shared" value="true" />}
       {b.sections.length > 0 && (
         <Choice
           name="sectionId"
