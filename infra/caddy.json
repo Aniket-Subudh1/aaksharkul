@@ -1,13 +1,10 @@
 {
   "apps": {
     "tls": {
-      "certificates": {
-        "automate": ["live.aaksharkul.com", "turn.aaksharkul.com"]
-      },
       "automation": {
         "policies": [
           {
-            "subjects": ["live.aaksharkul.com", "turn.aaksharkul.com", "www.aaksharkul.com"]
+            "subjects": ["www.aaksharkul.com"]
           },
           {
             "subjects": ["*.aaksharkul.com"],
@@ -27,55 +24,6 @@
         "main": {
           "listen": [":443"],
           "routes": [
-            {
-              "match": [
-                {
-                  "tls": {
-                    "sni": ["turn.aaksharkul.com"]
-                  }
-                }
-              ],
-              "handle": [
-                {
-                  "handler": "tls"
-                },
-                {
-                  "handler": "proxy",
-                  "upstreams": [
-                    {
-                      "dial": ["127.0.0.1:5349"]
-                    }
-                  ]
-                }
-              ]
-            },
-            {
-              "match": [
-                {
-                  "tls": {
-                    "sni": ["live.aaksharkul.com"]
-                  }
-                }
-              ],
-              "handle": [
-                {
-                  "handler": "tls",
-                  "connection_policies": [
-                    {
-                      "alpn": ["http/1.1"]
-                    }
-                  ]
-                },
-                {
-                  "handler": "proxy",
-                  "upstreams": [
-                    {
-                      "dial": ["127.0.0.1:7880"]
-                    }
-                  ]
-                }
-              ]
-            },
             {
               "match": [
                 {

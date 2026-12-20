@@ -36,6 +36,9 @@ yarn-error.log*
 .env*
 !.env.example
 
+# what is only for this laptop: the servers' addresses and keys (infra/servers.local.md)
+*.local.md
+
 # vercel
 .vercel
 

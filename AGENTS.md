@@ -133,6 +133,12 @@ Refs: WSP-07, WSP-08
 
 Never commit `.env*`, a secret, `node_modules`, uploaded files, or a fixture with real people's data. Nothing is pushed until the owner asks: a push to `main` redeploys the test server.
 
+## Deploying
+
+When the owner says "deploy", follow `infra/README.md` → Deploying: the checks, `git push origin main`, then the
+server's deploy log until it says `deployed <commit>`. The servers and how to reach them are in `infra/servers.local.md`
+(on the owner's laptop only). Live classes, their relay and files run on a server of their own.
+
 ## When you are unsure
 
 **Ask. Do not guess.** Record the question in the Open questions table in `docs/PROGRESS.md`, tag it `@owner` (the owner decides) or `@dev`, and continue with the parts that are not blocked. A question raised early costs a message; a wrong assumption costs a customer's marks or money.

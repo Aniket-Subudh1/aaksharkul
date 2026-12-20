@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# M19b (EDG-08): makes a fresh Ubuntu server (24.04 or later, as root) an Aaksharkul server, or brings an existing one
-# back in line: firewall, SSH by key only, a capped journal, swap for the build, Node, Redis, Caddy with the layer-4
-# module, the app's user and folders, two web processes, the worker and the deploy timer. `--live` adds LiveKit, the
-# paid extra. Every step checks first, so it can be run again at any time. Read infra/README.md before the first run.
+# M19b (EDG-08): makes a fresh Ubuntu 24.04 or later, or Debian 13, server (as root) an Aaksharkul server, or brings an
+# existing one back in line: firewall, SSH by key only, a capped journal, swap for the build, Node, Redis, Caddy with
+# the layer-4 module, the app's user and folders, two web processes, the worker and the deploy timer. `--live` adds
+# LiveKit, the paid extra. Every step checks first, so it can be run again at any time. Read infra/README.md first.
 set -euo pipefail
 NODE_VERSION=24.22.0
 # MongoDB's dump tools, and its server for the weekly restore check only (never run as a service); the same version as
@@ -74,6 +74,8 @@ if ! caddy list-modules 2>/dev/null | grep -qx layer4; then
   apt-get install -yq caddy
   caddy add-package github.com/mholt/caddy-l4
   apt-mark hold caddy
+  # The Caddy that apt started has no layer-4 module, so a reload alone would refuse caddy.json.
+  systemctl restart caddy
 fi
 install -m 644 "$here/caddy.json" /etc/caddy/caddy.json
 install -D -m 644 "$here/caddy.service.d/json.conf" /etc/systemd/system/caddy.service.d/json.conf

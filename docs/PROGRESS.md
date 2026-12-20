@@ -24,7 +24,7 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
-| M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
+| M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5). Left: T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written, its full re-run and the load run not done (see its entry); the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. Left: T11, 5,000 starts in a minute, and the browser suite |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
@@ -68,14 +68,15 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Q13 | The proxy in front of the test server overwrites `X-Forwarded-Host` and sets the client's address from `CF-Connecting-IP` | @dev | In M19b T8, for the main site's host (EDG-01) | the limits that count by network |
 | M19 Q14 | How long the student app stays signed in (12 hours today) | @owner | 30 days, as on an address, when the app adds sign-in by code | the app's release |
 | M19 Q15 | The milestone deletes `admin/integrations`, but it holds the workspace's GitHub and exam-section settings, which have no other home until M20's Settings | @dev | Settled in M20 T17: GitHub, the exam section and the workspace's own failed work (M19-A13) are sections of `/settings`, and the page is deleted | — |
-| M19 Q16 | The test server's Redis has no worker reading its mail queue: e-mails waiting there since 12 Oct 2026, a password reset for a real person among them, go out when one starts. Dev left it on 17 Dec 2026 for Squarely's Valkey. Delete the waiting mail jobs first? | @owner | Yes, before any worker reads that Redis | the M19 deploy |
+| M19 Q16 | The test server's Redis has no worker reading its mail queue: e-mails waiting there since 12 Oct 2026, a password reset for a real person among them, go out when one starts. Dev left it on 17 Dec 2026 for Squarely's Valkey. Delete the waiting mail jobs first? On 21 Dec 2026 that Valkey (the laptop's `.env`) held five, one of 12 Oct and four of 17 Dec 2026; the main server does not read it | @owner | Yes, before any worker reads that Redis | any worker pointed at it |
 | M19 Q17 | The integration and browser suites need a Redis and Mailpit of their own: they wipe their data, so they can never use production. Since local ones are not to be used, where do they run? | @owner | Settled 17 Dec 2026: "yes use local for tests only" (the local MongoDB, Redis and Mailpit); the dev server stays on production | — |
 | M19 Q18 | The load bar (300 pages a second, p95 under 800 ms) is not met on the development laptop since M19: a page costs about 10 ms of server time where M18's cost about half, and the laptop, shared with the browser and the dev server, tops out near 200–265 a second whatever the number of processes. Measure on a quiet machine or the server, cut what a page costs (most of it is rendering pages of 150–260 KB), or accept the measured limit in writing? | @owner | Settled 17 Dec 2026: met after M19b T1 and T2, on this laptop: 300 a second for ten minutes, p95 33 ms, none failed (M19b T3) | — |
 | M19 Q9 | A standalone test is its owners' alone, so an Admin no longer sees or edits a teacher's. Keep? | @owner | Settled 17 Dec 2026: `tests.manage`, helpers and a shared question bank, in M20b (TST-03) | — |
 | M19b Q1 | The Cloudflare account: an R2 bucket for files and one for copies with their tokens, a token that may clear the cache, the origin certificate, the proxy turned on for the main site | @owner | Create them, or give a token that may | M19b T8 to T11 |
 | M19b Q2 | The next push replaces twelve indexes on the Atlas database (the index sync drops the retired names and builds the new ones; M19b T1's last entry names them). A minute without their uniqueness while each is rebuilt | @owner | Yes, with the next push | the next push |
 | M19b Q3 | Who gets the alerts, and how | @owner | E-mail and a push to the owner's phone from a free uptime service | M19b T11 |
-| M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Yes, at a quiet hour, with the deploy timer stopped and the current files kept beside the new | M19b T12's deploy under load; T8 |
+| M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Settled 21 Dec 2026: the old server is gone, and the main server that replaced it was set up with `infra/` | — |
+| M19b Q9 | The main server uses Redis of its own. Move to the Aiven Valkey of the laptop's `.env` instead? Nine other apps share its 297 MB, it keeps no AOF, a round trip takes 34 ms, and its `bull:mail` holds five old mails (M19 Q16); its database 1 is empty | @owner | Keep the server's own; if the Valkey, its database 1 | — |
 | M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
 | M19b Q8 | The database user's password was printed in the conversation of 18 Dec 2026 (M19b T10's entry). Change it in Atlas, and the address on the server and in the laptop's `.env` and `.env.local`? | @owner | Yes, now; put the new address in `/etc/aaksharkul/pending.env` as `MONGODB_URI_NEW` | — |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -1997,3 +1998,40 @@ Asked by Aniket: "do it", of the four things T10 had left out against the mock-u
 - `npm run build` → exit 0. `npm run check:bundle` → exit 0, "404 files scanned for 4 names and 6 secret values; clean".
 - In a browser, by hand, on the browser tests' database: the student's Home at 1440 (December 2026 from a Tuesday; the 19th next, the 27th to come, the 6th taken, the 20th ringed) and at 390 (no calendar); My results at 1440 and 390. Add tests with eleven draft copies of a test added to that database: ten on page 1, one ticked, page 2 lists it under "Chosen on other pages", one more ticked, both added; the search "paper 7" finds one. Copy to the shared bank with the sample imported twice more (15 of their own): a question ticked on each page, the shared bank went from 2 to 4. Who takes it for a test at 1440 and 390 and for a series at 1440 ("1 group: 1 student").
 - The browser tests' database now also holds those eleven tests, two more in the series, the imported questions and the copies: run `npm run db:seed:e2e` before the browser suite.
+
+### 2026-12-21 · M19b, the app on a server of its own · Claude Code
+
+Asked by Aniket: "just deploy the lms … i will provide another vm for video stuff", then "keep everything in the local when i say deploy and any agent it will deploy … turn files and live will be deployed in other server".
+
+**Created**
+- `infra/caddy.json`: the main server's names only (`aaksharkul.com`, `www.`, the addresses). The routes and certificates of `live.` and `turn.` go with LiveKit to the media server.
+- `infra/bootstrap.sh`: Caddy is restarted once its layer-4 module is added. The Caddy that apt starts has no such module and refused `caddy.json` on the reload at the end, where the first run stopped. Debian 13 is named beside Ubuntu.
+- `infra/README.md`: **The servers** (main, and media to come) and **Deploying**, the steps any agent follows when the owner says "deploy"; a new server may be Debian 13, and a disk grown later is put to use with `growpart` and `resize2fs`.
+- `AGENTS.md`: **Deploying**, pointing at the README.
+- `.gitignore`: `*.local.md`. `infra/servers.local.md` holds the servers' addresses and how to reach them, and stays on the owner's laptop (the repository is public).
+- Documents: M19b §19 (Q5 settled, Q9 new); §2 and §3 here.
+- On the server (Google Cloud, Mumbai, Debian 13, 2 vCPU, 3.8 GB): the disk grown to 30 GB; `/etc/aaksharkul/app.env` written; `bootstrap.sh` run; first deploy `8726f4b`.
+
+**Not done**
+- The media server (LiveKit, its relay, files) waits for its VM. Live classes fail until then, and `live.aaksharkul.com` still names the old server's address.
+- `/etc/aaksharkul/backup.env` (a database user that may only read): no copies of the database are made yet.
+- `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`: a deploy does not clear the edge ("edge not set up").
+- The browser suite and a load run against the server.
+
+**Assumptions**
+- The server uses the old test server's database (Atlas `test`) and bucket (`aaksharkul-files`). The database held two workspaces and no attempts, so M20b's paper stored once needed no reseed (M20b §13).
+- Redis is the server's own, as `infra/` sets it up. The Aiven Valkey offered on 21 Dec 2026 was tested and is not used (M19b Q9).
+
+**Open questions** — M19b Q9 (§3).
+
+**Files** — `.gitignore`, `AGENTS.md`, `infra/{README.md,bootstrap.sh,caddy.json}`, `docs/milestones/M19b-edge.md`, this file.
+
+**Verification**
+- On the server: `growpart /dev/sda 1 && resize2fs /dev/sda1` → `/` 30G. `bootstrap.sh`'s first run stopped at `systemctl reload-or-restart caddy` ("unknown module: layer4"); after `systemctl restart caddy` and the fix, run again → "done". Then `node -v` v24.22.0; `mongodump --version` 100.16.1 and `mongod --version` v8.0.40 (the Ubuntu 24.04 builds run on Debian 13); Redis `maxmemory-policy noeviction`, `appendonly yes`; swap 8G; `caddy list-modules` lists `layer4`; `ufw status` allows 22, 80 and 443.
+- `journalctl -u aaksharkul-deploy`: compiled in 3.3 min, the index sync passed (Atlas lets the server in), "deployed 8726f4b"; 15 min of CPU, a peak of 3.2 GB with 366 MB of swap.
+- `curl -s https://aaksharkul.com/api/health` → `{"ok":true,"mongo":"up","redis":"up","mongoMs":4,"redisMs":2}`. `/` and `/sign-in` → 307 to `/login`; `/login` → 200, "Sign in"; `www.` → 308 to the main site; http → 308 to https; the certificate is Let's Encrypt's.
+- `https://demo-university.aaksharkul.com/login` through Cloudflare → 200; Caddy obtained its certificate at the first visit (9 s). Afterwards 1.1–2.0 s through Cloudflare, 0.24 s straight to the server. `demo.aaksharkul.com` → 525, as no workspace has that address.
+- Atlas `test`, read only: 2 workspaces, 0 attempts, 0 papers.
+- The Valkey, with `redis-cli` on the server, its password never printed: PING; `INFO` (Valkey 8.1.13, 297 MB, `noeviction`, `aof_enabled:0`, 34 clients); key names by prefix; the queue counts of `mail`, `compute`, `media` and `sync`; `DBSIZE` of database 1 → 0. The file holding its address was removed from the server after.
+- Locally: `bash -n infra/bootstrap.sh` → ok; `caddy.json` parses. No app code changed since `8726f4b`, whose checks are in the entry before this one.
+- A person checks: signing in at `https://aaksharkul.com/login` and on an address, and that a mail (a sign-in code) arrives.
