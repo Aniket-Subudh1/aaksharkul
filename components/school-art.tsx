@@ -8,7 +8,10 @@ import tileUniversity from '@/public/art/tile-university.webp';
 import university from '@/public/art/university.webp';
 import walls from '@/public/art/walls.webp';
 import { cn } from '@/lib/cn';
-import type { WorkspaceKind } from '@/lib/schemas/modules';
+import type { WorkspaceKind, WorkspaceUses } from '@/lib/schemas/modules';
+import tileBoth from '@/public/art/tile-both.webp';
+import tileCourses from '@/public/art/tile-courses.webp';
+import tileTests from '@/public/art/tile-tests.webp';
 
 // Aaksharkul's own artwork (17 Dec 2026, rendered by scripts/art/school.py): a school on a ruled notebook, built as its
 // owner signs up, then one building for each kind of workspace. `board` is where the camera saw the top left corner of
@@ -100,3 +103,26 @@ export function WorkspaceTile({
     </span>
   );
 }
+
+// M20b (TST-01, J1): what a workspace is for, chosen when it is made (sign-up's last step and the switcher's "Create a
+// workspace") and changed by its Owner in Settings: each answer's words and its picture of the school (scripts/art).
+export const USES: readonly { value: WorkspaceUses; title: string; line: string; art: StaticImageData }[] = [
+  {
+    value: 'both',
+    title: 'Courses and tests',
+    line: 'Lessons, live classes, quizzes and tests. You can sell them.',
+    art: tileBoth,
+  },
+  {
+    value: 'courses',
+    title: 'Only courses',
+    line: 'Lessons, live classes and the quizzes inside them. No separate tests.',
+    art: tileCourses,
+  },
+  {
+    value: 'tests',
+    title: 'Only tests',
+    line: 'Tests and test series, nothing about courses. You can sell them too.',
+    art: tileTests,
+  },
+];

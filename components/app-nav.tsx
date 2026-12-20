@@ -21,7 +21,7 @@ import { IntentLink } from '@/components/intent-link';
 import { LinkSpinner } from '@/components/link-spinner';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { SchoolArt, WorkspaceTile } from '@/components/school-art';
-import { NamedSchool, SchoolNaming, WorkspaceNameInput } from '@/components/school-board';
+import { NamedSchool, SchoolNaming, UsesChoice, WorkspaceNameInput } from '@/components/school-board';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -329,7 +329,7 @@ function CreateWorkspace({ open, onOpenChange }: { open: boolean; onOpenChange: 
             <div className="grid gap-2.5 pr-6">
               <DialogTitle className="font-display text-[1.625rem] leading-tight">Create a workspace</DialogTitle>
               <DialogDescription className="text-[0.9375rem] leading-relaxed">
-                A separate place with its own courses, people and settings.
+                A separate place with its own people and settings.
               </DialogDescription>
             </div>
             <ActionForm
@@ -344,6 +344,7 @@ function CreateWorkspace({ open, onOpenChange }: { open: boolean; onOpenChange: 
               <Field name="name" label="Workspace name">
                 <WorkspaceNameInput className="h-12 rounded-xl" />
               </Field>
+              <UsesChoice hint="You can change this later in Settings." />
             </ActionForm>
           </div>
         </SchoolNaming>

@@ -2,7 +2,8 @@
 
     blender -b --factory-startup -P scripts/art/school.py -- <scene> [samples]
 
-Scenes: plot, walls, individual, institute, university, and tile-individual, tile-institute, tile-university.
+Scenes: plot, walls, individual, institute, university, and tile-individual, tile-institute, tile-university; M20b (20 Dec
+2026): tile-both, tile-courses and tile-tests, the pictures of what a workspace is for (an exam's desks and clock).
 Each writes public/art/<scene>.webp. It also prints where the camera saw the name board (shares of the picture's width
 and height: the top left, top right and bottom left corners), which components/school-art.tsx repeats.
 """
@@ -349,6 +350,44 @@ def house(stage, ox=0.75, oy=0.7):
                 )
 
 
+# M20b: a desk set for an exam, with its paper, a pencil and a stool, and a standing clock at ten.
+def desk(x, y, rot=0.0):
+    c, s_ = math.cos(rot), math.sin(rot)
+    P = lambda px, py, pz: (x + px * c - py * s_, y + px * s_ + py * c, pz)
+    box((1.0, 0.62, 0.08), P(0, 0, 0.72), WHITE, 0.025, (0, 0, rot))
+    box((1.04, 0.66, 0.04), P(0, 0, 0.67), SAFF, 0.015, (0, 0, rot))
+    for dx in (-0.42, 0.42):
+        for dy in (-0.24, 0.24):
+            rod(P(dx, dy, 0), P(dx, dy, 0.66), 0.035, WOOD)
+    # The paper, three ruled lines on it, and a pencil beside it.
+    box((0.46, 0.34, 0.012), P(-0.08, -0.02, 0.77), PAGE, 0.004, (0, 0, rot + 0.12))
+    for k in range(3):
+        box((0.32, 0.018, 0.004), P(-0.08, 0.08 - k * 0.075, 0.778), LINE, 0, (0, 0, rot + 0.12))
+    rod(P(0.26, -0.18, 0.79), P(0.3, 0.16, 0.79), 0.022, SAFF)
+    cyl(0.02, 0.06, P(0.258, -0.2, 0.79), INK, (math.pi / 2, 0, rot - 0.12), v=12, r2=0.002)
+    # The stool behind it.
+    cyl(0.2, 0.07, P(0, 0.62, 0.44), PEACH, v=32, bevel=0.02)
+    for a in (0.6, 2.2, 3.8, 5.4):
+        rod(P(math.cos(a) * 0.13, 0.62 + math.sin(a) * 0.13, 0), P(math.cos(a) * 0.15, 0.62 + math.sin(a) * 0.15, 0.42), 0.025, WOOD)
+
+
+def clock(x, y, r=0.5, rot=0.0):
+    rod((x - 0.3, y + 0.05, 0), (x - 0.12, y + 0.05, r + 0.7), 0.035, WOOD)
+    rod((x + 0.3, y + 0.05, 0), (x + 0.12, y + 0.05, r + 0.7), 0.035, WOOD)
+    rod((x, y + 0.55, 0), (x, y + 0.1, r + 0.6), 0.035, WOOD)
+    cyl(r + 0.07, 0.1, (x, y, r + 1.0), SAFF, (math.pi / 2, 0, rot), v=48, bevel=0.02)
+    cyl(r, 0.12, (x, y - 0.01, r + 1.0), WHITE, (math.pi / 2, 0, rot), v=48)
+    z = r + 1.0
+    for i in range(12):
+        a = i * math.pi / 6
+        box((0.03, 0.02, 0.09 if i % 3 == 0 else 0.05), (x + math.sin(a) * r * 0.8, y - 0.075, z + math.cos(a) * r * 0.8), INK, 0, (0, -a, 0))
+    # Ten o'clock: the short hand up and to the left, the long hand at twelve.
+    a = -math.pi / 3
+    rod((x, y - 0.085, z), (x + math.sin(a) * r * 0.48, y - 0.085, z + math.cos(a) * r * 0.48), 0.026, INK)
+    rod((x, y - 0.09, z), (x, y - 0.09, z + r * 0.74), 0.018, INK)
+    ball(0.04, (x, y - 0.1, z), DEEP)
+
+
 def block(ox, oy, w, d, floors, cols, fh=0.85, m=WHITE):
     H_ = floors * fh
     box((w, d, H_), (ox, oy, 0.2 + H_ / 2), m, 0.04)
@@ -458,6 +497,20 @@ elif what == 'university':
     tree(3.4, -2.0, 0.42)
 elif what == 'tile-individual':
     house(3, 0, 0.6)
+elif what == 'tile-courses':
+    house(3, 0, 0.6)
+    easel(-3.05, -1.55, 0.3)
+elif what == 'tile-tests':
+    box((4.6, 2.9, 0.16), (0.2, 0.35, -0.08), WHITE, 0.05)
+    for x, y in [(-1.2, -0.45), (0.3, -0.45), (-1.2, 0.95), (0.3, 0.95)]:
+        desk(x, y)
+    clock(1.75, 0.75, 0.5)
+elif what == 'tile-both':
+    house(3, 0.4, 1.6)
+    box((5.1, 1.9, 0.12), (0.4, -1.65, -0.06), PAGE, 0.04)
+    easel(-2.75, -0.2, 0.3)
+    for x in (-0.75, 1.55):
+        desk(x, -1.95)
 elif what == 'tile-institute':
     institute()
 elif what == 'tile-university':
@@ -467,7 +520,14 @@ elif what == 'tile-university':
 az, el = math.radians(30), math.radians(27)
 thumb = what.startswith('tile-')
 tgt = Vector(
-    {'tile-individual': (0, 0.1, 1.75), 'tile-institute': (0.4, 0.4, 1.6), 'tile-university': (0.1, 0.3, 1.55)}.get(
+    {
+        'tile-individual': (0, 0.1, 1.75),
+        'tile-institute': (0.4, 0.4, 1.6),
+        'tile-university': (0.1, 0.3, 1.55),
+        'tile-courses': (-0.6, 0.1, 1.6),
+        'tile-tests': (0.35, 0.5, 0.8),
+        'tile-both': (0.2, 0.0, 1.4),
+    }.get(
         what, (0, 0, 1.35)
     )
 )
@@ -478,7 +538,14 @@ sc.collection.objects.link(co)
 co.location = tgt + d * 30
 co.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
 cam.type = 'ORTHO'
-cam.ortho_scale = {'tile-individual': 7.0, 'tile-institute': 6.0, 'tile-university': 8.1}.get(what, 11.8)
+cam.ortho_scale = {
+    'tile-individual': 7.0,
+    'tile-institute': 6.0,
+    'tile-university': 8.1,
+    'tile-courses': 8.6,
+    'tile-tests': 7.6,
+    'tile-both': 9.6,
+}.get(what, 11.8)
 sc.camera = co
 not thumb and bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, -0.71))
 g = bpy.context.object

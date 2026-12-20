@@ -9,7 +9,7 @@ import { ActionForm, Field } from '@/components/action-form';
 import { AUTH_ART, AUTH_INPUT, AuthHeading, AuthScreen, AuthSkeleton } from '@/components/auth-screen';
 import { PasswordInput } from '@/components/password-input';
 import { SchoolArt } from '@/components/school-art';
-import { NamedSchool, SchoolNaming, WorkspaceNameInput } from '@/components/school-board';
+import { NamedSchool, SchoolNaming, UsesChoice, WorkspaceNameInput } from '@/components/school-board';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getViewer } from '@/lib/auth/session';
@@ -168,7 +168,7 @@ async function NameWorkspace() {
     <SchoolNaming>
       <AuthScreen
         top={<Progress step={3} />}
-        strip="h-80"
+        strip="h-28 md:h-64"
         art={<NamedSchool {...AUTH_ART} />}
         words={['Open', 'the doors.']}
       >
@@ -179,6 +179,7 @@ async function NameWorkspace() {
           <Field name="name" label="Workspace name">
             <WorkspaceNameInput className={AUTH_INPUT} />
           </Field>
+          <UsesChoice hint="You can change this later in Settings." />
         </ActionForm>
       </AuthScreen>
     </SchoolNaming>

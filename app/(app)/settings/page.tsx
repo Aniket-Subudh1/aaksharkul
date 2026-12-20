@@ -1,10 +1,11 @@
 import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import { z } from 'zod';
 import { requestGithubSync } from '../courses/[offeringId]/projects/actions';
-import { changeAddress, deleteWorkspace, renameWorkspace, retryJob, saveBrand, saveLogo } from './actions';
+import { changeAddress, deleteWorkspace, renameWorkspace, retryJob, saveBrand, saveLogo, setUses } from './actions';
 import { BrandFields, SignInPicture, type Look } from './brand-fields';
 import { SettingsSection } from './forms';
 import { PolicySection } from './policy-section';
@@ -17,7 +18,8 @@ import { PageHeader } from '@/components/page-header';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { PageSkeleton } from '@/components/page-skeleton';
 import { PictureDrop } from '@/components/picture-drop';
-import { WorkspaceTile } from '@/components/school-art';
+import { USES, WorkspaceTile } from '@/components/school-art';
+import { UsesChoice } from '@/components/school-board';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,7 +30,7 @@ import { listAudit } from '@/lib/data/audit';
 import { getBrand } from '@/lib/data/brand';
 import { getGithub, listExamRuns, listFailedJobs, type ExamRun } from '@/lib/data/integrations';
 import { whatIsInside } from '@/lib/data/workspaces';
-import { settingsOn } from '@/lib/domain/modules';
+import { settingsOn, usesOf } from '@/lib/domain/modules';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
 import { SETTINGS } from '@/lib/schemas/settings';
@@ -166,7 +168,7 @@ async function WorkspaceSection({ viewer }: { viewer: Viewer }) {
     <Section
       icon={<PageIcon name="settings" className="size-8" />}
       title="Workspace"
-      description="Its name, as your students and colleagues see it."
+      description="Its name, and what it is for."
       action={
         <FormDialog
           trigger={editButton}
@@ -185,6 +187,7 @@ async function WorkspaceSection({ viewer }: { viewer: Viewer }) {
     >
       <Rows>
         <Row label="Name">{name}</Row>
+        <UsesRow viewer={viewer} />
         {inside && (
           <Row
             label="Delete workspace"
@@ -219,6 +222,53 @@ async function WorkspaceSection({ viewer }: { viewer: Viewer }) {
         )}
       </Rows>
     </Section>
+  );
+}
+
+// M20b (TST-01, J1 step 3): what the workspace is for, as a picture and its words; the Owner changes it. Taking courses
+// or tests away is refused, in the modal, while students are in a course or a test is open (`setUses`).
+function UsesRow({ viewer }: { viewer: Viewer }) {
+  const uses = usesOf(viewer.workspace?.modules ?? []);
+  const shown = USES.find((use) => use.value === uses);
+  const owner = viewer.membership?.presets.includes('owner');
+  return (
+    <Row
+      label="What you do here"
+      action={
+        owner && (
+          <FormDialog
+            trigger={
+              <Button variant="outline" size="sm">
+                Change
+              </Button>
+            }
+            openParam="uses"
+            icon={<PageIcon name="settings" className="size-8" />}
+            title="What you do here"
+            description="Nothing is deleted: what goes out of sight comes back when you change this again."
+            action={setUses}
+            submitLabel="Save changes"
+            successMessage="Saved."
+          >
+            <UsesChoice defaultValue={uses ?? 'both'} label="Choose one" />
+          </FormDialog>
+        )
+      }
+    >
+      {shown ? (
+        <span className="flex items-center gap-3">
+          <span className="bg-brand-soft grid size-10 shrink-0 place-items-center rounded-xl">
+            <Image src={shown.art} alt="" sizes="40px" className="size-[88%] object-contain" />
+          </span>
+          <span className="grid">
+            <span className="font-medium">{shown.title}</span>
+            <span className="text-muted-foreground text-sm">{shown.line}</span>
+          </span>
+        </span>
+      ) : (
+        'Neither courses nor tests'
+      )}
+    </Row>
   );
 }
 
