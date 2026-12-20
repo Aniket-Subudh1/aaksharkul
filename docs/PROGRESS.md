@@ -76,7 +76,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b Q2 | The next push replaces twelve indexes on the Atlas database (the index sync drops the retired names and builds the new ones; M19b T1's last entry names them). A minute without their uniqueness while each is rebuilt | @owner | Yes, with the next push | the next push |
 | M19b Q3 | Who gets the alerts, and how | @owner | E-mail and a push to the owner's phone from a free uptime service | M19b T11 |
 | M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Settled 21 Dec 2026: the old server is gone, and the main server that replaced it was set up with `infra/` | — |
-| M19b Q9 | The main server uses Redis of its own. Move to the Aiven Valkey of the laptop's `.env` instead? Nine other apps share its 297 MB, it keeps no AOF, a round trip takes 34 ms, and its `bull:mail` holds five old mails (M19 Q16); its database 1 is empty | @owner | Keep the server's own; if the Valkey, its database 1 | — |
+| M19b Q9 | The main server uses Redis of its own. Move to the Aiven Valkey of the laptop's `.env` instead? Nine other apps share its 297 MB, it keeps no AOF, a round trip takes 34 ms, and its `bull:mail` holds five old mails (M19 Q16); its database 1 is empty | @owner | Settled 21 Dec 2026: the Valkey ("its fine it just use it"), its database 1 | — |
 | M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
 | M19b Q8 | The database user's password was printed in the conversation of 18 Dec 2026 (M19b T10's entry). Change it in Atlas, and the address on the server and in the laptop's `.env` and `.env.local`? | @owner | Yes, now; put the new address in `/etc/aaksharkul/pending.env` as `MONGODB_URI_NEW` | — |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -2035,3 +2035,26 @@ Asked by Aniket: "just deploy the lms … i will provide another vm for video st
 - The Valkey, with `redis-cli` on the server, its password never printed: PING; `INFO` (Valkey 8.1.13, 297 MB, `noeviction`, `aof_enabled:0`, 34 clients); key names by prefix; the queue counts of `mail`, `compute`, `media` and `sync`; `DBSIZE` of database 1 → 0. The file holding its address was removed from the server after.
 - Locally: `bash -n infra/bootstrap.sh` → ok; `caddy.json` parses. No app code changed since `8726f4b`, whose checks are in the entry before this one.
 - A person checks: signing in at `https://aaksharkul.com/login` and on an address, and that a mail (a sign-in code) arrives.
+
+### 2026-12-21 · M19b, the queues on the owner's Valkey · Claude Code
+
+Asked by Aniket: "use this redis if it works", then, told why it was not used, "its fine it just use it" (M19b Q9).
+
+**Created**
+- On the main server: `REDIS_URL` names the Aiven Valkey's database 1; the settings before are kept beside as `app.env.before-valkey`. Database 1 because database 0 holds the five old mails of M19 Q16, which a worker there would send, and the keys of nine other apps. The server's own Redis still runs, idle.
+- `infra/README.md` (the servers); M19b Q9 settled here and in M19b §19.
+
+**Not done**
+- The five old mails in database 0 are not deleted (M19 Q16 is still the owner's).
+
+**Assumptions**
+- The Valkey keeps no AOF and its 297 MB are shared, so a job written just before it fails can be lost, and our queues stop taking jobs if the other apps fill it. Accepted with the owner's answer.
+
+**Open questions** — none new.
+
+**Files** — `infra/README.md`, `docs/milestones/M19b-edge.md`, this file.
+
+**Verification**
+- After `deployed 2f4b638`: the settings line replaced on the server (one `REDIS_URL='rediss://…'`), the worker and the two web processes restarted one at a time, each waited for. `/api/health` on 3100 → `"redis":"up","redisMs":16`; on 3101 → `"redisMs":130`; through the site → `"redisMs":18`; `/login` → 200. The worker logged "worker started" with its four queues.
+- On the Valkey, read with `redis-cli`, no password printed: database 1 holds 32 keys, among them 7 schedules of `compute` and 1 of `sync`; database 0's `bull:mail:wait` still holds 5.
+- Not checked: a mail sent through the queue on the Valkey.

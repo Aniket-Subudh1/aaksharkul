@@ -30,7 +30,7 @@ Since 21 Dec 2026 (the owner's word) the app has a server of its own, and live c
 
 | Server | Runs | Names |
 |---|---|---|
-| main | Caddy, the two web processes, the worker, Redis, the deploy timer, the database's copies | `aaksharkul.com`, `www.`, `*.aaksharkul.com` |
+| main | Caddy, the two web processes, the worker, the deploy timer, the database's copies; Redis, idle since 21 Dec 2026, when the queues moved to an Aiven Valkey (M19b Q9) | `aaksharkul.com`, `www.`, `*.aaksharkul.com` |
 | media (to come) | LiveKit, its TURN relay, files | `live.`, `turn.`, `files.aaksharkul.com` |
 
 The server that ran all of these until 20 Dec 2026 no longer answers. Their addresses, SSH users and keys, and what is
