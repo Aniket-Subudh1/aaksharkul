@@ -68,7 +68,7 @@ async function Check({ params }: { params: PageProps<'/v/[code]'>['params'] }) {
       <dl className="grid grid-cols-2 gap-2">
         {[
           ['Code', parsed.success ? parsed.data : code],
-          ['Course', found.course ?? 'Standalone test'],
+          ...(found.course ? [['Course', found.course]] : []),
         ].map(([label, value]) => (
           <div key={label} className="bg-card ring-border/70 grid content-start gap-0.5 rounded-md p-2.5 ring-1">
             <dt className="text-muted-foreground text-xs">{label}</dt>
