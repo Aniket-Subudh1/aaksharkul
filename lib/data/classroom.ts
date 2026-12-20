@@ -17,6 +17,7 @@ import {
 import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
+import { takesAnyTest } from '@/lib/data/assessments';
 import { db } from '@/lib/db';
 import { getContent } from '@/lib/data/content';
 import { escapeRegex } from '@/lib/data/courses';
@@ -48,7 +49,6 @@ import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { Submission } from '@/lib/models/submission';
 import { Term } from '@/lib/models/term';
-import { TestGrant } from '@/lib/models/test-grant';
 import { User } from '@/lib/models/user';
 import { ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
 import type { EngagementBand, EngagementTrend } from '@/lib/schemas/engagement';
@@ -234,18 +234,17 @@ export type HomeSummary = {
 };
 
 // M19 §6.4, §7.9: what the viewer does in this workspace, for Home and the menu: teaches or assists in a course, is
-// enrolled in one, or has a test a share link let them into. Read once per request.
+// enrolled in one, or has a test to take (M20b: given to them in any way, not only by a link). Read once per request.
 export const getViewerFacts = cache(async (): Promise<{ teaches: boolean; learns: boolean; takesTests: boolean }> => {
   const viewer = await requireViewer('member');
   await db();
-  const me = new Types.ObjectId(viewer.id);
   const staff = new Types.ObjectId(viewer.staffId);
   const [teaches, learns, takesTests] = await Promise.all([
     // A student's session at an address teaches nothing (`staffId` is nobody's): no read for it.
     viewer.learner ? null : Offering.exists({ $or: [{ facultyIds: staff }, { assistantIds: staff }] }),
     // The list Home and My courses read anyway, once a request.
     enrolledOfferingIds(viewer.id),
-    TestGrant.exists({ userId: me }),
+    takesAnyTest(viewer),
   ]);
   return { teaches: Boolean(teaches), learns: learns.length > 0, takesTests: Boolean(takesTests) };
 });

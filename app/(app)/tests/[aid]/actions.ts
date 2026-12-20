@@ -6,7 +6,7 @@ import { action } from '@/lib/action';
 import { requireManage } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
 import type { StoredCorrection } from '@/lib/data/attempts';
-import { correctable, storedCorrection } from '@/lib/data/corrections';
+import { correctable, correctionEffect, storedCorrection } from '@/lib/data/corrections';
 import { assertUnlocked } from '@/lib/data/offerings';
 import { recountMarks } from '@/lib/data/questions';
 import { studentsNamed } from '@/lib/data/test-people';
@@ -187,6 +187,9 @@ export const giveChance = action({ input: GiveChance, can: 'member' }, async (in
   refresh();
   return { people: userIds.length, groups: groupIds.length };
 });
+
+// J4 step 2: what putting a question right would change, before it is done. Nothing is written.
+export const previewCorrection = action({ input: CorrectItem, can: 'member' }, async (input) => correctionEffect(input));
 
 // A second chance taken back, while nobody has started under it: what someone did in it is theirs.
 export const takeBackChance = action({ input: ChanceRef, can: 'member' }, async (input, viewer) => {

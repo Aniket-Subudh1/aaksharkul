@@ -23,6 +23,7 @@ import {
   TimerIcon,
   WarningIcon,
   WifiSlashIcon,
+  WrenchIcon,
 } from '@phosphor-icons/react/ssr';
 import type { Icon } from '@phosphor-icons/react';
 import { startAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
@@ -38,7 +39,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { getAssessmentPage, type AssessmentPage } from '@/lib/data/assessments';
 import { assessmentPath } from '@/lib/domain/test-links';
-import { formatDateTime, formatDue, formatDuration, MODE_LABEL, ordinal, statusTone } from '@/lib/format';
+import { formatDate, formatDateTime, formatDue, formatDuration, MODE_LABEL, ordinal, statusTone } from '@/lib/format';
 
 type StudentPage = Extract<AssessmentPage, { view: 'student' }>;
 
@@ -453,6 +454,21 @@ function Results({ page }: { page: StudentPage }) {
                       </>
                     )}
                   </p>
+                  {/* M20b (TST-04, the owner's Q3): a question put right always says so, with the reason. */}
+                  {item.corrected && (
+                    <p className="text-primary bg-primary/8 ml-9 flex gap-2 rounded-md px-3 py-2 text-[0.8125rem]">
+                      <WrenchIcon className="mt-0.5 size-4 shrink-0" />
+                      <span>
+                        Put right on {formatDate(item.corrected.at)}
+                        {item.corrected.kind === 'full'
+                          ? ', everyone was given its marks'
+                          : item.corrected.kind === 'leave_out'
+                            ? ', and it no longer counts'
+                            : ''}
+                        : {item.corrected.reason}
+                      </span>
+                    </p>
+                  )}
                   {item.explanation && (
                     <div className="bg-muted/60 ml-9 flex gap-2 rounded-md p-3">
                       <InfoIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />

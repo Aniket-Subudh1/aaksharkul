@@ -84,6 +84,9 @@ const filledIn = (body: HTMLElement | null) => {
     : '';
 };
 
+// The step a modal in steps shows now, for a part that does its work when its step opens (M20b: Put it right's preview).
+export const useDialogStep = () => use(Step);
+
 // One step of a modal in two or three (UX-05, `FormDialog`'s `steps`). Every step's fields stay in the form, so they go
 // together and Back loses nothing.
 export function DialogStep({ n, children }: { n: number; children: ReactNode }) {

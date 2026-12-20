@@ -330,6 +330,7 @@ const TABLE: Record<string, Entry> = {
   },
   'assessments.toStudentItem': { skip: pure },
   'assessments.stateOf': { skip: pure },
+  'assessments.takesAnyTest': { a: async () => assessments.takesAnyTest(await viewer()) },
   'assessments.papersInMemory': { b: (c) => assessments.papersInMemory()([id(c.B.paper)]) },
   'assessments.ownPaperId': { b: (c) => assessments.ownPaperId(id(c.B.assessment), new Date()) },
   'assessments.publishAssessmentRecord': {

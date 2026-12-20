@@ -3,6 +3,7 @@ import Link from 'next/link';
 import Form from 'next/form';
 import { notFound } from 'next/navigation';
 import {
+  ArrowCounterClockwiseIcon,
   ArrowLeftIcon,
   CalendarPlusIcon,
   CheckCircleIcon,
@@ -21,6 +22,7 @@ import {
   SparkleIcon,
   TrashIcon,
   WarningIcon,
+  WrenchIcon,
   XIcon,
 } from '@phosphor-icons/react/ssr';
 import QRCode from 'qrcode';
@@ -44,7 +46,8 @@ import {
 } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { copyToBank } from '@/app/(app)/tests/bank/actions';
 import { createLink, deleteLink, giveTest, setHelpers, setLinkActive } from '@/app/(app)/tests/actions';
-import { giveChance, takeBackChance } from '@/app/(app)/tests/[aid]/actions';
+import { correctItem, giveChance, takeBackChance, takeBackCorrection } from '@/app/(app)/tests/[aid]/actions';
+import { CorrectionPreview } from '@/components/correction-preview';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { AiDraftDialog } from '@/components/ai-draft-dialog';
 import { ModeChip, STATE_LABEL } from '@/components/assessment-lists';
@@ -69,6 +72,7 @@ import { TabNav } from '@/components/tab-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { requireViewer } from '@/lib/auth/session';
 import { getBuilder, type Builder, type BuilderSection, type TeacherItem } from '@/lib/data/assessments';
@@ -77,6 +81,7 @@ import { listGroups, type GroupRow } from '@/lib/data/groups';
 import type { Person } from '@/lib/data/meetings';
 import { listLinks, type ShareLink } from '@/lib/data/test-links';
 import { listChances, namedPeople, whoTakes, type WhoTakes } from '@/lib/data/test-people';
+import { correctionKinds } from '@/lib/domain/corrections';
 import { PAPERS_CAP } from '@/lib/domain/papers';
 import { plainText } from '@/lib/domain/rich-text';
 import {
@@ -158,6 +163,9 @@ export async function AssessmentBuilder({
   const types = MODE_ITEM_TYPES[a.mode].filter((type) => type !== 'code' || b.has.lab);
   const newType = types.find((type) => type === editing);
   const editingSection = open?.startsWith('section-') ? b.sections.find((s) => s.id === open.slice(8)) : undefined;
+  // M20b (TST-04): the question being put right.
+  const fixing =
+    b.canEdit && b.locked && open?.startsWith('fix-') ? a.items.find((item) => item.id === open.slice(4)) : undefined;
   const picking =
     editQuestions && open === 'bank' ? await pickFromBank(b.offeringId, types, { q: bq, topic: btopic }) : null;
   const sectionTitle = new Map(b.sections.map((section) => [section.id, section.title]));
@@ -555,6 +563,9 @@ export async function AssessmentBuilder({
           ai={b.aiReady}
         />
       )}
+      {fixing && open && (
+        <PutItRightDialog key={open} b={b} item={fixing} n={a.items.indexOf(fixing) + 1} openParam={open} />
+      )}
       {editQuestions && (open === 'section' || editingSection) && (
         <SectionDialog key={open} b={b} section={editingSection} openParam={open ?? 'section'} />
       )}
@@ -594,6 +605,7 @@ function QuestionRow({
   section: string | null;
 }) {
   const codes = item.coIds.flatMap((id) => b.cos.find((co) => co.id === id)?.code ?? []);
+  const corrected = b.corrections.find((c) => c.itemId === item.id);
   const how =
     item.type === 'text' || item.type === 'file'
       ? item.rubric
@@ -634,6 +646,14 @@ function QuestionRow({
           )}
           {section && <span className="text-muted-foreground text-xs">{section} ·</span>}
           <span className="text-muted-foreground text-xs">{how}</span>
+          {corrected && (
+            <span
+              className="bg-primary/8 text-primary rounded-sm px-1.5 py-px text-[0.6875rem] font-medium"
+              title={corrected.reason}
+            >
+              Put right · {CORRECTION_LABEL[corrected.kind]}
+            </span>
+          )}
         </div>
       </div>
       <span className="text-[0.8125rem] font-medium whitespace-nowrap tabular-nums">
@@ -660,6 +680,26 @@ function QuestionRow({
               ? ([
                   { kind: 'link', label: 'Edit', href: here(`item-${item.id}`), icon: <PencilSimpleIcon /> },
                   { kind: 'moves' },
+                ] as const)
+              : []),
+            // M20b (TST-04, J4): once anyone has started, a wrong key is put right here, and taken back.
+            ...(b.locked && !corrected
+              ? ([{ kind: 'link', label: 'Put it right', href: here(`fix-${item.id}`), icon: <WrenchIcon /> }] as const)
+              : []),
+            ...(b.locked && corrected
+              ? ([
+                  {
+                    kind: 'action',
+                    label: 'Take this back',
+                    icon: <ArrowCounterClockwiseIcon />,
+                    action: takeBackCorrection,
+                    fields: { assessmentId: b.assessment.id, itemId: item.id },
+                    confirm: {
+                      title: `Take back the correction of question ${n}?`,
+                      message: 'Everyone is marked again as before, and told if their total changes.',
+                      confirmLabel: 'Take it back',
+                    },
+                  },
                 ] as const)
               : []),
             {
@@ -2020,6 +2060,133 @@ function ChanceDialog({ aid, groups, released }: { aid: string; groups: GroupRow
       <Field name="reason" label="Reason">
         <Input name="reason" maxLength={ASSESSMENT_LIMITS.reason} autoComplete="off" placeholder="Was ill on the day" />
       </Field>
+    </FormDialog>
+  );
+}
+
+// --- M20b (TST-04, J4): putting a question right, in two steps ---
+
+const CORRECTION_LABEL = { answer: 'another answer', full: 'marks to everyone', leave_out: 'left out' } as const;
+
+function PutItRightDialog({ b, item, n, openParam }: { b: Builder; item: TeacherItem; n: number; openParam: string }) {
+  const kinds = correctionKinds(item.type, item.drawn);
+  const max = b.assessment.maxMarks;
+  const key = item.key;
+  const right = key && 'optionIds' in key ? key.optionIds : [];
+  const options = (item.options ?? []).map((o) => ({ value: o.id, label: o.text || 'Untitled option' }));
+  return (
+    <FormDialog
+      openParam={openParam}
+      icon={<WrenchIcon />}
+      title={`Put question ${n} right`}
+      description="Everyone who handed it in is marked again. Your students see why."
+      steps={2}
+      action={correctItem}
+      submitLabel="Mark everyone again"
+      successMessage="Marking everyone again. Totals that change are updated in a minute."
+    >
+      <input type="hidden" name="assessmentId" value={b.assessment.id} />
+      <input type="hidden" name="itemId" value={item.id} />
+      <DialogStep n={1}>
+        <p className="bg-muted/60 rounded-md px-3 py-2.5 text-[0.9375rem]">
+          <b className="font-semibold">{n}.</b> {plain(item.prompt)}
+        </p>
+        <div className="group/fix grid gap-5">
+          <Choice
+            name="kind"
+            label="What is wrong?"
+            options={[
+              ...(kinds.includes('answer')
+                ? [{ value: 'answer', label: 'The right answer is another, or more than one is right', flag: true }]
+                : []),
+              { value: 'full', label: 'Give everyone the marks', detail: 'Also to those who left it' },
+              ...(kinds.includes('leave_out')
+                ? [
+                    {
+                      value: 'leave_out',
+                      label: 'Leave the question out',
+                      detail: `The test is then out of ${max - item.maxMarks} marks instead of ${max}`,
+                    },
+                  ]
+                : []),
+            ]}
+            defaultValue={kinds[0]}
+          />
+          {kinds.includes('answer') && (
+            <div className="hidden gap-4 group-has-[[data-flag]:is(:checked,[data-state=checked])]/fix:grid">
+              {(item.type === 'mcq' || item.type === 'msq') && (
+                <Several
+                  name="optionIds[]"
+                  label={item.type === 'mcq' ? 'Any of these is right' : 'The right options'}
+                  options={options}
+                  defaultValue={right}
+                />
+              )}
+              {item.type === 'ordering' &&
+                right.map((id, i) => (
+                  <Field key={id} name="optionIds[]" label={`Step ${i + 1}`}>
+                    <NativeSelect name="optionIds[]" defaultValue={id}>
+                      {options.map((o) => (
+                        <NativeSelectOption key={o.value} value={o.value}>
+                          {o.label}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                ))}
+              {item.type === 'true_false' && key && 'truth' in key && (
+                <Choice
+                  name="truth"
+                  label="The right answer"
+                  options={[
+                    { value: 'true', label: 'True' },
+                    { value: 'false', label: 'False' },
+                  ]}
+                  defaultValue={String(key.truth)}
+                />
+              )}
+              {item.type === 'numeric' && key && 'value' in key && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field name="value" label="The right number">
+                    <Input name="value" inputMode="decimal" defaultValue={String(key.value)} />
+                  </Field>
+                  <Field name="tolerance" label="Either side of it">
+                    <Input name="tolerance" inputMode="decimal" defaultValue={String(key.tolerance)} />
+                  </Field>
+                </div>
+              )}
+              {item.type === 'fill_blank' &&
+                (item.blanks ?? []).map((accepted, i) => (
+                  <Field key={i} name="accepted[]" label={`Blank ${i + 1}`} hint="Every answer it takes, split by |">
+                    <Input name="accepted[]" defaultValue={accepted.join('|')} />
+                  </Field>
+                ))}
+              {item.type === 'matching' &&
+                (item.pairs ?? []).map((pair) => (
+                  <Field key={pair.id} name="rightIds[]" label={pair.left}>
+                    <NativeSelect name="rightIds[]" defaultValue={pair.rightId}>
+                      {(item.pairs ?? []).map((p) => (
+                        <NativeSelectOption key={p.rightId} value={p.rightId}>
+                          {p.right}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                ))}
+            </div>
+          )}
+        </div>
+        <Field name="reason" label="Why? (your students see this)">
+          <Textarea name="reason" rows={2} required minLength={3} maxLength={ASSESSMENT_LIMITS.reason} />
+        </Field>
+      </DialogStep>
+      <DialogStep n={2}>
+        <CorrectionPreview step={2} />
+        <p className="text-muted-foreground text-[0.8125rem] leading-relaxed">
+          Each student whose total changes is told, with your reason, once results are out. Ranks are worked out again,
+          and each changed hand-in is written in the activity log. You can take this back from the same menu.
+        </p>
+      </DialogStep>
     </FormDialog>
   );
 }

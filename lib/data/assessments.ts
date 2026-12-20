@@ -390,6 +390,14 @@ const takeable = cache(async (viewer: Viewer): Promise<QueryFilter<AssessmentDoc
   ];
 });
 
+// M20b (TST-02): whether someone has any standalone test to take here, for their menu: given to them in any way, or
+// already attempted. Drafts do not count.
+export async function takesAnyTest(viewer: Viewer): Promise<boolean> {
+  if (!viewerHas(viewer, 'tests')) return false;
+  await db();
+  return Boolean(await Assessment.exists({ offeringId: null, status: { $ne: 'draft' }, $or: await takeable(viewer) }));
+}
+
 // TP-02, M20b (TST-02, TST-03): the Tests page. Staff see the standalone tests they made or help with, and with
 // `tests.manage` every one of the workspace, with who joined and handed in. Everyone else, and staff who ask, see the
 // tests they may take: given to everyone, to one of their groups, to them by name or through a link, through a
@@ -763,6 +771,8 @@ export type Builder = {
   missingCos: number[];
   aiDrafts: number[];
   counts: { handedIn: number; toGrade: number; inProgress: number };
+  // M20b (TST-04): the questions put right, by their id (a drawn one by its bank question's), what was done and why.
+  corrections: { itemId: string; kind: CorrectionKind; reason: string; at: Date }[];
 };
 
 // T4: the builder for whoever teaches the class; a head of department reads it with no controls.
@@ -876,6 +886,12 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     results: rulesOf(doc),
     missingCos: credit ? items.flatMap((item, i) => (item.coIds.length === 0 ? [i + 1] : [])) : [],
     aiDrafts: doc.items.flatMap((item, i) => (item.aiDraft ? [i + 1] : [])),
+    corrections: (doc.corrections ?? []).map((c) => ({
+      itemId: String(c.itemId),
+      kind: c.kind,
+      reason: c.reason,
+      at: c.at,
+    })),
     counts: { handedIn: n('submitted') + n('graded'), toGrade: n('submitted'), inProgress: n('in_progress') },
   };
 }

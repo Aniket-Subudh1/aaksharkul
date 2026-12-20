@@ -68,7 +68,7 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
       <Section
         icon={<PageIcon name="tests" className="size-8" />}
         title="My tests"
-        description="Tests a link has let you into. Open one to check your device and start when it opens."
+        description="The tests given to you. Open one to check your device and start when it opens."
       >
         {showPicker && (
           <FilterForm action="/tests" submitLabel="Show">
@@ -82,7 +82,7 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
           page={page}
           query={query}
           path="/tests"
-          empty="No tests yet. Open the link you were sent to join one."
+          empty="No tests yet. Those your teacher gives you appear here."
         />
       </Section>
     );

@@ -8,7 +8,7 @@ import { createWorkspace } from '@/app/(auth)/signup/actions';
 import { assessmentAccess } from '@/lib/auth/access';
 import { listTests } from '@/lib/data/assessments';
 import { getBank } from '@/lib/data/bank';
-import { listMyOfferings } from '@/lib/data/classroom';
+import { getViewerFacts, listMyOfferings } from '@/lib/data/classroom';
 import { getSeries, listSeries } from '@/lib/data/series';
 import { getTestHome } from '@/lib/data/test-home';
 import { whoTakes } from '@/lib/data/test-people';
@@ -335,6 +335,19 @@ describe('Home where there are only tests (TST-01)', () => {
     // Someone given nothing has an empty Home, not somebody else's.
     await signInAs(other);
     expect(await getTestHome()).toEqual({ side: 'student', open: [], coming: [], results: [], series: [] });
+  });
+});
+
+describe('the menu’s Tests for a student (TST-02)', () => {
+  it('shows Tests to a student given a test by a group, and not to one given none', async () => {
+    const teacher = await makeUser({ presets: ['teacher'] });
+    const [given, other] = await Promise.all([makeUser(), makeUser()]);
+    const batch = await group(given);
+    await mock(teacher, { givenTo: { groupIds: [batch._id] } });
+    await signInAs(given);
+    expect((await getViewerFacts()).takesTests).toBe(true);
+    await signInAs(other);
+    expect((await getViewerFacts()).takesTests).toBe(false);
   });
 });
 
