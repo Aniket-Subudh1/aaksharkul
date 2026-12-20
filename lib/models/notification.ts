@@ -1,5 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
+import type { ModuleKey } from '@/lib/schemas/modules';
 
 // Each milestone adds the kinds it creates.
 export const NOTIFICATION_KINDS = [
@@ -34,6 +35,36 @@ export const NOTIFICATION_KINDS = [
   'test.corrected',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
+// The modules each kind comes from: the Notifications filter lists a kind where one of them is on. M20b (Q9): results
+// and the day before a hand-in come from a course's assessment or from a test on its own.
+export const NOTICE_MODULES: Record<NotificationKind, readonly ModuleKey[]> = {
+  'plan.requested': ['structure'],
+  'plan.published': ['structure'],
+  'live.scheduled': ['live'],
+  'live.changed': ['live'],
+  'live.cancelled': ['live'],
+  'live.started': ['live'],
+  'meeting.invited': ['live'],
+  'meeting.changed': ['live'],
+  'meeting.cancelled': ['live'],
+  'meeting.started': ['live'],
+  'assessment.published': ['assessments'],
+  'assessment.dueSoon': ['assessments', 'tests'],
+  'results.published': ['assessments', 'tests'],
+  'bank.drafted': ['ai'],
+  'task.assigned': ['projects'],
+  'gradeSheet.published': ['evaluation'],
+  'announcement.posted': ['courses'],
+  'course.enrolled': ['courses'],
+  'notice.posted': ['core'],
+  'question.asked': ['courses'],
+  'question.answered': ['courses'],
+  'video.ready': ['courses'],
+  'test.given': ['tests'],
+  'test.tomorrow': ['tests'],
+  'test.corrected': ['tests'],
+};
 
 const notificationSchema = new Schema(
   {

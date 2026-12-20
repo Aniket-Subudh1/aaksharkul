@@ -9,12 +9,15 @@ import { assessmentAccess } from '@/lib/auth/access';
 import { listTests } from '@/lib/data/assessments';
 import { getBank } from '@/lib/data/bank';
 import { getViewerFacts, listMyOfferings } from '@/lib/data/classroom';
+import { listMySchools } from '@/lib/data/learning';
+import { listMyNotifications, unreadCount } from '@/lib/data/notifications';
+import { getMember } from '@/lib/data/people';
 import { getSeries, listSeries } from '@/lib/data/series';
 import { getTestHome } from '@/lib/data/test-home';
 import { whoTakes } from '@/lib/data/test-people';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
-import { effectiveModules, usesOf } from '@/lib/domain/modules';
+import { effectiveModules, usesOf, withUses } from '@/lib/domain/modules';
 import { parseIstLocal, tomorrowFromEvening } from '@/lib/domain/time';
 import { env } from '@/lib/env';
 import { formatTime } from '@/lib/format';
@@ -22,6 +25,7 @@ import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Group } from '@/lib/models/group';
 import { Membership } from '@/lib/models/membership';
+import { Notification, type NotificationKind } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestSeries } from '@/lib/models/test-series';
@@ -348,6 +352,38 @@ describe('the menu’s Tests for a student (TST-02)', () => {
     expect((await getViewerFacts()).takesTests).toBe(true);
     await signInAs(other);
     expect((await getViewerFacts()).takesTests).toBe(false);
+  });
+});
+
+// M20b Q8 (settled with the mock-ups, 20 Dec 2026): hidden while courses are off, back with them.
+describe('what is about courses, where there are none', () => {
+  it('leaves out notices about courses, the courses on My learning and those in the People panel', async () => {
+    const admin = await makeUser({ presets: ['admin'] });
+    const student = await makeUser();
+    const offering = await makeOffering();
+    await enroll(offering._id, student._id);
+    const notice = (kind: NotificationKind) =>
+      Notification.create({ userId: student._id, kind, title: kind, href: '/home', expiresAt: at(24) });
+    await Promise.all([notice('course.enrolled'), notice('results.published'), notice('test.given')]);
+    const schoolOf = async () => (await listMySchools()).schools.find((s) => s.slug === `test-${TEST_WORKSPACE_ID}`);
+
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: withUses(stored, 'tests') } });
+    await signInAs(student);
+    expect((await listMyNotifications(1)).rows.map((row) => row.kind).sort()).toEqual([
+      'results.published',
+      'test.given',
+    ]);
+    expect(await unreadCount()).toBe(2);
+    expect((await schoolOf())?.courses).toBeNull();
+    await signInAs(admin);
+    expect(await getMember(String(student._id))).toMatchObject({ courses: [], courseCount: 0 });
+
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: stored } });
+    await signInAs(student);
+    expect((await listMyNotifications(1)).total).toBe(3);
+    expect((await schoolOf())?.courses).toEqual([offering.title]);
+    await signInAs(admin);
+    expect(await getMember(String(student._id))).toMatchObject({ courseCount: 1 });
   });
 });
 

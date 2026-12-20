@@ -8,35 +8,34 @@ import { cn } from '@/lib/cn';
 import type { NotificationRow } from '@/lib/data/notifications';
 import { formatShortDate, formatTime } from '@/lib/format';
 import type { NotificationKind } from '@/lib/models/notification';
-import type { ModuleKey } from '@/lib/schemas/modules';
 
-// What each kind is called, its picture, and the module it comes from.
-export const NOTICE: Record<NotificationKind, { label: string; icon: PageIconName; module: ModuleKey }> = {
-  'plan.requested': { label: 'Course plan needed', icon: 'plan', module: 'structure' },
-  'plan.published': { label: 'Course plan published', icon: 'plan', module: 'structure' },
-  'live.scheduled': { label: 'Live class scheduled', icon: 'live', module: 'live' },
-  'live.changed': { label: 'Live class changed', icon: 'session', module: 'live' },
-  'live.cancelled': { label: 'Live class cancelled', icon: 'missing', module: 'live' },
-  'live.started': { label: 'Live class started', icon: 'live', module: 'live' },
-  'meeting.invited': { label: 'Meeting invitation', icon: 'meetings', module: 'live' },
-  'meeting.changed': { label: 'Meeting changed', icon: 'meetings', module: 'live' },
-  'meeting.cancelled': { label: 'Meeting cancelled', icon: 'missing', module: 'live' },
-  'meeting.started': { label: 'Meeting started', icon: 'meetings', module: 'live' },
-  'assessment.published': { label: 'New assessment', icon: 'evaluation', module: 'assessments' },
-  'assessment.dueSoon': { label: 'Due soon', icon: 'deadline', module: 'assessments' },
-  'results.published': { label: 'Results published', icon: 'results', module: 'assessments' },
-  'bank.drafted': { label: 'AI drafts', icon: 'sparkle', module: 'ai' },
-  'task.assigned': { label: 'Project task', icon: 'task', module: 'projects' },
-  'gradeSheet.published': { label: 'Grade sheet published', icon: 'results', module: 'evaluation' },
-  'announcement.posted': { label: 'Announcement', icon: 'notifications', module: 'courses' },
-  'course.enrolled': { label: 'Added to a course', icon: 'courses', module: 'courses' },
-  'notice.posted': { label: 'Notice', icon: 'envelope', module: 'core' },
-  'question.asked': { label: 'New question', icon: 'chat', module: 'courses' },
-  'question.answered': { label: 'Question answered', icon: 'chat', module: 'courses' },
-  'video.ready': { label: 'Video ready', icon: 'lessons', module: 'courses' },
-  'test.given': { label: 'New test', icon: 'evaluation', module: 'tests' },
-  'test.tomorrow': { label: 'Test tomorrow', icon: 'deadline', module: 'tests' },
-  'test.corrected': { label: 'Marks changed', icon: 'results', module: 'tests' },
+// What each kind is called, and its picture.
+export const NOTICE: Record<NotificationKind, { label: string; icon: PageIconName }> = {
+  'plan.requested': { label: 'Course plan needed', icon: 'plan' },
+  'plan.published': { label: 'Course plan published', icon: 'plan' },
+  'live.scheduled': { label: 'Live class scheduled', icon: 'live' },
+  'live.changed': { label: 'Live class changed', icon: 'session' },
+  'live.cancelled': { label: 'Live class cancelled', icon: 'missing' },
+  'live.started': { label: 'Live class started', icon: 'live' },
+  'meeting.invited': { label: 'Meeting invitation', icon: 'meetings' },
+  'meeting.changed': { label: 'Meeting changed', icon: 'meetings' },
+  'meeting.cancelled': { label: 'Meeting cancelled', icon: 'missing' },
+  'meeting.started': { label: 'Meeting started', icon: 'meetings' },
+  'assessment.published': { label: 'New assessment', icon: 'evaluation' },
+  'assessment.dueSoon': { label: 'Due soon', icon: 'deadline' },
+  'results.published': { label: 'Results published', icon: 'results' },
+  'bank.drafted': { label: 'AI drafts', icon: 'sparkle' },
+  'task.assigned': { label: 'Project task', icon: 'task' },
+  'gradeSheet.published': { label: 'Grade sheet published', icon: 'results' },
+  'announcement.posted': { label: 'Announcement', icon: 'notifications' },
+  'course.enrolled': { label: 'Added to a course', icon: 'courses' },
+  'notice.posted': { label: 'Notice', icon: 'envelope' },
+  'question.asked': { label: 'New question', icon: 'chat' },
+  'question.answered': { label: 'Question answered', icon: 'chat' },
+  'video.ready': { label: 'Video ready', icon: 'lessons' },
+  'test.given': { label: 'New test', icon: 'evaluation' },
+  'test.tomorrow': { label: 'Test tomorrow', icon: 'deadline' },
+  'test.corrected': { label: 'Marks changed', icon: 'results' },
 };
 
 // One of another workspace opens as a page load, through the switch (notifications/open/route.ts).

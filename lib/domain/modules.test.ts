@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  aboutCourses,
   assessmentModule,
   effectiveModules,
   hrefOn,
@@ -107,6 +108,21 @@ describe('what a workspace is for', () => {
       'tests',
       'batches',
     ]);
+  });
+});
+
+// M20b (Q8): where a workspace has no courses, a notice is hidden when every module it comes from needs courses.
+describe('aboutCourses', () => {
+  it.each([
+    ['a course enrolment', ['courses'], true],
+    ['a new course assessment', ['assessments'], true],
+    ['a grade sheet', ['evaluation'], true],
+    ['results, of a quiz or of a test', ['assessments', 'tests'], false],
+    ['a test given', ['tests'], false],
+    ['a live class or meeting', ['live'], false],
+    ['a workspace notice', ['core'], false],
+  ] as const)('%s → %s', (_, from, hidden) => {
+    expect(aboutCourses(from)).toBe(hidden);
   });
 });
 

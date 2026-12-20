@@ -151,6 +151,8 @@ export type MyWorkspace = {
   learns: boolean;
   // In the switcher's list: not one where they only learn or only take a test.
   listed: boolean;
+  // M20b (Q8): whether it runs courses; where it does not, what is about courses is not shown.
+  courses: boolean;
 };
 
 // M19 (WSP-03, §10.3): the active workspaces an account is an active member of, the one used last first. Read once per
@@ -168,7 +170,7 @@ export const workspacesOf = cache(async (userId: string): Promise<MyWorkspace[]>
     const [spaces, roles] = await Promise.all([
       Workspace.find(
         { _id: { $in: memberships.map((m) => m.workspaceId) }, status: 'active' },
-        { slug: 1, name: 1, kind: 1 },
+        { slug: 1, name: 1, kind: 1, modules: 1 },
       ).lean(),
       Role.find({ _id: { $in: memberships.flatMap((m) => m.roleIds) } }, { preset: 1, name: 1 }).lean(),
     ]);
@@ -186,6 +188,7 @@ export const workspacesOf = cache(async (userId: string): Promise<MyWorkspace[]>
         roles: roleIds.flatMap((id) => roleOf.get(id)?.name ?? []),
         learns: roleIds.some((id) => roleOf.get(id)?.preset === 'student'),
         listed: visibleInSwitcher({ candidate: m.candidate, roleIds }, (id) => roleOf.get(id)?.preset),
+        courses: space.modules.includes('courses'),
       };
     });
   });

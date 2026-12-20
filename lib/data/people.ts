@@ -1,5 +1,6 @@
 import 'server-only';
 import { isValidObjectId, Types } from 'mongoose';
+import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { accessOf, lastDayOf } from '@/lib/domain/membership';
@@ -199,6 +200,8 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
   if (!member || !user || !holding) return null;
   const held = roles.filter((r) => member.roleIds.some((roleId) => roleId.equals(r.id)));
   const taking = { studentId: userId, status: 'active' as const };
+  // M20b (Q8): where the workspace has no courses, nobody "takes" one.
+  const courses = viewerHas(viewer, 'courses');
   const [schools, departments, department, program, batch, changeable, enrolled, courseCount] = await Promise.all([
     School.find({ _id: { $in: member.scope.schoolIds } }, { name: 1 }).lean(),
     Department.find({ _id: { $in: member.scope.departmentIds } }, { name: 1 }).lean(),
@@ -206,8 +209,8 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
     member.programId ? Program.findById(member.programId, { name: 1 }).lean() : null,
     member.batchId ? Batch.findById(member.batchId, { name: 1 }).lean() : null,
     mayActOn(viewer, { ...holding, userId }),
-    Enrollment.find(taking, { offeringId: 1 }).sort({ _id: -1 }).limit(10).lean(),
-    Enrollment.countDocuments(taking),
+    courses ? Enrollment.find(taking, { offeringId: 1 }).sort({ _id: -1 }).limit(10).lean() : [],
+    courses ? Enrollment.countDocuments(taking) : 0,
   ]);
   const offerings = await Offering.find({ _id: { $in: enrolled.map((e) => e.offeringId) } }, { title: 1 }).lean();
   const titleOf = new Map(offerings.map((o) => [String(o._id), o.title]));

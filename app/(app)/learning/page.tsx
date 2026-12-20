@@ -39,13 +39,15 @@ export default async function LearningPage() {
 }
 
 const coursesLine = ({ courses, more }: SchoolCard) =>
-  courses.length === 0
-    ? 'No courses yet.'
-    : more > 0
-      ? `${courses.join(', ')} and ${more} more`
-      : courses.length === 1
-        ? (courses[0] ?? '')
-        : `${courses.slice(0, -1).join(', ')} and ${courses.at(-1)}`;
+  courses === null
+    ? 'Your tests and results are there.'
+    : courses.length === 0
+      ? 'No courses yet.'
+      : more > 0
+        ? `${courses.join(', ')} and ${more} more`
+        : courses.length === 1
+          ? (courses[0] ?? '')
+          : `${courses.slice(0, -1).join(', ')} and ${courses.at(-1)}`;
 
 // Another address: a plain link, as entering one is a page load of its own.
 function School({ school }: { school: SchoolCard }) {

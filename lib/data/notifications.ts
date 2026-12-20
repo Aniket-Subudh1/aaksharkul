@@ -5,7 +5,14 @@ import { workspacesOf } from '@/lib/data/workspaces';
 import { escapeRegex } from '@/lib/data/courses';
 import { db } from '@/lib/db';
 import { Lesson } from '@/lib/models/lesson';
-import { Notification, type NotificationDoc, type NotificationKind } from '@/lib/models/notification';
+import { aboutCourses } from '@/lib/domain/modules';
+import {
+  NOTICE_MODULES,
+  Notification,
+  NOTIFICATION_KINDS,
+  type NotificationDoc,
+  type NotificationKind,
+} from '@/lib/models/notification';
 import { pageSize } from '@/lib/schemas/common';
 import { acrossWorkspaces } from '@/lib/tenancy';
 
@@ -27,16 +34,28 @@ export type NotificationRow = {
   lesson?: { offeringId: string; id: string; published: boolean };
 };
 
+// M20b (Q8): the kinds about courses, not shown from a workspace that has none.
+const COURSE_KINDS = NOTIFICATION_KINDS.filter((kind) => aboutCourses(NOTICE_MODULES[kind]));
+
 async function mine(reach: Reach) {
   const viewer = await requireViewer('member');
   const everywhere = reach === 'everywhere' && !viewer.learner;
   // M19b (EDG-10): here alone needs no list of the person's workspaces; the session has already checked this one.
-  const here = viewer.workspace ? [viewer.workspace] : [];
-  const workspaces: readonly { id: string; slug: string; name: string }[] = everywhere
+  const here = viewer.workspace ? [{ ...viewer.workspace, courses: viewer.workspace.modules.includes('courses') }] : [];
+  const workspaces: readonly { id: string; slug: string; name: string; courses: boolean }[] = everywhere
     ? await workspacesOf(viewer.id)
     : here;
+  const noCourses = workspaces.filter((w) => !w.courses).map((w) => w.id);
   await db();
-  return { viewer, workspaces, filter: { userId: viewer.id, workspaceId: { $in: workspaces.map((w) => w.id) } } };
+  return {
+    viewer,
+    workspaces,
+    filter: {
+      userId: viewer.id,
+      workspaceId: { $in: workspaces.map((w) => w.id) },
+      ...(noCourses.length > 0 && { $nor: [{ workspaceId: { $in: noCourses }, kind: { $in: COURSE_KINDS } }] }),
+    },
+  };
 }
 
 const SHOWN = { kind: 1, title: 1, href: 1, createdAt: 1, readAt: 1, workspaceId: 1, lessonId: 1 };

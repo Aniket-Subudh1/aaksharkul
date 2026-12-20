@@ -42,6 +42,11 @@ export function usesOf(stored: readonly ModuleKey[]): WorkspaceUses | null {
 export const moduleOn = (modules: readonly ModuleKey[], key: ModuleKey): boolean =>
   key === 'core' || modules.includes(key);
 
+// M20b (Q8): where a workspace has no courses, what it said about courses is not shown: a notice whose every module
+// needs courses. Turning courses on again brings it back.
+export const aboutCourses = (from: readonly ModuleKey[]): boolean =>
+  from.every((key) => key === 'courses' || NEEDS_COURSES.includes(key));
+
 // An item is on when no module lists it, or when any module listing it is on.
 function partOn<T>(item: T, modules: readonly ModuleKey[], listed: (key: ModuleKey) => readonly T[]): boolean {
   const owners = MODULE_KEYS.filter((key) => listed(key).includes(item));

@@ -11,7 +11,7 @@ import { Preload } from '@/components/preload';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { listMyNotifications } from '@/lib/data/notifications';
-import { NOTIFICATION_KINDS } from '@/lib/models/notification';
+import { NOTICE_MODULES, NOTIFICATION_KINDS } from '@/lib/models/notification';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
 
 export const metadata: Metadata = { title: 'Notifications' };
@@ -37,9 +37,9 @@ async function Notifications({ searchParams }: { searchParams: PageProps<'/notif
   const { q, kind, page } = Search.parse(await searchParams);
   const viewer = await requireViewer('member');
   const { rows, total } = await listMyNotifications(page, { q, kind });
-  const kinds = NOTIFICATION_KINDS.filter((k) => k === kind || viewerHas(viewer, NOTICE[k].module)).sort((a, b) =>
-    NOTICE[a].label.localeCompare(NOTICE[b].label),
-  );
+  const kinds = NOTIFICATION_KINDS.filter(
+    (k) => k === kind || NOTICE_MODULES[k].some((key) => viewerHas(viewer, key)),
+  ).sort((a, b) => NOTICE[a].label.localeCompare(NOTICE[b].label));
   return (
     <>
       <PageHeader

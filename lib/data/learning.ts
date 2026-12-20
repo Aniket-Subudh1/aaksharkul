@@ -67,7 +67,11 @@ export const learnsAnywhere = cache(async (): Promise<boolean> => {
   const mine = await workspacesOf(viewer.id);
   return acrossWorkspaces(async () =>
     Boolean(
-      await Enrollment.exists({ studentId: viewer.id, status: 'active', workspaceId: { $in: mine.map((w) => w.id) } }),
+      await Enrollment.exists({
+        studentId: viewer.id,
+        status: 'active',
+        workspaceId: { $in: mine.filter((w) => w.courses).map((w) => w.id) },
+      }),
     ),
   );
 });
@@ -79,7 +83,8 @@ export type SchoolCard = {
   // Where its students sign in, and the hop that takes this person there signed in (§8.10).
   host: string;
   href: string;
-  courses: string[];
+  // M20b (Q8): null where the school has no courses.
+  courses: string[] | null;
   more: number;
 };
 
@@ -99,7 +104,7 @@ export async function listMySchools(): Promise<{ schools: SchoolCard[]; onlyStud
         $match: {
           studentId: new Types.ObjectId(viewer.id),
           status: 'active',
-          workspaceId: { $in: studied.map((w) => new Types.ObjectId(w.id)) },
+          workspaceId: { $in: studied.filter((w) => w.courses).map((w) => new Types.ObjectId(w.id)) },
         },
       },
       {
@@ -132,7 +137,7 @@ export async function listMySchools(): Promise<{ schools: SchoolCard[]; onlyStud
         kind: w.kind,
         host: new URL(workspaceUrl(w.slug, '/')).host,
         href: workspaceUrl(w.slug, '/hop'),
-        courses: courses?.titles ?? [],
+        courses: w.courses ? (courses?.titles ?? []) : null,
         more: Math.max(0, (courses?.count ?? 0) - 3),
       };
     }),
