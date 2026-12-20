@@ -4,6 +4,7 @@ import Form from 'next/form';
 import { notFound } from 'next/navigation';
 import {
   ArrowLeftIcon,
+  CalendarPlusIcon,
   CheckCircleIcon,
   CheckSquareIcon,
   ChecksIcon,
@@ -42,7 +43,8 @@ import {
   updateAssessmentSettings,
 } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { copyToBank } from '@/app/(app)/tests/bank/actions';
-import { createLink, deleteLink, setLinkActive } from '@/app/(app)/tests/actions';
+import { createLink, deleteLink, giveTest, setHelpers, setLinkActive } from '@/app/(app)/tests/actions';
+import { giveChance, takeBackChance } from '@/app/(app)/tests/[aid]/actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { AiDraftDialog } from '@/components/ai-draft-dialog';
 import { ModeChip, STATE_LABEL } from '@/components/assessment-lists';
@@ -55,6 +57,7 @@ import { MoreOptions } from '@/components/more-options';
 import { MoreRows } from '@/components/more-rows';
 import { CountsTowardField, istLocal } from '@/components/new-assessment-dialog';
 import { NumberInput } from '@/components/number-input';
+import { PeoplePicker } from '@/components/people-picker';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { QuestionDialog, TYPE_ICON } from '@/components/question-dialog';
 import { RichTextEditor } from '@/components/rich-text-editor';
@@ -66,12 +69,25 @@ import { TabNav } from '@/components/tab-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { requireViewer } from '@/lib/auth/session';
 import { getBuilder, type Builder, type BuilderSection, type TeacherItem } from '@/lib/data/assessments';
 import { pickFromBank, type BankRow } from '@/lib/data/bank';
+import { listGroups, type GroupRow } from '@/lib/data/groups';
+import type { Person } from '@/lib/data/meetings';
 import { listLinks, type ShareLink } from '@/lib/data/test-links';
+import { listChances, namedPeople, whoTakes, type WhoTakes } from '@/lib/data/test-people';
 import { PAPERS_CAP } from '@/lib/domain/papers';
 import { plainText } from '@/lib/domain/rich-text';
-import { formatDateTime, formatDuration, ITEM_LABEL, ordinal, PART_LABEL, statusTone } from '@/lib/format';
+import {
+  formatDateTime,
+  formatDuration,
+  formatWindow,
+  ITEM_LABEL,
+  ordinal,
+  PART_LABEL,
+  statusTone,
+} from '@/lib/format';
 import {
   ASSESSMENT_LIMITS,
   MODE_ITEM_TYPES,
@@ -99,7 +115,7 @@ const tabOf = (dialog: string | undefined) =>
     ? undefined
     : ['settings', 'proctoring', 'results', 'instructions'].includes(dialog)
       ? 'settings'
-      : dialog === 'link' || dialog === 'extra' || dialog.startsWith('invite-')
+      : ['link', 'extra', 'who', 'helpers', 'chance'].includes(dialog) || dialog.startsWith('invite-')
         ? 'share'
         : undefined;
 
@@ -126,6 +142,15 @@ export async function AssessmentBuilder({
   const ref = <input type="hidden" name="assessmentId" value={aid} />;
   const course = b.offeringId !== null;
   const links = b.canEdit ? await listLinks(aid) : [];
+  // M20b (TST-02, TST-03, TST-06): who takes a test on its own, its helpers and the second chances of any test.
+  const sharing = tab === 'share' && b.canEdit;
+  const workspace = (await requireViewer('member')).workspace?.name ?? 'this workspace';
+  const [who, chances, groups, named] = await Promise.all([
+    sharing && !course ? whoTakes(aid, 1) : null,
+    sharing && a.status !== 'draft' ? listChances(aid) : [],
+    b.canEdit && (open === 'who' || open === 'chance') ? listGroups() : [],
+    b.canEdit && !course && open === 'who' ? namedPeople({ assessmentId: aid }) : [],
+  ]);
   const qr = await Promise.all(links.map((link) => QRCode.toString(link.url, { type: 'svg', margin: 1 })));
   const inviting = open?.startsWith('invite-') ? links.find((link) => link.id === open.slice(7)) : undefined;
   const editing = open?.startsWith('item-') ? open.slice(5) : undefined;
@@ -264,6 +289,17 @@ export async function AssessmentBuilder({
                     icon: <EyeIcon />,
                     newTab: true,
                   },
+                  // M20b (TST-06, J5).
+                  ...(a.status !== 'draft'
+                    ? [
+                        {
+                          kind: 'link' as const,
+                          label: 'Give a second chance',
+                          href: here('chance'),
+                          icon: <CalendarPlusIcon />,
+                        },
+                      ]
+                    : []),
                 ]}
               />
             )}
@@ -300,7 +336,15 @@ export async function AssessmentBuilder({
         tabs={[
           { href: base, label: 'Questions', count: a.questions },
           { href: `${base}?tab=settings`, label: 'Settings' },
-          ...(b.canEdit ? [{ href: `${base}?tab=share`, label: 'Sharing', count: links.length }] : []),
+          ...(b.canEdit
+            ? [
+                {
+                  href: `${base}?tab=share`,
+                  label: course ? 'Sharing' : 'Who takes it',
+                  count: course ? links.length : undefined,
+                },
+              ]
+            : []),
         ]}
       />
       {tab === undefined && (
@@ -445,6 +489,9 @@ export async function AssessmentBuilder({
       )}
       {tab === 'share' && b.canEdit && (
         <div className="grid items-start gap-4 lg:grid-cols-2">
+          {who && <WhoTakesSection who={who} here={here} workspace={workspace} />}
+          {a.status !== 'draft' && <ChancesSection chances={chances} here={here} aid={aid} />}
+          {who && <HelpersSection who={who} here={here} />}
           <ShareLinks links={links} qr={qr} here={here} aid={aid} draft={a.status === 'draft'} course={course} />
           <ExtraTime b={b} here={here} />
         </div>
@@ -471,6 +518,13 @@ export async function AssessmentBuilder({
       )}
       {b.canEdit && open === 'link' && <NewLinkDialog aid={aid} course={course} />}
       {b.canEdit && open === 'extra' && <ExtraTimeDialog aid={aid} />}
+      {who && open === 'who' && (
+        <GiveTestDialog aid={aid} who={who} groups={groups} named={named} workspace={workspace} />
+      )}
+      {who && open === 'helpers' && <HelpersDialog aid={aid} who={who} />}
+      {b.canEdit && a.status !== 'draft' && open === 'chance' && (
+        <ChanceDialog aid={aid} groups={groups} released={a.state === 'results'} />
+      )}
       {b.canEdit && inviting && (
         <InviteToTest
           key={open}
@@ -1665,6 +1719,307 @@ function NewLinkDialog({ aid, course }: { aid: string; course: boolean }) {
           </div>
         </MoreOptions>
       </div>
+    </FormDialog>
+  );
+}
+
+// --- M20b (TST-02, TST-03, TST-06): who takes a test on its own, its helpers, and second chances ---
+
+const smallEdit = (href: string, label = 'Edit') => (
+  <Button asChild variant="outline" size="sm">
+    <Link href={href} scroll={false}>
+      {label}
+    </Link>
+  </Button>
+);
+
+function WhoTakesSection({
+  who,
+  here,
+  workspace,
+}: {
+  who: WhoTakes;
+  here: (name: string) => string;
+  workspace: string;
+}) {
+  const given =
+    who.to === 'everyone'
+      ? `Everyone in ${workspace}`
+      : who.to === 'link'
+        ? 'Only people with a link'
+        : who.groups.map((g) => g.name).join(', ') || 'People chosen by name';
+  return (
+    <Section
+      icon={<PageIcon name="students" className="size-8" />}
+      title="Who takes it"
+      description="Those it is given to find it on their Home and are told when it is published."
+      action={smallEdit(here('who'))}
+    >
+      <dl className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[0.9375rem]">
+        <dt className="text-muted-foreground">Given to</dt>
+        <dd>{given}</dd>
+        {who.to === 'chosen' && (
+          <>
+            <dt className="text-muted-foreground">By name</dt>
+            <dd>
+              {who.people.total} {who.people.total === 1 ? 'person' : 'people'}
+            </dd>
+          </>
+        )}
+        <dt className="text-muted-foreground">By link</dt>
+        <dd>{who.byLink === 0 ? 'Nobody yet' : `${who.byLink} joined`}</dd>
+        <dt className="text-muted-foreground">Together</dt>
+        <dd>
+          <b className="font-semibold">
+            {who.students} {who.students === 1 ? 'student' : 'students'}
+          </b>{' '}
+          can take it
+        </dd>
+      </dl>
+    </Section>
+  );
+}
+
+// J2: everyone, groups and people, or only those with a link. The groups and the people show only while the second
+// answer is chosen (CSS); the server checks either way.
+function GiveTestDialog({
+  aid,
+  who,
+  groups,
+  named,
+  workspace,
+}: {
+  aid: string;
+  who: WhoTakes;
+  groups: GroupRow[];
+  named: Person[];
+  workspace: string;
+}) {
+  return (
+    <FormDialog
+      openParam="who"
+      icon={<PageIcon name="students" className="size-8" />}
+      title="Who takes it"
+      description="Links stay a section of their own, and work beside any of these."
+      action={giveTest}
+      submitLabel="Save changes"
+      successMessage="Saved. Those it is new for are told once it is published."
+    >
+      <input type="hidden" name="assessmentId" value={aid} />
+      <div className="group/who grid gap-5">
+        <Choice
+          name="to"
+          label="Who takes it"
+          options={[
+            { value: 'everyone', label: `Everyone in ${workspace}`, detail: 'Every student, now and later' },
+            {
+              value: 'chosen',
+              label: 'Groups and people I choose',
+              detail: 'Only those, and anyone added later',
+              flag: true,
+            },
+            { value: 'link', label: 'Only people with a link', detail: 'Nobody until they open one of its links' },
+          ]}
+          defaultValue={who.to}
+        />
+        <div className="hidden gap-5 group-has-[[data-flag]:is(:checked,[data-state=checked])]/who:grid">
+          {groups.length > 0 && (
+            <Several
+              name="groupIds[]"
+              label="Groups"
+              optional
+              options={groups.map((g) => ({
+                value: g.id,
+                label: g.name,
+                detail: `${g.people} ${g.people === 1 ? 'student' : 'students'}`,
+              }))}
+              defaultValue={who.groups.map((g) => g.id)}
+            />
+          )}
+          <PeoplePicker
+            name="userIds[]"
+            label="People by name"
+            hint={`Up to ${TEST_LIMITS.named}; more than that is a group.`}
+            initial={named}
+            max={TEST_LIMITS.named}
+            scope="students"
+            placeholder="Name, e-mail or ID"
+          />
+          <MoreOptions title="Paste a list" note="E-mails or IDs, one a line">
+            <Field name="names" label="E-mails or IDs" hint="One a line. Each must be a student here.">
+              <Textarea name="names" rows={4} />
+            </Field>
+          </MoreOptions>
+        </div>
+      </div>
+    </FormDialog>
+  );
+}
+
+function HelpersSection({ who, here }: { who: WhoTakes; here: (name: string) => string }) {
+  return (
+    <Section
+      icon={<PageIcon name="users" className="size-8" />}
+      title="Helpers"
+      description="They watch it live, give minutes and mark. They cannot change or publish it."
+      action={smallEdit(here('helpers'))}
+    >
+      {who.helpers.length === 0 ? (
+        <p className="text-muted-foreground text-[0.8125rem]">Nobody helps with this test.</p>
+      ) : (
+        <ul className="grid gap-2 text-[0.9375rem]">
+          {who.helpers.map((helper) => (
+            <li key={helper.id}>{helper.name}</li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function HelpersDialog({ aid, who }: { aid: string; who: WhoTakes }) {
+  return (
+    <FormDialog
+      openParam="helpers"
+      icon={<PageIcon name="users" className="size-8" />}
+      title="Helpers"
+      description="People who work here. They see this test under Tests."
+      action={setHelpers}
+      submitLabel="Save changes"
+      successMessage="Saved."
+    >
+      <input type="hidden" name="assessmentId" value={aid} />
+      <PeoplePicker
+        name="userIds[]"
+        label="Helpers"
+        hint={`Up to ${ASSESSMENT_LIMITS.helpers}.`}
+        initial={who.helpers.map((h) => ({ id: h.id, name: h.name, detail: '', staff: true }))}
+        max={ASSESSMENT_LIMITS.helpers}
+        scope="staff"
+        placeholder="Name or e-mail"
+      />
+    </FormDialog>
+  );
+}
+
+function ChancesSection({
+  chances,
+  here,
+  aid,
+}: {
+  chances: WhoTakes['chances'];
+  here: (name: string) => string;
+  aid: string;
+}) {
+  return (
+    <Section
+      icon={<PageIcon name="deadline" className="size-8" />}
+      title="Second chances"
+      description="One more attempt for chosen people, in a time of their own."
+      action={smallEdit(here('chance'), 'Give a second chance')}
+    >
+      {chances.length === 0 ? (
+        <p className="text-muted-foreground text-[0.8125rem]">Nobody has a second chance.</p>
+      ) : (
+        <ul className="divide-border/70 grid divide-y">
+          {chances.map((chance) => {
+            const who = [
+              ...chance.groups,
+              ...(chance.people > 0 ? [`${chance.people} ${chance.people === 1 ? 'person' : 'people'}`] : []),
+            ].join(', ');
+            return (
+              <li key={chance.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+                <span className="grid min-w-0 flex-1">
+                  <b className="font-medium">{who}</b>
+                  <span className="text-muted-foreground text-[0.8125rem]">
+                    {formatWindow(chance.opensAt, chance.closesAt)}
+                    {chance.reason && ` · ${chance.reason}`}
+                  </span>
+                </span>
+                {chance.used ? (
+                  <Badge variant="secondary">Used</Badge>
+                ) : (
+                  <ActionForm
+                    action={takeBackChance}
+                    submitLabel="Take back"
+                    submitVariant="outline"
+                    submitSize="sm"
+                    confirm={{
+                      title: 'Take back this second chance?',
+                      message: `Nobody has used it yet. ${who} can then take the test only in its own time.`,
+                    }}
+                  >
+                    <input type="hidden" name="assessmentId" value={aid} />
+                    <input type="hidden" name="chanceId" value={chance.id} />
+                  </ActionForm>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+// J5: who, the two times and a reason; the attempt counts by the test's own rule.
+function ChanceDialog({ aid, groups, released }: { aid: string; groups: GroupRow[]; released: boolean }) {
+  const now = new Date();
+  const opens = new Date(Math.ceil(now.getTime() / 3_600_000) * 3_600_000);
+  return (
+    <FormDialog
+      openParam="chance"
+      icon={<PageIcon name="deadline" className="size-8" />}
+      title="Give a second chance"
+      description="One more attempt, in its own time. It counts by the test’s rule, best or last."
+      action={giveChance}
+      submitLabel="Give a second chance"
+      successMessage="Given. They are told in the app."
+    >
+      <input type="hidden" name="assessmentId" value={aid} />
+      {released && (
+        <p className="bg-warning/10 text-warning flex items-start gap-2 rounded-md px-3 py-2 text-[0.8125rem]">
+          <WarningIcon className="mt-0.5 size-4 shrink-0" />
+          The results of this test are out, so its answers may be known.
+        </p>
+      )}
+      <PeoplePicker
+        name="userIds[]"
+        label="People"
+        hint={`Up to ${ASSESSMENT_LIMITS.chanceUsers}, or choose a group below.`}
+        initial={[]}
+        max={ASSESSMENT_LIMITS.chanceUsers}
+        scope="students"
+        placeholder="Name, e-mail or ID"
+      />
+      {groups.length > 0 && (
+        <Several
+          name="groupIds[]"
+          label="Groups"
+          optional
+          options={groups.map((g) => ({
+            value: g.id,
+            label: g.name,
+            detail: `${g.people} ${g.people === 1 ? 'student' : 'students'}`,
+          }))}
+        />
+      )}
+      <div role="group" aria-label="When" className="grid gap-5 sm:grid-cols-2">
+        <Field name="opensAt" label="Opens">
+          <Input name="opensAt" type="datetime-local" required defaultValue={istLocal(opens)} />
+        </Field>
+        <Field name="closesAt" label="Closes">
+          <Input
+            name="closesAt"
+            type="datetime-local"
+            required
+            defaultValue={istLocal(new Date(opens.getTime() + 3 * 3_600_000))}
+          />
+        </Field>
+      </div>
+      <Field name="reason" label="Reason">
+        <Input name="reason" maxLength={ASSESSMENT_LIMITS.reason} autoComplete="off" placeholder="Was ill on the day" />
+      </Field>
     </FormDialog>
   );
 }

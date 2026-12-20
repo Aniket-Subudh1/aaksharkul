@@ -50,14 +50,17 @@ const distinct = (ids: string[], without: string[]) => [...new Set(ids)].filter(
 
 // Meetings search for hosts; the teacher and assistant pickers ('faculty') for whoever teaches or runs courses, and
 // people who may teach on their own ('heir': who takes over a person's work, a course's coordinator) for whoever runs
-// people or courses, with live classes or without: `meetings.host` goes with the module.
+// people or courses, with live classes or without: `meetings.host` goes with the module. M20b: the workspace's
+// students for whoever makes or runs tests, who give tests and second chances to them.
 export const findPeople = action({ input: FindPeople, can: 'member' }, async ({ q, scope }, viewer) => {
   const allowed =
     scope === 'heir'
       ? viewer.permissions.has('members.manage') || viewer.permissions.has('courses.manage')
       : scope === 'faculty'
         ? viewer.permissions.has('courses.create') || viewer.permissions.has('courses.manage')
-        : viewer.permissions.has('meetings.host');
+        : scope === 'students'
+          ? viewer.permissions.has('tests.create') || viewer.permissions.has('tests.manage')
+          : viewer.permissions.has('meetings.host');
   if (!allowed) throw new AppError('FORBIDDEN', 'You do not have access to this action.');
   return searchPeople(viewer, q, scope);
 });

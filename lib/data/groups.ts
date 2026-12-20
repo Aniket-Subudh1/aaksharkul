@@ -12,8 +12,11 @@ import { GROUP_LIMITS } from '@/lib/schemas/workspace';
 
 export type GroupRow = { id: string; name: string; people: number };
 
+// M20b: whoever makes or runs tests reads them too, to give a test or a second chance to a group.
 export async function listGroups(): Promise<GroupRow[]> {
-  await requireViewer('members.view');
+  const viewer = await requireViewer('member');
+  const reads = (['members.view', 'tests.create', 'tests.manage'] as const).some((p) => viewer.permissions.has(p));
+  if (!reads) notFound();
   await db();
   const groups = await Group.find({}, { name: 1 })
     .collation({ locale: 'en', strength: 2 })

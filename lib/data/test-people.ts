@@ -1,7 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import type { ClientSession, QueryFilter, Types } from 'mongoose';
-import { requireMark, requireSeries } from '@/lib/auth/access';
+import { requireManage, requireMark, requireSeries } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { presetRoles } from '@/lib/data/members';
 import { db } from '@/lib/db';
@@ -16,7 +16,8 @@ import { TestGrant, type TestGrantDoc } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
 import { NO_ID } from '@/lib/models/tenant';
 import type { SERIES_GIVEN_TO } from '@/lib/schemas/series';
-import { GIVEN_TO } from '@/lib/schemas/tests';
+import { GIVEN_TO, TEST_LIMITS } from '@/lib/schemas/tests';
+import type { Person } from '@/lib/data/meetings';
 
 const PAGE = 10;
 
@@ -85,7 +86,7 @@ async function givenSummary(
       total,
       rows: grants.flatMap((g) => {
         const member = personOf.get(String(g.userId));
-        return member ? [{ id: String(member._id), name: member.name, contact: contactOf(member) }] : [];
+        return member ? [{ id: String(member.userId), name: member.name, contact: contactOf(member) }] : [];
       }),
     },
     students: count,
@@ -100,36 +101,86 @@ export async function whoTakes(assessmentId: string, page: number): Promise<WhoT
   await db();
   const test = await Assessment.findById(assessmentId, { givenTo: 1, helperIds: 1, chances: 1 }).lean();
   if (!test) notFound();
-  const chances = test.chances ?? [];
-  const [given, byLink, helpers, chanceGroups, used] = await Promise.all([
+  const [given, byLink, helpers, chances] = await Promise.all([
     givenSummary(test.givenTo, { assessmentId: test._id, by: { $gt: NO_ID } }, page),
     TestGrant.countDocuments({ assessmentId: test._id, linkId: { $gt: NO_ID } }),
     Membership.find({ userId: { $in: test.helperIds ?? [] } }, { userId: 1, name: 1 })
       .sort({ name: 1 })
       .lean(),
-    Group.find({ _id: { $in: chances.flatMap((chance) => chance.groupIds) } }, { name: 1 }).lean(),
-    Submission.distinct('chanceId', { assessmentId: test._id, chanceId: { $in: chances.map((chance) => chance._id) } }),
+    chancesOf(test),
   ]);
-  const groupName = new Map(chanceGroups.map((g) => [String(g._id), g.name]));
   return {
     to: given.everyone ? 'everyone' : given.groups.length + given.people.total > 0 ? 'chosen' : 'link',
     groups: given.groups,
     people: given.people,
     byLink,
     students: given.students,
-    helpers: helpers.map((m) => ({ id: String(m._id), name: m.name })),
-    chances: chances
-      .map((chance) => ({
-        id: String(chance._id),
-        opensAt: chance.opensAt,
-        closesAt: chance.closesAt,
-        reason: chance.reason ?? '',
-        people: chance.userIds.length,
-        groups: chance.groupIds.flatMap((id) => groupName.get(String(id)) ?? []),
-        used: used.some((id) => String(id) === String(chance._id)),
-      }))
-      .sort((a, b) => b.opensAt.getTime() - a.opensAt.getTime()),
+    helpers: helpers.map((m) => ({ id: String(m.userId), name: m.name })),
+    chances,
   };
+}
+
+// A test's second chances as its page lists them, the latest first; one somebody has used cannot be taken back.
+async function chancesOf(test: {
+  _id: Types.ObjectId;
+  chances?:
+    | {
+        _id: Types.ObjectId;
+        userIds: Types.ObjectId[];
+        groupIds: Types.ObjectId[];
+        opensAt: Date;
+        closesAt: Date;
+        reason?: string | null;
+      }[]
+    | null;
+}): Promise<WhoTakes['chances']> {
+  const chances = test.chances ?? [];
+  if (chances.length === 0) return [];
+  const [groups, used] = await Promise.all([
+    Group.find({ _id: { $in: chances.flatMap((chance) => chance.groupIds) } }, { name: 1 }).lean(),
+    Submission.distinct('chanceId', { assessmentId: test._id, chanceId: { $in: chances.map((chance) => chance._id) } }),
+  ]);
+  const groupName = new Map(groups.map((g) => [String(g._id), g.name]));
+  return chances
+    .map((chance) => ({
+      id: String(chance._id),
+      opensAt: chance.opensAt,
+      closesAt: chance.closesAt,
+      reason: chance.reason ?? '',
+      people: chance.userIds.length,
+      groups: chance.groupIds.flatMap((id) => groupName.get(String(id)) ?? []),
+      used: used.some((id) => String(id) === String(chance._id)),
+    }))
+    .sort((a, b) => b.opensAt.getTime() - a.opensAt.getTime());
+}
+
+// M20b (TST-06): a test's second chances, a course's test's too, for whoever manages it or helps with it.
+export async function listChances(assessmentId: string): Promise<WhoTakes['chances']> {
+  const viewer = await requireViewer('member');
+  await requireMark(viewer, assessmentId);
+  await db();
+  const test = await Assessment.findById(assessmentId, { chances: 1 }).lean();
+  if (!test) notFound();
+  return chancesOf(test);
+}
+
+// Everyone named on a test or a series, for the modal that changes who takes it: every one of them, since what the
+// modal sends replaces the list. At most TEST_LIMITS.named.
+export async function namedPeople(thing: { assessmentId: string } | { seriesId: string }): Promise<Person[]> {
+  const viewer = await requireViewer('member');
+  if ('assessmentId' in thing) await requireManage(viewer, thing.assessmentId);
+  else await requireSeries(viewer, thing.seriesId);
+  await db();
+  const grants = await TestGrant.find({ ...thing, by: { $gt: NO_ID } }, { userId: 1 })
+    .limit(TEST_LIMITS.named)
+    .lean();
+  const people = await Membership.find(
+    { userId: { $in: grants.map((g) => g.userId) } },
+    { userId: 1, name: 1, email: 1, loginId: 1 },
+  )
+    .sort({ name: 1 })
+    .lean();
+  return people.map((m) => ({ id: String(m.userId), name: m.name, detail: contactOf(m), staff: false }));
 }
 
 // M20b (TST-07): who takes a series, for whoever manages it: every test of it is theirs to take.
@@ -172,9 +223,9 @@ export async function nameGrants(
   return named.length;
 }
 
-// The students of this workspace a form names: by the picker's membership ids, and by a pasted list of e-mails and
+// The students of this workspace a form names: by the picker's accounts, and by a pasted list of e-mails and
 // IDs. Found by the query, never taken from the form's word; a line or an id that is no student here is refused.
-export async function studentsNamed(memberIds: readonly string[], names: readonly string[]): Promise<string[]> {
+export async function studentsNamed(userIds: readonly string[], names: readonly string[]): Promise<string[]> {
   const typed = names.map((line) =>
     line.includes('@') ? { email: line.toLowerCase() } : { loginId: cleanLoginId(line) },
   );
@@ -192,7 +243,7 @@ export async function studentsNamed(memberIds: readonly string[], names: readonl
           { userId: 1, email: 1, loginId: 1 },
         ).lean()
       : [],
-    memberIds.length > 0 ? Membership.find({ ...students, _id: { $in: memberIds } }, { userId: 1 }).lean() : [],
+    userIds.length > 0 ? Membership.find({ ...students, userId: { $in: userIds } }, { userId: 1 }).lean() : [],
   ]);
   const wrong = typed.findIndex((t) =>
     'email' in t
@@ -203,9 +254,9 @@ export async function studentsNamed(memberIds: readonly string[], names: readonl
     const message = `Line ${wrong + 1}: '${names[wrong]}' is not a student here.`;
     throw new AppError('VALIDATION', message, { names: [message] });
   }
-  if (ticked.length !== memberIds.length) {
+  if (ticked.length !== userIds.length) {
     throw new AppError('VALIDATION', 'Choose students of this workspace.', {
-      'memberIds[]': ['Choose students of this workspace.'],
+      'userIds[]': ['Choose students of this workspace.'],
     });
   }
   return [...new Set([...byLine, ...ticked].map((m) => String(m.userId)))];

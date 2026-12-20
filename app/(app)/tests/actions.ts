@@ -168,7 +168,7 @@ export const giveTest = action({ input: GiveTest, can: 'member' }, async (input,
       'groupIds[]': ['Choose groups of this workspace.'],
     });
   }
-  const people = chosen ? await studentsNamed(input['memberIds[]'], input.names) : [];
+  const people = chosen ? await studentsNamed(input['userIds[]'], input.names) : [];
   if (people.length > TEST_LIMITS.named) {
     const message = `Name at most ${TEST_LIMITS.named} people, or give it to a group.`;
     throw new AppError('VALIDATION', message, { names: [message] });
@@ -208,19 +208,19 @@ export const giveTest = action({ input: GiveTest, can: 'member' }, async (input,
 // role but Student, and nobody a link let in.
 export const setHelpers = action({ input: SetHelpers, can: 'member' }, async (input, viewer) => {
   const test = await ownTest(viewer, input.assessmentId);
-  const memberIds = input['memberIds[]'];
+  const userIds = input['userIds[]'];
   const staff = await Membership.find(
     {
-      _id: { $in: memberIds },
+      userId: { $in: userIds },
       ...activeOn(new Date()),
       candidate: { $ne: true },
       roleIds: { $elemMatch: { $nin: await presetRoles('student') } },
     },
     { userId: 1 },
   ).lean();
-  if (staff.length !== memberIds.length) {
+  if (staff.length !== userIds.length) {
     throw new AppError('VALIDATION', 'Choose people who work in this workspace.', {
-      'memberIds[]': ['Choose people who work in this workspace.'],
+      'userIds[]': ['Choose people who work in this workspace.'],
     });
   }
   const helperIds = staff.map((m) => m.userId);

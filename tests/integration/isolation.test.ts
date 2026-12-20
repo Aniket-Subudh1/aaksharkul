@@ -829,6 +829,14 @@ const TABLE: Record<string, Entry> = {
     b: (c) => testPeople.whoTakes(id(c.B.assessment), 1),
   },
   'test-home.getTestHome': { a: () => testHome.getTestHome() },
+  'test-people.listChances': {
+    a: (c) => testPeople.listChances(id(c.A.assessment)),
+    b: (c) => testPeople.listChances(id(c.B.assessment)),
+  },
+  'test-people.namedPeople': {
+    a: (c) => testPeople.namedPeople({ seriesId: id(c.A.series) }),
+    b: (c) => testPeople.namedPeople({ seriesId: id(c.B.series) }),
+  },
   'test-people.whoTakesSeries': {
     a: (c) => testPeople.whoTakesSeries(id(c.A.series), 1),
     b: (c) => testPeople.whoTakesSeries(id(c.B.series), 1),

@@ -20,7 +20,7 @@ import {
   type RoomControls,
   type RoomPoll,
 } from '@/lib/data/live';
-import { rolesGranting } from '@/lib/data/members';
+import { presetRoles, rolesGranting } from '@/lib/data/members';
 import { modulesOf } from '@/lib/data/workspaces';
 import { activeOn } from '@/lib/domain/membership';
 import { moduleOn } from '@/lib/domain/modules';
@@ -103,7 +103,11 @@ export async function findPeople(viewer: Viewer, q: string, scope: PeopleScope):
   const teaching = scope === 'faculty' || scope === 'heir';
   const [hosts, roles] = await Promise.all([
     rolesGranting('meetings.host'),
-    teaching ? rolesGranting('courses.create', ...(scope === 'faculty' ? (['assistant'] as const) : [])) : null,
+    teaching
+      ? rolesGranting('courses.create', ...(scope === 'faculty' ? (['assistant'] as const) : []))
+      : scope === 'students'
+        ? presetRoles('student')
+        : null,
   ]);
   const found = await Membership.find(
     {
@@ -111,7 +115,7 @@ export async function findPeople(viewer: Viewer, q: string, scope: PeopleScope):
       ...activeOn(new Date()),
       candidate: false,
       ...(scope === 'all' ? {} : { roleIds: { $in: roles ?? hosts } }),
-      ...(teaching ? {} : { userId: { $ne: new Types.ObjectId(viewer.id) } }),
+      ...(teaching || scope === 'students' ? {} : { userId: { $ne: new Types.ObjectId(viewer.id) } }),
     },
     CANDIDATE_FIELDS,
   )

@@ -164,7 +164,8 @@ export const SaveMeeting = z
 export const MeetingRef = z.object({ meetingId: objectId });
 // The people picker's search: an email or roll number, or words of a name; among everyone the viewer may invite, staff
 // only (co-hosts), or faculty only (an offering's faculty).
-export const PEOPLE_SCOPES = ['all', 'staff', 'faculty', 'heir'] as const;
+// M20b: 'students', the students of the workspace, for whoever gives tests to them.
+export const PEOPLE_SCOPES = ['all', 'staff', 'faculty', 'heir', 'students'] as const;
 export const FindPeople = z.object({
   q: z.string().trim().min(2, 'Type at least two letters.').max(80),
   scope: z.enum(PEOPLE_SCOPES).default('all'),

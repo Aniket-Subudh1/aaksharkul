@@ -11,6 +11,7 @@ import {
   saveItem,
   saveSection,
 } from '@/app/(app)/courses/[offeringId]/assessments/actions';
+import { findPeople } from '@/app/(app)/meetings/actions';
 import { giveTest, setHelpers } from '@/app/(app)/tests/actions';
 import { correctItem, giveChance, takeBackChance, takeBackCorrection } from '@/app/(app)/tests/[aid]/actions';
 import { copyToShared, deleteBankItem, saveBankItem } from '@/app/(app)/tests/bank/actions';
@@ -118,8 +119,7 @@ async function group(name: string, ...students: { _id: Types.ObjectId }[]) {
   return made;
 }
 
-const memberId = async (user: { _id: Types.ObjectId }) =>
-  String((await Membership.findOne({ userId: user._id }, { _id: 1 }).lean())?._id);
+const userIdOf = (user: { _id: Types.ObjectId }) => String(user._id);
 
 // What a student finds on the test's page: the page, or nothing.
 async function sees(student: Parameters<typeof signInAs>[0], aid: string) {
@@ -259,7 +259,7 @@ describe('giving a test (TST-02)', () => {
         assessmentId: aid,
         to: 'chosen',
         'groupIds[]': [String(evening._id)],
-        'memberIds[]': [await memberId(ravi), await memberId(viaLink)],
+        'userIds[]': [userIdOf(ravi), userIdOf(viaLink)],
         names: `${meera.email}\n`,
       }),
     ).toEqual({ ok: true, data: { everyone: false, groups: 1, people: 3 } });
@@ -286,7 +286,7 @@ describe('giving a test (TST-02)', () => {
     expect(who.people.rows.map((p) => p.contact).sort()).toEqual([meera.email, ravi.email].sort());
 
     // Ravi is left out: his grant goes. Everyone: no group and nobody by name is kept.
-    expect(await giveTest({ assessmentId: aid, to: 'chosen', 'memberIds[]': [await memberId(meera)] })).toMatchObject({
+    expect(await giveTest({ assessmentId: aid, to: 'chosen', 'userIds[]': [userIdOf(meera)] })).toMatchObject({
       data: { everyone: false, groups: 0, people: 1 },
     });
     expect((await given()).map((g) => g.who).sort()).toEqual([String(meera._id), String(viaLink._id)].sort());
@@ -339,7 +339,7 @@ describe('giving a test (TST-02)', () => {
           addedBy: stranger._id,
         }),
       ]);
-      return { groupId: String(made._id), memberId: String(member._id), email: member.email };
+      return { groupId: String(made._id), userId: String(member.userId), email: member.email };
     });
     await signInAs(owner);
     const base = { assessmentId: aid, to: 'chosen' as const };
@@ -347,13 +347,13 @@ describe('giving a test (TST-02)', () => {
       code: 'VALIDATION',
       fieldErrors: { 'groupIds[]': ['Choose groups of this workspace.'] },
     });
-    expect(await giveTest({ ...base, 'memberIds[]': [theirs.memberId] })).toMatchObject({ code: 'VALIDATION' });
+    expect(await giveTest({ ...base, 'userIds[]': [theirs.userId] })).toMatchObject({ code: 'VALIDATION' });
     expect(await giveTest({ ...base, names: String(theirs.email) })).toMatchObject({
       code: 'VALIDATION',
       message: `Line 1: '${theirs.email}' is not a student here.`,
     });
     // A member of staff is not a student to give a test to.
-    expect(await giveTest({ ...base, 'memberIds[]': [await memberId(colleague)] })).toMatchObject({
+    expect(await giveTest({ ...base, 'userIds[]': [userIdOf(colleague)] })).toMatchObject({
       code: 'VALIDATION',
     });
     expect(await TestGrant.countDocuments({ assessmentId: aid })).toBe(0);
@@ -368,12 +368,25 @@ describe('giving a test (TST-02)', () => {
         (job) => job.name === 'fanout' && job.data && 'assessmentId' in job.data && job.data.assessmentId === aid,
       ).length;
     await signInAs(owner);
-    await giveTest({ assessmentId: aid, to: 'chosen', 'memberIds[]': [await memberId(student)] });
+    await giveTest({ assessmentId: aid, to: 'chosen', 'userIds[]': [userIdOf(student)] });
     expect(await told()).toBe(0);
     expect(await publishAssessment({ assessmentId: aid })).toMatchObject({ ok: true });
     expect(await told()).toBe(1);
     await giveTest({ assessmentId: aid, to: 'everyone' });
     expect(await told()).toBe(2);
+  });
+});
+
+describe('finding students to give a test to (TST-02)', () => {
+  it('finds the workspace’s students for whoever makes tests, and for nobody else', async () => {
+    const [teacher, student] = await Promise.all([makeUser({ presets: ['teacher'] }), makeUser()]);
+    await User.updateOne({ _id: student._id }, { $set: { name: `Zubin Students ${++n}` } });
+    await Membership.updateOne({ userId: student._id }, { $set: { name: `Zubin Students ${n}` } });
+    await signInAs(teacher);
+    const found = await findPeople({ q: `Zubin Students ${n}`, scope: 'students' });
+    expect(found).toMatchObject({ ok: true, data: [{ id: String(student._id) }] });
+    await signInAs(student);
+    expect(await findPeople({ q: 'Zubin', scope: 'students' })).toMatchObject({ code: 'FORBIDDEN' });
   });
 });
 
@@ -423,10 +436,10 @@ describe('who runs a test (TST-03)', () => {
     ]);
     await signInAs(owner);
     // A student is not someone who works here.
-    expect(await setHelpers({ assessmentId: aid, 'memberIds[]': [await memberId(student)] })).toMatchObject({
+    expect(await setHelpers({ assessmentId: aid, 'userIds[]': [userIdOf(student)] })).toMatchObject({
       code: 'VALIDATION',
     });
-    expect(await setHelpers({ assessmentId: aid, 'memberIds[]': [await memberId(helper)] })).toMatchObject({
+    expect(await setHelpers({ assessmentId: aid, 'userIds[]': [userIdOf(helper)] })).toMatchObject({
       ok: true,
     });
     expect((await whoTakes(aid, 1)).helpers.map((h) => h.name)).toEqual([helper.name]);
@@ -434,7 +447,7 @@ describe('who runs a test (TST-03)', () => {
       before: { helpers: 0 },
       after: { helpers: 1 },
     });
-    await giveTest({ assessmentId: aid, to: 'chosen', 'memberIds[]': [await memberId(student)] });
+    await giveTest({ assessmentId: aid, to: 'chosen', 'userIds[]': [userIdOf(student)] });
     await signInAs(student);
     await expect(startAttempt({ assessmentId: aid, agree: 'true' })).rejects.toMatchObject({
       digest: expect.stringContaining('/attempt'),
@@ -475,13 +488,13 @@ describe('who runs a test (TST-03)', () => {
     };
     await expect(saveItem({ ...add, 'cos[]': [] })).rejects.toMatchObject(NOT_FOUND);
     await expect(giveTest({ assessmentId: aid, to: 'everyone' })).rejects.toMatchObject(NOT_FOUND);
-    await expect(setHelpers({ assessmentId: aid, 'memberIds[]': [] })).rejects.toMatchObject(NOT_FOUND);
+    await expect(setHelpers({ assessmentId: aid, 'userIds[]': [] })).rejects.toMatchObject(NOT_FOUND);
     await expect(listLinks(aid)).rejects.toMatchObject(NOT_FOUND);
     await expect(publishResults({ assessmentId: aid })).rejects.toMatchObject(NOT_FOUND);
 
     // Taken off, it ends at the next request; someone never a helper never had it.
     await signInAs(owner);
-    await setHelpers({ assessmentId: aid, 'memberIds[]': [] });
+    await setHelpers({ assessmentId: aid, 'userIds[]': [] });
     for (const person of [helper, other]) {
       await signInAs(person);
       await expect(getSubmissionForGrading(aid, submissionId)).rejects.toMatchObject(NOT_FOUND);
@@ -999,7 +1012,7 @@ describe('a second chance (TST-06)', () => {
     const given = await giveChance({
       assessmentId: made.aid,
       'groupIds[]': [String(ill._id)],
-      'memberIds[]': [await memberId(riya)],
+      'userIds[]': [userIdOf(riya)],
       names: guest.email,
       opensAt: ist(at(48)),
       closesAt: ist(at(51)),
@@ -1102,7 +1115,7 @@ describe('a second chance (TST-06)', () => {
       await giveChance({
         assessmentId: w.aid,
         'groupIds[]': [],
-        'memberIds[]': [await memberId(w.guest)],
+        'userIds[]': [userIdOf(w.guest)],
         names: '',
         opensAt: ist(at(72)),
         closesAt: ist(at(75)),
@@ -1139,7 +1152,7 @@ describe('a second chance (TST-06)', () => {
     const input = async (over: Record<string, unknown> = {}) => ({
       assessmentId: aid,
       'groupIds[]': [],
-      'memberIds[]': [await memberId(student)],
+      'userIds[]': [userIdOf(student)],
       names: '',
       opensAt: ist(at(24)),
       closesAt: ist(at(26)),
@@ -1151,15 +1164,15 @@ describe('a second chance (TST-06)', () => {
       code: 'VALIDATION',
       fieldErrors: { 'groupIds[]': ['Choose groups of this workspace.'] },
     });
-    expect(await giveChance(await input({ 'memberIds[]': [await memberId(teacher)] }))).toMatchObject({
+    expect(await giveChance(await input({ 'userIds[]': [userIdOf(teacher)] }))).toMatchObject({
       code: 'VALIDATION',
-      fieldErrors: { 'memberIds[]': ['Choose students of this workspace.'] },
+      fieldErrors: { 'userIds[]': ['Choose students of this workspace.'] },
     });
     expect(await giveChance(await input({ names: 'nobody@example.test' }))).toMatchObject({
       code: 'VALIDATION',
       message: "Line 1: 'nobody@example.test' is not a student here.",
     });
-    expect(await giveChance(await input({ 'memberIds[]': [] }))).toMatchObject({
+    expect(await giveChance(await input({ 'userIds[]': [] }))).toMatchObject({
       code: 'VALIDATION',
       message: 'Choose who gets the second chance.',
     });
@@ -1231,7 +1244,7 @@ describe('a second chance (TST-06)', () => {
     const input = {
       assessmentId: String(quiz._id),
       'groupIds[]': [],
-      'memberIds[]': [await memberId(student)],
+      'userIds[]': [userIdOf(student)],
       names: '',
       opensAt: ist(at(24)),
       closesAt: ist(at(26)),

@@ -76,8 +76,7 @@ async function group(name: string, ...students: { _id: Types.ObjectId }[]) {
   return made;
 }
 
-const memberId = async (user: { _id: Types.ObjectId }) =>
-  String((await Membership.findOne({ userId: user._id }, { _id: 1 }).lean())?._id);
+const userIdOf = (user: { _id: Types.ObjectId }) => String(user._id);
 
 // A series made through the action by `owner`, who stays signed in.
 async function newSeries(owner: Person, title = `Series ${++n}`) {
@@ -172,14 +171,14 @@ describe('a test series (TST-07)', () => {
     await signInAs(teacher);
     const batch = await group('Batch', student);
     const foreign = await withWorkspace(String(newId()), () => Group.create({ name: 'Theirs', createdBy: newId() }));
-    const chosen = { seriesId: sid, to: 'chosen' as const, 'memberIds[]': [await memberId(named)], names: '' };
+    const chosen = { seriesId: sid, to: 'chosen' as const, 'userIds[]': [userIdOf(named)], names: '' };
     expect(await giveSeries({ ...chosen, 'groupIds[]': [String(foreign._id)] })).toMatchObject({
       code: 'VALIDATION',
       fieldErrors: { 'groupIds[]': ['Choose groups of this workspace.'] },
     });
-    expect(await giveSeries({ ...chosen, 'memberIds[]': [await memberId(colleague)] })).toMatchObject({
+    expect(await giveSeries({ ...chosen, 'userIds[]': [userIdOf(colleague)] })).toMatchObject({
       code: 'VALIDATION',
-      fieldErrors: { 'memberIds[]': ['Choose students of this workspace.'] },
+      fieldErrors: { 'userIds[]': ['Choose students of this workspace.'] },
     });
     expect(await giveSeries({ ...chosen, 'groupIds[]': [String(batch._id)] })).toMatchObject({
       ok: true,
@@ -277,7 +276,7 @@ describe('a test series (TST-07)', () => {
       seriesId: sid,
       to: 'chosen',
       'groupIds[]': [String(batch._id)],
-      'memberIds[]': [await memberId(byName)],
+      'userIds[]': [userIdOf(byName)],
       names: '',
     });
 
@@ -378,7 +377,7 @@ describe('a test series (TST-07)', () => {
     const sid = await newSeries(teacher, 'Sunday Mock Tests');
     const batch = await group('Batch', a, b, c, d, e);
     await addToSeries({ seriesId: sid, 'testIds[]': tests.map((test) => String(test._id)) });
-    await giveSeries({ seriesId: sid, to: 'chosen', 'groupIds[]': [String(batch._id)], 'memberIds[]': [], names: '' });
+    await giveSeries({ seriesId: sid, to: 'chosen', 'groupIds[]': [String(batch._id)], 'userIds[]': [], names: '' });
 
     // A draft has no standings.
     await summed(sid);

@@ -136,14 +136,14 @@ export const giveChance = action({ input: GiveChance, can: 'member' }, async (in
       'groupIds[]': ['Choose groups of this workspace.'],
     });
   }
-  const userIds = await studentsNamed(input['memberIds[]'], input.names);
+  const userIds = await studentsNamed(input['userIds[]'], input.names);
   if (userIds.length > ASSESSMENT_LIMITS.chanceUsers) {
     const message = `Name at most ${ASSESSMENT_LIMITS.chanceUsers} people, or give it to a group.`;
     throw new AppError('VALIDATION', message, { names: [message] });
   }
   if (groupIds.length + userIds.length === 0) {
     throw new AppError('VALIDATION', 'Choose who gets the second chance.', {
-      'memberIds[]': ['Choose a group or a person.'],
+      'userIds[]': ['Choose a group or a person.'],
     });
   }
   const chanceId = new mongoose.Types.ObjectId();

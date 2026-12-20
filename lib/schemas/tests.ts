@@ -147,7 +147,7 @@ export const GiveTest = z.object({
   assessmentId: objectId,
   to: z.enum(GIVEN_TO, 'Choose who takes it.'),
   'groupIds[]': ids(ASSESSMENT_LIMITS.givenGroups, `Choose at most ${ASSESSMENT_LIMITS.givenGroups} groups.`),
-  'memberIds[]': ids(TEST_LIMITS.named, `Choose at most ${TEST_LIMITS.named} people, or use a group.`),
+  'userIds[]': ids(TEST_LIMITS.named, `Choose at most ${TEST_LIMITS.named} people, or use a group.`),
   names: pasted(TEST_LIMITS.named),
 });
 export type GiveTest = z.output<typeof GiveTest>;
@@ -157,7 +157,7 @@ export const GiveChance = z
   .object({
     assessmentId: objectId,
     'groupIds[]': ids(ASSESSMENT_LIMITS.chanceGroups, `Choose at most ${ASSESSMENT_LIMITS.chanceGroups} groups.`),
-    'memberIds[]': ids(ASSESSMENT_LIMITS.chanceUsers, `Choose at most ${ASSESSMENT_LIMITS.chanceUsers} people.`),
+    'userIds[]': ids(ASSESSMENT_LIMITS.chanceUsers, `Choose at most ${ASSESSMENT_LIMITS.chanceUsers} people.`),
     names: pasted(ASSESSMENT_LIMITS.chanceUsers),
     opensAt: istDateTime,
     closesAt: istDateTime,
@@ -172,5 +172,5 @@ export const ChanceRef = z.object({ assessmentId: objectId, chanceId: objectId }
 
 export const SetHelpers = z.object({
   assessmentId: objectId,
-  'memberIds[]': ids(ASSESSMENT_LIMITS.helpers, `A test has at most ${ASSESSMENT_LIMITS.helpers} helpers.`),
+  'userIds[]': ids(ASSESSMENT_LIMITS.helpers, `A test has at most ${ASSESSMENT_LIMITS.helpers} helpers.`),
 });

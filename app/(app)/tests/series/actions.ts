@@ -147,7 +147,7 @@ export const giveSeries = action({ input: GiveSeries, can: 'member', module: 'te
       'groupIds[]': ['Choose groups of this workspace.'],
     });
   }
-  const people = chosen ? await studentsNamed(input['memberIds[]'], input.names) : [];
+  const people = chosen ? await studentsNamed(input['userIds[]'], input.names) : [];
   if (people.length > TEST_LIMITS.named) {
     const message = `Name at most ${TEST_LIMITS.named} people, or give it to a group.`;
     throw new AppError('VALIDATION', message, { names: [message] });

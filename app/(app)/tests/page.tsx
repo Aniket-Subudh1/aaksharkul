@@ -29,6 +29,8 @@ const Search = z.object({
   mode: z.enum(ASSESSMENT_MODES).optional().catch(undefined),
   state: z.enum(ASSESSMENT_STATES).optional().catch(undefined),
   new: z.enum(ASSESSMENT_MODES).optional().catch(undefined),
+  // M20b (TST-03): whoever holds tests.manage sees everyone's tests, or only their own.
+  whose: z.enum(['mine']).optional().catch(undefined),
 });
 
 export default function TestsPage({ searchParams }: PageProps<'/tests'>) {
@@ -40,15 +42,16 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
   await connection();
   await requireModule('tests');
   const modules = (await requireViewer('member')).workspace?.modules ?? [];
-  const { page, view, q, mode, state, new: open } = Search.parse(await searchParams);
-  const list = await listTests(view ?? 'own', { q, mode, state }, page);
+  const { page, view, q, mode, state, new: open, whose } = Search.parse(await searchParams);
+  const list = await listTests(view ?? 'own', { q, mode, state, whose }, page);
   const query = {
     ...(view ? { view } : {}),
     ...(q ? { q } : {}),
     ...(mode ? { mode } : {}),
     ...(state ? { state } : {}),
+    ...(whose ? { whose } : {}),
   };
-  const filtered = Boolean(q || mode || state);
+  const filtered = Boolean(q || mode || state || whose);
   const showPicker = list.canCreate && (
     <FilterChoice
       name="view"
@@ -89,7 +92,7 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
       <Section
         icon={<PageIcon name="tests" className="size-8" />}
         title="Tests"
-        description="Tests outside a course, such as recruitment, placement or entrance tests. Share them by link."
+        description="Tests you give to everyone, to groups or to chosen people, or share by a link."
         action={
           <>
             <Button asChild variant="outline" size="sm">
@@ -111,6 +114,15 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
           search={{ name: 'q', label: 'Search tests', placeholder: 'Search tests', defaultValue: q }}
         >
           {showPicker}
+          {list.canManageAll && (
+            <FilterChoice
+              name="whose"
+              label="Whose"
+              all="Everyone’s"
+              options={[{ value: 'mine', label: 'Mine' }]}
+              defaultValue={whose}
+            />
+          )}
           <FilterChoice
             name="mode"
             label="Type"
@@ -175,7 +187,24 @@ function OwnTable({
               <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
                 <ModeChip mode={row.mode} />
                 {row.questions} question{row.questions === 1 ? '' : 's'} · {row.maxMarks} marks
+                {!row.yours && row.by && ` · by ${row.by}`}
+                {row.helping && ' · you help'}
               </span>
+            </span>
+          ),
+        },
+        // M20b (TST-02): who it is given to without a link.
+        {
+          header: 'Who takes it',
+          cell: (row: OwnRow) => (
+            <span className="whitespace-nowrap">
+              {row.everyone
+                ? 'Everyone'
+                : row.groups > 0
+                  ? `${row.groups} group${row.groups === 1 ? '' : 's'}`
+                  : row.joined > 0
+                    ? 'By name or link'
+                    : 'By link'}
             </span>
           ),
         },
