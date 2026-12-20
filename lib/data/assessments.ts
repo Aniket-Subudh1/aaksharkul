@@ -125,7 +125,10 @@ async function releases(offeringId: string | null): Promise<boolean> {
 // What the lists and pages call an assessment's state: a draft, the derived window of a published one, or
 // published results.
 export type DisplayState = 'draft' | WindowState | 'results';
-const stateOf = (a: Pick<AssessmentDoc, 'status' | 'opensAt' | 'closesAt' | 'lateUntil'>, now: Date): DisplayState =>
+export const stateOf = (
+  a: Pick<AssessmentDoc, 'status' | 'opensAt' | 'closesAt' | 'lateUntil'>,
+  now: Date,
+): DisplayState =>
   a.status === 'draft'
     ? 'draft'
     : a.status === 'results_published'

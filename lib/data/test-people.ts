@@ -1,6 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
-import { requireMark } from '@/lib/auth/access';
+import type { ClientSession, QueryFilter, Types } from 'mongoose';
+import { requireMark, requireSeries } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { presetRoles } from '@/lib/data/members';
 import { db } from '@/lib/db';
@@ -11,8 +12,10 @@ import { Assessment } from '@/lib/models/assessment';
 import { Group } from '@/lib/models/group';
 import { Membership } from '@/lib/models/membership';
 import { Submission } from '@/lib/models/submission';
-import { TestGrant } from '@/lib/models/test-grant';
+import { TestGrant, type TestGrantDoc } from '@/lib/models/test-grant';
+import { TestSeries } from '@/lib/models/test-series';
 import { NO_ID } from '@/lib/models/tenant';
+import type { SERIES_GIVEN_TO } from '@/lib/schemas/series';
 import { GIVEN_TO } from '@/lib/schemas/tests';
 
 const PAGE = 10;
@@ -40,21 +43,17 @@ export type WhoTakes = {
   }[];
 };
 
-// For whoever manages the test or helps with it. A course's test is for the course's students, so it has none of this.
-export async function whoTakes(assessmentId: string, page: number): Promise<WhoTakes> {
-  const viewer = await requireViewer('member');
-  const { offeringId } = await requireMark(viewer, assessmentId);
-  if (offeringId) notFound();
-  await db();
-  const test = await Assessment.findById(assessmentId, { givenTo: 1, helperIds: 1, chances: 1 }).lean();
-  if (!test) notFound();
-  const groupIds = test.givenTo?.groupIds ?? [];
-  const chances = test.chances ?? [];
-  const everyone = Boolean(test.givenTo?.everyone);
-  const named = { assessmentId: test._id, by: { $gt: NO_ID } };
-  const now = activeOn(new Date());
-  const [groups, grants, total, byLink, helpers, students, used] = await Promise.all([
-    Group.find({ _id: { $in: [...groupIds, ...chances.flatMap((chance) => chance.groupIds)] } }, { name: 1 })
+// What something is given to without a link: whether to every student, its groups, the people named (ten a page), and
+// how many students that is now, each counted once.
+async function givenSummary(
+  givenTo: { everyone?: boolean | null; groupIds?: Types.ObjectId[] | null } | null | undefined,
+  named: QueryFilter<TestGrantDoc>,
+  page: number,
+) {
+  const groupIds = givenTo?.groupIds ?? [];
+  const everyone = Boolean(givenTo?.everyone);
+  const [groups, grants, total, students] = await Promise.all([
+    Group.find({ _id: { $in: groupIds } }, { name: 1 })
       .sort({ name: 1 })
       .lean(),
     TestGrant.find(named, { userId: 1 })
@@ -63,14 +62,8 @@ export async function whoTakes(assessmentId: string, page: number): Promise<WhoT
       .limit(PAGE)
       .lean(),
     TestGrant.countDocuments(named),
-    TestGrant.countDocuments({ assessmentId: test._id, linkId: { $gt: NO_ID } }),
-    Membership.find({ userId: { $in: test.helperIds ?? [] } }, { userId: 1, name: 1 })
-      .sort({ name: 1 })
-      .lean(),
     presetRoles('student'),
-    Submission.distinct('chanceId', { assessmentId: test._id, chanceId: { $in: chances.map((chance) => chance._id) } }),
   ]);
-  const groupName = new Map(groups.map((g) => [String(g._id), g.name]));
   const everyNamed = everyone ? [] : await TestGrant.distinct('userId', named);
   const [people, count] = await Promise.all([
     Membership.find(
@@ -78,7 +71,7 @@ export async function whoTakes(assessmentId: string, page: number): Promise<WhoT
       { userId: 1, name: 1, email: 1, loginId: 1 },
     ).lean(),
     Membership.countDocuments({
-      ...now,
+      ...activeOn(new Date()),
       ...(everyone
         ? { roleIds: { $in: students }, candidate: { $ne: true } }
         : { $or: [{ groupIds: { $in: groupIds } }, { userId: { $in: everyNamed } }] }),
@@ -86,10 +79,8 @@ export async function whoTakes(assessmentId: string, page: number): Promise<WhoT
   ]);
   const personOf = new Map(people.map((m) => [String(m.userId), m]));
   return {
-    to: everyone ? 'everyone' : groupIds.length + total > 0 ? 'chosen' : 'link',
-    groups: groups
-      .filter((g) => groupIds.some((id) => id.equals(g._id)))
-      .map((g) => ({ id: String(g._id), name: g.name })),
+    everyone,
+    groups: groups.map((g) => ({ id: String(g._id), name: g.name })),
     people: {
       total,
       rows: grants.flatMap((g) => {
@@ -97,8 +88,35 @@ export async function whoTakes(assessmentId: string, page: number): Promise<WhoT
         return member ? [{ id: String(member._id), name: member.name, contact: contactOf(member) }] : [];
       }),
     },
-    byLink,
     students: count,
+  };
+}
+
+// For whoever manages the test or helps with it. A course's test is for the course's students, so it has none of this.
+export async function whoTakes(assessmentId: string, page: number): Promise<WhoTakes> {
+  const viewer = await requireViewer('member');
+  const { offeringId } = await requireMark(viewer, assessmentId);
+  if (offeringId) notFound();
+  await db();
+  const test = await Assessment.findById(assessmentId, { givenTo: 1, helperIds: 1, chances: 1 }).lean();
+  if (!test) notFound();
+  const chances = test.chances ?? [];
+  const [given, byLink, helpers, chanceGroups, used] = await Promise.all([
+    givenSummary(test.givenTo, { assessmentId: test._id, by: { $gt: NO_ID } }, page),
+    TestGrant.countDocuments({ assessmentId: test._id, linkId: { $gt: NO_ID } }),
+    Membership.find({ userId: { $in: test.helperIds ?? [] } }, { userId: 1, name: 1 })
+      .sort({ name: 1 })
+      .lean(),
+    Group.find({ _id: { $in: chances.flatMap((chance) => chance.groupIds) } }, { name: 1 }).lean(),
+    Submission.distinct('chanceId', { assessmentId: test._id, chanceId: { $in: chances.map((chance) => chance._id) } }),
+  ]);
+  const groupName = new Map(chanceGroups.map((g) => [String(g._id), g.name]));
+  return {
+    to: given.everyone ? 'everyone' : given.groups.length + given.people.total > 0 ? 'chosen' : 'link',
+    groups: given.groups,
+    people: given.people,
+    byLink,
+    students: given.students,
     helpers: helpers.map((m) => ({ id: String(m._id), name: m.name })),
     chances: chances
       .map((chance) => ({
@@ -112,6 +130,46 @@ export async function whoTakes(assessmentId: string, page: number): Promise<WhoT
       }))
       .sort((a, b) => b.opensAt.getTime() - a.opensAt.getTime()),
   };
+}
+
+// M20b (TST-07): who takes a series, for whoever manages it: every test of it is theirs to take.
+export type WhoTakesSeries = Pick<WhoTakes, 'groups' | 'people' | 'students'> & {
+  to: (typeof SERIES_GIVEN_TO)[number];
+};
+
+export async function whoTakesSeries(seriesId: string, page: number): Promise<WhoTakesSeries> {
+  const viewer = await requireViewer('member');
+  await requireSeries(viewer, seriesId);
+  const series = await TestSeries.findById(seriesId, { givenTo: 1 }).lean();
+  if (!series) notFound();
+  const { everyone, ...given } = await givenSummary(series.givenTo, { seriesId: series._id }, page);
+  return { to: everyone ? 'everyone' : 'chosen', ...given };
+}
+
+// The grants by name of a test or a series brought in line with the people now named, inside the caller's transaction:
+// one for each person newly named, none for someone no longer named. A grant someone holds another way (a link they
+// came through) stays as it is. Answers how many were named before.
+export async function nameGrants(
+  thing: { assessmentId: Types.ObjectId } | { seriesId: Types.ObjectId },
+  people: readonly string[],
+  by: string,
+  now: Date,
+  session: ClientSession,
+): Promise<number> {
+  // One after the other: a transaction takes one operation at a time.
+  const named = await TestGrant.find({ ...thing, by: { $gt: NO_ID } }, { userId: 1 }, { session }).lean();
+  const holders = await TestGrant.find({ ...thing, userId: { $in: people } }, { userId: 1 }, { session }).lean();
+  const holds = new Set(holders.map((g) => String(g.userId)));
+  const dropped = named.filter((g) => !people.includes(String(g.userId)));
+  const added = people.filter((id) => !holds.has(id));
+  if (dropped.length > 0) await TestGrant.deleteMany({ _id: { $in: dropped.map((g) => g._id) } }, { session });
+  if (added.length > 0) {
+    await TestGrant.insertMany(
+      added.map((userId) => ({ ...thing, userId, by, grantedAt: now })),
+      { session },
+    );
+  }
+  return named.length;
 }
 
 // The students of this workspace a form names: by the picker's membership ids, and by a pasted list of e-mails and

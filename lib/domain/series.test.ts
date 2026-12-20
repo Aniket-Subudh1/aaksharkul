@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { seriesStandings } from './series';
+import { pctOf, seriesStandings } from './series';
 
 // M20b §10.4, worked by hand. Released: T1 (100 marks), T2 (50), T3 (50); 200 together.
 const tests = [
@@ -71,5 +71,17 @@ describe('seriesStandings', () => {
   it('does not count a test that is not in the series', () => {
     const row = seriesStandings(tests, [{ id: 'A', taken: [{ testId: 'other', total: 9, percentile: 90 }] }]).get('A');
     expect(row).toMatchObject({ scored: 0, taken: 0, rank: null, of: 0 });
+  });
+});
+
+describe('pctOf', () => {
+  it.each([
+    [1, 3, 33.33],
+    [2, 3, 66.67],
+    [145, 200, 72.5],
+    [0, 50, 0],
+    [5, 0, 0],
+  ])('%d of %d → %d', (scored, maxMarks, pct) => {
+    expect(pctOf(scored, maxMarks)).toBe(pct);
   });
 });

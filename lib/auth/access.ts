@@ -394,6 +394,28 @@ export async function requireMark(viewer: Viewer, assessmentId: string) {
   return found;
 }
 
+// M20b (TST-07): a test series. Whoever made it, while they may make tests, and whoever holds `tests.manage` manage
+// it. A published one is taken by those it is given to: every student, a group of theirs, or a grant in their name.
+// Anyone else finds nothing.
+export const seriesAccess = cache(async (viewer: Viewer, seriesId: string): Promise<'manage' | 'take'> => {
+  if (!isValidObjectId(seriesId)) notFound();
+  requireOn(viewer, 'tests');
+  await db();
+  const series = await TestSeries.findById(seriesId, { createdBy: 1, givenTo: 1, status: 1 }).lean();
+  if (!series) notFound();
+  if (can(viewer, 'tests.manage') || (can(viewer, 'tests.create') && String(series.createdBy) === viewer.staffId)) {
+    return 'manage';
+  }
+  if (series.status !== 'published') notFound();
+  if (reachedBy(viewer, series.givenTo)) return 'take';
+  if (!(await TestGrant.exists({ seriesId: series._id, userId: viewer.id }))) notFound();
+  return 'take';
+});
+
+export async function requireSeries(viewer: Viewer, seriesId: string): Promise<void> {
+  if ((await seriesAccess(viewer, seriesId)) !== 'manage') notFound();
+}
+
 // M04b (TP-05): a question bank. Through an offering it is the course's bank, shared by every offering of the course:
 // whoever teaches, runs or assists in the offering changes it, whoever oversees it reads it. Without one it is the
 // viewer's own bank, for their standalone tests (`tests.create`), or, with `shared`, the workspace's (M20b, TST-03):

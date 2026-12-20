@@ -2,7 +2,7 @@ import { Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Types } from 'mongoose';
 import { workspaceUrl } from '@/lib/auth/address';
-import { presetRoles } from '@/lib/data/members';
+import { presetRoles, takersOf } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
 import { meetingLinkUrl } from '@/lib/auth/meeting-link';
 import { passwordLink } from '@/lib/auth/tokens';
@@ -39,7 +39,6 @@ import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { NO_ID } from '@/lib/models/tenant';
-import { TestGrant } from '@/lib/models/test-grant';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue, type MailData, type MailName } from '@/lib/queue';
@@ -385,48 +384,6 @@ async function pushSend({ tokens, notice }: PushSend): Promise<void> {
   if (gone.length > 0) await Device.deleteMany({ token: { $in: gone } });
 }
 
-// M20b (TST-02): whom a standalone test is given to without a link, 500 at a time by `_id`: the workspace's students
-// when it is for everyone, else those of its groups; then the people a member of staff chose by name. Someone reached
-// both ways comes twice, and is told once.
-async function* takersOf(test: {
-  _id: Types.ObjectId;
-  givenTo?: { everyone?: boolean | null; groupIds?: Types.ObjectId[] | null } | null;
-}) {
-  const everyone = Boolean(test.givenTo?.everyone);
-  const groupIds = test.givenTo?.groupIds ?? [];
-  const students = everyone ? await presetRoles('student') : [];
-  const lists = [
-    ...(everyone || groupIds.length > 0
-      ? [
-          (from: object) =>
-            Membership.find(
-              {
-                ...activeOn(new Date()),
-                ...(everyone
-                  ? { roleIds: { $in: students }, candidate: { $ne: true } }
-                  : { groupIds: { $in: groupIds } }),
-                ...from,
-              },
-              { userId: 1 },
-            ),
-        ]
-      : []),
-    (from: object) => TestGrant.find({ assessmentId: test._id, by: { $gt: NO_ID }, ...from }, { userId: 1 }),
-  ];
-  for (const list of lists) {
-    let after: Types.ObjectId | null = null;
-    for (;;) {
-      const page: { _id: Types.ObjectId; userId: Types.ObjectId }[] = await list(after ? { _id: { $gt: after } } : {})
-        .sort({ _id: 1 })
-        .limit(500)
-        .lean();
-      if (page.length === 0) break;
-      after = page[page.length - 1]._id;
-      yield page.map((row) => row.userId);
-    }
-  }
-}
-
 // M20b (TST-02): a published standalone test, to those it is given to: an e-mail from the workspace, then the notice
 // in the app, which also marks them as told, so a second run (and a run after who takes it changed) tells only those it
 // is new for.
@@ -441,7 +398,7 @@ async function testGiven(assessmentId: string): Promise<void> {
   const kind = 'test.given' as const;
   const when = formatWindow(test.opensAt, test.closesAt);
   const notice = `${test.title} is on ${when}.`;
-  for await (const ids of takersOf(test)) {
+  for await (const ids of takersOf(test.givenTo, { assessmentId: test._id, by: { $gt: NO_ID } })) {
     const told = new Set((await Notification.distinct('userId', { userId: { $in: ids }, kind, href })).map(String));
     const fresh = [...new Set(ids.map(String))].filter((id) => !told.has(id));
     if (fresh.length === 0) continue;

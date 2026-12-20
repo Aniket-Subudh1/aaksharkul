@@ -48,6 +48,7 @@ import { Setting } from '@/lib/models/setting';
 import { Submission } from '@/lib/models/submission';
 import { NO_ID } from '@/lib/models/tenant';
 import { TestGrant } from '@/lib/models/test-grant';
+import { TestSeries } from '@/lib/models/test-series';
 import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
 import {
@@ -57,6 +58,7 @@ import {
   queueEngagementSnapshot,
   queueInternalMarks,
   queueLiveFinalize,
+  queueSeriesSummary,
   queueTestStats,
   type ComputeName,
 } from '@/lib/queue';
@@ -82,6 +84,7 @@ import {
   MoveRecordsJob,
   ActivityDayJob,
   RemarkJob,
+  SeriesSummaryJob,
   TestStatsJob,
   CourseCompletionJob,
 } from '@/lib/schemas/jobs';
@@ -91,6 +94,7 @@ import { jobWorkspace } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
 import { moveRecords } from '@/worker/jobs/move-records';
 import { remark } from '@/worker/jobs/remark';
+import { seriesSummary } from '@/worker/jobs/series-summary';
 import { makeTestFile } from '@/worker/jobs/test-files';
 
 type ComputeData =
@@ -102,6 +106,7 @@ type ComputeData =
   | GradeCodeJob
   | TestStatsJob
   | RemarkJob
+  | SeriesSummaryJob
   | MoveRecordsJob
   | ActivityDayJob
   | MakeTestFileJob
@@ -540,6 +545,7 @@ type StatsRow = {
 // attempt no longer writes (TST-08).
 async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
   const test = await Assessment.findById(assessmentId, {
+    offeringId: 1,
     attemptPolicy: 1,
     maxMarks: 1,
     items: 1,
@@ -761,6 +767,11 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
     if (moved.length > 0) await BankItem.bulkWrite(moved, { session, timestamps: false });
     await TestStats.replaceOne({ _id: test._id }, stats, { upsert: true, session });
   });
+  // M20b (TST-07): the percentiles are written, so the series that hold this test are summed up again.
+  if (!test.offeringId) {
+    const series = await TestSeries.find({ testIds: test._id, status: 'published' }, { _id: 1 }).limit(100).lean();
+    for (const one of series) await queueSeriesSummary(String(one._id));
+  }
   log.info('test stats', { assessmentId, takers: counted.length, flagged: alike.size });
 }
 
@@ -930,6 +941,7 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'gradeCode') return gradeCode(GradeCodeJob.parse(job.data));
   if (job.name === 'testStats') return testStats(TestStatsJob.parse(job.data));
   if (job.name === 'remark') return remark(RemarkJob.parse(job.data), new Date());
+  if (job.name === 'seriesSummary') return seriesSummary(SeriesSummaryJob.parse(job.data), new Date());
   if (job.name === 'courseCompletion') {
     const finished = await recomputeCompletion(CourseCompletionJob.parse(job.data).offeringId, new Date());
     if (finished > 0) log.info('course completions settled', { finished });

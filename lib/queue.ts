@@ -33,6 +33,7 @@ import type {
   PushJob,
   PushSend,
   RemarkJob,
+  SeriesSummaryJob,
   TestStatsJob,
   JOB_NAMES,
   JobName,
@@ -86,6 +87,7 @@ type ComputeData =
   | GradeCodeJob
   | TestStatsJob
   | RemarkJob
+  | SeriesSummaryJob
   | MoveRecordsJob
   | ActivityDayJob
   | MakeTestFileJob
@@ -221,6 +223,16 @@ export async function queueTestStats(assessmentId: string): Promise<void> {
     (jobId, delay) => computeQueue().add('testStats', data, { jobId, delay }),
     computeQueue(),
     `stats-${assessmentId}`,
+  );
+}
+
+// M20b (TST-07): a series' standings, after the results of one of its tests, its tests or who takes it changed.
+export async function queueSeriesSummary(seriesId: string): Promise<void> {
+  const data: SeriesSummaryJob = { seriesId };
+  await queueRecompute(
+    (jobId, delay) => computeQueue().add('seriesSummary', data, { jobId, delay }),
+    computeQueue(),
+    `series-${seriesId}`,
   );
 }
 

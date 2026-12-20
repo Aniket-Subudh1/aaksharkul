@@ -18,7 +18,9 @@ export type SeriesStanding = {
   of: number;
 };
 
-const pct = (scored: number, maxMarks: number) => (maxMarks > 0 ? roundHalfUp((100 * scored) / maxMarks, 2) : 0);
+// Marks as a percentage of the maximum, to two places; a test of no marks gives 0.
+export const pctOf = (scored: number, maxMarks: number) =>
+  maxMarks > 0 ? roundHalfUp((100 * scored) / maxMarks, 2) : 0;
 const mean = (values: readonly number[]) =>
   values.length === 0 ? null : roundHalfUp(values.reduce((sum, value) => sum + value, 0) / values.length, 2);
 
@@ -38,7 +40,7 @@ export function seriesStandings(
     const byTest = new Map(student.taken.map((t) => [t.testId, t]));
     const sat = tests.flatMap((test) => {
       const taken = byTest.get(test.id);
-      return taken ? [{ ...taken, pct: pct(taken.total, test.maxMarks) }] : [];
+      return taken ? [{ ...taken, pct: pctOf(taken.total, test.maxMarks) }] : [];
     });
     const scored = roundHalfUp(
       sat.reduce((sum, t) => sum + t.total, 0),
@@ -50,7 +52,7 @@ export function seriesStandings(
       taken: sat.length,
       scored,
       maxMarks,
-      overallPct: pct(scored, maxMarks),
+      overallPct: pctOf(scored, maxMarks),
       averagePct: mean(pcts),
       bestPct: pcts.length === 0 ? null : Math.max(...pcts),
       averagePercentile: mean(sat.flatMap((t) => (t.percentile === null ? [] : [t.percentile]))),

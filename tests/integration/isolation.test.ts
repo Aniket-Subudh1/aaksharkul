@@ -49,6 +49,7 @@ import * as questions from '@/lib/data/questions';
 import * as recordings from '@/lib/data/recordings';
 import * as results from '@/lib/data/results';
 import * as roles from '@/lib/data/roles';
+import * as series from '@/lib/data/series';
 import * as settings from '@/lib/data/settings';
 import * as structure from '@/lib/data/structure';
 import * as studentIds from '@/lib/data/student-ids';
@@ -72,7 +73,9 @@ import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { Submission } from '@/lib/models/submission';
 import { Term } from '@/lib/models/term';
+import { SeriesResult } from '@/lib/models/series-result';
 import { TestLink } from '@/lib/models/test-link';
+import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue } from '@/lib/queue';
@@ -244,6 +247,33 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       active: true,
       createdBy: teacher._id,
     });
+    // M20b: a published series for every student, with one standing worked out.
+    const mockTest = await makeAssessment({
+      offeringId: null,
+      ownerIds: [teacher._id],
+      mode: 'written_test',
+      title: 'Mock Test 1',
+      status: 'results_published',
+      createdBy: teacher._id,
+    });
+    const testSeries = await TestSeries.create({
+      title: 'Sunday Mock Tests',
+      testIds: [mockTest._id],
+      givenTo: { everyone: true },
+      status: 'published',
+      createdBy: teacher._id,
+    });
+    await SeriesResult.create({
+      seriesId: testSeries._id,
+      studentId: student._id,
+      released: 1,
+      taken: 0,
+      scored: 0,
+      maxMarks: 10,
+      overallPct: 0,
+      of: 0,
+      computedAt: new Date(),
+    });
     const sharedEnrollment = await Enrollment.findOne({ studentId: shared._id }, { _id: 1 }).lean();
     return {
       ...made,
@@ -263,6 +293,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       enrolment,
       lesson,
       assessment,
+      series: testSeries,
       submission,
       paper,
       session,
@@ -297,6 +328,7 @@ const TABLE: Record<string, Entry> = {
     b: (c) => announcements.listAnnouncements(id(c.B.offering), { page: 1, size: 10 }),
   },
   'assessments.toStudentItem': { skip: pure },
+  'assessments.stateOf': { skip: pure },
   'assessments.papersInMemory': { b: (c) => assessments.papersInMemory()([id(c.B.paper)]) },
   'assessments.ownPaperId': { b: (c) => assessments.ownPaperId(id(c.B.assessment), new Date()) },
   'assessments.publishAssessmentRecord': {
@@ -629,6 +661,10 @@ const TABLE: Record<string, Entry> = {
   'members.canTeach': { b: (c) => members.canTeach(id(c.B.teacher)) },
   'members.asPerson': { skip: pure },
   'members.presetRoles': { a: () => members.presetRoles('student', 'teacher') },
+  'members.takersOf': {
+    a: async (c) => Array.fromAsync(members.takersOf({ everyone: true }, { seriesId: c.A.series._id })),
+    b: async (c) => Array.fromAsync(members.takersOf({ everyone: true }, { seriesId: c.B.series._id })),
+  },
   'invitations.countNew': {
     skip: 'counts the day’s new people of the workspace in scope; reads no record (people.test.ts)',
   },
@@ -740,6 +776,23 @@ const TABLE: Record<string, Entry> = {
       ),
   },
   'results.getCertificate': { skip: 'the public certificate check: by its code, any workspace (results.test.ts)' },
+  'series.listSeries': { a: () => series.listSeries('own', 1), b: () => series.listSeries('take', 1) },
+  'series.getSeries': {
+    a: (c) => series.getSeries(id(c.A.series), 1),
+    b: (c) => series.getSeries(id(c.B.series), 1),
+  },
+  'series.mySeriesResult': {
+    a: (c) => series.mySeriesResult(id(c.A.series), 1),
+    b: (c) => series.mySeriesResult(id(c.B.series), 1),
+  },
+  'series.studentSeriesResult': {
+    a: (c) => series.studentSeriesResult(id(c.A.series), id(c.A.student), 1),
+    b: (c) => series.studentSeriesResult(id(c.B.series), id(c.B.student), 1),
+  },
+  'series.seriesResults': {
+    a: (c) => series.seriesResults(id(c.A.series), { page: 1 }),
+    b: (c) => series.seriesResults(id(c.B.series), { page: 1 }),
+  },
   'roles.listRoles': { a: () => roles.listRoles() },
   'roles.getRole': { a: (c) => roles.getRole(id(c.A.custom)), b: (c) => roles.getRole(id(c.B.custom)) },
   'settings.getSettings': { a: () => settings.getSettings('evaluation') },
@@ -773,6 +826,13 @@ const TABLE: Record<string, Entry> = {
   'test-people.whoTakes': {
     a: (c) => testPeople.whoTakes(id(c.A.assessment), 1),
     b: (c) => testPeople.whoTakes(id(c.B.assessment), 1),
+  },
+  'test-people.whoTakesSeries': {
+    a: (c) => testPeople.whoTakesSeries(id(c.A.series), 1),
+    b: (c) => testPeople.whoTakesSeries(id(c.B.series), 1),
+  },
+  'test-people.nameGrants': {
+    skip: 'a step of giveTest and giveSeries, inside their transaction (tests-own.test.ts, series.test.ts)',
   },
   'test-people.studentsNamed': {
     a: (c) => testPeople.studentsNamed([id(c.A.studentMember)], []),
@@ -852,6 +912,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   recordings,
   results,
   roles,
+  series,
   settings,
   structure,
   'student-ids': studentIds,

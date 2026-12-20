@@ -26,7 +26,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written, its full re-run and the load run not done (see its entry); the one-time script run and `main` pushed on 19 Dec 2026 |
-| M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T6 done by 20 Dec 2026 |
+| M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T7 done by 20 Dec 2026 |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -1795,3 +1795,45 @@ Asked by Aniket: "continue".
 - `npm run test:integration` → Test Files 62 passed (62) · Tests 684 passed (684). MongoDB in memory, Redis on this laptop, started for the run and stopped after it.
 - `npm run build` → exit 0. `npm run check:bundle` → 399 files scanned for 4 names and 6 secret values; clean.
 - The indexes were not synced against a database: `db:indexes` reads the models, and the two new ones are plain.
+
+### 2026-12-20 · M20b/T7 · Claude Code
+
+Asked by Aniket: "continue" (the approved plan runs to T8, then stops at the mock-ups).
+
+**Created** — test series: made, given, taken, and summed up (TST-07).
+- `app/(app)/tests/series/actions.ts` (new): `saveSeries` (a new one is its name, and needs `tests.create`; fifty new a day for a workspace), `addToSeries`, `takeFromSeries`, `giveSeries`, `publishSeries`, `deleteSeries`. Each writes its line in the activity log in the same transaction.
+- `lib/auth/access.ts`: `seriesAccess` (`manage` for whoever made it while they may make tests, and for `tests.manage`; `take` for those a published one is given to; nothing for anyone else) and `requireSeries`.
+- `lib/data/series.ts` (new): `listSeries` (the staff's own, or every one with `tests.manage`; or the published ones given to the viewer, each with their own standing), `getSeries` (name and timetable, fifty tests a page, no drafts for a student), `mySeriesResult`, `studentSeriesResult` (for whoever manages), `seriesResults` (in order of place, those who took none last, search by name, roll number, ID or a whole e-mail).
+- `lib/data/test-people.ts`: `whoTakesSeries`; `nameGrants`, the grants by name of a test or a series, which `giveTest` now uses too; `whoTakes` shares its summary with the series.
+- `worker/jobs/series-summary.ts` (new) with its line in `worker/jobs/compute.ts`: a row in `seriesresults` for everyone a published series is given to, by `seriesStandings`, 1,000 at a time; rows of people no longer given it, of a draft, of a deleted series and of one with nothing released are deleted. `testStats` asks for it for each published series that holds its test. `queueSeriesSummary` (`lib/queue.ts`), `SeriesSummaryJob` and the job's name (`lib/schemas/jobs.ts`), the job under the `tests` module (`lib/schemas/modules.ts`).
+- `lib/data/members.ts`: `takersOf`, moved from the mail worker, now for a test's notice and a series' summary.
+- `lib/schemas/series.ts`: `SaveSeries`, `SeriesRef`, `AddToSeries`, `TakeFromSeries`, `GiveSeries`, `SERIES_GIVEN_TO`, `SERIES_MODES`. `lib/domain/series.ts`: `pctOf` exported, with its own cases. `lib/data/assessments.ts`: `stateOf` exported.
+- Tests: `tests/integration/series.test.ts` (new, 4 cases, with the compute worker): the journey through the actions with every refusal (a colleague's, a course's and another workspace's test; another workspace's group; a member of staff named; an empty series published; published twice; a student and a colleague changing anything), the log's eight lines, deleting; the daily limit; a draft series is nobody's, a published one gives its tests to a group and to a person named, one added later too, and not one taken out; §10.4's five rows from the job with a test not released, a quiz and a student not given the series beside them; the results table, its search, one student's tests; a student reads only their own; the job twice; `testStats` asking for it; someone taken out of the group; deleting. `tests/integration/isolation.test.ts`: a series in each workspace and every new function.
+- Documents: 03 §4.5, §5.2, §5.3, §5.5; M20b §8.1, §8.2, §14.
+
+**Not done**
+- No screen: the Series tab, a series' page with **Add tests**, **Who takes it**, **Publish series**, its Results tab and side panel, and the student's view are T10.
+- `coverKey` is in the model and nothing writes it: J6 has no step for a cover.
+- Nobody is told when a series is published or gains a test: the milestone names no such notice.
+- A change to a group's members does not ask for the summary by itself; the next release, correction or change to the series does.
+- The seed's series of three (§13) comes with the workspace that only runs tests, in T8.
+- The summary reads every counted total of a released test in one run: right for the 2,000 students of §12, not measured beyond. Ranks across 50,000 are M23's.
+- The browser suite was not run: no screen changed.
+
+**Assumptions**
+- A teacher with `tests.create` reads and changes only the series they made, as with tests; `tests.manage` reaches all.
+- Only tests the person adding runs go into a series, since a series lets its students into them.
+- A series with no test is not published.
+- A draft series has no standings; they are worked out when it is published.
+- A series is given to everyone or to chosen groups and people; with nothing chosen it is nobody's yet (M21 sells it).
+- Two students who share a place stand in no promised order in the results table.
+
+**Open questions** — none.
+
+**Files** — `app/(app)/tests/series/actions.ts`, `app/(app)/tests/actions.ts`, `lib/auth/access.ts`, `lib/data/{assessments,members,series,test-people}.ts`, `lib/domain/series.ts`, `lib/domain/series.test.ts`, `lib/queue.ts`, `lib/schemas/{jobs,modules,series,tests}.ts`, `worker/jobs/{compute,mail,series-summary}.ts`, `tests/integration/{series,isolation}.test.ts`, `docs/03-ENGINEERING.md`, `docs/milestones/M20b-tests.md`.
+
+**Verification**
+- `npm run check` → eslint: 0 errors, the 2 known warnings · typecheck clean · Test Files 67 passed (67) · Tests 928 passed (928).
+- `npm run test:integration` → Test Files 63 passed (63) · Tests 688 passed (688). MongoDB in memory, Redis on this laptop, started for the run and stopped after it.
+- `npm run build` → exit 0. `npm run check:bundle` → 399 files scanned for 4 names and 6 secret values; clean.
+- One new case failed on its first run, my own expectation: the two students who share first place came in the other order. The case now takes either.

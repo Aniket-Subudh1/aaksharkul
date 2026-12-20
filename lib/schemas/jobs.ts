@@ -16,6 +16,7 @@ export const JOB_NAMES = {
     'gradeCode',
     'testStats',
     'remark',
+    'seriesSummary',
     'moveRecords',
     'activityDay',
     'platformDay',
@@ -139,6 +140,10 @@ export const RemarkJob = z.object({
   undone: z.boolean().default(false),
 });
 export type RemarkJob = z.infer<typeof RemarkJob>;
+
+// `compute/seriesSummary` (M20b, TST-07): every student's standing in a series, from its tests whose results are out.
+export const SeriesSummaryJob = z.object({ seriesId: objectId });
+export type SeriesSummaryJob = z.infer<typeof SeriesSummaryJob>;
 export type TestStatsJob = z.infer<typeof TestStatsJob>;
 
 // `compute/moveRecords` (M19 T8): a student's records in this workspace given to another account; the membership says

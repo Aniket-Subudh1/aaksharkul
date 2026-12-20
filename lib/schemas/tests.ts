@@ -118,7 +118,7 @@ export const OpenLink = z.object({ token: linkToken, accessCode });
 
 // --- M20b (TST-02, TST-03): who takes a test, and who helps with it ---
 
-const ids = (max: number, message: string) =>
+export const ids = (max: number, message: string) =>
   z
     .array(objectId)
     .max(max, message)
@@ -126,7 +126,7 @@ const ids = (max: number, message: string) =>
     .transform((list) => [...new Set(list)]);
 
 // A pasted list names people by their e-mail or their ID, one a line.
-const pasted = (max: number) =>
+export const pasted = (max: number) =>
   z
     .string()
     .max(40_000)

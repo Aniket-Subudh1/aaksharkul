@@ -7,7 +7,7 @@ import { action } from '@/lib/action';
 import { requireManage } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
 import { presetRoles } from '@/lib/data/members';
-import { studentsNamed } from '@/lib/data/test-people';
+import { nameGrants, studentsNamed } from '@/lib/data/test-people';
 import { requireOption } from '@/lib/auth/modules';
 import { linkUrl } from '@/lib/data/test-links';
 import { db } from '@/lib/db';
@@ -20,8 +20,6 @@ import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
 import { Group } from '@/lib/models/group';
 import { Membership } from '@/lib/models/membership';
-import { NO_ID } from '@/lib/models/tenant';
-import { TestGrant } from '@/lib/models/test-grant';
 import { TestLink } from '@/lib/models/test-link';
 import { mailQueue, queueTestGiven } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
@@ -177,30 +175,7 @@ export const giveTest = action({ input: GiveTest, can: 'member' }, async (input,
   }
   const now = new Date();
   const counts = await mongoose.connection.transaction(async (session) => {
-    // One after the other: a transaction takes one operation at a time.
-    const named = await TestGrant.find(
-      { assessmentId: test._id, by: { $gt: NO_ID } },
-      { userId: 1 },
-      { session },
-    ).lean();
-    const holders = await TestGrant.find(
-      { assessmentId: test._id, userId: { $in: people } },
-      { userId: 1 },
-      { session },
-    ).lean();
-    const holds = new Set(holders.map((g) => String(g.userId)));
-    const dropped = named.filter((g) => !people.includes(String(g.userId)));
-    // Someone a link already let in keeps that grant: they can take the test as it is.
-    const added = people.filter((id) => !holds.has(id));
-    if (dropped.length > 0) {
-      await TestGrant.deleteMany({ _id: { $in: dropped.map((g) => g._id) } }, { session });
-    }
-    if (added.length > 0) {
-      await TestGrant.insertMany(
-        added.map((userId) => ({ assessmentId: test._id, userId, by: viewer.id, grantedAt: now })),
-        { session },
-      );
-    }
+    const before = await nameGrants({ assessmentId: test._id }, people, viewer.id, now, session);
     await Assessment.updateOne(
       { _id: test._id },
       { $set: { 'givenTo.everyone': input.to === 'everyone', 'givenTo.groupIds': groupIds } },
@@ -216,7 +191,7 @@ export const giveTest = action({ input: GiveTest, can: 'member' }, async (input,
         before: {
           everyone: Boolean(test.givenTo?.everyone),
           groups: test.givenTo?.groupIds?.length ?? 0,
-          people: named.length,
+          people: before,
         },
         after,
       },
