@@ -77,7 +77,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b Q3 | Who gets the alerts, and how | @owner | E-mail and a push to the owner's phone from a free uptime service | M19b T11 |
 | M19b Q5 | Apply `infra/` to the test server: two web processes behind Caddy and the deploy that restarts them one at a time. Its services restart once while it is done | @owner | Settled 21 Dec 2026: the old server is gone, and the main server that replaced it was set up with `infra/` | — |
 | M19b Q9 | The main server uses Redis of its own. Move to the Aiven Valkey of the laptop's `.env` instead? Nine other apps share its 297 MB, it keeps no AOF, a round trip takes 34 ms, and its `bull:mail` holds five old mails (M19 Q16); its database 1 is empty | @owner | Settled 21 Dec 2026: the Valkey ("its fine it just use it"), its database 1 | — |
-| M19b Q10 | The live server's cloud firewall lets in TCP 80 and 443 only: TCP 7881 and UDP 3478 and 50000–60000 (LiveKit's media and its relay over UDP) do not reach it | @owner | Add a Google Cloud firewall rule for them, on a tag the live server carries | live classes over UDP and TCP 7881; only the relay over TLS on 443 can reach LiveKit until then |
+| M19b Q10 | The live server's cloud firewall lets in TCP 80 and 443 only: TCP 7881 and UDP 3478 and 50000–60000 (LiveKit's media and its relay over UDP) do not reach it | @owner | Settled 21 Dec 2026: the owner added the rule; checked from outside (the live server's entry) | — |
 | M19b Q6 | The test server uses Squarely's R2 keys, which reach every bucket of the account. Make two of "Object Read & Write", one for `aaksharkul-files` and one for `aaksharkul-backups`? | @owner | Yes; put them in `/etc/aaksharkul/pending.env` and they replace Squarely's | — |
 | M19b Q8 | The database user's password was printed in the conversation of 18 Dec 2026 (M19b T10's entry). Change it in Atlas, and the address on the server and in the laptop's `.env` and `.env.local`? | @owner | Yes, now; put the new address in `/etc/aaksharkul/pending.env` as `MONGODB_URI_NEW` | — |
 | M20 Q7 / M21 Q23 | Lift the cap of 1,000 enrolments per run for courses that are sold? | @owner, @dev | Yes, in M21 | selling beyond 1,000 learners a run |
@@ -2072,7 +2072,7 @@ Asked by Aniket, with a second Google Cloud VM: "deploy live in the second one n
 - On the live server (Google Cloud, Mumbai, Debian 13, 2 vCPU, 3.8 GB): `/etc/livekit/livekit.yaml` with the main server's key pair, copied from server to server without being printed; `bootstrap.sh --live` run; LiveKit 1.14.1.
 
 **Not done**
-- Google Cloud's firewall: TCP 7881 and UDP 3478 and 50000–60000 do not reach the server (M19b Q10). The server's own firewall lets them in.
+- Google Cloud's firewall let in TCP 80 and 443 only (M19b Q10); the owner added the rest the same day (Verification).
 - A class held end to end: no room was joined from a browser.
 - The recorder (Egress) is not set up; `LIVEKIT_EGRESS` stays `off`.
 
@@ -2089,4 +2089,5 @@ Asked by Aniket, with a second Google Cloud VM: "deploy live in the second one n
 - From this laptop: `curl https://live.aaksharkul.com` → 200 `OK` in 0.15 s; `openssl s_client` to `turn.aaksharkul.com:443` → `CN=turn.aaksharkul.com`, Let's Encrypt. `nc -z` to TCP 7881 → no answer; a STUN binding request to UDP 3478 → no answer in 5 s (M19b Q10).
 - Between the servers: from the main server, with its `app.env`, `RoomServiceClient.listRooms()` at `https://live.aaksharkul.com` → 0 rooms in 159 ms (the keys match); from the live server, an unsigned POST to `https://aaksharkul.com/api/webhooks/live` → 401.
 - Locally: `bash -n infra/bootstrap.sh` → ok; `caddy.live.json` parses.
-- A person checks, after M19b Q10: a live class from two browsers, one on a network that blocks UDP.
+- After the owner's firewall rule (M19b Q10): `nc -z` to TCP 7881 → open; a STUN binding request to UDP 3478 → binding success; `systemctl restart livekit` → "using external IPs", the public IP validated from outside (no "could not validate"); `https://live.aaksharkul.com` → `OK`.
+- A person checks: a live class from two browsers, one on a network that blocks UDP.
