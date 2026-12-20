@@ -25,6 +25,7 @@ import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestSeries } from '@/lib/models/test-series';
+import { TestStats } from '@/lib/models/test-stats';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
 import type { ModuleKey } from '@/lib/schemas/modules';
@@ -228,7 +229,17 @@ describe('Home where there are only tests (TST-01)', () => {
   it('says there is no test yet, then shows whoever runs tests what is open, what comes and the latest', async () => {
     const teacher = await makeUser({ presets: ['teacher'] });
     await signInAs(teacher);
-    expect(await getTestHome()).toEqual({ side: 'staff', canCreate: true, tests: 0, open: [], coming: [], latest: [] });
+    expect(await getTestHome()).toEqual({
+      side: 'staff',
+      canCreate: true,
+      tests: 0,
+      open: [],
+      coming: [],
+      latest: [],
+      toMark: [],
+      toPublish: [],
+      averages: [],
+    });
     const [closesLater, closesSoon, nextWeek, tomorrow, closed] = await Promise.all([
       mock(teacher, { closesAt: at(5) }),
       mock(teacher, { closesAt: at(1) }),
@@ -245,6 +256,34 @@ describe('Home where there are only tests (TST-01)', () => {
       [nextWeek, tomorrow, closesLater, closesSoon, closed].map((t) => String(t._id)),
     );
     expect(home.open[0]).toMatchObject({ state: 'open', yours: true, handedIn: 0 });
+    expect(home.toMark).toEqual([]);
+    expect(home.toPublish).toEqual([]);
+
+    // One closed test has answers to mark, another is all marked and waits for its results, a third has them out.
+    const [toMark, toPublish, out] = await Promise.all([
+      mock(teacher, { opensAt: at(-50), closesAt: at(-48) }),
+      mock(teacher, { opensAt: at(-40), closesAt: at(-38) }),
+      mock(teacher, { opensAt: at(-30), closesAt: at(-28), status: 'results_published' }),
+    ]);
+    const handIn = (test: { _id: Types.ObjectId }, status: 'submitted' | 'graded') =>
+      Submission.create({
+        assessmentId: test._id,
+        offeringId: null,
+        studentId: newId(),
+        attemptNo: 1,
+        status,
+        startedAt: at(-50),
+        deadlineAt: at(-48),
+        submittedAt: at(-49),
+        ...(status === 'graded' ? { total: 60 } : {}),
+      });
+    await Promise.all([handIn(toMark, 'submitted'), handIn(toPublish, 'graded'), handIn(out, 'graded')]);
+    await TestStats.create({ _id: out._id, computedAt: new Date(), takers: 1, averagePct: 60 });
+    const later = await getTestHome();
+    if (later.side !== 'staff') throw new Error('The teacher was shown the student’s Home.');
+    expect(later.toMark.map((row) => [row.id, row.toGrade])).toEqual([[String(toMark._id), 1]]);
+    expect(later.toPublish.map((row) => row.id)).toEqual([String(toPublish._id)]);
+    expect(later.averages).toEqual([{ id: String(out._id), title: out.title, pct: 60 }]);
   });
 
   it('shows a student the test open now, those to come, the last results and their series', async () => {

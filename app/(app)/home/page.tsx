@@ -25,6 +25,7 @@ import {
 import type { Icon } from '@phosphor-icons/react';
 import { z } from 'zod';
 import { postNotice } from './actions';
+import { TestHome } from './test-home';
 import { Field, FieldErrors } from '@/components/action-form';
 import { Choice, Several } from '@/components/choice';
 import { PageNav } from '@/components/data-table';
@@ -62,6 +63,7 @@ import { listToGrade, type ToGradeRow } from '@/lib/data/assessments';
 import { listNotices, type AnnouncementRow } from '@/lib/data/announcements';
 import { listContinueLearning } from '@/lib/data/content';
 import { listGroups, type GroupRow } from '@/lib/data/groups';
+import { getTestHome } from '@/lib/data/test-home';
 import { getHomeEngagement, type EngagementCourse } from '@/lib/data/engagement-views';
 import {
   getLearningBoard,
@@ -190,6 +192,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     notices,
     groups,
     noticePanel,
+    testHome,
   ] = await Promise.all([
     admin || learns || faculty ? getHomeSummary() : null,
     // M20b: where there are no courses the list is not asked for; it answers "not found" there.
@@ -207,6 +210,8 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     viewer.workspace ? listNotices({ page: 1, size: sends ? 1 : NOTICES }) : null,
     sends && viewer.permissions.has('members.view') ? listGroups() : [],
     allNotices && viewer.workspace ? listNotices({ page, size: NOTICE_PAGE }) : null,
+    // M20b (TST-01): a workspace with only tests has a Home of its own.
+    on('tests') && !on('courses') ? getTestHome() : null,
   ]);
   const noticeCard = notices && (sends || notices.total > 0) && (
     <Notices notices={notices} groups={groups} sends={sends} />
@@ -217,6 +222,38 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
   const hour = Number(istHour.format(now));
   const greeting = `${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, ${viewer.name.split(' ')[0]}`;
   const actions = quickActions(viewer, { teaches: faculty, learns: facts.learns, oversees }, engagement.teaching);
+  const panel = noticePanel && (
+    <SidePanel title="Notices" description={viewer.workspace?.name} closeHref="/home">
+      {noticePanel.rows.length === 0 && <p className="text-muted-foreground text-sm">No notices yet.</p>}
+      {noticePanel.rows.map((post) => (
+        <article key={post.id} className="grid gap-2 border-b pb-5 last:border-0">
+          <h3 className="text-base font-semibold">{post.title}</h3>
+          <p className="text-muted-foreground text-sm">
+            {post.author} · {formatDateTime(post.createdAt)}
+          </p>
+          {post.body && <RichTextView doc={post.body} />}
+        </article>
+      ))}
+      {noticePanel.total > NOTICE_PAGE && (
+        <PageNav
+          shown={noticePanel.rows.length}
+          total={noticePanel.total}
+          page={page}
+          pageSize={NOTICE_PAGE}
+          query={{ notices: '1' }}
+          path="/home"
+        />
+      )}
+    </SidePanel>
+  );
+  if (testHome) {
+    return (
+      <>
+        <TestHome data={testHome} viewer={viewer} greeting={greeting} notices={noticeCard} />
+        {panel}
+      </>
+    );
+  }
   // M19 T7b (J11): at a workspace's address everyone is a student; someone who holds a role here beyond Student is told
   // so, with the way to their own desk on the main site.
   const member = viewer.membership;
@@ -343,30 +380,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
           </div>
         </>
       )}
-      {noticePanel && (
-        <SidePanel title="Notices" description={school?.name} closeHref="/home">
-          {noticePanel.rows.length === 0 && <p className="text-muted-foreground text-sm">No notices yet.</p>}
-          {noticePanel.rows.map((post) => (
-            <article key={post.id} className="grid gap-2 border-b pb-5 last:border-0">
-              <h3 className="text-base font-semibold">{post.title}</h3>
-              <p className="text-muted-foreground text-sm">
-                {post.author} · {formatDateTime(post.createdAt)}
-              </p>
-              {post.body && <RichTextView doc={post.body} />}
-            </article>
-          ))}
-          {noticePanel.total > NOTICE_PAGE && (
-            <PageNav
-              shown={noticePanel.rows.length}
-              total={noticePanel.total}
-              page={page}
-              pageSize={NOTICE_PAGE}
-              query={{ notices: '1' }}
-              path="/home"
-            />
-          )}
-        </SidePanel>
-      )}
+      {panel}
     </div>
   );
 }
