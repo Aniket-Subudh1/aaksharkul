@@ -26,7 +26,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written, its full re-run and the load run not done (see its entry); the one-time script run and `main` pushed on 19 Dec 2026 |
-| M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. Next is T9, the mock-ups for the owner; no screen is built before his answer |
+| M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups are made (20 Dec 2026) and wait for his answer; no screen is built before it |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -87,6 +87,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20b Q5 | Is 5,000 starts in a minute the number to promise? | @owner | Yes for launch; an institute that needs more is measured for (M26) | M20b T11 |
 | M20b Q7 | Does a certificate still check at `/v/<code>` after its workspace turned tests (or courses) off? | @owner | Yes: it was issued to the student, and whoever checks it is outside the workspace. As built it checks | — |
 | M20b Q8 | Where a workspace has no courses: are old notices about courses, the courses on **My learning**, the courses a person "takes" in the People panel, and course lines in the Activity log still shown? | @owner | Hide the first three while courses are off; keep the Activity log whole | M20b T10 |
+| M20b T9 | The mock-ups (https://claude.ai/artifact/DVY8CGhv1YokTdCiWGAQLF): A, the three card pictures; B, a shorter picture strip on a phone at sign-up step 3; C, the teacher's Home with counts to mark, results to publish and a chart; D, M20b-A3; E, M20b Q8; F, the menu keeps its built words | @owner | Yes to each, as drawn | M20b T10 |
 | M20b Q9 | "Results published" and "Due soon" are listed under quizzes, so the filter on Notifications leaves them out where there are only tests | @dev | List them under both modules | M20b T10 |
 | M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit; as written; 30 days | M20c T4, T6, T2 |
 | M20d Q1–Q5 | The Workers Paid plan ($5 a month) on the Cloudflare account and a token that may deploy Workers and containers; a Docker-compatible engine on the laptop, to build the image; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Yes; yes (Colima, free); not until a customer asks; no, every test runs; later | Q1 and Q2 block M20d T0 and everything after it |
@@ -1889,3 +1890,39 @@ Asked by Aniket: "continue" (the approved plan runs to T8, then stops at the moc
 - `npm run build` → exit 0. `npm run check:bundle` → 399 files scanned for 4 names and 6 secret values; clean. `lib/outside-next.test.ts` → 12 passed.
 - `npm run db:seed:e2e`, twice, on the browser tests' database on this laptop (the seed refuses any other): "Seeded Sunday Mock Tests: a workspace with only tests, 2 groups, 3 mock tests in a series, 1 question put right." both times, the series' summary for 1 released test and 1 student.
 - Two of the new cases failed on their first run, both my own expectation: the modules come back in the registry's order, and the sweep also claimed tests that other cases of the file had left for tomorrow. A third showed that the older 24-hour reminder changes a test's date of change; the case now reads a test that reminder does not touch.
+
+### 2026-12-20 · M20b/T9 · Claude Code
+
+Asked by Aniket: "continue with T9".
+
+**Created** — the mock-ups for the owner's answer, on a canvas of their own: https://claude.ai/artifact/DVY8CGhv1YokTdCiWGAQLF (made under the account in use on 20 Dec 2026). Nothing in the repository changes until he answers; no screen is built before then (§14, T9).
+- 28 boards in nine rows, each a page photographed at its width, laptop 1440, tablet 834 and phone 390, in the look he approved (saffron and cream, the built sidebar and top bar, nothing of the shell restyled; the menu only loses what a workspace without courses does not have):
+  1. Making a workspace: **What will you do here?**, three radio cards with a picture each, under the name, in sign-up step 3 (J1).
+  2. Settings → Workspace → **What you do here** · Change (the Owner), with the refusal while a test is open.
+  3. The teacher's Home with only tests: New test, running now with Watch, to mark, results to publish, coming next, number tiles and a chart; and the Home before the first test, "Make your first test".
+  4. The student's Home: the next test, large, with its day, time and minutes; the tests to come; her place in her series; the last results; the month's tests (J7).
+  5. A test's page: When, Who takes it (with a second chance and Take back), Results, Helpers, Links, each read-only with Edit.
+  6. **Who takes it** · Edit (J2) and **Give a second chance** (J5).
+  7. **Put it right**, two steps (J4).
+  8. A series for the teacher: the timetable, and the results in order of place with one student in the side panel (J6).
+  9. A series for the student: her place, and the timetable with her marks.
+- Each row has an orange note naming the published designs its parts follow, with their addresses: 23 Dribbble shots and 2 Awwwards elements, found by a second agent, which opened each page and looked at each picture; I looked at seven of them myself and reshaped **Who takes it** after one (AlgoStar's share modal). Where no design had the part (a live row, a two-step correction, a student's own place, a table with its row's panel open), the note says the part is ours, drawn in the approved look. The canvas's pink note lists what needs his answer.
+- Three card pictures rendered for the choice, in Blender from `scripts/art/school.py` with a desk and a clock added (a copy in the scratchpad; the repository's script and `public/art` are unchanged until he approves them).
+
+**Not done**
+- His answer. T10 (the screens) waits for it.
+- The question bank's Mine and Shared (J8) is not mocked: it was not in the plan's list for T9, and it is two radio buttons above the built bank's filters.
+- The canvas was not opened in its own viewer by me: each board was rendered in Chromium at its width, measured and looked at before it was sent.
+
+**Assumptions**
+- The menu keeps its built words (Dashboard, Audit log); the milestone's Home and Activity log are the same places.
+- The teacher's Home asks for more than `getTestHome` gives today (counts to mark, results to publish, a chart); it is added in T10 if he keeps it.
+- On a phone, sign-up step 3's picture strip is shorter than the built one, so Create workspace shows without scrolling (UX-21).
+
+**Open questions** — for the owner, on the canvas's pink note: A (the card pictures), B (the shorter strip on a phone), C (the teacher's Home), D (M20b-A3), E (M20b Q8), F (the menu's words).
+
+**Files** — `docs/PROGRESS.md`.
+
+**Verification**
+- Every board rendered in Chromium (Playwright from `node_modules`) at its width: none wider than its screen; heights measured and written into each board. The modals' boards keep the screen's height, with the modal's buttons in view on a phone.
+- The figures were checked against the rules: Riya's series line is §10.4's sum (72 + 0 + 68 + 75 + 80 + 66 + 70 + 74 + 69 + 81 = 655, so 65.5% over 10; 9 taken; best 81%); Put it right's 148 + 9 + 155 = 312 hand-ins, a single choice of 4 marks with 1 off for a wrong answer, so 5 marks each way.
