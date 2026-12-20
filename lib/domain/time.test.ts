@@ -3,6 +3,7 @@ import {
   classDates,
   istDateToDate,
   istDayKey,
+  istMonth,
   istTimeOfDay,
   istWeekStart,
   parseIstLocal,
@@ -90,5 +91,19 @@ describe('tomorrowFromEvening', () => {
     ['2027-01-10T18:30', { from: parseIstLocal('2027-01-11T00:00'), to: parseIstLocal('2027-01-12T00:00') }],
   ])('at %s IST → %j', (now, expected) => {
     expect(tomorrowFromEvening(parseIstLocal(now))).toEqual(expected);
+  });
+});
+
+// M20b (J7): the student's month of tests. 1 Jan 2027 is a Friday (1 Jan 2026 was a Thursday, and 2026 has 365 days);
+// 1 Dec 2026 is a Tuesday (334 days after a Thursday); 1 Feb 2028 is a Tuesday (1 Jan 2028 is a Saturday, 31 days
+// before), in a leap year.
+describe('istMonth', () => {
+  it.each([
+    ['2027-01-09', { first: '2027-01-01', next: '2027-02-01', days: 31, offset: 4 }],
+    ['2026-12-31', { first: '2026-12-01', next: '2027-01-01', days: 31, offset: 1 }],
+    ['2028-02-29', { first: '2028-02-01', next: '2028-03-01', days: 29, offset: 1 }],
+    ['2027-02-01', { first: '2027-02-01', next: '2027-03-01', days: 28, offset: 0 }],
+  ])('%s → %j', (day, expected) => {
+    expect(istMonth(day)).toEqual(expected);
   });
 });

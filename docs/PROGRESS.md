@@ -1965,3 +1965,35 @@ Asked by Aniket: "continue building those" (the screens as the T9 mock-ups drew 
 - In a browser, by hand: the dev server on this laptop against the browser tests' database (`.env.e2e`: the local `lms_e2e`, Redis db 2, Mailpit) with its worker, Chromium from `node_modules` driven by short scripts outside the repository, as a teacher and a student of the seed; each screen photographed and looked at. J1: sign-up step 3 at 1440 and 390, the switcher's Create a workspace, Settings' What you do here and its modal at 1440 and 390. J7: both Homes. J2, J3, J5: Who takes it (1440 and 390), Helpers, Give a second chance, the Tests list (1440 and 390). J4: Put it right's two steps and the question after. J6: the series list; a series made, its draft page and deleted; the page, Who takes it, Add tests with nothing to add, the figures after Who takes it was saved (the worker's log: "series summary released 1 students 1"), Results and its side panel at 1440 and 390; the student's list and series page at 1440 and 390. J8: the switch to the shared bank and back; 5 sample questions imported and 2 copied into the shared bank; the builder's Add from the bank switching banks; a section's Draw from.
 - Not opened in a browser: the hiding of course things where there are none (its integration cases), the word changes and the certificate's check page.
 - The browser tests' database holds what those walks made (questions in the teacher's bank, two in the shared bank): run `npm run db:seed:e2e` before the browser suite.
+
+### 2026-12-20 · M20b/T10, what it left out · Claude Code
+
+Asked by Aniket: "do it", of the four things T10 had left out against the mock-ups.
+
+**Created**
+- The student's month of tests on Home, as the mock-up drew it: a calendar from Monday, today ringed, the next test, those to come and those handed in, with its key; on a laptop and a tablet, not on a phone (`app/(app)/home/test-home.tsx`). `istMonth` (`lib/domain/time.ts`, with four hand-worked months: 1 Jan 2027 a Friday, 1 Dec 2026 and 1 Feb 2028 Tuesdays, February 2028 of 29 days); `testsOpening` (`lib/data/assessments.ts`), the tests someone may take that open in the month, at most 100, with whether they handed each in; `getTestHome` gives `month`.
+- **My results** on a student's series page, beside **Timetable**: each released test, the latest first, with their marks, place and percentile, fifty a page. `studentSeriesResult` with no student reads the viewer's own, for anyone the series is given to; the side panel and My results share one list.
+- **Who takes it** as one joined list, an icon for each answer, the chosen row tinted, saying how many students the present answer reaches today ("1 group: 1 student"). `Choice` draws radios that each carry an icon that way (`components/choice.tsx`); no other form passes an icon, so nothing else changes.
+- **Add tests** and **Copy to the shared bank** come ten a page, with a search of their own once there is more than a page. `testsToAdd` takes `{ q, page }` and answers `{ rows, total }`; `pickFromBank` takes a page and a size and answers `{ rows, total }` (the builder still reads its first 100). `Several` keeps what was ticked on another page, lists it under "Chosen on other pages" with Remove, and sends it.
+- Tests: `series.test.ts` (Add tests: 11 tests ten a page, found by name, a colleague's not offered; a student's own results, and none for someone the series is not given to); `only-tests.test.ts` (the month's marks worked out from the same tests); `tests-own.test.ts` (the copy list a page at a time); `isolation.test.ts` (`testsOpening`); `ai-drafts.test.ts` follows the new answer of `pickFromBank`.
+- Documents: 03 §6.4 (`choice`, `who-takes-dialog`); M20b §14, T10 as built.
+
+**Not done**
+- The footer of the mock-up's Who takes it ("318 students can take it."), which would count again as groups and people are ticked: the count stands on the answer as saved.
+- A test missed has no mark on the calendar: the mock-up's key has Taken, Next and To come only.
+- The browser suite was not run.
+
+**Assumptions**
+- A day with two tests shows the one that matters more: the next test, then one to come, then one handed in.
+- The calendar is the month of today in India.
+
+**Open questions** — none.
+
+**Files** — `app/(app)/home/test-home.tsx`, `app/(app)/tests/series/[seriesId]/page.tsx`, `components/{assessment-builder,choice,question-bank,who-takes-dialog}.tsx`, `lib/data/{assessments,bank,series,test-home}.ts`, `lib/domain/time.ts`, `lib/domain/time.test.ts`, `tests/integration/{ai-drafts,isolation,only-tests,series,tests-own}.test.ts`, `docs/03-ENGINEERING.md`, `docs/milestones/M20b-tests.md`, this file.
+
+**Verification**
+- `npm run check` → exit 0 · eslint: 0 errors, the 2 known warnings · typecheck clean · Test Files 67 passed (67) · Tests 959 passed (959), with `istMonth`'s four months.
+- `npm run test:integration` → Test Files 64 passed (64) · Tests 700 passed (700); the new checks are inside existing cases. MongoDB in memory, Redis on this laptop, started for the run and stopped after it.
+- `npm run build` → exit 0. `npm run check:bundle` → exit 0, "404 files scanned for 4 names and 6 secret values; clean".
+- In a browser, by hand, on the browser tests' database: the student's Home at 1440 (December 2026 from a Tuesday; the 19th next, the 27th to come, the 6th taken, the 20th ringed) and at 390 (no calendar); My results at 1440 and 390. Add tests with eleven draft copies of a test added to that database: ten on page 1, one ticked, page 2 lists it under "Chosen on other pages", one more ticked, both added; the search "paper 7" finds one. Copy to the shared bank with the sample imported twice more (15 of their own): a question ticked on each page, the shared bank went from 2 to 4. Who takes it for a test at 1440 and 390 and for a series at 1440 ("1 group: 1 student").
+- The browser tests' database now also holds those eleven tests, two more in the series, the imported questions and the copies: run `npm run db:seed:e2e` before the browser suite.

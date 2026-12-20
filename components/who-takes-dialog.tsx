@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { CheckIcon, LinkSimpleIcon, UsersIcon } from '@phosphor-icons/react/ssr';
 import { Field } from '@/components/action-form';
 import { Choice, Several, type Option } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
@@ -12,8 +13,8 @@ import type { ActionResult } from '@/lib/errors';
 import { TEST_LIMITS } from '@/lib/schemas/tests';
 
 // M20b (J2, J6): who takes a test on its own, or a test series: everyone, groups and people, or (a test only) those
-// with a link. The groups and the people show only while the second answer is chosen (CSS); the server checks either
-// way. Opens at `?new=who`.
+// with a link, as one joined list that says how many the present answer reaches. The groups and the people show only
+// while the second answer is chosen (CSS); the server checks either way. Opens at `?new=who`.
 export function WhoTakesDialog({
   action,
   thing,
@@ -23,6 +24,7 @@ export function WhoTakesDialog({
   named,
   workspace,
   byLink,
+  students,
   description,
   successMessage,
 }: {
@@ -36,14 +38,42 @@ export function WhoTakesDialog({
   workspace: string;
   // Whether "Only people with a link" is an answer.
   byLink: boolean;
+  // How many students the present answer reaches today.
+  students: number;
   description: string;
   successMessage: string;
 }) {
+  const reach = `${students.toLocaleString('en-IN')} ${students === 1 ? 'student' : 'students'}`;
+  const picked = [
+    ...(chosen.length > 0 ? [`${chosen.length} ${chosen.length === 1 ? 'group' : 'groups'}`] : []),
+    ...(named.length > 0 ? [`${named.length} ${named.length === 1 ? 'person' : 'people'}`] : []),
+  ];
   const options: Option[] = [
-    { value: 'everyone', label: `Everyone in ${workspace}`, detail: 'Every student, now and later' },
-    { value: 'chosen', label: 'Groups and people I choose', detail: 'Only those, and anyone added later', flag: true },
+    {
+      value: 'everyone',
+      label: `Everyone in ${workspace}`,
+      detail: `Every student, now and later${to === 'everyone' ? `: ${reach} today` : ''}`,
+      icon: <UsersIcon />,
+    },
+    {
+      value: 'chosen',
+      label: 'Groups and people I choose',
+      detail:
+        to === 'chosen' && picked.length > 0
+          ? `${picked.join(' and ')}: ${reach}`
+          : 'Only those, and anyone added to the groups later',
+      flag: true,
+      icon: <CheckIcon />,
+    },
     ...(byLink
-      ? [{ value: 'link', label: 'Only people with a link', detail: 'Nobody until they open one of its links' }]
+      ? [
+          {
+            value: 'link',
+            label: 'Only people with a link',
+            detail: 'Nobody until they open one of its links',
+            icon: <LinkSimpleIcon />,
+          },
+        ]
       : []),
   ];
   return (
@@ -58,7 +88,7 @@ export function WhoTakesDialog({
     >
       {thing}
       <div className="group/who grid gap-5">
-        <Choice name="to" label="Who takes it" options={options} defaultValue={to} />
+        <Choice name="to" label="Given to" options={options} defaultValue={to} />
         <div className="hidden gap-5 group-has-[[data-flag]:is(:checked,[data-state=checked])]/who:grid">
           {groups.length > 0 && (
             <Several

@@ -24,7 +24,7 @@ import { ActionForm, Field } from '@/components/action-form';
 import { AiDraftDialog } from '@/components/ai-draft-dialog';
 import { BloomChip } from '@/components/bloom-chip';
 import { Choice, FilterChoice, Several } from '@/components/choice';
-import { DataTable } from '@/components/data-table';
+import { DataTable, PageNav } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
 import { MoreOptions } from '@/components/more-options';
@@ -57,6 +57,9 @@ const CSV_COLUMNS = [
 const Search = BankFilter.extend({
   page: pageParam.catch(1),
   new: z.string().max(40).optional().catch(undefined),
+  // M20b (J8): **Copy to the shared bank**'s own search and page.
+  cq: z.string().trim().max(80).optional().catch(undefined),
+  cpage: pageParam.catch(1),
 });
 
 const LEVEL_TONE = { easy: 'success', medium: 'warning', hard: 'danger' } as const;
@@ -77,7 +80,7 @@ export async function QuestionBank({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await connection();
-  const { page, new: open, ...filter } = Search.parse(await searchParams);
+  const { page, new: open, cq, cpage, ...filter } = Search.parse(await searchParams);
   const bank = await getBank(offeringId ?? undefined, filter, page);
   const query = Object.fromEntries(Object.entries(filter).flatMap(([k, v]) => (v ? [[k, v]] : [])));
   const here = (name: string) => `${base}?${new URLSearchParams({ ...query, new: name })}`;
@@ -91,9 +94,7 @@ export async function QuestionBank({
     <input type="hidden" name="shared" value="true" />
   ) : null;
   const copying =
-    bank.copiesToShared && open === 'share'
-      ? await pickFromBank(null, types, { q: filter.q, topic: filter.topic })
-      : null;
+    bank.copiesToShared && open === 'share' ? await pickFromBank(null, types, { q: cq, page: cpage }, pageSize) : null;
   const share = (n: number) => (bank.stats.total === 0 ? 0 : Math.round((100 * n) / bank.stats.total));
   const tiles = [
     { label: 'Questions', value: bank.stats.total.toLocaleString('en-IN') },
@@ -431,27 +432,57 @@ export async function QuestionBank({
           icon={<PageIcon name="bank" className="size-8" />}
           title="Copy to the shared bank"
           description="Copies of the questions you tick go into the workspace’s shared bank, for everyone who makes tests. Yours stay as they are."
-          action={copying.length > 0 ? copyToShared : undefined}
+          preface={
+            (cq || copying.total > pageSize) && (
+              <FilterForm
+                action={base}
+                submitLabel="Search"
+                search={{
+                  name: 'cq',
+                  label: 'Search your questions',
+                  placeholder: 'Words of the question',
+                  defaultValue: cq,
+                }}
+              >
+                {Object.entries({ ...query, new: 'share' }).map(([key, value]) => (
+                  <input key={key} type="hidden" name={key} value={value} />
+                ))}
+              </FilterForm>
+            )
+          }
+          action={copying.total > 0 ? copyToShared : undefined}
           submitLabel="Copy questions"
           successMessage="Copied to the shared bank."
         >
-          {copying.length === 0 ? (
+          {copying.total === 0 ? (
             <p className="text-muted-foreground text-sm">
-              {filtered ? 'Nothing of yours matches this search.' : 'Your bank has no reviewed questions yet.'}
+              {cq ? 'Nothing of yours matches this search.' : 'Your bank has no reviewed questions yet.'}
             </p>
           ) : (
-            <Several
-              name="bankItemIds[]"
-              label="Questions"
-              hint={`Your newest ${BANK_LIMITS.pick}${filtered ? ' that match the search' : ''}, AI drafts left out.`}
-              options={copying.map((row) => ({
-                value: row.id,
-                label: row.question,
-                detail: [ITEM_LABEL[row.type], row.difficulty, row.topic, row.detail].filter(Boolean).join(' · '),
-              }))}
-              searchLabel="Search these questions"
-              single
-            />
+            <>
+              <Several
+                name="bankItemIds[]"
+                label="Questions"
+                hint="The newest first. AI drafts are left out until you review them."
+                options={copying.rows.map((row) => ({
+                  value: row.id,
+                  label: row.question,
+                  detail: [ITEM_LABEL[row.type], row.difficulty, row.topic, row.detail].filter(Boolean).join(' · '),
+                }))}
+                single
+              />
+              {copying.total > pageSize && (
+                <PageNav
+                  shown={copying.rows.length}
+                  total={copying.total}
+                  page={cpage}
+                  pageSize={pageSize}
+                  query={{ ...query, new: 'share', ...(cq && { cq }) }}
+                  path={base}
+                  param="cpage"
+                />
+              )}
+            </>
           )}
         </FormDialog>
       )}

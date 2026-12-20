@@ -9,13 +9,15 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Welcome } from '@/components/welcome';
 import type { Viewer } from '@/lib/auth/session';
-import type { TestHome as Data } from '@/lib/data/test-home';
-import { istDayKey } from '@/lib/domain/time';
-import { formatDuration, formatLongDate, formatPct, formatWindow } from '@/lib/format';
+import { cn } from '@/lib/cn';
+import type { TestDay, TestHome as Data } from '@/lib/data/test-home';
+import { istDateToDate, istDayKey } from '@/lib/domain/time';
+import { formatDuration, formatLongDate, formatPct, formatWindow, ordinal } from '@/lib/format';
 
 // M20b (TST-01, J1 step 2, J7; mock-ups approved 20 Dec 2026): Home where there are only tests. Whoever runs tests sees
 // what runs now, what waits for marks or for its results to go out, what comes next, and the last averages; whoever
-// takes them sees the next test, large, then those to come, their series and their last results. Nothing says "course".
+// takes them sees the next test, large, then those to come, their series, their last results and the month's tests.
+// Nothing says "course".
 
 type Staff = Extract<Data, { side: 'staff' }>;
 type Student = Extract<Data, { side: 'student' }>;
@@ -447,9 +449,78 @@ function StudentHome({
               </List>
             )}
           </Section>
+          <Month month={data.month} />
           {notices}
         </div>
       </div>
+    </div>
+  );
+}
+
+const DAY_LOOK: Record<TestDay, string> = {
+  taken: 'bg-success/12 text-success font-semibold',
+  next: 'bg-brand font-bold',
+  coming: 'bg-brand-soft text-brand-ink font-semibold',
+};
+const DAY_WORDS: [TestDay, string][] = [
+  ['taken', 'Taken'],
+  ['next', 'Next'],
+  ['coming', 'To come'],
+];
+const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+// The month's tests, a day at a time, from Monday; today is ringed. Not on a phone, where the lists above say it all.
+function Month({ month }: { month: Student['month'] }) {
+  const name = new Intl.DateTimeFormat('en-IN', { month: 'long', timeZone: 'Asia/Kolkata' }).format(
+    istDateToDate(month.first),
+  );
+  const kindOf = new Map(month.marks.map((mark) => [mark.day, mark.kind]));
+  const said = DAY_WORDS.flatMap(([kind, word]) => {
+    const days = month.marks.filter((mark) => mark.kind === kind).map((mark) => ordinal(mark.day));
+    return days.length > 0 ? [`${word.toLowerCase()}: the ${new Intl.ListFormat('en-IN').format(days)}`] : [];
+  });
+  return (
+    <div className="max-md:hidden">
+      <Section icon={<PageIcon name="week" className="size-8" />} title={name} description="Your tests this month">
+        <div
+          role="img"
+          aria-label={`${name}: ${said.length > 0 ? said.join('; ') : 'no tests'}.`}
+          className="grid grid-cols-7 gap-1.5 text-center"
+        >
+          {WEEKDAYS.map((day, i) => (
+            <span key={`${day}${i}`} className="text-muted-foreground text-xs">
+              {day}
+            </span>
+          ))}
+          {Array.from({ length: month.offset }, (_, i) => (
+            <span key={`before${i}`} />
+          ))}
+          {Array.from({ length: month.days }, (_, i) => {
+            const day = i + 1;
+            const kind = kindOf.get(day);
+            return (
+              <span
+                key={day}
+                className={cn(
+                  'grid h-8.5 place-items-center rounded-lg text-sm tabular-nums',
+                  kind && DAY_LOOK[kind],
+                  day === month.today && 'ring-foreground ring-2 ring-inset',
+                )}
+              >
+                {day}
+              </span>
+            );
+          })}
+        </div>
+        <div className="text-muted-foreground flex flex-wrap gap-4 text-[0.8125rem]">
+          {DAY_WORDS.map(([kind, word]) => (
+            <span key={kind} className="inline-flex items-center gap-1.5">
+              <span className={cn('size-2.5 rounded-[3px]', DAY_LOOK[kind])} />
+              {word}
+            </span>
+          ))}
+        </div>
+      </Section>
     </div>
   );
 }

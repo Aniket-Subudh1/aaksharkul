@@ -319,6 +319,9 @@ const TABLE: Record<string, Entry> = {
   'assessments.listTests': {
     a: async () => [await assessments.listTests('own', {}, 1), await assessments.listTests('take', {}, 1)],
   },
+  'assessments.testsOpening': {
+    a: () => assessments.testsOpening(new Date(Date.now() - 40 * 86_400_000), new Date(Date.now() + 40 * 86_400_000)),
+  },
   'announcements.listNotices': { a: () => announcements.listNotices({ page: 1, size: 10 }) },
   'groups.listGroups': { a: () => groups.listGroups() },
   'groups.listGroupMembers': {
@@ -784,8 +787,8 @@ const TABLE: Record<string, Entry> = {
     b: (c) => series.getSeries(id(c.B.series), 1),
   },
   'series.testsToAdd': {
-    a: (c) => series.testsToAdd(id(c.A.series)),
-    b: (c) => series.testsToAdd(id(c.B.series)),
+    a: (c) => series.testsToAdd(id(c.A.series), { page: 1 }),
+    b: (c) => series.testsToAdd(id(c.B.series), { page: 1 }),
   },
   'series.studentSeriesResult': {
     a: (c) => series.studentSeriesResult(id(c.A.series), id(c.A.student), 1),

@@ -200,45 +200,46 @@ export async function getBankItem(
 
 // TP-05: the builder's "Add from the bank": up to BANK_LIMITS.pick of the newest questions of the types the test
 // uses, found by words or topic. The bank is the test's course's, or for a standalone test the viewer's own or, with
-// `shared`, the workspace's (M20b).
+// `shared`, the workspace's (M20b). M20b (J8): **Copy to the shared bank** reads one's own a page of `size` at a time.
 export async function pickFromBank(
   offeringId: string | null,
   types: readonly ItemType[],
-  filter: { q?: string; topic?: string; shared?: boolean },
-): Promise<BankRow[]> {
+  filter: { q?: string; topic?: string; shared?: boolean; page?: number },
+  size: number = BANK_LIMITS.pick,
+): Promise<{ rows: BankRow[]; total: number }> {
   const viewer = await requireViewer('member');
   const bank = await bankAccess(viewer, offeringId ?? undefined, filter.shared);
   await db();
   const q = filter.q?.trim();
-  const [docs, course] = await Promise.all([
-    BankItem.find(
-      {
-        ...bank.filter,
-        type: { $in: types },
-        aiDraft: { $ne: true },
-        ...(filter.topic ? { topic: filter.topic } : {}),
-        ...(q ? { 'prompt.content.content.text': { $regex: escapeRegex(q), $options: 'i' } } : {}),
-      },
-      {
-        type: 1,
-        prompt: 1,
-        difficulty: 1,
-        topic: 1,
-        coIds: 1,
-        bloomLevel: 1,
-        usedCount: 1,
-        aiDraft: 1,
-        options: 1,
-        rubric: 1,
-        blanks: 1,
-        pairs: 1,
-      },
-    )
+  const query: QueryFilter<BankItemDoc> = {
+    ...bank.filter,
+    type: { $in: types },
+    aiDraft: { $ne: true },
+    ...(filter.topic ? { topic: filter.topic } : {}),
+    ...(q ? { 'prompt.content.content.text': { $regex: escapeRegex(q), $options: 'i' } } : {}),
+  };
+  const [docs, total, course] = await Promise.all([
+    BankItem.find(query, {
+      type: 1,
+      prompt: 1,
+      difficulty: 1,
+      topic: 1,
+      coIds: 1,
+      bloomLevel: 1,
+      usedCount: 1,
+      aiDraft: 1,
+      options: 1,
+      rubric: 1,
+      blanks: 1,
+      pairs: 1,
+    })
       .sort({ createdAt: -1, _id: -1 })
-      .limit(BANK_LIMITS.pick)
+      .skip(((filter.page ?? 1) - 1) * size)
+      .limit(size)
       .lean(),
+    BankItem.countDocuments(query),
     bank.courseId ? Course.findById(bank.courseId, { 'cos._id': 1, 'cos.code': 1 }).lean() : null,
   ]);
   const codeOf = new Map((course?.cos ?? []).map((co) => [String(co._id), co.code]));
-  return docs.map((doc) => rowOf(doc, codeOf));
+  return { rows: docs.map((doc) => rowOf(doc, codeOf)), total };
 }

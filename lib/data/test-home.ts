@@ -1,7 +1,8 @@
 import 'server-only';
-import { listTests, type TestList } from '@/lib/data/assessments';
+import { listTests, testsOpening, type TestList } from '@/lib/data/assessments';
 import { listSeries, type SeriesList } from '@/lib/data/series';
 import { db } from '@/lib/db';
+import { istDateToDate, istDayKey, istMonth } from '@/lib/domain/time';
 import { TestStats } from '@/lib/models/test-stats';
 
 // M20b (TST-01): Home of a workspace that only runs tests, for whoever runs tests and for whoever takes them. It is
@@ -34,7 +35,14 @@ export type TestHome =
       // The latest results that are out, and the series given to them, each with their own standing.
       results: Take;
       series: Extract<SeriesList, { view: 'take' }>['rows'];
+      // This month in India, for its calendar: its first day (YYYY-MM-DD), its length, how far its first day stands
+      // after a Monday, today's date, and the days that hold a test: the next one, others to come, and those handed in.
+      month: { first: string; days: number; offset: number; today: number; marks: { day: number; kind: TestDay }[] };
     };
+
+export type TestDay = 'next' | 'coming' | 'taken';
+// A day with two tests shows the one that matters more.
+const WEIGHT: Record<TestDay, number> = { taken: 0, coming: 1, next: 2 };
 
 const SHOWN = 5;
 const CHART = 6;
@@ -73,16 +81,37 @@ export async function getTestHome(): Promise<TestHome> {
         .reverse(),
     };
   }
-  const [coming, results, series] = await Promise.all([
+  const now = new Date();
+  const today = istDayKey(now);
+  const month = istMonth(today);
+  const [coming, results, series, opening] = await Promise.all([
     listTests('take', { state: 'upcoming' }, 1, true),
     listTests('take', { state: 'results' }, 1),
     listSeries('take', 1),
+    testsOpening(istDateToDate(month.first), istDateToDate(month.next)),
   ]);
+  const comingRows = coming.view === 'take' ? coming.rows : [];
+  const next = (open.rows[0] ?? comingRows[0])?.id;
+  const marks = new Map<number, TestDay>();
+  for (const test of opening) {
+    const kind = test.id === next ? 'next' : test.handedIn ? 'taken' : test.closesAt > now ? 'coming' : null;
+    if (!kind) continue;
+    const day = Number(istDayKey(test.opensAt).slice(8));
+    const had = marks.get(day);
+    if (!had || WEIGHT[kind] > WEIGHT[had]) marks.set(day, kind);
+  }
   return {
     side: 'student',
     open: open.rows.slice(0, SHOWN),
-    coming: coming.view === 'take' ? coming.rows.slice(0, SHOWN) : [],
+    coming: comingRows.slice(0, SHOWN),
     results: results.view === 'take' ? results.rows.slice(0, SHOWN) : [],
     series: series.view === 'take' ? series.rows.slice(0, SHOWN) : [],
+    month: {
+      first: month.first,
+      days: month.days,
+      offset: month.offset,
+      today: Number(today.slice(8)),
+      marks: [...marks].map(([day, kind]) => ({ day, kind })),
+    },
   };
 }

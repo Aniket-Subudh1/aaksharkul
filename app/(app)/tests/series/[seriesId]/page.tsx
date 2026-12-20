@@ -29,10 +29,11 @@ import {
   testsToAdd,
   type SeriesPage,
   type SeriesResults,
+  type SeriesStudent,
   type SeriesTest,
 } from '@/lib/data/series';
 import { namedPeople, whoTakesSeries, type WhoTakesSeries } from '@/lib/data/test-people';
-import { formatDateTime, formatPct, formatWindow, statusTone } from '@/lib/format';
+import { formatDateTime, formatPct, formatWindow, ordinal, statusTone } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 import { SERIES_LIMITS } from '@/lib/schemas/series';
 import { addToSeries, deleteSeries, giveSeries, publishSeries, saveSeries, takeFromSeries } from '../actions';
@@ -46,6 +47,9 @@ const Search = z.object({
   q: z.string().trim().max(80).optional().catch(undefined),
   student: objectId.optional().catch(undefined),
   new: z.enum(['who', 'add', 'name', 'delete']).optional().catch(undefined),
+  // Add tests' own search and page.
+  tq: z.string().trim().max(80).optional().catch(undefined),
+  tpage: pageParam.catch(1),
 });
 
 export default function SeriesPageRoute({ params, searchParams }: PageProps<'/tests/series/[seriesId]'>) {
@@ -57,7 +61,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString(
 
 // M20b (TST-07, J6; mock-ups approved 20 Dec 2026): a test series. Whoever runs it sees its timetable, who takes it
 // and how the whole series stands, and its places with each student's tests in a side panel; whoever takes it sees
-// their own standing and the timetable with their marks, and nobody else's.
+// their own standing, the timetable with their marks, and under My results their place in each test, nobody else's.
 async function SeriesBody({
   params,
   searchParams,
@@ -67,22 +71,63 @@ async function SeriesBody({
 }) {
   await connection();
   const { seriesId } = await params;
-  const { tab, page, q, student, new: open } = Search.parse(await searchParams);
+  const { tab, page, q, student, new: open, tq, tpage } = Search.parse(await searchParams);
   const results = tab === 'results';
   const s = await getSeries(seriesId, results ? 1 : page);
   const base = `/tests/series/${s.id}`;
   if (s.view === 'take') {
+    const mine = results ? await studentSeriesResult(s.id, null, page) : null;
     return (
       <>
-        <Header s={s} meta={s.line || count(s.tests.total, 'test')} />
+        <Header
+          s={s}
+          meta={s.line || count(s.tests.total, 'test')}
+          tabs={
+            <TabNav
+              inCard
+              open={results ? `${base}?tab=results` : base}
+              tabs={[
+                { href: base, label: 'Timetable' },
+                { href: `${base}?tab=results`, label: 'My results' },
+              ]}
+            />
+          }
+        />
         <Standing s={s} />
-        <Section
-          icon={<PageIcon name="week" className="size-8" />}
-          title="Timetable"
-          description="Your marks beside each test whose results are out"
-        >
-          <Timetable s={s} page={page} base={base} />
-        </Section>
+        {mine ? (
+          <Section
+            icon={<PageIcon name="results" className="size-8" />}
+            title="My results"
+            description="Each test whose results are out, the latest first"
+          >
+            {mine.tests.total === 0 ? (
+              <p className="text-muted-foreground text-sm">Your results appear here once a test’s results are out.</p>
+            ) : (
+              <>
+                <Marks tests={mine.tests.rows} />
+                {mine.tests.total > SERIES_LIMITS.page && (
+                  <PageNav
+                    shown={mine.tests.rows.length}
+                    total={mine.tests.total}
+                    page={page}
+                    pageSize={SERIES_LIMITS.page}
+                    query={{ tab: 'results' }}
+                    path={base}
+                    className="border-t px-1 pt-3"
+                  />
+                )}
+              </>
+            )}
+          </Section>
+        ) : (
+          <Section
+            icon={<PageIcon name="week" className="size-8" />}
+            title="Timetable"
+            description="Your marks beside each test whose results are out"
+          >
+            <Timetable s={s} page={page} base={base} />
+          </Section>
+        )}
       </>
     );
   }
@@ -91,7 +136,7 @@ async function SeriesBody({
     whoTakesSeries(s.id, 1),
     results ? seriesResults(s.id, { q, page }) : null,
     results && student ? studentSeriesResult(s.id, student, 1) : null,
-    open === 'add' ? testsToAdd(s.id) : [],
+    open === 'add' ? testsToAdd(s.id, { q: tq, page: tpage }) : null,
     open === 'who' ? listGroups() : [],
     open === 'who' ? namedPeople({ seriesId: s.id }) : [],
   ]);
@@ -232,26 +277,7 @@ async function SeriesBody({
           )}
           <div className="grid gap-1">
             <h3 className="text-muted-foreground text-[0.8125rem] font-medium">Their tests, the latest first</h3>
-            <ul className="grid">
-              {panel.tests.rows.map((test) => (
-                <li key={test.id} className={row}>
-                  {test.pct === null ? (
-                    <span className="size-11 shrink-0 rounded-full border-2 border-dashed" aria-hidden="true" />
-                  ) : (
-                    <ProgressRing value={test.pct} size={44} label={formatPct(test.pct)} />
-                  )}
-                  <span className="grid min-w-0 flex-1">
-                    <span className="truncate font-medium">{test.title}</span>
-                    <span className="text-muted-foreground text-[0.8125rem]">
-                      {test.total === null ? 'Not taken' : test.rank ? `Place ${test.rank}` : 'Taken'}
-                    </span>
-                  </span>
-                  <span className="font-semibold whitespace-nowrap tabular-nums">
-                    {test.total === null ? '0' : test.total} / {test.maxMarks}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <Marks tests={panel.tests.rows} />
             {panel.tests.total > panel.tests.rows.length && (
               <p className="text-muted-foreground text-[0.8125rem]">
                 And {count(panel.tests.total - panel.tests.rows.length, 'earlier test')}.
@@ -272,35 +298,64 @@ async function SeriesBody({
           chosen={who.groups.map((g) => g.id)}
           named={named}
           workspace={workspace}
+          students={who.students}
           byLink={false}
           description="Every test of the series is theirs to take, those added later too."
           successMessage="Saved."
         />
       )}
-      {open === 'add' && (
+      {toAdd && (
         <FormDialog
           openParam="add"
           icon={<PageIcon name="tests" className="size-8" />}
           title="Add tests"
           description="Tests you run that are not in this series yet. Its students take each one once it is published."
-          action={toAdd.length > 0 ? addToSeries : undefined}
+          preface={
+            (tq || toAdd.total > pageSize) && (
+              <FilterForm
+                action={base}
+                submitLabel="Search"
+                search={{ name: 'tq', label: 'Search your tests', placeholder: 'Name of the test', defaultValue: tq }}
+              >
+                {tab && <input type="hidden" name="tab" value={tab} />}
+                <input type="hidden" name="new" value="add" />
+              </FilterForm>
+            )
+          }
+          action={toAdd.total > 0 ? addToSeries : undefined}
           submitLabel="Add tests"
           successMessage="Added to the series."
         >
           {ref}
-          {toAdd.length > 0 ? (
-            <Several
-              name="testIds[]"
-              label="Tests"
-              options={toAdd.map((test) => ({
-                value: test.id,
-                label: test.title,
-                detail: `Opens ${formatDateTime(test.opensAt)}`,
-              }))}
-            />
+          {toAdd.total > 0 ? (
+            <>
+              <Several
+                name="testIds[]"
+                label="Tests"
+                hint="The latest to open first."
+                options={toAdd.rows.map((test) => ({
+                  value: test.id,
+                  label: test.title,
+                  detail: `Opens ${formatDateTime(test.opensAt)}`,
+                }))}
+              />
+              {toAdd.total > pageSize && (
+                <PageNav
+                  shown={toAdd.rows.length}
+                  total={toAdd.total}
+                  page={tpage}
+                  pageSize={pageSize}
+                  query={{ ...(tab && { tab }), new: 'add', ...(tq && { tq }) }}
+                  path={base}
+                  param="tpage"
+                />
+              )}
+            </>
           ) : (
             <p className="text-muted-foreground text-sm">
-              Every test you run is in this series already. Make a new one under Tests, then add it here.
+              {tq
+                ? 'No test of yours matches this search.'
+                : 'Every test you run is in this series already. Make a new one under Tests, then add it here.'}
             </p>
           )}
         </FormDialog>
@@ -383,6 +438,39 @@ function Tiles({ tiles }: { tiles: [string, string][] }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+// A student's marks in a series' released tests, the latest first: the side panel's list, and their own My results.
+function Marks({ tests }: { tests: SeriesStudent['tests']['rows'] }) {
+  return (
+    <ul className="grid">
+      {tests.map((test) => (
+        <li key={test.id} className={row}>
+          {test.pct === null ? (
+            <span className="size-11 shrink-0 rounded-full border-2 border-dashed" aria-hidden="true" />
+          ) : (
+            <ProgressRing value={test.pct} size={44} label={formatPct(test.pct)} />
+          )}
+          <span className="grid min-w-0 flex-1">
+            <span className="truncate font-medium">{test.title}</span>
+            <span className="text-muted-foreground text-[0.8125rem]">
+              {test.total === null
+                ? 'Not taken'
+                : [
+                    test.rank ? `Place ${test.rank.toLocaleString('en-IN')}` : 'Taken',
+                    test.percentile === null ? null : `${ordinal(test.percentile)} percentile`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+            </span>
+          </span>
+          <span className="font-semibold whitespace-nowrap tabular-nums">
+            {test.total === null ? '0' : test.total} / {test.maxMarks}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -18,7 +18,7 @@ import { copyToShared, deleteBankItem, saveBankItem } from '@/app/(app)/tests/ba
 import { startAttempt, submitAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { getAssessmentPage, getBuilder, getSubmissionForGrading, listTests } from '@/lib/data/assessments';
 import { handInAttempts } from '@/lib/data/attempts';
-import { getBank } from '@/lib/data/bank';
+import { getBank, pickFromBank } from '@/lib/data/bank';
 import { correctionEffect } from '@/lib/data/corrections';
 import { whoTakes } from '@/lib/data/test-people';
 import { listLinks } from '@/lib/data/test-links';
@@ -550,6 +550,13 @@ describe('the shared question bank (TST-03)', () => {
     await signInAs(keeper);
     await saveBankItem(question(`Own ${++n}`));
     expect(await getBank(undefined, {}, 1)).toMatchObject({ shared: false, copiesToShared: true });
+    // Copy to the shared bank reads their own a page at a time.
+    await saveBankItem(question(`Own ${++n}`));
+    await saveBankItem(question(`Own ${++n}`));
+    const page1 = await pickFromBank(null, ['true_false'], { page: 1 }, 2);
+    expect(page1.total).toBe(3);
+    expect(page1.rows).toHaveLength(2);
+    expect((await pickFromBank(null, ['true_false'], { page: 2 }, 2)).rows).toHaveLength(1);
     const own = await BankItem.findOne({ ownerId: keeper._id }).sort({ _id: -1 }).lean();
     expect(await copyToShared({ 'bankItemIds[]': [String(own?._id)] })).toEqual({ ok: true, data: { added: 1 } });
     const copy = await BankItem.findOne({ shared: true, createdBy: keeper._id }).sort({ _id: -1 }).lean();

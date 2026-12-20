@@ -11,8 +11,9 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/cn';
 
 // `flag` marks an option that another field depends on: while it is chosen, `[data-flag]:is(:checked,[data-state=checked])`
-// matches inside the form.
-export type Option = { value: string; label: string; detail?: ReactNode; flag?: boolean };
+// matches inside the form. Radio buttons that each carry an `icon` stand as one joined list, the chosen row tinted
+// (M20b: Who takes it).
+export type Option = { value: string; label: string; detail?: ReactNode; flag?: boolean; icon?: ReactNode };
 
 const RADIOS = 4;
 const DROPDOWN = 15;
@@ -51,6 +52,7 @@ export function Choice({
   const radios = all.some((option) => option.detail) ? RADIOS + 2 : RADIOS;
   if (all.length <= radios) {
     const stacked = all.some((option) => option.detail || option.label.length > LONG_LABEL);
+    const joined = all.every((option) => option.icon);
     return (
       <div data-field={name} className="grid content-start gap-2.5">
         <span id={id} className="text-sm font-medium">
@@ -63,17 +65,39 @@ export function Choice({
           required
           aria-labelledby={id}
           aria-describedby={hint && `${id}-hint`}
-          className={stacked ? 'gap-2.5' : 'flex flex-wrap gap-x-6 gap-y-2.5'}
+          className={cn(
+            joined
+              ? 'gap-0 overflow-hidden rounded-xl border'
+              : stacked
+                ? 'gap-2.5'
+                : 'flex flex-wrap gap-x-6 gap-y-2.5',
+          )}
         >
-          {all.map((option) => (
-            <label key={option.value} className="flex items-start gap-2.5 text-sm">
-              <RadioGroupItem value={option.value} data-flag={option.flag} className="mt-0.5" />
-              <span className="grid">
-                {option.label}
-                {option.detail && <span className="text-muted-foreground text-xs">{option.detail}</span>}
-              </span>
-            </label>
-          ))}
+          {all.map((option) =>
+            joined ? (
+              <label
+                key={option.value}
+                className="has-data-[state=checked]:bg-brand-soft/60 flex cursor-pointer items-center gap-3.5 border-t px-3.5 py-3 text-sm first:border-t-0"
+              >
+                <span className="bg-background grid size-10 shrink-0 place-items-center rounded-lg border [&_svg]:size-5">
+                  {option.icon}
+                </span>
+                <span className="grid min-w-0 flex-1">
+                  <span className="font-medium">{option.label}</span>
+                  {option.detail && <span className="text-muted-foreground text-[0.8125rem]">{option.detail}</span>}
+                </span>
+                <RadioGroupItem value={option.value} data-flag={option.flag} className="size-5 shrink-0" />
+              </label>
+            ) : (
+              <label key={option.value} className="flex items-start gap-2.5 text-sm">
+                <RadioGroupItem value={option.value} data-flag={option.flag} className="mt-0.5" />
+                <span className="grid">
+                  {option.label}
+                  {option.detail && <span className="text-muted-foreground text-xs">{option.detail}</span>}
+                </span>
+              </label>
+            ),
+          )}
         </RadioGroup>
         {hint && (
           <p id={`${id}-hint`} className="text-muted-foreground text-xs leading-relaxed">
@@ -112,7 +136,8 @@ export function Choice({
 }
 
 // Some of several: a short list is tick boxes; a long one is searched, a few matches to tick at a time, with what is
-// chosen listed below and a way to take each out.
+// chosen listed below and a way to take each out. A list that comes a page at a time (M20b) keeps what was ticked on
+// the other pages, listed below the same way.
 export function Several({
   name,
   label,
@@ -134,15 +159,22 @@ export function Several({
   searchLabel?: string;
 }) {
   const [chosen, setChosen] = useState<readonly string[]>(defaultValue);
+  const [seen, setSeen] = useState<ReadonlyMap<string, Option>>(new Map());
   const [typed, setTyped] = useState('');
   const searched = options.length > TICKS;
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   const found = options.filter((option) =>
     words.every((word) => `${option.label} ${String(option.detail ?? '')}`.toLowerCase().includes(word)),
   );
-  const toggle = (value: string) =>
-    setChosen(chosen.includes(value) ? chosen.filter((other) => other !== value) : [...chosen, value]);
-  const taken = searched ? options.filter((option) => chosen.includes(option.value)) : [];
+  const toggle = (option: Option) => {
+    setChosen(
+      chosen.includes(option.value) ? chosen.filter((other) => other !== option.value) : [...chosen, option.value],
+    );
+    setSeen(new Map(seen).set(option.value, option));
+  };
+  const here = new Set(options.map((option) => option.value));
+  const elsewhere = chosen.flatMap((value) => (here.has(value) ? [] : (seen.get(value) ?? [])));
+  const taken = [...(searched ? options.filter((option) => chosen.includes(option.value)) : []), ...elsewhere];
   return (
     <fieldset className="grid min-w-0 gap-2.5">
       <legend className="mb-2.5 text-sm font-medium">
@@ -166,7 +198,7 @@ export function Several({
             <input
               type="checkbox"
               checked={chosen.includes(option.value)}
-              onChange={() => toggle(option.value)}
+              onChange={() => toggle(option)}
               className="accent-foreground mt-0.5 size-4 shrink-0"
             />
             <span className="grid min-w-0">
@@ -185,6 +217,7 @@ export function Several({
               : ''}
         </p>
       )}
+      {!searched && elsewhere.length > 0 && <p className="text-muted-foreground text-xs">Chosen on other pages</p>}
       {taken.length > 0 && (
         <ul aria-label={`Chosen: ${label}`} className="border-y">
           {taken.map((option) => (
@@ -192,7 +225,7 @@ export function Several({
               key={option.value}
               name={option.label}
               note={typeof option.detail === 'string' ? option.detail : undefined}
-              onRemove={() => toggle(option.value)}
+              onRemove={() => toggle(option)}
             />
           ))}
         </ul>

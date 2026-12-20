@@ -496,6 +496,39 @@ export async function listTests(
   return { view: 'take', canCreate, total, rows: await withMyAttempts(docs, viewer.id, now) };
 }
 
+// The most tests a month's calendar holds.
+const MONTH_CAP = 100;
+
+// M20b (J7): the tests someone may take that open between two moments, a month at most, each with whether they handed
+// it in: the calendar on a student's Home.
+export async function testsOpening(
+  from: Date,
+  to: Date,
+): Promise<{ id: string; opensAt: Date; closesAt: Date; handedIn: boolean }[]> {
+  const viewer = await requireViewer('member');
+  await requireModule('tests');
+  await db();
+  const docs = await Assessment.find(
+    { offeringId: null, status: { $ne: 'draft' }, opensAt: { $gte: from, $lt: to }, $or: await takeable(viewer) },
+    { opensAt: 1, closesAt: 1 },
+  )
+    .sort({ opensAt: 1, _id: 1 })
+    .limit(MONTH_CAP)
+    .lean();
+  const handed = await Submission.distinct('assessmentId', {
+    assessmentId: { $in: docs.map((doc) => doc._id) },
+    studentId: viewer.id,
+    status: { $ne: 'in_progress' },
+  });
+  const done = new Set(handed.map(String));
+  return docs.map((doc) => ({
+    id: String(doc._id),
+    opensAt: doc.opensAt,
+    closesAt: doc.closesAt,
+    handedIn: done.has(String(doc._id)),
+  }));
+}
+
 // TP-08: how a test is proctored, or null when it is not.
 export type Proctoring = {
   fullscreen: boolean;

@@ -135,7 +135,7 @@ describe('AI drafts in the question bank (TP-10)', () => {
     const page = await getBank(w.offeringId, {}, 1);
     expect(page.stats).toMatchObject({ total: 0, drafts: 2 });
     expect(page.rows.map((row) => row.aiDraft)).toEqual([true, true]);
-    expect(await pickFromBank(w.offeringId, ['mcq'], {})).toEqual([]);
+    expect((await pickFromBank(w.offeringId, ['mcq'], {})).rows).toEqual([]);
     const quiz = await makeAssessment({ offeringId: w.offeringId, status: 'draft', createdBy: w.faculty._id });
     expect(
       await addFromBank(form({ assessmentId: String(quiz._id), 'bankItemIds[]': [String(first._id)] })),
@@ -157,7 +157,7 @@ describe('AI drafts in the question bank (TP-10)', () => {
       ),
     ).toMatchObject({ ok: true });
     expect((await BankItem.findById(first._id).lean())?.aiDraft).toBe(false);
-    expect((await pickFromBank(w.offeringId, ['mcq'], {})).map((row) => row.id)).toEqual([String(first._id)]);
+    expect((await pickFromBank(w.offeringId, ['mcq'], {})).rows.map((row) => row.id)).toEqual([String(first._id)]);
   });
 
   it('are approved all together, in this bank only, unless more arrived since the teacher looked', async () => {
@@ -184,7 +184,7 @@ describe('AI drafts in the question bank (TP-10)', () => {
 
     expect(await approve('2')).toMatchObject({ ok: true });
     expect((await getBank(w.offeringId, {}, 1)).stats).toMatchObject({ total: 2, drafts: 0 });
-    expect(await pickFromBank(w.offeringId, ['mcq'], {})).toHaveLength(2);
+    expect((await pickFromBank(w.offeringId, ['mcq'], {})).rows).toHaveLength(2);
     // Only the mark comes off: the AI's words and keys are what was approved.
     const after = await BankItem.find({ courseId: w.course._id }).sort({ _id: 1 }).lean();
     expect(after.map((item) => item.prompt)).toEqual(before.map((item) => item.prompt));

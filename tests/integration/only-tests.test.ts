@@ -18,7 +18,7 @@ import { whoTakes } from '@/lib/data/test-people';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { effectiveModules, usesOf, withUses } from '@/lib/domain/modules';
-import { parseIstLocal, tomorrowFromEvening } from '@/lib/domain/time';
+import { istDayKey, istMonth, parseIstLocal, tomorrowFromEvening } from '@/lib/domain/time';
 import { env } from '@/lib/env';
 import { formatTime } from '@/lib/format';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
@@ -336,9 +336,34 @@ describe('Home where there are only tests (TST-01)', () => {
     ]);
     expect(JSON.stringify(home)).not.toContain(String(notTheirs._id));
 
+    // This month's calendar: the next test, those to come, the one handed in; a day shows the one that matters more,
+    // and a test of another month is not on it.
+    const today = istDayKey(new Date());
+    const { first, days, offset } = istMonth(today);
+    const month = { first, days, offset, today: Number(today.slice(8)) };
+    const expected = new Map<number, string>();
+    for (const [test, kind] of [
+      [done, 'taken'],
+      [nextWeek, 'coming'],
+      [tomorrow, 'coming'],
+      [open, 'next'],
+    ] as const) {
+      const day = istDayKey(test.opensAt);
+      if (day.slice(0, 7) === today.slice(0, 7)) expected.set(Number(day.slice(8)), kind);
+    }
+    expect(home.month).toMatchObject(month);
+    expect(new Map(home.month.marks.map((mark) => [mark.day, mark.kind]))).toEqual(expected);
+
     // Someone given nothing has an empty Home, not somebody else's.
     await signInAs(other);
-    expect(await getTestHome()).toEqual({ side: 'student', open: [], coming: [], results: [], series: [] });
+    expect(await getTestHome()).toEqual({
+      side: 'student',
+      open: [],
+      coming: [],
+      results: [],
+      series: [],
+      month: { ...month, marks: [] },
+    });
   });
 });
 

@@ -5,6 +5,7 @@ import { reachedBy, requireSeries, seriesAccess } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { stateOf, type DisplayState } from '@/lib/data/assessments';
+import { escapeRegex } from '@/lib/data/courses';
 import { db } from '@/lib/db';
 import { countedAttempt } from '@/lib/domain/attempts';
 import { pctOf, type SeriesFigures, type SeriesStanding } from '@/lib/domain/series';
@@ -25,8 +26,6 @@ import { SERIES_LIMITS, SERIES_MODES, type SeriesStatus } from '@/lib/schemas/se
 
 // The most grants and matching people looked at.
 const CAP = 1_000;
-// The most tests **Add tests** offers.
-const ADD_CAP = 100;
 
 const standingOf = (row: SeriesResultDoc): SeriesStanding => ({
   released: row.released,
@@ -261,23 +260,30 @@ const released = (testIds: readonly Types.ObjectId[]) => ({
 
 // What **Add tests** offers: the standalone tests not yet in the series that the viewer runs (any, with
 // `tests.manage`), the latest first; `addToSeries` checks the same.
-export async function testsToAdd(seriesId: string): Promise<{ id: string; title: string; opensAt: Date }[]> {
+export async function testsToAdd(
+  seriesId: string,
+  filter: { q?: string; page: number },
+): Promise<{ rows: { id: string; title: string; opensAt: Date }[]; total: number }> {
   const viewer = await requireViewer('member');
   await requireSeries(viewer, seriesId);
   const series = await TestSeries.findById(seriesId, { testIds: 1 }).lean();
   if (!series) notFound();
-  const tests = await Assessment.find(
-    {
-      offeringId: null,
-      _id: { $nin: series.testIds },
-      ...(viewer.permissions.has('tests.manage') ? {} : { ownerIds: new Types.ObjectId(viewer.staffId) }),
-    },
-    { title: 1, opensAt: 1 },
-  )
-    .sort({ opensAt: -1, _id: -1 })
-    .limit(ADD_CAP)
-    .lean();
-  return tests.map((test) => ({ id: String(test._id), title: test.title, opensAt: test.opensAt }));
+  const q = filter.q?.trim();
+  const query = {
+    offeringId: null,
+    _id: { $nin: series.testIds },
+    ...(viewer.permissions.has('tests.manage') ? {} : { ownerIds: new Types.ObjectId(viewer.staffId) }),
+    ...(q ? { title: { $regex: escapeRegex(q), $options: 'i' } } : {}),
+  };
+  const [tests, total] = await Promise.all([
+    Assessment.find(query, { title: 1, opensAt: 1 })
+      .sort({ opensAt: -1, _id: -1 })
+      .skip((filter.page - 1) * pageSize)
+      .limit(pageSize)
+      .lean(),
+    Assessment.countDocuments(query),
+  ]);
+  return { rows: tests.map((test) => ({ id: String(test._id), title: test.title, opensAt: test.opensAt })), total };
 }
 
 export type SeriesStudent = {
@@ -301,11 +307,13 @@ export type SeriesStudent = {
   };
 };
 
-// One student's standing in a series and their marks in its released tests, for whoever manages it: the side panel of
-// a row of its results.
-export async function studentSeriesResult(seriesId: string, studentId: string, page: number): Promise<SeriesStudent> {
+// One student's standing in a series and their marks in its released tests: for whoever manages it, the side panel of
+// a row of its results; for a student who takes it (`of` null), their own, under My results.
+export async function studentSeriesResult(seriesId: string, of: string | null, page: number): Promise<SeriesStudent> {
   const viewer = await requireViewer('member');
-  await requireSeries(viewer, seriesId);
+  if (of === null) await seriesAccess(viewer, seriesId);
+  else await requireSeries(viewer, seriesId);
+  const studentId = of ?? viewer.id;
   if (!Types.ObjectId.isValid(studentId)) notFound();
   const [series, person] = await Promise.all([
     TestSeries.findById(seriesId, { testIds: 1 }).lean(),

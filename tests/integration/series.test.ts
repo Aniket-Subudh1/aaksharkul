@@ -11,7 +11,7 @@ import {
   takeFromSeries,
 } from '@/app/(app)/tests/series/actions';
 import { getAssessmentPage, listTests } from '@/lib/data/assessments';
-import { getSeries, listSeries, seriesResults, studentSeriesResult } from '@/lib/data/series';
+import { getSeries, listSeries, seriesResults, studentSeriesResult, testsToAdd } from '@/lib/data/series';
 import { whoTakesSeries } from '@/lib/data/test-people';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
@@ -152,6 +152,20 @@ describe('a test series (TST-07)', () => {
       ok: true,
       data: { added: 0 },
     });
+
+    // Add tests offers the tests they run that are not in it yet, ten a page, found by their name.
+    await Promise.all([
+      ...Array.from({ length: 11 }, (_, i) => mock(teacher, { title: `Sunday paper ${i + 1}` })),
+      mock(colleague, { title: 'Sunday paper 12' }),
+    ]);
+    const offered = await testsToAdd(sid, { q: 'sunday paper', page: 1 });
+    expect(offered.total).toBe(11);
+    expect(offered.rows).toHaveLength(10);
+    expect((await testsToAdd(sid, { q: 'sunday paper', page: 2 })).rows).toHaveLength(1);
+    expect((await testsToAdd(sid, { q: 'Sunday paper 7', page: 1 })).rows.map((row) => row.title)).toEqual([
+      'Sunday paper 7',
+    ]);
+    expect((await testsToAdd(sid, { page: 1 })).rows.map((row) => row.id)).not.toContain(String(first._id));
 
     // A colleague who made none of it finds no series; whoever holds tests.manage runs it, and adds any test.
     await signInAs(colleague);
@@ -511,8 +525,22 @@ describe('a test series (TST-07)', () => {
     });
     await expect(seriesResults(sid, { page: 1 })).rejects.toMatchObject(NOT_FOUND);
     await expect(studentSeriesResult(sid, String(b._id), 1)).rejects.toMatchObject(NOT_FOUND);
+    // Their own tests, under My results: T3's 25 of 50, T2's 40 of 50, T1's 80 of 100.
+    expect(await studentSeriesResult(sid, null, 1)).toMatchObject({
+      name: 'Asha Rao',
+      line: { rank: 1, of: 4 },
+      tests: {
+        total: 3,
+        rows: [
+          { id: String(t3._id), total: 25, pct: 50 },
+          { id: String(t2._id), total: 40, pct: 80 },
+          { id: String(t1._id), total: 80, pct: 80 },
+        ],
+      },
+    });
     await signInAs(f);
     await expect(getSeries(sid, 1)).rejects.toMatchObject(NOT_FOUND);
+    await expect(studentSeriesResult(sid, null, 1)).rejects.toMatchObject(NOT_FOUND);
 
     // Run again, the same rows, the same records.
     const rows = () => SeriesResult.find({ seriesId: sid }, { computedAt: 0 }).sort({ _id: 1 }).lean();

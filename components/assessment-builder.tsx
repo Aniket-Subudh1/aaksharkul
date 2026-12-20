@@ -171,7 +171,7 @@ export async function AssessmentBuilder({
     b.canEdit && b.locked && open?.startsWith('fix-') ? a.items.find((item) => item.id === open.slice(4)) : undefined;
   const picking =
     editQuestions && open === 'bank'
-      ? await pickFromBank(b.offeringId, types, { q: bq, topic: btopic, shared: !course && bfrom === 'shared' })
+      ? (await pickFromBank(b.offeringId, types, { q: bq, topic: btopic, shared: !course && bfrom === 'shared' })).rows
       : null;
   const sectionTitle = new Map(b.sections.map((section) => [section.id, section.title]));
   // TP-10: the AI drafts into a test only before it is published, and only the kinds of question it uses.
@@ -540,6 +540,7 @@ export async function AssessmentBuilder({
           chosen={who.groups.map((g) => g.id)}
           named={named}
           workspace={workspace}
+          students={who.students}
           byLink
           description="Links stay a section of their own, and work beside any of these."
           successMessage="Saved. Those it is new for are told once it is published."

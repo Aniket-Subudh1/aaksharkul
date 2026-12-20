@@ -58,3 +58,17 @@ export function istWeekStart(day: string): string {
   const back = (date.getUTCDay() + 6) % 7;
   return new Date(date.getTime() - back * DAY_MS).toISOString().slice(0, 10);
 }
+
+// M20b (J7): the month that holds an Indian day (YYYY-MM-DD): its first day, the first of the next, how many days it
+// has, and how many places its first day stands after a Monday (0 for a Monday, 6 for a Sunday), for a calendar.
+export function istMonth(day: string): { first: string; next: string; days: number; offset: number } {
+  const [y, m] = day.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1, 1));
+  const next = new Date(Date.UTC(y, m, 1));
+  return {
+    first: first.toISOString().slice(0, 10),
+    next: next.toISOString().slice(0, 10),
+    days: Math.round((next.getTime() - first.getTime()) / DAY_MS),
+    offset: (first.getUTCDay() + 6) % 7,
+  };
+}
