@@ -251,10 +251,7 @@ export const deleteWorkspace = action(
     });
     const inside = await whatIsInside(viewer);
     if (inside.students + inside.courses + inside.tests > 0) {
-      throw new AppError(
-        'CONFLICT',
-        `It has ${inside.courses} ${inside.courses === 1 ? 'course' : 'courses'}, ${inside.tests} ${inside.tests === 1 ? 'test' : 'tests'} and ${inside.students} ${inside.students === 1 ? 'student' : 'students'}, so it cannot be deleted.`,
-      );
+      throw new AppError('CONFLICT', 'Something was made in it since this page opened, so it cannot be deleted.');
     }
     await deleteEmptyWorkspace(viewer.workspace.id, viewer.id, viewer.workspace.name);
     return { next: '/home' };

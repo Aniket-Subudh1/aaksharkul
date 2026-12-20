@@ -48,7 +48,11 @@ export default async function GroupsPage({ searchParams }: PageProps<'/people/gr
               }
               icon={<PageIcon name="users" className="size-8" />}
               title="New group"
-              description="A list of students to send a notice to. It opens no course to them."
+              description={
+                viewer.workspace?.modules.includes('tests')
+                  ? 'A list of students, to give tests and send notices to.'
+                  : 'A list of students to send a notice to. It opens no course to them.'
+              }
               openParam="group"
               action={saveGroup}
               submitLabel="Create group"

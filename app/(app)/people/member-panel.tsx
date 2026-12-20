@@ -124,7 +124,7 @@ export async function MemberPanel({
       {!person.changeable && (
         <p className="text-muted-foreground border-t pt-5 text-sm">
           {person.movedTo
-            ? `${person.name} was moved to ${person.movedTo}. Their courses and results are with that e-mail now.`
+            ? `${person.name} was moved to ${person.movedTo}. Their records are with that e-mail now.`
             : person.self
               ? 'This is you. Someone else who runs this workspace changes your roles.'
               : person.owner

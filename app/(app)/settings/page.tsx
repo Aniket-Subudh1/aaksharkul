@@ -317,7 +317,7 @@ async function BrandSection({ viewer }: { viewer: Viewer }) {
             <p className="text-[0.9375rem] font-semibold">Your logo</p>
             <p className="text-muted-foreground text-sm">
               {logoKey
-                ? 'One logo for the whole workspace: every course and the sign-in page. Press the camera to change it.'
+                ? 'One logo for the whole workspace, its sign-in page too. Press the camera to change it.'
                 : 'Your students see your name and this building. Press the camera to add your logo and make it yours.'}
             </p>
           </div>

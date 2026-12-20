@@ -38,7 +38,7 @@ async function Move({ searchParams }: { searchParams: PageProps<'/move'>['search
           </h1>
           <p className="text-muted-foreground text-sm text-balance">
             {move
-              ? `${name} asks to move ${move.name} to ${move.email}. You keep your courses, tests and results there, and sign in with this e-mail.`
+              ? `${name} asks to move ${move.name} to ${move.email}. Your records go with it, and you sign in with this e-mail.`
               : `It was used, has expired, or ${name} sent a newer one. Ask them if you still need it.`}
           </p>
         </div>

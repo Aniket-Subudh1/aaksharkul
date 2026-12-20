@@ -188,7 +188,7 @@ describe('to an e-mail that has an account', () => {
     atAddress();
     expect(await confirmMove(form({ token: await tokenTo(email) }))).toEqual({
       ok: true,
-      data: { message: `Done. Sign in with ${email}. Your courses and results follow in a few minutes.` },
+      data: { message: `Done. Sign in with ${email}. Your records follow in a few minutes.` },
     });
     const made = await User.findOne({ email }).lean();
     if (!made) throw new Error('no new account');

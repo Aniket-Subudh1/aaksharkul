@@ -69,7 +69,7 @@ export function NotificationsPanel({
             <NotificationList rows={rows} onOpen={() => setOpen(false)} />
           ) : (
             <p className="text-muted-foreground px-4.5 py-8 text-center text-sm">
-              Nothing yet. Updates about your courses appear here.
+              Nothing yet. Your updates appear here.
             </p>
           )}
         </div>

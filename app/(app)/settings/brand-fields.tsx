@@ -27,7 +27,7 @@ export function SignInPicture({ name, kind, logoKey, colour }: Look) {
         <WorkspaceTile kind={kind} logoKey={logoKey} className="size-13 rounded-2xl" />
         <span className="max-w-full truncate text-[0.9375rem] font-semibold">{name}</span>
         <span className="text-xs font-medium" style={{ color: brandTones(colour ?? OURS).ink }}>
-          Sign in to your courses
+          Sign in
         </span>
         <span className="border-input bg-card text-muted-foreground mt-1.5 flex h-8.5 w-full items-center rounded-lg border px-2.5 text-xs">
           Your e-mail

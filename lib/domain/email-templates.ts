@@ -332,7 +332,7 @@ export function emailCodeEmail(mail: Recipient & { code: string; newEmail: strin
 // records have moved (`movedTo`, half hidden, for the old one).
 export function moveEmail(mail: Recipient & { school: School }): MailSend {
   const { name } = mail.school;
-  const asks = `${name} asks to move ${mail.name} to this e-mail: the courses, tests and results there, and signing in.`;
+  const asks = `${name} asks to move ${mail.name} to this e-mail: the records there, and signing in.`;
   const unasked = `If you don't know ${name}, ignore this e-mail: nothing moves without the button.`;
   return {
     to: mail.to,
@@ -358,8 +358,8 @@ export function moveEmail(mail: Recipient & { school: School }): MailSend {
 export function recordsMovedEmail(mail: Recipient & { school: School; movedTo: string | null }): MailSend {
   const { name } = mail.school;
   const said = mail.movedTo
-    ? `Your courses and results at ${name} now belong to ${mail.movedTo}. Sign in there with that e-mail.`
-    : `Your courses and results at ${name} are here now. Sign in with this e-mail.`;
+    ? `Your records at ${name} now belong to ${mail.movedTo}. Sign in there with that e-mail.`
+    : `Your records at ${name} are here now. Sign in with this e-mail.`;
   const unasked = `If this is a mistake, tell ${name} at once.`;
   return {
     to: mail.to,

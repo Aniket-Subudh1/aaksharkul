@@ -64,9 +64,7 @@ async function Notifications({ searchParams }: { searchParams: PageProps<'/notif
           <EmptyState
             icon={<PageIcon name="notifications" />}
             text={
-              q || kind
-                ? 'Nothing matches. Try another word, or all kinds.'
-                : 'Nothing yet. Updates about your courses appear here.'
+              q || kind ? 'Nothing matches. Try another word, or all kinds.' : 'Nothing yet. Your updates appear here.'
             }
           />
         ) : (

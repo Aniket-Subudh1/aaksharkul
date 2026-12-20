@@ -131,7 +131,7 @@ export async function QuestionBank({
               : 'The questions of this course, for its quizzes and tests. Papers can be drawn by level and topic.'
             : bank.shared
               ? `The workspace’s questions, for everyone who makes tests here.${bank.canEdit ? '' : ' Those who manage the bank change it.'}`
-              : 'For your tests outside a course. Tag questions so papers can be drawn by level and topic.'
+              : 'For the tests you make yourself. Tag questions so papers can be drawn by level and topic.'
         }
         action={
           bank.canEdit && (

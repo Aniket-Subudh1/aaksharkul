@@ -16,7 +16,7 @@ export const confirmMove = publicAction(ConfirmMoveInput, async ({ token }) => {
   const { later, email } = await confirm(place.school, token);
   return {
     message: later
-      ? `Done. Sign in with ${email}. Your courses and results follow in a few minutes.`
+      ? `Done. Sign in with ${email}. Your records follow in a few minutes.`
       : `Done. Sign in with ${email} from now on.`,
   };
 });

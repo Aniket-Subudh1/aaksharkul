@@ -133,7 +133,9 @@ function RolePanel({ role, viewer }: { role: RoleRow & { changeable: boolean }; 
       </p>
       {groups.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          Nothing beyond the courses and tests they are in. A teacher adds them to those.
+          {on.has('courses')
+            ? 'Nothing beyond the courses and tests they are in. A teacher adds them to those.'
+            : 'Nothing beyond the tests given to them.'}
         </p>
       ) : (
         groups.map((group) => (
