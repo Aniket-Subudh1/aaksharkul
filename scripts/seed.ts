@@ -17,6 +17,7 @@ import { Department } from '@/lib/models/department';
 import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Group } from '@/lib/models/group';
 import { GradeSheet } from '@/lib/models/grade-sheet';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
@@ -26,6 +27,7 @@ import { Submission } from '@/lib/models/submission';
 import { storeOwnPaper } from '@/lib/data/papers';
 import { SyncRun } from '@/lib/models/sync-run';
 import { Term } from '@/lib/models/term';
+import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
@@ -36,6 +38,7 @@ import { KIND_MODULES } from '@/lib/schemas/modules';
 import { PRESETS, type PresetKey } from '@/lib/schemas/permissions';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { withWorkspace } from '@/lib/tenancy';
+import { seriesSummary } from '@/worker/jobs/series-summary';
 
 // Development data. Safe to run again: every record is inserted only if it is missing.
 // With --e2e the fixture users also get a password (E2E_PASSWORD, set in .env.e2e) and an active account, and an
@@ -937,5 +940,158 @@ await withWorkspace(String(club._id), async () => {
     { offeringId: offering._id, studentId: student._id, status: 'active' },
   );
   console.log('Seeded Evening Coding Club: 1 course; faculty1 teaches and student01 learns there too.');
+});
+
+// M20b (TST-01, TST-04, TST-07; J1, J4, J6): a workspace that only runs tests, faculty1's own. Two groups, student01 in
+// the morning one and student02 in the evening one; three mock tests in a published series given to the morning group:
+// the first with its results out and one question put right, the second open for a week, the third next week.
+const MOCKS = 'sunday-mock-tests';
+const maker = clubPerson('faculty1');
+if (!(await Workspace.exists({ slug: MOCKS }))) {
+  await createWorkspaceFor(
+    { id: String(maker._id), name: maker.name, email: 'faculty1@seed.example.test' },
+    'Sunday Mock Tests',
+    'individual',
+    String(maker._id),
+    'tests',
+  );
+}
+const mocks = found(await Workspace.findOne({ slug: MOCKS }, { _id: 1 }).lean(), `workspace ${MOCKS}`);
+await withWorkspace(String(mocks._id), async () => {
+  const DAY = 86_400_000;
+  const studentRole = found(await Role.findOne({ preset: 'student' }, { _id: 1 }).lean(), 'role student');
+  const taker = clubPerson('student01');
+  const other = found(
+    await User.findOne({ email: 'student02@seed.example.test' }, { name: 1, email: 1 }).lean(),
+    'account student02',
+  );
+  const morning = found(
+    await upsert(Group, { name: 'Morning batch' }, { name: 'Morning batch', createdBy: maker._id }),
+    'group Morning batch',
+  );
+  const evening = found(
+    await upsert(Group, { name: 'Evening batch' }, { name: 'Evening batch', createdBy: maker._id }),
+    'group Evening batch',
+  );
+  for (const [account, group] of [
+    [taker, morning],
+    [other, evening],
+  ] as const) {
+    const { _id: userId, name, email } = account;
+    await upsert(
+      Membership,
+      { userId },
+      { userId, name, email, roleIds: [studentRole._id], groupIds: [group._id], addedBy: maker._id },
+    );
+  }
+  const question = (n: number) => {
+    const [right, wrong] = [new Types.ObjectId(), new Types.ObjectId()];
+    return {
+      _id: new Types.ObjectId(),
+      type: 'mcq',
+      prompt: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `Question ${n}` }] }] },
+      maxMarks: 4,
+      options: [
+        { _id: right, text: 'The first option' },
+        { _id: wrong, text: 'The second option' },
+      ],
+      answer: { optionId: right },
+    };
+  };
+  const tests = [];
+  for (const [n, opensIn, openFor, status] of [
+    [1, -14 * DAY, 3 * 3_600_000, 'results_published'],
+    [2, -DAY, 7 * DAY, 'published'],
+    [3, 7 * DAY, 3 * 3_600_000, 'published'],
+  ] as const) {
+    const title = `Mock Test ${n}`;
+    const opensAt = new Date(Date.now() + opensIn);
+    tests.push(
+      found(
+        await upsert(
+          Assessment,
+          { offeringId: null, title },
+          {
+            offeringId: null,
+            ownerIds: [maker._id],
+            mode: 'written_test',
+            title,
+            opensAt,
+            closesAt: new Date(opensAt.getTime() + openFor),
+            durationMin: 60,
+            status,
+            maxMarks: 12,
+            items: [1, 2, 3].map(question),
+            createdBy: maker._id,
+          },
+        ),
+        title,
+      ),
+    );
+  }
+  const series = found(
+    await upsert(
+      TestSeries,
+      { title: 'Sunday Mock Tests 2027' },
+      {
+        title: 'Sunday Mock Tests 2027',
+        line: 'A mock test every Sunday at ten.',
+        testIds: tests.map((test) => test._id),
+        givenTo: { groupIds: [morning._id] },
+        status: 'published',
+        createdBy: maker._id,
+      },
+    ),
+    'the series of mock tests',
+  );
+  // The first test's second question had two right options, so everyone got its marks; student01 had picked the other.
+  const [first] = tests;
+  const [one, corrected, three] = first.items;
+  if ((first.corrections ?? []).length === 0) {
+    await Assessment.updateOne(
+      { _id: first._id },
+      {
+        $push: {
+          corrections: {
+            itemId: corrected._id,
+            kind: 'full',
+            reason: 'Both options were right.',
+            by: maker._id,
+            at: new Date(),
+          },
+        },
+      },
+    );
+  }
+  if (!(await Submission.exists({ assessmentId: first._id, studentId: taker._id }))) {
+    const pick = (item: typeof one, at: number) => ({ optionId: found(item.options?.[at], 'an option')._id });
+    await Submission.create({
+      assessmentId: first._id,
+      offeringId: null,
+      studentId: taker._id,
+      attemptNo: 1,
+      status: 'graded',
+      startedAt: first.opensAt,
+      deadlineAt: first.closesAt,
+      submittedAt: first.opensAt,
+      paperId: await storeOwnPaper(String(first._id)),
+      paper: first.items.map((item) => ({ _id: item._id })),
+      answers: {
+        [String(one._id)]: pick(one, 0),
+        [String(corrected._id)]: pick(corrected, 1),
+        [String(three._id)]: pick(three, 1),
+      },
+      scores: {
+        [String(one._id)]: { marks: 4, by: 'auto' },
+        [String(corrected._id)]: { marks: 4, by: 'auto', was: { marks: 0, by: 'auto' } },
+        [String(three._id)]: { marks: 0, by: 'auto' },
+      },
+      total: 8,
+    });
+  }
+  await seriesSummary({ seriesId: String(series._id) }, new Date());
+  console.log(
+    'Seeded Sunday Mock Tests: a workspace with only tests, 2 groups, 3 mock tests in a series, 1 question put right.',
+  );
 });
 await mongoose.disconnect();

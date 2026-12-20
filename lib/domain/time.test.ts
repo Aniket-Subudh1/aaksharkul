@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { classDates, istDateToDate, istDayKey, istTimeOfDay, istWeekStart, parseIstLocal } from './time';
+import {
+  classDates,
+  istDateToDate,
+  istDayKey,
+  istTimeOfDay,
+  istWeekStart,
+  parseIstLocal,
+  tomorrowFromEvening,
+} from './time';
 
 describe('parseIstLocal', () => {
   it.each([
@@ -67,5 +75,20 @@ describe('istWeekStart', () => {
     ['2027-01-01', '2026-12-28'],
   ])('the week of %s starts on %s', (day, monday) => {
     expect(istWeekStart(day)).toBe(monday);
+  });
+});
+
+// M20b (TST-08): the notice of the day before goes from six in the evening, for the tests of the next day in India.
+describe('tomorrowFromEvening', () => {
+  const tenth = { from: parseIstLocal('2027-01-10T00:00'), to: parseIstLocal('2027-01-11T00:00') };
+  it.each([
+    ['2027-01-09T17:59', null],
+    ['2027-01-09T18:00', tenth],
+    ['2027-01-09T23:59', tenth],
+    ['2027-01-10T00:00', null],
+    ['2027-01-10T09:30', null],
+    ['2027-01-10T18:30', { from: parseIstLocal('2027-01-11T00:00'), to: parseIstLocal('2027-01-12T00:00') }],
+  ])('at %s IST → %j', (now, expected) => {
+    expect(tomorrowFromEvening(parseIstLocal(now))).toEqual(expected);
   });
 });

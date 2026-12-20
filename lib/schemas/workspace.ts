@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Email } from '@/lib/schemas/auth';
 import { istDate, objectId, richText } from '@/lib/schemas/common';
-import { MODULE_KEYS, WORKSPACE_KINDS } from '@/lib/schemas/modules';
+import { MODULE_KEYS, WORKSPACE_KINDS, WORKSPACE_USES } from '@/lib/schemas/modules';
 import { isPermission, PERMISSION_KEYS, PRESET_KEYS, type Permission } from '@/lib/schemas/permissions';
 import { csvFile } from '@/lib/schemas/structure';
 import { uploadedFiles } from '@/lib/schemas/uploads';
@@ -47,14 +47,18 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set(
   ].flatMap((words) => words.split(' ')),
 );
 
-// M19 (WSP-02): a workspace is made with one field, its name.
+// M19 (WSP-02): a workspace is made with its name. M20b (TST-01): and what it is for, courses and tests unless chosen.
+const uses = z.enum(WORKSPACE_USES, 'Choose what you will do here.');
 export const CreateWorkspaceInput = z.object({
   name: z
     .string()
     .trim()
     .min(WORKSPACE_LIMITS.nameMin, `Use at least ${WORKSPACE_LIMITS.nameMin} characters.`)
     .max(WORKSPACE_LIMITS.nameMax, `Use at most ${WORKSPACE_LIMITS.nameMax} characters.`),
+  uses: uses.default('both'),
 });
+export const RenameWorkspaceInput = CreateWorkspaceInput.pick({ name: true });
+export const SetUsesInput = z.object({ uses });
 
 // --- M19 T8: People and Roles (J2, J4, J5) ---
 

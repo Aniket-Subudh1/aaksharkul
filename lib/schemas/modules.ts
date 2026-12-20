@@ -79,6 +79,11 @@ export const KIND_MODULES: Record<WorkspaceKind, readonly ModuleKey[]> = {
   university: ['core', 'courses', 'assessments', 'tests', 'batches', 'structure'],
 };
 
+// M20b (TST-01, D20): what a workspace is for, chosen when it is made and changed by its Owner: `courses` and `tests`
+// both on, or one of them.
+export const WORKSPACE_USES = ['both', 'courses', 'tests'] as const;
+export type WorkspaceUses = (typeof WORKSPACE_USES)[number];
+
 // These mean nothing without courses: while `courses` is off they have no effect, and come back with it (01 §6.3).
 export const NEEDS_COURSES: readonly ModuleKey[] = [
   'assessments',

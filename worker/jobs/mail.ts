@@ -16,6 +16,7 @@ import {
   schoolLook,
   studentInvitationEmail,
   testGivenEmail,
+  testTomorrowEmail,
 } from '@/lib/domain/email-templates';
 import { visibleInSwitcher } from '@/lib/domain/permissions';
 import { meetingIcs } from '@/lib/domain/ics';
@@ -23,7 +24,7 @@ import { activeOn } from '@/lib/domain/membership';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { docOf } from '@/lib/domain/rich-text';
 import { env } from '@/lib/env';
-import { formatWindow } from '@/lib/format';
+import { formatTime, formatWindow } from '@/lib/format';
 import { sendMail } from '@/lib/integrations/mail';
 import { PUSH_BATCH, sendPush } from '@/lib/integrations/push';
 import { log } from '@/lib/log';
@@ -39,6 +40,7 @@ import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { NO_ID } from '@/lib/models/tenant';
+import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue, type MailData, type MailName } from '@/lib/queue';
@@ -384,9 +386,34 @@ async function pushSend({ tokens, notice }: PushSend): Promise<void> {
   if (gone.length > 0) await Device.deleteMany({ token: { $in: gone } });
 }
 
-// M20b (TST-02): a published standalone test, to those it is given to: an e-mail from the workspace, then the notice
-// in the app, which also marks them as told, so a second run (and a run after who takes it changed) tells only those it
-// is new for.
+// M20b: tells each of these accounts once: the notice in the app, which also marks them as told, so a second run tells
+// only those it is new for; before it, where `mail` is given, an e-mail from the workspace.
+async function tellOnce(
+  ids: readonly Types.ObjectId[],
+  notice: { kind: 'test.given' | 'test.tomorrow'; title: string; href: string },
+  mail?: { of: (person: { name: string; email: string }) => MailSend; jobId: (userId: string) => string },
+): Promise<void> {
+  const told = new Set(
+    (await Notification.distinct('userId', { userId: { $in: ids }, kind: notice.kind, href: notice.href })).map(String),
+  );
+  const fresh = [...new Set(ids.map(String))].filter((id) => !told.has(id));
+  if (fresh.length === 0) return;
+  if (mail) {
+    const people = await User.find({ _id: { $in: fresh }, status: { $ne: 'disabled' } }, { name: 1, email: 1 }).lean();
+    await mailQueue().addBulk(
+      withEmail(people).map((person) => ({
+        name: 'send' as const,
+        data: mail.of(person),
+        opts: { jobId: mail.jobId(String(person._id)) },
+      })),
+    );
+  }
+  const { title } = notice;
+  await notify(fresh, { ...notice, title: title.length > 160 ? `${title.slice(0, 159)}…` : title });
+}
+
+// M20b (TST-02): a published standalone test, to those it is given to by its own line or by name: an e-mail and the
+// notice. Asked for again after who takes it changed, it tells only those it is new for.
 async function testGiven(assessmentId: string): Promise<void> {
   const test = await Assessment.findOne(
     { _id: assessmentId, offeringId: null, status: { $ne: 'draft' } },
@@ -395,34 +422,29 @@ async function testGiven(assessmentId: string): Promise<void> {
   const school = test && (await schoolOfJob());
   if (!test || !school) return;
   const href = assessmentPath(null, assessmentId);
-  const kind = 'test.given' as const;
   const when = formatWindow(test.opensAt, test.closesAt);
-  const notice = `${test.title} is on ${when}.`;
   for await (const ids of takersOf(test.givenTo, { assessmentId: test._id, by: { $gt: NO_ID } })) {
-    const told = new Set((await Notification.distinct('userId', { userId: { $in: ids }, kind, href })).map(String));
-    const fresh = [...new Set(ids.map(String))].filter((id) => !told.has(id));
-    if (fresh.length === 0) continue;
-    const people = await User.find({ _id: { $in: fresh }, status: { $ne: 'disabled' } }, { name: 1, email: 1 }).lean();
-    await mailQueue().addBulk(
-      withEmail(people).map((person) => ({
-        name: 'send' as const,
-        data: testGivenEmail({
-          to: person.email,
-          name: person.name,
-          link: workspaceUrl(school.slug, href),
-          school,
-          test: test.title,
-          when,
-        }),
-        opts: { jobId: `mail-test-given-${assessmentId}-${String(person._id)}` },
-      })),
+    await tellOnce(
+      ids,
+      { kind: 'test.given', title: `${test.title} is on ${when}.`, href },
+      {
+        of: (person) =>
+          testGivenEmail({
+            to: person.email,
+            name: person.name,
+            link: workspaceUrl(school.slug, href),
+            school,
+            test: test.title,
+            when,
+          }),
+        jobId: (userId) => `mail-test-given-${assessmentId}-${userId}`,
+      },
     );
-    await notify(fresh, { kind, title: notice.length > 160 ? `${notice.slice(0, 159)}…` : notice, href });
   }
 }
 
 // M20b (TST-06): a second chance, to the people it names and the members of its groups, each once: the notice in the
-// app, which also marks them as told. A chance taken back, or a test deleted, tells nobody.
+// app alone. A chance taken back, or a test deleted, tells nobody.
 async function testChance(assessmentId: string, chanceId: string): Promise<void> {
   const test = await Assessment.findOne(
     { _id: assessmentId, 'chances._id': chanceId },
@@ -430,29 +452,56 @@ async function testChance(assessmentId: string, chanceId: string): Promise<void>
   ).lean();
   const chance = test?.chances?.find((c) => String(c._id) === chanceId);
   if (!test || !chance) return;
-  const href = `${assessmentPath(test.offeringId ? String(test.offeringId) : null, assessmentId)}?chance=${chanceId}`;
-  const kind = 'test.given' as const;
-  const notice = `${test.title}: you can take it once more, on ${formatWindow(chance.opensAt, chance.closesAt)}.`;
-  const title = notice.length > 160 ? `${notice.slice(0, 159)}…` : notice;
-  const tell = async (ids: readonly Types.ObjectId[]) => {
-    const told = new Set((await Notification.distinct('userId', { userId: { $in: ids }, kind, href })).map(String));
-    const fresh = [...new Set(ids.map(String))].filter((id) => !told.has(id));
-    if (fresh.length > 0) await notify(fresh, { kind, title, href });
+  const notice = {
+    kind: 'test.given' as const,
+    title: `${test.title}: you can take it once more, on ${formatWindow(chance.opensAt, chance.closesAt)}.`,
+    href: `${assessmentPath(test.offeringId ? String(test.offeringId) : null, assessmentId)}?chance=${chanceId}`,
   };
-  await tell(chance.userIds);
+  await tellOnce(chance.userIds, notice);
   if (chance.groupIds.length === 0) return;
-  let after: Types.ObjectId | null = null;
-  for (;;) {
-    const page: { _id: Types.ObjectId; userId: Types.ObjectId }[] = await Membership.find(
-      { ...activeOn(new Date()), groupIds: { $in: chance.groupIds }, ...(after ? { _id: { $gt: after } } : {}) },
-      { userId: 1 },
-    )
-      .sort({ _id: 1 })
-      .limit(500)
-      .lean();
-    if (page.length === 0) return;
-    after = page[page.length - 1]._id;
-    await tell(page.map((member) => member.userId));
+  for await (const ids of takersOf({ groupIds: chance.groupIds })) await tellOnce(ids, notice);
+}
+
+// M20b (TST-08): the evening before a standalone test opens, to everyone who can take it: those it is given to, those
+// a link let in, and those a published series that holds it is given to. An e-mail and the notice, each person once:
+// whoever signs in today waits for no code tomorrow.
+async function testTomorrow(assessmentId: string): Promise<void> {
+  const test = await Assessment.findOne(
+    { _id: assessmentId, offeringId: null, status: 'published' },
+    { title: 1, opensAt: 1, givenTo: 1 },
+  ).lean();
+  const school = test && (await schoolOfJob());
+  if (!test || !school) return;
+  const href = assessmentPath(null, assessmentId);
+  const at = formatTime(test.opensAt);
+  const advice = 'Sign in once today on the phone or computer you will use, so you do not wait for a code tomorrow.';
+  // The advice stays whole in the notice: a long name gives way.
+  const room = 160 - `Tomorrow at ${at}: . ${advice}`.length;
+  const name = test.title.length > room ? `${test.title.slice(0, room - 1)}…` : test.title;
+  const series = await TestSeries.find({ testIds: test._id, status: 'published' }, { givenTo: 1 }).limit(100).lean();
+  const lists = [
+    takersOf(test.givenTo, { assessmentId: test._id }),
+    ...series.map((one) => takersOf(one.givenTo, { seriesId: one._id })),
+  ];
+  for (const list of lists) {
+    for await (const ids of list) {
+      await tellOnce(
+        ids,
+        { kind: 'test.tomorrow', title: `Tomorrow at ${at}: ${name}. ${advice}`, href },
+        {
+          of: (person) =>
+            testTomorrowEmail({
+              to: person.email,
+              name: person.name,
+              link: workspaceUrl(school.slug, href),
+              school,
+              test: test.title,
+              at,
+            }),
+          jobId: (userId) => `mail-test-tomorrow-${assessmentId}-${userId}`,
+        },
+      );
+    }
   }
 }
 
@@ -469,6 +518,7 @@ async function runIn(job: Job<MailData, void, MailName>): Promise<void> {
   if (mail.kind === 'announcement') return announcementPosted(mail.announcementId);
   if (mail.kind === 'testGiven') return testGiven(mail.assessmentId);
   if (mail.kind === 'testChance') return testChance(mail.assessmentId, mail.chanceId);
+  if (mail.kind === 'testTomorrow') return testTomorrow(mail.assessmentId);
   return coursePlanPublished(mail.offeringId, mail.version);
 }
 

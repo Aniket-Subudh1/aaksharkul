@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { viewerHas } from '@/lib/auth/modules';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { addEngagement } from '@/lib/data/engagement';
 import { settleCompletion } from '@/lib/data/completion';
@@ -159,6 +160,8 @@ export async function POST(request: Request): Promise<Response> {
   }
   const parsed = Beacon.safeParse(body);
   if (!parsed.success) return new Response(null, { status: 400 });
+  // M20b: nothing is counted for a module the workspace does not have: a lesson needs courses, a class live classes.
+  if (!viewerHas(viewer, parsed.data.kind === 'video' ? 'courses' : 'live')) return missing();
   // One limit for every beacon a user sends, video or live.
   try {
     await limit('beacon', viewer.id, 120, 10 * 60_000);

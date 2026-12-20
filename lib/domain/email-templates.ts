@@ -567,6 +567,33 @@ export function testGivenEmail(mail: Recipient & { school: School; test: string;
   };
 }
 
+// M20b (TST-08): the evening before a test, to everyone who can take it. `at` is already in words ("10:00 AM").
+export function testTomorrowEmail(mail: Recipient & { school: School; test: string; at: string }): MailSend {
+  const line = `Tomorrow at ${mail.at}: ${mail.test}.`;
+  const advice = 'Sign in once today on the phone or computer you will use, so you do not wait for a code tomorrow.';
+  return {
+    to: mail.to,
+    fromName: mail.school.name,
+    subject: subjectOf(`${mail.school.name}: ${mail.test} is tomorrow`),
+    text:
+      `Hello ${mail.name},\n\n${line}\n\n${advice}\n\nOpen the test: ${mail.link}` +
+      `\n\n—\n${mail.school.name} · Powered by ${BRAND.product}\n`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: `${line} ${advice}`,
+      label: 'Test tomorrow',
+      heading: mail.test,
+      school: mail.school,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(line) +
+        paragraph(advice) +
+        button('Open the test', mail.link) +
+        fallbackLink(mail.link),
+    }),
+  };
+}
+
 // TP-03: the one-time code a guest confirms. It is in the subject too, so a phone's notification shows it.
 export function guestCodeEmail(mail: { to: string; name: string; code: string; test: string; link: string }): MailSend {
   return {

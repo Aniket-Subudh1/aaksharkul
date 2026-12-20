@@ -341,6 +341,11 @@ export async function queueTestChance(assessmentId: string, chanceId: string): P
   await mailQueue().add('fanout', { kind: 'testChance', assessmentId, chanceId }, { jobId: `test-chance-${chanceId}` });
 }
 
+// M20b (TST-08): the notice of the day before, once for a test: the sweep claims the test first.
+export async function queueTestTomorrow(assessmentId: string): Promise<void> {
+  await mailQueue().add('fanout', { kind: 'testTomorrow', assessmentId }, { jobId: `test-tomorrow-${assessmentId}` });
+}
+
 // M08: one course of a "Lock the complete courses" run.
 export async function queueLockOffering(job: LockOfferingJob): Promise<void> {
   await computeQueue().add('lockOffering', job, { jobId: `lock-${job.syncRunId}-${job.offeringId}` });

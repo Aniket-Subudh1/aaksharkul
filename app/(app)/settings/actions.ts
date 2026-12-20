@@ -8,9 +8,9 @@ import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { checkPassword } from '@/lib/auth/sign-in';
 import { QUEUE_NAMES, queueOf } from '@/lib/data/integrations';
-import { addressTaken, deleteEmptyWorkspace, whatIsInside } from '@/lib/data/workspaces';
+import { addressTaken, deleteEmptyWorkspace, inTheWayOf, whatIsInside } from '@/lib/data/workspaces';
 import { db, isDuplicateKey } from '@/lib/db';
-import { settingsOn } from '@/lib/domain/modules';
+import { settingsOn, usesOf, withUses } from '@/lib/domain/modules';
 import { parseKey } from '@/lib/domain/uploads';
 import { AppError } from '@/lib/errors';
 import { deleteObjects } from '@/lib/integrations/storage';
@@ -19,10 +19,11 @@ import { Workspace } from '@/lib/models/workspace';
 import { SETTINGS, settingsKey } from '@/lib/schemas/settings';
 import {
   ChangeAddressInput,
-  CreateWorkspaceInput,
   DeleteWorkspaceInput,
+  RenameWorkspaceInput,
   SaveBrandInput,
   SaveLogoInput,
+  SetUsesInput,
 } from '@/lib/schemas/workspace';
 import { jobWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { cacheTags } from '@/lib/cache-tags';
@@ -78,7 +79,7 @@ export const saveSettings = action(
 
 // M20 (SMP-10): the workspace's name; its address stays as it is.
 export const renameWorkspace = action(
-  { input: CreateWorkspaceInput, can: 'workspace.settings' },
+  { input: RenameWorkspaceInput, can: 'workspace.settings' },
   async ({ name }, viewer) => {
     await db();
     const id = await workspaceInScope();
@@ -102,6 +103,40 @@ export const renameWorkspace = action(
     refresh();
   },
 );
+
+// M20b (TST-01, D20): what the workspace is for, changed by its Owner: courses and tests, only courses, or only
+// tests. Nothing is deleted: what goes out of sight comes back when this is changed again. Courses are not taken away
+// while a student is in one that is not finished, nor tests while one is open.
+export const setUses = action({ input: SetUsesInput, can: 'workspace.settings' }, async ({ uses }, viewer) => {
+  if (!viewer.membership?.presets.includes('owner')) {
+    throw new AppError('FORBIDDEN', 'Only the Owner can change what the workspace is for.');
+  }
+  await db();
+  const id = await workspaceInScope();
+  const before = await Workspace.findById(id, { modules: 1 }).lean();
+  if (!before) throw new AppError('NOT_FOUND', 'Workspace not found.');
+  if (usesOf(before.modules) === uses) return;
+  const modules = withUses(before.modules, uses);
+  for (const key of ['courses', 'tests'] as const) {
+    const blocked = before.modules.includes(key) && !modules.includes(key) && (await inTheWayOf(key, new Date()));
+    if (blocked) throw new AppError('CONFLICT', blocked);
+  }
+  await mongoose.connection.transaction(async (session) => {
+    await Workspace.updateOne({ _id: id }, { $set: { modules } }, { session });
+    await writeAudit(
+      {
+        actorId: viewer.id,
+        action: 'workspace.modules',
+        entity: 'workspace',
+        entityId: id,
+        before: { modules: before.modules },
+        after: { modules },
+      },
+      session,
+    );
+  });
+  refresh();
+});
 
 const DAY = 24 * 60 * 60_000;
 // How long a changed address keeps leading to the new one, and stays nobody else's.

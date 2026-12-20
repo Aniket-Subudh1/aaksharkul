@@ -10,7 +10,7 @@ import { linkUrl } from '@/lib/data/test-links';
 import { modulesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { windowState } from '@/lib/domain/attempts';
-import { moduleOn } from '@/lib/domain/modules';
+import { assessmentModule, moduleOn } from '@/lib/domain/modules';
 import { guestCodeEmail } from '@/lib/domain/email-templates';
 import { assessmentPath, emailAllowed, linkState, type LinkState } from '@/lib/domain/test-links';
 import { AppError } from '@/lib/errors';
@@ -50,17 +50,24 @@ async function here() {
 
 // M19: a link's token is unique on the platform; everything a link does happens in the workspace of its test. T7b: and
 // at that workspace's address, where the page sends whoever opens the link (the app names its workspace by its token).
-// M20: and only while the workspace has tests.
+// M20, M20b: and only while the workspace has the module of the link's test: `tests` for a test on its own,
+// `assessments` for a course's quiz.
 async function inLinkWorkspace<T>(token: string, work: (link: LinkRead) => Promise<T>): Promise<T> {
   await db();
   const found = await acrossWorkspaces(() => TestLink.findOne({ token }, { workspaceId: 1 }).lean());
-  if (!found || !moduleOn(await modulesOf(String(found.workspaceId)), 'tests')) {
-    throw new AppError('NOT_FOUND', 'This link is not valid.');
-  }
+  if (!found) throw new AppError('NOT_FOUND', 'This link is not valid.');
   if (!fromMobileApi.getStore() && (await hostSchool())?.school.id !== String(found.workspaceId)) {
     throw new AppError('NOT_FOUND', 'This link is not valid.');
   }
-  return withWorkspace(String(found.workspaceId), async () => work(await findLink(token)));
+  const modules = await modulesOf(String(found.workspaceId));
+  return withWorkspace(String(found.workspaceId), async () => {
+    const link = await findLink(token);
+    const test = await Assessment.findById(link.assessmentId, { offeringId: 1 }).lean();
+    if (!test || !moduleOn(modules, assessmentModule(Boolean(test.offeringId)))) {
+      throw new AppError('NOT_FOUND', 'This link is not valid.');
+    }
+    return work(link);
+  });
 }
 
 // Whoever a link lets in is a member of its workspace (a candidate, when new there).

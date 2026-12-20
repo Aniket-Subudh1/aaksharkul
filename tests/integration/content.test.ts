@@ -42,8 +42,21 @@ import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Setting } from '@/lib/models/setting';
+import { TestFile } from '@/lib/models/test-file';
+import { Workspace } from '@/lib/models/workspace';
+import { XLSX_TYPE } from '@/lib/schemas/assessment';
 import { mailQueue, mediaQueue, redis } from '@/lib/queue';
-import { enroll, form, makeCourse, makeOffering, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
+import {
+  enroll,
+  form,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeUser,
+  newId,
+  signInAs,
+  TEST_WORKSPACE_ID,
+} from '../factories';
 
 const { presignUpload, presignDownload, deleteObjects } = vi.hoisted(() => ({
   presignUpload: vi.fn(async (key: string) => `https://storage.test/put/${key}`),
@@ -746,6 +759,60 @@ describe('lesson media (M03b)', () => {
     await Lesson.updateOne({ _id: draft._id }, { $set: { published: true } });
     await signInAs(w.student);
     for (const key of [frame, thumb, note]) expect((await get(key)).status).toBe(302);
+  });
+
+  // M20b: a file is of its page's module, and so is a beacon.
+  it('serves no file and counts no lesson of a module the workspace does not have', async () => {
+    const w = await world();
+    const staff = String(w.faculty._id);
+    const note = buildKey(TEST_WORKSPACE_ID, 'lesson-doc', w.offeringId, staff, 'n2', 'application/pdf');
+    const video = await lesson(w, { attachments: [{ key: note, fileName: 'Notes.pdf', size: 5 }] });
+    // A results file of the course's quiz and one of a test on its own, both the teacher's.
+    const [quiz, test] = await Promise.all([
+      makeAssessment({ offeringId: w.offering._id, createdBy: w.faculty._id }),
+      makeAssessment({ offeringId: null, ownerIds: [w.faculty._id], createdBy: w.faculty._id }),
+    ]);
+    const sheet = (assessment: { _id: Types.ObjectId }) =>
+      buildKey(TEST_WORKSPACE_ID, 'test-file', String(assessment._id), staff, 'r1', XLSX_TYPE);
+    await TestFile.create(
+      [quiz, test].map((assessment) => ({
+        assessmentId: assessment._id,
+        kind: 'results_xlsx' as const,
+        requestedBy: w.faculty._id,
+        requestedAt: new Date(),
+        status: 'ready' as const,
+        key: sheet(assessment),
+        fileName: 'results.xlsx',
+        madeAt: new Date(),
+      })),
+    );
+    const stored = (await Workspace.findById(TEST_WORKSPACE_ID, { modules: 1 }).lean())?.modules ?? [];
+    const without = (...keys: string[]) =>
+      Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: stored.filter((k) => !keys.includes(k)) } });
+    const served = async (key: string) => (await get(key)).status === 302;
+    const beat = { kind: 'video', lessonId: String(video._id), ranges: [[0, 30]] };
+    try {
+      await signInAs(w.faculty);
+      expect([await served(note), await served(sheet(quiz)), await served(sheet(test))]).toEqual([true, true, true]);
+      // Only tests: nothing of the course, the test's file still.
+      await without('courses');
+      expect([await served(note), await served(sheet(quiz)), await served(sheet(test))]).toEqual([false, false, true]);
+      await signInAs(w.student);
+      expect(await served(note)).toBe(false);
+      expect((await send(beat)).status).toBe(404);
+      expect(await progressOf(video._id, w.student._id)).toBeNull();
+      // Only courses: the course's files, and no file of the test.
+      await without('tests');
+      expect(await served(note)).toBe(true);
+      expect((await send(beat)).status).toBe(204);
+      await signInAs(w.faculty);
+      expect([await served(note), await served(sheet(quiz)), await served(sheet(test))]).toEqual([true, true, false]);
+      // Courses without quizzes: the lesson's file, and no results file of the quiz.
+      await without('assessments');
+      expect([await served(note), await served(sheet(quiz)), await served(sheet(test))]).toEqual([true, false, true]);
+    } finally {
+      await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: stored } });
+    }
   });
 });
 

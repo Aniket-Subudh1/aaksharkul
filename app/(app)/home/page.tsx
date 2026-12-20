@@ -192,7 +192,8 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
     noticePanel,
   ] = await Promise.all([
     admin || learns || faculty ? getHomeSummary() : null,
-    admin ? listMyOfferings(1, {}) : null,
+    // M20b: where there are no courses the list is not asked for; it answers "not found" there.
+    admin && on('courses') ? listMyOfferings(1, {}) : null,
     learns ? listContinueLearning() : [],
     faculty ? listPlanRequests() : [],
     learns || faculty || oversees || admin ? listTodaysLiveSessions() : [],

@@ -3,6 +3,7 @@ import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
 import { viewerHas } from '@/lib/auth/modules';
+import { assessmentModule } from '@/lib/domain/modules';
 import { db } from '@/lib/db';
 import { inScope, type Scope } from '@/lib/domain/permissions';
 import { AppError } from '@/lib/errors';
@@ -352,7 +353,7 @@ export const assessmentAccess = cache(
     if (!assessment) notFound();
     const offeringId = assessment.offeringId ? String(assessment.offeringId) : null;
     // M20: a course's quiz or assignment is of `assessments`, a test on its own of `tests`.
-    requireOn(viewer, offeringId ? 'assessments' : 'tests');
+    requireOn(viewer, assessmentModule(Boolean(offeringId)));
     let access: AssessmentAccess;
     let given = true;
     let chanceOnly = false;

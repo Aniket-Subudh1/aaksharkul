@@ -6,7 +6,7 @@ import { workspaceUrl } from '@/lib/auth/address';
 import { getViewer, requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { windowState } from '@/lib/domain/attempts';
-import { effectiveModules, moduleOn } from '@/lib/domain/modules';
+import { assessmentModule, effectiveModules, moduleOn } from '@/lib/domain/modules';
 import { contactOf } from '@/lib/domain/student-id';
 import { assessmentPath, linkState, maskEmail, type LinkState } from '@/lib/domain/test-links';
 import { Assessment } from '@/lib/models/assessment';
@@ -17,6 +17,7 @@ import { TestLink } from '@/lib/models/test-link';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import type { AssessmentMode } from '@/lib/schemas/assessment';
+import type { ModuleKey } from '@/lib/schemas/modules';
 import { TEST_LIMITS, type LinkAudience } from '@/lib/schemas/tests';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
@@ -100,13 +101,18 @@ export async function getLinkLanding(token: string, otpId: string | undefined): 
     { _id: found.workspaceId, status: 'active' },
     { slug: 1, name: 1, modules: 1 },
   ).lean();
-  // M20: a link of a workspace without tests leads nowhere.
-  if (!workspace || !moduleOn(effectiveModules(workspace.modules), 'tests')) notFound();
+  if (!workspace) notFound();
   const school = { slug: workspace.slug, name: workspace.name };
-  return withWorkspace(String(found.workspaceId), () => landing(token, otpId, school));
+  const modules = effectiveModules(workspace.modules);
+  return withWorkspace(String(found.workspaceId), () => landing(token, otpId, school, modules));
 }
 
-async function landing(token: string, otpId: string | undefined, school: LinkLanding['school']): Promise<LinkLanding> {
+async function landing(
+  token: string,
+  otpId: string | undefined,
+  school: LinkLanding['school'],
+  modules: readonly ModuleKey[],
+): Promise<LinkLanding> {
   const link = await TestLink.findOne({ token }).lean();
   if (!link) notFound();
   const [test, viewer, otp] = await Promise.all([
@@ -149,7 +155,9 @@ async function landing(token: string, otpId: string | undefined, school: LinkLan
         ).lean()
       : null,
   ]);
-  if (!test) notFound();
+  // M20, M20b: a link leads nowhere while the workspace is without its test's module: `tests` for a test on its own,
+  // `assessments` for a course's quiz, whose class link works where there are only courses.
+  if (!test || !moduleOn(modules, assessmentModule(Boolean(test.offeringId)))) notFound();
   const by = test.offeringId
     ? ((await Offering.findById(test.offeringId, { title: 1 }).lean())?.title ?? '')
     : `Set by ${(await User.findById(test.ownerIds[0], { name: 1 }).lean())?.name ?? 'the university'}`;

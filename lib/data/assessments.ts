@@ -1,5 +1,6 @@
 import 'server-only';
 import { cacheLife, cacheTag } from 'next/cache';
+import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import mongoose, { Types, type QueryFilter } from 'mongoose';
 import {
@@ -349,17 +350,63 @@ export type TestList =
 // The most grants, attempts and series looked at to find the tests someone may take.
 const TAKE_CAP = 1_000;
 
+// The standalone tests someone may take, as the clauses of an "or": given to every student or to one of their groups,
+// named in a second chance (M20b, TST-06), granted by name or through a link, held by a published series given to
+// them, or already attempted. Worked out once for a request, however many lists ask.
+const takeable = cache(async (viewer: Viewer): Promise<QueryFilter<AssessmentDoc>[]> => {
+  const groups = (viewer.membership?.groupIds ?? []).map((id) => new Types.ObjectId(id));
+  const toAll = reachedBy(viewer, { everyone: true });
+  const [grants, attempted] = await Promise.all([
+    TestGrant.find({ userId: viewer.id }, { assessmentId: 1, seriesId: 1 })
+      .sort({ grantedAt: -1 })
+      .limit(TAKE_CAP)
+      .lean(),
+    Submission.find({ offeringId: null, studentId: viewer.id }, { assessmentId: 1 }).limit(TAKE_CAP).lean(),
+  ]);
+  const series = await TestSeries.find(
+    {
+      status: 'published',
+      $or: [
+        { _id: { $in: grants.flatMap((g) => g.seriesId ?? []) } },
+        ...(toAll ? [{ 'givenTo.everyone': true }] : []),
+        ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
+      ],
+    },
+    { testIds: 1 },
+  )
+    .limit(TAKE_CAP)
+    .lean();
+  const named = [
+    ...grants.flatMap((g) => g.assessmentId ?? []),
+    ...attempted.map((a) => a.assessmentId),
+    ...series.flatMap((s) => s.testIds),
+  ];
+  return [
+    { _id: { $in: named } },
+    ...(toAll ? [{ 'givenTo.everyone': true }] : []),
+    ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
+    { 'chances.userIds': new Types.ObjectId(viewer.id) },
+    ...(groups.length > 0 ? [{ 'chances.groupIds': { $in: groups } }] : []),
+  ];
+});
+
 // TP-02, M20b (TST-02, TST-03): the Tests page. Staff see the standalone tests they made or help with, and with
 // `tests.manage` every one of the workspace, with who joined and handed in. Everyone else, and staff who ask, see the
 // tests they may take: given to everyone, to one of their groups, to them by name or through a link, through a
-// published series, or already attempted. The latest closing first.
-export async function listTests(view: TestListView, filter: AssessmentListFilter, page: number): Promise<TestList> {
+// published series, or already attempted. The latest closing first; `soonest` turns that round, for Home (M20b).
+export async function listTests(
+  view: TestListView,
+  filter: AssessmentListFilter,
+  page: number,
+  soonest = false,
+): Promise<TestList> {
   const viewer = await requireViewer('member');
   await requireModule('tests');
   const canCreate = viewer.permissions.has('tests.create');
   const canManageAll = viewer.permissions.has('tests.manage');
   await db();
   const now = new Date();
+  const latestOrSoonest: Record<string, 1 | -1> = soonest ? { closesAt: 1, _id: 1 } : { closesAt: -1, _id: -1 };
   const q = filter.q?.trim();
   const narrowed = {
     offeringId: null,
@@ -384,7 +431,7 @@ export async function listTests(view: TestListView, filter: AssessmentListFilter
     const [docs, total] = await Promise.all([
       Assessment.aggregate<SummaryRow & Pick<AssessmentDoc, 'ownerIds' | 'helperIds' | 'givenTo'>>([
         { $match: query },
-        { $sort: { closesAt: -1, _id: -1 } },
+        { $sort: latestOrSoonest },
         { $skip: (page - 1) * pageSize },
         { $limit: pageSize },
         { $project: { ...SUMMARY, ownerIds: 1, helperIds: 1, givenTo: 1 } },
@@ -421,55 +468,16 @@ export async function listTests(view: TestListView, filter: AssessmentListFilter
       }),
     };
   }
-  const groups = (viewer.membership?.groupIds ?? []).map((id) => new Types.ObjectId(id));
-  const toAll = reachedBy(viewer, { everyone: true });
-  const [grants, attempted] = await Promise.all([
-    TestGrant.find({ userId: viewer.id }, { assessmentId: 1, seriesId: 1 })
-      .sort({ grantedAt: -1 })
-      .limit(TAKE_CAP)
-      .lean(),
-    Submission.find({ offeringId: null, studentId: viewer.id }, { assessmentId: 1 }).limit(TAKE_CAP).lean(),
-  ]);
-  const series = await TestSeries.find(
-    {
-      status: 'published',
-      $or: [
-        { _id: { $in: grants.flatMap((g) => g.seriesId ?? []) } },
-        ...(toAll ? [{ 'givenTo.everyone': true }] : []),
-        ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
-      ],
-    },
-    { testIds: 1 },
-  )
-    .limit(TAKE_CAP)
-    .lean();
-  const named = [
-    ...grants.flatMap((g) => g.assessmentId ?? []),
-    ...attempted.map((a) => a.assessmentId),
-    ...series.flatMap((s) => s.testIds),
-  ];
   // Nobody takes a draft.
   if (filter.state === 'draft') return { view: 'take', canCreate, total: 0, rows: [] };
   const query: QueryFilter<AssessmentDoc> = {
     ...narrowed,
-    $and: [
-      filter.state ? inState : { status: { $ne: 'draft' } },
-      {
-        $or: [
-          { _id: { $in: named } },
-          ...(toAll ? [{ 'givenTo.everyone': true }] : []),
-          ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
-          // M20b (TST-06): a second chance in their name, or in a group of theirs.
-          { 'chances.userIds': new Types.ObjectId(viewer.id) },
-          ...(groups.length > 0 ? [{ 'chances.groupIds': { $in: groups } }] : []),
-        ],
-      },
-    ],
+    $and: [filter.state ? inState : { status: { $ne: 'draft' } }, { $or: await takeable(viewer) }],
   };
   const [docs, total] = await Promise.all([
     Assessment.aggregate<SummaryRow>([
       { $match: query },
-      { $sort: { closesAt: -1, _id: -1 } },
+      { $sort: latestOrSoonest },
       { $skip: (page - 1) * pageSize },
       { $limit: pageSize },
       { $project: SUMMARY },

@@ -27,6 +27,14 @@ export function istTimeOfDay(date: Date): string {
 
 const DAY_MS = 86_400_000;
 
+// M20b (TST-08): from six in the evening, India's time, the day that follows there, from its midnight to the next:
+// the tests that open in it are told of today. Before six, nothing yet.
+export function tomorrowFromEvening(now: Date): { from: Date; to: Date } | null {
+  if (new Date(now.getTime() + IST_OFFSET_MS).getUTCHours() < 18) return null;
+  const from = new Date(istDateToDate(istDayKey(now)).getTime() + DAY_MS);
+  return { from, to: new Date(from.getTime() + DAY_MS) };
+}
+
 // The dates of `count` classes from `startDay` (YYYY-MM-DD, IST) on the given weekdays (0 = Sunday … 6 =
 // Saturday): "start from the course's session plan" on the Course plan page. A start on a non-class day moves to
 // the next class day.

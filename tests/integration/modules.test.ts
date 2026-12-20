@@ -10,6 +10,7 @@ import { suggestMarks } from '@/app/(app)/courses/[offeringId]/assessments/actio
 import { setEnrollmentStatus } from '@/app/(app)/courses/actions';
 import { saveObjectives } from '@/app/(app)/catalog/actions';
 import { findPeople, saveMeeting } from '@/app/(app)/meetings/actions';
+import { openLink } from '@/app/(auth)/t/[token]/actions';
 import { assessmentAccess, offeringAccess, roomAccess } from '@/lib/auth/access';
 import { listOfferingAssessments, listTests } from '@/lib/data/assessments';
 import { attainmentSettings } from '@/lib/data/attainment';
@@ -154,6 +155,33 @@ describe('a workspace without a module', () => {
     });
     await turnOff('tests');
     await expect(getLinkLanding(token, undefined)).rejects.toThrow(NOT_FOUND);
+  });
+
+  // M20b: a class link of a course's quiz is of the course, not of tests.
+  it('keeps a course’s class link where there are only courses, and loses it with quizzes', async () => {
+    const w = await world();
+    const [ofQuiz, ofTest] = [`tok${newId().toHexString()}`, `tok${newId().toHexString()}`];
+    await TestLink.create([
+      { assessmentId: w.quiz._id, token: ofQuiz, label: 'This class', audience: 'class', createdBy: newId() },
+      { assessmentId: w.test._id, token: ofTest, label: 'Round 1', audience: 'guests', createdBy: newId() },
+    ]);
+    await turnOff('tests');
+    expect((await getLinkLanding(ofQuiz, undefined)).test.title).toBe(w.quiz.title);
+    await expect(getLinkLanding(ofTest, undefined)).rejects.toThrow(NOT_FOUND);
+    // The student of the class goes through it to the quiz; the test's link is not valid.
+    await signInAs(w.student);
+    await expect(openLink({ token: ofQuiz })).rejects.toMatchObject({
+      digest: expect.stringContaining(`/courses/${w.offeringId}/assessments/${String(w.quiz._id)}`),
+    });
+    expect(await openLink({ token: ofTest })).toMatchObject({ code: 'NOT_FOUND', message: 'This link is not valid.' });
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: stored } });
+    await turnOff('assessments');
+    await expect(getLinkLanding(ofQuiz, undefined)).rejects.toThrow(NOT_FOUND);
+    expect((await getLinkLanding(ofTest, undefined)).test.title).toBe(w.test.title);
+    expect(await openLink({ token: ofQuiz })).toMatchObject({ code: 'NOT_FOUND', message: 'This link is not valid.' });
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: stored } });
+    await turnOff('courses');
+    await expect(getLinkLanding(ofQuiz, undefined)).rejects.toThrow(NOT_FOUND);
   });
 
   it.each([

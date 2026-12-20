@@ -370,6 +370,93 @@ describe('mail worker', () => {
     expect(sendMail).not.toHaveBeenCalled();
   });
 
+  // M20b (TST-08).
+  it('tells everyone who can take a test, the evening before, to sign in today: once each', async () => {
+    sendMail.mockClear();
+    const { Assessment } = await import('@/lib/models/assessment');
+    const { Notification } = await import('@/lib/models/notification');
+    const { TestGrant } = await import('@/lib/models/test-grant');
+    const { TestSeries } = await import('@/lib/models/test-series');
+    const student = await m.Role.findOne({ preset: 'student' }, { _id: 1 }).lean();
+    if (!student) throw new Error('no Student role');
+    const [group, seriesGroup] = [new Types.ObjectId(), new Types.ObjectId()];
+    const people = await m.User.create([
+      { name: 'In the group', email: 'group.tomorrow@example.test', status: 'active' },
+      { name: 'By link', email: 'link.tomorrow@example.test', status: 'active' },
+      { name: 'In the series', email: 'series.tomorrow@example.test', status: 'active' },
+      { name: 'Not in it', email: 'none.tomorrow@example.test', status: 'active' },
+    ]);
+    const groupsOf = [[group], [], [seriesGroup], []];
+    await m.Membership.create(
+      people.map((p, i) => ({
+        userId: p._id,
+        name: p.name,
+        email: p.email,
+        roleIds: [student._id],
+        groupIds: groupsOf[i],
+        addedBy: p._id,
+      })),
+    );
+    const long = 'Unit Test 5: mechanics, waves and heat, the whole of the first term';
+    const test = await Assessment.create({
+      offeringId: null,
+      ownerIds: [people[3]._id],
+      mode: 'written_test',
+      title: long,
+      opensAt: new Date('2027-01-10T04:30:00Z'),
+      closesAt: new Date('2027-01-10T07:30:00Z'),
+      status: 'published',
+      givenTo: { everyone: false, groupIds: [group] },
+      createdBy: people[3]._id,
+    });
+    await TestGrant.create({
+      assessmentId: test._id,
+      userId: people[1]._id,
+      linkId: new Types.ObjectId(),
+      grantedAt: new Date(),
+    });
+    await TestSeries.create({
+      title: 'Sunday Mock Tests',
+      testIds: [test._id],
+      givenTo: { groupIds: [seriesGroup] },
+      status: 'published',
+      createdBy: people[3]._id,
+    });
+    const tell = async (run: number) =>
+      (
+        await m
+          .mailQueue()
+          .add(
+            'fanout',
+            { kind: 'testTomorrow', assessmentId: String(test._id) },
+            { jobId: `tomorrow-${test._id}-${run}` },
+          )
+      ).waitUntilFinished(events);
+    await tell(1);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(3));
+    expect(sendMail.mock.calls.map(([message]) => message.to).sort()).toEqual([
+      'group.tomorrow@example.test',
+      'link.tomorrow@example.test',
+      'series.tomorrow@example.test',
+    ]);
+    const advice = 'Sign in once today on the phone or computer you will use, so you do not wait for a code tomorrow.';
+    expect(sendMail.mock.calls[0][0].text).toContain(`Tomorrow at 10:00 AM: ${long}.`);
+    expect(sendMail.mock.calls[0][0].text).toContain(advice);
+    const notices = await Notification.find({ kind: 'test.tomorrow', href: `/tests/${test._id}` })
+      .select({ userId: 1, title: 1 })
+      .lean();
+    expect(notices.map((n) => String(n.userId)).sort()).toEqual(
+      [people[0], people[1], people[2]].map((p) => String(p._id)).sort(),
+    );
+    // In the notice the advice stays whole: the long name gives way.
+    expect(notices[0].title).toHaveLength(160);
+    expect(notices[0].title.startsWith('Tomorrow at 10:00 AM: Unit Test 5: mechanics')).toBe(true);
+    expect(notices[0].title.endsWith(`…. ${advice}`)).toBe(true);
+    await tell(2);
+    expect(sendMail).toHaveBeenCalledTimes(3);
+    expect(await Notification.countDocuments({ kind: 'test.tomorrow', href: `/tests/${test._id}` })).toBe(3);
+  });
+
   it('emails the course plan once to each active student of the offering (COM-01, AC-M02-04)', async () => {
     sendMail.mockClear();
     const departmentId = new Types.ObjectId();

@@ -7,16 +7,20 @@ import type { Viewer } from '@/lib/auth/session';
 import { presetRoles } from '@/lib/data/members';
 import { db, isDuplicateKey } from '@/lib/db';
 import { activeOn } from '@/lib/domain/membership';
-import { effectiveModules } from '@/lib/domain/modules';
+import { effectiveModules, withUses } from '@/lib/domain/modules';
 import { presetsOf, visibleInSwitcher } from '@/lib/domain/permissions';
+import { istDayKey } from '@/lib/domain/time';
 import { slugFromName } from '@/lib/domain/workspace';
 import { AppError } from '@/lib/errors';
+import { formatDateTime, formatTime } from '@/lib/format';
 import { Assessment } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
+import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
+import { Offering } from '@/lib/models/offering';
 import { Role } from '@/lib/models/role';
 import { Workspace } from '@/lib/models/workspace';
-import { KIND_MODULES, type ModuleKey, type WorkspaceKind } from '@/lib/schemas/modules';
+import { KIND_MODULES, type ModuleKey, type WorkspaceKind, type WorkspaceUses } from '@/lib/schemas/modules';
 import { PRESETS } from '@/lib/schemas/permissions';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
@@ -33,6 +37,8 @@ export async function createWorkspaceFor(
   kind: WorkspaceKind = 'individual',
   // T9: the superadmin, when they make it for a customer.
   madeBy: string = owner.id,
+  // M20b (TST-01): what it is for: the kind's modules, without tests or without courses when only one is chosen.
+  uses: WorkspaceUses = 'both',
 ): Promise<{ id: string; slug: string }> {
   await db();
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -48,7 +54,7 @@ export async function createWorkspaceFor(
               name,
               slug,
               kind,
-              modules: [...KIND_MODULES[kind]],
+              modules: withUses(KIND_MODULES[kind], uses),
               joining: kind === 'university' ? 'added' : 'anyone',
               ownerId: owner.id,
               createdBy: madeBy,
@@ -84,7 +90,7 @@ export async function createWorkspaceFor(
               action: 'workspace.create',
               entity: 'workspace',
               entityId: String(workspaceId),
-              after: { name, slug, kind },
+              after: { name, slug, kind, uses },
             },
             session,
           );
@@ -216,6 +222,54 @@ export async function whatIsInside(viewer: Viewer): Promise<Inside> {
     Assessment.countDocuments({ offeringId: null }),
   ]);
   return { students, courses, tests };
+}
+
+// M20b (TST-01): what stands in the way of taking courses, or tests, out of a workspace, in words for its Owner; null
+// when nothing does. Courses stay while a student is in one that is not finished; tests while one is open.
+export async function inTheWayOf(taking: 'courses' | 'tests', now: Date): Promise<string | null> {
+  await db();
+  if (taking === 'tests') {
+    const open = await Assessment.findOne(
+      {
+        offeringId: null,
+        status: 'published',
+        opensAt: { $lte: now },
+        $or: [{ lateUntil: null, closesAt: { $gt: now } }, { lateUntil: { $gt: now } }],
+      },
+      { title: 1, closesAt: 1, lateUntil: 1 },
+    )
+      .sort({ closesAt: -1 })
+      .lean();
+    if (!open) return null;
+    const until = open.lateUntil ?? open.closesAt;
+    const when = istDayKey(until) === istDayKey(now) ? formatTime(until) : formatDateTime(until);
+    return `${open.title} is open until ${when}. Try again after it closes.`;
+  }
+  // The courses not finished, a thousand at a time; a student in two of them is counted once.
+  const students = new Set<string>();
+  let courses = 0;
+  let after: Types.ObjectId | null = null;
+  for (;;) {
+    const batch: { _id: Types.ObjectId }[] = await Offering.find(
+      { status: { $ne: 'completed' }, ...(after ? { _id: { $gt: after } } : {}) },
+      { _id: 1 },
+    )
+      .sort({ _id: 1 })
+      .limit(1_000)
+      .lean();
+    if (batch.length === 0) break;
+    after = batch[batch.length - 1]._id;
+    const inThem = { offeringId: { $in: batch.map((offering) => offering._id) }, status: 'active' as const };
+    const [who, where] = await Promise.all([
+      Enrollment.distinct('studentId', inThem),
+      Enrollment.distinct('offeringId', inThem),
+    ]);
+    for (const id of who) students.add(String(id));
+    courses += where.length;
+  }
+  if (students.size === 0) return null;
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  return `${count(students.size, 'student is', 'students are')} in ${count(courses, 'course', 'courses')}. Take them out first.`;
 }
 
 // M20 (SMP-11): an empty workspace deleted by its Owner, in one transaction: every record that names it, in every

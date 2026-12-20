@@ -1,6 +1,13 @@
 import type { AssessmentMode } from '@/lib/schemas/assessment';
 import type { JobName } from '@/lib/schemas/jobs';
-import { MODULE_KEYS, MODULE_PARTS, NEEDS_COURSES, type CourseTab, type ModuleKey } from '@/lib/schemas/modules';
+import {
+  MODULE_KEYS,
+  MODULE_PARTS,
+  NEEDS_COURSES,
+  type CourseTab,
+  type ModuleKey,
+  type WorkspaceUses,
+} from '@/lib/schemas/modules';
 import { PERMISSIONS, type Permission } from '@/lib/schemas/permissions';
 import type { SettingsKey } from '@/lib/schemas/settings';
 
@@ -12,6 +19,24 @@ import type { SettingsKey } from '@/lib/schemas/settings';
 export function effectiveModules(stored: readonly ModuleKey[]): ModuleKey[] {
   if (stored.includes('courses')) return [...stored];
   return stored.filter((key) => !NEEDS_COURSES.includes(key));
+}
+
+// M20b (TST-01): the stored modules with `courses` and `tests` as the Owner chose, every other module as it was, in
+// the registry's order. What needs courses stays in the list, so it comes back with them.
+export function withUses(stored: readonly ModuleKey[], uses: WorkspaceUses): ModuleKey[] {
+  const on = new Set(stored);
+  for (const key of ['courses', 'tests'] as const) {
+    if (uses === 'both' || uses === key) on.add(key);
+    else on.delete(key);
+  }
+  return MODULE_KEYS.filter((key) => on.has(key));
+}
+
+// What the stored modules say a workspace is for; null where neither is on (only the superadmin turns both off).
+export function usesOf(stored: readonly ModuleKey[]): WorkspaceUses | null {
+  const [courses, tests] = [stored.includes('courses'), stored.includes('tests')];
+  if (courses && tests) return 'both';
+  return courses ? 'courses' : tests ? 'tests' : null;
 }
 
 export const moduleOn = (modules: readonly ModuleKey[], key: ModuleKey): boolean =>
@@ -49,6 +74,10 @@ const MODE_MODULE: Partial<Record<AssessmentMode, ModuleKey>> = {
 };
 
 export const modeModule = (mode: AssessmentMode): ModuleKey => MODE_MODULE[mode] ?? 'core';
+
+// The module an assessment is of: a course's quiz or assignment `assessments`, a test on its own `tests`. A share
+// link, a file and a page of it all ask this one.
+export const assessmentModule = (inCourse: boolean): ModuleKey => (inCourse ? 'assessments' : 'tests');
 
 export const modeOn = (mode: AssessmentMode, modules: readonly ModuleKey[]): boolean =>
   moduleOn(modules, modeModule(mode));

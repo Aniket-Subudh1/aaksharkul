@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assessmentModule,
   effectiveModules,
   hrefOn,
   jobModules,
@@ -9,6 +10,8 @@ import {
   permissionOn,
   settingsOn,
   tabOn,
+  usesOf,
+  withUses,
 } from '@/lib/domain/modules';
 import { ASSESSMENT_MODES } from '@/lib/schemas/assessment';
 import { JOB_NAMES } from '@/lib/schemas/jobs';
@@ -56,6 +59,53 @@ describe('the module rules', () => {
       'courses',
       'assessments',
       'tests',
+    ]);
+  });
+});
+
+// M20b (TST-01): "Courses and tests", "Only courses", "Only tests".
+describe('what a workspace is for', () => {
+  const individual = ['core', 'courses', 'assessments', 'tests', 'store'] as const;
+  it.each([
+    ['both', individual, ['core', 'courses', 'assessments', 'tests', 'store']],
+    ['courses', individual, ['core', 'courses', 'assessments', 'store']],
+    ['tests', individual, ['core', 'assessments', 'tests', 'store']],
+    ['both', ['core', 'assessments', 'tests', 'store'], ['core', 'courses', 'assessments', 'tests', 'store']],
+    ['tests', ['core', 'courses', 'live', 'structure'], ['core', 'live', 'tests', 'structure']],
+    ['courses', ['core'], ['core', 'courses']],
+  ] as const)('withUses(%s) of %j → %j', (uses, stored, expected) => {
+    expect(withUses(stored, uses)).toEqual(expected);
+  });
+
+  it.each([
+    [['core', 'courses', 'tests'], 'both'],
+    [['core', 'courses', 'assessments'], 'courses'],
+    [['core', 'assessments', 'tests'], 'tests'],
+    [['core', 'live'], null],
+  ] as const)('usesOf(%j) → %s', (stored, expected) => {
+    expect(usesOf(stored)).toBe(expected);
+  });
+
+  it('keeps a course’s quiz with `assessments` and a test on its own with `tests`', () => {
+    expect(assessmentModule(true)).toBe('assessments');
+    expect(assessmentModule(false)).toBe('tests');
+    // Only courses: the quiz is on and the test off. Only tests: the other way round.
+    const onlyCourses = effectiveModules(withUses(['core', 'courses', 'assessments', 'tests'], 'courses'));
+    const onlyTests = effectiveModules(withUses(['core', 'courses', 'assessments', 'tests'], 'tests'));
+    expect([true, false].map((inCourse) => moduleOn(onlyCourses, assessmentModule(inCourse)))).toEqual([true, false]);
+    expect([true, false].map((inCourse) => moduleOn(onlyTests, assessmentModule(inCourse)))).toEqual([false, true]);
+  });
+
+  it('keeps what needs courses in the list while they are off, without effect', () => {
+    const onlyTests = withUses(['core', 'courses', 'assessments', 'tests', 'batches'], 'tests');
+    expect(onlyTests).toEqual(['core', 'assessments', 'tests', 'batches']);
+    expect(effectiveModules(onlyTests)).toEqual(['core', 'tests']);
+    expect(effectiveModules(withUses(onlyTests, 'both'))).toEqual([
+      'core',
+      'courses',
+      'assessments',
+      'tests',
+      'batches',
     ]);
   });
 });

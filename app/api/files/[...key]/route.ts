@@ -1,7 +1,9 @@
 import type { Types } from 'mongoose';
 import { enrolledOfferingIds, scopeFilter } from '@/lib/auth/access';
+import { viewerHas } from '@/lib/auth/modules';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
+import { assessmentModule } from '@/lib/domain/modules';
 import { parseKey, type KeyOwner } from '@/lib/domain/uploads';
 import { presignDownload } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
@@ -39,10 +41,10 @@ function redirect(url: string) {
 }
 
 // Whoever teaches or oversees the assessment's class — or, for a standalone test (M04b), its owners. Null when the
-// assessment does not exist.
+// assessment does not exist, or while the workspace is without its module (M20b): then nobody is served.
 async function assessmentStaff(viewer: Viewer, assessmentId: Types.ObjectId | string): Promise<boolean | null> {
   const assessment = await Assessment.findById(assessmentId, { offeringId: 1, ownerIds: 1 }).lean();
-  if (!assessment) return null;
+  if (!assessment || !viewerHas(viewer, assessmentModule(Boolean(assessment.offeringId)))) return null;
   return assessment.offeringId
     ? (await reach(viewer, { _id: String(assessment.offeringId) })) === 'staff'
     : assessment.ownerIds.some((id) => id.equals(viewer.staffId));
@@ -69,6 +71,12 @@ export async function GET(_request: Request, context: RouteContext<'/api/files/[
 }
 
 async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Response> {
+  // M20b: a file of a module the workspace does not have is not found, as its page is not. A course's files need
+  // courses; an answer, a snapshot and a results file need their assessment's module (`assessmentStaff`).
+  const ofCourse = ['syllabus', 'offering-cover', 'lesson-video', 'lesson-doc', 'lesson-thumb'].includes(owner.purpose);
+  if (ofCourse && !viewerHas(viewer, 'courses')) return missing();
+  if (owner.purpose === 'live-recording' && !viewerHas(viewer, 'live')) return missing();
+
   if (owner.purpose === 'syllabus') {
     const course = await Course.findOne({ _id: owner.contextId, syllabusFileKey: key }, { code: 1 }).lean();
     // Q-53: whoever opens the catalogue (lib/data/courses) opens its PDF too; a student only for a course they study.
@@ -156,7 +164,7 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
     if (!file) return missing();
     const staff = await assessmentStaff(viewer, owner.contextId);
     const theirs = () => Submission.exists({ _id: file.submissionId, studentId: viewer.id });
-    if (!staff && !(file.submissionId && (await theirs()))) return missing();
+    if (staff === null || (!staff && !(file.submissionId && (await theirs())))) return missing();
     return redirect(await presignDownload(key, file.fileName ?? 'results'));
   }
 

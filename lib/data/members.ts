@@ -35,11 +35,11 @@ export async function presetRoles(...presets: PresetKey[]): Promise<Types.Object
 }
 
 // M20b (TST-02, TST-07): the accounts a test or a series is given to, 500 at a time: every student of the workspace
-// or the active members of its groups, then the people of its grants (`grants` says which). Someone in a group and
-// named comes twice; the caller keeps each once. For the worker: it answers no viewer.
+// or the active members of its groups, then the people of its grants (`grants` says which; none without it). Someone
+// in a group and named comes twice; the caller keeps each once. For the worker: it answers no viewer.
 export async function* takersOf(
   givenTo: { everyone?: boolean | null; groupIds?: Types.ObjectId[] | null } | null | undefined,
-  grants: QueryFilter<TestGrantDoc>,
+  grants?: QueryFilter<TestGrantDoc>,
 ): AsyncGenerator<Types.ObjectId[]> {
   const everyone = Boolean(givenTo?.everyone);
   const groupIds = givenTo?.groupIds ?? [];
@@ -60,7 +60,7 @@ export async function* takersOf(
             ),
         ]
       : []),
-    (from: object) => TestGrant.find({ ...grants, ...from }, { userId: 1 }),
+    ...(grants ? [(from: object) => TestGrant.find({ ...grants, ...from }, { userId: 1 })] : []),
   ];
   for (const list of lists) {
     let after: Types.ObjectId | null = null;

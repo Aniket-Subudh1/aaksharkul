@@ -21,7 +21,9 @@ import { addEngagement, snapshotEngagement, type EngagementRow } from '@/lib/dat
 import { notify } from '@/lib/data/notify';
 import { csvItem, fits, paragraph, recountMarks, storedItem } from '@/lib/data/questions';
 import { releaseResults } from '@/lib/data/results';
+import { modulesOf } from '@/lib/data/workspaces';
 import { countedAttempt, lastClose, windowState } from '@/lib/domain/attempts';
+import { tomorrowFromEvening } from '@/lib/domain/time';
 import { deriveAttendance } from '@/lib/domain/attendance';
 import { codeItemMarks, testStatus } from '@/lib/domain/code';
 import { withCorrection } from '@/lib/domain/corrections';
@@ -59,6 +61,7 @@ import {
   queueInternalMarks,
   queueLiveFinalize,
   queueSeriesSummary,
+  queueTestTomorrow,
   queueTestStats,
   type ComputeName,
 } from '@/lib/queue';
@@ -90,7 +93,7 @@ import {
 } from '@/lib/schemas/jobs';
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
-import { jobWorkspace } from '@/lib/tenancy';
+import { jobWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
 import { moveRecords } from '@/worker/jobs/move-records';
 import { remark } from '@/worker/jobs/remark';
@@ -292,6 +295,34 @@ async function assessmentSweep(now: Date): Promise<void> {
     );
     reminded++;
   }
+  // M20b (TST-08): from six in the evening, the standalone tests that open tomorrow, each claimed once: everyone who
+  // can take one is told to sign in today. Not where tests are off.
+  const tomorrow = tomorrowFromEvening(now);
+  let toldOf = 0;
+  if (tomorrow && (await modulesOf(await workspaceInScope())).includes('tests')) {
+    const opening = await Assessment.find(
+      {
+        offeringId: null,
+        status: 'published',
+        closesAt: { $gt: tomorrow.from },
+        opensAt: { $gte: tomorrow.from, $lt: tomorrow.to },
+        reminderSentAt: null,
+      },
+      { _id: 1 },
+    )
+      .limit(100)
+      .lean();
+    for (const test of opening) {
+      const claimed = await Assessment.updateOne(
+        { _id: test._id, reminderSentAt: null },
+        { $set: { reminderSentAt: now } },
+        { timestamps: false },
+      );
+      if (claimed.modifiedCount === 0) continue;
+      await queueTestTomorrow(String(test._id));
+      toldOf++;
+    }
+  }
   let handedIn = 0;
   for (let batch = 0; batch < 20; batch++) {
     const expired = await Submission.find(
@@ -353,7 +384,7 @@ async function assessmentSweep(now: Date): Promise<void> {
     const actor = String(test.results?.setBy ?? test.createdBy);
     if (await releaseResults(test, actor, now, 'Published by its release rule')) released++;
   }
-  log.info('assessment sweep', { reminded, handedIn, released });
+  log.info('assessment sweep', { reminded, toldOf, handedIn, released });
 }
 
 // The daily scheduler `proctorRetention` (M04b TP-08): the camera snapshots of tests whose results went out

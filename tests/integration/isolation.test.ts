@@ -53,6 +53,7 @@ import * as series from '@/lib/data/series';
 import * as settings from '@/lib/data/settings';
 import * as structure from '@/lib/data/structure';
 import * as studentIds from '@/lib/data/student-ids';
+import * as testHome from '@/lib/data/test-home';
 import * as testLinks from '@/lib/data/test-links';
 import * as testPeople from '@/lib/data/test-people';
 import * as users from '@/lib/data/users';
@@ -827,6 +828,7 @@ const TABLE: Record<string, Entry> = {
     a: (c) => testPeople.whoTakes(id(c.A.assessment), 1),
     b: (c) => testPeople.whoTakes(id(c.B.assessment), 1),
   },
+  'test-home.getTestHome': { a: () => testHome.getTestHome() },
   'test-people.whoTakesSeries': {
     a: (c) => testPeople.whoTakesSeries(id(c.A.series), 1),
     b: (c) => testPeople.whoTakesSeries(id(c.B.series), 1),
@@ -855,6 +857,12 @@ const TABLE: Record<string, Entry> = {
     skip: 'whether an address is free on the platform: names no workspace’s records (workspace-brand.test.ts)',
   },
   'workspaces.whatIsInside': { a: async () => workspaces.whatIsInside(await viewer()) },
+  'workspaces.inTheWayOf': {
+    a: async () => [
+      await workspaces.inTheWayOf('courses', new Date()),
+      await workspaces.inTheWayOf('tests', new Date()),
+    ],
+  },
   'workspaces.deleteEmptyWorkspace': { skip: 'deletes the viewer’s own empty workspace (workspace-brand.test.ts)' },
   'brand.getBrand': { a: () => brand.getBrand() },
   'brand.getHelp': { a: () => brand.getHelp() },
@@ -916,6 +924,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   settings,
   structure,
   'student-ids': studentIds,
+  'test-home': testHome,
   'test-links': testLinks,
   'test-people': testPeople,
   users,
