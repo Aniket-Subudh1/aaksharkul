@@ -7,13 +7,13 @@ import { action } from '@/lib/action';
 import { requireManage } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
 import { presetRoles } from '@/lib/data/members';
+import { studentsNamed } from '@/lib/data/test-people';
 import { requireOption } from '@/lib/auth/modules';
 import { linkUrl } from '@/lib/data/test-links';
 import { db } from '@/lib/db';
 import { testInvitationEmail } from '@/lib/domain/email-templates';
 import { activeOn } from '@/lib/domain/membership';
 import { modeModule } from '@/lib/domain/modules';
-import { cleanLoginId } from '@/lib/domain/student-id';
 import { assessmentPath, emailAllowed, linkState } from '@/lib/domain/test-links';
 import { parseIstLocal } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
@@ -170,41 +170,7 @@ export const giveTest = action({ input: GiveTest, can: 'member' }, async (input,
       'groupIds[]': ['Choose groups of this workspace.'],
     });
   }
-  const typed = (chosen ? input.names : []).map((line) =>
-    line.includes('@') ? { email: line.toLowerCase() } : { loginId: cleanLoginId(line) },
-  );
-  const memberIds = chosen ? input['memberIds[]'] : [];
-  const students = { roleIds: { $in: await presetRoles('student') }, ...activeOn(new Date()) };
-  const [byLine, ticked] = await Promise.all([
-    typed.length > 0
-      ? Membership.find(
-          {
-            ...students,
-            $or: [
-              { email: { $in: typed.flatMap((t) => ('email' in t ? [t.email] : [])) } },
-              { loginId: { $in: typed.flatMap((t) => ('loginId' in t && t.loginId ? [t.loginId] : [])) } },
-            ],
-          },
-          { userId: 1, email: 1, loginId: 1 },
-        ).lean()
-      : [],
-    memberIds.length > 0 ? Membership.find({ ...students, _id: { $in: memberIds } }, { userId: 1 }).lean() : [],
-  ]);
-  const wrong = typed.findIndex((t) =>
-    'email' in t
-      ? !byLine.some((m) => m.email === t.email)
-      : !t.loginId || !byLine.some((m) => m.loginId === t.loginId),
-  );
-  if (wrong >= 0) {
-    const message = `Line ${wrong + 1}: '${input.names[wrong]}' is not a student here.`;
-    throw new AppError('VALIDATION', message, { names: [message] });
-  }
-  if (ticked.length !== memberIds.length) {
-    throw new AppError('VALIDATION', 'Choose students of this workspace.', {
-      'memberIds[]': ['Choose students of this workspace.'],
-    });
-  }
-  const people = [...new Set([...byLine, ...ticked].map((m) => String(m.userId)))];
+  const people = chosen ? await studentsNamed(input['memberIds[]'], input.names) : [];
   if (people.length > TEST_LIMITS.named) {
     const message = `Name at most ${TEST_LIMITS.named} people, or give it to a group.`;
     throw new AppError('VALIDATION', message, { names: [message] });

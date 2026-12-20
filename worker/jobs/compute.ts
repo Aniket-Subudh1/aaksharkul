@@ -21,7 +21,7 @@ import { addEngagement, snapshotEngagement, type EngagementRow } from '@/lib/dat
 import { notify } from '@/lib/data/notify';
 import { csvItem, fits, paragraph, recountMarks, storedItem } from '@/lib/data/questions';
 import { releaseResults } from '@/lib/data/results';
-import { countedAttempt, windowState } from '@/lib/domain/attempts';
+import { countedAttempt, lastClose, windowState } from '@/lib/domain/attempts';
 import { deriveAttendance } from '@/lib/domain/attendance';
 import { codeItemMarks, testStatus } from '@/lib/domain/code';
 import { withCorrection } from '@/lib/domain/corrections';
@@ -305,10 +305,18 @@ async function assessmentSweep(now: Date): Promise<void> {
   // TP-11: a test whose rule publishes its results does so once it has closed, nobody is writing and every hand-in
   // is marked; the audit log names whoever chose the rule. At most 100 tests are looked at a run. M08: a locked
   // course's results wait for an unlock; its tests are passed over and do not count toward the 100.
-  const closed = Assessment.find(
-    { 'results.release': 'on_close', status: 'published', closesAt: { $lte: now } },
-    { title: 1, offeringId: 1, opensAt: 1, closesAt: 1, lateUntil: 1, results: 1, createdBy: 1 },
-  )
+  const closed = Assessment.find({ 'results.release': 'on_close', status: 'published', closesAt: { $lte: now } })
+    .select({
+      title: 1,
+      offeringId: 1,
+      opensAt: 1,
+      closesAt: 1,
+      lateUntil: 1,
+      results: 1,
+      createdBy: 1,
+      'chances.closesAt': 1,
+      'extraTime.minutes': 1,
+    })
     .lean()
     .cursor();
   const locked = new Map<string, boolean>();
@@ -328,6 +336,14 @@ async function assessmentSweep(now: Date): Promise<void> {
       lateUntil: test.lateUntil ?? null,
     });
     if (state !== 'closed') continue;
+    // M20b (TST-06): not while a second chance is still to be taken: its student would see the answers first.
+    const last = lastClose({
+      closesAt: test.closesAt,
+      lateUntil: test.lateUntil ?? null,
+      chances: test.chances ?? [],
+      extraTime: test.extraTime ?? [],
+    });
+    if (last > now) continue;
     if (await Submission.exists({ assessmentId: test._id, status: { $in: ['in_progress', 'submitted'] } })) continue;
     const actor = String(test.results?.setBy ?? test.createdBy);
     if (await releaseResults(test, actor, now, 'Published by its release rule')) released++;

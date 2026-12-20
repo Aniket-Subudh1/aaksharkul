@@ -296,6 +296,80 @@ describe('mail worker', () => {
     expect(await told()).toHaveLength(4);
   });
 
+  // M20b (TST-06).
+  it('tells those a second chance names, and the members of its groups, once each and by no e-mail', async () => {
+    sendMail.mockClear();
+    const { Assessment } = await import('@/lib/models/assessment');
+    const { Notification } = await import('@/lib/models/notification');
+    const student = await m.Role.findOne({ preset: 'student' }, { _id: 1 }).lean();
+    if (!student) throw new Error('no Student role');
+    const group = new Types.ObjectId();
+    const people = await m.User.create([
+      { name: 'Named', email: 'named.chance@example.test', status: 'active' },
+      { name: 'In the group', email: 'group.chance@example.test', status: 'active' },
+      { name: 'Named and in the group', email: 'both.chance@example.test', status: 'active' },
+      { name: 'Not in it', email: 'none.chance@example.test', status: 'active' },
+    ]);
+    const groupsOf = [[], [group], [group], []];
+    await m.Membership.create(
+      people.map((p, i) => ({
+        userId: p._id,
+        name: p.name,
+        email: p.email,
+        roleIds: [student._id],
+        groupIds: groupsOf[i],
+        addedBy: p._id,
+      })),
+    );
+    const chanceId = new Types.ObjectId();
+    const test = await Assessment.create({
+      offeringId: null,
+      ownerIds: [people[3]._id],
+      mode: 'written_test',
+      title: 'Unit Test 4',
+      opensAt: new Date('2027-01-10T04:30:00Z'),
+      closesAt: new Date('2027-01-10T07:30:00Z'),
+      status: 'published',
+      chances: [
+        {
+          _id: chanceId,
+          userIds: [people[0]._id, people[2]._id],
+          groupIds: [group],
+          opensAt: new Date('2027-01-12T10:30:00Z'),
+          closesAt: new Date('2027-01-12T13:30:00Z'),
+          by: people[3]._id,
+          at: new Date(),
+        },
+      ],
+      createdBy: people[3]._id,
+    });
+    const tell = async (run: number, chance = chanceId) =>
+      (
+        await m
+          .mailQueue()
+          .add(
+            'fanout',
+            { kind: 'testChance', assessmentId: String(test._id), chanceId: String(chance) },
+            { jobId: `chance-${chance}-${run}` },
+          )
+      ).waitUntilFinished(events);
+    await tell(1);
+    await tell(2);
+    const notices = await Notification.find({ kind: 'test.given', href: `/tests/${test._id}?chance=${chanceId}` })
+      .select({ userId: 1, title: 1 })
+      .lean();
+    expect(notices.map((n) => String(n.userId)).sort()).toEqual(
+      [people[0], people[1], people[2]].map((p) => String(p._id)).sort(),
+    );
+    expect(notices[0].title).toBe('Unit Test 4: you can take it once more, on Tuesday 12 Jan, 4:00 PM to 7:00 PM.');
+    // A chance taken back by the time the job runs tells nobody.
+    await tell(3, new Types.ObjectId());
+    expect(await Notification.countDocuments({ kind: 'test.given', userId: { $in: people.map((p) => p._id) } })).toBe(
+      3,
+    );
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
   it('emails the course plan once to each active student of the offering (COM-01, AC-M02-04)', async () => {
     sendMail.mockClear();
     const departmentId = new Types.ObjectId();

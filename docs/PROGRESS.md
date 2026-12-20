@@ -26,7 +26,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. Left: T7 applied to the test server (M19b Q5); T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written, its full re-run and the load run not done (see its entry); the one-time script run and `main` pushed on 19 Dec 2026 |
-| M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen |
+| M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T6 done by 20 Dec 2026 |
 | M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
@@ -146,6 +146,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | A-P9 | A new folder is added to 02 §3, and a new package to 03 §1.2, in the commit that creates or installs it (`infra/` in M19b T7, `edge/` and `wrangler` in M20c T2), so the documents never name what does not exist | 02 §3, 03 §1 | — |
 | A-P10 | The store on the test server moves to R2 as it is: its few files are test data | M19b §13 | — |
 | M20b-A1 | A paper is stored once (`papers`) and an attempt keeps references with its own order of options, instead of a copy of every question | M20b §5.2 | T3's measurement |
+| M20b-A3 | Someone a second chance names who was never given the test takes it in the chance's time only, not in the test's own | M20b §10.2 | the owner, at the mock-up of **Give a second chance** |
 | M20b-A2 | "Only courses" turns `tests` off; quizzes and assignments inside a course (`assessments`) stay; turning tests off is refused while a test is open | M20b §4 J1 | the owner, when reviewing the mock-up |
 | M21-A1 | The gateway's window opens on the main site's `/pay/[ref]` only: the gateway checks the site it was opened from, and addresses appear in an instant | M21 §9.2 | M21 T5 step 1 |
 
@@ -1754,3 +1755,43 @@ Asked by Aniket: "continue with T5".
 - `npm run test:integration` → Test Files 62 passed (62) · Tests 678 passed (678), in 323 s.
 - `npm run build` → exit 0. `npm run check:bundle` → 399 files scanned for 4 names and 6 secret values; clean.
 - Two of the new cases failed on their first run, both my own expectation: an objective question left unanswered scores 0, not "unmarked". The cases now say so.
+
+### 2026-12-20 · M20b/T6 · Claude Code
+
+Asked by Aniket: "continue".
+
+**Created** — a second chance, with dates of its own (TST-06).
+- `app/(app)/tests/[aid]/actions.ts`: `giveChance` (whoever manages the test; a course's only while its marks are not locked; groups and students of this workspace, found by the query; closes at a time still to come; at most 200 people; the fiftieth chance refused by the write itself; the chance and the log's line in one transaction; then the notice) and `takeBackChance` (refused once an attempt carries the chance's id).
+- `lib/domain/attempts.ts`: `startCheck` over `standing`, in place of `canStart`, which is gone; `windowsFor` takes `chanceOnly`. Hand-worked cases beside it, §10.2's table among them.
+- `lib/data/attempts.ts`: `windowsOf`; `handInAttempts` judges an attempt made in a chance late by that chance's end. `startAttempt` stands on `standing`: the attempt gets the next number, the chance's id and a deadline from the chance's end. The student's page (`getAssessmentPage`) gets the same word, and the chance's two times as `chance`. `listTests` shows a student the tests a chance names them in.
+- `lib/auth/access.ts`: `assessmentAccess` answers `chanceOnly` for someone the test is not given to whom a chance names (or one of whose groups it names): they reach it, in the chance's time only.
+- `lib/data/test-people.ts`: `studentsNamed` (the picker's ids and a pasted list, shared with `giveTest`); `whoTakes` lists the chances, the latest first, each with whether it is used.
+- Telling them: `queueTestChance` (`lib/queue.ts`), the job kind `testChance` (`lib/schemas/jobs.ts`), the mail worker's `testChance` (`worker/jobs/mail.ts`): the notice `test.given` with the chance's time, to the people named and the members of its groups, once for each chance, no e-mail.
+- `worker/jobs/compute.ts`: the hourly sweep holds results that go out by themselves until `lastClose`.
+- A moved account: `chances.userIds` in `PERSON_FIELDS` with a new shape, `idsInRows`, which `worker/jobs/move-records.ts` carries over; the guard test knows `userIds`. `lib/models/assessment.ts`: two indexes, by a chance's people and by its groups.
+- Schemas: `GiveChance`, `ChanceRef` (`lib/schemas/tests.ts`).
+- Tests: `tests/integration/tests-own.test.ts` (5 more cases): §10.2's four moments through `startAttempt` and the page, for someone who took the test, someone who did not, someone named in the chance alone, someone else, and a stranger; attempt 2 under the chance, not late, its deadline the chance's; one attempt in a chance; who takes it; taking back unused and used; every refusal of the form; helper, another teacher and a student refused; the fiftieth; the sweep waiting; a course's test and its lock. `mail-worker.test.ts`: the notice, once each, no e-mail, and none for a chance taken back. `move.test.ts`: the new shape. `isolation.test.ts`: the new functions.
+- Documents: 03 §4.5, §4.6, §5.2, §5.5; M20b §8.2, §10.2, §14; M19 §8.11's list of fields.
+
+**Not done**
+- No screen: **Give a second chance**, its place in **Who takes it** with **Take back**, the warning when results are out, and the student's line about their chance are T10. A course's test has the actions and no list of its chances yet: `whoTakes` is a standalone test's.
+- A start in the same instant as a take-back is not shut out: the check and the removal are two steps. That attempt would stay, with its deadline, and show as late. Its marks are not touched. No test makes the two collide.
+- The warning "The results of this test are out, so its answers may be known" is the screen's; the action does not refuse.
+- The browser suite was not run: no screen changed.
+
+**Assumptions**
+- M20b-A3 (§4): someone named in a chance who was never given the test has the chance's time only.
+- An attempt in a chance takes the next attempt number, so `attemptNo` may pass the test's own allowance (the model allows 60).
+- The notice is the app's alone; `test.given`'s e-mail is for the test itself.
+- A chance may be given before the test has closed, and for a test whose results are out.
+- Members of a chance's groups are told whatever their role, as with a test given to a group.
+
+**Open questions** — none new. M20b-A3 is for the owner to confirm at the mock-up.
+
+**Files** — `app/(app)/tests/[aid]/actions.ts`, `app/(app)/tests/actions.ts`, `app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions.ts`, `lib/auth/access.ts`, `lib/data/{assessments,attempts,test-people}.ts`, `lib/domain/attempts.ts`, `lib/domain/attempts.test.ts`, `lib/models/{assessment,person-fields}.ts`, `lib/models/person-fields.test.ts`, `lib/queue.ts`, `lib/schemas/{jobs,tests}.ts`, `worker/jobs/{compute,mail,move-records}.ts`, `tests/integration/{tests-own,mail-worker,move,isolation}.test.ts`, `docs/03-ENGINEERING.md`, `docs/milestones/{M20b-tests,M19-workspaces}.md`.
+
+**Verification**
+- `npm run check` → eslint: 0 errors, the 2 known warnings · typecheck clean · Test Files 67 passed (67) · Tests 923 passed (923).
+- `npm run test:integration` → Test Files 62 passed (62) · Tests 684 passed (684). MongoDB in memory, Redis on this laptop, started for the run and stopped after it.
+- `npm run build` → exit 0. `npm run check:bundle` → 399 files scanned for 4 names and 6 secret values; clean.
+- The indexes were not synced against a database: `db:indexes` reads the models, and the two new ones are plain.

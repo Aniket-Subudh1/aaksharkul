@@ -464,6 +464,41 @@ async function testGiven(assessmentId: string): Promise<void> {
   }
 }
 
+// M20b (TST-06): a second chance, to the people it names and the members of its groups, each once: the notice in the
+// app, which also marks them as told. A chance taken back, or a test deleted, tells nobody.
+async function testChance(assessmentId: string, chanceId: string): Promise<void> {
+  const test = await Assessment.findOne(
+    { _id: assessmentId, 'chances._id': chanceId },
+    { title: 1, offeringId: 1, chances: 1 },
+  ).lean();
+  const chance = test?.chances?.find((c) => String(c._id) === chanceId);
+  if (!test || !chance) return;
+  const href = `${assessmentPath(test.offeringId ? String(test.offeringId) : null, assessmentId)}?chance=${chanceId}`;
+  const kind = 'test.given' as const;
+  const notice = `${test.title}: you can take it once more, on ${formatWindow(chance.opensAt, chance.closesAt)}.`;
+  const title = notice.length > 160 ? `${notice.slice(0, 159)}…` : notice;
+  const tell = async (ids: readonly Types.ObjectId[]) => {
+    const told = new Set((await Notification.distinct('userId', { userId: { $in: ids }, kind, href })).map(String));
+    const fresh = [...new Set(ids.map(String))].filter((id) => !told.has(id));
+    if (fresh.length > 0) await notify(fresh, { kind, title, href });
+  };
+  await tell(chance.userIds);
+  if (chance.groupIds.length === 0) return;
+  let after: Types.ObjectId | null = null;
+  for (;;) {
+    const page: { _id: Types.ObjectId; userId: Types.ObjectId }[] = await Membership.find(
+      { ...activeOn(new Date()), groupIds: { $in: chance.groupIds }, ...(after ? { _id: { $gt: after } } : {}) },
+      { userId: 1 },
+    )
+      .sort({ _id: 1 })
+      .limit(500)
+      .lean();
+    if (page.length === 0) return;
+    after = page[page.length - 1]._id;
+    await tell(page.map((member) => member.userId));
+  }
+}
+
 // M19: a job runs in the workspace it was added in; a message rendered before (a sign-in code) needs none.
 const run = (job: Job<MailData, void, MailName>): Promise<void> => runInWorkspace(job.name, job.data, () => runIn(job));
 
@@ -476,6 +511,7 @@ async function runIn(job: Job<MailData, void, MailName>): Promise<void> {
   if (mail.kind === 'meetingInvites') return meetingInvites(mail);
   if (mail.kind === 'announcement') return announcementPosted(mail.announcementId);
   if (mail.kind === 'testGiven') return testGiven(mail.assessmentId);
+  if (mail.kind === 'testChance') return testChance(mail.assessmentId, mail.chanceId);
   return coursePlanPublished(mail.offeringId, mail.version);
 }
 

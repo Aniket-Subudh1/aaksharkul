@@ -262,6 +262,8 @@ async function seedEvery(from: Types.ObjectId, to: Types.ObjectId) {
     const path = step.field.split('.');
     const leaf = path.at(-1) ?? '';
     const rows = (...who: Types.ObjectId[]) => {
+      // M20b: the people of a second chance are a list inside each row of a list.
+      if (step.shape === 'idsInRows') return { [path[0]]: [{ [leaf]: who }, { [leaf]: [newId()] }] };
       const [outer, ...inner] = step.shape === 'ids' ? path : path.slice(0, -1);
       const list = step.shape === 'ids' ? who : who.map((id) => ({ [leaf]: id }));
       return { [outer]: inner.reduceRight<unknown>((value, key) => ({ [key]: value }), list) };
@@ -322,6 +324,15 @@ async function expectMoved({ old, next, made }: Awaited<ReturnType<typeof movedP
     expect(alone, say).not.toContain(from);
     // The first row was the old account's, the second the new one's.
     const both = await whoIn(step, ids?.bothOld);
+    if (step.shape === 'idsInRows') {
+      // The row that named both names the new account once; the other row of the list is left as it was.
+      expect(
+        both.filter((id) => id === to || id === from),
+        say,
+      ).toEqual([to]);
+      expect(both, say).toHaveLength(2);
+      continue;
+    }
     expect(both, say).toEqual(step.shape === 'ids' ? [to] : keep === 'old' ? [to, from] : [from, to]);
   }
 }

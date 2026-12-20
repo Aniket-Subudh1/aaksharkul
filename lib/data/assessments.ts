@@ -16,7 +16,7 @@ import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
 import { cacheTags } from '@/lib/cache-tags';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
-import { correctionFor, SAVE_GRACE_MS } from '@/lib/data/attempts';
+import { correctionFor, SAVE_GRACE_MS, windowsOf } from '@/lib/data/attempts';
 import {
   bankTopics,
   readPapers,
@@ -40,11 +40,12 @@ import { AppError } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { aiConfigured } from '@/lib/integrations/ai';
 import {
-  canStart,
   countedAttempt,
   countedScore,
   sectionDeadline,
   sectionOpen,
+  standing,
+  startCheck,
   windowState,
   type StartCheck,
   type WindowState,
@@ -99,6 +100,7 @@ async function testAccess(assessmentId: string): Promise<{
   access: AssessmentAccess;
   offeringId: string | null;
   given: boolean;
+  chanceOnly: boolean;
 }> {
   const viewer = await requireViewer('member');
   const found = await assessmentAccess(viewer, assessmentId);
@@ -454,6 +456,9 @@ export async function listTests(view: TestListView, filter: AssessmentListFilter
           { _id: { $in: named } },
           ...(toAll ? [{ 'givenTo.everyone': true }] : []),
           ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
+          // M20b (TST-06): a second chance in their name, or in a group of theirs.
+          { 'chances.userIds': new Types.ObjectId(viewer.id) },
+          ...(groups.length > 0 ? [{ 'chances.groupIds': { $in: groups } }] : []),
         ],
       },
     ],
@@ -1016,6 +1021,8 @@ export type AssessmentPage =
       // M20b (TST-02): false for someone taken out of who the test is given to: they see what they did and start
       // nothing more.
       given: boolean;
+      // M20b (TST-06): their second chance, while it is open or still to come: "once more, from … to …".
+      chance: { opensAt: Date; closesAt: Date } | null;
       // TP-07: extra minutes this person was given.
       extraMin: number;
       attempts: {
@@ -1032,7 +1039,7 @@ export type AssessmentPage =
 
 // T5: a student's page of one assessment. Teachers are sent to the builder by the page; a head of department reads it.
 export async function getAssessmentPage(assessmentId: string): Promise<AssessmentPage> {
-  const { viewerId, access, offeringId, given } = await testAccess(assessmentId);
+  const { viewer, viewerId, access, offeringId, given, chanceOnly } = await testAccess(assessmentId);
   const path = assessmentPath(offeringId, assessmentId);
   if (access !== 'take') return { view: 'staff', canTeach: access === 'manage', path };
   await db();
@@ -1040,7 +1047,17 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
   if (doc.status === 'draft') notFound();
   const mine = await Submission.find(
     { assessmentId: doc._id, studentId: viewerId },
-    { attemptNo: 1, status: 1, total: 1, submittedAt: 1, late: 1, autoSubmitted: 1, endedBy: 1, deadlineAt: 1 },
+    {
+      attemptNo: 1,
+      status: 1,
+      total: 1,
+      submittedAt: 1,
+      late: 1,
+      autoSubmitted: 1,
+      endedBy: 1,
+      deadlineAt: 1,
+      chanceId: 1,
+    },
   )
     .sort({ attemptNo: 1 })
     .lean();
@@ -1048,15 +1065,14 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
   const running = mine.some(
     (s) => s.status === 'in_progress' && now.getTime() <= s.deadlineAt.getTime() + SAVE_GRACE_MS,
   );
-  const check = canStart({
+  // M20b (TST-06): where they stand by the test's own time and any second chance that names them.
+  const where = standing(
+    windowsOf(doc, { id: viewerId, groupIds: viewer.membership?.groupIds ?? [] }, chanceOnly),
     now,
-    opensAt: doc.opensAt,
-    closesAt: doc.closesAt,
-    lateUntil: doc.lateUntil ?? null,
-    attemptsUsed: mine.length,
-    attemptsAllowed: doc.attemptsAllowed,
-    inProgress: running,
-  });
+    mine.map((s) => ({ chanceId: s.chanceId ? String(s.chanceId) : null })),
+    doc.attemptsAllowed,
+  );
+  const check = startCheck(where, running);
   const assessment = toStudentAssessment(doc);
   // TP-11: the counted attempt's marks once the results are published — or, with the "at once" rule, as soon as it is
   // marked; the place among the others waits for the published results.
@@ -1137,6 +1153,10 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
     state: stateOf(doc, now),
     check,
     given,
+    chance:
+      where.state !== 'closed' && where.window.chanceId !== null && where.state !== 'used'
+        ? { opensAt: where.window.opensAt, closesAt: where.window.closesAt }
+        : null,
     extraMin: doc.extraTime.find((entry) => String(entry.userId) === viewerId)?.minutes ?? 0,
     attempts: mine.map((s) => ({
       attemptNo: s.attemptNo,

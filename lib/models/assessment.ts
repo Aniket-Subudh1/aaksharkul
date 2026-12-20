@@ -327,6 +327,9 @@ assessmentSchema.index(
 assessmentSchema.index({ workspaceId: 1, 'givenTo.groupIds': 1, closesAt: -1 });
 assessmentSchema.index({ workspaceId: 1, helperIds: 1, closesAt: -1 });
 assessmentSchema.index({ workspaceId: 1, offeringId: 1, closesAt: -1 });
+// M20b (TST-06): the tests someone has a second chance at, by name or by one of their groups.
+assessmentSchema.index({ workspaceId: 1, 'chances.userIds': 1 });
+assessmentSchema.index({ workspaceId: 1, 'chances.groupIds': 1 });
 
 export type AssessmentDoc = InferSchemaType<typeof assessmentSchema>;
 export const Assessment: Model<AssessmentDoc> =

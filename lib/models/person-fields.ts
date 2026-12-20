@@ -3,17 +3,19 @@
 //
 // `own`: a record of one person; `thing` is the rest of its unique indexes, so two records with the same thing clash.
 // Attempts are kept together: a test is one thing, whatever the attempt's number. A grant is for a test or for a
-// series (M20b), each with a unique index of its own. `ids`: a list of accounts. `rows`: a
+// series (M20b), each with a unique index of its own. `idsInRows`: a list of accounts inside each row of a list (the
+// people of each second chance, M20b). `ids`: a list of accounts. `rows`: a
 // list of rows that name one each.
 export type PersonField =
   | { model: string; field: string; shape: 'own'; thing: readonly string[] }
-  | { model: string; field: string; shape: 'ids' | 'rows' };
+  | { model: string; field: string; shape: 'ids' | 'rows' | 'idsInRows' };
 
 export const PERSON_FIELDS: readonly PersonField[] = [
   { model: 'Enrollment', field: 'studentId', shape: 'own', thing: ['offeringId'] },
   { model: 'TestGrant', field: 'userId', shape: 'own', thing: ['assessmentId', 'seriesId'] },
   { model: 'Submission', field: 'studentId', shape: 'own', thing: ['assessmentId'] },
   { model: 'Assessment', field: 'extraTime.userId', shape: 'rows' },
+  { model: 'Assessment', field: 'chances.userIds', shape: 'idsInRows' },
   { model: 'InternalMark', field: 'studentId', shape: 'own', thing: ['offeringId'] },
   { model: 'RubricMark', field: 'studentId', shape: 'own', thing: ['offeringId', 'component'] },
   { model: 'EndSemMark', field: 'studentId', shape: 'own', thing: ['offeringId'] },

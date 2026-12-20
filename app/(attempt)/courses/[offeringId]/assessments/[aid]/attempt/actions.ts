@@ -6,13 +6,13 @@ import { action } from '@/lib/action';
 import { assessmentAccess, requireManage } from '@/lib/auth/access';
 import { session, signOut, type Viewer } from '@/lib/auth/session';
 import { ownPaperId, papersInMemory } from '@/lib/data/assessments';
-import { givenOf, gradableOf, handInAttempts, SAVE_GRACE_MS } from '@/lib/data/attempts';
+import { givenOf, gradableOf, handInAttempts, SAVE_GRACE_MS, windowsOf } from '@/lib/data/attempts';
 import { addEngagement } from '@/lib/data/engagement';
 import { runSamples } from '@/lib/data/code';
 import { buildPaper, paperOf, type PaperItem } from '@/lib/data/papers';
 import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
-import { canStart, deadlineAt, planSectionMove, sectionOpen, type SectionRule } from '@/lib/domain/attempts';
+import { deadlineAt, planSectionMove, sectionOpen, standing, type SectionRule } from '@/lib/domain/attempts';
 import { autoGrade } from '@/lib/domain/grading';
 import { isPermutation } from '@/lib/domain/order';
 import { connectionGap, recordEvent, sessionCheck } from '@/lib/domain/proctoring';
@@ -57,7 +57,7 @@ const isExpired = (attempt: { deadlineAt: Date }, now: Date) =>
 // is the test's, kept once and read from memory; the attempt names its questions, and nothing is written that two
 // students share.
 export const startAttempt = action({ input: StartAttempt, can: 'member' }, async ({ assessmentId, agree }, viewer) => {
-  const { offeringId, given } = await requireTake(viewer, assessmentId);
+  const { offeringId, given, chanceOnly } = await requireTake(viewer, assessmentId);
   const assessment = await Assessment.findOne(
     { _id: assessmentId, status: { $ne: 'draft' } },
     {
@@ -73,12 +73,16 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
       shuffleOptions: 1,
       sections: 1,
       extraTime: 1,
+      chances: 1,
       updatedAt: 1,
     },
   ).lean();
   if (!assessment) throw new AppError('NOT_FOUND', 'Assessment not found.');
   const now = new Date();
-  const mine = await Submission.find({ assessmentId, studentId: viewer.id }, { status: 1, deadlineAt: 1 }).lean();
+  const mine = await Submission.find(
+    { assessmentId, studentId: viewer.id },
+    { status: 1, deadlineAt: 1, chanceId: 1 },
+  ).lean();
   const expired = mine.filter((s) => s.status === 'in_progress' && isExpired(s, now));
   if (expired.length > 0)
     await handInAttempts(
@@ -87,25 +91,32 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
       null,
       papersInMemory(true),
     );
-  const lateUntil = assessment.lateUntil ?? null;
-  const check = canStart({
+  // M20b (TST-06): the test's own time, or a second chance that names this person or one of their groups.
+  const windows = windowsOf(assessment, { id: viewer.id, groupIds: viewer.membership?.groupIds ?? [] }, chanceOnly);
+  const where = standing(
+    windows,
     now,
-    opensAt: assessment.opensAt,
-    closesAt: assessment.closesAt,
-    lateUntil,
-    attemptsUsed: mine.length,
-    attemptsAllowed: assessment.attemptsAllowed,
-    inProgress: mine.some((s) => s.status === 'in_progress' && !isExpired(s, now)),
-  });
+    mine.map((s) => ({ chanceId: s.chanceId ? String(s.chanceId) : null })),
+    assessment.attemptsAllowed,
+  );
   const runner = `${assessmentPath(offeringId, assessmentId)}/attempt`;
-  if (check === 'not_open') throw new AppError('CLOSED', `This opens on ${formatDateTime(assessment.opensAt)}.`);
-  if (check === 'closed')
-    throw new AppError('CLOSED', `This closed on ${formatDateTime(lateUntil ?? assessment.closesAt)}.`);
-  if (check === 'no_attempts_left') throw new AppError('CONFLICT', 'You have used all your attempts.');
-  if (check === 'start') {
+  const running = mine.some((s) => s.status === 'in_progress' && !isExpired(s, now));
+  if (!running) {
+    if (where.state === 'upcoming') {
+      throw new AppError('CLOSED', `This opens on ${formatDateTime(where.window.opensAt)}.`);
+    }
+    if (where.state === 'closed') {
+      const last = Math.max(
+        assessment.closesAt.getTime(),
+        ...windows.map((w) => (w.lateUntil ?? w.closesAt).getTime()),
+      );
+      throw new AppError('CLOSED', `This closed on ${formatDateTime(new Date(last))}.`);
+    }
+    if (where.state === 'used') throw new AppError('CONFLICT', 'You have used all your attempts.');
     // M20b (TST-02): someone taken out of who the test is given to keeps what they did, and starts nothing more.
     if (!given) throw new AppError('FORBIDDEN', 'You are no longer in this test. Ask your teacher.');
     if (!agree) throw new AppError('VALIDATION', 'Tick that you have read the rules, then start.');
+    const { window } = where;
     const _id = new Types.ObjectId();
     const paperId = await ownPaperId(assessmentId, assessment.updatedAt);
     const [own] = paperId ? await papersInMemory()([paperId]) : [];
@@ -116,13 +127,14 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
       assessmentId,
       offeringId,
       studentId: viewer.id,
-      attemptNo: mine.length + 1,
+      attemptNo: where.attemptNo,
+      chanceId: window.chanceId,
       startedAt: now,
       deadlineAt: deadlineAt({
         startedAt: now,
         durationMin: assessment.durationMin ?? null,
-        closesAt: assessment.closesAt,
-        lateUntil,
+        closesAt: window.closesAt,
+        lateUntil: window.lateUntil,
         extraMin: assessment.extraTime.find((entry) => entry.userId.equals(viewer.id))?.minutes ?? 0,
       }),
       paperId,

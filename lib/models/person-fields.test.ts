@@ -5,7 +5,7 @@ import { NOT_MOVED, PERSON_FIELDS } from './person-fields';
 
 // M19 T8 (§8.11): a record that names a student must move with them.
 
-const NAMES = new Set(['studentId', 'userId', 'memberIds', 'assigneeId']);
+const NAMES = new Set(['studentId', 'userId', 'userIds', 'memberIds', 'assigneeId']);
 const FILES = readdirSync('lib/models').flatMap((f) => (f.endsWith('.test.ts') ? [] : [f.replace(/\.ts$/, '')]));
 
 // Every path of a schema, those of its embedded lists and documents included.

@@ -3,16 +3,24 @@
 import { refresh } from 'next/cache';
 import mongoose from 'mongoose';
 import { action } from '@/lib/action';
+import { requireManage } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
 import type { StoredCorrection } from '@/lib/data/attempts';
 import { correctable, storedCorrection } from '@/lib/data/corrections';
+import { assertUnlocked } from '@/lib/data/offerings';
 import { recountMarks } from '@/lib/data/questions';
+import { studentsNamed } from '@/lib/data/test-people';
+import { db } from '@/lib/db';
 import { maxWithout } from '@/lib/domain/corrections';
+import { parseIstLocal } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
-import { queueRemark } from '@/lib/queue';
+import { Group } from '@/lib/models/group';
+import { Submission } from '@/lib/models/submission';
+import { queueRemark, queueTestChance } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
 import { ASSESSMENT_LIMITS, CorrectItem, ItemRef } from '@/lib/schemas/assessment';
+import { ChanceRef, GiveChance } from '@/lib/schemas/tests';
 
 const DAY = 86_400_000;
 
@@ -105,5 +113,112 @@ export const takeBackCorrection = action({ input: ItemRef, can: 'member' }, asyn
     );
   });
   await queueRemark({ assessmentId: input.assessmentId, actorId: viewer.id, itemId: input.itemId, undone: true });
+  refresh();
+});
+
+// M20b (TST-06): one more attempt at a test for the groups and people named, in a time of its own: someone who was
+// ill, a hall that lost power. For whoever manages the test; a course's, only while its marks are not locked, as the
+// attempt may change them. Groups and people are this workspace's, found by the query. The attempt counts by the
+// test's own rule, best or last. Those named are told by the worker.
+export const giveChance = action({ input: GiveChance, can: 'member' }, async (input, viewer) => {
+  const { offeringId } = await requireManage(viewer, input.assessmentId);
+  await assertUnlocked(offeringId);
+  await db();
+  const [opensAt, closesAt] = [parseIstLocal(input.opensAt), parseIstLocal(input.closesAt)];
+  if (closesAt <= new Date()) {
+    throw new AppError('VALIDATION', 'Close it at a time still to come.', {
+      closesAt: ['Close it at a time still to come.'],
+    });
+  }
+  const groupIds = input['groupIds[]'];
+  if (groupIds.length > 0 && (await Group.countDocuments({ _id: { $in: groupIds } })) !== groupIds.length) {
+    throw new AppError('VALIDATION', 'Choose groups of this workspace.', {
+      'groupIds[]': ['Choose groups of this workspace.'],
+    });
+  }
+  const userIds = await studentsNamed(input['memberIds[]'], input.names);
+  if (userIds.length > ASSESSMENT_LIMITS.chanceUsers) {
+    const message = `Name at most ${ASSESSMENT_LIMITS.chanceUsers} people, or give it to a group.`;
+    throw new AppError('VALIDATION', message, { names: [message] });
+  }
+  if (groupIds.length + userIds.length === 0) {
+    throw new AppError('VALIDATION', 'Choose who gets the second chance.', {
+      'memberIds[]': ['Choose a group or a person.'],
+    });
+  }
+  const chanceId = new mongoose.Types.ObjectId();
+  const now = new Date();
+  await mongoose.connection.transaction(async (session) => {
+    // The room is checked in the filter, so two people giving at once cannot pass the limit.
+    const written = await Assessment.updateOne(
+      { _id: input.assessmentId, [`chances.${ASSESSMENT_LIMITS.chances - 1}`]: { $exists: false } },
+      {
+        $push: {
+          chances: {
+            _id: chanceId,
+            userIds,
+            groupIds,
+            opensAt,
+            closesAt,
+            reason: input.reason,
+            by: viewer.id,
+            at: now,
+          },
+        },
+      },
+      { session },
+    );
+    if (written.matchedCount === 0) {
+      throw new AppError('CONFLICT', `A test keeps at most ${ASSESSMENT_LIMITS.chances} second chances.`);
+    }
+    await writeAudit(
+      {
+        actorId: viewer.id,
+        action: 'assessment.chance',
+        entity: 'assessment',
+        entityId: input.assessmentId,
+        offeringId: offeringId ?? undefined,
+        after: { people: userIds.length, groups: groupIds.length, opensAt, closesAt, reason: input.reason },
+      },
+      session,
+    );
+  });
+  await queueTestChance(input.assessmentId, String(chanceId));
+  refresh();
+  return { people: userIds.length, groups: groupIds.length };
+});
+
+// A second chance taken back, while nobody has started under it: what someone did in it is theirs.
+export const takeBackChance = action({ input: ChanceRef, can: 'member' }, async (input, viewer) => {
+  const { offeringId } = await requireManage(viewer, input.assessmentId);
+  await db();
+  if (await Submission.exists({ assessmentId: input.assessmentId, chanceId: input.chanceId })) {
+    throw new AppError('CONFLICT', 'Someone has already used this second chance, so it stays.');
+  }
+  await mongoose.connection.transaction(async (session) => {
+    const before = await Assessment.findOneAndUpdate(
+      { _id: input.assessmentId, 'chances._id': input.chanceId },
+      { $pull: { chances: { _id: input.chanceId } } },
+      { session, projection: { chances: 1 } },
+    ).lean();
+    const chance = before?.chances?.find((c) => String(c._id) === input.chanceId);
+    if (!chance) throw new AppError('NOT_FOUND', 'That second chance was already taken back. Reload the page.');
+    await writeAudit(
+      {
+        actorId: viewer.id,
+        action: 'assessment.chance_taken_back',
+        entity: 'assessment',
+        entityId: input.assessmentId,
+        offeringId: offeringId ?? undefined,
+        before: {
+          people: chance.userIds.length,
+          groups: chance.groupIds.length,
+          opensAt: chance.opensAt,
+          closesAt: chance.closesAt,
+        },
+      },
+      session,
+    );
+  });
   refresh();
 });

@@ -58,6 +58,8 @@ export const MailJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('announcement'), announcementId: objectId }),
   // M20b (TST-02): a published standalone test, to those it is given to and has not told yet.
   z.object({ kind: z.literal('testGiven'), assessmentId: objectId }),
+  // M20b (TST-06): a second chance, to the people and groups it names.
+  z.object({ kind: z.literal('testChance'), assessmentId: objectId, chanceId: objectId }),
   // M03c T4: a meeting's invitation (or its cancellation) to the people named; `cancelTo` are people taken off it,
   // whose address the meeting no longer holds. T14: `changed` says the meeting itself changed (people only added get
   // a plain invitation); `resentAt` makes a host's "Send again" a new email rather than a repeat of the last.

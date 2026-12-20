@@ -364,6 +364,7 @@ const TABLE: Record<string, Entry> = {
   'attempts.correctionFor': { skip: pure },
   'attempts.uncorrected': { skip: pure },
   'attempts.settle': { skip: pure },
+  'attempts.windowsOf': { skip: pure },
   'attempts.handInAttempts': { b: (c) => attempts.handInAttempts([id(c.B.submission)], new Date()) },
   'audit.getAuditStats': { a: () => audit.getAuditStats() },
   'audit.listAuditEntities': { a: () => audit.listAuditEntities() },
@@ -772,6 +773,10 @@ const TABLE: Record<string, Entry> = {
   'test-people.whoTakes': {
     a: (c) => testPeople.whoTakes(id(c.A.assessment), 1),
     b: (c) => testPeople.whoTakes(id(c.B.assessment), 1),
+  },
+  'test-people.studentsNamed': {
+    a: (c) => testPeople.studentsNamed([id(c.A.studentMember)], []),
+    b: (c) => testPeople.studentsNamed([id(c.B.studentMember)], [c.B.student.email]),
   },
   'test-links.getLinkLanding': { skip: 'a test’s public link: found by its token, any workspace (tests.test.ts)' },
   'users.getPendingSignup': { skip: 'a sign-up’s code, before there is any workspace (signup.test.ts)' },

@@ -330,13 +330,14 @@ async function isGiven(viewer: Viewer, test: { _id: Types.ObjectId; givenTo?: Gi
 // whoever teaches, runs or assists in it manages, whoever oversees it oversees, an enrolled student takes it. A
 // standalone test is managed by its owners (M19 §6.4) and by whoever holds `tests.manage`; its helpers watch and mark
 // it (`help`); those it is given to take it. `given` is false for someone who has an attempt at it but is no longer
-// among those: they see what they did, and start nothing. Takers never see a draft. Staff are found by `staffId`, so
-// on a workspace's address only `take` is ever answered.
+// among those: they see what they did, and start nothing. `chanceOnly` (TST-06) is true for someone it is not given
+// to whom a second chance names, or one of whose groups it names: the test is theirs in that chance's time only.
+// Takers never see a draft. Staff are found by `staffId`, so on a workspace's address only `take` is ever answered.
 export const assessmentAccess = cache(
   async (
     viewer: Viewer,
     assessmentId: string,
-  ): Promise<{ access: AssessmentAccess; offeringId: string | null; given: boolean }> => {
+  ): Promise<{ access: AssessmentAccess; offeringId: string | null; given: boolean; chanceOnly: boolean }> => {
     if (!isValidObjectId(assessmentId)) notFound();
     await db();
     const assessment = await Assessment.findById(assessmentId, {
@@ -344,6 +345,8 @@ export const assessmentAccess = cache(
       ownerIds: 1,
       helperIds: 1,
       givenTo: 1,
+      'chances.userIds': 1,
+      'chances.groupIds': 1,
       status: 1,
     }).lean();
     if (!assessment) notFound();
@@ -352,6 +355,7 @@ export const assessmentAccess = cache(
     requireOn(viewer, offeringId ? 'assessments' : 'tests');
     let access: AssessmentAccess;
     let given = true;
+    let chanceOnly = false;
     if (offeringId) {
       const via = await offeringAccess(viewer, offeringId);
       access = instructs(via) ? 'manage' : via === 'oversee' ? 'oversee' : 'take';
@@ -361,11 +365,19 @@ export const assessmentAccess = cache(
       access = 'help';
     } else {
       given = await isGiven(viewer, assessment);
+      if (!given) {
+        const groups = viewer.membership?.groupIds ?? [];
+        chanceOnly = (assessment.chances ?? []).some(
+          (c) =>
+            c.userIds.some((id) => String(id) === viewer.id) || c.groupIds.some((id) => groups.includes(String(id))),
+        );
+        given = chanceOnly;
+      }
       if (!given && !(await Submission.exists({ assessmentId, studentId: viewer.id }))) notFound();
       access = 'take';
     }
     if (access === 'take' && assessment.status === 'draft') notFound();
-    return { access, offeringId, given };
+    return { access, offeringId, given, chanceOnly };
   },
 );
 

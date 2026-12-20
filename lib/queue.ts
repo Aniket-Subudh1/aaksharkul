@@ -324,6 +324,11 @@ export async function queueTestGiven(assessmentId: string): Promise<void> {
   );
 }
 
+// M20b (TST-06): tell the people and groups a second chance names.
+export async function queueTestChance(assessmentId: string, chanceId: string): Promise<void> {
+  await mailQueue().add('fanout', { kind: 'testChance', assessmentId, chanceId }, { jobId: `test-chance-${chanceId}` });
+}
+
 // M08: one course of a "Lock the complete courses" run.
 export async function queueLockOffering(job: LockOfferingJob): Promise<void> {
   await computeQueue().add('lockOffering', job, { jobId: `lock-${job.syncRunId}-${job.offeringId}` });

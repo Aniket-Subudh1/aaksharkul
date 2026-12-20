@@ -125,15 +125,9 @@ const ids = (max: number, message: string) =>
     .default([])
     .transform((list) => [...new Set(list)]);
 
-// Everyone in the workspace, or the groups and people chosen, or nobody but those with a link. A pasted list names
-// people by their e-mail or their ID, one a line.
-export const GIVEN_TO = ['everyone', 'chosen', 'link'] as const;
-export const GiveTest = z.object({
-  assessmentId: objectId,
-  to: z.enum(GIVEN_TO, 'Choose who takes it.'),
-  'groupIds[]': ids(ASSESSMENT_LIMITS.givenGroups, `Choose at most ${ASSESSMENT_LIMITS.givenGroups} groups.`),
-  'memberIds[]': ids(TEST_LIMITS.named, `Choose at most ${TEST_LIMITS.named} people, or use a group.`),
-  names: z
+// A pasted list names people by their e-mail or their ID, one a line.
+const pasted = (max: number) =>
+  z
     .string()
     .max(40_000)
     .default('')
@@ -145,9 +139,36 @@ export const GiveTest = z.object({
           .filter(Boolean),
       ),
     ])
-    .pipe(z.array(z.string().max(254)).max(TEST_LIMITS.named, `Paste at most ${TEST_LIMITS.named} lines.`)),
+    .pipe(z.array(z.string().max(254)).max(max, `Paste at most ${max} lines.`));
+
+// Everyone in the workspace, or the groups and people chosen, or nobody but those with a link.
+export const GIVEN_TO = ['everyone', 'chosen', 'link'] as const;
+export const GiveTest = z.object({
+  assessmentId: objectId,
+  to: z.enum(GIVEN_TO, 'Choose who takes it.'),
+  'groupIds[]': ids(ASSESSMENT_LIMITS.givenGroups, `Choose at most ${ASSESSMENT_LIMITS.givenGroups} groups.`),
+  'memberIds[]': ids(TEST_LIMITS.named, `Choose at most ${TEST_LIMITS.named} people, or use a group.`),
+  names: pasted(TEST_LIMITS.named),
 });
 export type GiveTest = z.output<typeof GiveTest>;
+
+// M20b (TST-06): one more attempt for the groups and people named, in a time of its own.
+export const GiveChance = z
+  .object({
+    assessmentId: objectId,
+    'groupIds[]': ids(ASSESSMENT_LIMITS.chanceGroups, `Choose at most ${ASSESSMENT_LIMITS.chanceGroups} groups.`),
+    'memberIds[]': ids(ASSESSMENT_LIMITS.chanceUsers, `Choose at most ${ASSESSMENT_LIMITS.chanceUsers} people.`),
+    names: pasted(ASSESSMENT_LIMITS.chanceUsers),
+    opensAt: istDateTime,
+    closesAt: istDateTime,
+    reason: z
+      .string()
+      .trim()
+      .max(ASSESSMENT_LIMITS.reason, `Use at most ${ASSESSMENT_LIMITS.reason} characters.`)
+      .default(''),
+  })
+  .refine((input) => input.opensAt < input.closesAt, { path: ['closesAt'], message: 'Close it after it opens.' });
+export const ChanceRef = z.object({ assessmentId: objectId, chanceId: objectId });
 
 export const SetHelpers = z.object({
   assessmentId: objectId,

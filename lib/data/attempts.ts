@@ -3,7 +3,7 @@ import mongoose, { Types } from 'mongoose';
 import { settleCompletion } from '@/lib/data/completion';
 import { addEngagement } from '@/lib/data/engagement';
 import { paperOf, type PaperReader } from '@/lib/data/papers';
-import { isLate } from '@/lib/domain/attempts';
+import { isLate, windowsFor, type TestWindow } from '@/lib/domain/attempts';
 import { markWith, type Correction } from '@/lib/domain/corrections';
 import { attemptTotal, autoGrade, type GivenAnswer, type GradableItem } from '@/lib/domain/grading';
 import { proctorPenalty, withPenalty } from '@/lib/domain/proctoring';
@@ -52,6 +52,31 @@ export function gradableOf(item: Markable): GradableItem {
     blanks: item.blanks?.map((blank) => ({ accepted: blank.accepted })) ?? null,
     pairs: item.pairs?.map((pair) => ({ id: String(pair._id), rightId: String(pair.rightId) })) ?? null,
   };
+}
+
+// M20b (TST-06): the times in which someone may take a test: its own, and the second chances that name them or one of
+// their groups (lib/domain/attempts.ts `windowsFor`, `standing`). `chanceOnly` is what `assessmentAccess` answered.
+export function windowsOf(
+  test: Pick<AssessmentDoc, 'opensAt' | 'closesAt' | 'lateUntil' | 'chances'>,
+  person: { id: string; groupIds: readonly string[] },
+  chanceOnly: boolean,
+): TestWindow[] {
+  return windowsFor(
+    {
+      opensAt: test.opensAt,
+      closesAt: test.closesAt,
+      lateUntil: test.lateUntil ?? null,
+      chances: (test.chances ?? []).map((chance) => ({
+        id: String(chance._id),
+        userIds: ids(chance.userIds),
+        groupIds: ids(chance.groupIds),
+        opensAt: chance.opensAt,
+        closesAt: chance.closesAt,
+      })),
+    },
+    person,
+    chanceOnly,
+  );
 }
 
 // --- Corrections (M20b, TST-04) ---
@@ -177,13 +202,23 @@ export async function handInAttempts(
 ): Promise<number> {
   const attempts = await Submission.find(
     { _id: { $in: submissionIds }, status: 'in_progress' },
-    { assessmentId: 1, offeringId: 1, studentId: 1, deadlineAt: 1, answers: 1, paperId: 1, paper: 1, proctor: 1 },
+    {
+      assessmentId: 1,
+      offeringId: 1,
+      studentId: 1,
+      deadlineAt: 1,
+      chanceId: 1,
+      answers: 1,
+      paperId: 1,
+      paper: 1,
+      proctor: 1,
+    },
   ).lean();
   if (attempts.length === 0) return 0;
   const papers = await paperOf(attempts, read);
   const assessments = await Assessment.find(
     { _id: { $in: [...new Set(attempts.map((a) => String(a.assessmentId)))] } },
-    { closesAt: 1, extraTime: 1, proctoring: 1, corrections: 1 },
+    { closesAt: 1, extraTime: 1, proctoring: 1, corrections: 1, chances: 1 },
   ).lean();
   const assessmentOf = new Map(assessments.map((a) => [String(a._id), a]));
   // M20 (SMP-08): a quiz between lessons is done once handed in, whatever its marks.
@@ -199,7 +234,10 @@ export async function handInAttempts(
     const allowedMin =
       (assessment.extraTime.find((entry) => entry.userId.equals(attempt.studentId))?.minutes ?? 0) +
       (attempt.proctor?.addedMin ?? 0);
-    const late = isLate(submittedAt, new Date(assessment.closesAt.getTime() + allowedMin * 60_000));
+    // M20b (TST-06): an attempt made in a second chance is late by that chance's end, not the test's.
+    const chance = attempt.chanceId && assessment.chances?.find((c) => c._id.equals(attempt.chanceId));
+    const closesAt = chance ? chance.closesAt : assessment.closesAt;
+    const late = isLate(submittedAt, new Date(closesAt.getTime() + allowedMin * 60_000));
     // M20b: an answer key put right before this hand-in marks it as it marks the others.
     const scores: Record<string, Score> = {};
     for (const item of paper) {

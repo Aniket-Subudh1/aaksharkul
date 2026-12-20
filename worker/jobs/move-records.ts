@@ -79,13 +79,29 @@ async function moveOwn(step: PersonField & { shape: 'own' }, { from, to, keep, s
 
 // Lists of accounts, and of rows that name one each. `near` keeps the search to what the two could be in.
 async function moveListed(
-  step: PersonField & { shape: 'ids' | 'rows' },
+  step: PersonField & { shape: 'ids' | 'rows' | 'idsInRows' },
   near: QueryFilter<Row>,
   { from, to, keep, session }: Move,
 ): Promise<Counts> {
   const model = mongoose.model<Row>(step.model);
   const { field } = step;
   const cut = field.lastIndexOf('.');
+  if (step.shape === 'idsInRows') {
+    // M20b: a row that names both loses the old account; then every other mention of the old one is the new one.
+    const [rows, leaf] = [field.slice(0, cut), field.slice(cut + 1)];
+    const named = { $and: [near, { [field]: from }] };
+    const merged = await model.updateMany(
+      named,
+      { $pull: { [`${rows}.$[both].${leaf}`]: from } },
+      { ...quiet(session), arrayFilters: [{ $and: [{ [`both.${leaf}`]: from }, { [`both.${leaf}`]: to }] }] },
+    );
+    const moved = await model.updateMany(
+      named,
+      { $set: { [`${rows}.$[].${leaf}.$[old]`]: to } },
+      { ...quiet(session), arrayFilters: [{ old: from }] },
+    );
+    return { moved: merged.modifiedCount + moved.modifiedCount, clashes: 0 };
+  }
   const at = (who: string) =>
     step.shape === 'ids' ? `${field}.$[${who}]` : `${field.slice(0, cut)}.$[${who}].${field.slice(cut + 1)}`;
   const is = (who: string, id: Types.ObjectId) => ({
@@ -146,7 +162,7 @@ export async function moveRecords({ membershipId }: MoveRecordsJob, now: Date): 
         const inCourse = { offeringId: { $in: offerings.map((e) => e.offeringId) } };
         const near: QueryFilter<Row> =
           step.model === 'Assessment'
-            ? { $or: [inCourse, { _id: { $in: tests.map((t) => t.assessmentId) } }] }
+            ? { $or: [inCourse, { _id: { $in: tests.map((t) => t.assessmentId) } }, { 'chances.userIds': people }] }
             : step.model === 'LiveSession'
               ? { $or: [inCourse, { 'meeting.memberIds': people }] }
               : inCourse;

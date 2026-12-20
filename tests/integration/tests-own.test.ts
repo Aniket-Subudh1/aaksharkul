@@ -12,7 +12,7 @@ import {
   saveSection,
 } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { giveTest, setHelpers } from '@/app/(app)/tests/actions';
-import { correctItem, takeBackCorrection } from '@/app/(app)/tests/[aid]/actions';
+import { correctItem, giveChance, takeBackChance, takeBackCorrection } from '@/app/(app)/tests/[aid]/actions';
 import { copyToShared, deleteBankItem, saveBankItem } from '@/app/(app)/tests/bank/actions';
 import { startAttempt, submitAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { getAssessmentPage, getBuilder, getSubmissionForGrading, listTests } from '@/lib/data/assessments';
@@ -40,7 +40,7 @@ import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
-import { CorrectItem } from '@/lib/schemas/assessment';
+import { ASSESSMENT_LIMITS, CorrectItem } from '@/lib/schemas/assessment';
 import { withWorkspace } from '@/lib/tenancy';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import {
@@ -961,5 +961,289 @@ describe('putting an answer right (TST-04)', () => {
     await Offering.updateOne({ _id: offering._id }, { $set: { lockedAt: null } });
     expect(await correctItem(input)).toMatchObject({ ok: true });
     expect((await Assessment.findById(quiz._id).lean())?.corrections).toHaveLength(1);
+  });
+});
+
+// M20b §10.2 through the actions: the test's own time is an hour either side of now; time is moved by moving the dates.
+describe('a second chance (TST-06)', () => {
+  const HOUR = 3_600_000;
+  const at = (hours: number) => new Date(Date.now() + hours * HOUR);
+  // A time as the form sends it: India's, to the minute.
+  const ist = (date: Date) => new Date(date.getTime() + 330 * 60_000).toISOString().slice(0, 16);
+  const start = (aid: string) => startAttempt({ assessmentId: aid, agree: 'true' });
+  const STARTED = { digest: expect.stringContaining('/attempt') };
+  const attemptsOf = (test: { _id: Types.ObjectId }, student: { _id: Types.ObjectId }) =>
+    Submission.find({ assessmentId: test._id, studentId: student._id }, { attemptNo: 1, chanceId: 1, deadlineAt: 1 })
+      .sort({ attemptNo: 1 })
+      .lean();
+  const takes = async (student: Parameters<typeof signInAs>[0], test: { _id: Types.ObjectId }) => {
+    await signInAs(student);
+    await expect(start(String(test._id))).rejects.toMatchObject(STARTED);
+    const attempt = (await attemptsOf(test, student)).at(-1);
+    await expect(submitAttempt({ submissionId: String(attempt?._id) })).rejects.toMatchObject({
+      digest: expect.any(String),
+    });
+    return Submission.findById(attempt?._id).lean();
+  };
+
+  // Given to a batch of three; Riya took it on the day. A chance two days on names Riya, the group Ravi is in, and
+  // a guest the test was never given to.
+  async function withChance() {
+    const [riya, ravi, guest, other, stranger] = await Promise.all(Array.from({ length: 5 }, () => makeUser()));
+    const made = await standalone({ opensAt: at(-1), closesAt: at(1), attemptsAllowed: 1 });
+    const batch = await group('Batch', riya, ravi, other);
+    const ill = await group('Ill', ravi);
+    await Assessment.updateOne({ _id: made.test._id }, { $set: { 'givenTo.groupIds': [batch._id] } });
+    await takes(riya, made.test);
+    await signInAs(made.owner);
+    const given = await giveChance({
+      assessmentId: made.aid,
+      'groupIds[]': [String(ill._id)],
+      'memberIds[]': [await memberId(riya)],
+      names: guest.email,
+      opensAt: ist(at(48)),
+      closesAt: ist(at(51)),
+      reason: 'Was ill on the day',
+    });
+    const chance = (await Assessment.findById(made.test._id).lean())?.chances?.[0];
+    // The clock moves: the test's own time and the chance's, in hours from now.
+    const move = (own: [number, number], second: [number, number]) =>
+      Assessment.updateOne(
+        { _id: made.test._id },
+        {
+          $set: {
+            opensAt: at(own[0]),
+            closesAt: at(own[1]),
+            'chances.0.opensAt': at(second[0]),
+            'chances.0.closesAt': at(second[1]),
+          },
+        },
+      );
+    return { ...made, riya, ravi, guest, other, stranger, ill, given, chance, chanceId: String(chance?._id), move };
+  }
+
+  it('opens for those it names, in its time only, as one more attempt (§10.2)', async () => {
+    const w = await withChance();
+    expect(w.given).toMatchObject({ ok: true, data: { people: 2, groups: 1 } });
+    expect(w.chance).toMatchObject({
+      userIds: expect.arrayContaining([w.riya._id, w.guest._id]),
+      groupIds: [w.ill._id],
+      reason: 'Was ill on the day',
+      by: w.owner._id,
+    });
+    expect(
+      await AuditLog.findOne({ entityId: w.aid, action: 'assessment.chance' }, { actorId: 1, after: 1 }).lean(),
+    ).toMatchObject({ actorId: w.owner._id, after: { people: 2, groups: 1, reason: 'Was ill on the day' } });
+
+    // The day of the test, the chance still to come.
+    expect(await sees(w.riya, w.aid)).toEqual({ given: true, check: 'no_attempts_left' });
+    expect(await start(w.aid)).toMatchObject({ code: 'CONFLICT', message: 'You have used all your attempts.' });
+    expect(await sees(w.ravi, w.aid)).toEqual({ given: true, check: 'start' });
+    expect(await sees(w.other, w.aid)).toEqual({ given: true, check: 'start' });
+    // Named in the chance alone: the test's own time is not theirs.
+    expect(await sees(w.guest, w.aid)).toEqual({ given: true, check: 'not_open' });
+    expect(await start(w.aid)).toMatchObject({ code: 'CLOSED', message: expect.stringContaining('This opens on') });
+    expect(await sees(w.stranger, w.aid)).toBeNull();
+
+    // The test has closed; the chance opens tomorrow.
+    await w.move([-30, -27], [24, 27]);
+    for (const named of [w.riya, w.ravi, w.guest]) {
+      expect(await sees(named, w.aid)).toEqual({ given: true, check: 'not_open' });
+      expect(await start(w.aid)).toMatchObject({ code: 'CLOSED', message: expect.stringContaining('This opens on') });
+    }
+    expect(await sees(w.other, w.aid)).toEqual({ given: true, check: 'closed' });
+    expect(await start(w.aid)).toMatchObject({ code: 'CLOSED', message: expect.stringContaining('This closed on') });
+
+    // The chance is open.
+    await w.move([-50, -47], [-1, 2]);
+    expect(await sees(w.other, w.aid)).toEqual({ given: true, check: 'closed' });
+    expect(await start(w.aid)).toMatchObject({ code: 'CLOSED' });
+    expect(await sees(w.stranger, w.aid)).toBeNull();
+    await signInAs(w.stranger);
+    await expect(start(w.aid)).rejects.toMatchObject(NOT_FOUND);
+    expect(await sees(w.riya, w.aid)).toEqual({ given: true, check: 'start' });
+    const page = await getAssessmentPage(w.aid);
+    expect(page.view === 'student' && page.chance).toMatchObject({ closesAt: expect.any(Date) });
+    const second = await takes(w.riya, w.test);
+    // Riya's second attempt, the others' first, each under the chance and none of them late.
+    expect(second).toMatchObject({ attemptNo: 2, chanceId: w.chance?._id, late: false });
+    expect(await takes(w.ravi, w.test)).toMatchObject({ attemptNo: 1, chanceId: w.chance?._id, late: false });
+    expect(await takes(w.guest, w.test)).toMatchObject({ attemptNo: 1, chanceId: w.chance?._id, late: false });
+    // Its time ends with the chance, not with the test, which closed two days ago.
+    expect(second?.deadlineAt.getTime()).toBeGreaterThan(Date.now() + HOUR);
+    // One attempt in a chance.
+    expect(await sees(w.riya, w.aid)).toEqual({ given: true, check: 'no_attempts_left' });
+    expect(await start(w.aid)).toMatchObject({ code: 'CONFLICT' });
+    expect(await attemptsOf(w.test, w.riya)).toHaveLength(2);
+
+    // The chance has closed too.
+    await w.move([-80, -77], [-30, -27]);
+    for (const named of [w.riya, w.ravi, w.guest, w.other]) {
+      expect(await sees(named, w.aid)).toEqual({ given: true, check: 'closed' });
+    }
+  });
+
+  it('stands in who takes it, and is taken back only while nobody has used it', async () => {
+    const w = await withChance();
+    await signInAs(w.owner);
+    expect((await whoTakes(w.aid, 1)).chances).toEqual([
+      {
+        id: w.chanceId,
+        opensAt: w.chance?.opensAt,
+        closesAt: w.chance?.closesAt,
+        reason: 'Was ill on the day',
+        people: 2,
+        groups: [w.ill.name],
+        used: false,
+      },
+    ]);
+    // A second one, for the guest alone, is taken back unused: the guest has nothing left of the test.
+    expect(
+      await giveChance({
+        assessmentId: w.aid,
+        'groupIds[]': [],
+        'memberIds[]': [await memberId(w.guest)],
+        names: '',
+        opensAt: ist(at(72)),
+        closesAt: ist(at(75)),
+        reason: '',
+      }),
+    ).toMatchObject({ ok: true, data: { people: 1, groups: 0 } });
+    const spare = String((await Assessment.findById(w.test._id).lean())?.chances?.[1]._id);
+    expect(await takeBackChance({ assessmentId: w.aid, chanceId: spare })).toMatchObject({ ok: true });
+    expect(await takeBackChance({ assessmentId: w.aid, chanceId: spare })).toMatchObject({ code: 'NOT_FOUND' });
+    expect(
+      await AuditLog.findOne({ entityId: w.aid, action: 'assessment.chance_taken_back' }, { before: 1 }).lean(),
+    ).toMatchObject({ before: { people: 1, groups: 0 } });
+    // Once someone has started under it, it stays.
+    await w.move([-50, -47], [-1, 2]);
+    await takes(w.ravi, w.test);
+    await signInAs(w.owner);
+    expect((await whoTakes(w.aid, 1)).chances).toMatchObject([{ id: w.chanceId, used: true }]);
+    expect(await takeBackChance({ assessmentId: w.aid, chanceId: w.chanceId })).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Someone has already used this second chance, so it stays.',
+    });
+    expect((await Assessment.findById(w.test._id).lean())?.chances).toHaveLength(1);
+  });
+
+  it('takes only groups and students of this workspace, a time still to come, and whoever manages the test', async () => {
+    const [student, teacher, helper] = await Promise.all([
+      makeUser(),
+      makeUser({ presets: ['teacher'] }),
+      makeUser({ presets: ['teacher'] }),
+    ]);
+    const { owner, test, aid } = await standalone({ givenTo: { everyone: true } });
+    await Assessment.updateOne({ _id: test._id }, { $set: { helperIds: [helper._id] } });
+    const elsewhere = await withWorkspace(String(newId()), () => Group.create({ name: 'Theirs', createdBy: newId() }));
+    const input = async (over: Record<string, unknown> = {}) => ({
+      assessmentId: aid,
+      'groupIds[]': [],
+      'memberIds[]': [await memberId(student)],
+      names: '',
+      opensAt: ist(at(24)),
+      closesAt: ist(at(26)),
+      reason: '',
+      ...over,
+    });
+    await signInAs(owner);
+    expect(await giveChance(await input({ 'groupIds[]': [String(elsewhere._id)] }))).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { 'groupIds[]': ['Choose groups of this workspace.'] },
+    });
+    expect(await giveChance(await input({ 'memberIds[]': [await memberId(teacher)] }))).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { 'memberIds[]': ['Choose students of this workspace.'] },
+    });
+    expect(await giveChance(await input({ names: 'nobody@example.test' }))).toMatchObject({
+      code: 'VALIDATION',
+      message: "Line 1: 'nobody@example.test' is not a student here.",
+    });
+    expect(await giveChance(await input({ 'memberIds[]': [] }))).toMatchObject({
+      code: 'VALIDATION',
+      message: 'Choose who gets the second chance.',
+    });
+    expect(await giveChance(await input({ opensAt: ist(at(-5)), closesAt: ist(at(-2)) }))).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { closesAt: ['Close it at a time still to come.'] },
+    });
+    expect(await giveChance(await input({ opensAt: ist(at(26)), closesAt: ist(at(24)) }))).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { closesAt: ['Close it after it opens.'] },
+    });
+    expect((await Assessment.findById(test._id).lean())?.chances).toHaveLength(0);
+    // A helper watches and marks; a second chance is not theirs to give, nor a learner's.
+    for (const other of [helper, teacher, student]) {
+      await signInAs(other);
+      await expect(giveChance(await input())).rejects.toMatchObject(NOT_FOUND);
+    }
+    // A test keeps fifty.
+    const spare = { userIds: [newId()], groupIds: [], opensAt: at(1), closesAt: at(2), by: owner._id, at: new Date() };
+    await Assessment.updateOne(
+      { _id: test._id },
+      { $set: { chances: Array.from({ length: ASSESSMENT_LIMITS.chances }, () => ({ _id: newId(), ...spare })) } },
+    );
+    await signInAs(owner);
+    expect(await giveChance(await input())).toMatchObject({
+      code: 'CONFLICT',
+      message: 'A test keeps at most 50 second chances.',
+    });
+  });
+
+  it('holds results that go out by themselves until the last chance has closed', async () => {
+    const student = await makeUser();
+    const { owner, test, aid } = await standalone({
+      givenTo: { everyone: true },
+      opensAt: at(-3),
+      closesAt: at(-2),
+      results: { release: 'on_close', setBy: undefined },
+    });
+    await Assessment.updateOne(
+      { _id: test._id },
+      {
+        $set: {
+          chances: [
+            { userIds: [student._id], groupIds: [], opensAt: at(-1), closesAt: at(1), by: owner._id, at: at(-1) },
+          ],
+        },
+      },
+    );
+    const sweep = async () => {
+      const job = await computeQueue().add('assessmentSweep', {}, { jobId: `test-sweep-${crypto.randomUUID()}` });
+      await job.waitUntilFinished(queueEvents);
+      return (await Assessment.findById(test._id, { status: 1 }).lean())?.status;
+    };
+    expect(await sweep()).toBe('published');
+    await Assessment.updateOne({ _id: test._id }, { $set: { 'chances.0.closesAt': at(-0.5) } });
+    expect(await sweep()).toBe('results_published');
+    expect(await AuditLog.exists({ entityId: aid, action: 'assessment.results_published' })).toBeTruthy();
+  });
+
+  it('is for a course’s test too, while its marks are not locked', async () => {
+    const [teacher, student] = await Promise.all([makeUser({ presets: ['teacher'] }), makeUser()]);
+    const offering = await makeOffering({ facultyIds: [teacher._id] });
+    const quiz = await makeAssessment({
+      offeringId: offering._id,
+      items: [{ _id: newId(), type: 'text', prompt: doc('Q'), maxMarks: 5 }],
+      maxMarks: 5,
+      createdBy: teacher._id,
+    });
+    const input = {
+      assessmentId: String(quiz._id),
+      'groupIds[]': [],
+      'memberIds[]': [await memberId(student)],
+      names: '',
+      opensAt: ist(at(24)),
+      closesAt: ist(at(26)),
+      reason: 'Hall lost power',
+    };
+    await Offering.updateOne({ _id: offering._id }, { $set: { lockedAt: new Date(), lockedBy: teacher._id } });
+    await signInAs(teacher);
+    expect(await giveChance(input)).toMatchObject({ code: 'LOCKED' });
+    await Offering.updateOne({ _id: offering._id }, { $set: { lockedAt: null } });
+    expect(await giveChance(input)).toMatchObject({ ok: true, data: { people: 1, groups: 0 } });
+    expect(await AuditLog.findOne({ entityId: String(quiz._id), action: 'assessment.chance' }).lean()).toMatchObject({
+      offeringId: offering._id,
+    });
   });
 });

@@ -89,17 +89,6 @@ export function planSectionMove(
 
 export type StartCheck = 'start' | 'resume' | 'not_open' | 'closed' | 'no_attempts_left';
 
-// The caller hands in an expired attempt first, so `inProgress` means one that is still running.
-export function canStart(
-  input: Window & { now: Date; attemptsUsed: number; attemptsAllowed: number; inProgress: boolean },
-): StartCheck {
-  if (input.inProgress) return 'resume';
-  const state = windowState(input);
-  if (state === 'upcoming') return 'not_open';
-  if (state === 'closed') return 'closed';
-  return input.attemptsUsed >= input.attemptsAllowed ? 'no_attempts_left' : 'start';
-}
-
 export function isLate(submittedAt: Date, closesAt: Date): boolean {
   return submittedAt > closesAt;
 }
@@ -144,18 +133,19 @@ export type Chance = {
   closesAt: Date;
 };
 
-// The test's own window, then the chances that name the person or one of their groups, the earliest first.
+// The test's own window, then the chances that name the person or one of their groups, the earliest first. Someone
+// who is in the test only because a chance names them (`chanceOnly`) has the chances and not the test's own time.
 export function windowsFor(
   test: Window & { chances: readonly Chance[] },
   person: { id: string; groupIds: readonly string[] },
+  chanceOnly = false,
 ): TestWindow[] {
   const mine = test.chances
     .filter((c) => c.userIds.includes(person.id) || c.groupIds.some((id) => person.groupIds.includes(id)))
     .sort((a, b) => a.opensAt.getTime() - b.opensAt.getTime());
-  return [
-    { opensAt: test.opensAt, closesAt: test.closesAt, lateUntil: test.lateUntil, chanceId: null },
-    ...mine.map((c) => ({ opensAt: c.opensAt, closesAt: c.closesAt, lateUntil: null, chanceId: c.id })),
-  ];
+  const chances = mine.map((c) => ({ opensAt: c.opensAt, closesAt: c.closesAt, lateUntil: null, chanceId: c.id }));
+  if (chanceOnly) return chances;
+  return [{ opensAt: test.opensAt, closesAt: test.closesAt, lateUntil: test.lateUntil, chanceId: null }, ...chances];
 }
 
 export type Standing =
@@ -184,6 +174,15 @@ export function standing(
     .sort((a, b) => a.opensAt.getTime() - b.opensAt.getTime())
     .at(0);
   return next ? { state: 'upcoming', window: next } : { state: 'closed' };
+}
+
+// What pressing Start would do for someone now. The caller hands in an expired attempt first, so `inProgress` means one
+// that is still running: it is resumed, whatever the windows say.
+export function startCheck(where: Standing, inProgress: boolean): StartCheck {
+  if (inProgress) return 'resume';
+  if (where.state === 'open') return 'start';
+  if (where.state === 'used') return 'no_attempts_left';
+  return where.state === 'upcoming' ? 'not_open' : 'closed';
 }
 
 // When the last attempt at a test can end: the latest of its own end and every second chance's, with the longest

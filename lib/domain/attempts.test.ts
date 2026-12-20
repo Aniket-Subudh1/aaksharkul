@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  canStart,
   countedScore,
   deadlineAt,
   handInDelay,
@@ -10,6 +9,7 @@ import {
   sectionDeadline,
   sectionOpen,
   standing,
+  startCheck,
   stepWindow,
   windowsFor,
   windowState,
@@ -47,24 +47,18 @@ describe('windowState', () => {
   });
 });
 
-describe('canStart', () => {
-  const base = {
-    opensAt: at('10:00'),
-    closesAt: at('11:00'),
-    lateUntil: null,
-    attemptsUsed: 0,
-    attemptsAllowed: 2,
-    inProgress: false,
-  };
+describe('startCheck over standing (the test’s own window)', () => {
+  const own = { opensAt: at('10:00'), closesAt: at('11:00'), lateUntil: null, chanceId: null };
+  const used = (count: number) => Array.from({ length: count }, () => ({ chanceId: null }));
   it.each([
-    ['before it opens', { now: at('09:30') }, 'not_open'],
-    ['while open', { now: at('10:30') }, 'start'],
-    ['after it closes', { now: at('11:00') }, 'closed'],
-    ['with every attempt used', { now: at('10:30'), attemptsUsed: 2 }, 'no_attempts_left'],
-    ['with one running', { now: at('10:30'), inProgress: true, attemptsUsed: 2 }, 'resume'],
-    ['in the late window', { now: at('11:30'), lateUntil: at('12:00') }, 'start'],
-  ])('%s → %s', (_, over, expected) => {
-    expect(canStart({ ...base, ...over })).toBe(expected);
+    ['before it opens', own, at('09:30'), 0, false, 'not_open'],
+    ['while open', own, at('10:30'), 0, false, 'start'],
+    ['after it closes', own, at('11:00'), 0, false, 'closed'],
+    ['with every attempt used', own, at('10:30'), 2, false, 'no_attempts_left'],
+    ['with one running', own, at('10:30'), 2, true, 'resume'],
+    ['in the late window', { ...own, lateUntil: at('12:00') }, at('11:30'), 0, false, 'start'],
+  ])('%s → %s', (_, window, now, attempts, inProgress, expected) => {
+    expect(startCheck(standing([window], now, used(attempts), 2), inProgress)).toBe(expected);
   });
 });
 
@@ -216,6 +210,15 @@ describe('second chances (TST-06)', () => {
     expect(say(standing(riya, now, none, 1))).toBe(notTaken);
     expect(say(standing(riya, now, took, 1))).toBe(taken);
     expect(say(standing(other, now, none, 1))).toBe(anyoneElse);
+  });
+
+  it('gives someone who is in the test only through a chance that chance’s time alone', () => {
+    const guest = windowsFor(test, { id: 'riya', groupIds: [] }, true);
+    expect(guest.map((w) => w.chanceId)).toEqual(['c1']);
+    expect(standing(guest, on(10, '11:00'), none, 1)).toMatchObject({ state: 'upcoming', window: { chanceId: 'c1' } });
+    expect(standing(guest, on(12, '17:00'), none, 1)).toMatchObject({ state: 'open', attemptNo: 1 });
+    expect(standing(guest, on(12, '17:00'), [{ chanceId: 'c1' }], 1).state).toBe('used');
+    expect(standing(guest, on(13, '09:00'), none, 1).state).toBe('closed');
   });
 
   it('allows one attempt in a chance, and the test’s own number in its own window', () => {
