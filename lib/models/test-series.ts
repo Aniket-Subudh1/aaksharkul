@@ -22,6 +22,21 @@ const testSeriesSchema = new Schema(
     testIds: { type: [Schema.Types.ObjectId], default: [] },
     givenTo: givenToDefinition,
     status: { type: String, enum: SERIES_STATUSES, required: true, default: 'draft' },
+    // How the whole series stands, written only by the `seriesSummary` job (`seriesFigures`); null until a test of it
+    // has its results out.
+    figures: {
+      type: new Schema(
+        {
+          took: { type: Number, required: true },
+          none: { type: Number, required: true },
+          averagePct: { type: Number, default: null },
+          bestPct: { type: Number, default: null },
+          computedAt: { type: Date, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
     createdBy: { type: Schema.Types.ObjectId, required: true },
   },
   { timestamps: true, collection: 'testseries' },

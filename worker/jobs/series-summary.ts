@@ -1,6 +1,6 @@
 import { takersOf } from '@/lib/data/members';
 import { countedAttempt } from '@/lib/domain/attempts';
-import { seriesStandings } from '@/lib/domain/series';
+import { seriesFigures, seriesStandings } from '@/lib/domain/series';
 import { log } from '@/lib/log';
 import { Assessment } from '@/lib/models/assessment';
 import { SeriesResult } from '@/lib/models/series-result';
@@ -12,11 +12,12 @@ import { SERIES_MODES } from '@/lib/schemas/series';
 // `compute/seriesSummary` (M20b, TST-07): every student's standing in a published series, from its tests whose
 // results are out (lib/domain/series.ts). A row for everyone the series is given to, written 1,000 at a time; the
 // rows of people it is no longer given to, and every row of a series that is gone or has nothing released, are
-// deleted. Run again, it writes the same rows.
+// deleted. The figures of the whole series go on the series. Run again, it writes the same rows.
 export async function seriesSummary({ seriesId }: SeriesSummaryJob, now: Date): Promise<void> {
   const series = await TestSeries.findById(seriesId, { testIds: 1, givenTo: 1, status: 1 }).lean();
   if (!series || series.status !== 'published') {
     await SeriesResult.deleteMany({ seriesId });
+    if (series) await TestSeries.updateOne({ _id: series._id }, { $set: { figures: null } });
     return;
   }
   const tests = await Assessment.find(
@@ -74,5 +75,9 @@ export async function seriesSummary({ seriesId }: SeriesSummaryJob, now: Date): 
     );
   }
   await SeriesResult.deleteMany({ seriesId: series._id, computedAt: { $ne: now } });
+  await TestSeries.updateOne(
+    { _id: series._id },
+    { $set: { figures: tests.length > 0 ? { ...seriesFigures(rows.map(([, row]) => row)), computedAt: now } : null } },
+  );
   log.info('series summary', { seriesId, released: tests.length, students: rows.length });
 }

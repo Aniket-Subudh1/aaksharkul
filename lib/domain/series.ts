@@ -69,3 +69,18 @@ export function seriesStandings(
   }
   return out;
 }
+
+export type SeriesFigures = { took: number; none: number; averagePct: number | null; bestPct: number | null };
+
+// The whole series as whoever runs it sees it: how many took at least one released test and how many none, and the
+// average and the best overall percentage of those who took one.
+export function seriesFigures(rows: Iterable<Pick<SeriesStanding, 'taken' | 'overallPct'>>): SeriesFigures {
+  const all = [...rows];
+  const pcts = all.filter((row) => row.taken > 0).map((row) => row.overallPct);
+  return {
+    took: pcts.length,
+    none: all.length - pcts.length,
+    averagePct: mean(pcts),
+    bestPct: pcts.length === 0 ? null : pcts.reduce((best, pct) => Math.max(best, pct)),
+  };
+}

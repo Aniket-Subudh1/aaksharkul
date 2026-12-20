@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pctOf, seriesStandings } from './series';
+import { pctOf, seriesFigures, seriesStandings } from './series';
 
 // M20b §10.4, worked by hand. Released: T1 (100 marks), T2 (50), T3 (50); 200 together.
 const tests = [
@@ -83,5 +83,23 @@ describe('pctOf', () => {
     [5, 0, 0],
   ])('%d of %d → %d', (scored, maxMarks, pct) => {
     expect(pctOf(scored, maxMarks)).toBe(pct);
+  });
+});
+
+describe('seriesFigures', () => {
+  // From the standings above: A 72.5, B 67.5, D 72.5 and E 0 took a test; C took none. (72.5 + 67.5 + 72.5 + 0) / 4
+  // is 53.125, so 53.13.
+  it('counts those who took one and those who took none, and their average and best', () => {
+    expect(seriesFigures(seriesStandings(tests, students).values())).toEqual({
+      took: 4,
+      none: 1,
+      averagePct: 53.13,
+      bestPct: 72.5,
+    });
+  });
+
+  it('has no average or best while nobody took one', () => {
+    expect(seriesFigures([{ taken: 0, overallPct: 0 }])).toEqual({ took: 0, none: 1, averagePct: null, bestPct: null });
+    expect(seriesFigures([])).toEqual({ took: 0, none: 0, averagePct: null, bestPct: null });
   });
 });

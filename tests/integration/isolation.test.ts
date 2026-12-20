@@ -783,9 +783,9 @@ const TABLE: Record<string, Entry> = {
     a: (c) => series.getSeries(id(c.A.series), 1),
     b: (c) => series.getSeries(id(c.B.series), 1),
   },
-  'series.mySeriesResult': {
-    a: (c) => series.mySeriesResult(id(c.A.series), 1),
-    b: (c) => series.mySeriesResult(id(c.B.series), 1),
+  'series.testsToAdd': {
+    a: (c) => series.testsToAdd(id(c.A.series)),
+    b: (c) => series.testsToAdd(id(c.B.series)),
   },
   'series.studentSeriesResult': {
     a: (c) => series.studentSeriesResult(id(c.A.series), id(c.A.student), 1),

@@ -15,6 +15,8 @@ export const SERIES_LIMITS = {
   titleMax: 120,
   line: 200,
   tests: 200,
+  // A series' timetable, and one student's tests, a page.
+  page: 50,
   // The percentages of the last tests a student took, kept for their own line.
   recent: 5,
 } as const;

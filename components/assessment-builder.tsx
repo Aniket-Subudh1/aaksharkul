@@ -69,6 +69,7 @@ import { RowMenu } from '@/components/row-menu';
 import { Section } from '@/components/section';
 import { SortableList } from '@/components/sortable-list';
 import { TabNav } from '@/components/tab-nav';
+import { WhoTakesDialog } from '@/components/who-takes-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -78,7 +79,6 @@ import { requireViewer } from '@/lib/auth/session';
 import { getBuilder, type Builder, type BuilderSection, type TeacherItem } from '@/lib/data/assessments';
 import { pickFromBank, type BankRow } from '@/lib/data/bank';
 import { listGroups, type GroupRow } from '@/lib/data/groups';
-import type { Person } from '@/lib/data/meetings';
 import { listLinks, type ShareLink } from '@/lib/data/test-links';
 import { listChances, namedPeople, whoTakes, type WhoTakes } from '@/lib/data/test-people';
 import { correctionKinds } from '@/lib/domain/corrections';
@@ -527,7 +527,18 @@ export async function AssessmentBuilder({
       {b.canEdit && open === 'link' && <NewLinkDialog aid={aid} course={course} />}
       {b.canEdit && open === 'extra' && <ExtraTimeDialog aid={aid} />}
       {who && open === 'who' && (
-        <GiveTestDialog aid={aid} who={who} groups={groups} named={named} workspace={workspace} />
+        <WhoTakesDialog
+          action={giveTest}
+          thing={ref}
+          to={who.to}
+          groups={groups}
+          chosen={who.groups.map((g) => g.id)}
+          named={named}
+          workspace={workspace}
+          byLink
+          description="Links stay a section of their own, and work beside any of these."
+          successMessage="Saved. Those it is new for are told once it is published."
+        />
       )}
       {who && open === 'helpers' && <HelpersDialog aid={aid} who={who} />}
       {b.canEdit && a.status !== 'draft' && open === 'chance' && (
@@ -1817,82 +1828,6 @@ function WhoTakesSection({
         </dd>
       </dl>
     </Section>
-  );
-}
-
-// J2: everyone, groups and people, or only those with a link. The groups and the people show only while the second
-// answer is chosen (CSS); the server checks either way.
-function GiveTestDialog({
-  aid,
-  who,
-  groups,
-  named,
-  workspace,
-}: {
-  aid: string;
-  who: WhoTakes;
-  groups: GroupRow[];
-  named: Person[];
-  workspace: string;
-}) {
-  return (
-    <FormDialog
-      openParam="who"
-      icon={<PageIcon name="students" className="size-8" />}
-      title="Who takes it"
-      description="Links stay a section of their own, and work beside any of these."
-      action={giveTest}
-      submitLabel="Save changes"
-      successMessage="Saved. Those it is new for are told once it is published."
-    >
-      <input type="hidden" name="assessmentId" value={aid} />
-      <div className="group/who grid gap-5">
-        <Choice
-          name="to"
-          label="Who takes it"
-          options={[
-            { value: 'everyone', label: `Everyone in ${workspace}`, detail: 'Every student, now and later' },
-            {
-              value: 'chosen',
-              label: 'Groups and people I choose',
-              detail: 'Only those, and anyone added later',
-              flag: true,
-            },
-            { value: 'link', label: 'Only people with a link', detail: 'Nobody until they open one of its links' },
-          ]}
-          defaultValue={who.to}
-        />
-        <div className="hidden gap-5 group-has-[[data-flag]:is(:checked,[data-state=checked])]/who:grid">
-          {groups.length > 0 && (
-            <Several
-              name="groupIds[]"
-              label="Groups"
-              optional
-              options={groups.map((g) => ({
-                value: g.id,
-                label: g.name,
-                detail: `${g.people} ${g.people === 1 ? 'student' : 'students'}`,
-              }))}
-              defaultValue={who.groups.map((g) => g.id)}
-            />
-          )}
-          <PeoplePicker
-            name="userIds[]"
-            label="People by name"
-            hint={`Up to ${TEST_LIMITS.named}; more than that is a group.`}
-            initial={named}
-            max={TEST_LIMITS.named}
-            scope="students"
-            placeholder="Name, e-mail or ID"
-          />
-          <MoreOptions title="Paste a list" note="E-mails or IDs, one a line">
-            <Field name="names" label="E-mails or IDs" hint="One a line. Each must be a student here.">
-              <Textarea name="names" rows={4} />
-            </Field>
-          </MoreOptions>
-        </div>
-      </div>
-    </FormDialog>
   );
 }
 

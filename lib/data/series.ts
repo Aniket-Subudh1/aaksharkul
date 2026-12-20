@@ -7,7 +7,7 @@ import { requireViewer } from '@/lib/auth/session';
 import { stateOf, type DisplayState } from '@/lib/data/assessments';
 import { db } from '@/lib/db';
 import { countedAttempt } from '@/lib/domain/attempts';
-import { pctOf, type SeriesStanding } from '@/lib/domain/series';
+import { pctOf, type SeriesFigures, type SeriesStanding } from '@/lib/domain/series';
 import { contactOf } from '@/lib/domain/student-id';
 import { Assessment } from '@/lib/models/assessment';
 import { Membership } from '@/lib/models/membership';
@@ -18,15 +18,15 @@ import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries, type TestSeriesDoc } from '@/lib/models/test-series';
 import type { AssessmentMode } from '@/lib/schemas/assessment';
 import { pageSize } from '@/lib/schemas/common';
-import { SERIES_MODES, type SeriesStatus } from '@/lib/schemas/series';
+import { SERIES_LIMITS, SERIES_MODES, type SeriesStatus } from '@/lib/schemas/series';
 
 // M20b (TST-07): test series. Whoever made a series, or holds `tests.manage`, manages it; a published one is read by
 // those it is given to, who find the timetable and their own standing and nobody else's (`seriesAccess`).
 
-// A series' tests, a page of them.
-const TESTS_PAGE = 50;
 // The most grants and matching people looked at.
 const CAP = 1_000;
+// The most tests **Add tests** offers.
+const ADD_CAP = 100;
 
 const standingOf = (row: SeriesResultDoc): SeriesStanding => ({
   released: row.released,
@@ -152,6 +152,8 @@ export type SeriesTest = {
   state: DisplayState;
   // Whether it counts in the summary: a quiz or an assignment in a series is practice.
   counts: boolean;
+  // Someone taking the series: their counted marks in it once its results are out; null before, or if they took none.
+  mark: number | null;
 };
 
 export type SeriesPage = {
@@ -162,20 +164,25 @@ export type SeriesPage = {
   status: SeriesStatus;
   // In the order of their dates, fifty a page. Someone taking the series sees no draft.
   tests: { rows: SeriesTest[]; total: number };
+  // Someone taking it: their standing, null until a result is out.
+  mine: SeriesStanding | null;
+  // Whoever manages it: the whole series after the last test whose results are out; null before.
+  figures: (SeriesFigures & { after: string; computedAt: Date }) | null;
 };
 
-// A series' page: its name and its timetable.
+// A series' page: its name and its timetable, and the standing of the viewer or of everyone.
 export async function getSeries(seriesId: string, page: number): Promise<SeriesPage> {
   const viewer = await requireViewer('member');
   const view = await seriesAccess(viewer, seriesId);
-  const series = await TestSeries.findById(seriesId, { title: 1, line: 1, status: 1, testIds: 1 }).lean();
+  const take = view === 'take';
+  const series = await TestSeries.findById(seriesId, { title: 1, line: 1, status: 1, testIds: 1, figures: 1 }).lean();
   if (!series) notFound();
   const query = {
     _id: { $in: series.testIds },
     offeringId: null,
-    ...(view === 'manage' ? {} : { status: { $ne: 'draft' as const } }),
+    ...(take ? { status: { $ne: 'draft' as const } } : {}),
   };
-  const [tests, total] = await Promise.all([
+  const [tests, total, mine, last] = await Promise.all([
     Assessment.find(query, {
       title: 1,
       mode: 1,
@@ -185,14 +192,29 @@ export async function getSeries(seriesId: string, page: number): Promise<SeriesP
       durationMin: 1,
       maxMarks: 1,
       status: 1,
+      attemptPolicy: 1,
     })
       .sort({ opensAt: 1, _id: 1 })
-      .skip((page - 1) * TESTS_PAGE)
-      .limit(TESTS_PAGE)
+      .skip((page - 1) * SERIES_LIMITS.page)
+      .limit(SERIES_LIMITS.page)
       .lean(),
     Assessment.countDocuments(query),
+    take ? SeriesResult.findOne({ seriesId: series._id, studentId: viewer.id }).lean() : null,
+    !take && series.figures
+      ? Assessment.findOne(released(series.testIds), { title: 1 }).sort({ opensAt: -1, _id: -1 }).lean()
+      : null,
   ]);
+  const out = tests.filter((test) => test.status === 'results_published');
+  const attempts =
+    take && out.length > 0
+      ? await Submission.find(
+          { assessmentId: { $in: out.map((test) => test._id) }, studentId: viewer.id, status: 'graded' },
+          { assessmentId: 1, attemptNo: 1, status: 1, total: 1 },
+        ).lean()
+      : [];
+  const byTest = Map.groupBy(attempts, (attempt) => String(attempt.assessmentId));
   const now = new Date();
+  const figures = series.figures;
   return {
     view,
     id: String(series._id),
@@ -211,12 +233,56 @@ export async function getSeries(seriesId: string, page: number): Promise<SeriesP
         maxMarks: test.maxMarks,
         state: stateOf(test, now),
         counts: SERIES_MODES.some((mode) => mode === test.mode),
+        mark: countedAttempt(byTest.get(String(test._id)) ?? [], test.attemptPolicy)?.total ?? null,
       })),
     },
+    mine: mine ? standingOf(mine) : null,
+    figures:
+      figures && last
+        ? {
+            took: figures.took,
+            none: figures.none,
+            averagePct: figures.averagePct ?? null,
+            bestPct: figures.bestPct ?? null,
+            computedAt: figures.computedAt,
+            after: last.title,
+          }
+        : null,
   };
 }
 
+// The tests a series counts once their results are out.
+const released = (testIds: readonly Types.ObjectId[]) => ({
+  _id: { $in: testIds },
+  offeringId: null,
+  status: 'results_published' as const,
+  mode: { $in: SERIES_MODES },
+});
+
+// What **Add tests** offers: the standalone tests not yet in the series that the viewer runs (any, with
+// `tests.manage`), the latest first; `addToSeries` checks the same.
+export async function testsToAdd(seriesId: string): Promise<{ id: string; title: string; opensAt: Date }[]> {
+  const viewer = await requireViewer('member');
+  await requireSeries(viewer, seriesId);
+  const series = await TestSeries.findById(seriesId, { testIds: 1 }).lean();
+  if (!series) notFound();
+  const tests = await Assessment.find(
+    {
+      offeringId: null,
+      _id: { $nin: series.testIds },
+      ...(viewer.permissions.has('tests.manage') ? {} : { ownerIds: new Types.ObjectId(viewer.staffId) }),
+    },
+    { title: 1, opensAt: 1 },
+  )
+    .sort({ opensAt: -1, _id: -1 })
+    .limit(ADD_CAP)
+    .lean();
+  return tests.map((test) => ({ id: String(test._id), title: test.title, opensAt: test.opensAt }));
+}
+
 export type SeriesStudent = {
+  name: string;
+  contact: string;
   // Null until a test's results are out, and for someone the series is not given to.
   line: SeriesStanding | null;
   // The tests whose results are out, the latest first, fifty a page; `total` null where the student took none.
@@ -235,23 +301,25 @@ export type SeriesStudent = {
   };
 };
 
-async function standingIn(seriesId: string, studentId: string, page: number): Promise<SeriesStudent> {
-  const series = await TestSeries.findById(seriesId, { testIds: 1 }).lean();
-  if (!series) notFound();
-  const released = {
-    _id: { $in: series.testIds },
-    offeringId: null,
-    status: 'results_published' as const,
-    mode: { $in: SERIES_MODES },
-  };
+// One student's standing in a series and their marks in its released tests, for whoever manages it: the side panel of
+// a row of its results.
+export async function studentSeriesResult(seriesId: string, studentId: string, page: number): Promise<SeriesStudent> {
+  const viewer = await requireViewer('member');
+  await requireSeries(viewer, seriesId);
+  if (!Types.ObjectId.isValid(studentId)) notFound();
+  const [series, person] = await Promise.all([
+    TestSeries.findById(seriesId, { testIds: 1 }).lean(),
+    Membership.findOne({ userId: studentId }, { name: 1, email: 1, loginId: 1 }).lean(),
+  ]);
+  if (!series || !person) notFound();
   const [line, tests, total] = await Promise.all([
     SeriesResult.findOne({ seriesId: series._id, studentId }).lean(),
-    Assessment.find(released, { title: 1, closesAt: 1, maxMarks: 1, attemptPolicy: 1 })
+    Assessment.find(released(series.testIds), { title: 1, closesAt: 1, maxMarks: 1, attemptPolicy: 1 })
       .sort({ opensAt: -1, _id: -1 })
-      .skip((page - 1) * TESTS_PAGE)
-      .limit(TESTS_PAGE)
+      .skip((page - 1) * SERIES_LIMITS.page)
+      .limit(SERIES_LIMITS.page)
       .lean(),
-    Assessment.countDocuments(released),
+    Assessment.countDocuments(released(series.testIds)),
   ]);
   const attempts = await Submission.find(
     { assessmentId: { $in: tests.map((test) => test._id) }, studentId, status: 'graded' },
@@ -259,6 +327,8 @@ async function standingIn(seriesId: string, studentId: string, page: number): Pr
   ).lean();
   const byTest = Map.groupBy(attempts, (attempt) => String(attempt.assessmentId));
   return {
+    name: person.name,
+    contact: contactOf(person),
     line: line ? standingOf(line) : null,
     tests: {
       total,
@@ -277,21 +347,6 @@ async function standingIn(seriesId: string, studentId: string, page: number): Pr
       }),
     },
   };
-}
-
-// The viewer's own standing in a series, and their marks in its released tests. Whose it is comes from the session.
-export async function mySeriesResult(seriesId: string, page: number): Promise<SeriesStudent> {
-  const viewer = await requireViewer('member');
-  await seriesAccess(viewer, seriesId);
-  return standingIn(seriesId, viewer.id, page);
-}
-
-// One student's, for whoever manages the series: the side panel of a row of its results.
-export async function studentSeriesResult(seriesId: string, studentId: string, page: number): Promise<SeriesStudent> {
-  const viewer = await requireViewer('member');
-  await requireSeries(viewer, seriesId);
-  if (!Types.ObjectId.isValid(studentId)) notFound();
-  return standingIn(seriesId, studentId, page);
 }
 
 export type SeriesResults = {

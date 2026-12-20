@@ -19,6 +19,7 @@ import { modeOn } from '@/lib/domain/modules';
 import { formatDateTime, formatDuration, MODE_LABEL, statusTone } from '@/lib/format';
 import { ASSESSMENT_MODES, ASSESSMENT_STATES } from '@/lib/schemas/assessment';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
+import { TestsTabs } from './tabs';
 
 export const metadata: Metadata = { title: 'Tests' };
 
@@ -65,30 +66,34 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
   );
   if (list.view === 'take') {
     return (
-      <Section
-        icon={<PageIcon name="tests" className="size-8" />}
-        title="My tests"
-        description="The tests given to you. Open one to check your device and start when it opens."
-      >
-        {showPicker && (
-          <FilterForm action="/tests" submitLabel="Show">
-            {showPicker}
-          </FilterForm>
-        )}
-        <StudentList
-          base="/tests"
-          rows={list.rows}
-          total={list.total}
-          page={page}
-          query={query}
-          path="/tests"
-          empty="No tests yet. Those your teacher gives you appear here."
-        />
-      </Section>
+      <>
+        <TestsTabs />
+        <Section
+          icon={<PageIcon name="tests" className="size-8" />}
+          title="My tests"
+          description="The tests given to you. Open one to check your device and start when it opens."
+        >
+          {showPicker && (
+            <FilterForm action="/tests" submitLabel="Show">
+              {showPicker}
+            </FilterForm>
+          )}
+          <StudentList
+            base="/tests"
+            rows={list.rows}
+            total={list.total}
+            page={page}
+            query={query}
+            path="/tests"
+            empty="No tests yet. Those your teacher gives you appear here."
+          />
+        </Section>
+      </>
     );
   }
   return (
     <>
+      <TestsTabs />
       <Section
         icon={<PageIcon name="tests" className="size-8" />}
         title="Tests"

@@ -184,6 +184,7 @@ A grant is for a test or for a series: exactly one of `assessmentId` and `series
 | `givenTo` | as §5.1 | yes | chosen people, and those who buy it (M21), are `testgrants` with `seriesId` (§5.3) |
 | `status` | String | yes | `draft` · `published` |
 | `createdBy` | ObjectId | yes | |
+| `figures` | `{ took, none, averagePct, bestPct, computedAt }` | no | written only by `seriesSummary` (`seriesFigures`, §10.4); null until a test of it has its results out |
 
 Indexes `{ workspaceId: 1, status: 1, _id: -1 }`; `{ workspaceId: 1, testIds: 1 }` (may this person take this test through a series?); `{ workspaceId: 1, 'givenTo.groupIds': 1 }`. A test can be in several series.
 
@@ -253,7 +254,7 @@ A result page shows, for a corrected question, the line of J4 step 4 and the ans
 | `getTestHome()` | `lib/data/test-home.ts` (new) | `'member'` | Home of a workspace with only tests, for either side |
 | `paperOf(attempts)` | `lib/data/papers.ts` | callers check | reads `papers` by id, with no `next/*` in the file, since the job worker uses it. For a page or an action the test's own questions come from a cached read beside the student's reads in `lib/data/assessments.ts` (`cacheLife('facts')`, tag `paper:<id>`): the document never changes, and 5,000 students share it. It holds answers, so it stays in server memory and is never given to a page (03 §5.9) |
 | `correctionEffect(assessmentId, correction)` | `lib/data/corrections.ts` (new) | `manage` | J4 step 3: marks that one question again for every attempt without writing. Reads only that answer and that score; up to 20,000 attempts in the request, above that it answers the number of attempts alone |
-| `listSeries(view, page)`, `getSeries(id, page)`, `seriesResults(id, { q, page })`, `mySeriesResult(id, page)`, `studentSeriesResult(id, studentId, page)` | `lib/data/series.ts` (new) | `seriesAccess`: whoever made it (with `tests.create`) and `tests.manage` manage; those a published one is given to take | a student gets the timetable without drafts and their own line only; the results table and another student's tests are for whoever manages |
+| `listSeries(view, page)`, `getSeries(id, page)`, `seriesResults(id, { q, page })`, `studentSeriesResult(id, studentId, page)`, `testsToAdd(id)` | `lib/data/series.ts` (new) | `seriesAccess`: whoever made it (with `tests.create`) and `tests.manage` manage; those a published one is given to take | a student gets the timetable without drafts, with their own marks and line only; the results table, the series' figures and another student's tests are for whoever manages |
 | `whoTakesSeries(id, page)` | `lib/data/test-people.ts` | manage | as `whoTakes`, without links, helpers or chances |
 
 ### 8.2 Actions
@@ -365,6 +366,8 @@ Released: T1 (100 marks), T2 (50), T3 (50); 200 together.
 | C | — | — | — | 0 | 0 | 0 | — | — | — |
 
 (A: 80, 80 and 50 %; D: 70, 90 and 60 %. E took one test and got nothing: a total is never below 0.) One released test of 3 marks, scored 1 → 33.33. Nothing released: no rows, and the tab says "Results appear here once a test's results are out."
+
+The series' figures (`seriesFigures`) for whoever runs it, from the same rows: A, D, B and E took at least one test, C none, so 4 and 1; the average overall of those four is (72.5 + 72.5 + 67.5 + 0) / 4 = 53.125 → 53.13; the best is 72.5. Nobody took one: no average and no best.
 
 ## 11. Security, privacy and abuse
 

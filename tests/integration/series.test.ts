@@ -11,7 +11,7 @@ import {
   takeFromSeries,
 } from '@/app/(app)/tests/series/actions';
 import { getAssessmentPage, listTests } from '@/lib/data/assessments';
-import { getSeries, listSeries, mySeriesResult, seriesResults, studentSeriesResult } from '@/lib/data/series';
+import { getSeries, listSeries, seriesResults, studentSeriesResult } from '@/lib/data/series';
 import { whoTakesSeries } from '@/lib/data/test-people';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
@@ -304,7 +304,6 @@ describe('a test series (TST-07)', () => {
     }
     expect(await sees(outside, open)).toBeNull();
     await expect(getSeries(sid, 1)).rejects.toMatchObject(NOT_FOUND);
-    await expect(mySeriesResult(sid, 1)).rejects.toMatchObject(NOT_FOUND);
     expect((await listSeries('take', 1)).rows.map((row) => row.id)).not.toContain(sid);
 
     // A test added later is theirs too; taken out again, it is not.
@@ -468,6 +467,8 @@ describe('a test series (TST-07)', () => {
     expect((await seriesResults(sid, { q: 'Farid', page: 1 })).total).toBe(0);
     // One student's tests, the latest first; the one not taken has no marks.
     expect(await studentSeriesResult(sid, String(b._id), 1)).toMatchObject({
+      name: 'Bala Iyer',
+      contact: b.email,
       line: { rank: 3, of: 4, scored: 135 },
       tests: {
         total: 3,
@@ -479,16 +480,29 @@ describe('a test series (TST-07)', () => {
       },
     });
 
-    // A student: their own line, and nobody else's.
+    // The whole series after T3, from the rows above: A 72.5, D 72.5, B 67.5 and E 0 took one, C none.
+    expect((await getSeries(sid, 1)).figures).toMatchObject({
+      took: 4,
+      none: 1,
+      averagePct: 53.13,
+      bestPct: 72.5,
+      after: t3.title,
+    });
+
+    // A student: their own line and marks, and nobody else's; no marks for a test whose results are not out.
     await signInAs(a);
-    expect(await mySeriesResult(sid, 1)).toMatchObject({
-      line: { overallPct: 72.5, rank: 1, of: 4, taken: 3, released: 3, bestPct: 80 },
+    expect(await getSeries(sid, 1)).toMatchObject({
+      view: 'take',
+      mine: { overallPct: 72.5, rank: 1, of: 4, taken: 3, released: 3, bestPct: 80 },
+      figures: null,
       tests: {
-        total: 3,
+        total: 5,
         rows: [
-          { total: 25, pct: 50 },
-          { total: 40, pct: 80 },
-          { total: 80, pct: 80, percentile: 60 },
+          { id: String(t1._id), mark: 80 },
+          { id: String(t2._id), mark: 40 },
+          { id: String(t3._id), mark: 25 },
+          { id: String(notOut._id), mark: null },
+          { id: String(quiz._id), mark: 10, counts: false },
         ],
       },
     });
@@ -498,7 +512,7 @@ describe('a test series (TST-07)', () => {
     await expect(seriesResults(sid, { page: 1 })).rejects.toMatchObject(NOT_FOUND);
     await expect(studentSeriesResult(sid, String(b._id), 1)).rejects.toMatchObject(NOT_FOUND);
     await signInAs(f);
-    await expect(mySeriesResult(sid, 1)).rejects.toMatchObject(NOT_FOUND);
+    await expect(getSeries(sid, 1)).rejects.toMatchObject(NOT_FOUND);
 
     // Run again, the same rows, the same records.
     const rows = () => SeriesResult.find({ seriesId: sid }, { computedAt: 0 }).sort({ _id: 1 }).lean();
