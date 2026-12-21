@@ -91,8 +91,12 @@ test('a quiz shows each person their marks at once, with answers and a band; the
 
   const student = await signedIn(browser, 'student07@seed.example.test');
   await student.getByRole('link', { name: QUIZ }).click();
-  await student.getByRole('checkbox', { name: /I have read the rules/ }).check();
   await student.getByRole('button', { name: 'Start quiz' }).click();
+  await student
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /I have read the rules/ })
+    .check();
+  await student.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
   await expect(student).toHaveURL(/\/attempt$/);
   await student.getByText('Inorder', { exact: true }).click();
   await expect(student.getByText('Saved', { exact: true }).first()).toBeVisible({ timeout: 15_000 });

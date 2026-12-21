@@ -28,6 +28,7 @@ import {
 import type { Icon } from '@phosphor-icons/react';
 import { startAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { ActionForm } from '@/components/action-form';
+import { FormDialog } from '@/components/form-dialog';
 import { RichTextView } from '@/components/rich-text-view';
 import { PageIcon } from '@/components/page-icon';
 import { Fact, Section } from '@/components/section';
@@ -81,24 +82,14 @@ export async function AssessmentOverview({ params }: { params: Promise<{ offerin
         </section>
       )}
 
-      {/* TP-11: with marks shown at once, someone with attempts left sees the lobby under their result. */}
+      {/* TP-11: with marks shown at once, someone with attempts left sees the lobby under their result. M20b Q10:
+          the test and Start come first, its rules under them, then the device check; on a laptop the device check and
+          the instructions take the left. */}
       {lobby ? (
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-          <div className="grid gap-4">
-            <DeviceCheck fullscreen={a.proctoring?.fullscreen} camera={a.proctoring?.camera} />
-            {a.instructions && (
-              <Section
-                icon={<PageIcon name="plan" className="size-8" />}
-                title="Instructions"
-                description="Read these before you start."
-              >
-                <RichTextView doc={a.instructions} />
-              </Section>
-            )}
-          </div>
-          <div className="grid gap-4">
-            <BeforeYouStart page={page} />
-            <section className="surface grid gap-3 p-5">
+          <div className="grid gap-4 lg:col-start-2 lg:row-start-1">
+            <section className="surface grid gap-4 p-5">
+              <Facts page={page} />
               {check === 'not_open' ? (
                 <>
                   <Countdown
@@ -110,23 +101,33 @@ export async function AssessmentOverview({ params }: { params: Promise<{ offerin
                     Start
                   </Button>
                 </>
-              ) : (
-                <ActionForm
-                  action={startAttempt}
-                  submitLabel={check === 'resume' ? 'Continue' : `Start ${MODE_LABEL[a.mode].toLowerCase()}`}
-                  fullWidth
-                >
+              ) : check === 'resume' ? (
+                <ActionForm action={startAttempt} submitLabel="Continue" fullWidth>
                   <input type="hidden" name="assessmentId" value={aid} />
-                  {check === 'start' && (
-                    <label className="flex items-start gap-2.5 text-[0.8125rem]">
-                      <input type="checkbox" name="agree" required className="accent-foreground mt-0.5 size-4" />I have
-                      read the rules and will take it on my own.
-                    </label>
-                  )}
                 </ActionForm>
+              ) : (
+                <>
+                  <StartDialog page={page} />
+                  <p className="text-muted-foreground -mt-1 text-xs">
+                    Nothing starts until you press it, so you can leave and come back.
+                  </p>
+                </>
               )}
               <Attempts attempts={attempts} />
             </section>
+            <BeforeYouStart page={page} />
+          </div>
+          <div className="grid gap-4 lg:col-start-1 lg:row-start-1">
+            <DeviceCheck fullscreen={a.proctoring?.fullscreen} camera={a.proctoring?.camera} />
+            {a.instructions && (
+              <Section
+                icon={<PageIcon name="plan" className="size-8" />}
+                title="Instructions"
+                description="Read these before you start."
+              >
+                <RichTextView doc={a.instructions} />
+              </Section>
+            )}
           </div>
         </div>
       ) : (
@@ -173,23 +174,77 @@ export async function AssessmentOverview({ params }: { params: Promise<{ offerin
   );
 }
 
-function BeforeYouStart({ page }: { page: StudentPage }) {
+function Facts({ page }: { page: StudentPage }) {
   const { assessment: a, attempts } = page;
-  const p = a.proctoring;
-  const end = a.lateUntil ?? a.closesAt;
   const facts = [
     ['Time limit', a.durationMin ? formatDuration(a.durationMin * 60) : 'None'],
     ...(a.sections.length > 0 ? [['Sections', String(a.sections.length)]] : []),
     ['Questions', String(a.questions)],
     ['Attempts used', `${attempts.length} of ${a.attemptsAllowed}`],
   ];
+  return (
+    <dl className={cn('grid gap-2 sm:gap-3', facts.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
+      {facts.map(([label, value]) => (
+        <div key={label} className="bg-muted/60 grid rounded-md p-3">
+          <dt className="text-muted-foreground text-xs">{label}</dt>
+          <dd className="text-[0.9375rem] font-semibold tabular-nums sm:text-base">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// Starting is the one step that cannot be taken back: the clock starts and an attempt is used. So Start asks once,
+// with the clock, the rules that can cost time or marks, and the tick that the rules were read (03 §5).
+function StartDialog({ page }: { page: StudentPage }) {
+  const { assessment: a } = page;
+  const mode = MODE_LABEL[a.mode].toLowerCase();
+  const [clock, ...rest] = rulesOf(page);
+  const binding = rest.filter((rule) => rule.binds);
+  return (
+    <FormDialog
+      trigger={
+        <Button size="lg" className="h-11 w-full">
+          Start {mode}
+        </Button>
+      }
+      title={`Start the ${mode}`}
+      description={clock?.text}
+      action={startAttempt}
+      submitLabel={`Start ${mode}`}
+      successMessage="Opening it…"
+    >
+      <input type="hidden" name="assessmentId" value={a.id} />
+      {binding.length > 0 && (
+        <ul className="grid gap-2 text-[0.8125rem]">
+          {binding.map(({ icon: RuleIcon, text }) => (
+            <li key={text} className="flex gap-2.5">
+              <RuleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+              {text}
+            </li>
+          ))}
+        </ul>
+      )}
+      <label className="flex items-start gap-2.5 text-[0.8125rem]">
+        <input type="checkbox" name="agree" required className="accent-foreground mt-0.5 size-4 shrink-0" />I have read
+        the rules and will take it on my own.
+      </label>
+    </FormDialog>
+  );
+}
+
+// The rules a taker reads before starting, the clock first. `binds`: what can cost them time or marks once started.
+function rulesOf(page: StudentPage): { icon: Icon; text: string; binds?: boolean }[] {
+  const { assessment: a } = page;
+  const p = a.proctoring;
+  const end = a.lateUntil ?? a.closesAt;
   const timed = a.sections.filter((section) => section.durationMin);
   const locked = a.sections.filter((section) => section.locked);
-  const rules: { icon: Icon; text: string }[] = [
+  return [
     a.durationMin
       ? {
           icon: TimerIcon,
-          text: `You have ${formatDuration(a.durationMin * 60)} from when you press Start. The clock keeps running if you close the tab.`,
+          text: `You have ${formatDuration(a.durationMin * 60)} from when you press Start. The clock cannot be paused, and keeps running if you close the tab.`,
         }
       : { icon: TimerIcon, text: `Hand it in by ${formatDateTime(end)}.` },
     {
@@ -206,6 +261,7 @@ function BeforeYouStart({ page }: { page: StudentPage }) {
           {
             icon: ClockCountdownIcon,
             text: `${timed.map((section) => `${section.title} has ${formatDuration((section.durationMin ?? 0) * 60)}`).join('; ')}, from when you open it.`,
+            binds: true,
           },
         ]
       : []),
@@ -214,6 +270,7 @@ function BeforeYouStart({ page }: { page: StudentPage }) {
           {
             icon: LockSimpleIcon,
             text: `No going back from ${locked.map((section) => section.title).join(', ')}: once you leave ${locked.length === 1 ? 'it' : 'one'}, its answers cannot change.`,
+            binds: true,
           },
         ]
       : []),
@@ -226,12 +283,14 @@ function BeforeYouStart({ page }: { page: StudentPage }) {
           {
             icon: ShieldCheckIcon,
             text: `This test is proctored. ${p.fullscreen ? 'It runs in full screen. Leaving full screen or the test’s page' : 'Leaving the test’s page'}, or opening it in a second tab or on another device, is a serious warning${p.hardLimit > 0 ? `; at the ${ordinal(p.hardLimit)} your saved answers are handed in for you` : ''}.`,
+            binds: true,
           },
           ...(p.penaltyEach > 0
             ? [
                 {
                   icon: MinusCircleIcon,
                   text: `Each serious warning takes ${p.penaltyEach} mark${p.penaltyEach === 1 ? '' : 's'} off your total. Your teacher can waive it.`,
+                  binds: true,
                 },
               ]
             : []),
@@ -240,12 +299,14 @@ function BeforeYouStart({ page }: { page: StudentPage }) {
             text: p.blockCopy
               ? 'Copy, paste and right-click are blocked. Trying them, printing or opening developer tools is recorded.'
               : 'Copying, pasting, printing and opening developer tools are recorded.',
+            binds: true,
           },
           ...(p.camera
             ? [
                 {
                   icon: CameraIcon,
                   text: `Your camera takes a still picture every ${p.snapshotEverySec} seconds: no video, no sound. Only the test’s staff see them.`,
+                  binds: true,
                 },
               ]
             : []),
@@ -253,19 +314,15 @@ function BeforeYouStart({ page }: { page: StudentPage }) {
         ]
       : []),
   ];
+}
+
+function BeforeYouStart({ page }: { page: StudentPage }) {
+  const { assessment: a } = page;
   return (
     <section className="surface grid gap-4 p-5">
       <h2 className="text-[0.9375rem] font-semibold">Before you start</h2>
-      <dl className={cn('grid grid-cols-2 gap-2 sm:gap-3', facts.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3')}>
-        {facts.map(([label, value]) => (
-          <div key={label} className="bg-muted/60 grid rounded-md p-3">
-            <dt className="text-muted-foreground text-xs">{label}</dt>
-            <dd className="text-[0.9375rem] font-semibold tabular-nums sm:text-base">{value}</dd>
-          </div>
-        ))}
-      </dl>
       <ul className="grid gap-2 text-[0.8125rem]">
-        {rules.map(({ icon: RuleIcon, text }) => (
+        {rulesOf(page).map(({ icon: RuleIcon, text }) => (
           <li key={text} className="flex gap-2.5">
             <RuleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
             {text}

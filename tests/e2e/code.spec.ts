@@ -60,8 +60,12 @@ test('a teacher sets a code question; a student runs the sample test and hands i
 
   const student = await signedIn(browser, 'student04@seed.example.test');
   await student.getByRole('link', { name: TEST }).click();
-  await student.getByRole('checkbox', { name: /I have read the rules/ }).check();
   await student.getByRole('button', { name: 'Start coding test' }).click();
+  await student
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /I have read the rules/ })
+    .check();
+  await student.getByRole('dialog').getByRole('button', { name: 'Start coding test' }).click();
   await expect(student).toHaveURL(/\/attempt$/);
   await expect(student.getByText('· 1 hidden test', { exact: false })).toBeVisible();
   // TP-09 (mock-up B3): the editor, the runs left and the sample test.

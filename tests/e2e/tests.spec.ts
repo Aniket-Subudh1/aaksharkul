@@ -111,8 +111,12 @@ test('staff share a standalone test with guests; a guest registers by email code
   await expect(guest.getByText('2 of 2 ready')).toBeVisible({ timeout: 15_000 });
   // A candidate's sidebar has their tests and no dashboard.
   await expect(guest.getByRole('link', { name: 'Dashboard' })).toHaveCount(0);
-  await guest.getByRole('checkbox', { name: /I have read the rules/ }).check();
   await guest.getByRole('button', { name: 'Start quiz' }).click();
+  await guest
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /I have read the rules/ })
+    .check();
+  await guest.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
   await expect(guest).toHaveURL(/\/tests\/[a-f\d]{24}\/attempt$/);
   await guest.getByText('_total', { exact: true }).click();
   await expect(guest.getByText('Saved', { exact: true }).first()).toBeVisible({ timeout: 15_000 });

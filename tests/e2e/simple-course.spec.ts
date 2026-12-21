@@ -329,8 +329,12 @@ test('students come by e-mail, from a spreadsheet and by the join link; one fini
     .getByRole('link', { name: /Check your greetings/ })
     .first()
     .click();
-  await visitor.getByRole('checkbox', { name: /I have read the rules/ }).check();
   await visitor.getByRole('button', { name: 'Start quiz' }).click();
+  await visitor
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /I have read the rules/ })
+    .check();
+  await visitor.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
   await visitor.getByRole('textbox', { name: /How many greetings/ }).fill('4');
   await visitor.getByRole('button', { name: 'Review answers' }).click();
   await visitor.getByRole('button', { name: 'Hand in now' }).click();

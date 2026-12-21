@@ -581,7 +581,7 @@ On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'
 
 ### 5.10 Proctoring privacy
 
-- Before a proctored attempt the lobby lists exactly what is watched, with the limit and the penalty, and the taker ticks that they read it; `startAttempt` refuses a new attempt without the tick.
+- Before a proctored attempt the lobby lists exactly what is watched, with the limit and the penalty, and **Start** opens a window that says it again with the clock, where the taker ticks that they read it; `startAttempt` refuses a new attempt without the tick.
 - No audio, screen recording, continuous video, face recognition or automated verdict of cheating. Warnings are facts with times for a teacher to judge; a grader can waive the penalty (audited). Blocking copy, paste, right-click and developer keys is a deterrent the server cannot enforce, so every try is recorded.
 - Snapshots are readable by the test's staff only, never by the person in them, and are deleted `snapshotRetentionDays` after results.
 

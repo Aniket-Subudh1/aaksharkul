@@ -13,11 +13,6 @@ const MAX_MODALS = 8;
 // explanation that was asked for.
 const ALLOWED: { rule: string; at: RegExp }[] = [
   { rule: 'UX-22', at: /\/people\/:id\?explain/ },
-  // A test's lobby (M04b, TP-04), first walked with a test open that asks for the rules to be read: its tick box "I
-  // have read the rules" stands open beside Start, and Start is under the device check, for a coding test on a laptop
-  // too (M20b Q10).
-  { rule: 'UX-01', at: /^\/(tests|courses\/:id\/assessments)\/:id( \(phone\))?$/ },
-  { rule: 'UX-21', at: /^\/(tests|courses\/:id\/assessments)\/:id( \(phone\))?$/ },
   // What a workspace is for: choosing courses again has to name them.
   { rule: 'AC-M20b-01', at: /^\/settings(\?section=workspace)? → Change$/ },
   // Questions under a lesson (M20 §7.8b): on a laptop a student writes in place, as in a chat box, and asks under the

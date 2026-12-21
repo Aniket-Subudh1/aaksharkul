@@ -103,8 +103,12 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
   await student.getByRole('link', { name: QUIZ }).click();
   // M04b "Lobby B": the device check, then the rules to accept before Start.
   await expect(student.getByRole('heading', { name: 'Device check' })).toBeVisible();
-  await student.getByRole('checkbox', { name: /I have read the rules/ }).check();
   await student.getByRole('button', { name: 'Start quiz' }).click();
+  await student
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /I have read the rules/ })
+    .check();
+  await student.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
   await expect(student).toHaveURL(/\/attempt$/);
   // "Runner A" (M04b): one question at a time, in this attempt's shuffled order; each is answered as it comes.
   const answers: Record<string, () => Promise<void>> = {

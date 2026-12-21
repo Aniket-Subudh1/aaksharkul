@@ -67,8 +67,12 @@ test('a teacher proctors a quiz; leaving full screen is a warning the monitor se
   await student.getByRole('link', { name: QUIZ }).click();
   await expect(student.getByText('This test is proctored.', { exact: false })).toBeVisible();
   await expect(student.getByText('3 of 3 ready')).toBeVisible({ timeout: 15_000 });
-  await student.getByRole('checkbox', { name: /I have read the rules/ }).check();
   await student.getByRole('button', { name: 'Start quiz' }).click();
+  await student
+    .getByRole('dialog')
+    .getByRole('checkbox', { name: /I have read the rules/ })
+    .check();
+  await student.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
   await expect(student).toHaveURL(/\/attempt$/);
 
   // The test waits in full screen; leaving it is serious warning 1 of 3.
