@@ -1,10 +1,10 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { z } from 'zod';
+import { signInWithPassword } from './sign-in';
 
 // M04b phase A (TP-01–TP-04). faculty1 (from `npm run db:seed:e2e`) makes a standalone test and shares a link for
 // guests; an outside candidate registers with an email code read from Mailpit, passes the lobby and hands in; the
 // owner sees the hand-in. Each run makes its own test and guest, so runs never collide.
-const password = process.env.E2E_PASSWORD ?? '';
 const MAILPIT = 'http://localhost:8025';
 const run = String(Date.now()).slice(-6);
 const TEST = `Placement test ${run}`;
@@ -19,13 +19,10 @@ const MessageList = z.object({
 const field = (page: Page, label: string | RegExp, options?: { exact: boolean }) =>
   page.getByLabel(label, options).filter({ visible: true });
 
+// faculty1 owns Sunday Mock Tests, so a new browser is asked for a code (M19 J15).
 async function signedIn(browser: Browser, email: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
-  await page.goto('/login');
-  await field(page, 'Email', { exact: true }).fill(email);
-  await field(page, 'Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/(home|learning)$/);
+  await signInWithPassword(page, email);
   return page;
 }
 
@@ -82,8 +79,8 @@ test('staff share a standalone test with guests; a guest registers by email code
   await faculty.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
   await expect(faculty.getByRole('link', { name: /Hand-ins/ })).toBeVisible();
 
-  // TP-01: a link for guests, with an access code.
-  await faculty.getByRole('tab', { name: /^Sharing/ }).click();
+  // TP-01: a link for guests, with an access code. A test on its own shares from Who takes it (M20b, TST-02).
+  await faculty.getByRole('tab', { name: 'Who takes it' }).click();
   await faculty.getByRole('link', { name: 'New link' }).click();
   const make = faculty.getByRole('dialog', { name: 'New share link' });
   await make.getByLabel('Name').fill('Applicants');
@@ -127,7 +124,7 @@ test('staff share a standalone test with guests; a guest registers by email code
 
   // The owner sees one person joined through the link, and the hand-in.
   await faculty.reload();
-  await expect(faculty.getByText(/1 joined/)).toBeVisible();
+  await expect(faculty.getByText('1 joined', { exact: true })).toBeVisible();
   await faculty.getByRole('link', { name: /Hand-ins/ }).click();
   await expect(faculty.getByText('Riya Patnaik')).toBeVisible();
 });

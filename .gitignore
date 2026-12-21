@@ -54,3 +54,4 @@ next-env.d.ts
 
 # M18: session cookies of the load-test students (scripts/seed-load.ts --sessions)
 tests/load/.sessions.json
+tests/load/.exam.json

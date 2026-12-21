@@ -557,6 +557,7 @@ test('a question under a lesson, a notice to a group, and the course and a test 
     .getByRole('link', { name: new RegExp(`Pointers ${run}`) })
     .first()
     .click();
+  await asker.waitForURL(/\/content\/[a-f\d]{24}/);
   const lesson = new URL(asker.url()).pathname;
   await asker.getByLabel('Ask a question about this lesson').fill(`Why does a pointer need a type? ${run}`);
   await asker.getByRole('button', { name: 'Ask', exact: true }).click();
@@ -575,7 +576,7 @@ test('a question under a lesson, a notice to a group, and the course and a test 
 
   const other = await signedInPage(browser, 'student02@seed.example.test');
   await other.goto(lesson);
-  const shown = other.getByRole('listitem').filter({ hasText: run });
+  const shown = other.getByRole('listitem').filter({ hasText: `Why does a pointer need a type? ${run}` });
   await expect(shown).toContainText('A student asked');
   await expect(shown).toContainText('So the compiler knows how far each step goes.');
   await expect(shown).not.toContainText('Student 01');

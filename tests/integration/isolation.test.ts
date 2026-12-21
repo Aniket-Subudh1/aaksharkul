@@ -722,7 +722,7 @@ const TABLE: Record<string, Entry> = {
   'papers.sectionPools': { skip: 'a step of building a paper from a test already read in scope (tests.test.ts)' },
   'papers.shortfallMessages': { skip: pure },
   'papers.buildPaper': { skip: 'builds a paper from a test already read in scope (tests.test.ts)' },
-  'people.roleOptions': { a: () => people.roleOptions() },
+  'people.roleOptions': { a: () => people.roleOptions(MODULE_KEYS) },
   'people.listMembers': { a: () => people.listMembers({ page: 1 }) },
   'people.holdingOf': { b: (c) => people.holdingOf(id(c.B.student)) },
   'people.holdingOfViewer': { a: async () => people.holdingOfViewer(await viewer()) },

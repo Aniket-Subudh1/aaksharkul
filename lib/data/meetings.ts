@@ -95,8 +95,9 @@ const personOf = (p: Candidate, hosts: Types.ObjectId[]): Person => ({
 
 // The people picker (T4): an email finds that person; a roll number or words search the memberships' text index, closest
 // first.
-// Ten at most; co-hosts are hosts only, an offering's teachers and assistants are those who may teach (`courses.create`)
-// or hold the Assistant preset, and an heir (WSP-15) is one who may teach. The viewer is left out, except as a teacher.
+// Ten at most; an offering's teachers and assistants are those who may teach (`courses.create`) or hold the Assistant
+// preset, an heir (WSP-15) is one who may teach, and staff (a test's helpers) are everyone with a role besides Student.
+// The viewer is left out, except as a teacher.
 export async function findPeople(viewer: Viewer, q: string, scope: PeopleScope): Promise<Person[]> {
   await db();
   const match = q.includes('@') ? { email: q.toLowerCase() } : { $text: { $search: q } };
@@ -105,7 +106,7 @@ export async function findPeople(viewer: Viewer, q: string, scope: PeopleScope):
     rolesGranting('meetings.host'),
     teaching
       ? rolesGranting('courses.create', ...(scope === 'faculty' ? (['assistant'] as const) : []))
-      : scope === 'students'
+      : scope === 'students' || scope === 'staff'
         ? presetRoles('student')
         : null,
   ]);
@@ -114,7 +115,9 @@ export async function findPeople(viewer: Viewer, q: string, scope: PeopleScope):
       ...match,
       ...activeOn(new Date()),
       candidate: false,
-      ...(scope === 'all' ? {} : { roleIds: { $in: roles ?? hosts } }),
+      ...(scope === 'all'
+        ? {}
+        : { roleIds: scope === 'staff' ? { $elemMatch: { $nin: roles ?? [] } } : { $in: roles ?? hosts } }),
       ...(teaching || scope === 'students' ? {} : { userId: { $ne: new Types.ObjectId(viewer.id) } }),
     },
     CANDIDATE_FIELDS,

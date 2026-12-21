@@ -30,6 +30,16 @@ export function permissionsOf(roles: readonly RoleGrant[], modules: readonly Mod
 // Everything the roles give, whatever modules are on: what giving or taking them away hands over (T8, `covers`).
 export const grantsOf = (roles: readonly RoleGrant[]): ReadonlySet<Permission> => new Set(roles.flatMap(grantedBy));
 
+// What a role is for, as shown: a preset's line follows the code, as its permissions do, in the words of a workspace
+// without courses when it has none (AC-M20b-01); a custom role keeps the line it was given.
+export const roleLine = (
+  role: { preset?: PresetKey | null; description: string },
+  modules: readonly ModuleKey[],
+): string =>
+  role.preset
+    ? (!modules.includes('courses') && PRESETS[role.preset].withoutCourses) || PRESETS[role.preset].line
+    : role.description;
+
 // The presets a workspace of this kind has (01 §7.3), in the order they are listed.
 export const presetsOf = (kind: WorkspaceKind): PresetKey[] =>
   PRESET_KEYS.filter((key) => PRESETS[key].kinds.includes(kind));

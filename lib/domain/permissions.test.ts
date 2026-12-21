@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KIND_MODULES, MODULE_KEYS } from '@/lib/schemas/modules';
-import { PERMISSION_KEYS, PERMISSIONS, PRESETS, type PresetKey } from '@/lib/schemas/permissions';
+import { PERMISSION_KEYS, PERMISSIONS, PRESET_KEYS, PRESETS, type PresetKey } from '@/lib/schemas/permissions';
 import {
   covers,
   grantsOf,
@@ -8,6 +8,7 @@ import {
   permissionGroups,
   permissionsOf,
   presetsOf,
+  roleLine,
   visibleInSwitcher,
   type Holding,
 } from './permissions';
@@ -56,6 +57,28 @@ describe('the permission and module lists', () => {
 });
 
 // M19 §10.2.
+// M20b (AC-M20b-01): a workspace with only tests reads no role as teaching courses.
+describe('roleLine', () => {
+  const both = KIND_MODULES.individual;
+  const testsOnly = both.filter((m) => m !== 'courses');
+  it('says what a ready-made role does in the words of the workspace', () => {
+    expect(roleLine({ preset: 'teacher', description: 'Teaches courses' }, both)).toBe('Teaches courses');
+    expect(roleLine({ preset: 'teacher', description: 'Teaches courses' }, testsOnly)).toBe('Makes and runs tests');
+    expect(roleLine({ preset: 'assistant', description: '' }, testsOnly)).toBe(
+      'Helps with the tests they are added to',
+    );
+    expect(roleLine({ preset: 'student', description: 'Learns' }, testsOnly)).toBe('Learns');
+  });
+  it('follows the code for a preset and keeps a custom role’s own line', () => {
+    expect(roleLine({ preset: 'admin', description: 'An old line' }, both)).toBe(PRESETS.admin.line);
+    expect(roleLine({ description: 'Checks the papers' }, testsOnly)).toBe('Checks the papers');
+  });
+  it('speaks of courses in no line where there are none', () => {
+    for (const preset of PRESET_KEYS)
+      expect(roleLine({ preset, description: '' }, testsOnly)).not.toMatch(/\bcourses?\b/i);
+  });
+});
+
 describe('permissionsOf', () => {
   const individual = KIND_MODULES.individual;
 

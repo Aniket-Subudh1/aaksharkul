@@ -54,7 +54,7 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
   const manages = viewer.permissions.has('members.manage');
   const [{ rows, total }, roles, givable, joining, person] = await Promise.all([
     listMembers({ q, roleId: role, page }),
-    roleOptions(),
+    roleOptions(viewer.workspace?.modules ?? []),
     manages ? givableRoles() : [],
     getJoining(),
     member ? getMember(member) : null,

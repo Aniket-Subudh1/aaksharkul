@@ -227,7 +227,7 @@ export const importMembers = action({ input: ImportMembersInput, can: 'members.m
   await db();
   const [roles, listed] = await Promise.all([
     Role.find({}, { name: 1, preset: 1, permissions: 1 }).limit(40).lean(),
-    roleOptions(),
+    roleOptions(viewer.workspace?.modules ?? []),
   ]);
   const byName = new Map(roles.map((r) => [r.name.toLowerCase(), r]));
   const student = roles.find((r) => r.preset === 'student');

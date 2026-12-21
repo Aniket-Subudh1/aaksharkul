@@ -22,7 +22,7 @@ export const PERMISSIONS = {
   'tests.create': { module: 'tests', label: 'Create tests and share them' },
   'tests.manage': { module: 'tests', label: 'Run every test: change it, watch it, mark it, publish its results' },
   'bank.manage': { module: 'tests', label: 'Add and change questions in the shared question bank' },
-  'store.manage': { module: 'store', label: 'Set prices, coupons and course pages' },
+  'store.manage': { module: 'store', label: 'Set prices, coupons and the pages that sell' },
   'store.sales': { module: 'store', label: 'See sales and earnings' },
   'store.refund': { module: 'store', label: 'Give a student their money back' },
   'store.payouts': { module: 'store', label: 'Change the bank account that payouts go to' },
@@ -63,6 +63,8 @@ export const PRESETS: Record<
   {
     name: string;
     line: string;
+    // M20b (AC-M20b-01): the line where the workspace has no courses, when `line` speaks of them.
+    withoutCourses?: string;
     kinds: readonly WorkspaceKind[];
     permissions: readonly Permission[] | 'all' | 'all-but-payouts';
     // A membership holding this preset is limited to these (01 §7.4).
@@ -84,12 +86,14 @@ export const PRESETS: Record<
   teacher: {
     name: 'Teacher',
     line: 'Teaches courses',
+    withoutCourses: 'Makes and runs tests',
     kinds: ['individual', 'institute', 'university'],
     permissions: ['courses.create', 'meetings.host', 'tests.create'],
   },
   assistant: {
     name: 'Assistant',
     line: 'Helps in the courses they are added to',
+    withoutCourses: 'Helps with the tests they are added to',
     kinds: ['individual', 'institute', 'university'],
     permissions: [],
   },

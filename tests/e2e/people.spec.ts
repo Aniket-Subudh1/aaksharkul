@@ -1,17 +1,13 @@
 import { expect, test } from '@playwright/test';
-import { typePassword } from './sign-in';
+import { signInWithPassword, typePassword } from './sign-in';
 
 // M03b T7, acceptance 9. Fixture users come from `npm run db:seed:e2e`. The student is dropped and added back,
 // so the class ends as it started.
-const password = process.env.E2E_PASSWORD ?? '';
 const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 
 test('a teacher drops a student from their side panel and adds them back by roll number', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByLabel('Email', { exact: true }).fill('faculty1@seed.example.test');
-  await page.getByLabel('Password', { exact: true }).fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/(home|learning)$/);
+  // faculty1 owns Sunday Mock Tests, so a new browser is asked for a code (M19 J15).
+  await signInWithPassword(page, 'faculty1@seed.example.test');
   await page.goto('/courses');
   await page.getByLabel('Search courses', { exact: true }).fill(COURSE);
   await page.getByLabel('Search courses', { exact: true }).press('Enter');

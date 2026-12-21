@@ -260,10 +260,8 @@ function UsesRow({ viewer }: { viewer: Viewer }) {
           <span className="bg-brand-soft grid size-10 shrink-0 place-items-center rounded-xl">
             <Image src={shown.art} alt="" sizes="40px" className="size-[88%] object-contain" />
           </span>
-          <span className="grid">
-            <span className="font-medium">{shown.title}</span>
-            <span className="text-muted-foreground text-sm">{shown.line}</span>
-          </span>
+          {/* The title alone (J1 step 3): the card's line speaks of courses, which a tests-only workspace never shows. */}
+          <span className="font-medium">{shown.title}</span>
         </span>
       ) : (
         'Neither courses nor tests'

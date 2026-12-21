@@ -22,3 +22,6 @@ export function sessionAge(at: number, now: number, shared: boolean): SessionAge
 
 // How long the cookie of a session that is not on a shared computer may stay in the browser, in seconds.
 export const ADDRESS_SESSION_SEC = LIMITS.own.over / 1000;
+
+// M16 (MOB-01): the student app's bearer token lives 12 hours, as the browser's session did then.
+export const MOBILE_SESSION_SEC = (12 * HOUR) / 1000;

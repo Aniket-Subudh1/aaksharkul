@@ -4,7 +4,7 @@ import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { accessOf, lastDayOf } from '@/lib/domain/membership';
-import { covers, grantsOf, type Holding, type Scope } from '@/lib/domain/permissions';
+import { covers, grantsOf, roleLine, type Holding, type Scope } from '@/lib/domain/permissions';
 import { contactOf } from '@/lib/domain/student-id';
 import { Batch } from '@/lib/models/batch';
 import { Department } from '@/lib/models/department';
@@ -17,6 +17,7 @@ import { School } from '@/lib/models/school';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { pageSize } from '@/lib/schemas/common';
+import type { ModuleKey } from '@/lib/schemas/modules';
 import { PRESET_KEYS, type PresetKey } from '@/lib/schemas/permissions';
 import type { Joining } from '@/lib/schemas/workspace';
 
@@ -44,13 +45,13 @@ export type RoleOption = { id: string; name: string; description: string; preset
 
 const rank = (preset: PresetKey | null | undefined) => (preset ? PRESET_KEYS.indexOf(preset) : PRESET_KEYS.length);
 
-// The workspace's roles, presets first in their order (at most 31).
-export async function roleOptions(): Promise<RoleOption[]> {
+// The workspace's roles, presets first in their order (at most 31), each said as the workspace's modules have it.
+export async function roleOptions(modules: readonly ModuleKey[]): Promise<RoleOption[]> {
   await db();
   const roles = await Role.find({}, { name: 1, description: 1, preset: 1 }).limit(40).lean();
   return roles
     .sort((a, b) => rank(a.preset) - rank(b.preset) || a.name.localeCompare(b.name))
-    .map((r) => ({ id: String(r._id), name: r.name, description: r.description, preset: r.preset ?? null }));
+    .map((r) => ({ id: String(r._id), name: r.name, description: roleLine(r, modules), preset: r.preset ?? null }));
 }
 
 // A page of People, newest first. A word searches names, e-mails, roll numbers and IDs (the text index), closest first;
@@ -194,7 +195,7 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
   const [member, user, roles, holding] = await Promise.all([
     Membership.findOne({ userId, candidate: false }).lean(),
     User.findById(userId, { status: 1, lastLoginAt: 1 }).lean(),
-    roleOptions(),
+    roleOptions(viewer.workspace?.modules ?? []),
     holdingOf(userId),
   ]);
   if (!member || !user || !holding) return null;
@@ -254,7 +255,7 @@ export async function givableRoles(): Promise<RoleOption[]> {
   const viewer = await requireViewer('members.manage');
   await db();
   const [roles, docs, actor] = await Promise.all([
-    roleOptions(),
+    roleOptions(viewer.workspace?.modules ?? []),
     Role.find({}, { preset: 1, permissions: 1 }).limit(40).lean(),
     holdingOfViewer(viewer),
   ]);

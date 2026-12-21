@@ -692,12 +692,10 @@ function Places({
           {
             header: 'Student',
             cell: (r: Place) => (
-              <span className="grid min-w-40 gap-0.5">
-                <Link href={open(r.studentId)} scroll={false} className="font-medium hover:underline">
-                  {r.name}
-                </Link>
+              <Link href={open(r.studentId)} scroll={false} className="group grid min-w-40 gap-0.5">
+                <span className="font-medium group-hover:underline">{r.name}</span>
                 <span className="text-muted-foreground text-xs">{r.contact}</span>
-              </span>
+              </Link>
             ),
           },
           {

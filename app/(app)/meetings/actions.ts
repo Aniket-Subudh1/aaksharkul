@@ -58,7 +58,7 @@ export const findPeople = action({ input: FindPeople, can: 'member' }, async ({ 
       ? viewer.permissions.has('members.manage') || viewer.permissions.has('courses.manage')
       : scope === 'faculty'
         ? viewer.permissions.has('courses.create') || viewer.permissions.has('courses.manage')
-        : scope === 'students'
+        : scope === 'students' || scope === 'staff'
           ? viewer.permissions.has('tests.create') || viewer.permissions.has('tests.manage')
           : viewer.permissions.has('meetings.host');
   if (!allowed) throw new AppError('FORBIDDEN', 'You do not have access to this action.');

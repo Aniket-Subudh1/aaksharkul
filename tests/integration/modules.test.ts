@@ -126,7 +126,7 @@ describe('a workspace without a module', () => {
       ok: true,
       data: [{ id: String(w.teacher._id) }],
     });
-    expect(await findPeople({ q: w.teacher.email, scope: 'staff' })).toMatchObject({ code: 'FORBIDDEN' });
+    expect(await findPeople({ q: w.teacher.email, scope: 'all' })).toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('keeps a course’s quizzes apart from tests on their own', async () => {

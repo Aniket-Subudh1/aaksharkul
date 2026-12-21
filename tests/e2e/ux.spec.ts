@@ -1,5 +1,5 @@
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
-import { SCHOOL, idOf, signInWithId, typePassword } from './sign-in';
+import { SCHOOL, idOf, signInWithCode, signInWithId, typePassword } from './sign-in';
 
 // The rules of docs/04-UX.md that a machine can measure, on every page each role reaches from Home by its links and
 // menus, at the size of a laptop with a mouse and of a phone with a finger, and in every modal a page's buttons open. The words, the controls and the
@@ -11,8 +11,20 @@ const MAX_PAGES = 120;
 const MAX_MODALS = 8;
 // Allowed until the owner decides (PROGRESS.md): a student's record with the AI's explanation open is as long as the
 // explanation that was asked for.
-const ALLOWED: { rule: string; at: RegExp }[] = [{ rule: 'UX-22', at: /\/people\/:id\?explain/ }];
+const ALLOWED: { rule: string; at: RegExp }[] = [
+  { rule: 'UX-22', at: /\/people\/:id\?explain/ },
+  // A test's lobby (M04b, TP-04), first walked with a test open that asks for the rules to be read: its tick box "I
+  // have read the rules" stands open beside Start, and Start is under the device check, for a coding test on a laptop
+  // too (M20b Q10).
+  { rule: 'UX-01', at: /^\/(tests|courses\/:id\/assessments)\/:id( \(phone\))?$/ },
+  { rule: 'UX-21', at: /^\/(tests|courses\/:id\/assessments)\/:id( \(phone\))?$/ },
+  // What a workspace is for: choosing courses again has to name them.
+  { rule: 'AC-M20b-01', at: /^\/settings(\?section=workspace)? → Change$/ },
+];
 const SKIP = /^\/(api|switch|hop|logout)|\.(xlsx|csv|pdf|png)$|\/(room|print|sheet)$/;
+const MOCKS = 'http://sunday-mock-tests.localhost:3100';
+// AC-M20b-01: in a workspace made for tests alone, no page or modal says "course".
+const COURSE = /\bcourses?\b/i;
 
 type Finding = { at: string; rule: string; what: string };
 
@@ -130,7 +142,7 @@ async function settle(page: Page) {
 const pointer = (cdp: CDPSession, touch: boolean) =>
   cdp.send('Emulation.setTouchEmulationEnabled', touch ? { enabled: true, maxTouchPoints: 1 } : { enabled: false });
 
-async function check(page: Page, cdp: CDPSession, at: string, found: Finding[]) {
+async function check(page: Page, cdp: CDPSession, at: string, found: Finding[], unsaid: RegExp | null) {
   for (const [size, phone] of [
     [LAPTOP, false],
     [PHONE, true],
@@ -142,10 +154,19 @@ async function check(page: Page, cdp: CDPSession, at: string, found: Finding[]) 
     for (const [rule, what] of results) found.push({ at: `${at}${phone ? ' (phone)' : ''}`, rule, what });
   }
   await page.setViewportSize(LAPTOP);
+  if (!unsaid) return;
+  const text = await page.evaluate(() => document.body.innerText);
+  const said = unsaid.exec(text);
+  if (said)
+    found.push({
+      at,
+      rule: 'AC-M20b-01',
+      what: `"${text.slice(Math.max(0, said.index - 50), said.index + 30).replace(/\s+/g, ' ')}"`,
+    });
 }
 
 // Each kind of modal a page's buttons open, once: it is measured, Esc closes it and the cursor is back on its button.
-async function modals(page: Page, cdp: CDPSession, at: string, found: Finding[]) {
+async function modals(page: Page, cdp: CDPSession, at: string, found: Finding[], unsaid: RegExp | null) {
   const triggers = page.locator('[aria-haspopup=dialog]:visible');
   const open = page.locator('[role=dialog][data-state=open],[role=alertdialog][data-state=open]');
   const kinds = new Set<string>();
@@ -169,7 +190,7 @@ async function modals(page: Page, cdp: CDPSession, at: string, found: Finding[])
     )
       continue;
     await settle(page);
-    await check(page, cdp, `${at} → ${label}`, found);
+    await check(page, cdp, `${at} → ${label}`, found, unsaid);
     await page.keyboard.press('Escape');
     if (
       !(await dialog.waitFor({ state: 'hidden', timeout: 1_500 }).then(
@@ -189,7 +210,7 @@ async function modals(page: Page, cdp: CDPSession, at: string, found: Finding[])
   }
 }
 
-async function walk(page: Page, cdp: CDPSession, start: string) {
+async function walk(page: Page, cdp: CDPSession, start: string, unsaid: RegExp | null) {
   const found: Finding[] = [];
   const origin = new URL(start).origin;
   const queue = [start];
@@ -210,7 +231,7 @@ async function walk(page: Page, cdp: CDPSession, start: string) {
       found.push({ at, rule: 'not found', what: href });
       continue;
     }
-    await check(page, cdp, at, found);
+    await check(page, cdp, at, found, unsaid);
     const links = await page
       .locator('a[href]')
       .evaluateAll((as) => as.flatMap((a) => (a instanceof HTMLAnchorElement ? [a.href] : [])));
@@ -239,7 +260,7 @@ async function walk(page: Page, cdp: CDPSession, start: string) {
       if (url.origin === origin && !SKIP.test(url.pathname) && !done.has(next) && !queue.some((q) => shape(q) === next))
         queue.push(url.href);
     }
-    if (!at.includes('new=')) await modals(page, cdp, at, found);
+    if (!at.includes('new=')) await modals(page, cdp, at, found, unsaid);
   }
   return found.filter((f) => !ALLOWED.some((a) => f.rule === a.rule && a.at.test(f.at)));
 }
@@ -250,26 +271,49 @@ const byPassword = (email: string, home: RegExp, start: string) => async (page: 
   await page.waitForURL(home);
   return start;
 };
-const ROLES: [string, (page: Page) => Promise<string>][] = [
-  ['an admin', byPassword('admin@seed.example.test', /home/, '/home')],
-  ['a teacher', byPassword('faculty1@seed.example.test', /home/, '/home')],
-  ['a head of department', byPassword('hod@seed.example.test', /home/, '/home')],
+// Each role: how it signs in, the words its pages may not say, and where it goes afterwards, if it moved workspace.
+const ROLES: [string, (page: Page) => Promise<string>, RegExp | null, string?][] = [
+  ['an admin', byPassword('admin@seed.example.test', /home/, '/home'), null],
+  ['a teacher', byPassword('faculty1@seed.example.test', /home/, '/home'), null],
+  ['a head of department', byPassword('hod@seed.example.test', /home/, '/home'), null],
   [
     'a student',
     async (page) => {
       await signInWithId(page, idOf('student01@seed.example.test') ?? '');
       return `${SCHOOL}/home`;
     },
+    null,
   ],
-  ['the superadmin', byPassword('platform@seed.example.test', /platform|home/, '/platform')],
+  ['the superadmin', byPassword('platform@seed.example.test', /platform|home/, '/platform'), null],
+  // M20b: the seed's Sunday Mock Tests, made for tests alone.
+  [
+    'a teacher where there are only tests',
+    async (page) => {
+      await byPassword('faculty1@seed.example.test', /home/, '/home')(page);
+      await page.goto('/switch?w=sunday-mock-tests&next=/home');
+      await page.waitForURL(/\/home$/);
+      return '/home';
+    },
+    COURSE,
+    '/switch?w=demo-university&next=/home',
+  ],
+  [
+    'a student where there are only tests',
+    async (page) => {
+      await signInWithCode(page, 'student01@seed.example.test', MOCKS, 'Sunday Mock Tests');
+      return `${MOCKS}/home`;
+    },
+    COURSE,
+  ],
 ];
 
-for (const [role, enter] of ROLES) {
+for (const [role, enter, unsaid, leave] of ROLES) {
   test(`every screen ${role} reaches keeps the UX rules`, async ({ browser, baseURL }) => {
     test.setTimeout(900_000);
     const page = await (await browser.newContext({ hasTouch: true, baseURL })).newPage();
     const start = await enter(page);
-    const found = await walk(page, await page.context().newCDPSession(page), new URL(start, baseURL).href);
+    const found = await walk(page, await page.context().newCDPSession(page), new URL(start, baseURL).href, unsaid);
+    if (leave) await page.goto(leave);
     expect(found.map((f) => `${f.rule} · ${f.at} · ${f.what}`)).toEqual([]);
   });
 }

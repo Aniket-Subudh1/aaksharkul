@@ -3,9 +3,10 @@ import { isValidObjectId, type Types } from 'mongoose';
 import { requireViewer } from '@/lib/auth/session';
 import { holdingOfViewer } from '@/lib/data/people';
 import { db } from '@/lib/db';
-import { grantsOf } from '@/lib/domain/permissions';
+import { grantsOf, roleLine } from '@/lib/domain/permissions';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
+import type { ModuleKey } from '@/lib/schemas/modules';
 import { PRESET_KEYS, type Permission, type PresetKey } from '@/lib/schemas/permissions';
 
 // M19 T8 (J4, §7.4): the workspace's roles. A preset's permissions come from code, a custom role's from its own list;
@@ -34,10 +35,11 @@ const asRow = (
     permissions: string[];
   },
   people: number,
+  modules: readonly ModuleKey[],
 ): RoleRow => ({
   id: String(role._id),
   name: role.name,
-  description: role.description,
+  description: roleLine(role, modules),
   preset: role.preset ?? null,
   basedOn: role.basedOn ?? null,
   permissions: [...grantsOf([{ preset: role.preset, permissions: role.permissions }])],
@@ -49,7 +51,7 @@ const FIELDS = { name: 1, description: 1, preset: 1, basedOn: 1, permissions: 1 
 // Presets first in their order, then custom roles by name; a workspace has at most 31 (11 presets, 20 custom). The
 // people holding each are counted in one pass over the workspace's memberships.
 export async function listRoles(): Promise<RoleRow[]> {
-  await requireViewer('members.view');
+  const viewer = await requireViewer('members.view');
   await db();
   const [roles, held] = await Promise.all([
     Role.find({}, FIELDS).limit(40).lean(),
@@ -62,7 +64,7 @@ export async function listRoles(): Promise<RoleRow[]> {
   const peopleOf = new Map(held.map((h) => [String(h._id), h.people]));
   return roles
     .sort((a, b) => rank(a.preset) - rank(b.preset) || a.name.localeCompare(b.name))
-    .map((role) => asRow(role, peopleOf.get(String(role._id)) ?? 0));
+    .map((role) => asRow(role, peopleOf.get(String(role._id)) ?? 0, viewer.workspace?.modules ?? []));
 }
 
 // One role, for its side panel (`/people/roles?role=<id>`), and whether the viewer may change it: a role of the
@@ -77,7 +79,7 @@ export async function getRole(roleId: string): Promise<(RoleRow & { changeable: 
     holdingOfViewer(viewer),
   ]);
   if (!role) return null;
-  const row = asRow(role, people);
+  const row = asRow(role, people, viewer.workspace?.modules ?? []);
   const changeable =
     !row.preset &&
     viewer.permissions.has('roles.manage') &&

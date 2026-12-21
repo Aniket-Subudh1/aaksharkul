@@ -388,6 +388,35 @@ describe('finding students to give a test to (TST-02)', () => {
     await signInAs(student);
     expect(await findPeople({ q: 'Zubin', scope: 'students' })).toMatchObject({ code: 'FORBIDDEN' });
   });
+
+  // Found by the browser suite: the search for helpers asked for a host of meetings, which a workspace with only tests
+  // has none of.
+  it('finds colleagues, never students, for a test’s helpers where there are only tests', async () => {
+    const owner = await User.create({ name: 'Mock Owner', email: `mock-owner${++n}@example.test`, status: 'active' });
+    const made = await createWorkspaceFor(
+      { id: String(owner._id), name: owner.name, email: owner.email ?? '' },
+      `Only Tests ${n}`,
+      'individual',
+      String(owner._id),
+      'tests',
+    );
+    await withWorkspace(made.id, async () => {
+      for (const preset of ['teacher', 'student'] as const) {
+        const role = await Role.findOne({ preset }, { _id: 1 }).lean();
+        await Membership.create({
+          userId: newId(),
+          name: `Yamini Helper ${preset} ${n}`,
+          email: `yamini-${preset}${n}@example.test`,
+          roleIds: role ? [role._id] : [],
+          addedBy: owner._id,
+        });
+      }
+    });
+    await signInAs(owner);
+    const found = await findPeople({ q: `Yamini Helper ${n}`, scope: 'staff' });
+    expect(found).toMatchObject({ ok: true });
+    expect(found.ok && found.data.map((p) => p.name)).toEqual([`Yamini Helper teacher ${n}`]);
+  });
 });
 
 describe('who runs a test (TST-03)', () => {

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { loadViewer, type Viewer } from '@/lib/auth/session';
 import { workspacesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
+import { MOBILE_SESSION_SEC } from '@/lib/domain/session-age';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
 import { Batch } from '@/lib/models/batch';
@@ -15,10 +16,9 @@ import { redis } from '@/lib/queue';
 import { withWorkspace } from '@/lib/tenancy';
 
 // M16 (MOB-01): the student mobile app's session. A sealed bearer token instead of
-// the browser's cookie; it lives 12 h like the cookie and passes the same check (`loadViewer`: active account, current
-// sessionVersion), so "Sign out everywhere" and a password change end it too. Signing out one device puts its `jti` on
-// a Redis deny list until the token would have expired.
-const TTL_SEC = 60 * 60 * 12;
+// the browser's cookie; it lives 12 h (MOBILE_SESSION_SEC) and passes the same check (`loadViewer`: active account,
+// current sessionVersion), so "Sign out everywhere" and a password change end it too. Signing out one device puts its
+// `jti` on a Redis deny list until the token would have expired.
 
 const TokenData = z.object({
   purpose: z.literal('mobile'),
@@ -89,7 +89,7 @@ export async function startMobileSession(
   user: { id: string; sessionVersion: number },
   viewer: Viewer,
 ): Promise<MobileSession> {
-  const exp = Date.now() + TTL_SEC * 1000;
+  const exp = Date.now() + MOBILE_SESSION_SEC * 1000;
   if (!viewer.workspace) throw new Error(`signed-in user ${viewer.id} has no workspace`);
   const data: MobileToken = {
     purpose: 'mobile',
@@ -99,7 +99,7 @@ export async function startMobileSession(
     jti: crypto.randomUUID(),
     exp,
   };
-  const token = await sealData(data, { password: env().SESSION_PASSWORD, ttl: TTL_SEC });
+  const token = await sealData(data, { password: env().SESSION_PASSWORD, ttl: MOBILE_SESSION_SEC });
   return { token, expiresAt: new Date(exp).toISOString(), user: await getMe(viewer) };
 }
 
@@ -111,7 +111,7 @@ export async function readMobileToken(header: string): Promise<{ viewer: Viewer;
   const parsed = TokenData.safeParse(
     await unsealData(sealed, {
       password: env().SESSION_PASSWORD,
-      ttl: TTL_SEC,
+      ttl: MOBILE_SESSION_SEC,
       onUnsealError: (reason, error) => {
         if (reason !== 'expired') log.warn('mobile token rejected', { reason, error });
       },

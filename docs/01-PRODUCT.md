@@ -239,7 +239,7 @@ Fixed in code (`lib/schemas/permissions.ts`, M19), grouped by module, each with 
 | tests | `tests.create` | Create tests and share them |
 | tests | `tests.manage` | Run every test: change it, watch it, mark it, publish its results |
 | tests | `bank.manage` | Add and change questions in the shared question bank |
-| store | `store.manage` | Set prices, coupons and course pages |
+| store | `store.manage` | Set prices, coupons and the pages that sell |
 | store | `store.sales` | See sales and earnings |
 | store | `store.refund` | Give a student their money back |
 | store | `store.payouts` | Change the bank account that payouts go to |
@@ -272,6 +272,8 @@ Every workspace starts with the presets of its kind. Presets cannot be changed; 
 | Accounts | Looks after the sales | `store.sales`, `store.refund` | institute |
 | Dean | Oversees a school | `courses.view`, `reports.view`, `evaluation.view`, `engagement.view`, within their school | university |
 | Head of department | Runs a department | `courses.manage`, `reports.view`, `evaluation.view`, `engagement.view`, within their department | university |
+
+Where a workspace has no courses (M20b Q8), Teacher reads "Makes and runs tests" and Assistant "Helps with the tests they are added to".
 
 **Custom roles** (D6): a workspace with `roles.manage` copies a preset, names it, and ticks permissions from a list grouped by module (only modules that are on are listed). Permissions only add; a person with several roles has all their permissions; there are no deny rules; a workspace has at most 20 custom roles. This follows GitHub and Notion and avoids Moodle's hundreds of overridable capabilities. `product-and-usability-evidence.md` §7; `multi-tenant-architecture-and-roles.md` §3.
 

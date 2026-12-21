@@ -4,9 +4,11 @@ import { sealData } from 'iron-session';
 import mongoose, { Types } from 'mongoose';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
-import { ADDRESS_SESSION_SEC } from '@/lib/domain/session-age';
+import { ADDRESS_SESSION_SEC, MOBILE_SESSION_SEC } from '@/lib/domain/session-age';
 import { istDayKey } from '@/lib/domain/time';
 import { env } from '@/lib/env';
+import type { MobileToken } from '@/lib/mobile/session';
+import { Assessment } from '@/lib/models/assessment';
 import { Attendance } from '@/lib/models/attendance';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Batch } from '@/lib/models/batch';
@@ -14,6 +16,7 @@ import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Group } from '@/lib/models/group';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LiveSession } from '@/lib/models/live-session';
@@ -35,8 +38,14 @@ import { withWorkspace } from '@/lib/tenancy';
 // fortnight of daily engagement, an audit trail). With `--sessions <n>` it also writes the session cookies of n students
 // spread over every workspace, each for its workspace's address, to tests/load/.sessions.json, which the k6 scripts sign
 // in with. Run it on an empty local database whose name ends in `_load`, and nowhere else. None of this is real data.
-const { values } = parseArgs({ options: { sessions: { type: 'string' } } });
+//
+// M20b T11 (TST-08): `--exam <n>` gives a new test of 200 questions, open now, to a group of n students of the
+// University, and writes their student-app tokens to tests/load/.exam.json for tests/load/exam-start.js. Each run makes
+// a test of its own, so no run meets the attempts of the one before.
+const { values } = parseArgs({ options: { sessions: { type: 'string' }, exam: { type: 'string' } } });
 const SESSIONS = Number(values.sessions ?? 0);
+const EXAM = Number(values.exam ?? 0);
+const EXAM_QUESTIONS = 200;
 const SHAPE: { kind: WorkspaceKind; count: number; students: number }[] = [
   { kind: 'university', count: 1, students: 20_000 },
   { kind: 'institute', count: 20, students: 400 },
@@ -287,8 +296,8 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
 
 await db();
 const seeded = Boolean(await User.exists({ email: /^load-owner-/ }));
-if (seeded && SESSIONS === 0) {
-  console.error('This database already has the load data. Pass --sessions <n> to write session cookies again.');
+if (seeded && SESSIONS === 0 && EXAM === 0) {
+  console.error('This database already has the load data. Pass --sessions <n> or --exam <n>.');
   process.exit(1);
 }
 if (!seeded) {
@@ -337,5 +346,68 @@ if (SESSIONS > 0) {
   console.log(
     `tests/load/.sessions.json: ${Math.min(SESSIONS, sessions.length)} sessions over ${places.length} workspaces`,
   );
+}
+if (EXAM > 0) {
+  const university = await Workspace.findOne({ name: 'Load university 0' }, { _id: 1 }).lean();
+  const owner = await User.findOne({ email: 'load-owner-university-0@load.test' }, { _id: 1 }).lean();
+  if (!university || !owner) throw new Error('The load data has no University: run this script without --exam first.');
+  const workspace = String(university._id);
+  // A question as long as a real one, with four options of which the first is right.
+  const question = (n: number) => {
+    const options = [0, 1, 2, 3].map((k) => ({ _id: new Types.ObjectId(), text: `Option ${k + 1} of question ${n}` }));
+    const text = `Question ${n}: a block of mass m rests on a rough incline of angle θ. Which of these is the least force, along the incline, that starts it moving up the slope?`;
+    return {
+      _id: new Types.ObjectId(),
+      type: 'mcq',
+      prompt: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+      maxMarks: 4,
+      negativeMarks: 1,
+      options,
+      answer: { optionId: options[0]._id },
+    };
+  };
+  const exam = await withWorkspace(workspace, async () => {
+    const members = await Membership.find({ candidate: false, rollNo: { $exists: true } }, { userId: 1 })
+      .sort({ _id: 1 })
+      .limit(EXAM)
+      .lean();
+    const group =
+      (await Group.findOne({ name: 'Load exam batch' }, { _id: 1 }).lean()) ??
+      (await Group.create({ name: 'Load exam batch', createdBy: owner._id }));
+    await Membership.updateMany({ _id: { $in: members.map((m) => m._id) } }, { $addToSet: { groupIds: group._id } });
+    const opensAt = new Date(Date.now() - 60_000);
+    const test = await Assessment.create({
+      offeringId: null,
+      ownerIds: [owner._id],
+      mode: 'written_test',
+      title: `Load exam ${opensAt.toISOString()}`,
+      opensAt,
+      closesAt: new Date(opensAt.getTime() + 3 * 3_600_000),
+      durationMin: 60,
+      status: 'published',
+      maxMarks: EXAM_QUESTIONS * 4,
+      items: Array.from({ length: EXAM_QUESTIONS }, (_, n) => question(n + 1)),
+      givenTo: { groupIds: [group._id] },
+      createdBy: owner._id,
+    });
+    return { id: String(test._id), userIds: members.map((m) => m.userId) };
+  });
+  // Each token sealed as signing in to the app seals it (lib/mobile/session.ts), as the cookies above are.
+  const accounts = await User.find({ _id: { $in: exam.userIds } }, { sessionVersion: 1 }).lean();
+  const tokens = await Promise.all(
+    accounts.map((account) => {
+      const token: MobileToken = {
+        purpose: 'mobile',
+        uid: String(account._id),
+        sv: account.sessionVersion,
+        ws: workspace,
+        jti: crypto.randomUUID(),
+        exp: Date.now() + MOBILE_SESSION_SEC * 1000,
+      };
+      return sealData(token, { password: env().SESSION_PASSWORD, ttl: MOBILE_SESSION_SEC });
+    }),
+  );
+  writeFileSync('tests/load/.exam.json', JSON.stringify({ assessmentId: exam.id, tokens }));
+  console.log(`tests/load/.exam.json: test ${exam.id}, ${EXAM_QUESTIONS} questions, ${tokens.length} students`);
 }
 await mongoose.disconnect();

@@ -943,8 +943,9 @@ await withWorkspace(String(club._id), async () => {
 });
 
 // M20b (TST-01, TST-04, TST-07; J1, J4, J6): a workspace that only runs tests, faculty1's own. Two groups, student01 in
-// the morning one and student02 in the evening one; three mock tests in a published series given to the morning group:
+// the morning one and student04 in the evening one; three mock tests in a published series given to the morning group:
 // the first with its results out and one question put right, the second open for a week, the third next week.
+// student02 stays a student of one school, as the sign-in of M19 J12 needs.
 const MOCKS = 'sunday-mock-tests';
 const maker = clubPerson('faculty1');
 if (!(await Workspace.exists({ slug: MOCKS }))) {
@@ -962,8 +963,8 @@ await withWorkspace(String(mocks._id), async () => {
   const studentRole = found(await Role.findOne({ preset: 'student' }, { _id: 1 }).lean(), 'role student');
   const taker = clubPerson('student01');
   const other = found(
-    await User.findOne({ email: 'student02@seed.example.test' }, { name: 1, email: 1 }).lean(),
-    'account student02',
+    await User.findOne({ email: 'student04@seed.example.test' }, { name: 1, email: 1 }).lean(),
+    'account student04',
   );
   const morning = found(
     await upsert(Group, { name: 'Morning batch' }, { name: 'Morning batch', createdBy: maker._id }),
@@ -984,6 +985,19 @@ await withWorkspace(String(mocks._id), async () => {
       { userId, name, email, roleIds: [studentRole._id], groupIds: [group._id], addedBy: maker._id },
     );
   }
+  // AC-M20b-04: faculty2 teaches here, to help with a test faculty1 made, and Anil Admin (seeded with a password only)
+  // runs every test with them.
+  const colleagues = await User.find(
+    { email: { $in: ['faculty2@seed.example.test', 'admin@seed.example.test'] } },
+    { name: 1, email: 1 },
+  ).lean();
+  for (const { _id: userId, name, email } of colleagues) {
+    const preset = email === 'admin@seed.example.test' ? 'admin' : 'teacher';
+    const role = found(await Role.findOne({ preset }, { _id: 1 }).lean(), `role ${preset}`);
+    await upsert(Membership, { userId }, { userId, name, email, roleIds: [role._id], addedBy: maker._id });
+  }
+  // As in the club: the university stays the workspace everyone used last, where the other specs expect them.
+  await Membership.updateMany({}, { $set: { lastUsedAt: new Date('2026-07-01T00:00:00+05:30') } });
   const question = (n: number) => {
     const [right, wrong] = [new Types.ObjectId(), new Types.ObjectId()];
     return {

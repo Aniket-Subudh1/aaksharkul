@@ -15,7 +15,8 @@ import { SidePanel } from '@/components/side-panel';
 import { Button } from '@/components/ui/button';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { getRole, listRoles, type RoleRow } from '@/lib/data/roles';
-import { grantsOf, permissionGroups, presetsOf } from '@/lib/domain/permissions';
+import { aboutCourses } from '@/lib/domain/modules';
+import { grantsOf, permissionGroups, presetsOf, roleLine } from '@/lib/domain/permissions';
 import { objectId } from '@/lib/schemas/common';
 import { MODULE_KEYS, type ModuleKey } from '@/lib/schemas/modules';
 import { PERMISSIONS, PRESETS } from '@/lib/schemas/permissions';
@@ -114,16 +115,21 @@ function startsFor(viewer: Viewer): Start[] {
     .map((key) => ({
       key,
       name: PRESETS[key].name,
-      line: PRESETS[key].line,
+      line: roleLine({ preset: key, description: '' }, modulesOf(viewer)),
       permissions: [...grantsOf([{ preset: key, permissions: [] }])].filter((p) => viewer.permissions.has(p)),
     }));
 }
 
 function RolePanel({ role, viewer }: { role: RoleRow & { changeable: boolean }; viewer: Viewer }) {
   const on = new Set(modulesOf(viewer));
+  // M20b (Q8): where there are no courses, what the role could do in them is not shown; it comes back with them.
   const groups = permissionGroups(MODULE_KEYS)
     .map((group) => ({ ...group, permissions: group.permissions.filter((p) => role.permissions.includes(p.key)) }))
-    .filter((group) => group.permissions.length > 0);
+    .filter(
+      (group) =>
+        group.permissions.length > 0 &&
+        (on.has('courses') || !aboutCourses(group.permissions.map((p) => PERMISSIONS[p.key].module))),
+    );
   return (
     <>
       <p className="text-sm">

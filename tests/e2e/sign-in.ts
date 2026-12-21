@@ -54,15 +54,15 @@ export async function newBrowserCode(to: string, since: number): Promise<string>
   return code ?? '';
 }
 
-// The code a student is e-mailed at a school's address.
-export async function addressCode(to: string, school: string): Promise<string> {
+// The code a student is e-mailed at a school's address; `since` passes over the codes of an earlier sign-in there.
+export async function addressCode(to: string, school: string, since = 0): Promise<string> {
   let code: string | undefined;
   await expect
     .poll(
       async () => {
         const { messages } = Messages.parse(await (await fetch(`${MAILPIT}/api/v1/messages`)).json());
         code = messages
-          .find((m) => m.To.some((t) => t.Address === to))
+          .find((m) => Date.parse(m.Created) >= since && m.To.some((t) => t.Address === to))
           ?.Subject.match(new RegExp(`^(\\d{6}) is your code for ${school}$`))?.[1];
         return code;
       },
@@ -70,6 +70,17 @@ export async function addressCode(to: string, school: string): Promise<string> {
     )
     .toBeTruthy();
   return code ?? '';
+}
+
+// How a student without an ID signs in at a school's address (`at`): with a code e-mailed to them.
+export async function signInWithCode(page: Page, email: string, at: string, school: string) {
+  const since = Date.now() - 1_000;
+  await page.goto(`${at}/login`);
+  await page.getByLabel('E-mail', { exact: true }).fill(email);
+  await page.getByRole('button', { name: 'Send me a code' }).click();
+  await page.getByLabel('Code', { exact: true }).fill(await addressCode(email, school, since));
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(`${at}/home`);
 }
 
 // The code someone signing up is e-mailed.

@@ -162,9 +162,10 @@ export const SaveMeeting = z
   })
   .refine((m) => m.endTime > m.startTime, { path: ['endTime'], message: 'End after the start.' });
 export const MeetingRef = z.object({ meetingId: objectId });
-// The people picker's search: an email or roll number, or words of a name; among everyone the viewer may invite, staff
-// only (co-hosts), or faculty only (an offering's faculty).
-// M20b: 'students', the students of the workspace, for whoever gives tests to them.
+// The people picker's search: an email or roll number, or words of a name; among everyone the viewer may invite, or
+// faculty only (an offering's faculty).
+// M20b: 'students', the students of the workspace, for whoever gives tests to them; 'staff', everyone who works here,
+// for a test's helpers.
 export const PEOPLE_SCOPES = ['all', 'staff', 'faculty', 'heir', 'students'] as const;
 export const FindPeople = z.object({
   q: z.string().trim().min(2, 'Type at least two letters.').max(80),
