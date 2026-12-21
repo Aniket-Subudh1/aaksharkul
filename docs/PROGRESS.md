@@ -2240,3 +2240,33 @@ Asked by Aniket: "yes for q5 and q10 research and add the best stuff".
 - `npm run check` → exit 0 (962 tests); `npm run build` → exit 0; `npm run check:bundle` → clean. `npm run test:integration` was not run: no server code changed.
 - Not run again: the rest of the browser suite, which nothing here touches.
 - A person checks: a test's lobby on a phone and a laptop, a proctored one with the camera among them; **Start**, **Cancel**, and starting without the tick.
+
+### 2026-12-22 · A test opens in a tab of its own · Claude Code
+
+Asked by Aniket: "when clicked on start button it should open a new window for test".
+
+**Created**
+- **Start quiz** (or the kind's name) in the window **Start** opens now opens the test in a new tab, one per test (`test-<id>`), as a live class opens its room; the lobby stays, says "Your quiz is open in a new tab." and is read again, so it shows **Continue**. **Continue** is a link to the running attempt in that same tab: pressed while the test is open, it goes back to it instead of opening a second.
+- `startAttempt` answers `{ next: <the runner> }` instead of sending the browser there, for both a new attempt and a running one. The app's route takes the answer (`unwrap`) instead of catching the redirect; nothing else called it.
+- `ActionForm` and `FormDialog` take `newWindow`, a window's name: the press opens the window, since a browser lets only a press open one; the answer's `next` then opens in it; a refusal closes it again; where windows are blocked `next` opens in the same tab.
+- Found by the student's walk on the way, as the suite's data grew to 13 tests in Programming in C: a student's list of assessments (a course's tab, Records and Tests) was 2.2 phone screens, a table squeezed to 360 px with **Due** wrapped over five lines and the status, marks and **Open** cut off at the edge. On a phone each row is now a card of two lines, as People's rows are (`DataTable`'s `cards`): the test and its button, then when it is due and how the student stands, with their marks once out. The kind, time and marks under the title, and the exact date under **Due**, show from 640 px; the test's own page has them all. 1.74 screens with ten rows.
+- Tests: the integration tests that expected the redirect expect the answer (`assessments`, `build`, `code`, `hop`, `proctoring`, `results`, `tests`, `tests-own`); the six browser specs that start a test follow it into its tab (`assessments`, `code`, `proctoring`, `results`, `simple-course`, `tests`).
+
+**Not done** — none.
+
+**Assumptions**
+- "A new window" was taken as a new tab, the way the browser opens one and the way a live class opens its room. A separate window without the browser's bar is one word more (`popup`) where it is opened.
+
+**Open questions** — none new.
+
+**Files** — `app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions.ts`, `app/api/mobile/v1/assessments/[assessmentId]/attempts/route.ts`, `components/{action-form,form-dialog,assessment-overview,assessment-lists}.tsx`, `tests/integration/{assessments,build,code,hop,proctoring,results,tests,tests-own}.test.ts`, `tests/e2e/{assessments,code,proctoring,results,simple-course,tests}.spec.ts`, this file.
+
+**Verification**
+- `npx tsc --noEmit` and ESLint on the changed files → clean.
+- `npm run build:e2e` → exit 0, then on the data earlier runs left in `lms_e2e`, with Redis, Mailpit and MinIO on this laptop:
+  - `npx playwright test tests/e2e/{assessments,code,proctoring,results,tests}.spec.ts` → 5 passed (1.8 min), each following its test into the new tab.
+  - `npx playwright test tests/e2e/simple-course.spec.ts -g "students come by e-mail"` → 1 passed.
+  - `npx playwright test tests/e2e/ux.spec.ts -g "every screen a student"` → 1 failed, 1 passed: "UX-22 · /courses/:id/assessments (phone) · 2.2 screens tall", the list above. After the cards, measured with a throwaway spec (deleted) as student01 at 360×800: 2.14 → 1.98 with the cards, 1.74 with the line under the title folded away; screenshots looked at. Built again, the same walks → 2 passed (56 s).
+- `npm run test:integration` → 701 passed; `npm run check` → exit 0 (962 tests, the two known warnings); `npm run build` → exit 0; `npm run check:bundle` → clean.
+- Not run again: the rest of the browser suite.
+- A person checks, on a laptop and a phone: Start opens the test in a new tab and the lobby then shows Continue, which goes back to that tab; with the browser's pop-ups blocked, the test opens in the same tab; a student's list of assessments on a phone.

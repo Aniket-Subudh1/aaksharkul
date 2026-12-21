@@ -266,8 +266,9 @@ describe('handing in on a shared computer (J13)', () => {
     });
     await TestGrant.create({ assessmentId: test._id, userId: student._id, linkId: newId(), grantedAt: new Date() });
     await signInAtAddress(student, slug, { shared: true });
-    await expect(startAttempt({ assessmentId: String(test._id), agree: 'true' })).rejects.toMatchObject({
-      digest: expect.stringContaining(`;/tests/${String(test._id)}/attempt;`),
+    expect(await startAttempt({ assessmentId: String(test._id), agree: 'true' })).toMatchObject({
+      ok: true,
+      data: { next: `/tests/${String(test._id)}/attempt` },
     });
     const attempt = await Submission.findOne({ assessmentId: test._id, studentId: student._id }).lean();
     const handed = await submitAttempt({ submissionId: String(attempt?._id) });

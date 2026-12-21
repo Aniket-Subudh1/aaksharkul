@@ -128,8 +128,9 @@ async function bankQuestion(w: World, difficulty: 'easy' | 'medium' | 'hard', to
 }
 
 async function started(aid: string) {
-  await expect(startAttempt({ assessmentId: aid, agree: 'true' })).rejects.toMatchObject({
-    digest: expect.stringContaining('/attempt'),
+  expect(await startAttempt({ assessmentId: aid, agree: 'true' })).toMatchObject({
+    ok: true,
+    data: { next: expect.stringContaining('/attempt') },
   });
 }
 

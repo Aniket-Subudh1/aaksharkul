@@ -225,8 +225,9 @@ describe('who takes a test (TST-02)', () => {
     const batch = await group('Batch', early, late);
     await Assessment.updateOne({ _id: test._id }, { $set: { 'givenTo.groupIds': [batch._id] } });
     await signInAs(late);
-    await expect(startAttempt({ assessmentId: aid, agree: 'true' })).rejects.toMatchObject({
-      digest: expect.stringContaining('/attempt'),
+    expect(await startAttempt({ assessmentId: aid, agree: 'true' })).toMatchObject({
+      ok: true,
+      data: { next: expect.stringContaining('/attempt') },
     });
     const attempt = await Submission.findOne({ assessmentId: test._id, studentId: late._id }).lean();
     await expect(submitAttempt({ submissionId: String(attempt?._id) })).rejects.toMatchObject({
@@ -478,8 +479,9 @@ describe('who runs a test (TST-03)', () => {
     });
     await giveTest({ assessmentId: aid, to: 'chosen', 'userIds[]': [userIdOf(student)] });
     await signInAs(student);
-    await expect(startAttempt({ assessmentId: aid, agree: 'true' })).rejects.toMatchObject({
-      digest: expect.stringContaining('/attempt'),
+    expect(await startAttempt({ assessmentId: aid, agree: 'true' })).toMatchObject({
+      ok: true,
+      data: { next: expect.stringContaining('/attempt') },
     });
     const attempt = await Submission.findOne({ assessmentId: test._id, studentId: student._id }).lean();
     const submissionId = String(attempt?._id);
@@ -1026,14 +1028,14 @@ describe('a second chance (TST-06)', () => {
   // A time as the form sends it: India's, to the minute.
   const ist = (date: Date) => new Date(date.getTime() + 330 * 60_000).toISOString().slice(0, 16);
   const start = (aid: string) => startAttempt({ assessmentId: aid, agree: 'true' });
-  const STARTED = { digest: expect.stringContaining('/attempt') };
+  const STARTED = { ok: true, data: { next: expect.stringContaining('/attempt') } };
   const attemptsOf = (test: { _id: Types.ObjectId }, student: { _id: Types.ObjectId }) =>
     Submission.find({ assessmentId: test._id, studentId: student._id }, { attemptNo: 1, chanceId: 1, deadlineAt: 1 })
       .sort({ attemptNo: 1 })
       .lean();
   const takes = async (student: Parameters<typeof signInAs>[0], test: { _id: Types.ObjectId }) => {
     await signInAs(student);
-    await expect(start(String(test._id))).rejects.toMatchObject(STARTED);
+    expect(await start(String(test._id))).toMatchObject(STARTED);
     const attempt = (await attemptsOf(test, student)).at(-1);
     await expect(submitAttempt({ submissionId: String(attempt?._id) })).rejects.toMatchObject({
       digest: expect.any(String),

@@ -99,7 +99,7 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
   await expect(faculty.getByRole('link', { name: /Hand-ins/ })).toBeVisible();
 
   // T5: the student starts; autosave survives a reload; the attempt is handed in.
-  const student = await signedIn(browser, 'student01@seed.example.test');
+  let student = await signedIn(browser, 'student01@seed.example.test');
   await student.getByRole('link', { name: QUIZ }).click();
   // M04b "Lobby B": the device check, then the rules to accept before Start.
   await expect(student.getByRole('heading', { name: 'Device check' })).toBeVisible();
@@ -108,7 +108,10 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
     .getByRole('dialog')
     .getByRole('checkbox', { name: /I have read the rules/ })
     .check();
+  const opened = student.waitForEvent('popup');
   await student.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
+  // The test opens in a tab of its own.
+  student = await opened;
   await expect(student).toHaveURL(/\/attempt$/);
   // "Runner A" (M04b): one question at a time, in this attempt's shuffled order; each is answered as it comes.
   const answers: Record<string, () => Promise<void>> = {

@@ -55,7 +55,7 @@ const isExpired = (attempt: { deadlineAt: Date }, now: Date) =>
 // unique attempt number taken and resumes the first one. M04b: the attempt keeps its own paper (drawn from the bank
 // where sections say so), opens the first section, and gets the person's extra time. M20b (TST-05, TST-08): the paper
 // is the test's, kept once and read from memory; the attempt names its questions, and nothing is written that two
-// students share.
+// students share. It answers where the attempt runs: the lobby opens it in a tab of its own (M20b Q10).
 export const startAttempt = action({ input: StartAttempt, can: 'member' }, async ({ assessmentId, agree }, viewer) => {
   const { offeringId, given, chanceOnly } = await requireTake(viewer, assessmentId);
   const assessment = await Assessment.findOne(
@@ -154,7 +154,7 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
       if (!isDuplicateKey(error)) throw error;
     }
   }
-  redirect(runner);
+  return { next: runner };
 });
 
 // The running attempt of this viewer: handed in instead when its time is up (AC-M04-03).

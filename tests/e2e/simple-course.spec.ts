@@ -288,7 +288,7 @@ test('students come by e-mail, from a spreadsheet and by the join link; one fini
   const old = await link();
   await add.getByRole('switch', { name: /Join link on/ }).click();
   await expect(add.getByText('Nobody can join with the link.')).toBeVisible();
-  const visitor = await (await browser.newContext()).newPage();
+  let visitor = await (await browser.newContext()).newPage();
   await visitor.goto(old);
   await expect(visitor.getByText('This link is turned off. Ask your teacher for a new one.')).toBeVisible();
   await add.getByRole('switch', { name: /Join link on/ }).click();
@@ -334,7 +334,10 @@ test('students come by e-mail, from a spreadsheet and by the join link; one fini
     .getByRole('dialog')
     .getByRole('checkbox', { name: /I have read the rules/ })
     .check();
+  const opened = visitor.waitForEvent('popup');
   await visitor.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
+  // The test opens in a tab of its own.
+  visitor = await opened;
   await visitor.getByRole('textbox', { name: /How many greetings/ }).fill('4');
   await visitor.getByRole('button', { name: 'Review answers' }).click();
   await visitor.getByRole('button', { name: 'Hand in now' }).click();

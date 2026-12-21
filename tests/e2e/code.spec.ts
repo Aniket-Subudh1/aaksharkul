@@ -58,14 +58,17 @@ test('a teacher sets a code question; a student runs the sample test and hands i
   await faculty.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
   await expect(faculty.getByRole('link', { name: /Hand-ins/ })).toBeVisible();
 
-  const student = await signedIn(browser, 'student04@seed.example.test');
+  let student = await signedIn(browser, 'student04@seed.example.test');
   await student.getByRole('link', { name: TEST }).click();
   await student.getByRole('button', { name: 'Start coding test' }).click();
   await student
     .getByRole('dialog')
     .getByRole('checkbox', { name: /I have read the rules/ })
     .check();
+  const opened = student.waitForEvent('popup');
   await student.getByRole('dialog').getByRole('button', { name: 'Start coding test' }).click();
+  // The test opens in a tab of its own.
+  student = await opened;
   await expect(student).toHaveURL(/\/attempt$/);
   await expect(student.getByText('· 1 hidden test', { exact: false })).toBeVisible();
   // TP-09 (mock-up B3): the editor, the runs left and the sample test.

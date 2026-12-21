@@ -53,7 +53,7 @@ export function Due({ row, now }: { row: AssessmentSummary; now: Date }) {
       <span className={row.state === 'open' || row.state === 'late' ? 'text-warning font-medium' : undefined}>
         {first}
       </span>
-      <span className="text-muted-foreground text-xs">{second}</span>
+      <span className="text-muted-foreground text-xs max-sm:hidden">{second}</span>
     </span>
   );
 }
@@ -78,9 +78,12 @@ export function StudentList({
   empty: string;
 }) {
   const now = new Date();
+  // On a phone each row is a card of two lines: the test and its button, then when it is due and how you stand, with
+  // your marks once they are out. Its kind, time and marks are on its own page.
   return (
     <DataTable
       bare
+      cards
       columns={[
         {
           header: 'Assessment',
@@ -89,7 +92,7 @@ export function StudentList({
               <Link href={`${base}/${row.id}`} className="inline-flex min-h-6 items-center font-medium hover:underline">
                 {row.title}
               </Link>
-              <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs max-sm:hidden">
                 <ModeChip mode={row.mode} />
                 {row.durationMin ? `${formatDuration(row.durationMin * 60)} · ` : ''}
                 {row.maxMarks} marks
@@ -100,15 +103,24 @@ export function StudentList({
         { header: 'Due', cell: (row: Row) => <Due row={row} now={now} /> },
         {
           header: 'You',
+          className: 'max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-end',
           cell: (row: Row) =>
             row.state === 'upcoming' ? (
               <span className="text-muted-foreground">—</span>
             ) : (
-              <Badge variant={statusTone(row.mine.status)}>{YOU[row.mine.status]}</Badge>
+              <span className="flex items-center gap-2">
+                <Badge variant={statusTone(row.mine.status)}>{YOU[row.mine.status]}</Badge>
+                {row.mine.counted !== null && (
+                  <b className="font-semibold whitespace-nowrap tabular-nums sm:hidden">
+                    {row.mine.counted} / {row.maxMarks}
+                  </b>
+                )}
+              </span>
             ),
         },
         {
           header: 'Marks',
+          className: 'max-sm:hidden',
           cell: (row: Row) =>
             row.mine.counted === null ? (
               <span className="text-muted-foreground">—</span>
@@ -120,7 +132,7 @@ export function StudentList({
         },
         {
           header: '',
-          className: 'w-24',
+          className: 'w-24 max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-self-end',
           cell: (row: Row) => (
             <Button asChild variant="outline" size="sm">
               <Link href={`${base}/${row.id}`}>

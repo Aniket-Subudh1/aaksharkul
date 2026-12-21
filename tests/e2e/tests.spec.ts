@@ -93,7 +93,7 @@ test('staff share a standalone test with guests; a guest registers by email code
   const url = await faculty.getByText(/\/t\/[\w-]{24}$/).innerText();
 
   // TP-03: the guest registers with name and email, and confirms the emailed code.
-  const guest = await (await browser.newContext()).newPage();
+  let guest = await (await browser.newContext()).newPage();
   await guest.goto(url);
   await expect(guest.getByRole('heading', { name: TEST })).toBeVisible();
   await field(guest, 'Access code').fill('CSE-26');
@@ -116,7 +116,10 @@ test('staff share a standalone test with guests; a guest registers by email code
     .getByRole('dialog')
     .getByRole('checkbox', { name: /I have read the rules/ })
     .check();
+  const opened = guest.waitForEvent('popup');
   await guest.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
+  // The test opens in a tab of its own.
+  guest = await opened;
   await expect(guest).toHaveURL(/\/tests\/[a-f\d]{24}\/attempt$/);
   await guest.getByText('_total', { exact: true }).click();
   await expect(guest.getByText('Saved', { exact: true }).first()).toBeVisible({ timeout: 15_000 });

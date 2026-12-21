@@ -89,14 +89,17 @@ test('a quiz shows each person their marks at once, with answers and a band; the
   await faculty.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
   await expect(faculty.getByRole('link', { name: /Hand-ins/ })).toBeVisible();
 
-  const student = await signedIn(browser, 'student07@seed.example.test');
+  let student = await signedIn(browser, 'student07@seed.example.test');
   await student.getByRole('link', { name: QUIZ }).click();
   await student.getByRole('button', { name: 'Start quiz' }).click();
   await student
     .getByRole('dialog')
     .getByRole('checkbox', { name: /I have read the rules/ })
     .check();
+  const opened = student.waitForEvent('popup');
   await student.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
+  // The test opens in a tab of its own.
+  student = await opened;
   await expect(student).toHaveURL(/\/attempt$/);
   await student.getByText('Inorder', { exact: true }).click();
   await expect(student.getByText('Saved', { exact: true }).first()).toBeVisible({ timeout: 15_000 });

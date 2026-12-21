@@ -178,9 +178,10 @@ async function quiz(w: World, over: Record<string, unknown> = {}) {
 
 async function started(w: World, aid: string, who = w.student) {
   await signInAs(who);
-  await expect(startAttempt({ assessmentId: aid, agree: 'true' })).rejects.toMatchObject(
-    redirectsTo(`/courses/${w.offeringId}/assessments/${aid}/attempt`),
-  );
+  expect(await startAttempt({ assessmentId: aid, agree: 'true' })).toMatchObject({
+    ok: true,
+    data: { next: `/courses/${w.offeringId}/assessments/${aid}/attempt` },
+  });
   const attempt = await Submission.findOne({ assessmentId: aid, studentId: who._id, status: 'in_progress' }).lean();
   if (!attempt) throw new Error('no attempt');
   return String(attempt._id);

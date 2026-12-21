@@ -156,8 +156,9 @@ async function take(
   written: number,
 ) {
   await signInAs(who);
-  await expect(startAttempt({ assessmentId: w.aid, agree: 'true' })).rejects.toMatchObject({
-    digest: expect.stringContaining('/attempt'),
+  expect(await startAttempt({ assessmentId: w.aid, agree: 'true' })).toMatchObject({
+    ok: true,
+    data: { next: expect.stringContaining('/attempt') },
   });
   const sid = String((await Submission.findOne({ assessmentId: w.aid, studentId: who._id }).lean())?._id);
   await saveAnswer({ submissionId: sid, itemId: w.q.q1, answer: { type: 'mcq', optionId: answers.q1 } });

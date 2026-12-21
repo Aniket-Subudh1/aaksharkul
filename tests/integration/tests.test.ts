@@ -490,9 +490,10 @@ describe('a standalone test, start to finish', () => {
     const candidate = await makeUser({ candidate: true, email: `c${newId().toHexString()}@gmail.com` });
     await TestGrant.create({ assessmentId: aid, userId: candidate._id, linkId: newId(), grantedAt: new Date() });
     await signInAs(candidate);
-    await expect(startAttempt({ assessmentId: aid, agree: 'true' })).rejects.toMatchObject(
-      redirectsTo(`/tests/${aid}/attempt`),
-    );
+    expect(await startAttempt({ assessmentId: aid, agree: 'true' })).toMatchObject({
+      ok: true,
+      data: { next: `/tests/${aid}/attempt` },
+    });
     const attempt = await Submission.findOne({ assessmentId: aid, studentId: candidate._id }).lean();
     expect(attempt).toMatchObject({ offeringId: null, status: 'in_progress' });
     const submissionId = String(attempt?._id);

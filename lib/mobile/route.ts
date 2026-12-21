@@ -110,7 +110,7 @@ export function unwrap<T>(result: ActionResult<T>): T {
   return result.data;
 }
 
-// For the web actions that end in redirect() (start an attempt, hand it in, open a test link): runs one, and answers
+// For the web actions that end in redirect() (hand an attempt in, open a test link): runs one, and answers
 // where it would have sent the browser, or null when it did not redirect.
 export async function redirectOf<T>(work: () => Promise<ActionResult<T>>): Promise<string | null> {
   try {

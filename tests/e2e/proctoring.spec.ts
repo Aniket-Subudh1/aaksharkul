@@ -63,7 +63,7 @@ test('a teacher proctors a quiz; leaving full screen is a warning the monitor se
   await expect(faculty.getByRole('link', { name: /Live monitor/ })).toBeVisible();
 
   // The lobby says what is watched and checks that this browser can go full screen.
-  const student = await signedIn(browser, 'student03@seed.example.test');
+  let student = await signedIn(browser, 'student03@seed.example.test');
   await student.getByRole('link', { name: QUIZ }).click();
   await expect(student.getByText('This test is proctored.', { exact: false })).toBeVisible();
   await expect(student.getByText('3 of 3 ready')).toBeVisible({ timeout: 15_000 });
@@ -72,7 +72,10 @@ test('a teacher proctors a quiz; leaving full screen is a warning the monitor se
     .getByRole('dialog')
     .getByRole('checkbox', { name: /I have read the rules/ })
     .check();
+  const opened = student.waitForEvent('popup');
   await student.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
+  // The test opens in a tab of its own.
+  student = await opened;
   await expect(student).toHaveURL(/\/attempt$/);
 
   // The test waits in full screen; leaving it is serious warning 1 of 3.

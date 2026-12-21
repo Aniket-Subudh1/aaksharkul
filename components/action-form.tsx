@@ -106,6 +106,7 @@ export function ActionForm({
   replaceOnSuccess = false,
   keepValues = false,
   onNext,
+  newWindow,
   onSuccess,
   onPendingChange,
   onStep,
@@ -131,6 +132,9 @@ export function ActionForm({
   keepValues?: boolean;
   // A step before the last (UX-05): the button checks the fields shown and goes on instead of sending the form.
   onNext?: () => void;
+  // The name of the window the answer's `next` opens in. The press opens it, since a browser lets only a press open
+  // one; a refusal closes it again, and where windows are blocked `next` opens here.
+  newWindow?: string;
   onSuccess?: (data: unknown) => void;
   onPendingChange?: (pending: boolean) => void;
   // Goes back to the step of a modal that holds a value the server refused.
@@ -141,13 +145,17 @@ export function ActionForm({
   children?: ReactNode;
 }) {
   const form = useRef<HTMLFormElement>(null);
+  const opened = useRef<Window | null>(null);
   const showUndo = useUndo();
   // What the form found itself, and the server's answers the person has started to put right since.
   const [found, setFound] = useState<Errors>({});
   const [changed, setChanged] = useState<readonly string[]>([]);
   const [state, formAction, pending] = useActionState<Result, FormData>(async (_prev, fd) => {
     const result = await action(fd);
+    const away = opened.current;
+    opened.current = null;
     setChanged([]);
+    if (!result.ok) away?.close();
     if (result.ok) {
       if (!keepValues) form.current?.reset();
       onSuccess?.(result.data);
@@ -155,7 +163,8 @@ export function ActionForm({
       // Without a caller that handles it (FormDialog), `next` opens as a page load of its own: entering a workspace
       // (M19) must not reuse anything the browser or the action's own request read before.
       const next = nextOf(result.data);
-      if (next && !onSuccess) window.location.assign(next);
+      if (next && newWindow) (away ?? window).location.assign(next);
+      else if (next && !onSuccess) window.location.assign(next);
     }
     return result;
   }, null);
@@ -250,6 +259,7 @@ export function ActionForm({
         // The button that submitted the form posts its own name and value (M04: "Save and open the next").
         const submitter = event.nativeEvent instanceof SubmitEvent ? event.nativeEvent.submitter : null;
         const fd = bodyOf({}, new FormData(event.currentTarget, submitter));
+        if (newWindow) opened.current = window.open('', newWindow);
         startTransition(() => formAction(fd));
       }}
       className="grid gap-5"

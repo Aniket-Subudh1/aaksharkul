@@ -124,8 +124,9 @@ type World = Awaited<ReturnType<typeof world>>;
 // Starts an attempt as `who` and returns its id.
 async function start(w: World, who: { _id: Types.ObjectId; sessionVersion: number }) {
   await signInAs(who);
-  await expect(startAttempt({ assessmentId: w.aid, agree: 'true' })).rejects.toMatchObject({
-    digest: expect.stringContaining('/attempt'),
+  expect(await startAttempt({ assessmentId: w.aid, agree: 'true' })).toMatchObject({
+    ok: true,
+    data: { next: expect.stringContaining('/attempt') },
   });
   const attempt = await Submission.findOne({ assessmentId: w.aid, studentId: who._id }).lean();
   return String(attempt?._id);
@@ -188,8 +189,9 @@ describe('proctoring settings (TP-08)', () => {
     expect(await Submission.countDocuments({ assessmentId: w.aid })).toBe(0);
     await start(w, w.student);
     // Continuing the running attempt asks nothing.
-    await expect(startAttempt({ assessmentId: w.aid })).rejects.toMatchObject({
-      digest: expect.stringContaining('/attempt'),
+    expect(await startAttempt({ assessmentId: w.aid })).toMatchObject({
+      ok: true,
+      data: { next: expect.stringContaining('/attempt') },
     });
     expect(await Submission.countDocuments({ assessmentId: w.aid })).toBe(1);
   });

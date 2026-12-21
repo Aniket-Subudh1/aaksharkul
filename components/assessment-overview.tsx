@@ -27,7 +27,6 @@ import {
 } from '@phosphor-icons/react/ssr';
 import type { Icon } from '@phosphor-icons/react';
 import { startAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
-import { ActionForm } from '@/components/action-form';
 import { FormDialog } from '@/components/form-dialog';
 import { RichTextView } from '@/components/rich-text-view';
 import { PageIcon } from '@/components/page-icon';
@@ -102,9 +101,11 @@ export async function AssessmentOverview({ params }: { params: Promise<{ offerin
                   </Button>
                 </>
               ) : check === 'resume' ? (
-                <ActionForm action={startAttempt} submitLabel="Continue" fullWidth>
-                  <input type="hidden" name="assessmentId" value={aid} />
-                </ActionForm>
+                <Button asChild size="lg" className="h-11 w-full">
+                  <a href={`${page.path}/attempt`} target={testTab(aid)}>
+                    Continue
+                  </a>
+                </Button>
               ) : (
                 <>
                   <StartDialog page={page} />
@@ -194,6 +195,9 @@ function Facts({ page }: { page: StudentPage }) {
   );
 }
 
+// A test runs in a tab of its own, one per test: Continue goes back to it rather than opening a second.
+const testTab = (aid: string) => `test-${aid}`;
+
 // Starting is the one step that cannot be taken back: the clock starts and an attempt is used. So Start asks once,
 // with the clock, the rules that can cost time or marks, and the tick that the rules were read (03 §5).
 function StartDialog({ page }: { page: StudentPage }) {
@@ -212,7 +216,8 @@ function StartDialog({ page }: { page: StudentPage }) {
       description={clock?.text}
       action={startAttempt}
       submitLabel={`Start ${mode}`}
-      successMessage="Opening it…"
+      successMessage={`Your ${mode} is open in a new tab.`}
+      newWindow={testTab(a.id)}
     >
       <input type="hidden" name="assessmentId" value={a.id} />
       {binding.length > 0 && (

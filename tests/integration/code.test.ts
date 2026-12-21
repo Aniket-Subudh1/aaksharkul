@@ -118,8 +118,9 @@ type World = Awaited<ReturnType<typeof world>>;
 
 async function start(w: World, who: { _id: Types.ObjectId; sessionVersion: number }) {
   await signInAs(who);
-  await expect(startAttempt({ assessmentId: w.aid, agree: 'true' })).rejects.toMatchObject({
-    digest: expect.stringContaining('/attempt'),
+  expect(await startAttempt({ assessmentId: w.aid, agree: 'true' })).toMatchObject({
+    ok: true,
+    data: { next: expect.stringContaining('/attempt') },
   });
   return String((await Submission.findOne({ assessmentId: w.aid, studentId: who._id }).lean())?._id);
 }
