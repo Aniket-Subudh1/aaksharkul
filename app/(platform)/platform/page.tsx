@@ -179,14 +179,24 @@ export default async function PlatformPage() {
           </div>
         </details>
       </section>
-      <section className="surface p-5">
-        <header className="mb-3 flex items-center justify-between">
-          <h2 className="font-semibold">Newest workspaces</h2>
-          <Link href="/platform/workspaces" className="more-link">
-            All workspaces
-          </Link>
-        </header>
-        <WorkspaceRows rows={rows.slice(0, 3)} at={(id) => `/platform/workspaces?workspace=${id}`} />
+      <section className="surface relative p-5">
+        <details data-slot="fold" className="group/fold">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 sm:pointer-events-none pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-semibold">Newest workspaces</h2>
+            <CaretDownIcon
+              aria-hidden="true"
+              className="text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180 sm:hidden"
+            />
+          </summary>
+          <div className="pt-3">
+            <div className="mb-3 flex justify-end sm:absolute sm:top-5 sm:right-5 sm:mb-0">
+              <Link href="/platform/workspaces" className="more-link">
+                All workspaces
+              </Link>
+            </div>
+            <WorkspaceRows rows={rows.slice(0, 3)} at={(id) => `/platform/workspaces?workspace=${id}`} />
+          </div>
+        </details>
       </section>
     </div>
   );

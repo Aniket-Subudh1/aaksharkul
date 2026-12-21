@@ -514,7 +514,7 @@ Learner: **Start here** or **Resume** with the next step; "4 of 12 steps done"; 
 
 ### 7.8b Questions under a lesson — on `/content/[lessonId]`, and a side panel on the Overview
 
-- **Under the lesson** (live): heading **Questions**; for a student a text area **Ask a question about this lesson** (3–1,000) with **Ask** (writing: a UX-01 exception, like a chat box); then the questions, the newest first, ten a page, each with its replies. A student's own reads "You asked"; anyone else's "A student asked". Teachers and assistants see the name, and **Answer** or **Hide** (with **Undo**) on each. Empty: "No questions yet." and, for a student, "Stuck? Ask here: your teacher gets a notice."
+- **Under the lesson** (live): heading **Questions**; for a student a text area **Ask a question about this lesson** (3–1,000) with **Ask** (writing: a UX-01 exception, like a chat box); then the questions, the newest first, ten a page, each with its replies. A student's own reads "You asked"; anyone else's "A student asked". Teachers and assistants see the name, and **Answer** or **Hide** (with **Undo**) on each. Empty: "No questions yet." and, for a student, "Stuck? Ask here: your teacher gets a notice." On a phone the section starts closed below the lesson, as the course's modules do, so the page opens within two screens (UX-22); a notice about a question (`?question=`) opens it.
 - **The panel** (`SidePanel`, `?questions=1`): the waiting ones of the course, the oldest first, each with its lesson's name as a link and a text area **Your answer** with **Answer**. An answered one leaves the list.
 - No question box on a lesson that is a draft, for `build`, or while seeing it as a student.
 

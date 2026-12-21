@@ -121,6 +121,8 @@ const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numer
 const dayOf = (day: string) => new Date(`${day}T00:00:00Z`);
 const plural = (n: number, one: string, many = `${one}s`) => `${count.format(n)} ${n === 1 ? one : many}`;
 const SHOWN = 5;
+// A student's day on Home: the next few, the rest one tap further, so a busy day keeps Home within two screens.
+const DAY_SHOWN = 2;
 
 // FleetYo's outlined pill (as in the top bar): the quick actions, and a card's link in its smaller size.
 const PILL =
@@ -688,7 +690,7 @@ function TeacherBoard({
             />
           )}
         </Card>
-        <Card title="Your courses" more={{ href: '/courses', label: 'All courses' }}>
+        <Card fold title="Your courses" more={{ href: '/courses', label: 'All courses' }}>
           <ul className="grid gap-3.5">
             {teaching.slice(0, 6).map((c) => {
               const learned = board.learnedThisWeek[c.id] ?? 0;
@@ -738,11 +740,33 @@ function StudentBoard({
 }) {
   const ahead = eventsOn(board.week, shown).filter((e) => shown !== board.week.today || e.end > now);
   const learnedToday = board.dots.some((d) => d.today && d.done);
+  const event = (e: WeekEvent) => (
+    <li key={e.id} className="bg-muted/70 flex items-center gap-3 rounded-2xl px-3 py-2.5">
+      <i className={cn('h-8.5 w-1 shrink-0 rounded-full', KIND_DOT[e.kind])} />
+      <span className="grid min-w-0 flex-1">
+        <span className="truncate text-[0.9375rem] font-semibold">{e.title}</span>
+        <span className="text-muted-foreground truncate text-[0.8125rem]">
+          {formatTime(e.start)} · {e.detail}
+        </span>
+      </span>
+      <Button
+        asChild
+        size="sm"
+        variant={e.live ? 'default' : 'outline'}
+        className="h-9 rounded-full px-4 pointer-coarse:h-11"
+      >
+        <Link href={e.live ? `${e.href}/room` : e.href} target={e.live ? '_blank' : undefined}>
+          {e.live ? 'Join' : 'Open'}
+        </Link>
+      </Button>
+    </li>
+  );
   const attendance = student?.attendance.filter((c) => c.held > 0) ?? [];
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
       <div className="grid min-w-0 gap-4 max-lg:contents">
         <Card
+          fold
           title="This week"
           aside={<KindKey kinds={live ? ['class', 'test'] : ['test']} />}
           className="max-lg:order-2"
@@ -751,29 +775,16 @@ function StudentBoard({
           {ahead.length === 0 ? (
             <Empty text={shown === board.week.today ? 'Nothing more today.' : 'Nothing on this day.'} />
           ) : (
-            <ul className="grid gap-2">
-              {ahead.map((e) => (
-                <li key={e.id} className="bg-muted/70 flex items-center gap-3 rounded-2xl px-3 py-2.5">
-                  <i className={cn('h-8.5 w-1 shrink-0 rounded-full', KIND_DOT[e.kind])} />
-                  <span className="grid min-w-0 flex-1">
-                    <span className="truncate text-[0.9375rem] font-semibold">{e.title}</span>
-                    <span className="text-muted-foreground truncate text-[0.8125rem]">
-                      {formatTime(e.start)} · {e.detail}
-                    </span>
-                  </span>
-                  <Button
-                    asChild
-                    size="sm"
-                    variant={e.live ? 'default' : 'outline'}
-                    className="h-9 rounded-full px-4 pointer-coarse:h-11"
-                  >
-                    <Link href={e.live ? `${e.href}/room` : e.href} target={e.live ? '_blank' : undefined}>
-                      {e.live ? 'Join' : 'Open'}
-                    </Link>
-                  </Button>
-                </li>
-              ))}
-            </ul>
+            <ul className="grid gap-2">{ahead.slice(0, DAY_SHOWN).map(event)}</ul>
+          )}
+          {ahead.length > DAY_SHOWN && (
+            <details className="group/more">
+              <summary className="more-link list-none [&::-webkit-details-marker]:hidden">
+                {count.format(ahead.length - DAY_SHOWN)} more on this day
+                <CaretDownIcon aria-hidden="true" className="size-4 transition-transform group-open/more:rotate-180" />
+              </summary>
+              <ul className="grid gap-2 pt-2">{ahead.slice(DAY_SHOWN).map(event)}</ul>
+            </details>
           )}
         </Card>
         <Card
@@ -796,6 +807,7 @@ function StudentBoard({
         </Card>
         {attendance.length > 0 && (
           <Card
+            closed
             title="Your attendance"
             aside={<span className="text-muted-foreground text-xs">Live classes attended</span>}
             className="max-lg:order-6"
@@ -866,7 +878,7 @@ function StudentBoard({
           )}
         </Card>
       </div>
-      <Card fold title="Your year" aside={<HeatLegend />} className="max-lg:order-5 lg:col-span-2">
+      <Card closed title="Your year" aside={<HeatLegend />} className="max-lg:order-5 lg:col-span-2">
         <Scroller min="min-w-[46rem]">
           <DayCalendar
             grid={calendarGrid(board.week.today, 52)}
@@ -1221,13 +1233,15 @@ function QuickActions({ actions }: { actions: QuickAction[] }) {
 }
 
 // A card of Home: its title, then what is on the right of it (a link, a legend), then its body. `fold`: on a phone it
-// starts closed, as a `Section` does.
+// starts closed, as a `Section` does. `closed`: it starts closed on every screen, for the lowest card of a column that
+// would take Home past two screens (UX-22); what is beside the title then waits inside with the body.
 function Card({
   title,
   description,
   more,
   aside,
   fold = false,
+  closed = false,
   id,
   className,
   children,
@@ -1237,6 +1251,7 @@ function Card({
   more?: { href: string; label: string };
   aside?: ReactNode;
   fold?: boolean;
+  closed?: boolean;
   id?: string;
   className?: string;
   children: ReactNode;
@@ -1258,20 +1273,33 @@ function Card({
       )}
     </>
   );
-  if (fold) {
+  if (fold || closed) {
     return (
       <section id={id} aria-label={title} className={cn('surface relative min-w-0 px-5 py-4 sm:p-5', className)}>
-        <details data-slot="fold" className="group/fold">
-          <summary className="flex min-h-7.5 cursor-pointer list-none items-center justify-between gap-3 sm:pointer-events-none sm:pr-48 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        <details data-slot={closed ? undefined : 'fold'} className="group/fold">
+          <summary
+            className={cn(
+              'flex min-h-7.5 cursor-pointer list-none items-center justify-between gap-3 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden',
+              !closed && 'sm:pointer-events-none sm:pr-48',
+            )}
+          >
             {name}
             <CaretDownIcon
               aria-hidden="true"
-              className="text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180 sm:hidden"
+              className={cn(
+                'text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180',
+                !closed && 'sm:hidden',
+              )}
             />
           </summary>
           <div className="flex min-w-0 flex-col gap-4 pt-4">
             {(aside || more) && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:absolute sm:top-5 sm:right-5 sm:min-h-7.5">
+              <div
+                className={cn(
+                  'flex flex-wrap items-center gap-x-3 gap-y-2',
+                  !closed && 'sm:absolute sm:top-5 sm:right-5 sm:min-h-7.5',
+                )}
+              >
                 {beside}
               </div>
             )}
@@ -1433,7 +1461,7 @@ function OfferingList({
 }) {
   return (
     <Card
-      fold
+      closed
       title={structure ? 'Newest offerings' : 'Newest courses'}
       description={`${count.format(total)} in total, newest first.`}
       more={{ href: '/courses', label: 'View all' }}
@@ -1507,7 +1535,7 @@ function ReadinessChart({ readiness }: { readiness: Readiness }) {
   const level = `${(counts.ready / top) * 100}%`;
   return (
     <Card
-      fold
+      closed
       title="Offerings by readiness"
       description={
         total === 0
@@ -1587,6 +1615,7 @@ function NeedsSettingUp({ readiness }: { readiness: Readiness }) {
   const open = OFFERING_NEEDS.reduce((sum, need) => sum + (need === 'ready' ? 0 : counts[need]), 0);
   return (
     <Card
+      fold
       title="Needs setting up"
       description={open === 0 ? `Every offering in ${term.code} is ready.` : `${count.format(open)} in ${term.code}.`}
       more={open > gaps.length ? { href: offeringsIn(term, gaps[0]?.need), label: 'View all' } : undefined}

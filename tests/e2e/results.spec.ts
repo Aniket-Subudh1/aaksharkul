@@ -16,7 +16,8 @@ async function download(page: Page, name: string): Promise<Buffer> {
   const link = page.getByRole('link', { name, exact: true });
   await expect(link).toBeVisible({ timeout: 60_000 });
   const href = (await link.getAttribute('href')) ?? '';
-  expect(href).toMatch(/^\/api\/files\/test-file\//);
+  // A file's key starts with its workspace (M19).
+  expect(href).toMatch(/^\/api\/files\/[a-f\d]{24}\/test-file\//);
   const redirect = await page.request.get(href, { maxRedirects: 0 });
   expect(redirect.status()).toBe(302);
   return (await page.request.get(redirect.headers()['location'] ?? '')).body();

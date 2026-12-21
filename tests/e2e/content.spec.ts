@@ -96,8 +96,12 @@ test('faculty builds a module, reorders it from the keyboard and publishes a vid
   await lessonDialog.getByRole('button', { name: 'Add lesson' }).click();
   await expect(lessonDialog).toBeHidden();
 
-  const row = faculty.getByRole('listitem').filter({ hasText: title });
-  await expect(row.getByText('Draft')).toBeVisible();
+  // The lesson's own row, not its module's, which holds every lesson; on a laptop its state is the badge.
+  const row = faculty
+    .getByRole('listitem')
+    .filter({ hasText: title })
+    .filter({ hasNot: faculty.getByRole('listitem') });
+  await expect(row.getByText('Draft', { exact: true })).toBeVisible();
   await faculty.getByRole('button', { name: `Publish all: ${unit}` }).click();
   await expect(row.getByText('Published')).toBeVisible();
   // AC-M03b-2: the worker takes a frame of the new video as its thumbnail.
@@ -126,7 +130,8 @@ test('faculty builds a module, reorders it from the keyboard and publishes a vid
   // The pause sends the progress beacon in the background; reload until the saved progress shows.
   await expect(async () => {
     await student.reload();
-    await expect(student.getByText(/\b[1-9]\d?% watched/)).toBeVisible({ timeout: 1_000 });
+    // The lesson's status, not the line that says at what share it counts as done.
+    await expect(student.getByText(/^[1-9]\d?% watched$/)).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
 });
 

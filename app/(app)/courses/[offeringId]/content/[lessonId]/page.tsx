@@ -94,6 +94,8 @@ export default function LessonPage({ params, searchParams }: PageProps<'/courses
 
 const Search = z.object({
   questions: pageParam,
+  // A notice about a question leads here with its id, and opens the questions on a phone.
+  question: z.string().optional().catch(undefined),
   // M20 (SMP-13, §4.11): whoever teaches or builds the course walks through it as a student meets it.
   as: z.literal('student').optional().catch(undefined),
 });
@@ -107,7 +109,7 @@ async function LessonView({
 }) {
   await connection();
   const { offeringId, lessonId } = await params;
-  const { questions: page, as } = Search.parse(await searchParams);
+  const { questions: page, question, as } = Search.parse(await searchParams);
   // M18: a student's progress is asked for beside the rest (it is null for anyone else, at no extra read).
   const [lesson, content, { completePct }, progress] = await Promise.all([
     getLesson(offeringId, lessonId),
@@ -142,6 +144,7 @@ async function LessonView({
       page={page}
       lessonId={lesson.id}
       path={`/courses/${offeringId}/content/${lesson.id}`}
+      open={Boolean(question)}
       student={content.access === 'learn'}
       teacher={content.canTeach || content.access === 'assist'}
     />
@@ -685,87 +688,103 @@ function Player({
 
   return (
     <div className="grid items-start gap-4.5 lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-[auto_1fr] xl:grid-cols-[19rem_minmax(0,1fr)_18rem]">
-      <div className="grid gap-3 max-lg:order-last lg:row-span-2 xl:row-span-1">
-        {content.modules.map((m, i) => {
-          const done = m.lessons.filter((l) => l.completed).length;
-          return (
-            <details key={m.id} open={m.id === unit?.id} className="surface group/module overflow-hidden">
-              <summary className="hover:bg-muted/50 group-open/module:bg-muted/60 flex cursor-pointer list-none items-center gap-3.5 p-4 transition-colors [&::-webkit-details-marker]:hidden">
-                {m.lessons.length > 0 && done === m.lessons.length ? (
-                  <span
-                    role="img"
-                    aria-label="Every lesson done"
-                    className="bg-brand text-foreground grid size-11 shrink-0 place-items-center rounded-full"
-                  >
-                    <CheckIcon weight="bold" className="size-5" />
-                  </span>
-                ) : (
-                  <ProgressRing
-                    value={m.lessons.length === 0 ? 0 : (100 * done) / m.lessons.length}
-                    label={`${done} of ${m.lessons.length} lessons done`}
-                    size={44}
-                  />
-                )}
-                <span className="grid min-w-0 flex-1">
-                  <span className="text-muted-foreground text-[0.8125rem]">Module {i + 1}</span>
-                  <span className="truncate text-[1.0625rem] font-medium">{m.title}</span>
-                </span>
-                <CaretDownIcon className="text-muted-foreground size-4 shrink-0 transition-transform group-open/module:rotate-180" />
-              </summary>
-              <ol className="grid gap-0.5 px-3 pt-2 pb-3">
-                {m.lessons.map((l) => {
-                  const here = l.id === lesson.id;
-                  return (
-                    <li
-                      key={l.id}
-                      className="relative not-last:before:absolute not-last:before:top-8 not-last:before:-bottom-2 not-last:before:left-[1.1875rem] not-last:before:border-l not-last:before:border-dashed"
+      {/* On a phone the modules wait in one closed card below the lesson, which has its own previous and next, so the
+          page opens within two screens however long the course (UX-22); from 640 px they are always open. */}
+      <details data-slot="fold" className="group/fold max-lg:order-last lg:row-span-2 xl:row-span-1">
+        <summary className="surface flex cursor-pointer list-none items-center justify-between gap-3 p-4 sm:hidden [&::-webkit-details-marker]:hidden">
+          <span className="grid">
+            <span className="font-semibold">All lessons</span>
+            <span className="text-muted-foreground text-[0.8125rem]">
+              {content.modules.length === 1 ? '1 module' : `${content.modules.length} modules`}
+            </span>
+          </span>
+          <CaretDownIcon
+            aria-hidden="true"
+            className="text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180"
+          />
+        </summary>
+        <div className="grid gap-3 max-sm:pt-3">
+          {content.modules.map((m, i) => {
+            const done = m.lessons.filter((l) => l.completed).length;
+            return (
+              <details key={m.id} open={m.id === unit?.id} className="surface group/module overflow-hidden">
+                <summary className="hover:bg-muted/50 group-open/module:bg-muted/60 flex cursor-pointer list-none items-center gap-3.5 p-4 transition-colors [&::-webkit-details-marker]:hidden">
+                  {m.lessons.length > 0 && done === m.lessons.length ? (
+                    <span
+                      role="img"
+                      aria-label="Every lesson done"
+                      className="bg-brand text-foreground grid size-11 shrink-0 place-items-center rounded-full"
                     >
-                      <Link
-                        href={`${base}/${l.id}${as}`}
-                        aria-current={here ? 'page' : undefined}
-                        className={cn(
-                          'hover:bg-muted/60 relative flex items-start gap-3 rounded-lg px-2 py-2 text-[0.9375rem] transition-colors',
-                          here && 'font-medium',
-                        )}
+                      <CheckIcon weight="bold" className="size-5" />
+                    </span>
+                  ) : (
+                    <ProgressRing
+                      value={m.lessons.length === 0 ? 0 : (100 * done) / m.lessons.length}
+                      label={`${done} of ${m.lessons.length} lessons done`}
+                      size={44}
+                    />
+                  )}
+                  <span className="grid min-w-0 flex-1">
+                    <span className="text-muted-foreground text-[0.8125rem]">Module {i + 1}</span>
+                    <span className="truncate text-[1.0625rem] font-medium">{m.title}</span>
+                  </span>
+                  <CaretDownIcon className="text-muted-foreground size-4 shrink-0 transition-transform group-open/module:rotate-180" />
+                </summary>
+                <ol className="grid gap-0.5 px-3 pt-2 pb-3">
+                  {m.lessons.map((l) => {
+                    const here = l.id === lesson.id;
+                    return (
+                      <li
+                        key={l.id}
+                        className="relative not-last:before:absolute not-last:before:top-8 not-last:before:-bottom-2 not-last:before:left-[1.1875rem] not-last:before:border-l not-last:before:border-dashed"
                       >
-                        <span
+                        <Link
+                          href={`${base}/${l.id}${as}`}
+                          aria-current={here ? 'page' : undefined}
                           className={cn(
-                            'mt-px grid size-5 shrink-0 place-items-center rounded-full',
-                            l.completed
-                              ? 'bg-brand text-foreground'
-                              : here
-                                ? 'bg-brand-soft text-brand-ink ring-brand ring-[1.5px]'
-                                : 'bg-card ring-border ring-[1.5px]',
+                            'hover:bg-muted/60 relative flex items-start gap-3 rounded-lg px-2 py-2 text-[0.9375rem] transition-colors',
+                            here && 'font-medium',
                           )}
                         >
-                          {l.completed ? (
-                            <CheckIcon weight="bold" className="size-3" />
-                          ) : (
-                            here && <PlayIcon weight="fill" className="size-2.5" />
-                          )}
-                          <span className="sr-only">{l.completed ? 'Done' : 'Not done'}</span>
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          {l.title}
-                          {preview && !l.published && (
-                            <span className="text-muted-foreground block text-[0.8125rem] font-normal">
-                              Draft: students do not see this
-                            </span>
-                          )}
-                        </span>
-                        <span className="text-muted-foreground text-[0.8125rem] font-normal whitespace-nowrap tabular-nums">
-                          {l.durationSec ? formatDuration(l.durationSec) : KIND[l.kind].label}
-                        </span>
-                        <LinkSpinner />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ol>
-            </details>
-          );
-        })}
-      </div>
+                          <span
+                            className={cn(
+                              'mt-px grid size-5 shrink-0 place-items-center rounded-full',
+                              l.completed
+                                ? 'bg-brand text-foreground'
+                                : here
+                                  ? 'bg-brand-soft text-brand-ink ring-brand ring-[1.5px]'
+                                  : 'bg-card ring-border ring-[1.5px]',
+                            )}
+                          >
+                            {l.completed ? (
+                              <CheckIcon weight="bold" className="size-3" />
+                            ) : (
+                              here && <PlayIcon weight="fill" className="size-2.5" />
+                            )}
+                            <span className="sr-only">{l.completed ? 'Done' : 'Not done'}</span>
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            {l.title}
+                            {preview && !l.published && (
+                              <span className="text-muted-foreground block text-[0.8125rem] font-normal">
+                                Draft: students do not see this
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-muted-foreground text-[0.8125rem] font-normal whitespace-nowrap tabular-nums">
+                            {l.durationSec ? formatDuration(l.durationSec) : KIND[l.kind].label}
+                          </span>
+                          <LinkSpinner />
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </details>
+            );
+          })}
+        </div>
+      </details>
 
       <div className="grid min-w-0 gap-4.5">
         {video ? (
@@ -915,12 +934,14 @@ function Player({
 }
 
 // M20 (SMP-12, §4.9): questions under a published lesson. A student asks and sees their own and the answered ones, as
-// "A student asked"; whoever teaches answers, and may hide any. Newest first, ten a page.
+// "A student asked"; whoever teaches answers, and may hide any. Newest first, ten a page. On a phone they start
+// closed below the lesson, so the page opens within two screens (UX-22), unless a notice led here.
 function Questions({
   asked,
   page,
   lessonId,
   path,
+  open,
   student,
   teacher,
 }: {
@@ -928,108 +949,120 @@ function Questions({
   page: number;
   lessonId: string;
   path: string;
+  open: boolean;
   student: boolean;
   teacher: boolean;
 }) {
   return (
-    <section aria-label="Questions" className="surface grid gap-4 p-5">
-      <h2 className="text-base font-semibold">Questions</h2>
-      {student && (
-        <ActionForm
-          action={askQuestion}
-          submitLabel="Ask"
-          successMessage="Asked. You get a notice when it is answered."
-        >
-          <input type="hidden" name="lessonId" value={lessonId} />
-          <Field name="text" label="Ask a question about this lesson" hint="Your teacher will see this.">
-            <Textarea name="text" required minLength={3} maxLength={1000} rows={3} />
-          </Field>
-        </ActionForm>
-      )}
-      {asked.rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">
-          {student ? 'No questions yet.' : 'No questions yet. Students ask them here.'}
-        </p>
-      ) : (
-        <ul className="grid divide-y">
-          {asked.rows.map((q) => (
-            <li key={q.id} className="grid gap-2.5 py-4 first:pt-0 last:pb-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-muted-foreground text-[0.8125rem]">
-                  {q.mine ? 'You asked' : (q.asker ?? 'A student asked')} · {formatDateTime(q.createdAt)}
-                </span>
-                {q.waiting && <Badge variant="secondary">Waiting for an answer</Badge>}
-                {q.hidden && <Badge variant="outline">Hidden</Badge>}
-              </div>
-              <p className="text-[0.9375rem] whitespace-pre-line">{q.text}</p>
-              {q.replies.map((r, i) => (
-                <div key={i} className="bg-muted/60 grid gap-1 rounded-xl px-3.5 py-2.5">
-                  <span className="text-muted-foreground text-[0.8125rem]">
-                    {r.staff ? (r.by ?? 'Teacher') : q.mine ? 'You' : (r.by ?? 'The student')} · {formatDateTime(r.at)}
-                  </span>
-                  <p className="text-[0.9375rem] whitespace-pre-line">{r.text}</p>
-                </div>
-              ))}
-              {(teacher || q.mine) && (
-                <details className="group/reply">
-                  <summary className="text-brand-ink w-fit cursor-pointer list-none py-1 text-sm font-medium pointer-coarse:py-3 [&::-webkit-details-marker]:hidden">
-                    {teacher ? (q.replies.length > 0 ? 'Reply' : 'Answer') : 'Ask further'}
-                  </summary>
-                  <div className="pt-2">
-                    <ActionForm
-                      action={teacher ? answerQuestion : askQuestion}
-                      submitLabel={teacher ? 'Answer' : 'Send'}
-                      submitSize="sm"
-                      successMessage="Sent."
-                    >
-                      <input type="hidden" name="questionId" value={q.id} />
-                      <Field name="text" label={teacher ? 'Your answer' : 'Your question'}>
-                        <Textarea name="text" required maxLength={2000} rows={3} />
-                      </Field>
-                    </ActionForm>
+    <section aria-label="Questions" className="surface p-5">
+      <details data-slot="fold" open={open} className="group/fold">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 sm:pointer-events-none pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+          <h2 className="text-base font-semibold">Questions</h2>
+          <CaretDownIcon
+            aria-hidden="true"
+            className="text-muted-foreground size-4 shrink-0 transition-transform group-open/fold:rotate-180 sm:hidden"
+          />
+        </summary>
+        <div className="grid gap-4 pt-4">
+          {student && (
+            <ActionForm
+              action={askQuestion}
+              submitLabel="Ask"
+              successMessage="Asked. You get a notice when it is answered."
+            >
+              <input type="hidden" name="lessonId" value={lessonId} />
+              <Field name="text" label="Ask a question about this lesson" hint="Your teacher will see this.">
+                <Textarea name="text" required minLength={3} maxLength={1000} rows={3} />
+              </Field>
+            </ActionForm>
+          )}
+          {asked.rows.length === 0 ? (
+            <p className="text-muted-foreground text-sm">
+              {student ? 'No questions yet.' : 'No questions yet. Students ask them here.'}
+            </p>
+          ) : (
+            <ul className="grid divide-y">
+              {asked.rows.map((q) => (
+                <li key={q.id} className="grid gap-2.5 py-4 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-muted-foreground text-[0.8125rem]">
+                      {q.mine ? 'You asked' : (q.asker ?? 'A student asked')} · {formatDateTime(q.createdAt)}
+                    </span>
+                    {q.waiting && <Badge variant="secondary">Waiting for an answer</Badge>}
+                    {q.hidden && <Badge variant="outline">Hidden</Badge>}
                   </div>
-                </details>
-              )}
-              {(teacher || (q.mine && q.replies.length === 0)) && (
-                <div className="flex flex-wrap gap-2">
-                  {teacher && (
-                    <ActionForm
-                      action={q.hidden ? showQuestion : hideQuestion}
-                      submitLabel={q.hidden ? 'Show to students' : 'Hide from students'}
-                      submitVariant="outline"
-                      submitSize="sm"
-                    >
-                      <input type="hidden" name="questionId" value={q.id} />
-                    </ActionForm>
+                  <p className="text-[0.9375rem] whitespace-pre-line">{q.text}</p>
+                  {q.replies.map((r, i) => (
+                    <div key={i} className="bg-muted/60 grid gap-1 rounded-xl px-3.5 py-2.5">
+                      <span className="text-muted-foreground text-[0.8125rem]">
+                        {r.staff ? (r.by ?? 'Teacher') : q.mine ? 'You' : (r.by ?? 'The student')} ·{' '}
+                        {formatDateTime(r.at)}
+                      </span>
+                      <p className="text-[0.9375rem] whitespace-pre-line">{r.text}</p>
+                    </div>
+                  ))}
+                  {(teacher || q.mine) && (
+                    <details className="group/reply">
+                      <summary className="text-brand-ink w-fit cursor-pointer list-none py-1 text-sm font-medium pointer-coarse:py-3 [&::-webkit-details-marker]:hidden">
+                        {teacher ? (q.replies.length > 0 ? 'Reply' : 'Answer') : 'Ask further'}
+                      </summary>
+                      <div className="pt-2">
+                        <ActionForm
+                          action={teacher ? answerQuestion : askQuestion}
+                          submitLabel={teacher ? 'Answer' : 'Send'}
+                          submitSize="sm"
+                          successMessage="Sent."
+                        >
+                          <input type="hidden" name="questionId" value={q.id} />
+                          <Field name="text" label={teacher ? 'Your answer' : 'Your question'}>
+                            <Textarea name="text" required maxLength={2000} rows={3} />
+                          </Field>
+                        </ActionForm>
+                      </div>
+                    </details>
                   )}
-                  {q.mine && q.replies.length === 0 && (
-                    <ActionForm
-                      action={takeBackQuestion}
-                      submitLabel="Take back"
-                      submitVariant="outline"
-                      submitSize="sm"
-                      confirm={{ title: 'Take back your question?', message: 'Nobody has answered it yet.' }}
-                    >
-                      <input type="hidden" name="questionId" value={q.id} />
-                    </ActionForm>
+                  {(teacher || (q.mine && q.replies.length === 0)) && (
+                    <div className="flex flex-wrap gap-2">
+                      {teacher && (
+                        <ActionForm
+                          action={q.hidden ? showQuestion : hideQuestion}
+                          submitLabel={q.hidden ? 'Show to students' : 'Hide from students'}
+                          submitVariant="outline"
+                          submitSize="sm"
+                        >
+                          <input type="hidden" name="questionId" value={q.id} />
+                        </ActionForm>
+                      )}
+                      {q.mine && q.replies.length === 0 && (
+                        <ActionForm
+                          action={takeBackQuestion}
+                          submitLabel="Take back"
+                          submitVariant="outline"
+                          submitSize="sm"
+                          confirm={{ title: 'Take back your question?', message: 'Nobody has answered it yet.' }}
+                        >
+                          <input type="hidden" name="questionId" value={q.id} />
+                        </ActionForm>
+                      )}
+                    </div>
                   )}
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {asked.total > 10 && (
-        <PageNav
-          shown={asked.rows.length}
-          total={asked.total}
-          page={page}
-          pageSize={10}
-          param="questions"
-          query={{}}
-          path={path}
-        />
-      )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {asked.total > 10 && (
+            <PageNav
+              shown={asked.rows.length}
+              total={asked.total}
+              page={page}
+              pageSize={10}
+              param="questions"
+              query={{}}
+              path={path}
+            />
+          )}
+        </div>
+      </details>
     </section>
   );
 }

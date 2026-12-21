@@ -553,6 +553,8 @@ test('a question under a lesson, a notice to a group, and the course and a test 
   const asker = await signedInPage(browser, 'student01@seed.example.test');
   await openDemo(asker);
   await asker.getByRole('tab', { name: 'Lessons' }).click();
+  // The tab opens on the module the student is in; this lesson is in a module of its own.
+  await asker.locator('aside a[href*="?module="]').filter({ hasText: unit }).click();
   await asker
     .getByRole('link', { name: new RegExp(`Pointers ${run}`) })
     .first()
@@ -595,7 +597,9 @@ test('a question under a lesson, a notice to a group, and the course and a test 
   await add.getByLabel('E-mail or ID').fill('student01@seed.example.test');
   await add.getByLabel('E-mail or ID').press('Enter');
   await add.getByRole('button', { name: 'Add students' }).click();
-  await expect(add.getByText(`1 student added to Evening ${run}.`)).toBeVisible();
+  // "1 student added" shows for 1.6 s before the window closes, which a busy run can miss: the group's count holds.
+  await expect(add).toBeHidden();
+  await expect(admin.getByRole('row', { name: `Evening ${run} 1` })).toBeVisible();
   await admin.keyboard.press('Escape');
 
   await admin.goto('/home');

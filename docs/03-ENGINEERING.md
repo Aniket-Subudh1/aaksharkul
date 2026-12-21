@@ -772,7 +772,7 @@ An agent's report is a claim; a test run or a person's walkthrough is the verifi
 
 ### 7.2 Commands
 
-`npm run check` (lint, `typecheck` = `next typegen && tsc --noEmit`, unit tests) after every task · `npm run test:integration` · `npm run test:e2e` · `npm run build`, and `build:e2e`, which adds Next's testing API for `instant()` and is never deployed · `npm run check:bundle` (§5.6) · `start:e2e`, `worker:e2e`, `db:indexes:e2e`, `db:seed:e2e`, `s3:setup:e2e`, all reading `.env.e2e` · `db:seed:load`, which refuses any database that is not local and named `*_load` · `npm run format`.
+`npm run check` (lint, `typecheck` = `next typegen && tsc --noEmit`, unit tests) after every task · `npm run test:integration` · `npm run test:e2e` · `npm run build`, and `build:e2e`, which adds Next's testing API for `instant()` and is never deployed · `npm run check:bundle` (§5.6) · `start:e2e`, `worker:e2e`, `db:indexes:e2e`, `db:seed:e2e`, `s3:setup:e2e`, all reading `.env.e2e` alone (`start:e2e` first deletes the `.env` that `next build` copies into the build, so a laptop's own keys, its AI key among them, never reach the tests) · `db:seed:load`, which refuses any database that is not local and named `*_load` · `npm run format`.
 
 ### 7.3 Integration tests
 
@@ -856,6 +856,8 @@ Needs Node.js 24 and Docker with Compose. `compose.yaml` runs `mongo:8.0` (repli
 3. `npm run s3:setup` (bucket and CORS for `APP_URL` and the addresses under `SITE_DOMAIN`), then `npm run db:indexes`.
 4. `npm run admin:create -- --email <you> --name "<name>"` prints a one-time invitation link. Or `npm run db:seed` for development data, with every account active when `SEED_PASSWORD` is set; the seed refuses production and any hosted database unless given `--allow-remote`.
 5. `npm run dev`, and `npm run worker:dev` in another terminal. Mail at http://localhost:8025, the storage console at http://localhost:9001.
+
+Without Docker on macOS, `brew install minio` stands in for RustFS: `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` set to the S3 keys of `.env.e2e`, then `minio server <a folder outside the repo> --address 127.0.0.1:9000`. Its Homebrew formula is deprecated. MinIO answers every origin itself and refuses a bucket's own CORS rule, so `s3:setup:e2e` makes the bucket and then stops with `NotImplemented`, which is harmless there.
 
 `next dev` loads `.env` then `.env.local`; the worker and scripts load the same files with `--env-file-if-exists`, so `.env.local` wins. A missing variable fails loudly through `env()`.
 

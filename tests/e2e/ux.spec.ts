@@ -20,6 +20,10 @@ const ALLOWED: { rule: string; at: RegExp }[] = [
   { rule: 'UX-21', at: /^\/(tests|courses\/:id\/assessments)\/:id( \(phone\))?$/ },
   // What a workspace is for: choosing courses again has to name them.
   { rule: 'AC-M20b-01', at: /^\/settings(\?section=workspace)? → Change$/ },
+  // Questions under a lesson (M20 §7.8b): on a laptop a student writes in place, as in a chat box, and asks under the
+  // lesson, which is what the page is for. On a phone they are folded.
+  { rule: 'UX-01', at: /^\/courses\/:id\/content\/:id$/ },
+  { rule: 'UX-21', at: /^\/courses\/:id\/content\/:id$/ },
 ];
 const SKIP = /^\/(api|switch|hop|logout)|\.(xlsx|csv|pdf|png)$|\/(room|print|sheet)$/;
 const MOCKS = 'http://sunday-mock-tests.localhost:3100';
@@ -40,10 +44,18 @@ const shape = (href: string) => {
 // Runs in the page; a modal, when one is open, is what it looks at.
 const look = (phone: boolean): [string, string][] => {
   const out: [string, string][] = [];
+  // Inside a closed `<details>` an element still reports its size, so the browser is asked whether it shows.
   const seen = (el: Element) => {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
-    return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05;
+    return (
+      el.checkVisibility() &&
+      r.width > 1 &&
+      r.height > 1 &&
+      s.visibility !== 'hidden' &&
+      s.display !== 'none' &&
+      Number(s.opacity) > 0.05
+    );
   };
   const labelOf = (el: Element) =>
     el instanceof HTMLInputElement || el instanceof HTMLButtonElement ? el.labels?.[0] : undefined;
@@ -173,11 +185,17 @@ async function modals(page: Page, cdp: CDPSession, at: string, found: Finding[],
   const count = Math.min(await triggers.count(), MAX_MODALS);
   for (let i = 0; i < count; i += 1) {
     const trigger = triggers.nth(i);
-    const label = ((await trigger.getAttribute('aria-label').catch(() => null)) ?? (await trigger.textContent()) ?? '')
-      .trim()
+    // A page may draw itself again after a modal closes, with fewer buttons: one that is gone is passed over, never
+    // waited for until the test's time runs out.
+    const label = (
+      (await trigger.getAttribute('aria-label', { timeout: 1_000 }).catch(() => null)) ??
+      (await trigger.textContent({ timeout: 1_000 }).catch(() => null))
+    )
+      ?.trim()
       .slice(0, 40);
+    if (label === undefined) continue;
     const kind = label.replace(/(Edit|Actions for|Notifications).*/, '$1');
-    if (kinds.has(kind) || (await trigger.isDisabled().catch(() => true))) continue;
+    if (kinds.has(kind) || (await trigger.isDisabled({ timeout: 1_000 }).catch(() => true))) continue;
     kinds.add(kind);
     const before = await open.count();
     await trigger.click({ timeout: 2_000 }).catch(() => null);
