@@ -72,15 +72,18 @@ const onlineEvents = (notify: () => void) => {
   };
 };
 
+export const reachesServer = (): Promise<boolean> =>
+  fetch(`/brand/mark-black.png?ping=${performance.now()}`, { method: 'HEAD', cache: 'no-store' }).then(
+    () => true,
+    () => false,
+  );
+
 // Three round trips to the server; the middle one decides. Answers save and retry, so slow is a warning, not a stop.
 async function measure(): Promise<Check> {
   const times: number[] = [];
   for (let i = 0; i < 3; i++) {
     const start = performance.now();
-    const reached = await fetch(`/brand/mark-black.png?ping=${start}`, { method: 'HEAD', cache: 'no-store' }).then(
-      () => true,
-      () => false,
-    );
+    const reached = await reachesServer();
     if (!reached) return { state: 'fail', detail: 'Not reaching the server. Check your internet.' };
     times.push(performance.now() - start);
   }

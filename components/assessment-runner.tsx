@@ -12,7 +12,7 @@ import {
 } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { unstable_rethrow, useRouter } from 'next/navigation';
 import {
   ArrowDownIcon,
   ArrowLeftIcon,
@@ -52,7 +52,7 @@ import {
 } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { FileUpload } from '@/components/file-upload';
 import { RichTextEditor } from '@/components/rich-text-editor';
-import { openCamera, useServerSeconds } from '@/components/test-lobby';
+import { openCamera, reachesServer, useServerSeconds } from '@/components/test-lobby';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -180,6 +180,11 @@ function deviceStorage(): Storage | null {
   }
 }
 const STORE_EVENT = 'lms-runner-store';
+// For a call that did not reach our server: null. A redirect also comes as an error, and is passed on.
+const unheard = (error: unknown): null => {
+  unstable_rethrow(error);
+  return null;
+};
 const watchStore = (notify: () => void) => {
   window.addEventListener(STORE_EVENT, notify);
   window.addEventListener('storage', notify);
@@ -525,7 +530,7 @@ export type Line = {
   enter: (sectionId: string) => Promise<string | null>;
   handIn: () => Promise<void>;
   // Reads again which sections are open.
-  refresh: () => void;
+  refresh: () => Promise<void>;
   status: 'offline' | 'error' | 'saving' | 'saved';
   isUnsaved: (itemId: string) => boolean;
   notice: string | null;
@@ -561,40 +566,49 @@ function useServerLine(attempt: AttemptDTO): Line {
 
   function keepOnDevice(itemId: string, payload: Payload | null) {
     if (attempt.preview) return;
-    const pending: Record<string, Payload> = backup ? JSON.parse(backup) : {};
+    // What is on the device now: `backup` is what was there when this answer's save was planned.
+    const kept = deviceStorage()?.getItem(backupKey);
+    const pending: Record<string, Payload> = kept ? JSON.parse(kept) : {};
     if (payload) pending[itemId] = payload;
     else delete pending[itemId];
     writeStore(backupKey, Object.keys(pending).length > 0 ? JSON.stringify(pending) : null);
   }
 
-  async function save(itemId: string) {
+  // Whether our server answered.
+  async function save(itemId: string): Promise<boolean> {
     const payload = latest.current.get(itemId);
-    if (!payload) return;
+    if (!payload) return true;
     latest.current.delete(itemId);
     const seconds = Math.min(600, spent.current.get(itemId) ?? 0);
     spent.current.delete(itemId);
-    if (attempt.preview) return;
+    if (attempt.preview) return true;
     setSaving((s) => ({ ...s, [itemId]: 'saving' }));
-    const result = await saveAnswer({ submissionId: attempt.submissionId, itemId, answer: payload, spentSec: seconds });
-    if (result.ok) {
+    const result = await saveAnswer({
+      submissionId: attempt.submissionId,
+      itemId,
+      answer: payload,
+      spentSec: seconds,
+    }).catch(unheard);
+    if (result?.ok) {
       if (!latest.current.has(itemId)) keepOnDevice(itemId, null);
       setSaving((s) => ({ ...s, [itemId]: latest.current.has(itemId) ? 'saving' : 'saved' }));
-      return;
+      return true;
     }
-    if (result.code === 'CLOSED') {
+    if (result?.code === 'CLOSED') {
       keepOnDevice(itemId, null);
       if (result.message.startsWith('This section is closed')) {
         setNotice(result.message);
         setSaving((s) => ({ ...s, [itemId]: 'idle' }));
         router.refresh();
       } else setClosed(result.message);
-      return;
+      return true;
     }
     // Keep the newest answer and try again; a later change replaces it.
     if (!latest.current.has(itemId)) latest.current.set(itemId, payload);
     spent.current.set(itemId, (spent.current.get(itemId) ?? 0) + seconds);
     setSaving((s) => ({ ...s, [itemId]: 'error' }));
     schedule(itemId, RETRY_MS);
+    return result !== null;
   }
 
   function schedule(itemId: string, delay: number) {
@@ -617,14 +631,16 @@ function useServerLine(attempt: AttemptDTO): Line {
   }
 
   // Saves waiting for their 2 s go now: before handing in, moving section, and when the tab is hidden.
-  const flush = () =>
-    Promise.all(
+  async function flush() {
+    const answered = await Promise.all(
       [...latest.current.keys()].map((itemId) => {
         window.clearTimeout(timers.current.get(itemId));
         timers.current.delete(itemId);
         return save(itemId);
       }),
     );
+    return answered.every(Boolean);
+  }
 
   // Leaving a question sends its time with an unchanged answer too, so time per question adds up (TP-07).
   function left({ id }: Item) {
@@ -635,7 +651,8 @@ function useServerLine(attempt: AttemptDTO): Line {
 
   async function enter(to: string) {
     if (attempt.preview) return null;
-    const result = await enterSection({ submissionId: attempt.submissionId, sectionId: to });
+    const result = await enterSection({ submissionId: attempt.submissionId, sectionId: to }).catch(unheard);
+    if (!result) return 'No connection. Try again in a moment.';
     return result.ok ? null : result.message;
   }
 
@@ -652,10 +669,28 @@ function useServerLine(attempt: AttemptDTO): Line {
       );
       return;
     }
-    const handed = await submitAttempt({ submissionId: attempt.submissionId });
-    writeStore(backupKey, null);
-    // T7b: on a shared computer the browser was signed out; the sign-in page opens as a page load.
-    if (handed.ok) window.location.assign(handed.data.next);
+    // Tried until our server takes it, and only once the answers before it have arrived.
+    for (;;) {
+      const handed = (await flush())
+        ? await submitAttempt({ submissionId: attempt.submissionId }).catch(unheard)
+        : null;
+      if (handed?.ok) {
+        writeStore(backupKey, null);
+        // T7b: on a shared computer the browser was signed out; the sign-in page opens as a page load.
+        return window.location.assign(handed.data.next);
+      }
+      setNotice(
+        handed?.message ??
+          'No connection. Your answers are kept on this device and handed in as soon as it is back. Keep this page open.',
+      );
+      await new Promise((done) => window.setTimeout(done, RETRY_MS));
+    }
+  }
+
+  // Next answers a refresh that fails with a page load: without a connection, the browser's error page instead of the
+  // test. So our server is reached first, and asked only where there are sections to read.
+  async function refresh() {
+    if (attempt.sections.length > 0 && (await reachesServer())) router.refresh();
   }
 
   // Answers this device kept while offline (or before a reload) are sent again once.
@@ -691,7 +726,7 @@ function useServerLine(attempt: AttemptDTO): Line {
     flush,
     enter,
     handIn,
-    refresh: () => router.refresh(),
+    refresh,
     status: !online ? 'offline' : states.includes('error') ? 'error' : states.includes('saving') ? 'saving' : 'saved',
     isUnsaved: (itemId) => saving[itemId] === 'error',
     notice,
@@ -777,7 +812,7 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
       setView('question');
     }
     setNotice(refused);
-    line.refresh();
+    void line.refresh();
   }
 
   function requestSection(to: string, index = 0) {
@@ -810,7 +845,7 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
     leaveQuestion();
     await line.flush();
     setView('review');
-    line.refresh();
+    void line.refresh();
   }
   async function sectionTimeUp() {
     const next = sections[sections.findIndex((s) => s.id === sectionId) + 1];

@@ -2570,3 +2570,28 @@ A test at the edge has the same screen as one our server takes, so the screen no
 - `npx tsc --noEmit` and `npx eslint components/assessment-runner.tsx` → clean.
 - `npm run build:e2e`, then the browser tests as they were, on local services with three files at a time on one database: 59 of the 63 were reached, and 56 passed. Two of `simple-course` failed before they reached a test, because another file had moved the same teacher to another workspace; alone, on a fresh database, both passed. All seven that take a test passed: `assessments`, `code`, `proctoring`, `results`, `tests` and two of `simple-course`, one of them the test seen as a student.
 - Not finished: `ux.spec.ts` opens every screen for each role, and passed for an admin and a teacher. It was stopped, for time, before the other five; it runs whole at the end of T6.
+
+### 2026-12-25 · M20c/T6, a lost connection in today's runner · Claude Code
+
+Found while the runner was split: a fault in every test taken through our server, there since M04. It is fixed on its own, so that it can go out before anything of M20c does.
+
+**The fault** — A Server Action that does not reach our server throws, and nothing caught it:
+- an answer whose save was cut off was never sent again: the line stayed at "Saving…", and a hand-in after it left the answer out. The copy on the device was sent only if the page was reloaded;
+- Review answers, moving to another section and handing in did nothing at all without a connection;
+- where they did get as far as reading the page again, Next answers a refresh that fails with a page load, so the test was replaced by the browser's error page;
+- when two answers were given within two seconds, the save of the first took the second off the device's own copy.
+
+**Created**
+- Changed: `components/assessment-runner.tsx` (a save, a section and a hand-in that were not heard are treated as that: the answer is sent again, the section says so, the hand-in is tried until it is taken and only after the answers before it; the page is read again only in a test with sections and once our server is reached), `components/test-lobby.tsx` (`reachesServer`, taken out of the device check), `tests/e2e/assessments.spec.ts` (the connection goes in the middle of the test and again at the hand-in), this file.
+
+**Not done** — A flag set without a connection is shown and not sent again: it is a note to oneself and decides nothing.
+
+**Assumptions** — A hand-in pressed without a connection goes by itself once there is one. If the time runs out first, what was saved is handed in for the student, as before.
+
+**Open questions** — none.
+
+**Verification**
+- The new steps of `assessments.spec.ts` against the build without the fix → failed; with it → passed, with all three answers in the hand-in and 9 of 10 marks as before.
+- The other six browser tests that take a test → passed. Three of them failed at sign-in when they were started at the same moment on a fresh database, each asking for a code for the same teacher; one after another they passed.
+- By hand, in a browser script not kept: a test of two sections, the first with no going back and the second with one minute; it moved on, closed the first and ran the second's clock.
+- `npx tsc --noEmit` and `npx eslint` on the three files → clean.

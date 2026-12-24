@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Request } from '@playwright/test';
 import { signedInPage } from './sign-in';
 
 // M04 T10. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD. DEMO1602 is a credit course
@@ -119,22 +119,47 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
     'bytes is an int': () => student.getByRole('textbox', { name: /bytes is an int/ }).fill('4'),
     'adds an array': () => write(student, student.locator('.ProseMirror'), 'for (int i = 0; i < n; i++) s += a[i];'),
   };
+  // The connection goes when the first save has arrived: the answers given after it stay on the device.
+  const isSave = (request: Request) =>
+    request.method() === 'POST' && Boolean(request.postData()?.includes('"spentSec"'));
+  let sent = 0;
+  await student.route('**/attempt', (route) =>
+    isSave(route.request()) && ++sent > 1 ? route.abort() : route.continue(),
+  );
+  const first = student.waitForResponse((response) => isSave(response.request()));
   for (let n = 0; n < 3; n++) {
     const prompt = (await student.locator('article [id$="-title"]').first().innerText()).toLowerCase();
     const key = Object.keys(answers).find((k) => prompt.includes(k));
     if (!key) throw new Error(`unexpected question: ${prompt}`);
     await answers[key]();
     await student.getByRole('button', { name: /^(Save and next|Review answers)$/ }).click();
+    if (n === 1) {
+      await first;
+      await student.context().setOffline(true);
+    }
   }
-  await expect(student.getByText('Saved', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
   await expect(student.getByRole('heading', { name: 'Review before you hand in' })).toBeVisible();
+  await expect(student.getByText('Offline — answers are kept on this device')).toBeVisible();
+  const kept = await student.evaluate(() =>
+    Object.entries(localStorage).flatMap(([key, value]) =>
+      /^lms-attempt-[a-f\d]{24}$/.test(key) ? Object.keys(JSON.parse(value)) : [],
+    ),
+  );
+  expect(kept).toHaveLength(2);
+  await student.unroute('**/attempt');
+  await student.context().setOffline(false);
+  await expect(student.getByText('Saved', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
   await student.reload();
   // After a reload every answer is still there: three answered on the map.
   await expect(student.getByRole('button', { name: /^Question \d, answered/ })).toHaveCount(3);
   await student.getByRole('button', { name: 'Submit' }).click();
   await student.getByRole('button', { name: 'Hand in now' }).click();
+  // Handed in without a connection, it goes by itself once there is one.
+  await student.context().setOffline(true);
   await student.getByRole('alertdialog').getByRole('button', { name: 'Hand in' }).click();
-  await expect(student).toHaveURL(/\/assessments\/[a-f\d]{24}$/);
+  await expect(student.getByText(/handed in as soon as it is back/)).toBeVisible();
+  await student.context().setOffline(false);
+  await expect(student).toHaveURL(/\/assessments\/[a-f\d]{24}$/, { timeout: 15_000 });
   await expect(student.getByText('Your answers are handed in.', { exact: false })).toBeVisible();
 
   // T6: the teacher marks the written answer by its rubric.
