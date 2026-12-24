@@ -6,6 +6,7 @@ import {
   deadlineOf,
   handedInAt,
   lastEnd,
+  packKey,
   isOurCall,
   isOver,
   newSheet,
@@ -87,6 +88,16 @@ describe('a call from our server', () => {
     expect(await isOurCall(call, signature, 'another key', at('10:00'))).toBe(false);
   });
 
+  it('has a key of its own for each paper of each test', async () => {
+    const [pack, changed] = ['a'.repeat(64), 'b'.repeat(64)];
+    const mine = await packKey(id(101), pack, KEY);
+    expect(mine).toMatch(/^[a-f\d]{64}$/);
+    expect(await packKey(id(101), pack, KEY)).toBe(mine);
+    expect(await packKey(id(102), pack, KEY)).not.toBe(mine);
+    expect(await packKey(id(101), changed, KEY)).not.toBe(mine);
+    expect(await packKey(id(101), pack, 'another key')).not.toBe(mine);
+  });
+
   it("does not pass with a ticket's signature", async () => {
     const [payload, signature] = (await signTicket(ticket, KEY)).split('.');
     expect(await isOurCall({ ...call, body: payload }, signature, KEY, at('10:00'))).toBe(false);
@@ -94,10 +105,11 @@ describe('a call from our server', () => {
 });
 
 // Open from 10:00 to 13:00, an hour each, with a second chance from 16:00 to 18:00 for whoever has one.
+const paper = { pack: 'a'.repeat(64), pool: null, key: 'b'.repeat(64) };
 const opening: RoomOpening = {
   t: 'open',
   at: at('09:00'),
-  key: 'pack-key',
+  paper,
   windows: [
     { chanceId: null, opensAt: at('10:00'), closesAt: at('13:00') },
     { chanceId: CHANCE, opensAt: at('16:00'), closesAt: at('18:00') },
@@ -113,7 +125,7 @@ const riya = { studentId: RIYA, chanceId: null };
 describe('beginning', () => {
   it.each([
     ['a second before it opens', '09:59:59', {}, { ok: false, why: 'not_open', opensAt: at('10:00') }],
-    ['as it opens', '10:00', {}, { ok: true, key: 'pack-key' }],
+    ['as it opens', '10:00', {}, { ok: true, paper }],
     ['a second before it closes', '12:59:59', {}, { ok: true }],
     ['as it closes', '13:00', {}, { ok: false, why: 'closed' }],
     ['as it closes, with minutes for everyone', '13:00', { minutes: 10 }, { ok: false, why: 'closed' }],

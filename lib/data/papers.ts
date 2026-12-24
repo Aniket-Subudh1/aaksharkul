@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { Types } from 'mongoose';
-import { questionOf } from '@/lib/data/questions';
+import { questionOf, toStudentItem, type AnyItem } from '@/lib/data/questions';
 import { isDuplicateKey } from '@/lib/db';
-import { drawQuestions, inOrder, orderOf, shortfall, type Candidate, type DrawRule } from '@/lib/domain/papers';
+import { drawSections, inOrder, orderOf, shortfall, type Candidate, type DrawRule } from '@/lib/domain/papers';
 import { inIdOrder, seededShuffle } from '@/lib/domain/shuffle';
+import { docOf } from '@/lib/domain/rich-text';
 import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
 import { BankItem } from '@/lib/models/bank-item';
@@ -11,6 +12,7 @@ import { Offering } from '@/lib/models/offering';
 import { Paper } from '@/lib/models/paper';
 import { MODE_ITEM_TYPES, OBJECTIVE_TYPES, type AssessmentMode, type ItemType } from '@/lib/schemas/assessment';
 import { BANK_LIMITS } from '@/lib/schemas/bank';
+import { PackedItem, SITTING_LIMITS, type Pack, type Pool } from '@/lib/schemas/sitting';
 
 // M04b (TP-05). Worker-safe like attempts.ts: nothing from next/* or the session.
 
@@ -117,6 +119,12 @@ export function shortfallMessages(
   });
 }
 
+// The sections that draw, each with its rule and what it can choose from.
+const drawingSections = (source: Pick<PaperSource, 'sections'>, pools: ReadonlyMap<string, Candidate[]>) =>
+  source.sections.flatMap(({ _id, draw }) =>
+    draw ? [{ id: String(_id), rule: ruleOf(draw), draw, pool: pools.get(String(_id)) ?? [] }] : [],
+  );
+
 // Options in this attempt's order: shuffled when the test says so; an ordering question's steps always, and never
 // left in the right order.
 function arrange<I extends SourceItem>(item: I, shuffleOptions: boolean, seed: string): I {
@@ -191,38 +199,60 @@ type NamesPapers = { paperId?: Types.ObjectId | null; paper: readonly PaperRef[]
 
 type Question = { _id: Types.ObjectId } & Parameters<typeof questionOf>[0];
 const stored = (doc: Question, sectionId: Types.ObjectId | null) => ({ _id: doc._id, ...questionOf(doc), sectionId });
+// A bank question as a paper of its own.
+const asPaper = (doc: Question) => ({ bankItemId: doc._id, items: [stored(doc, null)] });
 
-// Keeps these questions once for the test and answers their paper's id. The same questions have the same hash, so
-// students starting together make one document, and a test changed before anyone starts gets another.
+// Keeps each of these once for the test and answers their papers' ids, in the same order. The same questions have the
+// same hash, so students starting together make one document, and a test changed before anyone starts gets another.
 async function keep(
   assessmentId: Types.ObjectId,
-  bankItemId: Types.ObjectId | null,
-  items: ReturnType<typeof stored>[],
-): Promise<Types.ObjectId> {
-  const hash = createHash('sha256').update(JSON.stringify(items)).digest('hex');
-  const key = { assessmentId, bankItemId, hash };
-  const found = await Paper.findOne(key, { _id: 1 }).lean();
-  if (found) return found._id;
-  try {
-    return (await Paper.create({ ...key, items }))._id;
-  } catch (error) {
-    const made = isDuplicateKey(error) ? await Paper.findOne(key, { _id: 1 }).lean() : null;
-    if (!made) throw error;
-    return made._id;
+  papers: { bankItemId: Types.ObjectId | null; items: ReturnType<typeof stored>[] }[],
+): Promise<Types.ObjectId[]> {
+  const named = papers.map((paper) => ({
+    ...paper,
+    hash: createHash('sha256').update(JSON.stringify(paper.items)).digest('hex'),
+  }));
+  const nameOf = (paper: { bankItemId?: Types.ObjectId | null; hash: string }) =>
+    `${String(paper.bankItemId ?? null)}:${paper.hash}`;
+  const filter = {
+    assessmentId,
+    bankItemId: { $in: named.map((paper) => paper.bankItemId) },
+    hash: { $in: named.map((paper) => paper.hash) },
+  };
+  const find = async () =>
+    new Map((await Paper.find(filter, { bankItemId: 1, hash: 1 }).lean()).map((doc) => [nameOf(doc), doc._id]));
+  let known = await find();
+  const missing = named.filter((paper) => !known.has(nameOf(paper)));
+  if (missing.length > 0) {
+    try {
+      await Paper.insertMany(
+        missing.map((paper) => ({ assessmentId, ...paper })),
+        { ordered: false },
+      );
+    } catch (error) {
+      if (!isDuplicateKey(error)) throw error;
+    }
+    known = await find();
   }
+  return named.map((paper) => {
+    const id = known.get(nameOf(paper));
+    if (!id) throw new Error(`A paper of test ${String(assessmentId)} was not kept.`);
+    return id;
+  });
 }
 
 // The paper of a test's own questions as they are now; null for a test that only draws from a bank.
 export async function storeOwnPaper(assessmentId: string): Promise<string | null> {
   const test = await Assessment.findById(assessmentId, { items: 1 }).lean();
-  if (!test || test.items.length === 0) return null;
-  return String(
-    await keep(
-      test._id,
-      null,
-      test.items.map((item) => stored(item, item.sectionId ?? null)),
-    ),
-  );
+  return test ? keepOwn(test) : null;
+}
+async function keepOwn(test: {
+  _id: Types.ObjectId;
+  items: (Question & { sectionId?: Types.ObjectId | null })[];
+}): Promise<string | null> {
+  if (test.items.length === 0) return null;
+  const items = test.items.map((item) => stored(item, item.sectionId ?? null));
+  return String((await keep(test._id, [{ bankItemId: null, items }]))[0]);
 }
 
 // The questions each attempt was given, in full and in its order, as `attempt.paper` held them before M20b. One read
@@ -288,31 +318,22 @@ export async function buildPaper(
   own: Pick<StoredPaper, 'items'> | null,
   seed: string,
 ): Promise<PaperRef[]> {
-  const pools = await sectionPools(source);
+  const picks = drawSections(drawingSections(source, await sectionPools(source)), seed);
+  if (!picks) {
+    throw new AppError(
+      'CONFLICT',
+      'This test cannot start: its question bank has too few questions now. Tell whoever set it.',
+    );
+  }
   const groups: { sectionId: Types.ObjectId | null; draw: DrawSpec | null }[] = [
     { sectionId: null, draw: null },
     ...source.sections.map((section) => ({ sectionId: section._id, draw: section.draw ?? null })),
   ];
-  const taken = new Set<string>();
-  const picks = new Map<string, string[]>();
-  for (const group of groups) {
-    if (!group.sectionId || !group.draw) continue;
-    const pool = (pools.get(String(group.sectionId)) ?? []).filter((candidate) => !taken.has(candidate.id));
-    const rule = ruleOf(group.draw);
-    if (shortfall(pool, rule).length > 0) {
-      throw new AppError(
-        'CONFLICT',
-        'This test cannot start: its question bank has too few questions now. Tell whoever set it.',
-      );
-    }
-    const picked = drawQuestions(pool, rule, `${seed}:${group.sectionId}`).map((candidate) => candidate.id);
-    picked.forEach((id) => taken.add(id));
-    picks.set(String(group.sectionId), picked);
-  }
-  const drawnDocs = taken.size > 0 ? await readBankItems([...taken]) : [];
+  const drawn = [...picks.values()].flat();
+  const drawnDocs = drawn.length > 0 ? await readBankItems(drawn) : [];
   const drawnOf = new Map(drawnDocs.map((doc) => [String(doc._id), doc]));
-  const paperIdOf = new Map<string, Types.ObjectId>();
-  for (const doc of drawnDocs) paperIdOf.set(String(doc._id), await keep(source._id, doc._id, [stored(doc, null)]));
+  const paperIds = drawn.length > 0 ? await keep(source._id, drawnDocs.map(asPaper)) : [];
+  const paperIdOf = new Map(drawnDocs.map((doc, i) => [String(doc._id), paperIds[i]]));
   const paper: PaperRef[] = [];
   for (const group of groups) {
     const mine = (own?.items ?? []).filter((item) => String(item.sectionId ?? null) === String(group.sectionId));
@@ -335,4 +356,78 @@ export async function buildPaper(
     }
   }
   return paper;
+}
+
+// --- A paper packed for the edge (M20c, EXM-01) ---
+
+// A question as a device holds it: what a student sees, before any attempt's own order. Lists whose stored order is
+// the answer stand in the order of their ids.
+function packed(item: AnyItem): PackedItem {
+  const shown = toStudentItem(item, '', false);
+  const { options, pairs } = shown;
+  return PackedItem.parse({
+    ...shown,
+    options: options && item.type === 'ordering' ? inIdOrder(options, (step) => step.id) : options,
+    pairs: pairs && { lefts: pairs.lefts, rights: inIdOrder(pairs.rights, (right) => right.id) },
+  });
+}
+
+const POOL_PAGE = 100;
+
+// What a test's pack holds, and its pool when sections draw from a bank (`Pack`, `Pool`), from the test and the bank
+// as they are now. The questions are kept as papers first, keys and all, so that a sheet is marked against what its
+// student was given, whatever the bank says by then. Null when the bank cannot meet a rule, or holds more than a sitting
+// can read.
+export async function packContents(
+  test: Omit<PaperSource, 'sections'> & {
+    items: AnyItem[];
+    sections: (PaperSource['sections'][number] & {
+      title: string;
+      durationMin?: number | null;
+      locked: boolean;
+      passage?: unknown;
+    })[];
+  },
+): Promise<{ pack: Pack; pool: Pool | null } | null> {
+  const pack: Pack = {
+    v: 1,
+    paperId: await keepOwn(test),
+    shuffleItems: test.shuffleItems,
+    shuffleOptions: test.shuffleOptions,
+    sections: test.sections.map((section) => ({
+      id: String(section._id),
+      title: section.title,
+      durationMin: section.durationMin ?? null,
+      locked: section.locked,
+      passage: docOf(section.passage),
+    })),
+    items: test.items.map(packed),
+  };
+  // By id, so the same bank makes the same file.
+  const pools = [...(await sectionPools(test))].map(([id, pool]) => [id, inIdOrder(pool, (c) => c.id)] as const);
+  const drawing = drawingSections(test, new Map(pools));
+  if (drawing.length === 0) return { pack, pool: null };
+  if (!drawSections(drawing, '')) return null;
+  const items: Pool['items'] = {};
+  const ids = [...new Set(drawing.flatMap((section) => section.pool.map((candidate) => candidate.id)))].sort();
+  let size = 0;
+  for (let at = 0; at < ids.length; at += POOL_PAGE) {
+    const docs = inIdOrder(await readBankItems(ids.slice(at, at + POOL_PAGE)), (doc) => doc._id);
+    const paperIds = await keep(test._id, docs.map(asPaper));
+    docs.forEach((doc, i) => {
+      const item = packed(doc);
+      size += JSON.stringify(item).length;
+      items[String(doc._id)] = { paperId: String(paperIds[i]), item };
+    });
+    if (size > SITTING_LIMITS.pool) return null;
+  }
+  // A question deleted since the pools were read is drawn by nobody.
+  const sections = drawing.map(({ id, rule, draw, pool }) => ({
+    id,
+    rule,
+    marksEach: draw.marksEach,
+    negativeEach: draw.negativeEach,
+    pool: pool.filter((candidate) => candidate.id in items),
+  }));
+  return { pack, pool: { v: 1, sections, items } };
 }

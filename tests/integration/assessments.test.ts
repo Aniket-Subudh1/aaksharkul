@@ -30,8 +30,8 @@ import {
   listOfferingAssessments,
   listSubmissions,
   listToGrade,
-  toStudentItem,
 } from '@/lib/data/assessments';
+import { toStudentItem } from '@/lib/data/questions';
 import { getCourseStudent, listRoster } from '@/lib/data/classroom';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';

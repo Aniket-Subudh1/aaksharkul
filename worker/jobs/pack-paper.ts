@@ -1,0 +1,90 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { packContents } from '@/lib/data/papers';
+import { lock, sitsAtEdge } from '@/lib/domain/pack';
+import { paperFile } from '@/lib/domain/sitting';
+import { packKeyOf, tellRoom } from '@/lib/integrations/edge';
+import { putObject } from '@/lib/integrations/storage';
+import { log } from '@/lib/log';
+import { Assessment } from '@/lib/models/assessment';
+import { queuePack, queuePackBefore } from '@/lib/queue';
+import type { PackPaperJob } from '@/lib/schemas/jobs';
+import type { RoomOpening } from '@/lib/schemas/sitting';
+
+// `compute/packPaper` (M20c, EXM-01): a published test's paper into the bucket, locked, and the test's room on
+// Cloudflare told everything it goes by. In this order, so that a test says it has a pack only once a student could
+// sit it. Until then, and for a test the edge does not take, it is taken through our server. Run again, it packs only
+// what changed, and tells the room the same.
+
+const readTest = (id: string) => Assessment.findById(id).lean();
+type Test = NonNullable<Awaited<ReturnType<typeof readTest>>>;
+type Packed = NonNullable<Test['pack']>;
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
+// The files, each named by what it holds; null when the paper cannot be packed.
+async function store(test: Test): Promise<Packed | null> {
+  const contents = await packContents(test);
+  if (!contents) return null;
+  const file = { workspaceId: String(test.workspaceId), assessmentId: String(test._id) };
+  const text = JSON.stringify(contents.pack);
+  const name = sha256(text);
+  let bytes = test.pack?.sha256 === name ? test.pack.bytes : null;
+  if (bytes === null) {
+    const locked = await lock(text, await packKeyOf(file.assessmentId, name), new Uint8Array(randomBytes(12)));
+    await putObject(paperFile(file, name, 'pack'), locked, 'application/octet-stream');
+    bytes = locked.byteLength;
+  }
+  const drawn = contents.pool && JSON.stringify(contents.pool);
+  const pool = drawn && sha256(drawn);
+  if (pool && pool !== test.pack?.pool) await putObject(paperFile(file, pool, 'pool'), drawn, 'application/json');
+  return { sha256: name, bytes, pool, packedAt: new Date() };
+}
+
+const windowsOf = (test: Test): RoomOpening['windows'] => [
+  { chanceId: null, opensAt: test.opensAt.getTime(), closesAt: (test.lateUntil ?? test.closesAt).getTime() },
+  ...test.chances.map((chance) => ({
+    chanceId: String(chance._id),
+    opensAt: chance.opensAt.getTime(),
+    closesAt: chance.closesAt.getTime(),
+  })),
+];
+
+export async function packPaper({ assessmentId }: PackPaperJob): Promise<void> {
+  // Taken before the test is read: of two runs, the one that read later is the one the room keeps.
+  const at = Date.now();
+  const test = await readTest(assessmentId);
+  if (!test || test.status === 'draft') return;
+  const windows = windowsOf(test);
+  const takes = sitsAtEdge(test);
+  let next = takes ? await store(test) : null;
+  // A bank that has become too short changes nothing for a test that has opened: it goes on with what was packed.
+  if (!next && takes && test.pack && windows.some((window) => window.opensAt <= at)) {
+    log.warn('a test goes on with the bank as it was packed', { assessmentId });
+    next = test.pack;
+  }
+  const paper = next ?? test.pack;
+  if (!paper) return;
+  await tellRoom(assessmentId, {
+    t: 'open',
+    at,
+    paper: { pack: paper.sha256, pool: paper.pool ?? null, key: await packKeyOf(assessmentId, paper.sha256) },
+    windows,
+    durationMin: test.durationMin ?? null,
+    sections: test.sections.map((s) => ({ id: String(s._id), durationMin: s.durationMin ?? null, locked: s.locked })),
+    minutes: 0,
+    people: test.extraTime.map((entry) => ({ studentId: String(entry.userId), minutes: entry.minutes })),
+    // A test the edge no longer takes: nobody starts there, whatever ticket they hold.
+    ended: !next,
+  });
+  if (next?.pool) await queuePackBefore(assessmentId, test.opensAt);
+  if (next?.sha256 === test.pack?.sha256 && next?.pool === test.pack?.pool) return;
+  // Not a change to the test as its readers know it, so `updatedAt` stays.
+  const written = await Assessment.updateOne(
+    { _id: test._id, updatedAt: test.updatedAt },
+    { $set: { pack: next } },
+    { timestamps: false },
+  );
+  // The test was changed meanwhile: what was packed may be old.
+  if (written.matchedCount === 0) await queuePack(assessmentId);
+  else log.info('paper packed', { assessmentId, bytes: next?.bytes ?? 0, draws: Boolean(next?.pool) });
+}

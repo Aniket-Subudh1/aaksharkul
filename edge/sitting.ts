@@ -8,17 +8,22 @@ import {
   isOver,
   newSheet,
   openSection,
+  paperFile,
   partOf,
   readTicket,
   spend,
   type Allowance,
 } from '@/lib/domain/sitting';
 import { handInDelay } from '@/lib/domain/attempts';
+import { drawSections } from '@/lib/domain/papers';
 import {
   SITTING_LIMITS,
   SittingMessage,
   type HandedIn,
+  type PackedItem,
+  type Pool,
   type Refusal,
+  type RoomOpening,
   type SealedSheet,
   type Sheet,
   type SittingReply,
@@ -29,7 +34,7 @@ import { roomPart, type Env } from './index';
 
 type State = {
   ticket: Ticket;
-  key: string;
+  paper: RoomOpening['paper'];
   startedAt: number;
   deadlineAt: number;
   terms: Terms;
@@ -56,6 +61,8 @@ export class Sitting extends DurableObject<Env> {
   private allowance: Allowance = { left: SITTING_LIMITS.burst, at: 0 };
   // The rules, when the room changed them while this sitting was still beginning.
   private told: Terms | null = null;
+  // What this student drew, for as long as the object is awake.
+  private drawn: { pool: string; items: PackedItem[] } | null = null;
 
   private get state(): State | undefined {
     return this.ctx.storage.kv.get<State>('sitting');
@@ -132,9 +139,11 @@ export class Sitting extends DurableObject<Env> {
       const { submissionId, studentId, chanceId } = ticket;
       const admission = await this.room(ticket).begin({ submissionId, studentId, chanceId });
       if (!admission.ok) return { t: 'refused', why: admission.why, opensAt: admission.opensAt };
+      // Before the clock starts: nobody loses time to a file that cannot be read.
+      if (!(await this.draw(ticket, admission.paper.pool))) return { t: 'refused', why: 'not_ready' };
       const terms = this.told && this.told.at > admission.terms.at ? this.told : admission.terms;
       if (terms.ended) return { t: 'refused', why: 'closed' };
-      // Another device of this student may have begun it while the room was asked.
+      // Another device of this student may have begun it while this one waited.
       state = this.state;
       if (!state) {
         const startedAt = Date.now();
@@ -142,7 +151,7 @@ export class Sitting extends DurableObject<Env> {
         const sheet = newSheet(terms, startedAt);
         state = this.keep({
           ticket,
-          key: admission.key,
+          paper: admission.paper,
           startedAt,
           deadlineAt,
           terms,
@@ -154,8 +163,35 @@ export class Sitting extends DurableObject<Env> {
       }
     }
     if (state.handedIn) return { t: 'handed-in', ...state.handedIn };
-    const { key, startedAt, deadlineAt, sheet } = state;
-    return { t: 'started', now: Date.now(), startedAt, deadlineAt, key, ...sheet };
+    const { paper, startedAt, deadlineAt, sheet } = state;
+    const drawn = await this.draw(ticket, paper.pool);
+    if (!drawn) return { t: 'refused', why: 'not_ready' };
+    return { t: 'started', now: Date.now(), startedAt, deadlineAt, paper, drawn, ...sheet };
+  }
+
+  // The questions this student draws, by the attempt's id: the same each time, and those our server works out when it
+  // marks them. None for a test with only questions of its own; null when they cannot be read.
+  private async draw(ticket: Ticket, pool: string | null): Promise<PackedItem[] | null> {
+    if (!pool) return [];
+    if (this.drawn?.pool === pool) return this.drawn.items;
+    try {
+      const file = await this.env.SHEETS.get(paperFile(ticket, pool, 'pool'));
+      if (!file) throw new Error('no such pool');
+      const { sections, items } = await file.json<Pool>();
+      const drawn = drawSections(sections, ticket.submissionId);
+      if (!drawn) throw new Error('the pool is short');
+      const mine = sections.flatMap(({ id: sectionId, marksEach: maxMarks, negativeEach: negativeMarks }) =>
+        (drawn.get(sectionId) ?? []).map((id) => ({ ...items[id].item, sectionId, maxMarks, negativeMarks })),
+      );
+      this.drawn = { pool, items: mine };
+      return mine;
+    } catch (error) {
+      const { submissionId } = ticket;
+      console.error(
+        JSON.stringify({ level: 'error', msg: 'sitting: no questions', submissionId, error: String(error) }),
+      );
+      return null;
+    }
   }
 
   // A socket kept while its object sleeps does not answer a close by itself.
@@ -234,7 +270,7 @@ export class Sitting extends DurableObject<Env> {
   // At least once: the sheet's name holds its hash, so a second write is the same file, and our server drops a second
   // notice by the attempt's id.
   private async deliver(state: State): Promise<void> {
-    const { ticket, startedAt, deadlineAt, terms, sheet, handedIn } = state;
+    const { ticket, paper, startedAt, deadlineAt, terms, sheet, handedIn } = state;
     if (!handedIn) return;
     const { workspaceId, assessmentId, submissionId, studentId, attemptNo, chanceId } = ticket;
     const sealed: SealedSheet = {
@@ -248,6 +284,7 @@ export class Sitting extends DurableObject<Env> {
       startedAt,
       deadlineAt,
       extraMin: terms.extraMin,
+      paper: { pack: paper.pack, pool: paper.pool },
       ...handedIn,
       ...sheet,
     };

@@ -25,16 +25,16 @@ import {
   shortfallMessages,
   storeOwnPaper,
   withPapers,
-  type PaperItem,
   type PaperReader,
   type StoredPaper,
 } from '@/lib/data/papers';
+import { toStudentItem, type AnyItem, type StudentItem } from '@/lib/data/questions';
 import { correctText, figuresOf, givenText, rulesOf, type ResultFigures, type ResultRules } from '@/lib/data/results';
 import { getSettings } from '@/lib/data/settings';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
-import { queueTestGiven } from '@/lib/queue';
+import { queuePack, queueTestGiven } from '@/lib/queue';
 import { db } from '@/lib/db';
 import { rubricTotal } from '@/lib/domain/grading';
 import { AppError } from '@/lib/errors';
@@ -56,12 +56,10 @@ import { difficultyLabel, discriminationLabel } from '@/lib/domain/results';
 import { docOf } from '@/lib/domain/rich-text';
 import { GAP_MS, proctorPenalty } from '@/lib/domain/proctoring';
 import { roundHalfUp } from '@/lib/domain/round';
-import { inIdOrder, seededShuffle } from '@/lib/domain/shuffle';
 import { contactOf } from '@/lib/domain/student-id';
 import { earnsCertificate } from '@/lib/domain/test-files';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
-import type { BankItemDoc } from '@/lib/models/bank-item';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
@@ -558,86 +556,9 @@ async function readAssessment(assessmentId: string) {
   return doc;
 }
 type AssessmentRead = Awaited<ReturnType<typeof readAssessment>>;
-// An assessment's question, a paper's copy of one, or a bank's (M04b): the same fields.
-type AnyItem = AssessmentRead['items'][number] | PaperItem | (BankItemDoc & { _id: Types.ObjectId });
 
 const questionsOf = (doc: Pick<AssessmentRead, 'items' | 'sections'>) =>
   doc.items.length + doc.sections.reduce((sum, section) => sum + (section.draw?.count ?? 0), 0);
-
-export type StudentItem = {
-  id: string;
-  type: ItemType;
-  prompt: RichTextDoc | null;
-  maxMarks: number;
-  // M04b: shown beside the marks ("−0.5 if wrong", "part marks").
-  negativeMarks: number;
-  partialCredit: boolean;
-  sectionId: string | null;
-  // mcq, msq, ordering (the steps in the order this attempt starts with).
-  options: { id: string; text: string }[] | null;
-  // fill_blank: the sentence, with ___ for each blank.
-  template: string | null;
-  // matching: the left sides in order and the right sides shuffled; nothing says which belong together.
-  pairs: { lefts: { id: string; text: string }[]; rights: { id: string; text: string }[] } | null;
-  // Shown with the marks once results are published, so the student reads how each criterion went.
-  rubric: { id: string; criterion: string; maxMarks: number }[] | null;
-  // TP-09: a code question's language keys (the codeRunner setting names them), a starter for each, its limits and
-  // only its visible tests; how many more are hidden.
-  code: {
-    languages: string[];
-    starter: { language: string; source: string }[];
-    timeLimitSec: number;
-    memoryKb: number;
-    runLimit: number;
-    samples: { id: string; input: string; expected: string }[];
-    hidden: number;
-  } | null;
-};
-
-// The only way a question reaches whoever takes it. No key, no accepted answers for a blank, nothing that pairs
-// a matching question's sides, no hidden test of a code question, no CO tags, and no rubric until results are published.
-export function toStudentItem(item: AnyItem, seed: string, resultsPublished: boolean): StudentItem {
-  return {
-    id: String(item._id),
-    type: item.type,
-    prompt: docOf(item.prompt),
-    maxMarks: item.maxMarks,
-    negativeMarks: item.negativeMarks,
-    partialCredit: item.partialCredit,
-    sectionId: 'sectionId' in item && item.sectionId ? String(item.sectionId) : null,
-    options: item.options ? item.options.map((o) => ({ id: String(o._id), text: o.text })) : null,
-    template: item.type === 'fill_blank' ? (item.template ?? null) : null,
-    pairs: item.pairs
-      ? {
-          lefts: item.pairs.map((pair) => ({ id: String(pair._id), text: pair.left })),
-          rights: seededShuffle(
-            inIdOrder(
-              item.pairs.map((pair) => ({ id: String(pair.rightId), text: pair.right })),
-              (right) => right.id,
-            ),
-            `${seed}:${String(item._id)}:rights`,
-          ),
-        }
-      : null,
-    rubric:
-      resultsPublished && item.rubric
-        ? item.rubric.map((r) => ({ id: String(r._id), criterion: r.criterion, maxMarks: r.maxMarks }))
-        : null,
-    code: item.code
-      ? {
-          languages: item.code.languages,
-          starter: item.code.starter.map((s) => ({ language: s.language, source: s.source })),
-          timeLimitSec: item.code.timeLimitSec,
-          memoryKb: item.code.memoryKb,
-          runLimit: item.code.runLimit,
-          samples: item.code.testCases
-            .filter((test) => !test.hidden)
-            .map((test) => ({ id: String(test._id), input: test.input, expected: test.expected })),
-          hidden: item.code.testCases.filter((test) => test.hidden).length,
-        }
-      : null,
-  };
-}
 
 export type SectionSummary = {
   id: string;
@@ -2265,6 +2186,7 @@ export async function publishAssessmentRecord(
       session,
     );
   });
+  await queuePack(String(assessment._id));
   // M20b (TST-02): those a standalone test is given to are told, in the worker; a share link tells nobody.
   if (!assessment.offeringId && tell) await queueTestGiven(String(assessment._id));
   // COM-03: a course's students are told.

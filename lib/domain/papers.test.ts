@@ -3,6 +3,7 @@ import {
   allocate,
   distinctPapers,
   drawQuestions,
+  drawSections,
   inOrder,
   orderOf,
   PAPERS_CAP,
@@ -48,6 +49,30 @@ describe('drawQuestions', () => {
   });
   it('without a mix takes any level', () => {
     expect(drawQuestions(pool(1, 1, 1), { count: 2, mix: none }, 's')).toHaveLength(2);
+  });
+});
+
+describe('drawSections', () => {
+  const rule = (count: number) => ({ count, mix: none });
+  const bank = pool(4, 0, 0);
+  it('gives each section its own questions, none of them twice', () => {
+    const drawn = drawSections(
+      [
+        { id: 'first', rule: rule(2), pool: bank },
+        { id: 'second', rule: rule(2), pool: bank },
+      ],
+      'attempt-1',
+    );
+    expect([...(drawn?.keys() ?? [])]).toEqual(['first', 'second']);
+    expect([...(drawn?.values() ?? [])].flat().toSorted()).toEqual(['e0', 'e1', 'e2', 'e3']);
+  });
+  it('is null when what an earlier section took leaves too few', () => {
+    const sections = [
+      { id: 'first', rule: rule(3), pool: bank },
+      { id: 'second', rule: rule(2), pool: bank },
+    ];
+    expect(drawSections(sections, 'attempt-1')).toBeNull();
+    expect(drawSections([], 'attempt-1')).toEqual(new Map());
   });
 });
 

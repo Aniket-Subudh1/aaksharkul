@@ -17,7 +17,7 @@ import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
 import { Group } from '@/lib/models/group';
 import { Submission } from '@/lib/models/submission';
-import { queueRemark, queueTestChance } from '@/lib/queue';
+import { queuePack, queueRemark, queueTestChance } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
 import { ASSESSMENT_LIMITS, CorrectItem, ItemRef } from '@/lib/schemas/assessment';
 import { ChanceRef, GiveChance } from '@/lib/schemas/tests';
@@ -184,6 +184,7 @@ export const giveChance = action({ input: GiveChance, can: 'member' }, async (in
     );
   });
   await queueTestChance(input.assessmentId, String(chanceId));
+  await queuePack(input.assessmentId);
   refresh();
   return { people: userIds.length, groups: groupIds.length };
 });
@@ -223,5 +224,6 @@ export const takeBackChance = action({ input: ChanceRef, can: 'member' }, async 
       session,
     );
   });
+  await queuePack(input.assessmentId);
   refresh();
 });

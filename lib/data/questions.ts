@@ -1,10 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import mongoose, { Types, type ClientSession } from 'mongoose';
+import type { PaperItem } from '@/lib/data/papers';
 import { rubricTotal } from '@/lib/domain/grading';
+import { docOf } from '@/lib/domain/rich-text';
 import { roundHalfUp } from '@/lib/domain/round';
+import { inIdOrder, seededShuffle } from '@/lib/domain/shuffle';
 import { AppError } from '@/lib/errors';
-import { Assessment } from '@/lib/models/assessment';
-import { ASSESSMENT_LIMITS, type ItemInput } from '@/lib/schemas/assessment';
+import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
+import type { BankItemDoc } from '@/lib/models/bank-item';
+import { ASSESSMENT_LIMITS, type ItemInput, type ItemType } from '@/lib/schemas/assessment';
 import type { BankCsvRow } from '@/lib/schemas/bank';
 import type { RichTextDoc } from '@/lib/schemas/common';
 
@@ -221,3 +225,83 @@ export const recountMarks = (assessmentId: string, session?: ClientSession) =>
     ],
     { updatePipeline: true, session },
   );
+
+// --- What a student sees of a question ---
+
+// An assessment's question, a paper's copy of one, or a bank's (M04b): the same fields.
+export type AnyItem = (AssessmentDoc['items'][number] | PaperItem | BankItemDoc) & { _id: Types.ObjectId };
+
+export type StudentItem = {
+  id: string;
+  type: ItemType;
+  prompt: RichTextDoc | null;
+  maxMarks: number;
+  // M04b: shown beside the marks ("−0.5 if wrong", "part marks").
+  negativeMarks: number;
+  partialCredit: boolean;
+  sectionId: string | null;
+  // mcq, msq, ordering (the steps in the order this attempt starts with).
+  options: { id: string; text: string }[] | null;
+  // fill_blank: the sentence, with ___ for each blank.
+  template: string | null;
+  // matching: the left sides in order and the right sides shuffled; nothing says which belong together.
+  pairs: { lefts: { id: string; text: string }[]; rights: { id: string; text: string }[] } | null;
+  // Shown with the marks once results are published, so the student reads how each criterion went.
+  rubric: { id: string; criterion: string; maxMarks: number }[] | null;
+  // TP-09: a code question's language keys (the codeRunner setting names them), a starter for each, its limits and
+  // only its visible tests; how many more are hidden.
+  code: {
+    languages: string[];
+    starter: { language: string; source: string }[];
+    timeLimitSec: number;
+    memoryKb: number;
+    runLimit: number;
+    samples: { id: string; input: string; expected: string }[];
+    hidden: number;
+  } | null;
+};
+
+// The only way a question reaches whoever takes it. No key, no accepted answers for a blank, nothing that pairs
+// a matching question's sides, no hidden test of a code question, no CO tags, and no rubric until results are published.
+export function toStudentItem(item: AnyItem, seed: string, resultsPublished: boolean): StudentItem {
+  return {
+    id: String(item._id),
+    type: item.type,
+    prompt: docOf(item.prompt),
+    maxMarks: item.maxMarks,
+    negativeMarks: item.negativeMarks,
+    partialCredit: item.partialCredit,
+    sectionId: 'sectionId' in item && item.sectionId ? String(item.sectionId) : null,
+    options: item.options ? item.options.map((o) => ({ id: String(o._id), text: o.text })) : null,
+    template: item.type === 'fill_blank' ? (item.template ?? null) : null,
+    pairs: item.pairs
+      ? {
+          lefts: item.pairs.map((pair) => ({ id: String(pair._id), text: pair.left })),
+          rights: seededShuffle(
+            inIdOrder(
+              item.pairs.map((pair) => ({ id: String(pair.rightId), text: pair.right })),
+              (right) => right.id,
+            ),
+            `${seed}:${String(item._id)}:rights`,
+          ),
+        }
+      : null,
+    rubric:
+      resultsPublished && item.rubric
+        ? item.rubric.map((r) => ({ id: String(r._id), criterion: r.criterion, maxMarks: r.maxMarks }))
+        : null,
+    code: item.code
+      ? {
+          languages: item.code.languages,
+          starter: item.code.starter.map((s) => ({ language: s.language, source: s.source })),
+          timeLimitSec: item.code.timeLimitSec,
+          memoryKb: item.code.memoryKb,
+          runLimit: item.code.runLimit,
+          samples: item.code.testCases
+            .filter((test) => !test.hidden)
+            .map((test) => ({ id: String(test._id), input: test.input, expected: test.expected })),
+          hidden: item.code.testCases.filter((test) => test.hidden).length,
+        }
+      : null,
+  };
+}

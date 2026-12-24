@@ -93,18 +93,26 @@ A student removed from the test after opening its page holds a ticket. The test'
 
 ## 5. Data model
 
-**`assessments.pack`** (new, optional): `{ key, sha256, bytes, version, packedAt }`, the packed paper in R2. Absent for a test that keeps today's path.
+**`assessments.pack`** (T4; null unless packed): `{ sha256, bytes, pool, packedAt }`. `sha256` is the hash of what the pack holds and names its file; `bytes` is the file's size, for the student's page; `pool` is the hash that names the file of bank questions, null when no section draws. Null for a test that keeps today's path, and until the test's room is open.
 
 **`submissions`** gain `via` (`'server'` | `'edge'`, default `'server'`) and `sheetKey` (the sealed answer sheet in R2, for `via: 'edge'`). Answers are written into the attempt as today, so every reader of an attempt is unchanged; the sheet in R2 is the copy that was handed in, kept to prove it. Whether long answers stay only in R2 is §19 Q2.
 
-**R2 keys:** `<workspaceId>/packs/<assessmentId>/<version>.pack` (locked with a key of its own, which is kept in the test's room and nowhere in R2) and `<workspaceId>/sheets/<assessmentId>/<submissionId>-<sha256>.json` (written once; the hash is in its name).
+**R2 keys** (each written once; the hash is in its name, so the same paper is the same file and there is no version to count):
+
+| Key | Holds |
+|---|---|
+| `<workspaceId>/packs/<assessmentId>/<sha256>.pack` | The test's own questions (`Pack`, `lib/schemas/sitting.ts`), locked. Its key is worked out from `EDGE_TICKET_KEY`, the test and the hash; it is stored nowhere of ours, and the test's room is told it |
+| `<workspaceId>/packs/<assessmentId>/<sha256>.pool` | The bank questions its sections may draw, with the rules of the draw (`Pool`). Not locked: no device is given it, and it holds no answer |
+| `<workspaceId>/sheets/<assessmentId>/<submissionId>-<sha256>.json` | A sealed sheet, which names the pack and the pool it was answered on |
+
+**`papers`** (M20b) hold the same questions with their keys. Packing writes them, and a pack names its paper (`paperId`), a pool one for each question, so a sheet is marked against what its student was given.
 
 **In the service** (not MongoDB):
 
 | Object | One for | Holds |
 |---|---|---|
 | Sitting | an attempt | the ticket, started at, deadline, the test's rules as they stand for this person, the sheet, handed-in at and by whom; all of it one stored value, so a save is one row written |
-| Room | a test, in 64 parts | each part: the pack's key, the test's window and each second chance's, minutes for everyone and by person, the sections' times, whether it was ended, the removed, and a row for each of its own sittings, which are counted and told of a change |
+| Room | a test, in 64 parts | each part: the names of the pack and the pool and the pack's key, the test's window and each second chance's, minutes for everyone and by person, the sections' times, whether it was ended, the removed, and a row for each of its own sittings, which are counted and told of a change |
 
 **The sheet** (`Sheet`, `lib/schemas/sitting.ts`) holds what an attempt holds today: for each question its answer, the flag, the seconds spent and a counter; the sections opened and left (TP-06); and the question changed last, where another device goes on. A test's second chance and the attempt's number travel in the ticket (M20b, TST-06).
 
@@ -128,17 +136,17 @@ No new look: the save line stands where today's stands. If the owner wants it to
 
 ### 8.1 The service (`edge/`)
 
-One Worker with two Durable Object classes and one queue, written against Cloudflare's runtime only. It imports `lib/schemas/sitting.ts` and `lib/domain/sitting.ts`, through them the shapes of an answer and today's attempt rules, and nothing else of ours (`lib/outside-next.test.ts` holds it to that).
+One Worker with two Durable Object classes and one queue, written against Cloudflare's runtime only. It imports `lib/schemas/sitting.ts`, `lib/domain/sitting.ts` and the draw of `lib/domain/papers.ts`, through them the shapes of an answer and today's attempt rules, and nothing else of ours (`lib/outside-next.test.ts` holds it to that).
 
 | Request | Who | Does |
 |---|---|---|
 | `GET /sit/ws?ticket=…` (WebSocket) | the device | Checks the ticket; connects to that attempt's Sitting |
-| message `start` `{ agree }` | the device | A first start needs the rules agreed to. Asks its part of the Room: open, not removed, minutes; notes the start on the object's clock; sets the alarm; answers with the pack's key, the service's time, the deadline and the sheet. On a sitting that runs it only answers, so a device that comes back, or another one, goes on |
+| message `start` `{ agree }` | the device | A first start needs the rules agreed to. Asks its part of the Room: open, not removed, minutes; reads the questions this student draws, if the test draws any; notes the start on the object's clock; sets the alarm; answers with the pack's name and key, the drawn questions, the service's time, the deadline and the sheet. When the questions cannot be read it answers `not_ready` and no clock starts. On a sitting that runs it only answers, so a device that comes back, or another one, goes on |
 | message `save` `{ n, changes }` | the device | Refused after the deadline plus 15 seconds; merges into the sheet; stores it; answers `saved n`, naming each question it did not take and what the sheet has instead |
 | message `section` `{ to }` | the device | Opens a section by the rules of today's `enterSection` (TP-06), and closes one with no going back |
 | message `hand-in` | the device | Seals the sheet, tells every device of this sitting, and sets the alarm for now |
 | the alarm | the service | At the deadline plus 15 seconds, spread over 20 more: asks the room for the minutes once more, and seals the sheet unless there are more. For every sealed sheet, however it was sealed: puts it into R2; puts `{ submissionId, assessmentId, workspaceId, sheetKey, startedAt, handedInAt, by }` on the queue; closes. A send the queue refuses (it takes 5,000 messages a second) is tried again by the alarm a few seconds later; the sheet is already in R2, so only the marking waits |
-| `POST /sit/room/:assessmentId` | our server, signed | `open`: everything the room knows of the test, sent whole each time something changes (the pack's key, windows, minutes, sections, ended), the newest standing; `people`: takes people out of the test or puts them back. Written to all 64 parts, and each tells its own running sittings |
+| `POST /sit/room/:assessmentId` | our server, signed | `open`: everything the room knows of the test, sent whole each time something changes (the paper, windows, minutes, sections, ended), the newest standing; `people`: takes people out of the test or puts them back. Written to all 64 parts, and each tells its own running sittings |
 | `GET /sit/room/:assessmentId/counts` | our server, signed | The three counts: the sum of the 64 parts |
 
 A sitting reports to its part of the room when it starts and when it hands in, and reads minutes from it at its alarm before closing: a test extended at the last minute is extended.
@@ -160,10 +168,28 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 
 | Function | Where | Does |
 |---|---|---|
-| `packPaper(assessmentId)` | compute job, on publish and on every change to the paper before the first start | Builds the paper without keys (`buildPaper`'s source), locks it, stores it, opens the room |
+| `packPaper(assessmentId)` | compute job (`worker/jobs/pack-paper.ts`), at publishing and after every change to a published test's questions, sections, times, minutes or proctoring | Keeps the questions with their keys as `papers`; stores the pack, locked, and the pool; tells the room everything; then writes `assessments.pack` |
 | `sittingTicket(assessmentId)` | action in the attempt segment, `can: 'member'` | Today's checks of `startAttempt`; makes the attempt's id; returns the ticket and the pack's address. Writes nothing |
 | `ingestSittings` | compute job, every 5 seconds from a test's opening until every sitting its room counts as handed in has arrived (an empty pull is no sign of an empty queue, §8.1) | Pulls 100; for each, reads the sheet, leaves out an answer that does not fit its question or was saved under another section than the question's (the service does not know the paper), inserts the attempt as started and handed in (one bulk write, keyed by `submissionId` so a repeat changes nothing), writes the audit rows, queues marking, acknowledges |
 | `giveMinutes`, `endTest`, removing a person | today's actions | Also tell the room |
+
+**As built (T4).**
+
+- **Which tests.** `sitsAtEdge` (`lib/domain/pack.ts`): objective and written questions only, not proctored (Q8), and a course's test only with a time limit (Q3). A written answer is at most 100 KB already. Every other test, and every test where the edge service is not set up, has no pack and is taken as today.
+- **The order.** The files, then the room, then `assessments.pack`: a test says it has a pack only once a student could sit it. If the test changed meanwhile, the pack is not written and the job is queued again. Packing does not move the test's `updatedAt`.
+- **Questions from a bank** (Q1). The device never gets the pool. The sitting draws from it at the start, with the attempt's id as the seed and the same function our server uses (`drawSections`), and sends the student only theirs. The pool is what the bank held when it was packed: a bank question changed later is not in it, so such a test is packed once more ten minutes before it opens.
+- **A bank that becomes too short.** Before the test opens it is withdrawn from the edge, and today's path says what is missing. After it opened it goes on with what was packed.
+- **A test that may no longer be taken at the edge** (made proctored, for example) has its room ended and its pack taken away.
+- **Lists whose stored order is the answer** (an ordering question's steps, the right sides of a matching one) are packed in the order of their ids, which says nothing.
+- **Old files stay.** Each is named by its contents, and a student may hold an earlier one; nothing deletes them yet.
+
+**For T5.**
+
+- A student who has started at the edge has no attempt in the database until the hand-in is brought in. Today's guard, that questions cannot change once an attempt exists, must also ask the room whether anyone has started.
+- A sheet is marked against the paper it names: the pack's `paperId` for the test's own questions, and the pool's paper of each drawn question. The draw is worked out again from that pool with the attempt's id, never from the bank.
+- The ticket's answer also gives the attempt's order of questions and options, worked out by our server: only it knows an ordering question's right order, which a student must never be shown at the start.
+
+**For T7.** The room is told 0 minutes for everyone until then. Giving minutes to all, ending the test and removing a person tell the room there.
 
 ### 8.3 What stays
 
@@ -171,7 +197,7 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 
 ## 9. Integrations
 
-`lib/integrations/edge.ts` (new; 02 §14 has its row): `hasEdge`, `ticketOf`, `tellRoom`, `roomCounts`, `pullHandIns`, `ackHandIns`. Only this file knows the service's address or Cloudflare's queue API.
+`lib/integrations/edge.ts` (new; 02 §14 has its row): `hasEdge`, `ticketOf`, `packKeyOf`, `tellRoom`, `roomCounts`, `pullHandIns`, `ackHandIns`. Only this file knows the service's address or Cloudflare's queue API.
 
 **As built (T3).** Opening a room and changing it are one call, because a room is always told everything (§8.1), so there is `tellRoom` and no `openRoom`. A sheet is a file like any other and is read through `lib/integrations/storage.ts`, by the ingest that first needs it (T5). Without all five settings `hasEdge` is false and every test keeps today's path.
 
@@ -190,13 +216,14 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 - **Merge.** Each change carries the question's id, its section and a counter from the device; the higher counter wins for a question, so a save sent twice changes nothing. The save's own number only matches an answer to it: two tabs number their saves apart, and going by that number would drop one tab's answer under the word "Saved". What is not taken is named in the answer, with what the sheet has. The seconds on a question are sent as a total, and the higher total stays.
 - **Sections.** As today (`planSectionMove`, `sectionOpen`), except that a section's time has the same 15 seconds of grace as the test's. A question keeps the section it was first saved under.
 - **How often.** Five messages at once, then one a second; a hand-in always passes.
+- **The paper's lock** (`lib/domain/pack.ts`). AES-256-GCM through WebCrypto, which Node, Cloudflare and browsers all have. The file is the lock's own number (12 bytes, new each time), then the text. A changed file does not open. The key is HMAC-SHA-256 of the test's id and the pack's hash, under the ticket key.
 
 Marking is not here: it is M20b's `lib/domain/{grading,corrections}.ts`, called by the job worker.
 
 ## 11. Security, privacy and abuse
 
-- **No key leaves the origin.** The pack is built from the paper with keys and explanations left out; a test fails if a packed paper contains either.
-- **The paper cannot be read early.** It is locked with a key the room gives only after the test opens and only to a valid ticket.
+- **No key leaves the origin.** A packed question holds only the fields `PackedItem` names, taken from what a student is shown (`toStudentItem`), so a new field of a question reaches no device by itself. A test fails if a pack or a pool holds an answer, an accepted blank, an explanation, a rubric or an outcome.
+- **The paper cannot be read early.** It is locked with a key the room gives only after the test opens and only to a valid ticket. Bank questions reach a device only at the start, and only the ones drawn.
 - **The device's clock is not believed.** Start, deadline and hand-in times are the service's.
 - **A ticket cannot be withdrawn**, so its life is short and the room keeps the list of the removed (J4).
 - **One sitting, one object:** a student cannot write to another's sheet, because the object is found by the ticket's attempt id.
@@ -235,7 +262,7 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | T1 | Schemas and rules | `lib/schemas/sitting.ts`, `lib/domain/sitting.ts` and its test | §10's tables pass | `M20c(domain): ticket, window, merge` |
 | T2 | The service | `edge/**`, `03-ENGINEERING.md` §1.2, `02-ARCHITECTURE.md` §3 | its own tests on Cloudflare's local runtime: start, save, reconnect, deadline, minutes, removal | `M20c(edge): a sitting and a room` |
 | T3 | The adapter | `lib/integrations/edge.ts`, `lib/env.ts`, `.env.example` | a signed call opens a room; a pull returns what the service queued | `M20c(edge): the adapter` |
-| T4 | Packing | `lib/models/assessment.ts`, `lib/data/papers.ts`, `worker/jobs/compute.ts` | a published objective test has a pack with no key in it | `M20c(pack): a paper packed once` |
+| T4 | Packing | `lib/domain/pack.ts`, `lib/models/assessment.ts`, `lib/data/papers.ts`, `worker/jobs/pack-paper.ts`, `edge/sitting.ts` (the draw) | a published objective test has a pack with no key in it | `M20c(pack): a paper packed once` |
 | T5 | Ticket and ingest | the attempt segment's `actions.ts`, `worker/jobs/compute.ts`, `lib/models/submission.ts`, `lib/data/attempts.ts` | an ingested sitting equals, field for field, the attempt the old path makes for the same answers; twice is once | `M20c(ingest): hand-ins from the queue` |
 | T6 | The attempt page and the app's routes | `app/(attempt)/**`, `app/api/mobile/v1/**` | J1 in the browser, with the network cut and restored | `M20c(attempt): taken at the edge` |
 | T7 | The teacher's counts and minutes | the test's page and its actions | J2 | `M20c(teacher): counts and minutes while it runs` |
@@ -291,9 +318,9 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 
 | Id | Question | For | Recommendation | Blocks |
 |---|---|---|---|---|
-| Q1 | A test that draws questions from the bank: the whole pool on the device, locked, or only the drawn questions sent at Start? | @dev | Sent at Start by the sitting, read from R2; fixed papers are downloaded ahead | T4 |
+| Q1 | A test that draws questions from the bank: the whole pool on the device, locked, or only the drawn questions sent at Start? | @dev | Settled in T4: only the drawn ones, sent at Start by the sitting, which reads them from R2; the test's own questions are downloaded ahead | — |
 | Q2 | Do long written answers stay only in R2, with the database holding marks and a pointer? | @dev | Decide from M20b T3's measured attempt size; keep them in the database below 30 KB an attempt | T5 |
-| Q3 | Do a course's short quizzes use the service too? | @owner | Only those with a time limit; the rest keep today's path | T4 |
+| Q3 | Do a course's short quizzes use the service too? | @owner | Only those with a time limit; the rest keep today's path. T4 is built this way; the other answer changes one line (`sitsAtEdge`) | — |
 | Q4 | The words of the save line and "Ready on this phone." | @owner | As written in J1 | T6 |
 | Q5 | How long the service keeps a sheet after the hand-in | @owner | 30 days | T2 |
 | Q6 | ₹0.01 is the mark for a sitting of 60 saves. A test may hold 200 questions (M20b), and 200 saves cost about ₹0.02 | @owner | Keep the mark for 60 saves; a longer test costs in proportion, about ₹100 for 5,000 students with 200 saves each | T8 |

@@ -141,7 +141,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     menu: [],
     tabs: ['assessments', 'bank'],
     settings: [],
-    jobs: ['assessmentSweep', 'testStats', 'makeTestFile', 'remark'],
+    jobs: ['assessmentSweep', 'testStats', 'makeTestFile', 'remark', 'packPaper'],
   },
   live: {
     menu: ['/meetings'],
@@ -153,7 +153,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     menu: ['/tests'],
     tabs: [],
     settings: [],
-    jobs: ['assessmentSweep', 'testStats', 'makeTestFile', 'remark', 'seriesSummary'],
+    jobs: ['assessmentSweep', 'testStats', 'makeTestFile', 'remark', 'packPaper', 'seriesSummary'],
   },
   store: none,
   batches: none,

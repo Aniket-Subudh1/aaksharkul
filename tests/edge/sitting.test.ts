@@ -1,14 +1,17 @@
 import type { KVNamespace, R2Bucket } from '@cloudflare/workers-types';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestHarness, unstable_readConfig } from 'wrangler';
-import { signCall, signTicket } from '@/lib/domain/sitting';
+import { drawSections } from '@/lib/domain/papers';
+import { paperFile, signCall, signTicket } from '@/lib/domain/sitting';
 import {
   HandIn,
   RoomCounts,
   SealedSheet,
   SittingReply,
   type Change,
+  type PackedItem,
+  type Pool,
   type RoomCall,
   type RoomOpening,
   type SittingMessage,
@@ -58,6 +61,8 @@ afterAll(() => Promise.all([kept.close(), forgetful.close()]), 60_000);
 
 const MINUTE = 60_000;
 const id = () => randomBytes(12).toString('hex');
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+const PACK_KEY = sha256('the key of the paper');
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function until<T>(find: () => Promise<T | null | undefined | false>, ms = 15_000): Promise<T> {
   for (const end = Date.now() + ms; Date.now() < end; await pause(100)) {
@@ -108,7 +113,7 @@ function sitTest(on: Service = kept) {
   let opening: RoomOpening = {
     t: 'open',
     at: now,
-    key: 'the-key-of-the-paper',
+    paper: { pack: sha256(assessmentId), pool: null, key: PACK_KEY },
     windows: [{ chanceId: null, opensAt: now - MINUTE, closesAt: now + 60 * MINUTE }],
     durationMin: 30,
     sections: [],
@@ -190,7 +195,7 @@ describe.concurrent('a sitting', () => {
     await test.open(test.window(Date.now() - 1, opensAt + 60 * MINUTE));
     expect(await device.say({ t: 'start', agree: false }).hear('refused')).toMatchObject({ why: 'rules' });
     const started = await device.start();
-    expect(started).toMatchObject({ key: 'the-key-of-the-paper', items: {}, lastItemId: null });
+    expect(started).toMatchObject({ paper: test.opening().paper, drawn: [], items: {}, lastItemId: null });
     expect(started.deadlineAt - started.startedAt).toBe(30 * MINUTE);
     expect(await test.counts()).toEqual({ started: 1, answering: 1, handedIn: 0 });
   });
@@ -277,6 +282,7 @@ describe.concurrent('a sitting', () => {
       startedAt,
       deadlineAt,
       extraMin: 5,
+      paper: { pack: test.opening().paper.pack, pool: null },
       handedInAt,
       by: 'student',
       items: {
@@ -322,6 +328,96 @@ describe.concurrent('a sitting', () => {
     await device.say(save(1, change(id(), 1))).hear('saved');
     await pause(5_500);
     expect(await device.say(save(2, change(id(), 1))).hear('refused')).toMatchObject({ why: 'over', n: 2 });
+  });
+});
+
+describe.concurrent('a test that draws from a bank', () => {
+  // Two sections over the same twelve questions, three each.
+  function bank(): Pool {
+    const items = Object.fromEntries(
+      Array.from({ length: 12 }, () => {
+        const item: PackedItem = {
+          id: id(),
+          type: 'mcq',
+          prompt: null,
+          maxMarks: 1,
+          negativeMarks: 0,
+          partialCredit: false,
+          sectionId: null,
+          options: [{ id: id(), text: 'Yes' }],
+          template: null,
+          pairs: null,
+        };
+        return [item.id, { paperId: id(), item }];
+      }),
+    );
+    const section = (marksEach: number, negativeEach: number) => ({
+      id: id(),
+      rule: { count: 3, mix: { easy: 0, medium: 0, hard: 0 } },
+      marksEach,
+      negativeEach,
+      pool: Object.keys(items).map((itemId) => ({ id: itemId, difficulty: null })),
+    });
+    return { v: 1, sections: [section(2, 0.5), section(4, 0)], items };
+  }
+  const named = (test: ReturnType<typeof sitTest>, pool: Pool) => {
+    const name = sha256(JSON.stringify(pool));
+    return { name, paper: { ...test.opening().paper, pool: name } };
+  };
+  const store = async (ticket: Ticket, name: string, pool: Pool) => {
+    const { SHEETS } = await kept.getWorker<EdgeEnv>().getEnv();
+    await SHEETS.put(paperFile(ticket, name, 'pool'), JSON.stringify(pool));
+  };
+
+  it('gives each student their own questions, the same on every device', async () => {
+    const test = sitTest();
+    const pool = bank();
+    const { name, paper } = named(test, pool);
+    await test.open({ paper });
+    const student = test.student();
+    await store(student, name, pool);
+    const phone = await student.device();
+    const { drawn } = await phone.start();
+    const mine = [...(drawSections(pool.sections, student.submissionId) ?? [])];
+    expect(drawn).toEqual(
+      mine.flatMap(([sectionId, ids], n) =>
+        ids.map((itemId) => ({
+          ...pool.items[itemId].item,
+          sectionId,
+          maxMarks: [2, 4][n],
+          negativeMarks: [0.5, 0][n],
+        })),
+      ),
+    );
+    expect(new Set(drawn.map((item) => item.id)).size).toBe(6);
+    // Another device, once its object has slept and the test was packed again with another bank.
+    await kept.getWorker().evictDurableObject('Sitting', { name: student.submissionId, webSockets: 'hibernate' });
+    await test.open({ paper: { ...paper, pool: sha256('another bank') } });
+    const laptop = await student.device();
+    expect(await laptop.start()).toMatchObject({ drawn, paper });
+    phone.say({ t: 'hand-in' });
+    await phone.hear('time');
+    await phone.hear('handed-in');
+    expect((await sheetAt((await handIn(student.submissionId)).sheetKey)).paper).toEqual({
+      pack: paper.pack,
+      pool: name,
+    });
+  });
+
+  it('starts no clock while the questions cannot be read', async () => {
+    const test = sitTest();
+    const pool = bank();
+    const { name, paper } = named(test, pool);
+    await test.open({ paper });
+    const student = test.student();
+    const device = await student.device();
+    expect(await device.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'not_ready' });
+    await pause(1_100);
+    const ready = Date.now();
+    await store(student, name, pool);
+    const { startedAt, drawn } = await device.start();
+    expect(startedAt).toBeGreaterThanOrEqual(ready);
+    expect(drawn).toHaveLength(6);
   });
 });
 

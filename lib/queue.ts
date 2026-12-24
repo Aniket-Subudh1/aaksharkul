@@ -4,6 +4,7 @@ import { Redis } from 'ioredis';
 import { jobModules } from '@/lib/domain/modules';
 import { istDayKey } from '@/lib/domain/time';
 import { env } from '@/lib/env';
+import { hasEdge } from '@/lib/integrations/edge';
 import { Workspace } from '@/lib/models/workspace';
 import { scopeOrNull, withWorkspace } from '@/lib/tenancy';
 import type {
@@ -32,6 +33,7 @@ import type {
   ProctorRetentionJob,
   PushJob,
   PushSend,
+  PackPaperJob,
   RemarkJob,
   SeriesSummaryJob,
   TestStatsJob,
@@ -87,6 +89,7 @@ type ComputeData =
   | GradeCodeJob
   | TestStatsJob
   | RemarkJob
+  | PackPaperJob
   | SeriesSummaryJob
   | MoveRecordsJob
   | ActivityDayJob
@@ -324,6 +327,28 @@ export async function queueRemark(job: RemarkJob): Promise<void> {
     computeQueue(),
     `remark-${job.assessmentId}`,
   );
+}
+
+// M20c (EXM-01): pack a test's paper for the edge and tell its room the rules, at publishing and after each change to a
+// published test's questions, sections, times or minutes. Nothing where there is no edge service.
+export async function queuePack(assessmentId: string, status?: string): Promise<void> {
+  if (status === 'draft' || !hasEdge()) return;
+  const data: PackPaperJob = { assessmentId };
+  await queueRecompute(
+    (jobId, delay) => computeQueue().add('packPaper', data, { jobId, delay }),
+    computeQueue(),
+    `pack-${assessmentId}`,
+  );
+}
+
+// A test that draws from a bank is packed once more shortly before it opens, so a bank question put right after it
+// was published is drawn as it is then.
+const REPACK_MS = 10 * 60_000;
+export async function queuePackBefore(assessmentId: string, opensAt: Date): Promise<void> {
+  const data: PackPaperJob = { assessmentId };
+  const delay = opensAt.getTime() - REPACK_MS - Date.now();
+  if (delay <= 0) return;
+  await computeQueue().add('packPaper', data, { jobId: `pack-${assessmentId}-${opensAt.getTime()}`, delay });
 }
 
 // M20b (TST-02): tell those a published standalone test is given to. Whoever was told before is not told again

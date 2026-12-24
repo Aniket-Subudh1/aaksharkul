@@ -48,11 +48,19 @@ export async function readTicket(token: string, key: string, now: number): Promi
   return ticket.success && now >= ticket.data.notBefore && now < ticket.data.notAfter ? ticket.data : null;
 }
 
+// What opens a packed paper: worked out from the key both sides hold, so it is stored nowhere of ours. The room gives
+// it to a sitting that begins.
+export const packKey = (assessmentId: string, pack: string, key: string) => sign(key, `pack.${assessmentId}.${pack}`);
+
 export type Call = { at: number; method: string; path: string; body: string };
 export const signCall = (call: Call, key: string) => sign(key, callText(call));
 export async function isOurCall(call: Call, signature: string, key: string, now: number): Promise<boolean> {
   return Math.abs(now - call.at) <= SITTING_LIMITS.callMs && (await signedBy(key, callText(call), signature));
 }
+
+// Where a packed paper stands in the bucket, by the hash of what it holds.
+export const paperFile = (test: Pick<Ticket, 'workspaceId' | 'assessmentId'>, name: string, kind: 'pack' | 'pool') =>
+  `${test.workspaceId}/packs/${test.assessmentId}/${name}.${kind}`;
 
 // --- The room ---
 
@@ -82,13 +90,13 @@ export function admit(
   who: Sitter,
   removed: boolean,
   now: number,
-): { ok: true; key: string; terms: Terms } | { ok: false; why: Refusal; opensAt?: number } {
+): { ok: true; paper: RoomOpening['paper']; terms: Terms } | { ok: false; why: Refusal; opensAt?: number } {
   const window = windowOf(opening, who);
   const terms = termsFor(opening, who);
   if (removed || !window || !terms) return { ok: false, why: 'removed' };
   if (opening.ended || now >= window.closesAt) return { ok: false, why: 'closed' };
   if (now < window.opensAt) return { ok: false, why: 'not_open', opensAt: window.opensAt };
-  return { ok: true, key: opening.key, terms };
+  return { ok: true, paper: opening.paper, terms };
 }
 
 // When the last sitting of a test can end.

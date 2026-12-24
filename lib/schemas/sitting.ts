@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { Answer, ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
-import { objectId } from '@/lib/schemas/common';
+import { Answer, ASSESSMENT_LIMITS, DIFFICULTIES, OBJECTIVE_TYPES } from '@/lib/schemas/assessment';
+import { objectId, RichTextDoc } from '@/lib/schemas/common';
 
 // M20c: a test taken at the edge. What the device, the edge service (`edge/`) and our server say to each other. Times
 // are milliseconds on the service's clock, never the device's.
@@ -10,6 +10,8 @@ export const SITTING_LIMITS = {
   graceMs: 15_000,
   // Characters of a sheet, and of a message from a device. A stored value may be 8 MB, two bytes a character.
   size: 2_000_000,
+  // Characters of the bank questions a test may draw from, which a sitting reads whole when it starts.
+  pool: 16_000_000,
   // Messages a sitting takes: one a second, and this many at once after a lost connection.
   burst: 5,
   // How old a call from our server may be.
@@ -19,6 +21,71 @@ export const SITTING_LIMITS = {
 const ms = z.int().min(0);
 const minutes = z.int().min(0).max(1_000);
 const id = objectId;
+const sha256 = z.string().regex(/^[a-f\d]{64}$/);
+
+// --- The paper, packed (EXM-01) ---
+
+// The questions a test at the edge may hold; a written answer is at most 100 KB.
+export const EDGE_ITEM_TYPES = [...OBJECTIVE_TYPES, 'text'] as const;
+
+// A question as a student sees it. What is not named here is left out when it is packed, so a new field of a question
+// reaches no device by itself. Steps and right sides stand in the order of their ids, which says nothing.
+const Named = z.object({ id, text: z.string() });
+export const PackedItem = z.object({
+  id,
+  type: z.enum(EDGE_ITEM_TYPES),
+  prompt: RichTextDoc.nullable(),
+  maxMarks: z.number(),
+  negativeMarks: z.number(),
+  partialCredit: z.boolean(),
+  sectionId: id.nullable(),
+  options: z.array(Named).nullable(),
+  template: z.string().nullable(),
+  pairs: z.object({ lefts: z.array(Named), rights: z.array(Named) }).nullable(),
+});
+export type PackedItem = z.output<typeof PackedItem>;
+
+// The test's own questions, which a device holds, locked, before the start. `paperId` is the paper with the keys, in
+// our database.
+export const Pack = z.object({
+  v: z.literal(1),
+  paperId: id.nullable(),
+  shuffleItems: z.boolean(),
+  shuffleOptions: z.boolean(),
+  sections: z.array(
+    z.object({
+      id,
+      title: z.string(),
+      durationMin: z.int().nullable(),
+      locked: z.boolean(),
+      passage: RichTextDoc.nullable(),
+    }),
+  ),
+  items: z.array(PackedItem),
+});
+export type Pack = z.output<typeof Pack>;
+
+// The bank questions its sections may draw, as they were when it was packed. No device is given it: a sitting reads
+// it at the start and sends its student the questions they draw.
+export const Pool = z.object({
+  v: z.literal(1),
+  sections: z.array(
+    z.object({
+      id,
+      rule: z.object({ count: z.int(), mix: z.object({ easy: z.number(), medium: z.number(), hard: z.number() }) }),
+      marksEach: z.number(),
+      negativeEach: z.number(),
+      pool: z.array(z.object({ id, difficulty: z.enum(DIFFICULTIES).nullable() })),
+    }),
+  ),
+  items: z.record(id, z.object({ paperId: id, item: PackedItem })),
+});
+export type Pool = z.output<typeof Pool>;
+
+// Which paper: a pack and a pool are named by their contents, so a paper that did not change is the same paper.
+const PaperNames = z.object({ pack: sha256, pool: sha256.nullable() });
+export type PaperNames = z.output<typeof PaperNames>;
+const OpenPaper = PaperNames.extend({ key: sha256 });
 
 // --- The ticket ---
 
@@ -43,13 +110,13 @@ export type Ticket = z.output<typeof Ticket>;
 const SectionTerms = z.object({ id, durationMin: z.int().min(1).max(600).nullable(), locked: z.boolean() });
 
 // Everything a room knows of a test, sent whole each time something changes; the newest `at` stands, so a call sent
-// twice or out of order does no harm. `key` opens the locked paper. A window is the test's own (`chanceId` null) or a
-// second chance's, and ends when hand-ins end. `minutes` are the extra minutes everyone has in all; `people`, a
-// person's own.
+// twice or out of order does no harm. The paper's `key` opens the locked pack. A window is the test's own (`chanceId`
+// null) or a second chance's, and ends when hand-ins end. `minutes` are the extra minutes everyone has in all;
+// `people`, a person's own.
 export const RoomOpening = z.object({
   t: z.literal('open'),
   at: ms,
-  key: z.string().min(1).max(200),
+  paper: OpenPaper,
   windows: z
     .array(z.object({ chanceId: id.nullable(), opensAt: ms, closesAt: ms }))
     .min(1)
@@ -116,13 +183,15 @@ export const HANDED_BY = ['student', 'deadline', 'teacher'] as const;
 const HandedIn = z.object({ handedInAt: ms, by: z.enum(HANDED_BY) });
 export type HandedIn = z.output<typeof HandedIn>;
 
-// The sealed sheet, as it is stored once in the bucket, and the notice of it on the queue.
+// The sealed sheet, as it is stored once in the bucket, and the notice of it on the queue. `paper` is the one this
+// student was given, also when the test was packed again after they started.
 export const SealedSheet = z.object({
   v: z.literal(1),
   ...Ticket.omit({ v: true, notBefore: true, notAfter: true }).shape,
   startedAt: ms,
   deadlineAt: ms,
   extraMin: minutes,
+  paper: PaperNames,
   ...HandedIn.shape,
   ...Sheet.shape,
 });
@@ -158,6 +227,7 @@ export const REFUSALS = [
   'closed',
   'removed',
   'rules', // the rules were not agreed to
+  'not_ready', // the questions this student draws could not be read: ask again
   'not_started',
   'over', // past the deadline; the sheet hands itself in
   'section_closed',
@@ -168,6 +238,7 @@ export const REFUSALS = [
 ] as const;
 export type Refusal = (typeof REFUSALS)[number];
 
+// `drawn` are the questions this student draws from a bank: the others are in the pack, which the key opens.
 // `held` names the questions of a save that were not taken, each with what the sheet keeps instead (null: nothing), so
 // "Saved" is never shown over an answer the sheet does not have.
 export const SittingReply = z.discriminatedUnion('t', [
@@ -176,7 +247,8 @@ export const SittingReply = z.discriminatedUnion('t', [
     now: ms,
     startedAt: ms,
     deadlineAt: ms,
-    key: z.string(),
+    paper: OpenPaper,
+    drawn: z.array(PackedItem),
     ...Sheet.shape,
   }),
   z.object({ t: z.literal('saved'), n: z.int(), held: z.record(id, Held.nullable()) }),

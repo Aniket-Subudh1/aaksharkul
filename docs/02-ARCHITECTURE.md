@@ -252,7 +252,7 @@ Cloudflare's CDN does not charge for traffic, so whatever it serves costs nothin
 | The live room's background-blur engine and the whiteboard's fonts (`public/`) | `Cache-Control` and `Cache-Tag: deploy` from `next.config.ts` | By the deploy (`npm run edge:clear`) |
 | Pages that are the same for everyone: the store, a course's page, a workspace's page (M21); a workspace's site (M25) | Built as static pages, with no read of a cookie or a header while rendering | By the deploy; by tag when their data changes (M21) |
 | Video pieces and files (M22) | R2 behind the CDN, the link checked at the edge | With the file |
-| A test's paper, locked (M20c) | Packed once into R2 | When the paper changes |
+| A test's paper, locked (M20c) | Packed once into R2, named by its contents | Never: a changed paper has a new name |
 
 Rules:
 
@@ -462,7 +462,7 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 | Queue | Jobs | Concurrency per process | Producers |
 |---|---|---|---|
 | `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-in and sign-up codes, invitations, notices, announcements (M20), receipts (M21) |
-| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40) | 4 | actions, schedulers, webhooks |
+| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packPaper` (M20c) | 4 | actions, schedulers, webhooks |
 | `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
 | `media` | `transcodeLesson` (packaging for streaming in M22) | 1, CPU-bound; scale by adding processes | lesson upload |
 
@@ -512,7 +512,7 @@ A workspace's address is free and finds it by host (§8.5, D18). With the paid a
 
 ### 12.5 A test being taken (M20c)
 
-An objective test is started, answered and handed in on Cloudflare (D28). Publishing packs the paper, without keys, into R2; the student's page downloads it, locked, and gets a signed ticket from the origin, which checks who they are as today. At the start the device connects to a Durable Object of its own, which gives the paper's key, keeps the clock, stores each save and answers "saved" only then. A hand-in, by the student or by the object's alarm at the deadline, seals the sheet into R2 and puts a notice on a queue. The job worker pulls a hundred notices at a time, writes the attempts in one go, and marks them with the pure functions of `lib/domain`, with their audit rows. Neither the web processes nor the database take part while the test runs; answer keys never leave the origin. Coding questions keep the origin's path.
+An objective test is started, answered and handed in on Cloudflare (D28). Publishing packs the paper, without keys, into R2 (`packPaper`); the student's page downloads it, locked, and gets a signed ticket from the origin, which checks who they are as today. At the start the device connects to a Durable Object of its own, which gives the paper's key and the questions this student draws from a bank, keeps the clock, stores each save and answers "saved" only then. A hand-in, by the student or by the object's alarm at the deadline, seals the sheet into R2 and puts a notice on a queue. The job worker pulls a hundred notices at a time, writes the attempts in one go, and marks them with the pure functions of `lib/domain`, with their audit rows. Neither the web processes nor the database take part while the test runs; answer keys never leave the origin. A test with a coding question or a file to hand in, a proctored test, and a course's quiz without a time limit keep the origin's path (`sitsAtEdge`, `lib/domain/pack.ts`).
 
 ### 12.6 A learner's code (M20d)
 

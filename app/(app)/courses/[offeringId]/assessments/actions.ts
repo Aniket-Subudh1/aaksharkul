@@ -49,6 +49,7 @@ import {
   queueDraftQuestions,
   queueGradeCode,
   queueInternalMarks,
+  queuePack,
   queueTestFile,
   queueTestStats,
 } from '@/lib/queue';
@@ -238,6 +239,7 @@ export const updateAssessmentSettings = action(
       }
     });
     if (moved && assessment.status === 'results_published') await queueInternalMarks(String(assessment.offeringId));
+    await queuePack(input.assessmentId, assessment.status);
     refresh();
   },
 );
@@ -297,6 +299,7 @@ export const saveItem = action({ input: SaveItem, can: 'member' }, async (input,
     }
   }
   await recountMarks(String(assessment._id));
+  await queuePack(input.assessmentId, assessment.status);
   refresh();
 });
 
@@ -305,6 +308,7 @@ export const deleteItem = action({ input: ItemRef, can: 'member' }, async (input
   if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
   await Assessment.updateOne({ _id: assessment._id }, { $pull: { items: { _id: input.itemId } } });
   await recountMarks(String(assessment._id));
+  await queuePack(input.assessmentId, assessment.status);
   refresh();
 });
 
@@ -325,6 +329,7 @@ export const reorderItems = action({ input: ReorderItems, can: 'member' }, async
   if (written.matchedCount === 0) {
     throw new AppError('CONFLICT', 'The questions changed meanwhile. Reload the page and try again.');
   }
+  await queuePack(input.assessmentId, assessment.status);
   refresh();
 });
 
@@ -368,6 +373,7 @@ export const addFromBank = action({ input: AddFromBank, can: 'member' }, async (
     throw new AppError('CONFLICT', 'The questions changed meanwhile. Reload the page and try again.');
   }
   await recountMarks(String(assessment._id));
+  await queuePack(input.assessmentId, assessment.status);
   refresh();
   return { added: docs.length };
 });
@@ -479,6 +485,7 @@ export const saveSection = action({ input: SaveSection, can: 'member' }, async (
     }
   }
   await recountMarks(String(assessment._id));
+  await queuePack(input.assessmentId, assessment.status);
   refresh();
 });
 
@@ -491,6 +498,7 @@ export const deleteSection = action({ input: SectionRef, can: 'member' }, async 
   }
   await Assessment.updateOne({ _id: assessment._id }, { $pull: { sections: { _id: input.sectionId } } });
   await recountMarks(String(assessment._id));
+  await queuePack(input.assessmentId, assessment.status);
   refresh();
 });
 
@@ -509,6 +517,7 @@ export const reorderSections = action({ input: ReorderSections, can: 'member' },
   if (written.matchedCount === 0) {
     throw new AppError('CONFLICT', 'The sections changed meanwhile. Reload the page and try again.');
   }
+  await queuePack(input.assessmentId, assessment.status);
   refresh();
 });
 
@@ -578,6 +587,7 @@ export const setExtraTime = action({ input: SetExtraTime, can: 'member' }, async
       session,
     );
   });
+  await queuePack(input.assessmentId, assessment.status);
   refresh();
 });
 
@@ -601,6 +611,7 @@ export const saveProctoring = action(
         },
       },
     );
+    await queuePack(input.assessmentId, assessment.status);
     refresh();
   },
 );

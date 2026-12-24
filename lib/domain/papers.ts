@@ -52,6 +52,24 @@ export function drawQuestions<T extends Candidate>(pool: readonly T[], rule: Dra
   );
 }
 
+// What one attempt draws, section by section; a question already drawn is not drawn again. Null when the bank cannot
+// meet a rule. The same seed over the same pools draws the same questions, here and at the edge (M20c).
+export function drawSections(
+  sections: readonly { id: string; rule: DrawRule; pool: readonly Candidate[] }[],
+  seed: string,
+): Map<string, string[]> | null {
+  const taken = new Set<string>();
+  const drawn = new Map<string, string[]>();
+  for (const section of sections) {
+    const pool = section.pool.filter((candidate) => !taken.has(candidate.id));
+    if (shortfall(pool, section.rule).length > 0) return null;
+    const ids = drawQuestions(pool, section.rule, `${seed}:${section.id}`).map((candidate) => candidate.id);
+    ids.forEach((id) => taken.add(id));
+    drawn.set(section.id, ids);
+  }
+  return drawn;
+}
+
 // "The bank can make N different papers": the number of distinct question sets the rules can draw, capped (a
 // section of 15 from 200 is beyond any useful number). Each level's choice is C(have, need); the levels multiply.
 export const PAPERS_CAP = 1_000_000;

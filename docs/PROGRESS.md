@@ -27,7 +27,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. Left: T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
-| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed) and T3 (the adapter) done the same day. Next: T4. Q7 (the main site behind Cloudflare) blocks T6 |
+| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day; no student's test uses any of it yet. Next: T5. Q7 (the main site behind Cloudflare) blocks T6 |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -92,7 +92,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20b T9 | The mock-ups (https://claude.ai/artifact/DVY8CGhv1YokTdCiWGAQLF): A, the three card pictures; B, a shorter picture strip on a phone at sign-up step 3; C, the teacher's Home with counts to mark, results to publish and a chart; D, M20b-A3; E, M20b Q8; F, the menu keeps its built words | @owner | Settled 20 Dec 2026: "continue building those", taken as yes to A to F, as drawn | — |
 | M20b Q9 | "Results published" and "Due soon" are listed under quizzes, so the filter on Notifications leaves them out where there are only tests | @dev | Done in T10: both are listed under quizzes and tests (`NOTICE_MODULES`) | — |
 | M20b Q10 | A test's lobby: Start sits under the device check, off the first screen on a phone and, for a coding test, on a laptop; the tick box "I have read the rules" stands open beside it (UX-21, UX-01). Show the test and Start first, the device check under them? | @owner | Settled 22 Dec 2026: yes. The test and Start first, its rules under them, then the device check; Start opens a window with the clock, the rules that can cost time or marks, and the tick box. Built the same day | — |
-| M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit; as written; 30 days | M20c T4, T6, T2 |
+| M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit (T4 is built this way; another answer changes one line); as written; 30 days | M20c T6 |
 | M20c Q6 | ₹0.01 is the mark for a sitting of 60 saves; a test of 200 questions with a save each costs about ₹0.02. Keep the mark for 60 saves? | @owner | Yes; a longer test costs in proportion | M20c T8 |
 | M20c Q7 | The edge service is on the main site's host, which is not behind Cloudflare yet: M19b T8 waits for a zone token | @owner | Do M19b T8 before M20c T6, when a browser first reaches the service | M20c T6, T7 |
 | M20c Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |
@@ -2437,3 +2437,33 @@ An ordering or matching question no longer gives its answer away to someone who 
 - The new test takes the student's side: it sorts by id and undoes the shuffle, for eight steps and eight pairs. It failed with either half of the fix taken out, and passes with both.
 - The integration suite in three parts side by side: 700 of 702 passed. The two others: the meeting test above, and a guest test that ran out of its five seconds with three parts running, and passed when run alone.
 - `npx tsc --noEmit` → clean; `lib/domain/shuffle.test.ts` → 4 passed.
+
+### 2026-12-24 · M20c/T4 · Claude Code
+
+A published test's paper is packed for the edge: its own questions in a locked file, the bank questions it may draw in another, and the test's room told its rules. Nothing changes for a student yet: no page reads the pack before T6, and where the edge service is not set up, which is everywhere today, nothing is packed.
+
+**Created**
+- New: `lib/domain/pack.ts` and its test (`sitsAtEdge`, `lock`, `unlock`); `worker/jobs/pack-paper.ts`; `tests/integration/pack.test.ts`.
+- Changed, the paper: `lib/schemas/sitting.ts` (`Pack`, `PackedItem`, `Pool`; the room and the sheet name the paper; the refusal `not_ready`); `lib/domain/papers.ts` (`drawSections`, now used by today's path and by the edge) and `lib/domain/sitting.ts` (`packKey`, `paperFile`), with their tests; `lib/data/papers.ts` (`packContents`; papers kept in bulk); `lib/data/questions.ts` (`toStudentItem` moved here from `lib/data/assessments.ts`, unchanged, so the worker can use it); `lib/models/assessment.ts` (`pack`).
+- Changed, the way there: `lib/integrations/storage.ts` (`putObject`), `lib/integrations/edge.ts` (`packKeyOf`), `lib/schemas/jobs.ts`, `lib/schemas/modules.ts`, `lib/queue.ts` (`queuePack`, `queuePackBefore`), `worker/jobs/compute.ts`; publishing (`lib/data/assessments.ts`) and the actions that change a published test (`app/(app)/courses/[offeringId]/assessments/actions.ts`, `app/(app)/tests/[aid]/actions.ts`).
+- Changed, the service: `edge/sitting.ts` (draws a student's bank questions at the start) and `tests/edge/sitting.test.ts`.
+- Changed, tests that name what moved: `tests/integration/assessments.test.ts`, `tests/integration/isolation.test.ts`.
+- Documents: M20c §5, §8.1, §8.2 (as built, and what T5 and T7 must know), §9 to §11, §14, Q1, Q3; 02 §6.5, §11, §12.5; 03 §4.5, §5.9; `infra/README.md`; this file.
+
+**Not done**
+- Old packs are not deleted. Each change to a published test's questions leaves one more file.
+- Not tried on the real bucket or a deployed service: the two sides were tested apart, against the same schema and the same file names.
+- How long a start takes when a test draws from a large bank: a sitting reads the whole pool file. To be measured in T8.
+
+**Assumptions**
+- Q3 is not answered: a course's quiz without a time limit keeps today's path, as recommended.
+- A bank that becomes too short after a test has opened does not stop it: it goes on with the questions as they were packed.
+
+**Open questions** — none new. Q1 is settled (@dev): bank questions are sent at the start, only the ones drawn.
+
+**Verification**
+- `npm run check` → exit 0: 1,031 tests, the two known warnings. `npm run test:edge` → 19 passed, two of them new: a student gets the same drawn questions on a second device and after the test was packed again; no clock starts while the questions cannot be read.
+- `tests/integration/pack.test.ts` → 16 passed. To see that it can fail, the code was broken in eight runs on copies: the key and explanation left in, right sides or steps in their stored order, a change during packing ignored, a short bank after opening, a forgotten action, `updatedAt` moved. The right sides slipped through at first, because the sample's ids ran in the answer's own order; the sample was changed, and then every break was caught.
+- The integration suite in three parts: 716 of 718. One failure was this task's (`toStudentItem` missing from the list in `isolation.test.ts`), fixed and that file run again: 5 passed. The other is the meeting test that fails late in the evening (entry above).
+- `npm run build` and `npm run check:bundle` → exit 0, clean. `npx wrangler deploy --dry-run --config edge/wrangler.jsonc` → exit 0, 139 KB compressed; nothing was deployed.
+- Not run: the browser suite. No screen changed.

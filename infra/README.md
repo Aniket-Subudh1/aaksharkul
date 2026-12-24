@@ -92,7 +92,8 @@ environment:
    consumer http add aaksharkul-hand-ins --batch-size 100 --message-retries 100 --visibility-timeout-secs 120`. The
    retries matter: a hand-in given out that many times without being acknowledged is dropped from the queue, and the
    default is a few. Its sheet stays in the bucket.
-3. The service: `npx wrangler deploy --config edge/wrangler.jsonc`, with the address of the main site as its route.
+3. The service: `npx wrangler deploy --config edge/wrangler.jsonc`, with the address of the main site as its route and,
+   as its bucket (`SHEETS`), the server's own `S3_BUCKET`: the server puts the papers there and reads the sheets.
 4. The key it shares with our server, 32 characters or more, typed or piped and never printed: `npx wrangler secret put
    EDGE_TICKET_KEY --config edge/wrangler.jsonc`. For some seconds after it is set, a call may still be refused.
 5. In the server's `app.env`: `EDGE_URL`, `EDGE_TICKET_KEY`, `EDGE_QUEUE_ID` (the id, not the name), and

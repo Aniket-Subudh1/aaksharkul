@@ -74,6 +74,15 @@ export async function presignUpload(key: string, contentType: string, size: numb
   }
 }
 
+// A small file made here: a test's packed paper (M20c).
+export async function putObject(key: string, body: string | Uint8Array, contentType: string): Promise<void> {
+  try {
+    await s3().send(new PutObjectCommand({ Bucket: env().S3_BUCKET, Key: key, Body: body, ContentType: contentType }));
+  } catch (error) {
+    integrationFailure('putObject', { key, contentType }, error);
+  }
+}
+
 export async function presignDownload(key: string, fileName: string): Promise<string> {
   try {
     return await getSignedUrl(

@@ -331,7 +331,6 @@ const TABLE: Record<string, Entry> = {
     a: (c) => announcements.listAnnouncements(id(c.A.offering), { page: 1, size: 10 }),
     b: (c) => announcements.listAnnouncements(id(c.B.offering), { page: 1, size: 10 }),
   },
-  'assessments.toStudentItem': { skip: pure },
   'assessments.stateOf': { skip: pure },
   'assessments.takesAnyTest': { a: async () => assessments.takesAnyTest(await viewer()) },
   'assessments.papersInMemory': { b: (c) => assessments.papersInMemory()([id(c.B.paper)]) },
@@ -722,6 +721,7 @@ const TABLE: Record<string, Entry> = {
   'papers.sectionPools': { skip: 'a step of building a paper from a test already read in scope (tests.test.ts)' },
   'papers.shortfallMessages': { skip: pure },
   'papers.buildPaper': { skip: 'builds a paper from a test already read in scope (tests.test.ts)' },
+  'papers.packContents': { skip: 'packs a test already read in scope, in a job (pack.test.ts)' },
   'people.roleOptions': { a: () => people.roleOptions(MODULE_KEYS) },
   'people.listMembers': { a: () => people.listMembers({ page: 1 }) },
   'people.holdingOf': { b: (c) => people.holdingOf(id(c.B.student)) },
@@ -763,6 +763,7 @@ const TABLE: Record<string, Entry> = {
   'questions.tagsOf': { skip: pure },
   'questions.csvItem': { skip: pure },
   'questions.paragraph': { skip: pure },
+  'questions.toStudentItem': { skip: pure },
   'questions.recountMarks': { b: (c) => questions.recountMarks(id(c.B.assessment)) },
   'recordings.recordingEnded': {
     skip: 'the live engine’s webhook: finds its session by the room name, which names the workspace (live.test.ts)',

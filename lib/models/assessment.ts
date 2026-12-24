@@ -290,6 +290,21 @@ const assessmentSchema = new Schema(
       ),
       default: () => ({}),
     },
+    // M20c (EXM-01): the paper as it was last packed for the edge, where the test is then taken: the hash of what the
+    // locked pack holds, which names its file, and the pack's size; and the hash of the pool its sections draw from.
+    // Null for a test that is taken through our server. Written by the worker once the test's room is open.
+    pack: {
+      type: new Schema(
+        {
+          sha256: { type: String, required: true },
+          bytes: { type: Number, required: true },
+          pool: { type: String, default: null },
+          packedAt: { type: Date, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
     // When the daily proctorRetention job deleted this test's camera snapshots.
     snapshotsDeletedAt: { type: Date, default: null },
     // Open or closed is derived from the dates and now (windowState, lib/domain/attempts.ts).
