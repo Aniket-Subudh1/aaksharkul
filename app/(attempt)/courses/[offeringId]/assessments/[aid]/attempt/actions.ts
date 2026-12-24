@@ -5,19 +5,35 @@ import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { assessmentAccess, requireManage } from '@/lib/auth/access';
 import { session, signOut, type Viewer } from '@/lib/auth/session';
-import { ownPaperId, papersInMemory } from '@/lib/data/assessments';
-import { givenOf, gradableOf, handInAttempts, SAVE_GRACE_MS, windowsOf } from '@/lib/data/attempts';
+import { ownPaperId, packInMemory, papersInMemory } from '@/lib/data/assessments';
+import {
+  givenOf,
+  gradableOf,
+  handInAttempts,
+  RELOAD,
+  SAVE_GRACE_MS,
+  storedAnswer,
+  windowsOf,
+} from '@/lib/data/attempts';
 import { addEngagement } from '@/lib/data/engagement';
 import { runSamples } from '@/lib/data/code';
 import { buildPaper, paperOf, type PaperItem } from '@/lib/data/papers';
 import { getSettings } from '@/lib/data/settings';
+import { giveTicket } from '@/lib/data/sittings';
 import { db, isDuplicateKey } from '@/lib/db';
-import { deadlineAt, planSectionMove, sectionOpen, standing, type SectionRule } from '@/lib/domain/attempts';
+import {
+  deadlineAt,
+  planSectionMove,
+  sectionOpen,
+  standing,
+  type SectionRule,
+  type Standing,
+  type TestWindow,
+} from '@/lib/domain/attempts';
 import { autoGrade } from '@/lib/domain/grading';
-import { isPermutation } from '@/lib/domain/order';
 import { connectionGap, recordEvent, sessionCheck } from '@/lib/domain/proctoring';
 import { assessmentPath } from '@/lib/domain/test-links';
-import { parseKey, sanitizeFileName } from '@/lib/domain/uploads';
+import { parseKey } from '@/lib/domain/uploads';
 import { AppError } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { Assessment } from '@/lib/models/assessment';
@@ -25,7 +41,7 @@ import { Submission } from '@/lib/models/submission';
 import { limit } from '@/lib/rate-limit';
 import {
   AddSnapshot,
-  type Answer,
+  AssessmentRef,
   EnterSection,
   FlagItem,
   GradePreview,
@@ -37,10 +53,9 @@ import {
   SubmissionRef,
   type ProctorEvent,
 } from '@/lib/schemas/assessment';
+import { workspaceInScope } from '@/lib/tenancy';
 
 // A course's students, and the candidates and LMS users a share link let into a standalone test (M04b).
-const RELOAD = 'Reload the page and answer again.';
-
 async function requireTake(viewer: Viewer, assessmentId: string) {
   const found = await assessmentAccess(viewer, assessmentId);
   if (found.access !== 'take') throw new AppError('FORBIDDEN', 'Only the people this test was set for take it.');
@@ -51,12 +66,9 @@ async function requireTake(viewer: Viewer, assessmentId: string) {
 const isExpired = (attempt: { deadlineAt: Date }, now: Date) =>
   now.getTime() > attempt.deadlineAt.getTime() + SAVE_GRACE_MS;
 
-// T5. An attempt left running past its deadline is handed in first; a second tab starting at the same moment finds the
-// unique attempt number taken and resumes the first one. M04b: the attempt keeps its own paper (drawn from the bank
-// where sections say so), opens the first section, and gets the person's extra time. M20b (TST-05, TST-08): the paper
-// is the test's, kept once and read from memory; the attempt names its questions, and nothing is written that two
-// students share. It answers where the attempt runs: the lobby opens it in a tab of its own (M20b Q10).
-export const startAttempt = action({ input: StartAttempt, can: 'member' }, async ({ assessmentId, agree }, viewer) => {
+// What a start goes by, at our server and for a ticket to the edge: the test, the attempts this person has made, one
+// left running past its deadline handed in first, and the times in which they may take it.
+async function startOf(viewer: Viewer, assessmentId: string) {
   const { offeringId, given, chanceOnly } = await requireTake(viewer, assessmentId);
   const assessment = await Assessment.findOne(
     { _id: assessmentId, status: { $ne: 'draft' } },
@@ -74,6 +86,7 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
       sections: 1,
       extraTime: 1,
       chances: 1,
+      pack: 1,
       updatedAt: 1,
     },
   ).lean();
@@ -91,30 +104,49 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
       null,
       papersInMemory(true),
     );
-  // M20b (TST-06): the test's own time, or a second chance that names this person or one of their groups.
-  const windows = windowsOf(assessment, { id: viewer.id, groupIds: viewer.membership?.groupIds ?? [] }, chanceOnly);
-  const where = standing(
-    windows,
+  return {
+    offeringId,
+    given,
+    assessment,
     now,
-    mine.map((s) => ({ chanceId: s.chanceId ? String(s.chanceId) : null })),
-    assessment.attemptsAllowed,
-  );
+    made: mine.map((s) => ({ chanceId: s.chanceId ? String(s.chanceId) : null })),
+    running: mine.some((s) => s.status === 'in_progress' && !isExpired(s, now)),
+    extraMin: assessment.extraTime.find((entry) => entry.userId.equals(viewer.id))?.minutes ?? 0,
+    // M20b (TST-06): the test's own time, or a second chance that names this person or one of their groups.
+    windows: windowsOf(assessment, { id: viewer.id, groupIds: viewer.membership?.groupIds ?? [] }, chanceOnly),
+  };
+}
+type Start = Awaited<ReturnType<typeof startOf>>;
+
+// Why someone may not start: the test has closed for them, or they have used their attempts, or (M20b, TST-02) they were
+// taken out of who the test is given to: they keep what they did, and start nothing more.
+function requireStart(
+  { assessment, windows, given }: Start,
+  where: Standing,
+): asserts where is Extract<Standing, { state: 'open' | 'upcoming' }> {
+  if (where.state === 'closed') {
+    const last = Math.max(assessment.closesAt.getTime(), ...windows.map((w) => (w.lateUntil ?? w.closesAt).getTime()));
+    throw new AppError('CLOSED', `This closed on ${formatDateTime(new Date(last))}.`);
+  }
+  if (where.state === 'used') throw new AppError('CONFLICT', 'You have used all your attempts.');
+  if (!given) throw new AppError('FORBIDDEN', 'You are no longer in this test. Ask your teacher.');
+}
+
+// T5. A second tab starting at the same moment finds the unique attempt number taken and resumes the first one. M04b:
+// the attempt keeps its own paper (drawn from the bank where sections say so), opens the first section, and gets the
+// person's extra time. M20b (TST-05, TST-08): the paper is the test's, kept once and read from memory; the attempt names
+// its questions, and nothing is written that two students share. It answers where the attempt runs: the lobby opens it
+// in a tab of its own (M20b Q10).
+export const startAttempt = action({ input: StartAttempt, can: 'member' }, async ({ assessmentId, agree }, viewer) => {
+  const start = await startOf(viewer, assessmentId);
+  const { offeringId, assessment, now, made, running, extraMin, windows } = start;
   const runner = `${assessmentPath(offeringId, assessmentId)}/attempt`;
-  const running = mine.some((s) => s.status === 'in_progress' && !isExpired(s, now));
   if (!running) {
+    const where = standing(windows, now, made, assessment.attemptsAllowed);
     if (where.state === 'upcoming') {
       throw new AppError('CLOSED', `This opens on ${formatDateTime(where.window.opensAt)}.`);
     }
-    if (where.state === 'closed') {
-      const last = Math.max(
-        assessment.closesAt.getTime(),
-        ...windows.map((w) => (w.lateUntil ?? w.closesAt).getTime()),
-      );
-      throw new AppError('CLOSED', `This closed on ${formatDateTime(new Date(last))}.`);
-    }
-    if (where.state === 'used') throw new AppError('CONFLICT', 'You have used all your attempts.');
-    // M20b (TST-02): someone taken out of who the test is given to keeps what they did, and starts nothing more.
-    if (!given) throw new AppError('FORBIDDEN', 'You are no longer in this test. Ask your teacher.');
+    requireStart(start, where);
     if (!agree) throw new AppError('VALIDATION', 'Tick that you have read the rules, then start.');
     const { window } = where;
     const _id = new Types.ObjectId();
@@ -135,7 +167,7 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
         durationMin: assessment.durationMin ?? null,
         closesAt: window.closesAt,
         lateUntil: window.lateUntil,
-        extraMin: assessment.extraTime.find((entry) => entry.userId.equals(viewer.id))?.minutes ?? 0,
+        extraMin,
       }),
       paperId,
       paper,
@@ -155,6 +187,28 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
     }
   }
   return { next: runner };
+});
+
+// M20c (EXM-02): what a device needs to sit this test at the edge, before it opens or while it runs, by the checks of a
+// start; the rules are agreed to there. Asked again, by this device or another, it is for the same sitting. A person's
+// extra minutes count here, so one who is still writing after the close can go on with another device; the test's room
+// begins nothing new by then. Null when the test, or an attempt of theirs that runs, is taken through our server.
+export const sittingTicket = action({ input: AssessmentRef, can: 'member' }, async ({ assessmentId }, viewer) => {
+  const start = await startOf(viewer, assessmentId);
+  const { assessment, now, made, running, extraMin, windows } = start;
+  if (running || !assessment.pack) return null;
+  const end = ({ closesAt, lateUntil }: TestWindow) => (lateUntil ?? closesAt).getTime() + extraMin * 60_000;
+  const longer = windows.map((window) => ({ ...window, closesAt: new Date(end(window)), lateUntil: null }));
+  const where = standing(longer, now, made, assessment.attemptsAllowed);
+  requireStart(start, where);
+  const { chanceId, closesAt } = where.window;
+  return giveTicket(
+    { workspaceId: await workspaceInScope(), assessmentId, pack: assessment.pack },
+    { studentId: viewer.id, attemptNo: made.length + 1, chanceId, closesAt: closesAt.getTime() },
+    now,
+    packInMemory,
+    papersInMemory(true),
+  );
 });
 
 // The running attempt of this viewer: handed in instead when its time is up (AC-M04-03).
@@ -215,84 +269,6 @@ async function runningAttempt(viewer: Viewer, submissionId: string) {
 // T5: one question's answer, an atomic $set on its key, checked against the question on this attempt's
 // paper. M04b: a section that closed (left for good, or out of time) takes no more answers; the seconds spent on the
 // question add up (TP-07). 60 saves a minute.
-// An answer as it is kept, checked against the question it answers; null when it says nothing. A file must be the
-// person's own upload for this assessment.
-function storedAnswer(
-  item: PaperItem,
-  answer: Answer,
-  asker: { assessmentId: string; userId: string },
-): Record<string, unknown> | null {
-  const options = (item.options ?? []).map((o) => String(o._id));
-  let value: Record<string, unknown> | null = null;
-  switch (answer.type) {
-    case 'mcq':
-    case 'msq': {
-      const chosen = answer.type === 'mcq' ? (answer.optionId ? [answer.optionId] : []) : answer.optionIds;
-      if (chosen.some((id) => !options.includes(id))) throw new AppError('VALIDATION', RELOAD);
-      if (chosen.length > 0)
-        value = answer.type === 'mcq' ? { optionId: chosen[0] } : { optionIds: [...new Set(chosen)] };
-      break;
-    }
-    case 'ordering':
-      if (answer.optionIds.length > 0) {
-        if (!isPermutation(options, answer.optionIds)) throw new AppError('VALIDATION', RELOAD);
-        value = { optionIds: answer.optionIds };
-      }
-      break;
-    case 'true_false':
-      if (answer.truth !== null) value = { truth: answer.truth };
-      break;
-    case 'numeric':
-      if (answer.value !== null) value = { value: answer.value };
-      break;
-    case 'fill_blank': {
-      if (answer.texts.length > (item.blanks?.length ?? 0)) throw new AppError('VALIDATION', RELOAD);
-      if (answer.texts.some((text) => text.trim() !== '')) value = { texts: answer.texts };
-      break;
-    }
-    case 'matching': {
-      const lefts = new Set((item.pairs ?? []).map((pair) => String(pair._id)));
-      const rights = new Set((item.pairs ?? []).map((pair) => String(pair.rightId)));
-      if (answer.matches.some((m) => !lefts.has(m.left) || !rights.has(m.right))) {
-        throw new AppError('VALIDATION', RELOAD);
-      }
-      const unique = new Map(answer.matches.map((m) => [m.left, m.right]));
-      if (unique.size > 0) value = { matches: [...unique].map(([left, right]) => ({ left, right })) };
-      break;
-    }
-    case 'text':
-      if (answer.text) value = { text: answer.text };
-      break;
-    case 'code':
-      if (!item.code?.languages.includes(answer.language)) throw new AppError('VALIDATION', RELOAD);
-      if (answer.source.trim() !== '') value = { code: { language: answer.language, source: answer.source } };
-      break;
-    case 'file': {
-      // Only this student's uploads for this assessment.
-      const files = answer.files.map((file) => {
-        const owner = parseKey(file.key);
-        if (
-          !owner ||
-          owner.purpose !== 'submission' ||
-          owner.contextId !== asker.assessmentId ||
-          owner.userId !== asker.userId
-        ) {
-          throw new AppError('VALIDATION', 'Upload the file again.');
-        }
-        return {
-          key: file.key,
-          fileName: sanitizeFileName(file.fileName),
-          contentType: file.contentType,
-          size: file.size,
-        };
-      });
-      if (files.length > 0) value = { files };
-      break;
-    }
-  }
-  return value;
-}
-
 export const saveAnswer = action({ input: SaveAnswer, can: 'member' }, async (input, viewer) => {
   const { attempt, now, requireOpen, question } = await runningAttempt(viewer, input.submissionId);
   await limit('autosave', viewer.id, 60, 60_000);

@@ -96,6 +96,8 @@ environment:
    as its bucket (`SHEETS`), the server's own `S3_BUCKET`: the server puts the papers there and reads the sheets.
 4. The key it shares with our server, 32 characters or more, typed or piped and never printed: `npx wrangler secret put
    EDGE_TICKET_KEY --config edge/wrangler.jsonc`. For some seconds after it is set, a call may still be refused.
+   The attempts' ids and the papers' locks are worked out from it, and a paper already packed is not locked again by
+   itself. So change it, in both places, only while no published test is open, still to open, or waiting for hand-ins.
 5. In the server's `app.env`: `EDGE_URL`, `EDGE_TICKET_KEY`, `EDGE_QUEUE_ID` (the id, not the name), and
    `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` there needs Queues: Edit and nothing else of the three.
 

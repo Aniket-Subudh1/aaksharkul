@@ -313,6 +313,7 @@ With no workspace in scope, a query on a tenant-owned collection **throws**. Not
 - the session, which finds the signed-in person's own memberships to know their workspace (`lib/auth/session.ts`), and accepting an invitation, which writes the name the person chose on their own memberships, as changing their e-mail writes that (`lib/auth/sign-in.ts`);
 - the platform's daily summary (`lib/data/activity.ts`), which adds up every workspace's day, and the superadmin console's reads (`lib/data/platform.ts`);
 - moving a student to another e-mail, which counts the account's memberships, and no more, to know whether the account itself may change (`lib/auth/move.ts`);
+- the job that brings in tests taken at the edge (`worker/jobs/ingest-sittings.ts`, M20c): one queue holds every workspace's hand-ins, so it asks whether any test awaits some, and writes each in the workspace it names;
 - a webhook that must find a record's workspace by an id the vendor gave, and a public link that must find its workspace by its token (a test's share link `t/[token]`, a course's join link `j/[token]` (M20, `lib/data/join.ts`), a meeting guest's link `m/[token]`, a certificate check `v/[code]`), each reading only that workspace id.
 
 Tokens and codes that are looked up before the workspace is known stay unique on the whole platform: they are random, and their unique index does not lead with `workspaceId`.
@@ -462,7 +463,7 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 | Queue | Jobs | Concurrency per process | Producers |
 |---|---|---|---|
 | `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-in and sign-up codes, invitations, notices, announcements (M20), receipts (M21) |
-| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packPaper` (M20c) | 4 | actions, schedulers, webhooks |
+| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packPaper`, `ingestSittings` (M20c) | 4 | actions, schedulers, webhooks |
 | `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
 | `media` | `transcodeLesson` (packaging for streaming in M22) | 1, CPU-bound; scale by adding processes | lesson upload |
 
@@ -476,6 +477,7 @@ Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/K
 | `internalMarksNightly` | `0 2 * * *` | recomputes internal marks as a safety net | `evaluation` |
 | `engagementNightly` | `30 2 * * *` | snapshots engagement for every active run | `engagement` |
 | `githubNightly` | `30 1 * * *` | syncs every active GitHub project | `projects` |
+| `ingestSittings` (M20c) | every 5 s, only where the edge service is set up | brings in the tests handed in at the edge; one run for all workspaces, which asks Cloudflare's queue only while a packed test has opened and is not settled | `core` |
 
 Rules:
 
@@ -512,7 +514,7 @@ A workspace's address is free and finds it by host (§8.5, D18). With the paid a
 
 ### 12.5 A test being taken (M20c)
 
-An objective test is started, answered and handed in on Cloudflare (D28). Publishing packs the paper, without keys, into R2 (`packPaper`); the student's page downloads it, locked, and gets a signed ticket from the origin, which checks who they are as today. At the start the device connects to a Durable Object of its own, which gives the paper's key and the questions this student draws from a bank, keeps the clock, stores each save and answers "saved" only then. A hand-in, by the student or by the object's alarm at the deadline, seals the sheet into R2 and puts a notice on a queue. The job worker pulls a hundred notices at a time, writes the attempts in one go, and marks them with the pure functions of `lib/domain`, with their audit rows. Neither the web processes nor the database take part while the test runs; answer keys never leave the origin. A test with a coding question or a file to hand in, a proctored test, and a course's quiz without a time limit keep the origin's path (`sitsAtEdge`, `lib/domain/pack.ts`).
+An objective test is started, answered and handed in on Cloudflare (D28). Publishing packs the paper, without keys, into R2 (`packPaper`); the student's page downloads it, locked, and gets a signed ticket from the origin, which checks who they are as today. At the start the device connects to a Durable Object of its own, which gives the paper's key and the questions this student draws from a bank, keeps the clock, stores each save and answers "saved" only then. A hand-in, by the student or by the object's alarm at the deadline, seals the sheet into R2 and puts a notice on a queue. The job worker (`ingestSittings`) pulls a hundred notices at a time, marks the sheets with the pure functions of `lib/domain` against the paper each one names, and writes the attempts as our own server would have left them, under the ids their tickets gave them, so a notice that comes twice is written once. A test's results wait until every sheet its room counts is here (`assessments.pack.settledAt`), and a sheet the queue lost is fetched from the bucket. Neither the web processes nor the database take part while the test runs; answer keys never leave the origin. A test with a coding question or a file to hand in, a proctored test, and a course's quiz without a time limit keep the origin's path (`sitsAtEdge`, `lib/domain/pack.ts`).
 
 ### 12.6 A learner's code (M20d)
 

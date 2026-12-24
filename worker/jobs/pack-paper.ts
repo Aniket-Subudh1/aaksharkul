@@ -37,7 +37,7 @@ async function store(test: Test): Promise<Packed | null> {
   const drawn = contents.pool && JSON.stringify(contents.pool);
   const pool = drawn && sha256(drawn);
   if (pool && pool !== test.pack?.pool) await putObject(paperFile(file, pool, 'pool'), drawn, 'application/json');
-  return { sha256: name, bytes, pool, packedAt: new Date() };
+  return { sha256: name, bytes, pool, packedAt: new Date(), settledAt: null };
 }
 
 const windowsOf = (test: Test): RoomOpening['windows'] => [
@@ -64,6 +64,10 @@ export async function packPaper({ assessmentId }: PackPaperJob): Promise<void> {
   }
   const paper = next ?? test.pack;
   if (!paper) return;
+  // A second chance may open a test whose sheets were all in: they are waited for again before anyone can begin.
+  if (test.pack?.settledAt) {
+    await Assessment.updateOne({ _id: test._id }, { $set: { 'pack.settledAt': null } }, { timestamps: false });
+  }
   await tellRoom(assessmentId, {
     t: 'open',
     at,

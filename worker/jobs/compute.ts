@@ -36,6 +36,7 @@ import { draftQuestions } from '@/lib/integrations/ai';
 import { closeRoom, muteMicrophone, roomPeople, setRights, tell } from '@/lib/integrations/live';
 import { runBatch, type RunJob } from '@/lib/integrations/code-runner';
 import { paperOf, readOnce } from '@/lib/data/papers';
+import { awaitsSittings } from '@/lib/data/sittings';
 import { deleteObjects } from '@/lib/integrations/storage';
 import { formatDateTime } from '@/lib/format';
 import { log } from '@/lib/log';
@@ -96,6 +97,7 @@ import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { jobWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
+import { ingestSittings } from '@/worker/jobs/ingest-sittings';
 import { moveRecords } from '@/worker/jobs/move-records';
 import { packPaper } from '@/worker/jobs/pack-paper';
 import { remark } from '@/worker/jobs/remark';
@@ -352,6 +354,7 @@ async function assessmentSweep(now: Date): Promise<void> {
       lateUntil: 1,
       results: 1,
       createdBy: 1,
+      pack: 1,
       'chances.closesAt': 1,
       'extraTime.minutes': 1,
     })
@@ -381,7 +384,8 @@ async function assessmentSweep(now: Date): Promise<void> {
       chances: test.chances ?? [],
       extraTime: test.extraTime ?? [],
     });
-    if (last > now) continue;
+    // M20c: nor while a sheet handed in at the edge is still on its way.
+    if (last > now || awaitsSittings(test)) continue;
     if (await Submission.exists({ assessmentId: test._id, status: { $in: ['in_progress', 'submitted'] } })) continue;
     const actor = String(test.results?.setBy ?? test.createdBy);
     if (await releaseResults(test, actor, now, 'Published by its release rule')) released++;
@@ -959,8 +963,9 @@ async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
       computeQueue().add(job.name, {}, { jobId: `${job.name}-${workspaceId}-${job.timestamp}` }),
     );
   }
-  // T9: the platform's day reads every workspace's summary; it runs in none.
+  // T9: the platform's day reads every workspace's summary; it runs in none. Nor do the hand-ins from the edge (M20c).
   if (job.name === 'platformDay') return rollUpPlatformDay(new Date());
+  if (job.name === 'ingestSittings') return ingestSittings(new Date());
   return runInWorkspace(job.name, job.data, () => runIn(job));
 }
 

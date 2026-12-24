@@ -7,7 +7,7 @@
 | Decisions | D28 (tests are taken at the edge), D25 (cheap by design), D26 (the database stays small), D1 (records live), D3 (proved by load tests) |
 | Modules | `tests` and `assessments`: how an objective test or quiz is taken changes; nothing is added to a menu |
 | Permissions | — |
-| Collections | Changed: `assessments` (`pack`), `submissions` (`sheetKey`, `via`) |
+| Collections | Changed: `assessments` (`pack`, one index), `submissions` (`sheetKey`, `via`) |
 | Routes | Changed: the attempt pages under `app/(attempt)/`, the app's attempt routes under `app/api/mobile/v1/`. New, on Cloudflare and not in `app/`: `/sit/*` on the main site's host |
 | Packages | `wrangler` and `@cloudflare/workers-types`, development only, pinned in T2's commit with their reason in `03-ENGINEERING.md` §1.2 |
 | Env vars | `EDGE_URL` (the service's address), `EDGE_TICKET_KEY` (signs tickets; the service holds the same secret), `EDGE_QUEUE_ID`, `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` gains the right to pull the queue |
@@ -29,11 +29,12 @@ A student notices that Start is instant and that a dropped connection loses noth
 | D26 | The database stays on Atlas and climbs its plans slowly | The database must not be in the path of a test being taken |
 | 01 §12.2b TST-08 | "5,000 students start a test within a minute, under load test" | EXM-07 raises it to 50,000 in one second for objective tests |
 | AGENTS.md law 6 | "Answer keys and hidden test cases never reach the browser" | A pack holds no key and no explanation; the service never sees one; marking stays in the job worker |
-| AGENTS.md law 7 | Marks come from pure functions; every change to a mark is in the audit log | Marking is `lib/domain`, unchanged; the ingest job writes the audit rows that `startAttempt` and `submitAttempt` write today |
+| AGENTS.md law 7 | Marks come from pure functions; every change to a mark is in the audit log | Marking is `lib/domain`, unchanged. Starting, saving and handing in write no audit row today, so the ingest writes none (§19 Q10); a later change to a mark is audited as before |
 | Cloudflare, Durable Objects pricing and limits (fetched 17 Dec 2026) | A request $0.15 per million; 20 incoming WebSocket messages count as one request; a row written $1 per million; an object that only waits on a WebSocket is not charged for time; about 1,000 requests a second for one object; 10 GB an object | One object for each sitting. A sitting of 60 saves costs about $0.00008 (measured, §12) |
 | Cloudflare, Queues pricing, limits and pull consumers (same day) | $0.40 per million operations, three for a message; 5,000 messages a second for a queue; a message at most 128 KB; kept up to 14 days; "consuming messages from existing infrastructure outside of Cloudflare Workers" over HTTP, 100 at a time | The hand-in notice is small and points at the sheet in R2; our job worker pulls |
 | Cloudflare, data location (same day) | An object is created "close to where the first request is made"; hint `apac`; it does not move afterwards | Measured in T0 from one laptop in India: its provider carries the trial's address to Marseille, so the sittings were made in Paris, Marseille, Milan and London; the room's parts, with the hint, in Singapore, Hong Kong, Seoul, Osaka and Tokyo. A save still came back in 218 ms for 95 in 100 |
 | Cloudflare, Free plan (read again 24 Dec 2026) | Durable Objects with SQLite storage and Queues are on the Free plan, with daily limits: 100,000 rows written and 10,000 queue operations among them | Enough for about 1,300 sittings of 60 saves a day, so for the test server and not for a load test. The trial ran on the Workers Paid plan ($5 a month) |
+| Cloudflare, API limits and pull consumers (read 24 Dec 2026) | 1,200 calls in five minutes for one account's user, over which every call is refused for five minutes; at most 100 messages a pull; whether an empty pull is billed is not said (unverified) | 50,000 hand-ins are about 1,000 calls, a pull and an acknowledgement for each hundred. One job pulls for every workspace |
 
 Facts from the code (17 Dec 2026), to be read again after M20b T3:
 
@@ -53,7 +54,7 @@ Facts from the code (17 Dec 2026), to be read again after M20b T3:
 | EXM-02 | Start, save and hand-in go to the service; no request to our server and no database operation |
 | EXM-03 | "Saved" is shown only after the service has stored the answer; the device keeps every answer until then and sends again by itself |
 | EXM-04 | The service's clock decides; an alarm hands in at the deadline; extra minutes and "end now" reach sittings in progress |
-| EXM-05 | The job worker pulls hand-ins, writes them in bulk, marks them, and writes the audit rows |
+| EXM-05 | The job worker pulls hand-ins, writes them in bulk and marks them. Its last part, "each is in the activity log", waits for §19 Q10 |
 | EXM-06 | The teacher's page for a running test shows started, answering and handed in, from the service |
 | EXM-07 | Load proof: 5,000, then 50,000 starts in one second; our server stopped for five minutes in the middle; a cost under ₹0.01 a sitting |
 
@@ -93,9 +94,9 @@ A student removed from the test after opening its page holds a ticket. The test'
 
 ## 5. Data model
 
-**`assessments.pack`** (T4; null unless packed): `{ sha256, bytes, pool, packedAt }`. `sha256` is the hash of what the pack holds and names its file; `bytes` is the file's size, for the student's page; `pool` is the hash that names the file of bank questions, null when no section draws. Null for a test that keeps today's path, and until the test's room is open.
+**`assessments.pack`** (T4; null unless packed): `{ sha256, bytes, pool, packedAt, settledAt }`. `sha256` is the hash of what the pack holds and names its file; `bytes` is the file's size, for the student's page; `pool` is the hash that names the file of bank questions, null when no section draws. `settledAt` (T5) is when the test was over and every sheet handed in was an attempt here; until then its results wait. Null for a test that keeps today's path, and until the test's room is open. The index `pack_awaited` (`pack.settledAt`, `opensAt`, only where there is a pack) finds the tests whose hand-ins are awaited.
 
-**`submissions`** gain `via` (`'server'` | `'edge'`, default `'server'`) and `sheetKey` (the sealed answer sheet in R2, for `via: 'edge'`). Answers are written into the attempt as today, so every reader of an attempt is unchanged; the sheet in R2 is the copy that was handed in, kept to prove it. Whether long answers stay only in R2 is §19 Q2.
+**`submissions`** gain `via` (`'server'` | `'edge'`, default `'server'`) and `sheetKey` (the sealed answer sheet in R2, for `via: 'edge'`). Answers are written into the attempt as today, so every reader of an attempt is unchanged; the sheet in R2 is the copy that was handed in, kept to prove it. Long written answers stay in the database too (§19 Q2).
 
 **R2 keys** (each written once; the hash is in its name, so the same paper is the same file and there is no version to count):
 
@@ -116,7 +117,7 @@ A student removed from the test after opening its page holds a ticket. The test'
 
 **The sheet** (`Sheet`, `lib/schemas/sitting.ts`) holds what an attempt holds today: for each question its answer, the flag, the seconds spent and a counter; the sections opened and left (TP-06); and the question changed last, where another device goes on. A test's second chance and the attempt's number travel in the ticket (M20b, TST-06).
 
-Attempt ids are made by the origin when it gives the ticket, so the id that orders the paper is the one the database will hold.
+The origin gives the attempt its id with the ticket, so the id that orders the paper is the one the database will hold. The id is worked out (`attemptId`: from the test, the student, the attempt's number and the second chance, under the ticket key) and not made up: until the hand-in is brought in, the database does not know that someone has begun, and their second device must be given the same sitting.
 
 ## 6. Permissions and modules
 
@@ -169,8 +170,8 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 | Function | Where | Does |
 |---|---|---|
 | `packPaper(assessmentId)` | compute job (`worker/jobs/pack-paper.ts`), at publishing and after every change to a published test's questions, sections, times, minutes or proctoring | Keeps the questions with their keys as `papers`; stores the pack, locked, and the pool; tells the room everything; then writes `assessments.pack` |
-| `sittingTicket(assessmentId)` | action in the attempt segment, `can: 'member'` | Today's checks of `startAttempt`; makes the attempt's id; returns the ticket and the pack's address. Writes nothing |
-| `ingestSittings` | compute job, every 5 seconds from a test's opening until every sitting its room counts as handed in has arrived (an empty pull is no sign of an empty queue, §8.1) | Pulls 100; for each, reads the sheet, leaves out an answer that does not fit its question or was saved under another section than the question's (the service does not know the paper), inserts the attempt as started and handed in (one bulk write, keyed by `submissionId` so a repeat changes nothing), writes the audit rows, queues marking, acknowledges |
+| `sittingTicket(assessmentId)` | action in the attempt segment, `can: 'member'` | Today's checks of `startAttempt`, before the test opens too; works out the attempt's id; returns the ticket, the pack's address, name and size, and the attempt's order, locked. Null where our server takes the test. It starts nothing |
+| `ingestSittings` | compute job (`worker/jobs/ingest-sittings.ts`), every 5 seconds; it asks the queue only from a test's opening until every sitting its room counts as handed in has arrived (an empty pull is no sign of an empty queue, §8.1) | Pulls 100 at a time; for each, reads the sheet, leaves out an answer that does not fit its question or was saved under another section than the question's (the service does not know the paper), marks it, and inserts the attempt as started and handed in (20 in a write, keyed by `submissionId` so a repeat changes nothing); acknowledges what was written |
 | `giveMinutes`, `endTest`, removing a person | today's actions | Also tell the room |
 
 **As built (T4).**
@@ -183,13 +184,27 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 - **Lists whose stored order is the answer** (an ordering question's steps, the right sides of a matching one) are packed in the order of their ids, which says nothing.
 - **Old files stay.** Each is named by its contents, and a student may hold an earlier one; nothing deletes them yet.
 
-**For T5.**
+**As built (T5).**
 
-- A student who has started at the edge has no attempt in the database until the hand-in is brought in. Today's guard, that questions cannot change once an attempt exists, must also ask the room whether anyone has started.
-- A sheet is marked against the paper it names: the pack's `paperId` for the test's own questions, and the pool's paper of each drawn question. The draw is worked out again from that pool with the attempt's id, never from the bank.
-- The ticket's answer also gives the attempt's order of questions and options, worked out by our server: only it knows an ordering question's right order, which a student must never be shown at the start.
+- **The ticket.** Asked for again, by the same device or another, it is for the same sitting. It is good from five minutes before it was given (two clocks need not agree) until the window closes, with the person's own minutes, and an hour more. Where the test or a second chance has closed for someone who has extra minutes, they still get one, to go on with on another device; the room begins nothing new by then.
+- **The order.** Only our server can work out the order of an attempt's questions and options: an ordering question never starts in its right order, and a device that could tell would know the answer. The ticket's answer gives it as `[{ id, order }]`. It names the bank questions that will be drawn, so it is locked with the pack's own key, which the room gives at the start.
+- **One way to line a paper up.** `lineUp` (`lib/data/papers.ts`) serves `buildPaper` and `paperFromPack`. A sheet is marked against the paper it names: the pack's `paperId` for the test's own questions, the pool's paper for each drawn one, drawn again from that pool with the attempt's id; never the bank or the test as they are by now.
+- **A bank is read in the order of its ids** (`sectionPools`). Without it our server and the edge drew different questions from the same bank with the same seed.
+- **One bad sheet holds up no other.** When a group of 20 cannot be written they are tried one by one. One that fails is logged and stays on the queue, which gives it out again after two minutes, a hundred times at most; its sheet is in R2.
+- **The attempt's number.** Tickets for the test and for a second chance may both be given as attempt 1; the one begun first keeps it and the other takes the next free number.
+- **When a test is settled.** From a minute after its last window, once a minute, the worker asks the room for its counts. When as many attempts are here as were handed in, `settledAt` is written. After ten minutes the sheets still missing are fetched from R2, 1,000 a time. A sitting that says it still runs is waited for for an hour, then logged and passed over. A second chance clears `settledAt` before the room is told.
+- **Results wait for it.** A test whose rule publishes at the close is passed over by the sweep until it is settled. By hand, the teacher is told how many are still taking it or on their way.
+- **"Has anyone begun?"** is asked of the room too (`hasBegun`) wherever questions, sections, rules or proctoring are fixed once someone has started, and before a wrong key is put right. If the room does not answer, the change is refused. A second chance that has opened cannot be taken back while any sitting is out.
+- **No audit rows** (Q10), as today's start and hand-in write none.
 
-**For T7.** The room is told 0 minutes for everyone until then. Giving minutes to all, ending the test and removing a person tell the room there.
+**For T6.**
+
+- A packed test must be begun at the edge and nowhere else: until T6 the page still calls `startAttempt`, and someone could sit the same test both ways.
+- A paper may be packed again after a ticket was given. When the room names another pack than the device holds, the device asks for the ticket's answer again: its order was for the earlier one.
+- Between the hand-in and the attempt there are a few seconds in which the database knows nothing: the page says "handed in" from the service's answer.
+- What pages show of who has started reads the database only.
+
+**For T7.** The room is told 0 minutes for everyone until then. Giving minutes to all, ending the test and removing a person tell the room there. Minutes for everyone must also lengthen the ticket (`sittingTicket` counts only the person's own).
 
 ### 8.3 What stays
 
@@ -197,9 +212,9 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 
 ## 9. Integrations
 
-`lib/integrations/edge.ts` (new; 02 §14 has its row): `hasEdge`, `ticketOf`, `packKeyOf`, `tellRoom`, `roomCounts`, `pullHandIns`, `ackHandIns`. Only this file knows the service's address or Cloudflare's queue API.
+`lib/integrations/edge.ts` (new; 02 §14 has its row): `hasEdge`, `ticketOf`, `packKeyOf`, `tellRoom`, `roomCounts`, `pullHandIns`, `ackHandIns`, `attemptIdOf` (T5). Only this file knows the service's address or Cloudflare's queue API.
 
-**As built (T3).** Opening a room and changing it are one call, because a room is always told everything (§8.1), so there is `tellRoom` and no `openRoom`. A sheet is a file like any other and is read through `lib/integrations/storage.ts`, by the ingest that first needs it (T5). Without all five settings `hasEdge` is false and every test keeps today's path.
+**As built (T3).** Opening a room and changing it are one call, because a room is always told everything (§8.1), so there is `tellRoom` and no `openRoom`. A sheet is a file like any other and is read through `lib/integrations/storage.ts` (`readObject`, T5). Without all five settings `hasEdge` is false and every test keeps today's path.
 
 **Seen on Cloudflare (T3, 24 Dec 2026).**
 
@@ -211,7 +226,7 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 
 `lib/domain/sitting.ts`, pure, with these tables as its tests:
 
-- **Ticket.** `{ v, workspaceId, assessmentId, submissionId, studentId, attemptNo, chanceId, notBefore, notAfter }`, signed with HMAC-SHA-256. A call from our server is signed with the same key as a different thing, with its time, method, path and body, and is good for five minutes. Valid from when it is given until the test closes plus an hour. A ticket for another test, a changed field, or a wrong signature is refused.
+- **Ticket.** `{ v, workspaceId, assessmentId, submissionId, studentId, attemptNo, chanceId, notBefore, notAfter }`, signed with HMAC-SHA-256. A call from our server is signed with the same key as a different thing, with its time, method, path and body, and is good for five minutes. Valid from five minutes before it is given until the test closes for that person plus an hour. The attempt's id is the first 24 hex digits of the HMAC of the test, the student, the attempt's number and the second chance. A ticket for another test, a changed field, or a wrong signature is refused.
 - **Window.** `deadline = min(startedAt + minutes + extra, closes + extra)`; a save is accepted until `deadline + 15 s`; a hand-in after the deadline counts as made at the deadline (as `handInAttempts` does today).
 - **Merge.** Each change carries the question's id, its section and a counter from the device; the higher counter wins for a question, so a save sent twice changes nothing. The save's own number only matches an answer to it: two tabs number their saves apart, and going by that number would drop one tab's answer under the word "Saved". What is not taken is named in the answer, with what the sheet has. The seconds on a question are sent as a total, and the higher total stays.
 - **Sections.** As today (`planSectionMove`, `sectionOpen`), except that a section's time has the same 15 seconds of grace as the test's. A question keeps the section it was first saved under.
@@ -228,6 +243,7 @@ Marking is not here: it is M20b's `lib/domain/{grading,corrections}.ts`, called 
 - **A ticket cannot be withdrawn**, so its life is short and the room keeps the list of the removed (J4).
 - **One sitting, one object:** a student cannot write to another's sheet, because the object is found by the ticket's attempt id.
 - **Abuse.** A sitting refuses more than one message a second (five at once after a lost connection) and a sheet or a message over 2 million characters. The Worker refuses a ticket it cannot verify before any object is woken.
+- **The ticket key stays the same from a test's publishing until its hand-ins are in.** Attempt ids and the papers' locks are worked out from it: with another key, a second device would be given another sitting, and a paper packed before would not open.
 - **What Cloudflare holds:** answers and attempt ids for the length of the test and 30 days after, then the object deletes itself. No name, e-mail or phone number is in a ticket or a sheet.
 
 ## 12. Performance and cost
@@ -241,7 +257,8 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | Hand-in | 1 write | one hundredth of a bulk write, afterwards |
 | 50,000 starts in a second | far past any plan below Atlas M30 | 50,000 small messages, each to its own sitting; about 800 a second at each of the room's 64 parts |
 | Opening the test's page and getting a ticket | — | about 20 database operations a student, once: the page (about 12) and the ticket's checks (the session, the test, who it is given to, chances left). Spread over the day before, nothing; 5,000 in the last ten minutes, about 170 a second (within Atlas Flex's 500, past Free's 100); 50,000 in the last ten minutes, about 1,700 a second (past Flex: a dedicated plan, or tickets taken earlier) |
-| Marking after a deadline for 50,000 | — | 500 pulls of 100 from the queue; the attempts written in bulk (on Atlas Flex, 500 operations a second, about two minutes: estimate). Results come minutes after the deadline, not seconds |
+| Asking the queue | — | one call every 5 seconds while a packed test is open and until it is settled: 17,280 a day. Nothing while no such test exists. A test that never closes is asked after for ever; on the Free plan (10,000 operations a day) that may be too many, if empty pulls count (unverified) |
+| Marking after a deadline for 50,000 | — | 500 pulls and 500 acknowledgements, under Cloudflare's 1,200 calls in five minutes; the attempts written 20 at a time (on Atlas Flex, 500 operations a second, about two minutes: estimate). Results come minutes after the deadline, not seconds |
 | One sitting of 60 saves | — | $0.00008 (₹0.0075 at ₹90 to the dollar), from Cloudflare's usage figures at list price: 72 rows written $0.000072, 0.28 GB-s of running time $0.0000035, 3 queue operations $0.0000012, 6.6 object requests $0.000001, the Worker $0.0000005; and one R2 write and read, priced and not tried, $0.0000049 |
 | Each further save | — | about ₹0.0001. ₹0.01 is reached at about 86 saves; 200 saves are about ₹0.02 (Q6) |
 | A test for 5,000 | — | about ₹38 with 60 saves each, ₹100 with 200 |
@@ -263,7 +280,7 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | T2 | The service | `edge/**`, `03-ENGINEERING.md` §1.2, `02-ARCHITECTURE.md` §3 | its own tests on Cloudflare's local runtime: start, save, reconnect, deadline, minutes, removal | `M20c(edge): a sitting and a room` |
 | T3 | The adapter | `lib/integrations/edge.ts`, `lib/env.ts`, `.env.example` | a signed call opens a room; a pull returns what the service queued | `M20c(edge): the adapter` |
 | T4 | Packing | `lib/domain/pack.ts`, `lib/models/assessment.ts`, `lib/data/papers.ts`, `worker/jobs/pack-paper.ts`, `edge/sitting.ts` (the draw) | a published objective test has a pack with no key in it | `M20c(pack): a paper packed once` |
-| T5 | Ticket and ingest | the attempt segment's `actions.ts`, `worker/jobs/compute.ts`, `lib/models/submission.ts`, `lib/data/attempts.ts` | an ingested sitting equals, field for field, the attempt the old path makes for the same answers; twice is once | `M20c(ingest): hand-ins from the queue` |
+| T5 | Ticket and ingest | the attempt segment's `actions.ts`, `lib/data/{sittings,attempts,papers}.ts`, `worker/jobs/{ingest-sittings,compute,pack-paper}.ts`, `lib/models/{assessment,submission}.ts` | an ingested sitting equals, field for field, the attempt the old path makes for the same answers; twice is once | `M20c(ingest): hand-ins from the queue` |
 | T6 | The attempt page and the app's routes | `app/(attempt)/**`, `app/api/mobile/v1/**` | J1 in the browser, with the network cut and restored | `M20c(attempt): taken at the edge` |
 | T7 | The teacher's counts and minutes | the test's page and its actions | J2 | `M20c(teacher): counts and minutes while it runs` |
 | T8 | Proof | `tests/load/exam-start.js`, `tests/e2e/sitting.spec.ts` | EXM-07 | `M20c(load): fifty thousand starts` |
@@ -272,7 +289,7 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 
 - Unit: §10's tables; a packed paper has no key.
 - The service: on Cloudflare's local runtime, without the network.
-- Integration: ticket refused for a test not given, closed, or with no chance left; ingest twice; marks equal to the old path's for the same answers; the audit rows.
+- Integration: ticket refused for a test not given, closed, or with no chance left; ingest twice; every field of the attempt, the marks, the engagement and the lesson equal to the old path's for the same answers (`tests/integration/sittings.test.ts`).
 - Browser: J1 to J4.
 - Load: §14 T8.
 
@@ -288,7 +305,7 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | AC-M20c-06 | Ten more minutes given to everyone moves every running sitting's deadline within 10 seconds |
 | AC-M20c-07 | A removed student's Start is refused |
 | AC-M20c-08 | With the web server stopped for five minutes during a test, no sitting fails and every hand-in is marked after it returns |
-| AC-M20c-09 | For the same answers the marks, the times and the audit rows equal the old path's |
+| AC-M20c-09 | For the same answers the marks, the times and the audit rows equal the old path's (which writes none, Q10) |
 | AC-M20c-10 | 50,000 starts in one second: every one answered within 2 seconds; 0 answers lost |
 | AC-M20c-11 | Cloudflare's bill for the proof, divided by its sittings, is under ₹0.01 |
 
@@ -311,7 +328,8 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | Cloudflare has an outage during a test | Answers stay on the device and are sent again; the teacher gives minutes; hand-ins already queued are safe |
 | The service and the origin disagree about a rule | Both import the same `lib/domain/sitting.ts` and `lib/schemas/sitting.ts` |
 | A second thing to deploy and watch | One Worker; `infra/deploy.sh` deploys it; its errors go to the same alert |
-| A bug loses a sheet | The object keeps its sheet 30 days after the hand-in; the ingest job can be run again |
+| A bug loses a sheet | The object keeps its sheet 30 days after the hand-in, and R2 its copy. Until a test is settled, a sheet the queue lost is fetched from R2 |
+| Hand-ins come faster than Cloudflare's API lets us pull | 1,200 calls in five minutes are about 60,000 hand-ins. Past that every call is refused for five minutes; the hand-ins wait on the queue and nothing is lost. Two big tests closing together may meet it |
 | M20b's as-built attempt differs from what is written here | T5 reads the code again first; this file is corrected in that commit |
 
 ## 19. Open questions
@@ -319,10 +337,11 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | Id | Question | For | Recommendation | Blocks |
 |---|---|---|---|---|
 | Q1 | A test that draws questions from the bank: the whole pool on the device, locked, or only the drawn questions sent at Start? | @dev | Settled in T4: only the drawn ones, sent at Start by the sitting, which reads them from R2; the test's own questions are downloaded ahead | — |
-| Q2 | Do long written answers stay only in R2, with the database holding marks and a pointer? | @dev | Decide from M20b T3's measured attempt size; keep them in the database below 30 KB an attempt | T5 |
+| Q2 | Do long written answers stay only in R2, with the database holding marks and a pointer? | @dev | Settled in T5: no. Answers are kept in the attempt as today, so every reader of one is unchanged; the sheet in R2 is the copy that was handed in | — |
 | Q3 | Do a course's short quizzes use the service too? | @owner | Only those with a time limit; the rest keep today's path. T4 is built this way; the other answer changes one line (`sitsAtEdge`) | — |
 | Q4 | The words of the save line and "Ready on this phone." | @owner | As written in J1 | T6 |
 | Q5 | How long the service keeps a sheet after the hand-in | @owner | 30 days | T2 |
 | Q6 | ₹0.01 is the mark for a sitting of 60 saves. A test may hold 200 questions (M20b), and 200 saves cost about ₹0.02 | @owner | Keep the mark for 60 saves; a longer test costs in proportion, about ₹100 for 5,000 students with 200 saves each | T8 |
-| Q7 | `/sit/*` is on the main site's host, which is not behind Cloudflare yet (M19b T8 waits for a zone token) | @owner | Do M19b T8 before T6, when a browser first reaches the service. T3 to T5 can be built and tried on Cloudflare's shared address | T6, T7 |
+| Q7 | `/sit/*` is on the main site's host, whose traffic does not go through Cloudflare yet. The domain is in the right Cloudflare account since 24 Dec 2026; M19b T8 (the server made ready, then the records turned on) is not done | @owner | Do M19b T8 before T6, when a browser first reaches the service | T6, T7 |
 | Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |
+| Q10 | EXM-05 says each hand-in "is in the activity log". Today's start and hand-in write no row there, so the ingest writes none. Write one for each hand-in? | @owner | No: 50,000 rows for one big test, on a database we mean to keep small (D26). The attempt itself says when it was started and handed in and by whom it was ended, and the sealed sheet in R2 proves it. If yes, EXM-05 stays as it is and every path writes one; if no, its last words go | EXM-05's last part |

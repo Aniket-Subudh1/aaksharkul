@@ -1,0 +1,931 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { QueueEvents } from 'bullmq';
+import { Redis } from 'ioredis';
+import type { AnyKeys } from 'mongoose';
+import type { z } from 'zod';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  publishResults,
+  reorderItems,
+  saveProctoring,
+  updateAssessmentSettings,
+} from '@/app/(app)/courses/[offeringId]/assessments/actions';
+import { correctItem, takeBackChance } from '@/app/(app)/tests/[aid]/actions';
+import {
+  enterSection,
+  flagItem,
+  saveAnswer,
+  sittingTicket,
+  startAttempt,
+} from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
+import { handInAttempts } from '@/lib/data/attempts';
+import { withPapers, type PaperItem } from '@/lib/data/papers';
+import { db } from '@/lib/db';
+import { unlock } from '@/lib/domain/pack';
+import {
+  applySave,
+  deadlineOf,
+  handedInAt,
+  newSheet,
+  openSection,
+  packKey,
+  paperFile,
+  readTicket,
+  sheetsOf,
+  termsFor,
+} from '@/lib/domain/sitting';
+import { env } from '@/lib/env';
+import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
+import { AuditLog } from '@/lib/models/audit-log';
+import { BankItem } from '@/lib/models/bank-item';
+import { EngagementDaily } from '@/lib/models/engagement-daily';
+import { Enrollment } from '@/lib/models/enrollment';
+import { Lesson } from '@/lib/models/lesson';
+import { LessonProgress } from '@/lib/models/lesson-progress';
+import { Paper } from '@/lib/models/paper';
+import { Submission } from '@/lib/models/submission';
+import { computeQueue, redis } from '@/lib/queue';
+import type { Answer } from '@/lib/schemas/assessment';
+import { RoomOpening, SealedSheet, type HandIn, type RoomCounts } from '@/lib/schemas/sitting';
+import { withWorkspace } from '@/lib/tenancy';
+import { startComputeWorker } from '@/worker/jobs/compute';
+import { ingestSittings } from '@/worker/jobs/ingest-sittings';
+import { packPaper } from '@/worker/jobs/pack-paper';
+import {
+  enroll,
+  makeAssessment,
+  makeCourse,
+  makeOffering,
+  makeUser,
+  newId,
+  signInAs,
+  TEST_WORKSPACE_ID,
+} from '../factories';
+
+// M20c T5 (EXM-02, EXM-05): the ticket to a sitting, and hand-ins brought back from the edge. The bucket, the room and
+// the queue are stand-ins that keep what they were given; the service itself is tried in tests/edge, and its rules
+// (`lib/domain/sitting.ts`) make the sheets here.
+const files = vi.hoisted(() => new Map<string, Uint8Array | string>());
+vi.mock('@/lib/integrations/storage', () => ({
+  putObject: async (key: string, body: Uint8Array | string) => void files.set(key, body),
+  readObject: async (key: string) => {
+    const body = files.get(key);
+    if (body === undefined) throw new Error(`no object ${key}`);
+    return new Uint8Array(typeof body === 'string' ? new TextEncoder().encode(body) : body);
+  },
+  listObjects: async (prefix: string) =>
+    [...files.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key, size: 1, modifiedAt: new Date() })),
+  presignDownload: async (key: string) => `https://bucket.test/${key}`,
+}));
+
+const EDGE = {
+  EDGE_URL: 'https://edge.test',
+  EDGE_TICKET_KEY: 'a-key-both-sides-hold-for-these-tests',
+  EDGE_QUEUE_ID: 'queue-1',
+  CLOUDFLARE_ACCOUNT_ID: 'account-1',
+  CLOUDFLARE_API_TOKEN: 'token-1',
+};
+const NO_EDGE = Object.fromEntries(Object.keys(EDGE).map((name) => [name, undefined]));
+
+// Cloudflare: each room's last opening and counts, and the queue, where a message pulled is out until it is
+// acknowledged or its lease ends (`again`).
+const openings = new Map<string, RoomOpening>();
+const counts = new Map<string, RoomCounts>();
+let queue: { id: string; body: string; lease: string | null }[] = [];
+let calls: string[] = [];
+const again = () => queue.forEach((message) => (message.lease = null));
+function cloudflare(url: string, init: RequestInit | undefined): Response {
+  const { pathname } = new URL(url);
+  calls.push(pathname);
+  const json = (result: unknown) => Response.json({ success: true, errors: [], result });
+  if (pathname.endsWith('/messages/pull')) {
+    const given = queue.filter((message) => !message.lease).slice(0, 100);
+    given.forEach((message) => (message.lease = randomUUID()));
+    return json({ messages: given.map(({ id, lease, body }) => ({ id, lease_id: lease, body })) });
+  }
+  if (pathname.endsWith('/messages/ack')) {
+    const { acks }: { acks: { lease_id: string }[] } = JSON.parse(String(init?.body));
+    queue = queue.filter((message) => !acks.some((ack) => ack.lease_id === message.lease));
+    return json({ ackCount: acks.length });
+  }
+  const [, aid = ''] = /^\/sit\/room\/([a-f\d]{24})/.exec(pathname) ?? [];
+  if (pathname.endsWith('/counts')) {
+    return Response.json(counts.get(aid) ?? { started: 0, answering: 0, handedIn: 0 });
+  }
+  openings.set(aid, RoomOpening.parse(JSON.parse(String(init?.body))));
+  return new Response(null, { status: 204 });
+}
+
+beforeAll(async () => {
+  await db();
+  for (const model of [
+    Assessment,
+    AuditLog,
+    BankItem,
+    EngagementDaily,
+    Enrollment,
+    Lesson,
+    LessonProgress,
+    Paper,
+    Submission,
+  ]) {
+    await model.createCollection();
+    await model.createIndexes();
+  }
+});
+beforeEach(async () => {
+  Object.assign(env(), EDGE);
+  vi.restoreAllMocks();
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => cloudflare(String(url), init));
+  files.clear();
+  openings.clear();
+  counts.clear();
+  [queue, calls] = [[], []];
+  await redis().del('sittings-settle');
+  await computeQueue().obliterate({ force: true });
+  // In every workspace, past the guard on queries: the job looks across them all.
+  await Assessment.collection.updateMany({}, { $set: { pack: null } });
+});
+afterAll(async () => {
+  await computeQueue().close();
+  await redis().quit();
+});
+
+const MIN = 60_000;
+const soon = (minutes: number) => new Date(Date.now() + minutes * MIN);
+const istLocal = (at: Date) => new Date(at.getTime() + 330 * MIN).toISOString().slice(0, 16);
+const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+
+type Item = Record<string, unknown>;
+const four = (words: string[]) => words.map((text) => ({ _id: newId(), text }));
+function choice(text: string, over: Item = {}): Item {
+  const options = four(['Yes', 'No', 'Never', 'Perhaps']);
+  return {
+    _id: newId(),
+    type: 'mcq',
+    prompt: doc(text),
+    maxMarks: 2,
+    negativeMarks: 0.5,
+    options,
+    answer: { optionId: options[0]._id },
+    ...over,
+  };
+}
+function ordering(text: string): Item {
+  const options = four(['one', 'two', 'three']);
+  return {
+    _id: newId(),
+    type: 'ordering',
+    prompt: doc(text),
+    maxMarks: 3,
+    options,
+    answer: { optionIds: options.map((o) => o._id) },
+  };
+}
+// A question of every kind that is marked at once.
+const objective = (): Item[] => {
+  const several = four(['a', 'b', 'c']);
+  const pairs = ['x', 'y', 'z'].map((left) => ({ _id: newId(), left, rightId: newId(), right: `${left}!` }));
+  return [
+    choice('Right'),
+    choice('Wrong'),
+    choice('Skipped'),
+    {
+      _id: newId(),
+      type: 'msq',
+      prompt: doc('Several'),
+      maxMarks: 2,
+      partialCredit: true,
+      options: several,
+      answer: { optionIds: [several[0]._id, several[1]._id] },
+    },
+    { _id: newId(), type: 'true_false', prompt: doc('True?'), maxMarks: 1, answer: { truth: true } },
+    { _id: newId(), type: 'numeric', prompt: doc('How much?'), maxMarks: 1, answer: { value: 5, tolerance: 0.5 } },
+    {
+      _id: newId(),
+      type: 'fill_blank',
+      prompt: doc('Fill.'),
+      maxMarks: 1,
+      template: 'A ___ here',
+      blanks: [{ accepted: ['word'] }],
+    },
+    { _id: newId(), type: 'matching', prompt: doc('Match.'), maxMarks: 3, pairs },
+    ordering('Order.'),
+  ];
+};
+const written = (): Item => ({ _id: newId(), type: 'text', prompt: doc('Write.'), maxMarks: 5 });
+
+// What the student does with a question.
+type Sent = z.input<typeof Answer>;
+type Done = { answer: Sent | null; flagged: boolean; spentSec: number };
+const wordsOf = (item: PaperItem): string => JSON.stringify(item.prompt);
+function done(item: PaperItem): Done | null {
+  const optionId = (text: string) => String(item.options?.find((o) => o.text === text)?._id);
+  const said = (answer: Sent | null, flagged = false, spentSec = 7) => ({ answer, flagged, spentSec });
+  if (wordsOf(item).includes('Skipped')) return said(null, true, 0);
+  switch (item.type) {
+    case 'mcq':
+      return said({ type: 'mcq', optionId: optionId(wordsOf(item).includes('Wrong') ? 'No' : 'Yes') }, true, 31);
+    case 'msq':
+      return said({ type: 'msq', optionIds: [optionId('a'), optionId('c')] });
+    case 'true_false':
+      return said({ type: 'true_false', truth: true });
+    case 'numeric':
+      return said({ type: 'numeric', value: 5.4 });
+    case 'fill_blank':
+      return said({ type: 'fill_blank', texts: [' Word '] });
+    case 'matching': {
+      const matches = (item.pairs ?? []).map((pair) => ({ left: String(pair._id), right: String(pair.rightId) }));
+      return said({ type: 'matching', matches: matches.slice(0, 2) });
+    }
+    case 'ordering':
+      return said({ type: 'ordering', optionIds: ['one', 'two', 'three'].map(optionId) });
+    case 'text':
+      return said({ type: 'text', text: JSON.stringify(doc('My answer.')) });
+    default:
+      return null;
+  }
+}
+
+const standalone = async (items: Item[], over: AnyKeys<AssessmentDoc> = {}) => {
+  const teacher = await makeUser({ presets: ['teacher'] });
+  const student = await makeUser();
+  const test = await makeAssessment({
+    offeringId: null,
+    ownerIds: [teacher._id],
+    givenTo: { everyone: true, groupIds: [] },
+    mode: 'written_test',
+    durationMin: 30,
+    items,
+    ...over,
+  });
+  return { teacher, student, aid: String(test._id) };
+};
+const ticketFor = async (aid: string) => {
+  const given = await sittingTicket({ assessmentId: aid });
+  if (!given.ok) throw new Error(given.message);
+  if (!given.data) throw new Error('no ticket');
+  const ticket = await readTicket(given.data.ticket, EDGE.EDGE_TICKET_KEY, Date.now());
+  if (!ticket) throw new Error('not a ticket');
+  return { ...given.data, ticket };
+};
+
+// A sheet as the service seals it, in the bucket, with its notice on the queue.
+type Sat = {
+  aid: string;
+  studentId: string;
+  submissionId?: string;
+  attemptNo?: number;
+  chanceId?: string | null;
+  startedAt?: number;
+  at?: number;
+  by?: HandIn['by'];
+  workspaceId?: string;
+  fill?: (
+    sheet: ReturnType<typeof newSheet>,
+    terms: NonNullable<ReturnType<typeof termsFor>>,
+    deadline: number,
+  ) => typeof sheet;
+};
+function seal(sat: Sat): HandIn {
+  const { aid: assessmentId, studentId, chanceId = null, workspaceId = TEST_WORKSPACE_ID, by = 'student' } = sat;
+  const { submissionId = String(newId()), attemptNo = 1, startedAt = Date.now() } = sat;
+  const opening = openings.get(assessmentId);
+  const terms = opening && termsFor(opening, { studentId, chanceId });
+  if (!terms) throw new Error('This test has no room, or no such window.');
+  const deadlineAt = deadlineOf(startedAt, terms);
+  const begun = newSheet(terms, startedAt);
+  const sheet: SealedSheet = SealedSheet.parse({
+    v: 1,
+    workspaceId,
+    assessmentId,
+    submissionId,
+    studentId,
+    attemptNo,
+    chanceId,
+    startedAt,
+    deadlineAt,
+    extraMin: terms.extraMin,
+    paper: { pack: opening.paper.pack, pool: opening.paper.pool },
+    handedInAt: handedInAt(deadlineAt, sat.at ?? startedAt),
+    by,
+    ...(sat.fill ? sat.fill(begun, terms, deadlineAt) : begun),
+  });
+  const body = JSON.stringify(sheet);
+  const hash = createHash('sha256').update(body).digest('hex');
+  const sheetKey = `${sheetsOf(sheet)}${submissionId}-${hash}.json`;
+  files.set(sheetKey, body);
+  const notice = { workspaceId, assessmentId, submissionId, sheetKey, startedAt, handedInAt: sheet.handedInAt, by };
+  send(notice);
+  return notice;
+}
+const send = (notice: HandIn) => queue.push({ id: randomUUID(), body: JSON.stringify(notice), lease: null });
+const attemptsAt = (aid: string) => Submission.find({ assessmentId: aid }).sort({ attemptNo: 1 }).lean();
+
+describe('the ticket to a sitting', () => {
+  it('is the same sitting for every device, before the test opens too, and writes nothing', async () => {
+    const { student, aid } = await standalone(objective(), {
+      opensAt: soon(24 * 60),
+      closesAt: soon(25 * 60),
+      shuffleItems: true,
+      shuffleOptions: true,
+    });
+    await packPaper({ assessmentId: aid });
+    const before = await Assessment.findById(aid).lean();
+    const audits = await AuditLog.countDocuments({});
+    await signInAs(student);
+    const first = await ticketFor(aid);
+    await signInAs(student);
+    const second = await ticketFor(aid);
+    expect(second.ticket.submissionId).toBe(first.ticket.submissionId);
+    expect(first.ticket).toMatchObject({
+      v: 1,
+      workspaceId: TEST_WORKSPACE_ID,
+      assessmentId: aid,
+      studentId: String(student._id),
+      attemptNo: 1,
+      chanceId: null,
+      notAfter: (before?.closesAt.getTime() ?? 0) + 60 * MIN,
+    });
+    const name = before?.pack?.sha256 ?? '';
+    const file = paperFile(first.ticket, name, 'pack');
+    expect(first.pack).toEqual({ url: `https://bucket.test/${file}`, sha256: name, bytes: before?.pack?.bytes });
+    expect(await Submission.countDocuments({ assessmentId: aid })).toBe(0);
+    expect(await AuditLog.countDocuments({})).toBe(audits);
+    expect(await Assessment.findById(aid).lean()).toEqual(before);
+    // Another student's sitting is another one.
+    await signInAs(await makeUser());
+    expect((await ticketFor(aid)).ticket.submissionId).not.toBe(first.ticket.submissionId);
+  });
+
+  it('says this attempt’s order, locked until the start, and the one its attempt then has', async () => {
+    const [items, bankOwner] = [objective(), newId()];
+    const bank = await BankItem.create(
+      [...Array.from({ length: 4 }, (_, n) => ordering(`Bank ${n}`))].map((item) => ({
+        ...item,
+        ownerId: bankOwner,
+        createdBy: bankOwner,
+      })),
+    );
+    const [own, drawn] = [newId(), newId()];
+    const { student, aid } = await standalone(
+      items.map((item) => ({ ...item, sectionId: own })),
+      {
+        ownerIds: [bankOwner],
+        shuffleItems: true,
+        shuffleOptions: true,
+        sections: [
+          { _id: own, title: 'Own' },
+          { _id: drawn, title: 'Drawn', draw: { count: 2, marksEach: 4, negativeEach: 1 } },
+        ],
+      },
+    );
+    await packPaper({ assessmentId: aid });
+    await signInAs(student);
+    const { ticket, order, pack } = await ticketFor(aid);
+    const locked = new Uint8Array(Buffer.from(order, 'base64'));
+    expect(Buffer.from(locked).toString('latin1')).not.toContain(String(bank[0]._id).slice(0, 8));
+    const text = await unlock(locked, await packKey(aid, pack.sha256, EDGE.EDGE_TICKET_KEY));
+    const told: { id: string; order: string | null }[] = JSON.parse(text);
+    expect(told).toHaveLength(items.length + 2);
+
+    seal({ aid, studentId: ticket.studentId, submissionId: ticket.submissionId });
+    await ingestSittings(new Date());
+    const [attempt] = await attemptsAt(aid);
+    expect(String(attempt._id)).toBe(ticket.submissionId);
+    expect(attempt.paper.map((ref) => ({ id: String(ref._id), order: ref.order ?? null }))).toEqual(told);
+    // A list of steps never starts right: a student who leaves it alone would believe it answered.
+    const [{ paper }] = await withPapers([attempt]);
+    const steps = paper.filter((item) => item.type === 'ordering');
+    expect(steps).toHaveLength(3);
+    for (const item of steps) expect(item.options?.map((o) => o.text)).not.toEqual(['one', 'two', 'three']);
+  });
+
+  it('is refused as a start is: not given, closed, no attempt left, or for the teacher', async () => {
+    const { teacher, student, aid } = await standalone([choice('One')]);
+    await packPaper({ assessmentId: aid });
+    await signInAs(teacher);
+    expect(await sittingTicket({ assessmentId: aid })).toMatchObject({ code: 'FORBIDDEN' });
+
+    await signInAs(student);
+    seal({ aid, studentId: String(student._id) });
+    await ingestSittings(new Date());
+    expect(await sittingTicket({ assessmentId: aid })).toMatchObject({
+      code: 'CONFLICT',
+      message: 'You have used all your attempts.',
+    });
+    await Assessment.updateOne({ _id: aid }, { $set: { attemptsAllowed: 2 } });
+    expect((await ticketFor(aid)).ticket.attemptNo).toBe(2);
+    await Assessment.updateOne({ _id: aid }, { $set: { givenTo: { everyone: false, groupIds: [] } } });
+    expect(await sittingTicket({ assessmentId: aid })).toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'You are no longer in this test. Ask your teacher.',
+    });
+    await signInAs(await makeUser());
+    await expect(sittingTicket({ assessmentId: aid })).rejects.toMatchObject({ digest: expect.any(String) });
+
+    await signInAs(student);
+    const closed = { givenTo: { everyone: true, groupIds: [] }, closesAt: soon(-1) };
+    await Assessment.updateOne({ _id: aid }, { $set: closed });
+    expect(await sittingTicket({ assessmentId: aid })).toMatchObject({ code: 'CLOSED', message: /^This closed on/ });
+    // Someone with extra minutes may still be writing then, and may have to go on with another device.
+    const extraTime = [{ userId: student._id, minutes: 20 }];
+    await Assessment.updateOne({ _id: aid }, { $set: { extraTime } });
+    expect((await ticketFor(aid)).ticket.notAfter).toBe(closed.closesAt.getTime() + 80 * MIN);
+  });
+
+  it('is for the second chance once the test has closed, and that is another sitting', async () => {
+    const { student, aid } = await standalone([choice('One')]);
+    await packPaper({ assessmentId: aid });
+    await signInAs(student);
+    const { ticket: own } = await ticketFor(aid);
+    const chance = { _id: newId(), userIds: [student._id], groupIds: [], opensAt: soon(-1), closesAt: soon(30) };
+    const chances = [{ ...chance, reason: 'Ill', by: newId(), at: new Date() }];
+    await Assessment.updateOne({ _id: aid }, { $set: { closesAt: soon(-5), chances } });
+    const { ticket } = await ticketFor(aid);
+    expect(ticket).toMatchObject({ chanceId: String(chance._id), attemptNo: 1 });
+    expect(ticket.notAfter).toBe(chance.closesAt.getTime() + 60 * MIN);
+    expect(ticket.submissionId).not.toBe(own.submissionId);
+  });
+
+  it('is not given where our own server takes the test', async () => {
+    const { student, aid } = await standalone([choice('One')]);
+    await signInAs(student);
+    const none = { ok: true, data: null };
+    expect(await sittingTicket({ assessmentId: aid })).toEqual(none);
+    await packPaper({ assessmentId: aid });
+    Object.assign(env(), NO_EDGE);
+    expect(await sittingTicket({ assessmentId: aid })).toEqual(none);
+    Object.assign(env(), EDGE);
+    await ticketFor(aid);
+    // An attempt that runs here goes on here.
+    await startAttempt({ assessmentId: aid, agree: 'true' });
+    expect(await sittingTicket({ assessmentId: aid })).toEqual(none);
+  });
+});
+
+describe('a hand-in from the edge', () => {
+  // Everything an attempt leaves behind but the time it was written, and where it was taken.
+  async function left(aid: string, studentId: string) {
+    const [attempt] = await attemptsAt(aid);
+    const { via, sheetKey, createdAt, updatedAt, flags, ...rest } = attempt;
+    expect([createdAt, updatedAt]).toEqual([expect.any(Date), expect.any(Date)]);
+    const [days, progress, enrolment, audits] = await Promise.all([
+      EngagementDaily.find({ studentId }, { _id: 0, createdAt: 0, updatedAt: 0 }).lean(),
+      LessonProgress.find({ studentId }, { _id: 0, createdAt: 0, updatedAt: 0 }).lean(),
+      Enrollment.find({ studentId }, { completedAt: 1 }).lean(),
+      AuditLog.countDocuments({ entityId: { $in: [aid, String(attempt._id)] } }),
+    ]);
+    const flagged = flags.map(String).toSorted();
+    return { how: { via, sheetKey }, all: plain({ ...rest, flagged, days, progress, enrolment, audits }) };
+  }
+  async function forget(aid: string, studentId: string) {
+    await Submission.deleteMany({ assessmentId: aid });
+    await EngagementDaily.deleteMany({ studentId });
+    await LessonProgress.deleteMany({ studentId });
+    await Enrollment.updateMany({ studentId }, { $set: { completedAt: null } });
+  }
+
+  // A test of two parts, the first with no way back, the second drawn from a bank.
+  async function inParts(over: AnyKeys<AssessmentDoc> = {}) {
+    const [first, second, ownerId] = [newId(), newId(), newId()];
+    const banked = [ordering('Bank order'), ...Array.from({ length: 5 }, (_, n) => choice(`Bank ${n}`))];
+    await BankItem.create(banked.map((item) => ({ ...item, ownerId, createdBy: ownerId })));
+    return standalone(
+      objective().map((item) => ({ ...item, sectionId: first })),
+      {
+        ownerIds: [ownerId],
+        shuffleItems: true,
+        shuffleOptions: true,
+        sections: [
+          { _id: first, title: 'First', locked: true, durationMin: 20 },
+          { _id: second, title: 'Second', draw: { count: 4, marksEach: 3, negativeEach: 1 } },
+        ],
+        ...over,
+      },
+    );
+  }
+  // A course's test, which may stand between its lessons: the student has nothing else to do in the course.
+  async function inCourse(over: AnyKeys<AssessmentDoc>, step = false) {
+    const [course, teacher, student] = [await makeCourse(), await makeUser({ presets: ['teacher'] }), await makeUser()];
+    const offering = await makeOffering({ courseId: course._id, facultyIds: [teacher._id], category: 'skill' });
+    await enroll(offering._id, student._id);
+    const test = await makeAssessment({ offeringId: offering._id, durationMin: 30, items: objective(), ...over });
+    if (step) {
+      const at = { offeringId: offering._id, moduleId: newId(), order: 0, published: true };
+      await Lesson.create({ ...at, kind: 'quiz', title: 'Check', assessmentId: test._id });
+    }
+    return { teacher, student, aid: String(test._id) };
+  }
+  type World = Awaited<ReturnType<typeof standalone>>;
+  const correction = (aid: string) =>
+    Assessment.findById(aid)
+      .lean()
+      .then((test) => ({
+        itemId: test?.items.find((item) => JSON.stringify(item.prompt).includes('Wrong'))?._id,
+        kind: 'full',
+        reason: 'Two were right',
+        by: newId(),
+        at: new Date(),
+      }));
+  const withChance = async () => {
+    const w = await standalone(objective(), { opensAt: soon(-120), closesAt: soon(-60) });
+    const chance = { _id: newId(), userIds: [w.student._id], groupIds: [], opensAt: soon(-5), closesAt: soon(20) };
+    const chances = [{ ...chance, reason: 'Ill', by: newId(), at: new Date() }];
+    await Assessment.updateOne({ _id: w.aid }, { $set: { chances } });
+    return w;
+  };
+  const cases: [string, () => Promise<World>, HandIn['by']][] = [
+    ['a test in parts that draws from a bank', () => inParts(), 'student'],
+    ['at the deadline', () => inParts(), 'deadline'],
+    ['ended by its teacher', () => inParts(), 'teacher'],
+    ['with a written answer, which waits for its marks', () => standalone([...objective(), written()]), 'student'],
+    [
+      'late, in the time that allows it',
+      () => standalone(objective(), { closesAt: soon(-10), lateUntil: soon(60) }),
+      'student',
+    ],
+    ['in a second chance', withChance, 'deadline'],
+    ['a course’s quiz between its lessons', () => inCourse({ mode: 'quiz' }, true), 'student'],
+    ['a course’s written test', () => inCourse({ mode: 'written_test' }), 'deadline'],
+  ];
+  it.each(cases)('is the attempt our own server makes: %s', async (_, make, by) => {
+    const { student, aid } = await make();
+    const studentId = String(student._id);
+    if (by === 'teacher') await Assessment.updateOne({ _id: aid }, { $push: { corrections: await correction(aid) } });
+    // Longer for this student, so the deadline and what is late both depend on it.
+    if (by === 'deadline') {
+      await Assessment.updateOne({ _id: aid }, { $set: { extraTime: [{ userId: student._id, minutes: 7 }] } });
+    }
+    await packPaper({ assessmentId: aid });
+
+    // Through today's actions.
+    await signInAs(student);
+    expect(await startAttempt({ assessmentId: aid, agree: 'true' })).toMatchObject({ ok: true });
+    const [{ _id, startedAt, attemptNo, chanceId, paper }] = await withPapers(await attemptsAt(aid));
+    const submissionId = String(_id);
+    const inSections = Map.groupBy(paper, (item) => (item.sectionId ? String(item.sectionId) : null));
+    for (const [sectionId, items] of inSections) {
+      if (sectionId && sectionId !== [...inSections.keys()][0]) {
+        expect(await enterSection({ submissionId, sectionId })).toMatchObject({ ok: true });
+      }
+      for (const item of items) {
+        const [itemId, act] = [String(item._id), done(item)];
+        if (act?.answer) {
+          const { answer, spentSec } = act;
+          expect(await saveAnswer({ submissionId, itemId, answer, spentSec })).toMatchObject({ ok: true });
+        }
+        if (act?.flagged) await flagItem({ submissionId, itemId, flagged: true });
+      }
+    }
+    const [running] = await attemptsAt(aid);
+    const at = by === 'deadline' ? running.deadlineAt.getTime() : Date.now();
+    expect(await handInAttempts([submissionId], new Date(at), by === 'teacher' ? 'teacher' : null)).toBe(1);
+    const ours = await left(aid, studentId);
+    await forget(aid, studentId);
+
+    // The same answers at the edge.
+    const opened = new Map(running.visits.map((visit) => [String(visit.sectionId), visit.startedAt.getTime()]));
+    const { sheetKey } = seal({
+      aid,
+      studentId,
+      submissionId,
+      attemptNo,
+      chanceId: chanceId ? String(chanceId) : null,
+      startedAt: startedAt.getTime(),
+      at,
+      by,
+      fill: (sheet, terms, deadline) => {
+        for (const [sectionId, items] of inSections) {
+          const now = sectionId ? (opened.get(sectionId) ?? 0) : startedAt.getTime();
+          if (sectionId && sectionId !== sheet.currentSectionId) {
+            const next = openSection(sheet, sectionId, terms, deadline, now);
+            if (!next.ok) throw new Error(next.why);
+            sheet = next.sheet;
+          }
+          const changes = items.flatMap((item) => {
+            const act = done(item);
+            return act ? [{ ...act, itemId: String(item._id), sectionId, c: 1 }] : [];
+          });
+          const saved = applySave(sheet, changes, terms, deadline, now);
+          expect(saved.held).toEqual({});
+          sheet = saved.sheet;
+        }
+        return sheet;
+      },
+    });
+    await ingestSittings(new Date());
+    const theirs = await left(aid, studentId);
+    expect(theirs.all).toEqual(ours.all);
+    expect([ours.how, theirs.how]).toEqual([
+      { via: 'server', sheetKey: null },
+      { via: 'edge', sheetKey },
+    ]);
+    // The marks are real ones, not two empty papers that agree.
+    expect(Object.keys(theirs.all.scores).length).toBeGreaterThan(5);
+    expect(queue).toEqual([]);
+
+    // Brought twice, it is written once, and nothing is counted again.
+    send({ ...seal({ aid, studentId, submissionId }), sheetKey });
+    await ingestSittings(new Date());
+    expect((await left(aid, studentId)).all).toEqual(ours.all);
+    expect(queue).toEqual([]);
+  });
+
+  const answered = (item: PaperItem, over: Item = {}) => ({
+    itemId: String(item._id),
+    sectionId: item.sectionId ? String(item.sectionId) : null,
+    c: 1,
+    answer: { type: 'mcq' as const, optionId: String(item.options?.find((o) => o.text === 'Yes')?._id) },
+    flagged: false,
+    spentSec: 3,
+    ...over,
+  });
+  const paperNow = async (aid: string) => {
+    const kept = await Paper.findOne({ assessmentId: aid, bankItemId: null }).lean();
+    const [{ paper }] = await withPapers([
+      { paperId: kept?._id ?? null, paper: (kept?.items ?? []).map(({ _id }) => ({ _id })) },
+    ]);
+    return paper;
+  };
+
+  it('leaves out what is no answer to its question, and what was saved under another section', async () => {
+    const [a, b] = [newId(), newId()];
+    const items = ['Good', 'Other type', 'Not an option', 'Moved', 'Outside'].map((text, n) =>
+      choice(text, { sectionId: n < 4 ? a : b }),
+    );
+    const sections = [
+      { _id: a, title: 'A' },
+      { _id: b, title: 'B' },
+    ];
+    const { student, aid } = await standalone(items, { sections });
+    await packPaper({ assessmentId: aid });
+    const [good, otherType, notOption, moved] = await paperNow(aid);
+    seal({
+      aid,
+      studentId: String(student._id),
+      fill: (sheet) => ({
+        ...sheet,
+        items: Object.fromEntries(
+          [
+            answered(good),
+            answered(otherType, { answer: { type: 'true_false', truth: true } }),
+            answered(notOption, { answer: { type: 'mcq', optionId: String(newId()) } }),
+            answered(moved, { sectionId: String(b) }),
+            answered(good, { itemId: String(newId()) }),
+          ].map(({ itemId, ...held }) => [itemId, held]),
+        ),
+      }),
+    });
+    await ingestSittings(new Date());
+    const [attempt] = await attemptsAt(aid);
+    expect(Object.keys(attempt.answers ?? {})).toEqual([String(good._id)]);
+    expect(attempt).toMatchObject({ status: 'graded', total: 2 });
+  });
+
+  it('is marked against the paper it names, whatever the test says by then', async () => {
+    const { student, aid } = await standalone([choice('One')]);
+    await packPaper({ assessmentId: aid });
+    const [item] = await paperNow(aid);
+    seal({
+      aid,
+      studentId: String(student._id),
+      fill: (sheet) => {
+        const { itemId, ...held } = answered(item);
+        return { ...sheet, items: { [itemId]: held } };
+      },
+    });
+    await Assessment.updateOne({ _id: aid }, { $set: { items: [choice('Another')] } });
+    await ingestSittings(new Date());
+    const [attempt] = await attemptsAt(aid);
+    expect(attempt).toMatchObject({ total: 2, paper: [{ _id: item._id }] });
+  });
+
+  it('that cannot be read holds up no other, and stays on the queue', async () => {
+    const { aid } = await standalone([choice('One')]);
+    await packPaper({ assessmentId: aid });
+    const students = await Promise.all(Array.from({ length: 3 }, () => makeUser()));
+    const [first, lost, last] = students.map(({ _id }) => seal({ aid, studentId: String(_id) }));
+    const sheet = files.get(lost.sheetKey) ?? '';
+    files.delete(lost.sheetKey);
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await ingestSittings(new Date());
+    expect((await attemptsAt(aid)).map((a) => String(a._id)).toSorted()).toEqual(
+      [first.submissionId, last.submissionId].toSorted(),
+    );
+    expect(queue.map((message) => JSON.parse(message.body).submissionId)).toEqual([lost.submissionId]);
+    expect(failed).toHaveBeenCalled();
+    files.set(lost.sheetKey, sheet);
+    again();
+    await ingestSittings(new Date());
+    expect(await attemptsAt(aid)).toHaveLength(3);
+    expect(queue).toEqual([]);
+  });
+
+  it('whose sheet is another attempt’s, or another test’s, is not written', async () => {
+    const { aid } = await standalone([choice('One')]);
+    const other = await standalone([choice('One')]);
+    await packPaper({ assessmentId: aid });
+    await packPaper({ assessmentId: other.aid });
+    const [mine, theirs] = [
+      seal({ aid, studentId: String(newId()) }),
+      seal({ aid: other.aid, studentId: String(newId()) }),
+    ];
+    queue.length = 0;
+    send({ ...mine, submissionId: String(newId()) });
+    send({ ...mine, submissionId: theirs.submissionId, sheetKey: theirs.sheetKey });
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await ingestSittings(new Date());
+    expect(await attemptsAt(aid)).toEqual([]);
+    expect(queue).toHaveLength(2);
+  });
+
+  it('of the test and of a second chance, both ticketed as the first attempt, are the first and the second', async () => {
+    const { student, aid } = await standalone([choice('One')]);
+    const chance = { _id: newId(), userIds: [student._id], groupIds: [], opensAt: soon(-1), closesAt: soon(60) };
+    const chances = [{ ...chance, reason: 'Ill', by: newId(), at: new Date() }];
+    await Assessment.updateOne({ _id: aid }, { $set: { chances } });
+    await packPaper({ assessmentId: aid });
+    const studentId = String(student._id);
+    const later = seal({ aid, studentId, chanceId: String(chance._id), startedAt: Date.now() });
+    const earlier = seal({ aid, studentId, startedAt: Date.now() - 20 * MIN });
+    await ingestSittings(new Date());
+    expect((await attemptsAt(aid)).map((a) => [String(a._id), a.attemptNo])).toEqual([
+      [earlier.submissionId, 1],
+      [later.submissionId, 2],
+    ]);
+  });
+
+  it('is written in its own workspace, more than one pull at a time', async () => {
+    const mine = await standalone([choice('One')]);
+    await packPaper({ assessmentId: mine.aid });
+    const elsewhere = String(newId());
+    const theirs = await withWorkspace(elsewhere, async () => {
+      const test = await makeAssessment({ offeringId: null, durationMin: 30, items: [choice('Two')] });
+      await packPaper({ assessmentId: String(test._id) });
+      return String(test._id);
+    });
+    for (let n = 0; n < 130; n++) seal({ aid: mine.aid, studentId: String(newId()) });
+    seal({ aid: theirs, studentId: String(newId()), workspaceId: elsewhere });
+    await ingestSittings(new Date());
+    expect(await Submission.countDocuments({ assessmentId: mine.aid })).toBe(130);
+    expect(await Submission.countDocuments({ assessmentId: theirs })).toBe(0);
+    const [attempt] = await withWorkspace(elsewhere, () => attemptsAt(theirs));
+    expect(String(attempt.workspaceId)).toBe(elsewhere);
+    expect(queue).toEqual([]);
+  });
+});
+
+describe('a test whose hand-ins are awaited', () => {
+  const settledAt = async (aid: string) => (await Assessment.findById(aid).lean())?.pack?.settledAt ?? null;
+  const closed = async (minutes: number, over: AnyKeys<AssessmentDoc> = {}) => {
+    const w = await standalone([choice('One')], over);
+    await packPaper({ assessmentId: w.aid });
+    await Assessment.updateOne({ _id: w.aid }, { $set: { closesAt: soon(-minutes) } });
+    return w;
+  };
+  // As a run a minute later, when the rooms may be asked again.
+  const run = async () => {
+    await redis().del('sittings-settle');
+    calls = [];
+    await ingestSittings(new Date());
+  };
+
+  it('is asked after only once it has opened, and no more once all are in', async () => {
+    const { aid } = await standalone([choice('One')], { opensAt: soon(5), closesAt: soon(60) });
+    await packPaper({ assessmentId: aid });
+    await run();
+    expect(calls).toEqual([]);
+    await Assessment.updateOne({ _id: aid }, { $set: { opensAt: soon(-5) } });
+    await run();
+    expect(calls).toHaveLength(1);
+    // While it is open nobody asks the room, and nothing is settled.
+    expect(await settledAt(aid)).toBeNull();
+    await Assessment.updateOne({ _id: aid }, { $set: { closesAt: soon(-2) } });
+    await run();
+    expect(await settledAt(aid)).toBeInstanceOf(Date);
+    await run();
+    expect(calls).toEqual([]);
+    // A second chance opens it again.
+    await packPaper({ assessmentId: aid });
+    expect(await settledAt(aid)).toBeNull();
+  });
+
+  it('waits for every sheet its room counts, and fetches one the queue lost', async () => {
+    const { student, aid } = await closed(2);
+    seal({ aid, studentId: String(student._id) });
+    counts.set(aid, { started: 1, answering: 0, handedIn: 1 });
+    queue = [];
+    await run();
+    expect([await settledAt(aid), await attemptsAt(aid)]).toEqual([null, []]);
+    await Assessment.updateOne({ _id: aid }, { $set: { closesAt: soon(-11) } });
+    await run();
+    expect(await attemptsAt(aid)).toHaveLength(1);
+    expect(await settledAt(aid)).toBeInstanceOf(Date);
+  });
+
+  it('waits an hour for a sitting that says it runs, and for the last second chance', async () => {
+    const { aid } = await closed(11);
+    counts.set(aid, { started: 1, answering: 1, handedIn: 0 });
+    await run();
+    expect(await settledAt(aid)).toBeNull();
+    const chance = { _id: newId(), userIds: [newId()], groupIds: [], opensAt: soon(-1), closesAt: soon(60) };
+    const chances = [{ ...chance, reason: 'Ill', by: newId(), at: new Date() }];
+    await Assessment.updateOne({ _id: aid }, { $set: { closesAt: soon(-61), chances } });
+    await run();
+    expect(await settledAt(aid)).toBeNull();
+    await Assessment.updateOne({ _id: aid }, { $set: { chances: [] } });
+    await run();
+    expect(await settledAt(aid)).toBeInstanceOf(Date);
+  });
+
+  it('keeps its results until then, by hand and by its rule', async () => {
+    const release = { release: 'on_close' as const };
+    const { teacher, student, aid } = await closed(2, { results: release });
+    const other = await closed(2, { results: release });
+    counts.set(aid, { started: 1, answering: 0, handedIn: 1 });
+    await signInAs(teacher);
+    expect(await publishResults({ assessmentId: aid })).toMatchObject({
+      code: 'CONFLICT',
+      message: /^1 student is still taking it, or their answers are on their way/,
+    });
+    const statusOf = async (id: string) => (await Assessment.findById(id).lean())?.status;
+    const worker = startComputeWorker(env().REDIS_URL);
+    const connection = new Redis(env().REDIS_URL, { maxRetriesPerRequest: null });
+    const events = new QueueEvents('compute', { connection });
+    await events.waitUntilReady();
+    const sweep = async () => {
+      const job = await computeQueue().add('assessmentSweep', {}, { jobId: `test-sweep-${randomUUID()}` });
+      await job.waitUntilFinished(events, 15_000);
+    };
+    try {
+      await sweep();
+      expect([await statusOf(aid), await statusOf(other.aid)]).toEqual(['published', 'published']);
+      seal({ aid, studentId: String(student._id) });
+      await run();
+      await sweep();
+      expect([await statusOf(aid), await statusOf(other.aid)]).toEqual(['results_published', 'results_published']);
+    } finally {
+      await Promise.all([worker.close(), events.close()]);
+    }
+  });
+});
+
+describe('a test someone has begun at the edge', () => {
+  it('keeps its questions, its rules and its open second chance, though no attempt is here yet', async () => {
+    const { teacher, aid } = await standalone([choice('One'), choice('Two')]);
+    const chance = { _id: newId(), userIds: [newId()], groupIds: [], opensAt: soon(-1), closesAt: soon(60) };
+    const next = { ...chance, _id: newId(), opensAt: soon(30) };
+    const chances = [chance, next].map((c) => ({ ...c, reason: 'Ill', by: newId(), at: new Date() }));
+    await Assessment.updateOne({ _id: aid }, { $set: { chances } });
+    await packPaper({ assessmentId: aid });
+    const test = await Assessment.findById(aid).lean();
+    const ids = (test?.items ?? []).map((item) => String(item._id));
+    await signInAs(teacher);
+    const turned = () => reorderItems({ assessmentId: aid, 'ids[]': ids.toReversed() });
+    const fix = { assessmentId: aid, itemId: ids[0], kind: 'full', reason: 'Two answers were right' } as const;
+    expect(await correctItem(fix)).toMatchObject({ message: /^Nobody has taken this test yet/ });
+
+    counts.set(aid, { started: 1, answering: 1, handedIn: 0 });
+    expect(await turned()).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Questions cannot change after students have started.',
+    });
+    const proctoring = { enabled: 'true', fullscreen: 'true', camera: 'false', blockCopy: 'true' } as const;
+    const rules = { ...proctoring, snapshotEverySec: '60', hardLimit: '3', penaltyEach: '0' };
+    expect(await saveProctoring({ assessmentId: aid, ...rules })).toMatchObject({
+      message: 'Proctoring cannot change after anyone has started.',
+    });
+    const settings = {
+      assessmentId: aid,
+      title: 'Renamed',
+      opensAt: istLocal(soon(-60)),
+      closesAt: istLocal(soon(60)),
+      durationMin: '5',
+      attemptsAllowed: '3',
+      attemptPolicy: 'best',
+    } as const;
+    expect(await updateAssessmentSettings(settings)).toMatchObject({ ok: true });
+    expect(await Assessment.findById(aid).lean()).toMatchObject({ title: 'Renamed', durationMin: 30 });
+    expect(await takeBackChance({ assessmentId: aid, chanceId: String(chance._id) })).toMatchObject({
+      code: 'CONFLICT',
+    });
+    // One that has not opened is nobody's yet, and a wrong key can now be put right.
+    expect(await takeBackChance({ assessmentId: aid, chanceId: String(next._id) })).toMatchObject({ ok: true });
+    expect(await correctItem(fix)).toMatchObject({ ok: true });
+
+    // When the room cannot be asked, nothing is taken for granted.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 503 }));
+    expect(await turned()).toMatchObject({ code: 'INTEGRATION' });
+  });
+
+  it('changes freely before anyone has', async () => {
+    const { teacher, aid } = await standalone([choice('One'), choice('Two')]);
+    await packPaper({ assessmentId: aid });
+    const ids = ((await Assessment.findById(aid).lean())?.items ?? []).map((item) => String(item._id));
+    await signInAs(teacher);
+    expect(await reorderItems({ assessmentId: aid, 'ids[]': ids.toReversed() })).toMatchObject({ ok: true });
+  });
+});

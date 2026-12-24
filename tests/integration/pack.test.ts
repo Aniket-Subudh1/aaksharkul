@@ -344,6 +344,18 @@ describe('a test that draws from a bank', () => {
     expect(Math.abs((before?.delay ?? 0) - 50 * MIN)).toBeLessThan(MIN);
   });
 
+  it('names its bank questions in the order of their ids, however the bank keeps them', async () => {
+    const { aid, ownerId, sectionId } = await drawing(0);
+    const ids = Array.from({ length: 6 }, () => newId());
+    for (const _id of ids.toReversed()) {
+      await BankItem.create({ ...choice('Bank'), _id, ownerId, createdBy: ownerId });
+    }
+    await packPaper({ assessmentId: aid });
+    const { pool } = await poolOf(aid);
+    // What a seed draws follows this order, so our server and the edge must have the same one.
+    expect(pool.sections).toMatchObject([{ id: sectionId, pool: ids.map((id) => ({ id: String(id) })) }]);
+  });
+
   it('is withdrawn before it opens when the bank is too short, and comes back', async () => {
     const { aid, bank, ownerId } = await drawing(3, { opensAt: soon(60), closesAt: soon(120) });
     await packPaper({ assessmentId: aid });

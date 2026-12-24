@@ -51,6 +51,7 @@ import * as results from '@/lib/data/results';
 import * as roles from '@/lib/data/roles';
 import * as series from '@/lib/data/series';
 import * as settings from '@/lib/data/settings';
+import * as sittings from '@/lib/data/sittings';
 import * as structure from '@/lib/data/structure';
 import * as studentIds from '@/lib/data/student-ids';
 import * as testHome from '@/lib/data/test-home';
@@ -335,6 +336,7 @@ const TABLE: Record<string, Entry> = {
   'assessments.takesAnyTest': { a: async () => assessments.takesAnyTest(await viewer()) },
   'assessments.papersInMemory': { b: (c) => assessments.papersInMemory()([id(c.B.paper)]) },
   'assessments.ownPaperId': { b: (c) => assessments.ownPaperId(id(c.B.assessment), new Date()) },
+  'assessments.packInMemory': { skip: 'reads a file of the bucket named by its workspace, for a test read in scope' },
   'assessments.publishAssessmentRecord': {
     skip: 'publishes an assessment its caller has read in scope and checked (quiz-steps.test.ts, assessments.test.ts)',
   },
@@ -401,6 +403,9 @@ const TABLE: Record<string, Entry> = {
   'attempts.uncorrected': { skip: pure },
   'attempts.settle': { skip: pure },
   'attempts.windowsOf': { skip: pure },
+  'attempts.storedAnswer': { skip: pure },
+  'attempts.handedInWith': { skip: pure },
+  'attempts.countHandIns': { skip: 'counts hand-ins their caller writes in the same transaction (sittings.test.ts)' },
   'attempts.handInAttempts': { b: (c) => attempts.handInAttempts([id(c.B.submission)], new Date()) },
   'audit.getAuditStats': { a: () => audit.getAuditStats() },
   'audit.listAuditEntities': { a: () => audit.listAuditEntities() },
@@ -722,6 +727,7 @@ const TABLE: Record<string, Entry> = {
   'papers.shortfallMessages': { skip: pure },
   'papers.buildPaper': { skip: 'builds a paper from a test already read in scope (tests.test.ts)' },
   'papers.packContents': { skip: 'packs a test already read in scope, in a job (pack.test.ts)' },
+  'papers.paperFromPack': { skip: 'puts together what its reader gives it (sittings.test.ts)' },
   'people.roleOptions': { a: () => people.roleOptions(MODULE_KEYS) },
   'people.listMembers': { a: () => people.listMembers({ page: 1 }) },
   'people.holdingOf': { b: (c) => people.holdingOf(id(c.B.student)) },
@@ -804,6 +810,12 @@ const TABLE: Record<string, Entry> = {
   'settings.getSettings': { a: () => settings.getSettings('evaluation') },
   'settings.getRunnerLanguages': { skip: 'asks the code runner which languages it has; reads no record' },
   'settings.getSettingsPage': { a: () => settings.getSettingsPage('evaluation') },
+  'sittings.readPack': { skip: 'reads a file of the bucket named by its workspace, for a test read in scope' },
+  'sittings.giveTicket': { skip: 'signs for a test and a person its caller has checked (sittings.test.ts)' },
+  'sittings.hasBegun': { b: (c) => sittings.hasBegun({ _id: c.B.assessment._id }) },
+  'sittings.sittingsOut': { b: (c) => sittings.sittingsOut({ _id: c.B.assessment._id }) },
+  'sittings.awaitsSittings': { skip: pure },
+  'sittings.countArrived': { b: (c) => sittings.countArrived(c.B.assessment._id) },
   'structure.getStructureCounts': { a: () => structure.getStructureCounts() },
   'structure.listDepartments': { a: () => structure.listDepartments(1) },
   'structure.listSchools': { a: () => structure.listSchools() },
@@ -935,6 +947,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   roles,
   series,
   settings,
+  sittings,
   structure,
   'student-ids': studentIds,
   'test-home': testHome,

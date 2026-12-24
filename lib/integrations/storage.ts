@@ -83,6 +83,17 @@ export async function putObject(key: string, body: string | Uint8Array, contentT
   }
 }
 
+// A small file read here: a packed paper, or a sealed sheet (M20c).
+export async function readObject(key: string): Promise<Uint8Array<ArrayBuffer>> {
+  try {
+    const { Body } = await s3().send(new GetObjectCommand({ Bucket: env().S3_BUCKET, Key: key }));
+    if (!Body) throw new Error('The object has no body.');
+    return new Uint8Array(await Body.transformToByteArray());
+  } catch (error) {
+    integrationFailure('readObject', { key }, error);
+  }
+}
+
 export async function presignDownload(key: string, fileName: string): Promise<string> {
   try {
     return await getSignedUrl(

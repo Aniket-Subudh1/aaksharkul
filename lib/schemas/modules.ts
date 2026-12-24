@@ -128,8 +128,19 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     menu: ['/home', '/learning', '/people', '/settings', '/admin/audit'],
     tabs: [],
     settings: [],
-    // Snapshots are deleted on time whatever the modules (03 §5.10); the console's daily counts cover every workspace.
-    jobs: ['send', 'fanout', 'push', 'pushSend', 'moveRecords', 'proctorRetention', 'activityDay', 'platformDay'],
+    // Snapshots are deleted on time whatever the modules (03 §5.10); the console's daily counts cover every workspace, and
+    // so does the one queue of hand-ins from the edge.
+    jobs: [
+      'send',
+      'fanout',
+      'push',
+      'pushSend',
+      'moveRecords',
+      'proctorRetention',
+      'activityDay',
+      'platformDay',
+      'ingestSittings',
+    ],
   },
   courses: {
     menu: ['/courses'],

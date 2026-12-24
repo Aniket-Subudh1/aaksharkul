@@ -25,12 +25,14 @@ import {
   shortfallMessages,
   storeOwnPaper,
   withPapers,
+  type PaperPlan,
   type PaperReader,
   type StoredPaper,
 } from '@/lib/data/papers';
 import { toStudentItem, type AnyItem, type StudentItem } from '@/lib/data/questions';
 import { correctText, figuresOf, givenText, rulesOf, type ResultFigures, type ResultRules } from '@/lib/data/results';
 import { getSettings } from '@/lib/data/settings';
+import { readPack } from '@/lib/data/sittings';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
@@ -88,6 +90,7 @@ import {
   STAFF_FILE_KINDS,
 } from '@/lib/schemas/assessment';
 import { pageSize, type RichTextDoc } from '@/lib/schemas/common';
+import type { PaperNames } from '@/lib/schemas/sitting';
 import { MAX_ENROLLMENTS, type BLOOM_LEVELS } from '@/lib/schemas/structure';
 import type { UploadedFile } from '@/lib/schemas/uploads';
 
@@ -928,6 +931,13 @@ export function papersInMemory(light = false): PaperReader {
       return isPaper(paper) ? [paper] : [];
     });
   };
+}
+
+// M20c: what a packed paper says of its order and its draw (`readPack`), from memory: a whole test's students ask.
+export async function packInMemory(test: Parameters<typeof readPack>[0], names: PaperNames): Promise<PaperPlan> {
+  'use cache';
+  cacheLife('facts');
+  return readPack(test, names);
 }
 
 // The paper of a test's own questions as they are now (`storeOwnPaper`), by the moment the test last changed: looked

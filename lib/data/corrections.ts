@@ -4,6 +4,7 @@ import { requireManage, requireTeach } from '@/lib/auth/access';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { correctionFor, givenOf, settle, uncorrected, type StoredCorrection } from '@/lib/data/attempts';
 import { assertUnlocked } from '@/lib/data/offerings';
+import { hasBegun } from '@/lib/data/sittings';
 import { db } from '@/lib/db';
 import { correctionKinds } from '@/lib/domain/corrections';
 import { isPermutation } from '@/lib/domain/order';
@@ -36,6 +37,7 @@ export async function correctable(viewer: Viewer, input: { assessmentId: string;
     sections: 1,
     corrections: 1,
     status: 1,
+    pack: 1,
   }).lean();
   if (!test) throw new AppError('NOT_FOUND', 'Assessment not found.');
   const own = test.items.find((item) => String(item._id) === input.itemId);
@@ -44,7 +46,7 @@ export async function correctable(viewer: Viewer, input: { assessmentId: string;
     : await Paper.findOne({ assessmentId: test._id, bankItemId: input.itemId }, { items: 1 }).sort({ _id: -1 }).lean();
   const item = own ?? kept?.items[0];
   if (!item) throw new AppError('NOT_FOUND', 'That question is not in this test.');
-  if (!(await Submission.exists({ assessmentId: test._id }))) {
+  if (!(await hasBegun(test))) {
     throw new AppError('CONFLICT', 'Nobody has taken this test yet. Change the question itself.');
   }
   return { test, item, drawn: !own, offeringId };

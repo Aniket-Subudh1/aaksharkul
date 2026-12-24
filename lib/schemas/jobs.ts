@@ -17,6 +17,7 @@ export const JOB_NAMES = {
     'testStats',
     'remark',
     'packPaper',
+    'ingestSittings',
     'seriesSummary',
     'moveRecords',
     'activityDay',
@@ -147,6 +148,8 @@ export type RemarkJob = z.infer<typeof RemarkJob>;
 // `compute/packPaper` (M20c, EXM-01): a published test's paper packed for the edge, and its room told its rules.
 export const PackPaperJob = z.object({ assessmentId: objectId });
 export type PackPaperJob = z.infer<typeof PackPaperJob>;
+
+// `compute/ingestSittings` (M20c, EXM-05): what was handed in at the edge, for every workspace; it carries nothing.
 
 // `compute/seriesSummary` (M20b, TST-07): every student's standing in a series, from its tests whose results are out.
 export const SeriesSummaryJob = z.object({ seriesId: objectId });

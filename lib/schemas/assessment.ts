@@ -83,6 +83,8 @@ export const MODE_DEFAULTS: Record<
 
 export const ASSESSMENT_STATUSES = ['draft', 'published', 'results_published'] as const;
 export const SUBMISSION_STATUSES = ['in_progress', 'submitted', 'graded'] as const;
+// Where an attempt was taken: through our server, or at the edge (M20c).
+export const ATTEMPT_VIA = ['server', 'edge'] as const;
 export const ATTEMPT_POLICIES = ['best', 'last'] as const;
 export type AttemptPolicy = (typeof ATTEMPT_POLICIES)[number];
 

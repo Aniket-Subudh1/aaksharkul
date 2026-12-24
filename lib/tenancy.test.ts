@@ -56,6 +56,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     'tests/integration/activity.test.ts',
     'tests/integration/isolation.test.ts',
     'tests/integration/tenancy.test.ts',
+    'worker/jobs/ingest-sittings.ts',
   ],
   setFallbackWorkspace: ['tests/integration/isolation.test.ts', 'tests/setup.ts', 'tests/integration/tenancy.test.ts'],
 };

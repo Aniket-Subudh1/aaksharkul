@@ -74,7 +74,8 @@ export async function bankTopics(source: { offeringId?: Types.ObjectId | null; o
 
 // The bank questions each drawing section can choose from: objective questions of a type the test's mode allows
 // (a drawn question is worth the section's marks, which a rubric could not follow, A-118), matching its
-// outcomes and topics. Bounded by BANK_LIMITS.perBank.
+// outcomes and topics. Bounded by BANK_LIMITS.perBank. In the order of their ids: what a seed draws depends on it, here
+// and at the edge.
 export async function sectionPools(
   source: Pick<PaperSource, 'offeringId' | 'ownerIds' | 'mode' | 'sections'>,
 ): Promise<Map<string, Candidate[]>> {
@@ -94,6 +95,7 @@ export async function sectionPools(
       },
       { difficulty: 1 },
     )
+      .sort({ _id: 1 })
       .limit(BANK_LIMITS.perBank)
       .lean();
     pools.set(
@@ -308,11 +310,45 @@ function orderIn(item: SourceItem, shuffleOptions: boolean, seed: string): { ord
   return order ? { order } : {};
 }
 
-// M04b (TP-05), M20b (TST-05): what one attempt is given, in order: each section's own questions (shuffled when the
-// test says so), then those it draws from the bank for this attempt, each worth the section's marks. Questions without
-// a section come first (a test without sections). `own` is the paper of the test's own questions (`storeOwnPaper`). A
-// drawn question is kept once for the test, as it is now. The same seed gives the same paper. CONFLICT when the bank
-// cannot meet a rule any more (a question was deleted after publishing).
+// A question drawn for one attempt, and the paper that keeps it.
+type Drawn = { item: SourceItem; paperId: Types.ObjectId };
+
+// M04b (TP-05): what one attempt is given, in order: each section's own questions (shuffled when the test says so),
+// then those it draws, each worth the section's marks. Questions without a section come first (a test without
+// sections). The same seed gives the same order.
+function lineUp(
+  test: {
+    shuffleItems: boolean;
+    shuffleOptions: boolean;
+    sections: readonly { id: string; draw: Pick<DrawSpec, 'marksEach' | 'negativeEach'> | null }[];
+  },
+  own: readonly SourceItem[],
+  drawnIn: (sectionId: string) => readonly Drawn[],
+  seed: string,
+): PaperRef[] {
+  const paper: PaperRef[] = [];
+  for (const { id, draw } of [{ id: null, draw: null }, ...test.sections]) {
+    const mine = own.filter((item) => String(item.sectionId ?? null) === String(id));
+    const ordered = test.shuffleItems ? seededShuffle(mine, `${seed}:${String(id)}`) : mine;
+    paper.push(...ordered.map((item) => ({ _id: item._id, ...orderIn(item, test.shuffleOptions, seed) })));
+    if (!id || !draw) continue;
+    for (const { item, paperId } of drawnIn(id)) {
+      paper.push({
+        _id: item._id,
+        paperId,
+        sectionId: new Types.ObjectId(id),
+        maxMarks: draw.marksEach,
+        negativeMarks: draw.negativeEach,
+        ...orderIn(item, test.shuffleOptions, seed),
+      });
+    }
+  }
+  return paper;
+}
+
+// M20b (TST-05): the paper of one attempt at our server. `own` is the paper of the test's own questions
+// (`storeOwnPaper`). A drawn question is kept once for the test, as it is now. CONFLICT when the bank cannot meet a rule
+// any more (a question was deleted after publishing).
 export async function buildPaper(
   source: PaperSource,
   own: Pick<StoredPaper, 'items'> | null,
@@ -325,37 +361,18 @@ export async function buildPaper(
       'This test cannot start: its question bank has too few questions now. Tell whoever set it.',
     );
   }
-  const groups: { sectionId: Types.ObjectId | null; draw: DrawSpec | null }[] = [
-    { sectionId: null, draw: null },
-    ...source.sections.map((section) => ({ sectionId: section._id, draw: section.draw ?? null })),
-  ];
   const drawn = [...picks.values()].flat();
-  const drawnDocs = drawn.length > 0 ? await readBankItems(drawn) : [];
-  const drawnOf = new Map(drawnDocs.map((doc) => [String(doc._id), doc]));
-  const paperIds = drawn.length > 0 ? await keep(source._id, drawnDocs.map(asPaper)) : [];
-  const paperIdOf = new Map(drawnDocs.map((doc, i) => [String(doc._id), paperIds[i]]));
-  const paper: PaperRef[] = [];
-  for (const group of groups) {
-    const mine = (own?.items ?? []).filter((item) => String(item.sectionId ?? null) === String(group.sectionId));
-    const ordered = source.shuffleItems ? seededShuffle(mine, `${seed}:${String(group.sectionId)}`) : mine;
-    paper.push(...ordered.map((item) => ({ _id: item._id, ...orderIn(item, source.shuffleOptions, seed) })));
-    if (!group.sectionId || !group.draw) continue;
-    const { marksEach, negativeEach } = group.draw;
-    for (const id of picks.get(String(group.sectionId)) ?? []) {
-      const doc = drawnOf.get(id);
-      const paperId = paperIdOf.get(id);
-      if (!doc || !paperId) throw new AppError('CONFLICT', 'A question changed while your paper was drawn. Try again.');
-      paper.push({
-        _id: doc._id,
-        paperId,
-        sectionId: group.sectionId,
-        maxMarks: marksEach,
-        negativeMarks: negativeEach,
-        ...orderIn(doc, source.shuffleOptions, seed),
-      });
-    }
-  }
-  return paper;
+  const docs = drawn.length > 0 ? await readBankItems(drawn) : [];
+  const paperIds = drawn.length > 0 ? await keep(source._id, docs.map(asPaper)) : [];
+  const drawnOf = new Map(docs.map((item, i) => [String(item._id), { item, paperId: paperIds[i] }]));
+  const sections = source.sections.map((section) => ({ id: String(section._id), draw: section.draw ?? null }));
+  const drawnIn = (sectionId: string) =>
+    (picks.get(sectionId) ?? []).map((id) => {
+      const found = drawnOf.get(id);
+      if (!found) throw new AppError('CONFLICT', 'A question changed while your paper was drawn. Try again.');
+      return found;
+    });
+  return lineUp({ ...source, sections }, own?.items ?? [], drawnIn, seed);
 }
 
 // --- A paper packed for the edge (M20c, EXM-01) ---
@@ -403,9 +420,7 @@ export async function packContents(
     })),
     items: test.items.map(packed),
   };
-  // By id, so the same bank makes the same file.
-  const pools = [...(await sectionPools(test))].map(([id, pool]) => [id, inIdOrder(pool, (c) => c.id)] as const);
-  const drawing = drawingSections(test, new Map(pools));
+  const drawing = drawingSections(test, await sectionPools(test));
   if (drawing.length === 0) return { pack, pool: null };
   if (!drawSections(drawing, '')) return null;
   const items: Pool['items'] = {};
@@ -430,4 +445,44 @@ export async function packContents(
     pool: pool.filter((candidate) => candidate.id in items),
   }));
   return { pack, pool: { v: 1, sections, items } };
+}
+
+// What a pack and its pool say of an attempt's paper, without the words of its questions (`readPack`): the paper that
+// keeps the test's own, and the draw with the paper of each question it may give.
+export type PaperPlan = Pick<Pack, 'paperId' | 'shuffleItems' | 'shuffleOptions'> & {
+  sections: string[];
+  draws: Pool['sections'];
+  paperIds: Record<string, string>;
+};
+
+// The paper of one attempt at the edge, as `buildPaper` gives it for the same questions: from what was packed, never
+// from the bank or the test as they are by now.
+export async function paperFromPack(
+  plan: PaperPlan,
+  seed: string,
+  read: PaperReader,
+): Promise<{ paperId: Types.ObjectId | null; paper: PaperRef[] }> {
+  const picks = drawSections(plan.draws, seed);
+  if (!picks) throw new Error('A packed pool cannot meet its own rules.');
+  const drawn = [...picks.values()].flat().map((id) => plan.paperIds[id]);
+  const papers = await read([...(plan.paperId ? [plan.paperId] : []), ...drawn]);
+  const paperOfId = new Map(papers.map((paper) => [String(paper._id), paper]));
+  const kept = (id: string) => {
+    const paper = paperOfId.get(id);
+    if (!paper) throw new Error(`Paper ${id} of a pack is not kept.`);
+    return paper;
+  };
+  const drawOf = new Map(plan.draws.map((draw) => [draw.id, draw]));
+  const own = plan.paperId ? kept(plan.paperId) : null;
+  const paper = lineUp(
+    { ...plan, sections: plan.sections.map((id) => ({ id, draw: drawOf.get(id) ?? null })) },
+    own?.items ?? [],
+    (sectionId) =>
+      (picks.get(sectionId) ?? []).map((id) => {
+        const { _id, items } = kept(plan.paperIds[id]);
+        return { item: items[0], paperId: _id };
+      }),
+    seed,
+  );
+  return { paperId: own?._id ?? null, paper };
 }

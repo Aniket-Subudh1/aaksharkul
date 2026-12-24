@@ -292,7 +292,8 @@ const assessmentSchema = new Schema(
     },
     // M20c (EXM-01): the paper as it was last packed for the edge, where the test is then taken: the hash of what the
     // locked pack holds, which names its file, and the pack's size; and the hash of the pool its sections draw from.
-    // Null for a test that is taken through our server. Written by the worker once the test's room is open.
+    // Null for a test that is taken through our server. Written by the worker once the test's room is open. `settledAt`:
+    // the test is over and every sheet handed in at the edge is an attempt here; until then its results wait.
     pack: {
       type: new Schema(
         {
@@ -300,6 +301,7 @@ const assessmentSchema = new Schema(
           bytes: { type: Number, required: true },
           pool: { type: String, default: null },
           packedAt: { type: Date, required: true },
+          settledAt: { type: Date, default: null },
         },
         { _id: false },
       ),
@@ -345,6 +347,11 @@ assessmentSchema.index({ workspaceId: 1, offeringId: 1, closesAt: -1 });
 // M20b (TST-06): the tests someone has a second chance at, by name or by one of their groups.
 assessmentSchema.index({ workspaceId: 1, 'chances.userIds': 1 });
 assessmentSchema.index({ workspaceId: 1, 'chances.groupIds': 1 });
+// M20c (EXM-05): the tests whose hand-ins from the edge are still to come, in every workspace, asked every few seconds.
+assessmentSchema.index(
+  { 'pack.settledAt': 1, opensAt: 1 },
+  { partialFilterExpression: { 'pack.sha256': { $gt: '' } }, name: 'pack_awaited' },
+);
 
 export type AssessmentDoc = InferSchemaType<typeof assessmentSchema>;
 export const Assessment: Model<AssessmentDoc> =

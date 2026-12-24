@@ -1,0 +1,108 @@
+import 'server-only';
+import { randomBytes } from 'node:crypto';
+import type { Types } from 'mongoose';
+import { z } from 'zod';
+import { paperFromPack, type PaperPlan, type PaperReader } from '@/lib/data/papers';
+import { lock, unlock } from '@/lib/domain/pack';
+import { paperFile } from '@/lib/domain/sitting';
+import { attemptIdOf, hasEdge, packKeyOf, roomCounts, ticketOf } from '@/lib/integrations/edge';
+import { presignDownload, readObject } from '@/lib/integrations/storage';
+import type { AssessmentDoc } from '@/lib/models/assessment';
+import { Submission } from '@/lib/models/submission';
+import { objectId } from '@/lib/schemas/common';
+import { Pack, Pool, SITTING_LIMITS, type PaperNames, type Ticket } from '@/lib/schemas/sitting';
+
+// M20c: a test taken at the edge, seen from our side. The worker uses this too, so it imports nothing from next/* or
+// the session.
+
+type InWorkspace = Pick<Ticket, 'workspaceId' | 'assessmentId'>;
+type Packed = NonNullable<AssessmentDoc['pack']>;
+
+// Of the two files, what `PaperPlan` keeps: their questions are not read.
+const PackHead = Pack.pick({ paperId: true, shuffleItems: true, shuffleOptions: true, sections: true });
+const PoolHead = z.object({
+  sections: Pool.shape.sections,
+  items: z.record(objectId, z.object({ paperId: objectId })),
+});
+
+// What a packed paper says of its order and its draw, from the bucket. It never changes: a pack and a pool are named by
+// what they hold.
+export async function readPack(test: InWorkspace, names: PaperNames): Promise<PaperPlan> {
+  const [locked, drawn] = await Promise.all([
+    readObject(paperFile(test, names.pack, 'pack')),
+    names.pool ? readObject(paperFile(test, names.pool, 'pool')) : null,
+  ]);
+  const head = PackHead.parse(JSON.parse(await unlock(locked, await packKeyOf(test.assessmentId, names.pack))));
+  const pool = drawn && PoolHead.parse(JSON.parse(new TextDecoder().decode(drawn)));
+  return {
+    ...head,
+    sections: head.sections.map((section) => section.id),
+    draws: pool?.sections ?? [],
+    paperIds: Object.fromEntries(Object.entries(pool?.items ?? {}).map(([id, { paperId }]) => [id, paperId])),
+  };
+}
+
+// How long after its test closes a ticket still opens a sitting: for a device that comes back to hand in.
+const AFTER_MS = 60 * 60_000;
+
+// What a device needs to sit a test at the edge (EXM-02): a signed ticket, where the locked paper is, and the order this
+// attempt has its questions and options in. Only our server can work the order out, because an ordering question never
+// starts in its right one. It names the questions that will be drawn, so it is locked with the paper's own key, which
+// the test's room gives at the start. Null where the test is taken through our server. Nothing is written.
+export async function giveTicket(
+  test: InWorkspace & { pack: Packed | null | undefined },
+  who: Pick<Ticket, 'studentId' | 'attemptNo' | 'chanceId'> & { closesAt: number },
+  now: Date,
+  planOf: typeof readPack,
+  read: PaperReader,
+) {
+  const { workspaceId, assessmentId, pack } = test;
+  if (!pack || !hasEdge()) return null;
+  const { closesAt, ...person } = who;
+  const names = { pack: pack.sha256, pool: pack.pool ?? null };
+  const submissionId = await attemptIdOf({ assessmentId, ...person });
+  const { paper } = await paperFromPack(await planOf({ workspaceId, assessmentId }, names), submissionId, read);
+  const order = JSON.stringify(paper.map(({ _id, order }) => ({ id: String(_id), order: order ?? null })));
+  const [ticket, url, locked] = await Promise.all([
+    ticketOf({
+      v: 1,
+      workspaceId,
+      assessmentId,
+      submissionId,
+      ...person,
+      // Our clock and the service's need not agree to the second.
+      notBefore: now.getTime() - SITTING_LIMITS.callMs,
+      notAfter: closesAt + AFTER_MS,
+    }),
+    presignDownload(paperFile({ workspaceId, assessmentId }, names.pack, 'pack'), 'paper'),
+    lock(order, await packKeyOf(assessmentId, names.pack), new Uint8Array(randomBytes(12))),
+  ]);
+  return {
+    ticket,
+    pack: { url, sha256: names.pack, bytes: pack.bytes },
+    order: Buffer.from(locked).toString('base64'),
+  };
+}
+
+// --- Who has begun, while our database knows of nobody until their hand-in is brought in ---
+
+type Test = { _id: Types.ObjectId; pack?: Packed | null };
+
+// Whether anyone has begun a test, here or at the edge: from then on its questions and its rules stay as they are.
+export async function hasBegun(test: Test): Promise<boolean> {
+  if (await Submission.exists({ assessmentId: test._id })) return true;
+  return Boolean(test.pack) && hasEdge() && (await roomCounts(String(test._id))).started > 0;
+}
+
+// The sittings at the edge that are not attempts here yet: still being taken, or handed in and on their way.
+export async function sittingsOut(test: Test): Promise<number> {
+  if (!awaitsSittings(test)) return 0;
+  const [{ started }, here] = await Promise.all([roomCounts(String(test._id)), countArrived(test._id)]);
+  return Math.max(0, started - here);
+}
+
+// A test the edge takes whose sheets are not all in (`settledAt`, written by `ingestSittings`).
+export const awaitsSittings = (test: { pack?: Packed | null }) =>
+  Boolean(test.pack && !test.pack.settledAt) && hasEdge();
+
+export const countArrived = (assessmentId: Types.ObjectId) => Submission.countDocuments({ assessmentId, via: 'edge' });

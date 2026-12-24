@@ -58,9 +58,23 @@ export async function isOurCall(call: Call, signature: string, key: string, now:
   return Math.abs(now - call.at) <= SITTING_LIMITS.callMs && (await signedBy(key, callText(call), signature));
 }
 
+// The attempt a ticket is for. Worked out, not made up: until the hand-in is brought in our database does not know that
+// someone has begun, and their second device must be given the same sitting as their first.
+export const attemptId = async (
+  who: Omit<Ticket, 'v' | 'workspaceId' | 'submissionId' | 'notBefore' | 'notAfter'>,
+  key: string,
+) =>
+  (await sign(key, ['attempt', who.assessmentId, who.studentId, who.attemptNo, who.chanceId ?? ''].join('.'))).slice(
+    0,
+    24,
+  );
+
 // Where a packed paper stands in the bucket, by the hash of what it holds.
 export const paperFile = (test: Pick<Ticket, 'workspaceId' | 'assessmentId'>, name: string, kind: 'pack' | 'pool') =>
   `${test.workspaceId}/packs/${test.assessmentId}/${name}.${kind}`;
+// Where a test's sealed sheets stand, each named by its attempt and the hash of what it holds.
+export const sheetsOf = (test: Pick<Ticket, 'workspaceId' | 'assessmentId'>) =>
+  `${test.workspaceId}/sheets/${test.assessmentId}/`;
 
 // --- The room ---
 

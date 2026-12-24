@@ -1,6 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
-import { packKey, signCall, signTicket } from '@/lib/domain/sitting';
+import { attemptId, packKey, signCall, signTicket } from '@/lib/domain/sitting';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { log } from '@/lib/log';
@@ -37,6 +37,7 @@ function failed(operation: string, fields: Record<string, unknown>): never {
 }
 
 export const ticketOf = (ticket: Ticket) => signTicket(ticket, service().key);
+export const attemptIdOf = (who: Parameters<typeof attemptId>[0]) => attemptId(who, service().key);
 export const packKeyOf = (assessmentId: string, pack: string) => packKey(assessmentId, pack, service().key);
 
 async function call(method: 'GET' | 'POST', path: string, body = ''): Promise<Response> {

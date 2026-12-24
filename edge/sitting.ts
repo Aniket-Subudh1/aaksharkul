@@ -11,6 +11,7 @@ import {
   paperFile,
   partOf,
   readTicket,
+  sheetsOf,
   spend,
   type Allowance,
 } from '@/lib/domain/sitting';
@@ -290,7 +291,7 @@ export class Sitting extends DurableObject<Env> {
     };
     const body = new TextEncoder().encode(JSON.stringify(sealed));
     const hash = hex(await crypto.subtle.digest('SHA-256', body));
-    const sheetKey = `${workspaceId}/sheets/${assessmentId}/${submissionId}-${hash}.json`;
+    const sheetKey = `${sheetsOf(ticket)}${submissionId}-${hash}.json`;
     await this.env.SHEETS.put(sheetKey, body, { httpMetadata: { contentType: 'application/json' } });
     await this.env.HANDINS.send({ workspaceId, assessmentId, submissionId, sheetKey, startedAt, ...handedIn });
     await this.room(ticket).finish({ submissionId, studentId, chanceId });

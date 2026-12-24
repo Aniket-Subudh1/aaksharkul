@@ -9,6 +9,7 @@ import type { StoredCorrection } from '@/lib/data/attempts';
 import { correctable, correctionEffect, storedCorrection } from '@/lib/data/corrections';
 import { assertUnlocked } from '@/lib/data/offerings';
 import { recountMarks } from '@/lib/data/questions';
+import { sittingsOut } from '@/lib/data/sittings';
 import { studentsNamed } from '@/lib/data/test-people';
 import { db } from '@/lib/db';
 import { maxWithout } from '@/lib/domain/corrections';
@@ -198,6 +199,18 @@ export const takeBackChance = action({ input: ChanceRef, can: 'member' }, async 
   await db();
   if (await Submission.exists({ assessmentId: input.assessmentId, chanceId: input.chanceId })) {
     throw new AppError('CONFLICT', 'Someone has already used this second chance, so it stays.');
+  }
+  // M20c: at the edge someone may be using it now, and no attempt here says so yet. Which chance a sitting is under is
+  // known only once its sheet is in, so any that is out keeps an open chance.
+  const test = await Assessment.findOne(
+    { _id: input.assessmentId, chances: { $elemMatch: { _id: input.chanceId, opensAt: { $lte: new Date() } } } },
+    { pack: 1 },
+  ).lean();
+  if (test && (await sittingsOut(test)) > 0) {
+    throw new AppError(
+      'CONFLICT',
+      'Someone may be taking the test in this second chance now. Try again once they are done.',
+    );
   }
   await mongoose.connection.transaction(async (session) => {
     const before = await Assessment.findOneAndUpdate(

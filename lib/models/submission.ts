@@ -2,6 +2,7 @@ import mongoose, { Schema, type FlattenMaps, type InferSchemaType, type Model } 
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import {
   ASSESSMENT_LIMITS,
+  ATTEMPT_VIA,
   ENDED_BY,
   PROCTOR_EVENTS,
   PROCTOR_LIMITS,
@@ -155,6 +156,10 @@ const submissionSchema = new Schema(
     attemptNo: { type: Number, required: true, min: 1, max: 10 + ASSESSMENT_LIMITS.chances },
     // M20b: the second chance this attempt was started under (assessments.chances._id); null in the test's own window.
     chanceId: { type: Schema.Types.ObjectId, default: null },
+    // M20c (EXM-05): an attempt taken at the edge is written once, when its hand-in is brought in, and names the sealed
+    // sheet it was made from, which stays in the bucket as the copy that was handed in.
+    via: { type: String, enum: ATTEMPT_VIA, required: true, default: 'server' },
+    sheetKey: { type: String, default: null },
     status: { type: String, enum: SUBMISSION_STATUSES, required: true, default: 'in_progress' },
     startedAt: { type: Date, required: true },
     deadlineAt: { type: Date, required: true },

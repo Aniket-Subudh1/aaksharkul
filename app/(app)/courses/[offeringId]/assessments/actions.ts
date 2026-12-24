@@ -22,6 +22,7 @@ import { publishAssessmentRecord } from '@/lib/data/assessments';
 import { requireOfferedLanguages } from '@/lib/data/code';
 import { fits, questionOf, recountMarks, storedItem, tagsOf, TOO_LONG } from '@/lib/data/questions';
 import { releaseResults, rulesOf } from '@/lib/data/results';
+import { hasBegun, sittingsOut } from '@/lib/data/sittings';
 import { db } from '@/lib/db';
 import { countedAttempt, deadlineAt, windowState } from '@/lib/domain/attempts';
 import { rubricTotal } from '@/lib/domain/grading';
@@ -190,7 +191,7 @@ export const updateAssessmentSettings = action(
   { input: UpdateAssessmentSettings, can: 'member' },
   async (input, viewer) => {
     const assessment = await manageAssessment(viewer, input.assessmentId);
-    const started = Boolean(await Submission.exists({ assessmentId: assessment._id }));
+    const started = await hasBegun(assessment);
     const dates = {
       title: input.title,
       opensAt: parseIstLocal(input.opensAt),
@@ -259,7 +260,7 @@ export const saveItem = action({ input: SaveItem, can: 'member' }, async (input,
   if (!MODE_ITEM_TYPES[assessment.mode].includes(input.type)) {
     throw new AppError('VALIDATION', 'This kind of question is not used in this type of assessment.');
   }
-  if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
+  if (await hasBegun(assessment)) throw questionsFixed();
   const offering = assessment.offeringId
     ? await Offering.findById(assessment.offeringId, { category: 1 }).lean()
     : null;
@@ -305,7 +306,7 @@ export const saveItem = action({ input: SaveItem, can: 'member' }, async (input,
 
 export const deleteItem = action({ input: ItemRef, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
-  if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
+  if (await hasBegun(assessment)) throw questionsFixed();
   await Assessment.updateOne({ _id: assessment._id }, { $pull: { items: { _id: input.itemId } } });
   await recountMarks(String(assessment._id));
   await queuePack(input.assessmentId, assessment.status);
@@ -315,7 +316,7 @@ export const deleteItem = action({ input: ItemRef, can: 'member' }, async (input
 // M04 decision 3: a drag or a Move menu sends the whole new order.
 export const reorderItems = action({ input: ReorderItems, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
-  if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
+  if (await hasBegun(assessment)) throw questionsFixed();
   const current = assessment.items.map((item) => String(item._id));
   const proposed = input['ids[]'];
   if (!isPermutation(current, proposed)) {
@@ -337,7 +338,7 @@ export const reorderItems = action({ input: ReorderItems, can: 'member' }, async
 // course's, or the viewer's own for a standalone test.
 export const addFromBank = action({ input: AddFromBank, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
-  if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
+  if (await hasBegun(assessment)) throw questionsFixed();
   const offering = assessment.offeringId
     ? await Offering.findById(assessment.offeringId, { courseId: 1 }).lean()
     : null;
@@ -432,7 +433,7 @@ export const approveTestDrafts = action({ input: ApproveTestDrafts, can: 'member
 // every question there is; a section's draw is worth its marks each, so the total follows.
 export const saveSection = action({ input: SaveSection, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
-  if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
+  if (await hasBegun(assessment)) throw questionsFixed();
   await requireCourseCos(viewer, assessment.offeringId, input['drawCos[]'], 'drawCos[]');
   // M20b (TST-03): only a standalone test draws from the shared bank, and only for someone who may read it.
   if (input.drawFrom === 'shared') {
@@ -492,7 +493,7 @@ export const saveSection = action({ input: SaveSection, can: 'member' }, async (
 // A section goes only once its questions have moved to another or been deleted.
 export const deleteSection = action({ input: SectionRef, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
-  if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
+  if (await hasBegun(assessment)) throw questionsFixed();
   if (assessment.items.some((item) => String(item.sectionId) === input.sectionId)) {
     throw new AppError('CONFLICT', 'Move this section’s questions to another section, or delete them, first.');
   }
@@ -504,7 +505,7 @@ export const deleteSection = action({ input: SectionRef, can: 'member' }, async 
 
 export const reorderSections = action({ input: ReorderSections, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
-  if (await Submission.exists({ assessmentId: assessment._id })) throw questionsFixed();
+  if (await hasBegun(assessment)) throw questionsFixed();
   const current = assessment.sections.map((section) => String(section._id));
   if (!isPermutation(current, input['ids[]'])) {
     throw new AppError('CONFLICT', 'The sections changed meanwhile. Reload the page and try again.');
@@ -597,7 +598,7 @@ export const saveProctoring = action(
   { input: SaveProctoring, can: 'member', module: 'proctoring' },
   async (input, viewer) => {
     const assessment = await manageAssessment(viewer, input.assessmentId);
-    if (await Submission.exists({ assessmentId: assessment._id })) {
+    if (await hasBegun(assessment)) {
       throw new AppError('CONFLICT', 'Proctoring cannot change after anyone has started.');
     }
     const { fullscreen, camera, snapshotEverySec, blockCopy, hardLimit, penaltyEach } = input;
@@ -1121,6 +1122,14 @@ export const publishResults = action({ input: AssessmentRef, can: 'member' }, as
     running.map((s) => String(s._id)),
     now,
   );
+  // M20c: a sitting at the edge is no attempt here until its sheet is brought in.
+  const out = await sittingsOut(assessment);
+  if (out > 0) {
+    throw new AppError(
+      'CONFLICT',
+      `${out} student${out === 1 ? ' is' : 's are'} still taking it, or their answers are on their way. Try again in a few minutes.`,
+    );
+  }
   const ungraded = await Submission.countDocuments({ assessmentId: assessment._id, status: 'submitted' });
   if (ungraded > 0) {
     throw new AppError(
