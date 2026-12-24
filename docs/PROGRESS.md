@@ -2552,3 +2552,21 @@ The first of T6's parts: the rules a student's device goes by, with nothing on a
 - `tests/integration/sittings.test.ts` and `tests/integration/pack.test.ts` → 42 passed; `npm run test:edge` → 19 passed; `npx tsc --noEmit` → clean.
 - To see that the tests can fail, the new rules were broken in 24 ways on copies: all 24 noticed.
 - A first look at whether the page a test opens on can come from Cloudflare's copy: a bare `/take` in a production build was the same byte for byte signed in, signed out and at a school's address, with `s-maxage=31536000` and no cookie. It is not in this commit.
+
+### 2026-12-25 · M20c/T6, the runner apart from how it saves · Claude Code
+
+A test at the edge has the same screen as one our server takes, so the screen no longer knows where its answers go.
+
+**Created**
+- Changed: `components/assessment-runner.tsx` (the screen is `Runner`, which takes a `line`: answers, flags, sections, handing in and the state of each save; `useServerLine` is today's saving through our server, moved and not rewritten; `AssessmentRunner` puts the two together, so nothing that uses it changed); this file.
+
+**Not done** — The line to the edge: the next part of T6.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+- `npx tsc --noEmit` and `npx eslint components/assessment-runner.tsx` → clean.
+- `npm run build:e2e`, then the browser tests as they were, on local services with three files at a time on one database: 59 of the 63 were reached, and 56 passed. Two of `simple-course` failed before they reached a test, because another file had moved the same teacher to another workspace; alone, on a fresh database, both passed. All seven that take a test passed: `assessments`, `code`, `proctoring`, `results`, `tests` and two of `simple-course`, one of them the test seen as a student.
+- Not finished: `ux.spec.ts` opens every screen for each role, and passed for an admin and a teacher. It was stopped, for time, before the other five; it runs whole at the end of T6.

@@ -251,7 +251,7 @@ function blockedKey(event: KeyboardEvent): ReportedEvent | null {
   return null;
 }
 
-// TP-08. Every attempt beats every BEAT_MS: the beat keeps a proctored attempt to one tab or device, brings
+// TP-08. Every attempt our server takes beats every BEAT_MS: the beat keeps a proctored attempt to one tab or device, brings
 // the monitor's extra time and messages, and learns when the attempt was ended. A proctored test also watches full
 // screen, leaving the page, copy, paste and right-click, printing and developer tools, and takes camera snapshots.
 // Each event goes at once; the server counts them, merges close ones and decides the end.
@@ -259,6 +259,7 @@ function useProctor(
   attempt: AttemptDTO,
   video: RefObject<HTMLVideoElement | null>,
   onEnded: (message: string) => void,
+  beats: boolean,
 ) {
   const p = attempt.proctoring;
   const [deadline, setDeadline] = useState(attempt.deadlineAt);
@@ -392,13 +393,14 @@ function useProctor(
 
   const onBeat = useEffectEvent(() => void beat());
   useEffect(() => {
+    if (!beats) return;
     const first = window.setTimeout(onBeat, 0);
     const timer = window.setInterval(onBeat, BEAT_MS);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(timer);
     };
-  }, []);
+  }, [beats]);
 
   const onWatch = useEffectEvent((type: ReportedEvent) => report(type));
   const onFullscreen = useEffectEvent(() => {
@@ -507,67 +509,55 @@ function useProctor(
   };
 }
 
-// TP-07 ("Runner A", M04b decision 5): one question at a time on a page of its own. Sections are tabs (a "no going
-// back" one closes when left, a timed one at its time — the server decides both); the question map flags questions
-// for review; a review page comes before handing in. Each answer saves 2 s after its last change and retries until
-// saved, kept on this device while offline; the seconds spent on each question go with its saves. The countdown runs
-// on the server's clock, and at 0:00 the attempt is handed in. `prompts` and `passages` are rendered on the server;
-// no key is ever in `attempt`.
-export function AssessmentRunner({
-  attempt,
-  prompts,
-  passages,
-  serverNow,
-}: {
-  attempt: AttemptDTO;
-  prompts: Record<string, ReactNode>;
-  passages: Record<string, ReactNode>;
-  serverNow: number;
-}) {
+// How a runner's answers are kept: by our server while the test is taken (`useServerLine`), or by a sitting at the edge
+// (M20c, `components/edge-sitting.tsx`). What a student sees and does is the same.
+export type Line = {
+  answers: Record<string, Payload>;
+  change: (item: Item, payload: Payload) => void;
+  flags: ReadonlySet<string>;
+  flag: (item: Item, on: boolean) => void;
+  // Seconds a question was on the screen. `left`: it was left now; where time has a save of its own, that goes.
+  looked: (item: Item, seconds: number) => void;
+  left?: (item: Item) => void;
+  // Sends what waits, and is done once it was answered or cannot be.
+  flush: () => Promise<unknown>;
+  // Opens a section; null once it is open, else why not.
+  enter: (sectionId: string) => Promise<string | null>;
+  handIn: () => Promise<void>;
+  // Reads again which sections are open.
+  refresh: () => void;
+  status: 'offline' | 'error' | 'saving' | 'saved';
+  isUnsaved: (itemId: string) => boolean;
+  notice: string | null;
+  setNotice: (notice: string | null) => void;
+  // What the page says instead of the test once it is over.
+  closed: string | null;
+  setClosed: (message: string) => void;
+  // At the edge, where no beat brings them.
+  live?: { deadline: Date };
+};
+
+// Each answer saves 2 s after its last change and retries until saved, kept on this device while offline; the seconds
+// spent on each question go with its saves.
+function useServerLine(attempt: AttemptDTO): Line {
   const router = useRouter();
-  const summary = attempt.path;
-  const sections = attempt.sections;
   const backupKey = `lms-attempt-${attempt.submissionId}`;
   const [answers, setAnswers] = useState<Record<string, Payload>>(() =>
     Object.fromEntries(attempt.items.map((item) => [item.id, payloadOf(item, item.saved)])),
   );
   const [saving, setSaving] = useState<Record<string, SaveState>>({});
-  const [flags, setFlags] = useState(() => new Set(attempt.flags));
-  const [sectionId, setSectionId] = useState(attempt.currentSectionId);
-  const [at, setAt] = useState(0);
-  const [view, setView] = useState<'question' | 'review'>('question');
+  const [flags, setFlags] = useState<ReadonlySet<string>>(() => new Set(attempt.flags));
   const [closed, setClosed] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ kind: 'hand-in' } | { kind: 'leave'; to: string } | null>(null);
-  const [handingIn, setHandingIn] = useState(false);
-  // TP-08: the camera's picture, shown to the taker and drawn into each snapshot.
-  const cameraView = useRef<HTMLVideoElement>(null);
-  const proctor = useProctor(attempt, cameraView, setClosed);
-  const p = attempt.proctoring;
-  const readKey = `lms-attempt-${attempt.submissionId}-read`;
-  const read: string[] = JSON.parse(useStored(readKey) ?? '[]');
-  const message = proctor.messages.findLast((m) => !read.includes(m.id)) ?? null;
-  const [seenWarnings, setSeenWarnings] = useState(attempt.warnings);
   const timers = useRef(new Map<string, number>());
   const latest = useRef(new Map<string, Payload>());
   const spent = useRef(new Map<string, number>());
-  const shownAt = useRef<{ itemId: string; at: number } | null>(null);
   const online = useSyncExternalStore(
     onlineEvents,
     () => navigator.onLine,
     () => true,
   );
-  const storedPrefs = useStored('lms-runner-prefs');
-  const prefs: Prefs = storedPrefs ? JSON.parse(storedPrefs) : { size: 0, contrast: false };
-  const setPrefs = (next: Prefs) => writeStore('lms-runner-prefs', JSON.stringify(next));
   const backup = useStored(backupKey);
-
-  const now = useServerSeconds(serverNow);
-  const remaining = now === 0 ? null : new Date(proctor.deadline).getTime() - now * 1000;
-  const section = sections.find((s) => s.id === sectionId) ?? null;
-  const sectionLeft = now === 0 || !section?.closesAt ? null : new Date(section.closesAt).getTime() - now * 1000;
-  const visible = section ? attempt.items.filter((item) => item.sectionId === section.id) : attempt.items;
-  const item: Item | undefined = visible[Math.min(at, visible.length - 1)];
 
   function keepOnDevice(itemId: string, payload: Payload | null) {
     if (attempt.preview) return;
@@ -575,14 +565,6 @@ export function AssessmentRunner({
     if (payload) pending[itemId] = payload;
     else delete pending[itemId];
     writeStore(backupKey, Object.keys(pending).length > 0 ? JSON.stringify(pending) : null);
-  }
-
-  // Seconds on the question shown so far (on the runner's clock), added to what it will send next.
-  function noteTime() {
-    const shown = shownAt.current;
-    if (!shown) return;
-    spent.current.set(shown.itemId, (spent.current.get(shown.itemId) ?? 0) + Math.max(0, now - shown.at));
-    shownAt.current = null;
   }
 
   async function save(itemId: string) {
@@ -626,12 +608,12 @@ export function AssessmentRunner({
     );
   }
 
-  function change(itemId: string, payload: Payload) {
-    setAnswers((a) => ({ ...a, [itemId]: payload }));
-    latest.current.set(itemId, payload);
-    keepOnDevice(itemId, payload);
-    setSaving((s) => ({ ...s, [itemId]: 'saving' }));
-    schedule(itemId, SAVE_AFTER_MS);
+  function change({ id }: { id: string }, payload: Payload) {
+    setAnswers((a) => ({ ...a, [id]: payload }));
+    latest.current.set(id, payload);
+    keepOnDevice(id, payload);
+    setSaving((s) => ({ ...s, [id]: 'saving' }));
+    schedule(id, SAVE_AFTER_MS);
   }
 
   // Saves waiting for their 2 s go now: before handing in, moving section, and when the tab is hidden.
@@ -645,116 +627,42 @@ export function AssessmentRunner({
     );
 
   // Leaving a question sends its time with an unchanged answer too, so time per question adds up (TP-07).
-  function leaveQuestion() {
-    noteTime();
-    if (item && (spent.current.get(item.id) ?? 0) >= 5 && !latest.current.has(item.id)) {
-      latest.current.set(item.id, answers[item.id]);
-      schedule(item.id, 0);
-    }
+  function left({ id }: Item) {
+    if ((spent.current.get(id) ?? 0) < 5 || latest.current.has(id)) return;
+    latest.current.set(id, answers[id]);
+    schedule(id, 0);
   }
 
-  function show(index: number) {
-    leaveQuestion();
-    setNotice(null);
-    setView('question');
-    setAt(index);
+  async function enter(to: string) {
+    if (attempt.preview) return null;
+    const result = await enterSection({ submissionId: attempt.submissionId, sectionId: to });
+    return result.ok ? null : result.message;
   }
 
-  async function moveTo(to: string, index = 0) {
-    leaveQuestion();
-    await flush();
-    const result = attempt.preview
-      ? { ok: true as const }
-      : await enterSection({ submissionId: attempt.submissionId, sectionId: to });
-    if (!result.ok) {
-      setNotice(result.message);
-      router.refresh();
+  async function handIn() {
+    if (attempt.preview) {
+      const graded = await gradePreview({
+        assessmentId: attempt.assessmentId,
+        answers: Object.entries(answers).map(([itemId, answer]) => ({ itemId, answer })),
+      });
+      setClosed(
+        graded.ok
+          ? `Your answers were not kept. They would have got ${graded.data.marks} of ${graded.data.maxMarks} marks${graded.data.toMark > 0 ? `, with ${graded.data.toMark} ${graded.data.toMark === 1 ? 'answer' : 'answers'} left for a person to mark` : ''}.`
+          : graded.message,
+      );
       return;
     }
-    setNotice(null);
-    setSectionId(to);
-    setAt(index);
-    setView('question');
-    router.refresh();
+    const handed = await submitAttempt({ submissionId: attempt.submissionId });
+    writeStore(backupKey, null);
+    // T7b: on a shared computer the browser was signed out; the sign-in page opens as a page load.
+    if (handed.ok) window.location.assign(handed.data.next);
   }
-
-  function requestSection(to: string, index = 0) {
-    if (to === sectionId) return show(index);
-    if (section?.locked) setConfirm({ kind: 'leave', to });
-    else void moveTo(to, index);
-  }
-
-  const toggleFlag = (itemId: string) => {
-    const on = !flags.has(itemId);
-    setFlags((current) => {
-      const next = new Set(current);
-      if (on) next.add(itemId);
-      else next.delete(itemId);
-      return next;
-    });
-    if (!attempt.preview) void flagItem({ submissionId: attempt.submissionId, itemId, flagged: on });
-  };
-
-  // Once only: the Submit button and the timer may both get here.
-  const handing = useRef(false);
-  async function handIn() {
-    if (handing.current) return;
-    handing.current = true;
-    noteTime();
-    await flush();
-    proctor.stop();
-    setHandingIn(true);
-    startTransition(async () => {
-      if (attempt.preview) {
-        const graded = await gradePreview({
-          assessmentId: attempt.assessmentId,
-          answers: Object.entries(answers).map(([itemId, answer]) => ({ itemId, answer })),
-        });
-        setClosed(
-          graded.ok
-            ? `Your answers were not kept. They would have got ${graded.data.marks} of ${graded.data.maxMarks} marks${graded.data.toMark > 0 ? `, with ${graded.data.toMark} ${graded.data.toMark === 1 ? 'answer' : 'answers'} left for a person to mark` : ''}.`
-            : graded.message,
-        );
-        return;
-      }
-      const handed = await submitAttempt({ submissionId: attempt.submissionId });
-      writeStore(backupKey, null);
-      // T7b: on a shared computer the browser was signed out; the sign-in page opens as a page load.
-      if (handed.ok) window.location.assign(handed.data.next);
-    });
-  }
-
-  const timeUp = remaining !== null && remaining <= 0;
-  const onTimeUp = useEffectEvent(() => void handIn());
-  useEffect(() => {
-    if (timeUp) onTimeUp();
-  }, [timeUp]);
-
-  // A timed section that runs out moves on to the next section, or to the review page after the last.
-  const sectionUp = sectionLeft !== null && sectionLeft <= 0;
-  async function openReview() {
-    leaveQuestion();
-    await flush();
-    setView('review');
-    router.refresh();
-  }
-  async function sectionTimeUp() {
-    const next = sections[sections.findIndex((s) => s.id === sectionId) + 1];
-    if (next && next.state !== 'closed') await moveTo(next.id);
-    else await openReview();
-  }
-  const onSectionUp = useEffectEvent(() => void sectionTimeUp());
-  useEffect(() => {
-    if (!sectionUp) return;
-    const timer = window.setTimeout(onSectionUp, 0);
-    return () => window.clearTimeout(timer);
-  }, [sectionUp]);
 
   // Answers this device kept while offline (or before a reload) are sent again once.
   const onBackup = useEffectEvent(() => {
     const pending: Record<string, Payload> = backup ? JSON.parse(backup) : {};
     for (const [itemId, payload] of Object.entries(pending)) {
-      if (attempt.items.some((i) => i.id === itemId)) change(itemId, payload);
+      if (attempt.items.some((i) => i.id === itemId)) change({ id: itemId }, payload);
     }
   });
   const replayed = useRef(false);
@@ -769,10 +677,157 @@ export function AssessmentRunner({
     if (online) onReconnect();
   }, [online]);
 
+  const states = Object.values(saving);
+  return {
+    answers,
+    change,
+    flags,
+    flag: ({ id }, on) => {
+      setFlags((current) => new Set(on ? [...current, id] : [...current].filter((flagged) => flagged !== id)));
+      if (!attempt.preview) void flagItem({ submissionId: attempt.submissionId, itemId: id, flagged: on });
+    },
+    looked: ({ id }, seconds) => spent.current.set(id, (spent.current.get(id) ?? 0) + seconds),
+    left,
+    flush,
+    enter,
+    handIn,
+    refresh: () => router.refresh(),
+    status: !online ? 'offline' : states.includes('error') ? 'error' : states.includes('saving') ? 'saving' : 'saved',
+    isUnsaved: (itemId) => saving[itemId] === 'error',
+    notice,
+    setNotice,
+    closed,
+    setClosed,
+  };
+}
+
+type RunnerProps = {
+  attempt: AttemptDTO;
+  prompts: Record<string, ReactNode>;
+  passages: Record<string, ReactNode>;
+  serverNow: number;
+};
+
+// An attempt our server takes: its page gives the questions, with prompts and passages rendered there, and each answer
+// is saved by a Server Action. No key is ever in `attempt`.
+export function AssessmentRunner(props: RunnerProps) {
+  return <Runner {...props} line={useServerLine(props.attempt)} />;
+}
+
+// TP-07 ("Runner A", M04b decision 5): one question at a time on a page of its own. Sections are tabs (a "no going
+// back" one closes when left, a timed one at its time — whoever keeps the answers decides both); the question map flags
+// questions for review; a review page comes before handing in. The countdown runs on the clock of whoever keeps the
+// answers, and at 0:00 the attempt is handed in.
+export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerProps & { line: Line }) {
+  const router = useRouter();
+  const summary = attempt.path;
+  const sections = attempt.sections;
+  const { answers, flags, closed, notice, setNotice, change } = line;
+  const [sectionId, setSectionId] = useState(attempt.currentSectionId);
+  const [at, setAt] = useState(0);
+  const [view, setView] = useState<'question' | 'review'>('question');
+  const [confirm, setConfirm] = useState<{ kind: 'hand-in' } | { kind: 'leave'; to: string } | null>(null);
+  const [handingIn, setHandingIn] = useState(false);
+  // TP-08: the camera's picture, shown to the taker and drawn into each snapshot.
+  const cameraView = useRef<HTMLVideoElement>(null);
+  const proctor = useProctor(attempt, cameraView, line.setClosed, line.live === undefined);
+  const p = attempt.proctoring;
+  const readKey = `lms-attempt-${attempt.submissionId}-read`;
+  const read: string[] = JSON.parse(useStored(readKey) ?? '[]');
+  const message = proctor.messages.findLast((m) => !read.includes(m.id)) ?? null;
+  const [seenWarnings, setSeenWarnings] = useState(attempt.warnings);
+  const shown = useRef<{ item: Item; at: number } | null>(null);
+  const storedPrefs = useStored('lms-runner-prefs');
+  const prefs: Prefs = storedPrefs ? JSON.parse(storedPrefs) : { size: 0, contrast: false };
+  const setPrefs = (next: Prefs) => writeStore('lms-runner-prefs', JSON.stringify(next));
+
+  const now = useServerSeconds(serverNow);
+  const remaining = now === 0 ? null : new Date((line.live ?? proctor).deadline).getTime() - now * 1000;
+  const section = sections.find((s) => s.id === sectionId) ?? null;
+  const sectionLeft = now === 0 || !section?.closesAt ? null : new Date(section.closesAt).getTime() - now * 1000;
+  const visible = section ? attempt.items.filter((item) => item.sectionId === section.id) : attempt.items;
+  const item: Item | undefined = visible[Math.min(at, visible.length - 1)];
+
+  // Seconds on the question shown so far (on the runner's clock), added to what it will send next.
+  function noteTime() {
+    if (!shown.current) return;
+    line.looked(shown.current.item, Math.max(0, now - shown.current.at));
+    shown.current = null;
+  }
+
+  function leaveQuestion() {
+    noteTime();
+    if (item) line.left?.(item);
+  }
+
+  function show(index: number) {
+    leaveQuestion();
+    setNotice(null);
+    setView('question');
+    setAt(index);
+  }
+
+  async function moveTo(to: string, index = 0) {
+    leaveQuestion();
+    await line.flush();
+    const refused = await line.enter(to);
+    if (refused === null) {
+      setSectionId(to);
+      setAt(index);
+      setView('question');
+    }
+    setNotice(refused);
+    line.refresh();
+  }
+
+  function requestSection(to: string, index = 0) {
+    if (to === sectionId) return show(index);
+    if (section?.locked) setConfirm({ kind: 'leave', to });
+    else void moveTo(to, index);
+  }
+
+  // Once only: the Submit button and the timer may both get here.
+  const handing = useRef(false);
+  async function handIn() {
+    if (handing.current) return;
+    handing.current = true;
+    noteTime();
+    await line.flush();
+    proctor.stop();
+    setHandingIn(true);
+    startTransition(line.handIn);
+  }
+
+  const timeUp = remaining !== null && remaining <= 0;
+  const onTimeUp = useEffectEvent(() => void handIn());
+  useEffect(() => {
+    if (timeUp) onTimeUp();
+  }, [timeUp]);
+
+  // A timed section that runs out moves on to the next section, or to the review page after the last.
+  const sectionUp = sectionLeft !== null && sectionLeft <= 0;
+  async function openReview() {
+    leaveQuestion();
+    await line.flush();
+    setView('review');
+    line.refresh();
+  }
+  async function sectionTimeUp() {
+    const next = sections[sections.findIndex((s) => s.id === sectionId) + 1];
+    if (next && next.state !== 'closed') await moveTo(next.id);
+    else await openReview();
+  }
+  const onSectionUp = useEffectEvent(() => void sectionTimeUp());
+  useEffect(() => {
+    if (!sectionUp) return;
+    const timer = window.setTimeout(onSectionUp, 0);
+    return () => window.clearTimeout(timer);
+  }, [sectionUp]);
+
   // The question now shown starts its clock (once the clock has its first reading).
   const shownId = view === 'question' && now > 0 ? (item?.id ?? null) : null;
   const onShown = useEffectEvent((id: string | null) => {
-    shownAt.current = id ? { itemId: id, at: now } : null;
+    shown.current = id && item ? { item, at: now } : null;
   });
   useEffect(() => {
     onShown(shownId);
@@ -781,7 +836,7 @@ export function AssessmentRunner({
   const hidden = useEffectEvent(() => {
     if (document.visibilityState === 'hidden') {
       noteTime();
-      void flush();
+      void line.flush();
     }
   });
   useEffect(() => {
@@ -794,18 +849,20 @@ export function AssessmentRunner({
     };
   }, []);
 
-  const states = Object.values(saving);
-  const status: { icon: ReactNode; text: string; tone: string } = !online
-    ? {
-        icon: <CloudSlashIcon className="size-4" />,
-        text: 'Offline — answers are kept on this device',
-        tone: 'text-warning',
-      }
-    : states.includes('error')
-      ? { icon: <WarningIcon className="size-4" />, text: 'Not saved — retrying', tone: 'text-warning' }
-      : states.includes('saving')
-        ? { icon: <CircleNotchIcon className="size-4 animate-spin" />, text: 'Saving…', tone: 'text-muted-foreground' }
-        : { icon: <CloudCheckIcon className="size-4" />, text: 'Saved', tone: 'text-success' };
+  const status = {
+    offline: {
+      icon: <CloudSlashIcon className="size-4" />,
+      text: 'Offline — answers are kept on this device',
+      tone: 'text-warning',
+    },
+    error: { icon: <WarningIcon className="size-4" />, text: 'Not saved — retrying', tone: 'text-warning' },
+    saving: {
+      icon: <CircleNotchIcon className="size-4 animate-spin" />,
+      text: 'Saving…',
+      tone: 'text-muted-foreground',
+    },
+    saved: { icon: <CloudCheckIcon className="size-4" />, text: 'Saved', tone: 'text-success' },
+  }[line.status];
   const isDone = (i: Item) => answered(answers[i.id], i);
   const done = attempt.items.filter(isDone).length;
   const flagged = attempt.items.filter((i) => flags.has(i.id)).length;
@@ -1128,7 +1185,7 @@ export function AssessmentRunner({
                 <Button
                   variant={flags.has(item.id) ? 'secondary' : 'outline'}
                   size="sm"
-                  onClick={() => toggleFlag(item.id)}
+                  onClick={() => line.flag(item, !flags.has(item.id))}
                   aria-pressed={flags.has(item.id)}
                 >
                   <FlagIcon weight={flags.has(item.id) ? 'fill' : 'regular'} />
@@ -1144,10 +1201,10 @@ export function AssessmentRunner({
                   item={item}
                   answer={answers[item.id]}
                   assessmentId={attempt.assessmentId}
-                  onChange={(payload) => change(item.id, payload)}
+                  onChange={(payload) => change(item, payload)}
                 />
               )}
-              {saving[item.id] === 'error' && (
+              {line.isUnsaved(item.id) && (
                 <p className="text-warning flex items-center gap-1.5 text-xs font-medium">
                   <WarningIcon className="size-3.5" /> Not saved — retrying.
                 </p>
@@ -1173,7 +1230,7 @@ export function AssessmentRunner({
                     variant="ghost"
                     size="sm"
                     disabled={!answered(answers[item.id], item)}
-                    onClick={() => change(item.id, emptyOf(item))}
+                    onClick={() => change(item, emptyOf(item))}
                   >
                     Clear answer
                   </Button>
@@ -1201,7 +1258,7 @@ export function AssessmentRunner({
                 submissionId={attempt.submissionId}
                 languages={attempt.languages}
                 cooldownSec={attempt.runCooldownSec}
-                onChange={(payload) => change(item.id, payload)}
+                onChange={(payload) => change(item, payload)}
               />
             )}
           </div>
