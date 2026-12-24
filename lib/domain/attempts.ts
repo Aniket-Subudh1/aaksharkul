@@ -162,6 +162,15 @@ export function windowsFor(
   return [{ opensAt: test.opensAt, closesAt: test.closesAt, lateUntil: test.lateUntil, chanceId: null }, ...chances];
 }
 
+// The same windows with a person's extra minutes after their ends: someone who began in time may still be writing then
+// (M20c), and goes on with another device.
+export const lengthened = (windows: readonly TestWindow[], extraMin: number): TestWindow[] =>
+  windows.map((w) => ({
+    ...w,
+    closesAt: new Date((w.lateUntil ?? w.closesAt).getTime() + extraMin * 60_000),
+    lateUntil: null,
+  }));
+
 export type Standing =
   | { state: 'open'; window: TestWindow; attemptNo: number }
   | { state: 'used'; window: TestWindow }

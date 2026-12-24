@@ -32,7 +32,7 @@ import {
 import { toStudentItem, type AnyItem, type StudentItem } from '@/lib/data/questions';
 import { correctText, figuresOf, givenText, rulesOf, type ResultFigures, type ResultRules } from '@/lib/data/results';
 import { getSettings } from '@/lib/data/settings';
-import { readPack } from '@/lib/data/sittings';
+import { awaitsSittings, readPack } from '@/lib/data/sittings';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
@@ -42,9 +42,11 @@ import { rubricTotal } from '@/lib/domain/grading';
 import { AppError } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { aiConfigured } from '@/lib/integrations/ai';
+import { hasEdge } from '@/lib/integrations/edge';
 import {
   countedAttempt,
   countedScore,
+  lengthened,
   sectionStanding,
   standing,
   startCheck,
@@ -1022,6 +1024,11 @@ export type AssessmentPage =
       chance: { opensAt: Date; closesAt: Date } | null;
       // TP-07: extra minutes this person was given.
       extraMin: number;
+      // M20c (EXM-02): where this person's next attempt is taken at the edge. `key` names all that the ticket for it
+      // depends on: a device that holds one asks again only when this has changed.
+      sitting: { key: string; opensAt: Date } | null;
+      // Hand-ins of this test are still being brought in from the edge.
+      awaited: boolean;
       attempts: {
         attemptNo: number;
         status: 'in_progress' | 'submitted' | 'graded';
@@ -1063,12 +1070,12 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
     (s) => s.status === 'in_progress' && now.getTime() <= s.deadlineAt.getTime() + SAVE_GRACE_MS,
   );
   // M20b (TST-06): where they stand by the test's own time and any second chance that names them.
-  const where = standing(
-    windowsOf(doc, { id: viewerId, groupIds: viewer.membership?.groupIds ?? [] }, chanceOnly),
-    now,
-    mine.map((s) => ({ chanceId: s.chanceId ? String(s.chanceId) : null })),
-    doc.attemptsAllowed,
-  );
+  const windows = windowsOf(doc, { id: viewerId, groupIds: viewer.membership?.groupIds ?? [] }, chanceOnly);
+  const made = mine.map((s) => ({ chanceId: s.chanceId ? String(s.chanceId) : null }));
+  const where = standing(windows, now, made, doc.attemptsAllowed);
+  const extraMin = doc.extraTime.find((entry) => String(entry.userId) === viewerId)?.minutes ?? 0;
+  // As `sittingTicket` has it.
+  const atEdge = standing(lengthened(windows, extraMin), now, made, doc.attemptsAllowed);
   const check = startCheck(where, running);
   const assessment = toStudentAssessment(doc);
   // TP-11: the counted attempt's marks once the results are published — or, with the "at once" rule, as soon as it is
@@ -1154,7 +1161,23 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
       where.state !== 'closed' && where.window.chanceId !== null && where.state !== 'used'
         ? { opensAt: where.window.opensAt, closesAt: where.window.closesAt }
         : null,
-    extraMin: doc.extraTime.find((entry) => String(entry.userId) === viewerId)?.minutes ?? 0,
+    extraMin,
+    sitting:
+      doc.pack && hasEdge() && given && !running && (atEdge.state === 'open' || atEdge.state === 'upcoming')
+        ? {
+            key: [
+              viewerId,
+              mine.length,
+              atEdge.window.chanceId,
+              atEdge.window.closesAt.getTime(),
+              doc.pack.sha256,
+              doc.pack.pool,
+              rules.release,
+            ].join(),
+            opensAt: atEdge.window.opensAt,
+          }
+        : null,
+    awaited: awaitsSittings(doc),
     attempts: mine.map((s) => ({
       attemptNo: s.attemptNo,
       status: s.status,

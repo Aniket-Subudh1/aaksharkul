@@ -111,6 +111,7 @@ export function FormDialog({
   successMessage,
   submitVariant,
   newWindow,
+  onOpened,
   unsaved = false,
   onDiscard,
   children,
@@ -132,8 +133,10 @@ export function FormDialog({
   submitLabel: string;
   successMessage: string;
   submitVariant?: 'default' | 'destructive';
-  // The name of the window the action's `next` opens in (ActionForm); this page then stays, read again.
+  // The name of the window the action's `next` opens in (ActionForm); this page then stays, read again unless `onOpened`
+  // says what it does instead.
   newWindow?: string;
+  onOpened?: () => void;
   // What the caller holds besides the form's own boxes (people in a list, files): whether there is any, and its end.
   unsaved?: boolean;
   onDiscard?: () => void;
@@ -254,7 +257,8 @@ export function FormDialog({
                 const next = nextOf(data);
                 setTimeout(() => {
                   close();
-                  if (newWindow) router.refresh();
+                  if (onOpened) onOpened();
+                  else if (newWindow) router.refresh();
                   else if (next) router.push(next);
                 }, SUCCESS_MS);
               }}

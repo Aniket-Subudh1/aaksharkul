@@ -27,7 +27,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. T8 begun 25 Dec 2026: the server knows Cloudflare; next, the owner's settings and the main site's record (M19b §13). Left: the rest of T8, and T11 (the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
-| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; no student's test uses any of it yet. T6 (the student's page) begun the same day; it goes live after M19b T8 (Q7) |
+| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) built the same day. Without the edge service's settings every test is taken as before; it goes live after M19b T8 (Q7). T7 (the teacher's counts and minutes) is next |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -92,9 +92,9 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20b T9 | The mock-ups (https://claude.ai/artifact/DVY8CGhv1YokTdCiWGAQLF): A, the three card pictures; B, a shorter picture strip on a phone at sign-up step 3; C, the teacher's Home with counts to mark, results to publish and a chart; D, M20b-A3; E, M20b Q8; F, the menu keeps its built words | @owner | Settled 20 Dec 2026: "continue building those", taken as yes to A to F, as drawn | — |
 | M20b Q9 | "Results published" and "Due soon" are listed under quizzes, so the filter on Notifications leaves them out where there are only tests | @dev | Done in T10: both are listed under quizzes and tests (`NOTICE_MODULES`) | — |
 | M20b Q10 | A test's lobby: Start sits under the device check, off the first screen on a phone and, for a coding test, on a laptop; the tick box "I have read the rules" stands open beside it (UX-21, UX-01). Show the test and Start first, the device check under them? | @owner | Settled 22 Dec 2026: yes. The test and Start first, its rules under them, then the device check; Start opens a window with the clock, the rules that can cost time or marks, and the tick box. Built the same day | — |
-| M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit (T4 is built this way; another answer changes one line); as written; 30 days | M20c T6 |
+| M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Settled 25 Dec 2026 with the plan: only quizzes with a time limit (30 minutes unless the teacher takes it away); as written; 30 days | — |
 | M20c Q6 | ₹0.01 is the mark for a sitting of 60 saves; a test of 200 questions with a save each costs about ₹0.02. Keep the mark for 60 saves? | @owner | Yes; a longer test costs in proportion | M20c T8 |
-| M20c Q7 | The edge service is on the main site's host, whose traffic does not go through Cloudflare yet. The domain is in the right Cloudflare account since 24 Dec 2026; M19b T8 is not done | @owner | Do M19b T8 before M20c T6, when a browser first reaches the service | M20c T6, T7 |
+| M20c Q7 | The edge service is on the main site's host, whose traffic goes through Cloudflare only once M19b T8 is done | @owner | T6 and T7 are built and tested on Cloudflare's local runtime; M19b T8 comes before the service goes live | M20c going live |
 | M20c Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |
 | M20c Q9 | Ordering and matching questions saved before 24 Dec 2026 keep ids that count up in the order they were written, so their answer can be read from a page's code. Saving a question again gives it new ids. Give every old one new ids with a one-time script? | @owner | Not while the test server holds only trial questions: open and save the few that matter. Before a customer's old questions are brought in, yes | — |
 | M20c Q10–Q13 | A line in the activity log for each hand-in; what the student app does with a test at the edge until it is updated; a message to those writing; the size of the proof | @owner | Settled 25 Dec 2026: none; it sends the student to the browser; to everyone, with no list of single students; 5,000 first, then 50,000, asked for again | — |
@@ -2597,3 +2597,41 @@ Found while the runner was split: a fault in every test taken through our server
 - The other six browser tests that take a test → passed. Three of them failed at sign-in when they were started at the same moment on a fresh database, each asking for a code for the same teacher; one after another they passed.
 - By hand, in a browser script not kept: a test of two sections, the first with no going back and the second with one minute; it moved on, closed the first and ran the second's clock.
 - `npx tsc --noEmit` and `npx eslint` on the three files → clean.
+
+### 2026-12-25 · M20c/T6, taken at the edge · Claude Code
+
+The student's side of a test at the edge: getting ready, starting, taking and handing in, with our server needed only to get ready.
+
+**Created**
+- New, the page: `app/(attempt)/take/page.tsx`, `app/(attempt)/take/take.tsx` (the line to the service and the test's page); `components/edge-sitting.tsx` (the kit kept on the device; the lobby's Start, Continue and "Handed in at"); `components/forget-tests.tsx` (a sign-in screen clears what was kept).
+- Changed, the page: `components/{assessment-overview,assessment-runner,test-lobby,form-dialog,auth-screen}.tsx`; `proxy.ts` (`/take` opens signed out); `next.config.ts` (its cache tag); `app/api/address/icon/route.ts` (kept for a day).
+- Changed, the server: `app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions.ts` (`sittingTicket` gives the whole `Kit`; `startAttempt` refuses a packed test; `leaveSharedComputer`); `lib/data/{assessments,sittings}.ts`, `lib/schemas/sitting.ts`, `lib/domain/attempts.ts` (`lengthened`), `lib/integrations/edge.ts` (`sittingAddress`), `lib/env.ts` (`EDGE_QUEUE_API`).
+- The student app: `app/api/mobile/v1/assessments/[assessmentId]/ticket/route.ts` (new), `…/route.ts` (`sitting`), `…/attempts/route.ts`, `lib/mobile/shapes.ts` (`inBrowser`). Its contract is in M20c §8.2 for the app's maintainer.
+- Tests: `tests/e2e/{fake-edge,take}.ts` and `tests/e2e/sitting.spec.ts` (new); `playwright.config.ts`; `tests/e2e/{assessments,results,tests,edge}.spec.ts`; `tests/integration/{sittings,proxy}.test.ts`; `lib/domain/attempts.test.ts`, `lib/integrations/edge.test.ts`.
+- Documents: M20c §3, §7, §8.2, §15, §19 (Q4 settled); 02 §4, §6.5, §12.5; 03 §4.3, §6.4, §7.4, §8.2; this file.
+
+**Found on the way and put right**
+- The lobby's connection check asked for a picture that was deleted with the brand change of 16 Dec, so each check loaded our "Page not found". It asks for one that is there.
+- For a test at the edge the same check asked our server again whenever a device came back online. It now measures the way to the page the test is taken on.
+- A ticket kept on a shared computer was still there for the next student. Every sign-in screen clears it.
+
+**Not done**
+- J4, a student taken out of a test after getting ready: the room is told in T7. Until then such a ticket works.
+- What a teacher sees of who has started reads the database, which hears of a sitting only when it is handed in: T7.
+- Two minutes without a connection (AC-M20c-04), our server stopped for five (AC-M20c-08) and starts by the thousand are T8's, on the deployed service. Here the connection was gone for some seconds, and our server was refused to the device and not stopped.
+
+**Assumptions**
+- A course's quiz has a time limit of 30 minutes unless its teacher takes it away, so once the edge service is set up most quizzes are taken there (Q3).
+- Where marks show at once, the page says "in about a minute" in place of J1's last words.
+
+**Open questions** — none new. M20c Q4 is settled with the plan the owner approved.
+
+**Verification**
+- `npx vitest run --project unit` → 1,255 passed. `npm run test:edge` → 19 passed. `npm run typecheck` → clean; `npx eslint` → no error, the two known warnings; `npx prettier --check` on the changed files → clean.
+- Integration: `sittings` → 28 passed; `proxy`, `assessments`, `tests`, `series`, `build-and-preview`, `results`, `pack` → 76 passed; `mobile-routes` → passed. The rest of the integration suite was not run: nothing it covers changed.
+- `npm run build:e2e` and `npm run check:bundle` → exit 0; 409 files, no answer key and no secret.
+- Browser: `sitting.spec.ts` (3), `auth.spec.ts`, `door.spec.ts` → 12 passed on the last build. `tests`, `results`, `assessments` and `edge` passed on the build before `forget-tests.tsx` was added. In `sitting.spec.ts` every request to our server between "Ready" and the hand-in is refused, and one is a failure.
+- `ux.spec.ts`: every role passed. The teacher's failed first, on a database filled with the hand-ins of earlier runs, and passed on a fresh one. What it found then is older than this task and stands: with a hand-in to mark, the marking page opens for writing (UX-01) and scrolls (UX-22); "… to grade" in a course's list of assessments is 16 px high on a phone (UX-30), put right in T7.
+- To see that the tests can fail, twelve rules of the server's part were broken on copies: 9 were caught, one is held by the browser test only, and two slipped through (a key without the person; the edge offered while an attempt runs here). A test was added for each, and both were then caught.
+- Looked at on 360 px and 1366 px: the lobby, the open test, saved, no connection, going on with another device, handed in.
+- Not run on the deployed service: it is not deployed.

@@ -70,7 +70,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   │   ├── catalog · meetings · notifications · profile · reports · results · tests
 │   │   ├── admin/…              workspace administration (becomes people, settings and structure in M19–M24)
 │   │   └── actions.ts · error.tsx · layout.tsx
-│   ├── (attempt)/               a quiz or test being taken, full screen
+│   ├── (attempt)/               a quiz or test being taken, full screen; take/ is the page of one taken at the edge
 │   ├── (room)/                  a live class or meeting, full screen; m/[token] for a meeting guest
 │   ├── (platform)/platform/…    the superadmin console (M19)
 │   ├── (public)/…               course pages, the marketplace, a workspace's page (M21)
@@ -253,6 +253,8 @@ Cloudflare's CDN does not charge for traffic, so whatever it serves costs nothin
 | Pages that are the same for everyone: the store, a course's page, a workspace's page (M21); a workspace's site (M25) | Built as static pages, with no read of a cookie or a header while rendering | By the deploy; by tag when their data changes (M21) |
 | Video pieces and files (M22) | R2 behind the CDN, the link checked at the edge | With the file |
 | A test's paper, locked (M20c) | Packed once into R2, named by its contents | Never: a changed paper has a new name |
+| The page a test at the edge is taken on, `/take` (M20c) | One static page for everyone; the test is named after the `#`. `Cache-Tag: deploy` from `next.config.ts` | By the deploy |
+| A school's tab icon (M20c) | `/api/address/icon` sends on to it, with `max-age` of a day | After a day |
 
 Rules:
 
@@ -514,7 +516,7 @@ A workspace's address is free and finds it by host (§8.5, D18). With the paid a
 
 ### 12.5 A test being taken (M20c)
 
-An objective test is started, answered and handed in on Cloudflare (D28). Publishing packs the paper, without keys, into R2 (`packPaper`); the student's page downloads it, locked, and gets a signed ticket from the origin, which checks who they are as today. At the start the device connects to a Durable Object of its own, which gives the paper's key and the questions this student draws from a bank, keeps the clock, stores each save and answers "saved" only then. A hand-in, by the student or by the object's alarm at the deadline, seals the sheet into R2 and puts a notice on a queue. The job worker (`ingestSittings`) pulls a hundred notices at a time, marks the sheets with the pure functions of `lib/domain` against the paper each one names, and writes the attempts as our own server would have left them, under the ids their tickets gave them, so a notice that comes twice is written once. A test's results wait until every sheet its room counts is here (`assessments.pack.settledAt`), and a sheet the queue lost is fetched from the bucket. Neither the web processes nor the database take part while the test runs; answer keys never leave the origin. A test with a coding question or a file to hand in, a proctored test, and a course's quiz without a time limit keep the origin's path (`sitsAtEdge`, `lib/domain/pack.ts`).
+An objective test is started, answered and handed in on Cloudflare (D28). Publishing packs the paper, without keys, into R2 (`packPaper`); the student's page downloads it, locked, and gets a signed ticket from the origin, which checks who they are as today; both are kept on the device. The test runs on `/take`, a page Cloudflare keeps, so from then on the origin is not needed. At the start the device connects to a Durable Object of its own, which gives the paper's key and the questions this student draws from a bank, keeps the clock, stores each save and answers "saved" only then. A hand-in, by the student or by the object's alarm at the deadline, seals the sheet into R2 and puts a notice on a queue. The job worker (`ingestSittings`) pulls a hundred notices at a time, marks the sheets with the pure functions of `lib/domain` against the paper each one names, and writes the attempts as our own server would have left them, under the ids their tickets gave them, so a notice that comes twice is written once. A test's results wait until every sheet its room counts is here (`assessments.pack.settledAt`), and a sheet the queue lost is fetched from the bucket. Neither the web processes nor the database take part while the test runs; answer keys never leave the origin. A test with a coding question or a file to hand in, a proctored test, and a course's quiz without a time limit keep the origin's path (`sitsAtEdge`, `lib/domain/pack.ts`).
 
 ### 12.6 A learner's code (M20d)
 

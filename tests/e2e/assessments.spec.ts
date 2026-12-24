@@ -94,6 +94,20 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
   await expect(faculty.getByText('3 questions · 10 marks', { exact: true })).toBeVisible();
   await expect(faculty.getByText('Every question has a course outcome')).toBeVisible();
 
+  // A course's quiz without a time limit is taken through our server; one with a limit, at the edge (sitting.spec.ts).
+  await faculty.getByRole('tab', { name: 'Settings' }).click();
+  await faculty
+    .locator('section')
+    .filter({ has: faculty.getByRole('heading', { name: 'Settings', exact: true }) })
+    .getByRole('link', { name: 'Edit' })
+    .click();
+  const limits = faculty.getByRole('dialog', { name: 'Settings' });
+  await limits.getByRole('button', { name: 'Next' }).click();
+  await limits.getByLabel('Time limit').fill('');
+  await limits.getByRole('button', { name: 'Save changes' }).click();
+  await expect(limits).toBeHidden();
+  await expect(faculty.getByText(/^Opens .* · no time limit · 1 attempt$/)).toBeVisible();
+
   await faculty.getByRole('button', { name: 'Publish' }).click();
   await faculty.getByRole('alertdialog').getByRole('button', { name: 'Publish' }).click();
   await expect(faculty.getByRole('link', { name: /Hand-ins/ })).toBeVisible();
@@ -139,7 +153,7 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
     }
   }
   await expect(student.getByRole('heading', { name: 'Review before you hand in' })).toBeVisible();
-  await expect(student.getByText('Offline — answers are kept on this device')).toBeVisible();
+  await expect(student.getByText('No connection. Your answers are kept on this device.')).toBeVisible();
   const kept = await student.evaluate(() =>
     Object.entries(localStorage).flatMap(([key, value]) =>
       /^lms-attempt-[a-f\d]{24}$/.test(key) ? Object.keys(JSON.parse(value)) : [],

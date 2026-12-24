@@ -52,7 +52,7 @@ import {
 } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { FileUpload } from '@/components/file-upload';
 import { RichTextEditor } from '@/components/rich-text-editor';
-import { openCamera, reachesServer, useServerSeconds } from '@/components/test-lobby';
+import { openCamera, reachesServer, ThisDevice, useServerSeconds } from '@/components/test-lobby';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -84,8 +84,8 @@ import { formatClock, formatTime, ITEM_LABEL, ordinal } from '@/lib/format';
 import { PROCTOR_LIMITS, type ReportedEvent, type RunStatus } from '@/lib/schemas/assessment';
 import { RichTextDoc } from '@/lib/schemas/common';
 
-type Payload = Extract<Parameters<typeof saveAnswer>[0], { answer: unknown }>['answer'];
-type Item = AttemptDTO['items'][number];
+export type Payload = Extract<Parameters<typeof saveAnswer>[0], { answer: unknown }>['answer'];
+export type Item = AttemptDTO['items'][number];
 type Section = AttemptDTO['sections'][number];
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 type Prefs = { size: number; contrast: boolean };
@@ -108,7 +108,7 @@ const CodeEditor = dynamic(() => import('@/components/code-editor').then((m) => 
 });
 
 // TP-09: a code question starts in its first language, with that language's starter.
-const starterOf = (item: Item, language: string) =>
+const starterOf = (item: Pick<Item, 'code'>, language: string) =>
   item.code?.starter.find((starter) => starter.language === language)?.source ?? '';
 
 // What the person has saved, as the runner sends it back (a written answer is the editor's JSON string).
@@ -120,7 +120,7 @@ function payloadOf(item: Item, saved: AnswerValue): Payload {
   return saved;
 }
 
-function emptyOf(item: Item): Payload {
+export function emptyOf(item: Pick<Item, 'type' | 'code'>): Payload {
   switch (item.type) {
     case 'mcq':
       return { type: 'mcq', optionId: null };
@@ -173,7 +173,7 @@ function answered(p: Payload, item: Item): boolean {
 
 // TP-07: this device keeps answers not yet sent (a lost connection, a reload while offline) and the reading
 // preferences. A browser that refuses storage (some private windows) keeps them only in memory: `null` here.
-function deviceStorage(): Storage | null {
+export function deviceStorage(): Storage | null {
   try {
     return window.localStorage;
   } catch {
@@ -194,7 +194,7 @@ const watchStore = (notify: () => void) => {
     window.removeEventListener('storage', notify);
   };
 };
-function writeStore(key: string, value: string | null) {
+export function writeStore(key: string, value: string | null) {
   const storage = deviceStorage();
   if (!storage) return;
   if (value === null) storage.removeItem(key);
@@ -539,8 +539,9 @@ export type Line = {
   // What the page says instead of the test once it is over.
   closed: string | null;
   setClosed: (message: string) => void;
-  // At the edge, where no beat brings them.
-  live?: { deadline: Date };
+  // At the edge: the deadline, which no beat of ours brings; the question to open on; and for a question answered on
+  // another device meanwhile, a number that goes up, so that its boxes are drawn again.
+  live?: { deadline: Date; openOn: string | null; redrawn: Readonly<Record<string, number>> };
 };
 
 // Each answer saves 2 s after its last change and retries until saved, kept on this device while offline; the seconds
@@ -760,7 +761,13 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
   const sections = attempt.sections;
   const { answers, flags, closed, notice, setNotice, change } = line;
   const [sectionId, setSectionId] = useState(attempt.currentSectionId);
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState(() => {
+    const here = attempt.items.filter((i) => sections.length === 0 || i.sectionId === attempt.currentSectionId);
+    return Math.max(
+      0,
+      here.findIndex((i) => i.id === line.live?.openOn),
+    );
+  });
   const [view, setView] = useState<'question' | 'review'>('question');
   const [confirm, setConfirm] = useState<{ kind: 'hand-in' } | { kind: 'leave'; to: string } | null>(null);
   const [handingIn, setHandingIn] = useState(false);
@@ -888,7 +895,7 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
   const status = {
     offline: {
       icon: <CloudSlashIcon className="size-4" />,
-      text: 'Offline — answers are kept on this device',
+      text: 'No connection. Your answers are kept on this device.',
       tone: 'text-warning',
     },
     error: { icon: <WarningIcon className="size-4" />, text: 'Not saved — retrying', tone: 'text-warning' },
@@ -959,7 +966,8 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
     >
       <header className="bg-card sticky top-0 z-10 flex h-14 items-center gap-2 border-b px-3 sm:h-16 sm:gap-3 sm:px-6">
         <Button asChild variant="ghost" size="icon-sm" aria-label="Back to the test's page (the timer keeps running)">
-          <Link href={summary}>
+          {/* At the edge our server is asked for nothing while the test is taken (AC-M20c-01). */}
+          <Link href={summary} prefetch={line.live ? false : undefined}>
             <ArrowLeftIcon />
           </Link>
         </Button>
@@ -987,11 +995,11 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
           </span>
         )}
         <span
-          className={cn('hidden items-center gap-1.5 text-xs font-medium md:inline-flex', status.tone)}
+          className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs font-medium', status.tone)}
           aria-live="polite"
         >
           {status.icon}
-          {status.text}
+          <span className="max-md:sr-only">{status.text}</span>
         </span>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -1063,6 +1071,14 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
         </nav>
       )}
 
+      {line.status === 'offline' && (
+        <p className="bg-warning/10 text-warning flex items-center justify-center gap-2 px-4 py-2 text-[0.8125rem] font-medium md:hidden">
+          <CloudSlashIcon className="size-4 shrink-0" />
+          <span>
+            No connection. Your answers are kept on this <ThisDevice />.
+          </span>
+        </p>
+      )}
       {warn && (
         <p
           className="bg-warning/10 text-warning flex items-center justify-center gap-2 px-4 py-2 text-[0.8125rem] font-medium"
@@ -1233,7 +1249,7 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
               </div>
               {!item.code && (
                 <Answer
-                  key={item.id}
+                  key={`${item.id}-${line.live?.redrawn[item.id] ?? 0}`}
                   item={item}
                   answer={answers[item.id]}
                   assessmentId={attempt.assessmentId}

@@ -18,6 +18,11 @@ import {
   sittingTicket,
   startAttempt,
 } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
+import { POST as appStart } from '@/app/api/mobile/v1/assessments/[assessmentId]/attempts/route';
+import { GET as appLobby } from '@/app/api/mobile/v1/assessments/[assessmentId]/route';
+import { POST as appTicket } from '@/app/api/mobile/v1/assessments/[assessmentId]/ticket/route';
+import { getAssessmentPage as pageOf } from '@/lib/data/assessments';
+import { loadViewer } from '@/lib/auth/session';
 import { handInAttempts } from '@/lib/data/attempts';
 import { withPapers, type PaperItem } from '@/lib/data/papers';
 import { toStudentItem } from '@/lib/data/questions';
@@ -47,9 +52,19 @@ import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Paper } from '@/lib/models/paper';
 import { Submission } from '@/lib/models/submission';
+import { startMobileSession } from '@/lib/mobile/session';
 import { computeQueue, redis } from '@/lib/queue';
 import type { Answer } from '@/lib/schemas/assessment';
-import { Pack, PaperOrder, Pool, RoomOpening, SealedSheet, type HandIn, type RoomCounts } from '@/lib/schemas/sitting';
+import {
+  Kit,
+  Pack,
+  PaperOrder,
+  Pool,
+  RoomOpening,
+  SealedSheet,
+  type HandIn,
+  type RoomCounts,
+} from '@/lib/schemas/sitting';
 import { withWorkspace } from '@/lib/tenancy';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import { ingestSittings } from '@/worker/jobs/ingest-sittings';
@@ -64,6 +79,7 @@ import {
   signInAs,
   TEST_WORKSPACE_ID,
 } from '../factories';
+import { browser, switchBrowser } from '../next-request';
 
 // M20c T5 (EXM-02, EXM-05): the ticket to a sitting, and hand-ins brought back from the edge. The bucket, the room and
 // the queue are stand-ins that keep what they were given; the service itself is tried in tests/edge, and its rules
@@ -353,7 +369,18 @@ describe('the ticket to a sitting', () => {
     });
     const name = before?.pack?.sha256 ?? '';
     const file = paperFile(first.ticket, name, 'pack');
-    expect(first.pack).toEqual({ url: `https://bucket.test/${file}`, sha256: name, bytes: before?.pack?.bytes });
+    expect(first).toMatchObject({
+      socket: 'wss://edge.test/sit/ws',
+      submissionId: first.ticket.submissionId,
+      notAfter: first.ticket.notAfter,
+      pack: { url: `https://bucket.test/${file}`, sha256: name, bytes: before?.pack?.bytes },
+      title: before?.title,
+      path: `/tests/${aid}`,
+      takerName: student.name,
+      timed: true,
+      shared: false,
+      atOnce: false,
+    });
     expect(await Submission.countDocuments({ assessmentId: aid })).toBe(0);
     expect(await AuditLog.countDocuments({})).toBe(audits);
     expect(await Assessment.findById(aid).lean()).toEqual(before);
@@ -479,18 +506,118 @@ describe('the ticket to a sitting', () => {
   });
 
   it('is not given where our own server takes the test', async () => {
-    const { student, aid } = await standalone([choice('One')]);
+    const { student, aid } = await standalone([choice('One')], { attemptsAllowed: 2 });
     await signInAs(student);
     const none = { ok: true, data: null };
     expect(await sittingTicket({ assessmentId: aid })).toEqual(none);
     await packPaper({ assessmentId: aid });
     Object.assign(env(), NO_EDGE);
     expect(await sittingTicket({ assessmentId: aid })).toEqual(none);
-    Object.assign(env(), EDGE);
-    await ticketFor(aid);
     // An attempt that runs here goes on here.
     await startAttempt({ assessmentId: aid, agree: 'true' });
+    Object.assign(env(), EDGE);
     expect(await sittingTicket({ assessmentId: aid })).toEqual(none);
+    expect(await pageOf(aid)).toMatchObject({ check: 'resume', sitting: null });
+    expect(await startAttempt({ assessmentId: aid, agree: 'true' })).toMatchObject({ ok: true });
+  });
+
+  it('is the only way into a test that is packed', async () => {
+    const { student, aid } = await standalone([choice('One')], { opensAt: soon(-1), closesAt: soon(60) });
+    await signInAs(student);
+    expect(await pageOf(aid)).toMatchObject({ check: 'start', sitting: null });
+    await packPaper({ assessmentId: aid });
+    expect(await startAttempt({ assessmentId: aid, agree: 'true' })).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Reload the page, then start.',
+    });
+    expect(await Submission.countDocuments({ assessmentId: aid })).toBe(0);
+    Object.assign(env(), NO_EDGE);
+    expect(await pageOf(aid)).toMatchObject({ check: 'start', sitting: null });
+  });
+
+  it('is asked for again by a device only when something it depends on has changed', async () => {
+    const [opensAt, closesAt] = [soon(-1), soon(60)];
+    const { student, aid } = await standalone([choice('One')], { opensAt, closesAt, attemptsAllowed: 2 });
+    await packPaper({ assessmentId: aid });
+    const keyNow = async () => {
+      const page = await pageOf(aid);
+      return page.view === 'student' && page.sitting ? page.sitting.key : null;
+    };
+    // On a computer two students share, neither goes on with what was kept for the other.
+    await signInAs(await makeUser());
+    const seen = [await keyNow()];
+    await signInAs(student);
+    expect(await pageOf(aid)).toMatchObject({ sitting: { opensAt }, awaited: true });
+    seen.push(await keyNow());
+    expect(await keyNow()).toBe(seen[1]);
+    for (const change of [
+      { closesAt: soon(90) },
+      { extraTime: [{ userId: student._id, minutes: 5 }] },
+      { results: { release: 'instant' } },
+    ]) {
+      await Assessment.updateOne({ _id: aid }, { $set: change });
+      seen.push(await keyNow());
+    }
+    expect((await ticketFor(aid)).atOnce).toBe(true);
+    seal({ aid, studentId: String(student._id), submissionId: (await ticketFor(aid)).submissionId });
+    await ingestSittings(new Date());
+    seen.push(await keyNow());
+    expect(new Set(seen)).toHaveLength(seen.length);
+    expect(seen).not.toContain(null);
+    // Nothing is left to begin, and nobody else is shown a way in.
+    await Assessment.updateOne({ _id: aid }, { $set: { attemptsAllowed: 1 } });
+    await signInAs(student);
+    expect(await keyNow()).toBeNull();
+    await Assessment.updateOne({ _id: aid }, { $set: { closesAt: soon(-20), extraTime: [] } });
+    await signInAs(await makeUser());
+    expect(await keyNow()).toBeNull();
+  });
+
+  // The student app takes such a test in the browser until it knows the way itself, with the ticket.
+  it('is given to the student app, which is told where the test is taken until it asks', async () => {
+    const opensAt = soon(60);
+    const { student, aid } = await standalone([choice('One')], { opensAt, closesAt: soon(120) });
+    await packPaper({ assessmentId: aid });
+    const { _id, sessionVersion } = student;
+    const viewer = await loadViewer(String(_id), sessionVersion, { ws: TEST_WORKSPACE_ID, learner: true });
+    if (!viewer) throw new Error('no viewer');
+    const { token } = await startMobileSession({ id: String(_id), sessionVersion }, viewer);
+    const app = <T>(
+      route: (request: Request, context: { params: Promise<{ assessmentId: string }> }) => T,
+      body = {},
+    ) => {
+      switchBrowser(new Map());
+      browser.authorization = `Bearer ${token}`;
+      const request = new Request('http://localhost/api/mobile/v1', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return route(request, { params: Promise.resolve({ assessmentId: aid }) });
+    };
+    const where = expect.stringMatching(
+      new RegExp(`Take this test in your browser: http://[a-z0-9-]+\\.localhost:3000/tests/${aid}$`),
+    );
+    expect(await (await app(appLobby)).json()).toMatchObject({
+      check: { action: 'none', reason: where },
+      sitting: { opensAt: opensAt.toISOString() },
+    });
+    await Assessment.updateOne({ _id: aid }, { $set: { opensAt: soon(-1) } });
+    expect(await (await app(appLobby)).json()).toMatchObject({ check: { action: 'none', reason: where } });
+    const refused = await app(appStart, { agree: true });
+    expect([refused.status, await refused.json()]).toEqual([409, { code: 'CLOSED', message: where }]);
+    const given = await app(appTicket);
+    expect(given.status).toBe(200);
+    expect(Kit.parse(await given.json())).toMatchObject({ submissionId: expect.any(String), path: `/tests/${aid}` });
+
+    // Where our server takes it, the app starts as before and there is no ticket.
+    Object.assign(env(), NO_EDGE);
+    expect(await (await app(appLobby)).json()).toMatchObject({
+      check: { action: 'start', reason: null },
+      sitting: null,
+    });
+    expect((await app(appTicket)).status).toBe(409);
+    expect((await app(appStart, { agree: true })).status).toBe(200);
   });
 });
 
@@ -589,9 +716,11 @@ describe('a hand-in from the edge', () => {
     }
     await packPaper({ assessmentId: aid });
 
-    // Through today's actions.
+    // Through today's actions, as where there is no edge.
     await signInAs(student);
+    Object.assign(env(), NO_EDGE);
     expect(await startAttempt({ assessmentId: aid, agree: 'true' })).toMatchObject({ ok: true });
+    Object.assign(env(), EDGE);
     const [{ _id, startedAt, attemptNo, chanceId, paper }] = await withPapers(await attemptsAt(aid));
     const submissionId = String(_id);
     const inSections = Map.groupBy(paper, (item) => (item.sectionId ? String(item.sectionId) : null));

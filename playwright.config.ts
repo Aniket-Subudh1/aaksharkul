@@ -5,6 +5,15 @@ process.loadEnvFile('.env.e2e');
 // M04b (TP-09): the app and the worker run code on tests/e2e/fake-runner.ts, never on a server on the internet. The
 // environment wins over --env-file, so this applies to both.
 process.env.CODE_RUNNER_URL = 'http://localhost:2358';
+// M20c: tests of objective questions are taken at the edge, on tests/e2e/fake-edge.ts, as on the live site.
+Object.assign(process.env, {
+  EDGE_URL: 'http://localhost:2360',
+  EDGE_TICKET_KEY: 'a-key-of-the-browser-tests-and-nothing-else',
+  EDGE_QUEUE_ID: 'hand-ins',
+  EDGE_QUEUE_API: 'http://localhost:2360/accounts',
+  CLOUDFLARE_ACCOUNT_ID: 'browser-tests',
+  CLOUDFLARE_API_TOKEN: 'browser-tests',
+});
 
 // Sandboxes with a preinstalled Chromium of another revision set PW_CHROMIUM_PATH.
 const executablePath = process.env.PW_CHROMIUM_PATH;
@@ -30,6 +39,11 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     { command: 'npx tsx tests/e2e/fake-runner.ts', url: 'http://localhost:2358/languages', timeout: 30_000 },
+    {
+      command: 'npx tsx --env-file=.env.e2e --conditions=react-server tests/e2e/fake-edge.ts',
+      url: 'http://localhost:2360/ready',
+      timeout: 60_000,
+    },
     {
       command: 'npm run start:e2e',
       url: 'http://localhost:3100/login',

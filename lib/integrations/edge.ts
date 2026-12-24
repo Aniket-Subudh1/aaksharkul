@@ -9,7 +9,6 @@ import { HandIn, RoomCounts, type RoomCall, type Ticket } from '@/lib/schemas/si
 // M20c (02 §12.5): the service in `edge/`, where a test is taken, and the queue of Cloudflare's its hand-ins come back
 // on. Only this file knows the service's address or the queue's API
 // (developers.cloudflare.com/queues/configuration/pull-consumers/).
-const QUEUES = 'https://api.cloudflare.com/client/v4/accounts';
 // What one pull and one acknowledgement take at most.
 const BATCH = 100;
 // How long a pulled hand-in is ours: one that is not acknowledged by then is given out again.
@@ -35,6 +34,9 @@ function failed(operation: string, fields: Record<string, unknown>): never {
   log.error('edge request failed', { operation, ...fields });
   throw new AppError('INTEGRATION', 'The test service is not answering. Try again in a minute.');
 }
+
+// Where a device speaks to its sitting.
+export const sittingAddress = () => new URL('/sit/ws', service().url.replace(/^http/, 'ws')).href;
 
 export const ticketOf = (ticket: Ticket) => signTicket(ticket, service().key);
 export const attemptIdOf = (who: Parameters<typeof attemptId>[0]) => attemptId(who, service().key);
@@ -71,7 +73,7 @@ const Answer = z.object({
 
 async function queue<T extends z.ZodType>(operation: 'pull' | 'ack', body: unknown, result: T): Promise<z.output<T>> {
   const { account, queue: id, token } = service();
-  const response = await fetch(`${QUEUES}/${account}/queues/${id}/messages/${operation}`, {
+  const response = await fetch(`${env().EDGE_QUEUE_API}/${account}/queues/${id}/messages/${operation}`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),

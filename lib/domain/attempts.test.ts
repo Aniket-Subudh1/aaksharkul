@@ -5,6 +5,7 @@ import {
   handInDelay,
   isLate,
   lastClose,
+  lengthened,
   planSectionMove,
   sectionDeadline,
   sectionOpen,
@@ -242,6 +243,15 @@ describe('second chances (TST-06)', () => {
     const late = windowsFor({ ...test, lateUntil: on(10, '14:00') }, { id: 'arjun', groupIds: [] });
     expect(standing(late, on(10, '13:30'), none, 1).state).toBe('open');
     expect(standing(late, on(10, '14:00'), none, 1).state).toBe('closed');
+  });
+
+  it('lengthens each window by a person’s minutes, after the time for late hand-ins (M20c)', () => {
+    const late = windowsFor({ ...test, lateUntil: on(10, '14:00') }, { id: 'riya', groupIds: [] });
+    expect(lengthened(late, 20)).toEqual([
+      { opensAt: on(10, '10:00'), closesAt: on(10, '14:20'), lateUntil: null, chanceId: null },
+      { opensAt: on(12, '16:00'), closesAt: on(12, '19:20'), lateUntil: null, chanceId: 'c1' },
+    ]);
+    expect(lengthened(riya, 0)[0].closesAt).toEqual(on(10, '13:00'));
   });
 
   it('ends for the last time with the last chance and the longest extra time', () => {

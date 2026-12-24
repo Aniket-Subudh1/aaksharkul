@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { signInWithPassword } from './sign-in';
+import { handIn, ready, startTest } from './take';
 
 // M04b phase A (TP-01–TP-04). faculty1 (from `npm run db:seed:e2e`) makes a standalone test and shares a link for
 // guests; an outside candidate registers with an email code read from Mailpit, passes the lobby and hands in; the
@@ -111,23 +112,22 @@ test('staff share a standalone test with guests; a guest registers by email code
   await expect(guest.getByText('2 of 2 ready')).toBeVisible({ timeout: 15_000 });
   // A candidate's sidebar has their tests and no dashboard.
   await expect(guest.getByRole('link', { name: 'Dashboard' })).toHaveCount(0);
-  await guest.getByRole('button', { name: 'Start quiz' }).click();
-  await guest
-    .getByRole('dialog')
-    .getByRole('checkbox', { name: /I have read the rules/ })
-    .check();
-  const opened = guest.waitForEvent('popup');
-  await guest.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
-  // The test opens in a tab of its own.
-  guest = await opened;
-  await expect(guest).toHaveURL(/\/tests\/[a-f\d]{24}\/attempt$/);
+  await ready(guest);
+  guest = await startTest(guest, 'quiz');
   await guest.getByText('_total', { exact: true }).click();
   await expect(guest.getByText('Saved', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
-  await guest.getByRole('button', { name: 'Review answers' }).click();
-  await guest.getByRole('button', { name: 'Hand in now' }).click();
-  await guest.getByRole('alertdialog').getByRole('button', { name: 'Hand in' }).click();
+  await handIn(guest);
+  await expect(guest.getByRole('heading', { name: /^Handed in at / })).toBeVisible();
+  // The page of the test says so too, before our server has heard of it and after.
+  await guest.getByRole('link', { name: 'Back to the test' }).click();
   await expect(guest).toHaveURL(/\/tests\/[a-f\d]{24}$/);
-  await expect(guest.getByText('Your answers are handed in.', { exact: false })).toBeVisible();
+  await expect(
+    guest.getByText(/^(Handed in at |Your answers are handed in\.)/).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(async () => {
+    await guest.reload();
+    await expect(guest.getByText('Your answers are handed in.', { exact: false })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 45_000 });
 
   // The owner sees one person joined through the link, and the hand-in.
   await faculty.reload();

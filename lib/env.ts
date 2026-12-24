@@ -72,6 +72,8 @@ const Env = z
     EDGE_URL: z.url().optional(),
     EDGE_TICKET_KEY: z.string().min(32).optional(),
     EDGE_QUEUE_ID: z.string().min(1).optional(),
+    // Cloudflare's own, unless a test stands in for it.
+    EDGE_QUEUE_API: z.url().default('https://api.cloudflare.com/client/v4/accounts'),
     CLOUDFLARE_ACCOUNT_ID: z.string().min(1).optional(),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   })

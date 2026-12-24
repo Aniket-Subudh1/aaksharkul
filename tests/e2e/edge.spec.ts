@@ -70,3 +70,19 @@ for (const [where, one, other] of [
     expect(both.filter((key) => a.frames.get(key) !== b.frames.get(key))).toEqual([]);
   });
 }
+
+// M20c (AC-M20c-08): the page a test is taken on comes from Cloudflare while our server does not answer, so the edge may
+// keep it, and it is the same for everyone.
+test('the page a test is taken on may be kept by the CDN, and is the same for everyone', async ({ browser, page }) => {
+  const student = await signedInPage(browser, 'student01@seed.example.test');
+  const [signedIn, signedOut] = await Promise.all([student.request.get('/take'), page.request.get('/take')]);
+  for (const answer of [signedIn, signedOut]) {
+    expect(answer.status()).toBe(200);
+    expect(answer.headers()).toMatchObject({
+      'cache-control': expect.stringContaining('s-maxage='),
+      'cache-tag': 'deploy',
+    });
+    expect(answer.headers()).not.toHaveProperty('set-cookie');
+  }
+  expect(await signedIn.text()).toBe(await signedOut.text());
+});

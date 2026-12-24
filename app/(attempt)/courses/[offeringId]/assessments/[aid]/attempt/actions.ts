@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import mongoose, { Types } from 'mongoose';
+import { z } from 'zod';
 import { action } from '@/lib/action';
 import { assessmentAccess, requireManage } from '@/lib/auth/access';
 import { session, signOut, type Viewer } from '@/lib/auth/session';
@@ -19,16 +20,17 @@ import { addEngagement } from '@/lib/data/engagement';
 import { runSamples } from '@/lib/data/code';
 import { buildPaper, paperOf, type PaperItem } from '@/lib/data/papers';
 import { getSettings } from '@/lib/data/settings';
+import { rulesOf } from '@/lib/data/results';
 import { giveTicket } from '@/lib/data/sittings';
 import { db, isDuplicateKey } from '@/lib/db';
 import {
   deadlineAt,
+  lengthened,
   planSectionMove,
   sectionOpen,
   standing,
   type SectionRule,
   type Standing,
-  type TestWindow,
 } from '@/lib/domain/attempts';
 import { autoGrade } from '@/lib/domain/grading';
 import { connectionGap, recordEvent, sessionCheck } from '@/lib/domain/proctoring';
@@ -36,6 +38,7 @@ import { assessmentPath } from '@/lib/domain/test-links';
 import { parseKey } from '@/lib/domain/uploads';
 import { AppError } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
+import { hasEdge } from '@/lib/integrations/edge';
 import { Assessment } from '@/lib/models/assessment';
 import { Submission } from '@/lib/models/submission';
 import { limit } from '@/lib/rate-limit';
@@ -73,6 +76,7 @@ async function startOf(viewer: Viewer, assessmentId: string) {
   const assessment = await Assessment.findOne(
     { _id: assessmentId, status: { $ne: 'draft' } },
     {
+      title: 1,
       offeringId: 1,
       ownerIds: 1,
       mode: 1,
@@ -86,6 +90,7 @@ async function startOf(viewer: Viewer, assessmentId: string) {
       sections: 1,
       extraTime: 1,
       chances: 1,
+      results: 1,
       pack: 1,
       updatedAt: 1,
     },
@@ -147,6 +152,8 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
       throw new AppError('CLOSED', `This opens on ${formatDateTime(where.window.opensAt)}.`);
     }
     requireStart(start, where);
+    // M20c: one test is never taken both ways. A page opened before this test was packed still has the old Start.
+    if (assessment.pack && hasEdge()) throw new AppError('CONFLICT', 'Reload the page, then start.');
     if (!agree) throw new AppError('VALIDATION', 'Tick that you have read the rules, then start.');
     const { window } = where;
     const _id = new Types.ObjectId();
@@ -195,16 +202,22 @@ export const startAttempt = action({ input: StartAttempt, can: 'member' }, async
 // begins nothing new by then. Null when the test, or an attempt of theirs that runs, is taken through our server.
 export const sittingTicket = action({ input: AssessmentRef, can: 'member' }, async ({ assessmentId }, viewer) => {
   const start = await startOf(viewer, assessmentId);
-  const { assessment, now, made, running, extraMin, windows } = start;
+  const { offeringId, assessment, now, made, running, extraMin, windows } = start;
   if (running || !assessment.pack) return null;
-  const end = ({ closesAt, lateUntil }: TestWindow) => (lateUntil ?? closesAt).getTime() + extraMin * 60_000;
-  const longer = windows.map((window) => ({ ...window, closesAt: new Date(end(window)), lateUntil: null }));
-  const where = standing(longer, now, made, assessment.attemptsAllowed);
+  const where = standing(lengthened(windows, extraMin), now, made, assessment.attemptsAllowed);
   requireStart(start, where);
   const { chanceId, closesAt } = where.window;
   return giveTicket(
     { workspaceId: await workspaceInScope(), assessmentId, pack: assessment.pack },
     { studentId: viewer.id, attemptNo: made.length + 1, chanceId, closesAt: closesAt.getTime() },
+    {
+      title: assessment.title,
+      path: assessmentPath(offeringId, assessmentId),
+      takerName: viewer.name,
+      timed: typeof assessment.durationMin === 'number',
+      shared: (await session()).shared === true,
+      atOnce: rulesOf(assessment).release === 'instant',
+    },
     now,
     packInMemory,
     papersInMemory(true),
@@ -507,6 +520,11 @@ export const submitAttempt = action({ input: SubmissionRef, can: 'member' }, asy
     return { next: `/login?handed=${handedAt.getTime()}` };
   }
   redirect(assessmentPath(offeringId, String(attempt.assessmentId)));
+});
+
+// M20c: the same for a test handed in at the edge, which our server hears of later than the device does.
+export const leaveSharedComputer = action({ input: z.object({}), can: 'member' }, async () => {
+  if ((await session()).shared) await signOut();
 });
 
 // M20 (SMP-13): whoever manages a test tries it as a student would and sees the marks their answers would get, from

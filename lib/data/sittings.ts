@@ -5,12 +5,20 @@ import { z } from 'zod';
 import { paperFromPack, type PaperPlan, type PaperReader } from '@/lib/data/papers';
 import { lock, unlock } from '@/lib/domain/pack';
 import { paperFile } from '@/lib/domain/sitting';
-import { attemptIdOf, hasEdge, packKeyOf, roomCounts, ticketOf } from '@/lib/integrations/edge';
+import { attemptIdOf, hasEdge, packKeyOf, roomCounts, sittingAddress, ticketOf } from '@/lib/integrations/edge';
 import { presignDownload, readObject } from '@/lib/integrations/storage';
 import type { AssessmentDoc } from '@/lib/models/assessment';
 import { Submission } from '@/lib/models/submission';
 import { objectId } from '@/lib/schemas/common';
-import { Pack, Pool, SITTING_LIMITS, type PaperNames, type PaperOrder, type Ticket } from '@/lib/schemas/sitting';
+import {
+  Pack,
+  Pool,
+  SITTING_LIMITS,
+  type Kit,
+  type PaperNames,
+  type PaperOrder,
+  type Ticket,
+} from '@/lib/schemas/sitting';
 
 // M20c: a test taken at the edge, seen from our side. The worker uses this too, so it imports nothing from next/* or
 // the session.
@@ -52,10 +60,11 @@ const AFTER_MS = 60 * 60_000;
 export async function giveTicket(
   test: InWorkspace & { pack: Packed | null | undefined },
   who: Pick<Ticket, 'studentId' | 'attemptNo' | 'chanceId'> & { closesAt: number },
+  about: Pick<Kit, 'title' | 'path' | 'takerName' | 'timed' | 'shared' | 'atOnce'>,
   now: Date,
   planOf: typeof readPack,
   read: PaperReader,
-) {
+): Promise<Kit | null> {
   const { workspaceId, assessmentId, pack } = test;
   if (!pack || !hasEdge()) return null;
   const { closesAt, ...person } = who;
@@ -65,6 +74,7 @@ export async function giveTicket(
   const order = JSON.stringify(
     paper.map(({ _id, order }) => ({ id: String(_id), order: order ?? null })) satisfies PaperOrder,
   );
+  const notAfter = closesAt + AFTER_MS;
   const [ticket, url, locked] = await Promise.all([
     ticketOf({
       v: 1,
@@ -74,13 +84,17 @@ export async function giveTicket(
       ...person,
       // Our clock and the service's need not agree to the second.
       notBefore: now.getTime() - SITTING_LIMITS.callMs,
-      notAfter: closesAt + AFTER_MS,
+      notAfter,
     }),
     presignDownload(paperFile({ workspaceId, assessmentId }, names.pack, 'pack'), 'paper'),
     lock(order, await packKeyOf(assessmentId, names.pack), new Uint8Array(randomBytes(12))),
   ]);
   return {
+    ...about,
     ticket,
+    socket: sittingAddress(),
+    notAfter,
+    submissionId,
     pack: { url, sha256: names.pack, bytes: pack.bytes },
     order: Buffer.from(locked).toString('base64'),
   };

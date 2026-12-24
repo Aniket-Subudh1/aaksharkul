@@ -27,6 +27,7 @@ import {
 } from '@phosphor-icons/react/ssr';
 import type { Icon } from '@phosphor-icons/react';
 import { startAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
+import { EdgeLobby } from '@/components/edge-sitting';
 import { FormDialog } from '@/components/form-dialog';
 import { RichTextView } from '@/components/rich-text-view';
 import { PageIcon } from '@/components/page-icon';
@@ -52,10 +53,12 @@ export async function AssessmentOverview({ params }: { params: Promise<{ offerin
   const page = await getAssessmentPage(aid);
   if (page.path !== assessmentPath(offeringId ?? null, aid)) notFound();
   if (page.view === 'staff') redirect(`${page.path}/edit`);
-  const { assessment: a, check, attempts, result } = page;
+  const { assessment: a, check, attempts, result, sitting } = page;
   const now = new Date();
   const end = a.lateUntil ?? a.closesAt;
-  const lobby = check === 'start' || check === 'resume' || check === 'not_open';
+  const lobby = sitting !== null || check === 'start' || check === 'resume' || check === 'not_open';
+  const opensCaption = (at: Date) =>
+    `${formatDateTime(at)}${a.durationMin ? ` · ${formatDuration(a.durationMin * 60)} from when you start` : ''}`;
   return (
     <>
       <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
@@ -89,12 +92,27 @@ export async function AssessmentOverview({ params }: { params: Promise<{ offerin
           <div className="grid gap-4 lg:col-start-2 lg:row-start-1">
             <section className="surface grid gap-4 p-5">
               <Facts page={page} />
-              {check === 'not_open' ? (
+              {sitting ? (
+                <EdgeLobby
+                  key={sitting.key}
+                  assessmentId={aid}
+                  sitting={sitting.key}
+                  opensAt={sitting.opensAt.toISOString()}
+                  serverNow={now.getTime()}
+                  caption={opensCaption(sitting.opensAt)}
+                  attemptsLeft={attempts.length + 1 < a.attemptsAllowed}
+                  tab={testTab(aid)}
+                  mode={MODE_LABEL[a.mode].toLowerCase()}
+                  clock={rulesOf(page)[0].text}
+                >
+                  <AgreeToRules page={page} />
+                </EdgeLobby>
+              ) : check === 'not_open' ? (
                 <>
                   <Countdown
                     opensAt={a.opensAt.toISOString()}
                     serverNow={now.getTime()}
-                    caption={`${formatDateTime(a.opensAt)}${a.durationMin ? ` · ${formatDuration(a.durationMin * 60)} from when you start` : ''}`}
+                    caption={opensCaption(a.opensAt)}
                   />
                   <Button size="lg" disabled className="w-full">
                     Start
@@ -119,7 +137,11 @@ export async function AssessmentOverview({ params }: { params: Promise<{ offerin
             <BeforeYouStart page={page} />
           </div>
           <div className="grid gap-4 lg:col-start-1 lg:row-start-1">
-            <DeviceCheck fullscreen={a.proctoring?.fullscreen} camera={a.proctoring?.camera} />
+            <DeviceCheck
+              fullscreen={a.proctoring?.fullscreen}
+              camera={a.proctoring?.camera}
+              atEdge={sitting !== null}
+            />
             {a.instructions && (
               <Section
                 icon={<PageIcon name="plan" className="size-8" />}
@@ -150,7 +172,7 @@ export async function AssessmentOverview({ params }: { params: Promise<{ offerin
               <p className="text-muted-foreground text-[0.8125rem]">
                 {attempts.length > 0
                   ? 'Your answers are handed in. You will see your marks here once they are published.'
-                  : `It closed on ${formatDateTime(end)}.`}
+                  : `It closed on ${formatDateTime(end)}.${page.awaited ? ' If you took it, your answers are in and your result comes when your teacher publishes it.' : ''}`}
               </p>
               {attempts[attempts.length - 1]?.endedBy && (
                 <p className="bg-muted flex items-center gap-2 rounded-md px-3 py-2 text-[0.8125rem]">
@@ -203,8 +225,6 @@ const testTab = (aid: string) => `test-${aid}`;
 function StartDialog({ page }: { page: StudentPage }) {
   const { assessment: a } = page;
   const mode = MODE_LABEL[a.mode].toLowerCase();
-  const [clock, ...rest] = rulesOf(page);
-  const binding = rest.filter((rule) => rule.binds);
   return (
     <FormDialog
       trigger={
@@ -213,13 +233,22 @@ function StartDialog({ page }: { page: StudentPage }) {
         </Button>
       }
       title={`Start the ${mode}`}
-      description={clock?.text}
+      description={rulesOf(page)[0].text}
       action={startAttempt}
       submitLabel={`Start ${mode}`}
       successMessage={`Your ${mode} is open in a new tab.`}
       newWindow={testTab(a.id)}
     >
       <input type="hidden" name="assessmentId" value={a.id} />
+      <AgreeToRules page={page} />
+    </FormDialog>
+  );
+}
+
+function AgreeToRules({ page }: { page: StudentPage }) {
+  const binding = rulesOf(page).filter((rule) => rule.binds);
+  return (
+    <>
       {binding.length > 0 && (
         <ul className="grid gap-2 text-[0.8125rem]">
           {binding.map(({ icon: RuleIcon, text }) => (
@@ -234,7 +263,7 @@ function StartDialog({ page }: { page: StudentPage }) {
         <input type="checkbox" name="agree" required className="accent-foreground mt-0.5 size-4 shrink-0" />I have read
         the rules and will take it on my own.
       </label>
-    </FormDialog>
+    </>
   );
 }
 

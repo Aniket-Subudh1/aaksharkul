@@ -112,6 +112,26 @@ export const Ticket = z.object({
 });
 export type Ticket = z.output<typeof Ticket>;
 
+// What our server gives a device to sit a test with (`sittingTicket`; the student app's `…/ticket`). The device keeps it,
+// so that the test can be started and gone on with while our server does not answer: the ticket, where the sitting is
+// spoken to and until when, the locked paper, this attempt's order (`PaperOrder`) under the same lock, and what its page
+// says. `path` is the test's own page; `atOnce`, that marks show as soon as they are worked out (TP-11).
+export const Kit = z.object({
+  ticket: z.string().min(1),
+  socket: z.string().min(1),
+  notAfter: ms,
+  submissionId: id,
+  pack: z.object({ url: z.string().min(1), sha256, bytes: z.int().min(1) }),
+  order: z.string().min(1),
+  title: z.string(),
+  path: z.string().startsWith('/'),
+  takerName: z.string(),
+  timed: z.boolean(),
+  shared: z.boolean(),
+  atOnce: z.boolean(),
+});
+export type Kit = z.output<typeof Kit>;
+
 // --- The room: what our server tells the service about a test ---
 
 // A section's own time and its "no going back" (TP-06).
@@ -173,6 +193,8 @@ const Held = z.object({
   spentSec: z.int().min(0).max(SITTING_LIMITS.spentSec),
 });
 export type Held = z.output<typeof Held>;
+// What a device writes down of the answers it still owes (`draftOf`), read back after a reload.
+export const Draft = z.record(id, Held);
 export const Change = Held.extend({ itemId: id });
 export type Change = z.output<typeof Change>;
 

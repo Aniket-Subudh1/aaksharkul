@@ -10,12 +10,13 @@ const whole = {
   CLOUDFLARE_ACCOUNT_ID: 'account-1',
   CLOUDFLARE_API_TOKEN: 'token-1',
 };
+const EDGE_QUEUE_API = 'https://queues.example/accounts';
 const settings = vi.hoisted(() => ({ now: {} }));
 vi.mock('@/lib/env', () => ({ env: () => settings.now }));
 
 const { ackHandIns, hasEdge, pullHandIns, roomCounts, tellRoom, ticketOf } = await import('./edge');
 
-settings.now = whole;
+settings.now = { ...whole, EDGE_QUEUE_API };
 const answer = (status: number, body: unknown) =>
   vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(body), { status }));
 const sent = (fetch: ReturnType<typeof answer>, n = 0) => {
@@ -31,7 +32,7 @@ const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefine
 
 afterEach(() => {
   vi.restoreAllMocks();
-  settings.now = whole;
+  settings.now = { ...whole, EDGE_QUEUE_API };
 });
 
 const test = 'a'.repeat(24);
@@ -114,7 +115,7 @@ describe('the queue of hand-ins', () => {
     const fetch = answer(200, pulled(message('1', handIn)));
     expect(await pullHandIns()).toEqual([{ lease: 'lease-1', handIn }]);
     const { url, headers, body } = sent(fetch);
-    expect(url).toBe('https://api.cloudflare.com/client/v4/accounts/account-1/queues/queue-1/messages/pull');
+    expect(url).toBe('https://queues.example/accounts/account-1/queues/queue-1/messages/pull');
     expect(headers.get('authorization')).toBe('Bearer token-1');
     expect(JSON.parse(body)).toEqual({ batch_size: 100, visibility_timeout_ms: 120_000 });
   });

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   BrowserIcon,
@@ -37,17 +37,27 @@ export function useServerSeconds(serverNow: number): number {
   );
 }
 
-// TP-04: the time until the test opens. At zero the page is fetched again, and Start appears.
-export function Countdown({ opensAt, serverNow, caption }: { opensAt: string; serverNow: number; caption: string }) {
+// TP-04: the time until the test opens. At zero the page is fetched again, and Start appears; `onOpen` stands in for that
+// where a page of thousands waits for the same second (M20c).
+export function Countdown({
+  opensAt,
+  serverNow,
+  caption,
+  onOpen,
+}: {
+  opensAt: string;
+  serverNow: number;
+  caption: string;
+  onOpen?: () => void;
+}) {
   const router = useRouter();
   const now = useServerSeconds(serverNow);
   const left = now === 0 ? null : new Date(opensAt).getTime() - now * 1000;
-  const refreshed = useRef(false);
+  const over = left !== null && left <= 0;
+  const onZero = useEffectEvent(() => (onOpen ? onOpen() : router.refresh()));
   useEffect(() => {
-    if (left === null || left > 0 || refreshed.current) return;
-    refreshed.current = true;
-    router.refresh();
-  }, [left, router]);
+    if (over) onZero();
+  }, [over]);
   const days = left === null ? 0 : Math.floor(left / 86_400_000);
   return (
     <div className="bg-muted/60 grid gap-1 rounded-md p-4 text-center" role="timer" aria-live="off">
@@ -59,6 +69,14 @@ export function Countdown({ opensAt, serverNow, caption }: { opensAt: string; se
     </div>
   );
 }
+
+// What a student calls what they hold.
+export const ThisDevice = () => (
+  <>
+    <span className="sm:hidden">phone</span>
+    <span className="max-sm:hidden">device</span>
+  </>
+);
 
 type Check = { state: 'checking' | 'ok' | 'warn' | 'fail'; detail: string };
 
@@ -72,18 +90,22 @@ const onlineEvents = (notify: () => void) => {
   };
 };
 
-export const reachesServer = (): Promise<boolean> =>
-  fetch(`/brand/mark-black.png?ping=${performance.now()}`, { method: 'HEAD', cache: 'no-store' }).then(
+const answers = (url: string): Promise<boolean> =>
+  fetch(url, { method: 'HEAD', cache: 'no-store' }).then(
     () => true,
     () => false,
   );
 
-// Three round trips to the server; the middle one decides. Answers save and retry, so slow is a warning, not a stop.
-async function measure(): Promise<Check> {
+// The number keeps the edge from answering in our server's place.
+export const reachesServer = () => answers(`/brand/mark.webp?ping=${performance.now()}`);
+
+// Three round trips to the server; the middle one decides. Answers save and retry, so slow is a warning, not a stop. A
+// test at the edge (M20c) is measured there: a class that comes back online together asks our server for nothing.
+async function measure(atEdge: boolean): Promise<Check> {
   const times: number[] = [];
   for (let i = 0; i < 3; i++) {
     const start = performance.now();
-    const reached = await reachesServer();
+    const reached = await (atEdge ? answers('/take') : reachesServer());
     if (!reached) return { state: 'fail', detail: 'Not reaching the server. Check your internet.' };
     times.push(performance.now() - start);
   }
@@ -118,7 +140,15 @@ export const openCamera = (): Promise<MediaStream | null> =>
 
 // TP-04 ("Lobby B"): what this device needs to take the test. A proctored test adds full screen and, when it takes
 // snapshots, the camera with a preview (TP-08).
-export function DeviceCheck({ fullscreen = false, camera = false }: { fullscreen?: boolean; camera?: boolean }) {
+export function DeviceCheck({
+  fullscreen = false,
+  camera = false,
+  atEdge = false,
+}: {
+  fullscreen?: boolean;
+  camera?: boolean;
+  atEdge?: boolean;
+}) {
   const cookies = useSyncExternalStore(
     never,
     () => navigator.cookieEnabled,
@@ -155,13 +185,13 @@ export function DeviceCheck({ fullscreen = false, camera = false }: { fullscreen
   useEffect(() => {
     if (!online) return;
     let current = true;
-    void measure().then((result) => {
+    void measure(atEdge).then((result) => {
       if (current) setConnection(result);
     });
     return () => {
       current = false;
     };
-  }, [online]);
+  }, [online, atEdge]);
   const rows: { icon: Icon; title: string; check: Check; action?: ReactNode }[] = [
     {
       icon: BrowserIcon,

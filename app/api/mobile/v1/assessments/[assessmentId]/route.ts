@@ -3,22 +3,26 @@ import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { formatDateTime } from '@/lib/format';
 import { studentRoute } from '@/lib/mobile/route';
+import { inBrowser } from '@/lib/mobile/shapes';
 import { Assessment } from '@/lib/models/assessment';
 import { Offering } from '@/lib/models/offering';
 
 // M16d (MOB-06): an assessment's lobby, the web's student page.
-export const GET = studentRoute(async (_session, _request, { assessmentId = '' }) => {
+export const GET = studentRoute(async ({ viewer }, _request, { assessmentId = '' }) => {
   const p = await getAssessmentPage(assessmentId);
   if (p.view !== 'student') throw new AppError('NOT_FOUND', 'Not found.');
   await db();
   const doc = await Assessment.findById(assessmentId, { offeringId: 1 }).lean();
   const offering = doc?.offeringId ? await Offering.findById(doc.offeringId, { title: 1 }).lean() : null;
   const a = p.assessment;
+  // M20c: an app that does not know of `sitting` shows this reason and no Start.
+  const elsewhere = p.sitting && inBrowser(viewer, p.path);
+  const opens = `It opens ${formatDateTime(a.opensAt)}.`;
   const reason = {
-    start: null,
+    start: elsewhere,
     resume: null,
-    not_open: `It opens ${formatDateTime(a.opensAt)}.`,
-    closed: 'It has closed.',
+    not_open: elsewhere ? `${opens} ${elsewhere}` : opens,
+    closed: elsewhere ?? 'It has closed.',
     no_attempts_left: 'You have used all your attempts.',
   }[p.check];
   return Response.json({
@@ -42,7 +46,8 @@ export const GET = studentRoute(async (_session, _request, { assessmentId = '' }
       proctoring: a.proctoring,
     },
     state: p.state,
-    check: { action: p.check === 'start' || p.check === 'resume' ? p.check : 'none', reason },
+    check: { action: !p.sitting && (p.check === 'start' || p.check === 'resume') ? p.check : 'none', reason },
+    sitting: p.sitting,
     extraMin: p.extraMin,
     attempts: p.attempts,
     hasResult: p.result !== null,

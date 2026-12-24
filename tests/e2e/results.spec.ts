@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { signedInPage } from './sign-in';
+import { handIn, ready, startTest } from './take';
 
 // M04b phase E (TP-11, TP-12). faculty1 (from `npm run db:seed:e2e`) sets a quiz on DEMO1602 to show each person's
 // marks at once, with the right answers, explanations, a leaderboard, a band and certificates from 60 %; student07
@@ -91,25 +92,19 @@ test('a quiz shows each person their marks at once, with answers and a band; the
 
   let student = await signedIn(browser, 'student07@seed.example.test');
   await student.getByRole('link', { name: QUIZ }).click();
-  await student.getByRole('button', { name: 'Start quiz' }).click();
-  await student
-    .getByRole('dialog')
-    .getByRole('checkbox', { name: /I have read the rules/ })
-    .check();
-  const opened = student.waitForEvent('popup');
-  await student.getByRole('dialog').getByRole('button', { name: 'Start quiz' }).click();
-  // The test opens in a tab of its own.
-  student = await opened;
-  await expect(student).toHaveURL(/\/attempt$/);
+  // A course's quiz with a time limit is taken at the edge (M20c).
+  await ready(student);
+  student = await startTest(student, 'quiz');
   await student.getByText('Inorder', { exact: true }).click();
   await expect(student.getByText('Saved', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
-  await student.getByRole('button', { name: 'Review answers' }).click();
-  await student.getByRole('button', { name: 'Hand in now' }).click();
-  await student.getByRole('alertdialog').getByRole('button', { name: 'Hand in' }).click();
+  await handIn(student);
+  await expect(student.getByText('Your marks show on the test’s page in about a minute.')).toBeVisible();
+  await student.getByRole('link', { name: 'Back to the test' }).click();
   await expect(student).toHaveURL(/\/assessments\/[a-f\d]{24}$/);
 
-  // Marked at once, so the result shows now; the place waits for the published results.
-  await expect(student.getByText('100%', { exact: true })).toBeVisible();
+  // Marked at once, so the result shows as soon as the worker has brought the hand-in in; the place waits for the
+  // published results.
+  await expect(student.getByText('100%', { exact: true })).toBeVisible({ timeout: 60_000 });
   await expect(student.getByText('Recommended', { exact: true })).toBeVisible();
   await expect(student.getByText('Your place appears when the results are published.')).toBeVisible();
   await expect(student.getByText('Right answer:')).toBeVisible();

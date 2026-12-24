@@ -8,10 +8,10 @@
 | Modules | `tests` and `assessments`: how an objective test or quiz is taken changes; nothing is added to a menu |
 | Permissions | — |
 | Collections | Changed: `assessments` (`pack`, one index), `submissions` (`sheetKey`, `via`) |
-| Routes | Changed: the attempt pages under `app/(attempt)/`, the app's attempt routes under `app/api/mobile/v1/`. New, on Cloudflare and not in `app/`: `/sit/*` on the main site's host |
+| Routes | New: `/take`, the page such a test is taken on. Changed: a test's page, the app's attempt routes under `app/api/mobile/v1/` (one new: `…/assessments/[assessmentId]/ticket`). New, on Cloudflare and not in `app/`: `/sit/*` on the main site's host |
 | Packages | `wrangler` and `@cloudflare/workers-types`, development only, pinned in T2's commit with their reason in `03-ENGINEERING.md` §1.2 |
-| Env vars | `EDGE_URL` (the service's address), `EDGE_TICKET_KEY` (signs tickets; the service holds the same secret), `EDGE_QUEUE_ID`, `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` gains the right to pull the queue |
-| Components | — (the attempt page keeps its one client boundary) |
+| Env vars | `EDGE_URL` (the service's address), `EDGE_TICKET_KEY` (signs tickets; the service holds the same secret), `EDGE_QUEUE_ID`, `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` gains the right to pull the queue. `EDGE_QUEUE_API` only where a test stands in for Cloudflare |
+| Components | `edge-sitting` (client): getting ready, and the lobby's Start; `forget-tests` (client): a sign-in screen clears what was kept. `assessment-runner` gives out `Runner`, the screen both ways of saving share |
 
 ## 1. Goal
 
@@ -127,8 +127,8 @@ None added. The ticket is given by the same checks as today's `startAttempt`: th
 
 | Screen | Change |
 |---|---|
-| A test's page for a student | The line "Ready on this phone." once the pack is stored; "Getting ready…" before; today's wording when the test keeps the old path |
-| The attempt page (`app/(attempt)/…`) | Its look is unchanged. Start, save and hand-in call the service. The save line (J1 steps 3 and 4) replaces today's |
+| A test's page for a student | The line "Ready on this phone." once the pack is stored ("device" on a wide screen); "Getting ready…" before; Start, Continue, or "Handed in at 1:00 PM."; today's wording when the test keeps the old path |
+| `/take` | Today's runner, its look unchanged. Start, save and hand-in call the service. The save line's words (J1 steps 3 and 4) are used on both paths, and its mark now shows on a phone too |
 | A running test for the teacher | The three counts; **Give minutes** and **End for everyone** send through the room |
 
 No new look: the save line stands where today's stands. If the owner wants it to look different, a mock-up comes first (law 9).
@@ -198,12 +198,31 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 - **"Has anyone begun?"** is asked of the room too (`hasBegun`) wherever questions, sections, rules or proctoring are fixed once someone has started, and before a wrong key is put right. If the room does not answer, the change is refused. A second chance that has opened cannot be taken back while any sitting is out.
 - **No audit rows** (Q10), as today's start and hand-in write none.
 
-**For T6.**
+**As built (T6).**
 
-- A packed test must be begun at the edge and nowhere else: until T6 the page still calls `startAttempt`, and someone could sit the same test both ways.
-- A paper may be packed again after a ticket was given. When the room names another pack than the device holds, the device asks for the ticket's answer again: its order was for the earlier one.
-- Between the hand-in and the attempt there are a few seconds in which the database knows nothing: the page says "handed in" from the service's answer.
-- What pages show of who has started reads the database only.
+- **`/take` is one fixed page**, the same bytes for everyone, on the main site and at a school's address, and Cloudflare keeps it (`Cache-Tag: deploy`). The test is named after the `#`, which no server is told. So a test can be started, reloaded and handed in while our server is down. Everything it shows of the student and the test comes from the device or the service.
+- **The kit** (`Kit`, `lib/schemas/sitting.ts`) is the ticket's answer: the ticket, the service's address, the paper's address and hash, the locked order, and what the page says (title, name, whether timed, whether the computer is shared, whether marks show at once). It is kept with the paper in the browser's Cache Storage and deleted at the hand-in. A browser that keeps nothing asks our server at the start.
+- **When a device asks again.** The test's page carries a key made of all that a ticket depends on (the person, the attempts made, the window's end, the paper, the results' rule). With the same key the device asks our server for nothing.
+- **Start appears by the device's clock**, put right by our server's when the page was opened. The page is not loaded again at that second, when everyone would.
+- **One test, one way.** Where a test has a pack and the edge is set up, `startAttempt` refuses with "Reload the page, then start." An attempt that runs at our server goes on there.
+- **What the service knows, the page asks it**: with `start { agree: false }`, which begins nothing. The answer is "running" (Continue), "handed in" (its time), or the rules not agreed to (Start).
+- **A paper packed again** after the device got ready: the room names another pack, and the device asks for a new kit by itself.
+- **The connection.** One message is under way at a time. One without an answer in 8 seconds counts as a lost connection: the socket is closed and opened again, at once the first time and then with growing waits up to 15 seconds, and what is still owed is sent. Answers go 2 seconds after the last change, and at least every 10.
+- **Start agrees to the rules once.** `&agreed` in the address is taken off when the sitting has begun, so a reload can go on with it and never begin another attempt.
+- **Marks shown at once** (TP-11) take the seconds until the worker has brought the hand-in in. The page says "in about a minute" and reads itself again with growing waits, only while it is looked at. Where another attempt is left it does the same.
+- **On a shared computer** the browser is signed out after the hand-in as today; while our server does not answer, it is tried again.
+- **Nothing is left for the next person.** Every sign-in screen clears the kits and papers a browser keeps, so nobody opens a test with the ticket of whoever used the computer before. A test's page also replaces a kit that was kept for someone else.
+- **The device check** measures the way to `/take`, not to our server: a class that comes back online together asks our server for nothing.
+- **A school's tab icon** may be kept for a day, by Cloudflare too.
+
+**The student app** (T6; for its maintainer).
+
+- `GET …/assessments/:id` has a new field, `sitting: { key, opensAt } | null`. When it is not null, this person's next attempt is taken at the edge. An app that does not know the field sees `check.action: "none"`, with the reason "Take this test in your browser: <address>".
+- `POST …/assessments/:id/attempts` answers 409 `CLOSED` with the same words for such a test. An attempt that runs at our server goes on as before.
+- `POST …/assessments/:id/ticket` (new; no body) gives the `Kit`; 409 where our server takes the test. It may be asked for before the test opens, and is asked for again when `sitting.key` has changed.
+- Then, as `components/edge-sitting.tsx` and `app/(attempt)/take/take.tsx` do it: download `pack.url` (a link for a short time) and keep the file; connect to `<socket>?ticket=<ticket>`; speak `SittingMessage` and read `SittingReply`, one message at a time; open the pack and `order` with `paper.key` from `started` (AES-256-GCM; the first 12 bytes are the lock's number); line the questions up in `order`. An answer is saved only when `saved` says so.
+
+**Still to come.** What a teacher's pages show of who has started reads the database only (T7). A student taken out of a test keeps a ticket that works until T7 tells the room.
 
 **For T7.** The room is told 0 minutes for everyone until then. Giving minutes to all, ending the test and removing a person tell the room there. Minutes for everyone must also lengthen the ticket (`sittingTicket` counts only the person's own).
 
@@ -294,7 +313,7 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 - Unit: §10's tables; a packed paper has no key.
 - The service: on Cloudflare's local runtime, without the network.
 - Integration: ticket refused for a test not given, closed, or with no chance left; ingest twice; every field of the attempt, the marks, the engagement and the lesson equal to the old path's for the same answers (`tests/integration/sittings.test.ts`).
-- Browser: J1 to J4.
+- Browser (`tests/e2e/sitting.spec.ts`): J1 and J3, on the real service run by Cloudflare's local runtime (`tests/e2e/fake-edge.ts`, which also stands in for the queue's API). From "Ready" to the hand-in every request to our server is refused, and one is a failure. `results.spec.ts` and `tests.spec.ts` take their tests at the edge too; `assessments.spec.ts` keeps today's path, with a quiz that has no time limit. J2 and J4: T7.
 - Load: §14 T8.
 
 ## 16. Acceptance criteria
@@ -342,11 +361,11 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 |---|---|---|---|---|
 | Q1 | A test that draws questions from the bank: the whole pool on the device, locked, or only the drawn questions sent at Start? | @dev | Settled in T4: only the drawn ones, sent at Start by the sitting, which reads them from R2; the test's own questions are downloaded ahead | — |
 | Q2 | Do long written answers stay only in R2, with the database holding marks and a pointer? | @dev | Settled in T5: no. Answers are kept in the attempt as today, so every reader of one is unchanged; the sheet in R2 is the copy that was handed in | — |
-| Q3 | Do a course's short quizzes use the service too? | @owner | Only those with a time limit; the rest keep today's path. T4 is built this way; the other answer changes one line (`sitsAtEdge`) | — |
-| Q4 | The words of the save line and "Ready on this phone." | @owner | As written in J1 | T6 |
-| Q5 | How long the service keeps a sheet after the hand-in | @owner | 30 days | T2 |
+| Q3 | Do a course's short quizzes use the service too? | @owner | Only those with a time limit; the rest keep today's path. T4 is built this way; the other answer changes one line (`sitsAtEdge`). Settled 25 Dec 2026 | — |
+| Q4 | The words of the save line and "Ready on this phone." | @owner | Settled 25 Dec 2026 with the plan of T6: as written in J1 | — |
+| Q5 | How long the service keeps a sheet after the hand-in | @owner | 30 days. Settled 25 Dec 2026 | — |
 | Q6 | ₹0.01 is the mark for a sitting of 60 saves. A test may hold 200 questions (M20b), and 200 saves cost about ₹0.02 | @owner | Keep the mark for 60 saves; a longer test costs in proportion, about ₹100 for 5,000 students with 200 saves each | T8 |
-| Q7 | `/sit/*` is on the main site's host, whose traffic does not go through Cloudflare yet. The domain is in the right Cloudflare account since 24 Dec 2026; M19b T8 (the server made ready, then the records turned on) is not done | @owner | Do M19b T8 before T6, when a browser first reaches the service | T6, T7 |
+| Q7 | `/sit/*` is on the main site's host, whose traffic goes through Cloudflare only once M19b T8 is done | @owner | T6 and T7 are built and tested on Cloudflare's local runtime; M19b T8 comes before the service goes live | Going live |
 | Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |
 | Q10 | EXM-05 said each hand-in "is in the activity log". Today's start and hand-in write no row there. Write one for each hand-in? | @owner | Settled 25 Dec 2026: no. 50,000 rows for one big test, on a database we mean to keep small (D26). The attempt says when it was started and handed in and by whom it was ended, and the sealed sheet in R2 proves it | — |
 | Q11 | What does the student app do with a test taken at the edge, until its maintainer updates it? | @owner | Settled 25 Dec 2026: it says "Take this test in your browser", with the address | — |

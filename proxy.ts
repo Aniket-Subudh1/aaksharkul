@@ -3,9 +3,10 @@ import { classifyHost, normalizeHost, sessionCookie } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 
 // Pages anyone opens signed out: signing in and up, the hop (M19 T7b), a test's share link (TP-01), a course's join link
-// (M20), a certificate check (TP-12), a meeting's personal link (M03c T4), a student's move to another e-mail (M19 T8)
-// and an owner keeping their workspace (T9).
-const OPEN = /^\/(?:login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|t|j|v|m)(?:\/|$)/;
+// (M20), a certificate check (TP-12), a meeting's personal link (M03c T4), a student's move to another e-mail (M19 T8),
+// an owner keeping their workspace (T9), and the page a test at the edge is taken on (M20c).
+const OPEN =
+  /^\/(?:take|login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|t|j|v|m)(?:\/|$)/;
 // The main site's alone: someone at a workspace's address who opens one goes to the main site.
 const MAIN_ONLY = /^\/(?:signup|forgot-password|reset-password|switch|platform|keep|login\/code)(?:\/|$)/;
 // The tab's icons, which at an address are the workspace's building.

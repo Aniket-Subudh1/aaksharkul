@@ -68,6 +68,8 @@ const nextConfig: NextConfig = {
   headers: async () => [
     { source: '/:path*', headers: SECURITY_HEADERS },
     { source: '/_next/static/:path*', headers: [ANY_HOST] },
+    // M20c: the page a test at the edge is taken on, the same for everyone, names this build's scripts.
+    { source: '/take', headers: [{ key: 'Cache-Tag', value: DEPLOY_TAG }] },
     ...SHARED_FILES.map((source) => ({
       source,
       headers: [

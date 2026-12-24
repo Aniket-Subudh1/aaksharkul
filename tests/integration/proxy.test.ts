@@ -55,6 +55,9 @@ describe('at a workspace’s address', () => {
     for (const path of ['/t/abc', '/m/abc', '/v/abc', '/hop?next=%2Fhome', '/hop/finish?token=x', '/not-a-member']) {
       expect(passes(call(ADDRESS, path))).toBe(true);
     }
+    // The page a test is taken on is everyone's (M20c).
+    expect(passes(call(ADDRESS, '/take'))).toBe(true);
+    expect(passes(call(MAIN, '/take'))).toBe(true);
   });
 
   it('shows the workspace’s building as the tab’s icon', () => {

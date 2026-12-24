@@ -1,4 +1,6 @@
 import 'server-only';
+import { workspaceUrl } from '@/lib/auth/address';
+import type { Viewer } from '@/lib/auth/session';
 import type { AssessmentSummary, TestFileState } from '@/lib/data/assessments';
 import type { LearnerProgress } from '@/lib/data/content';
 import type { LiveSessionRow, RecordingRow, RoomPoll } from '@/lib/data/live';
@@ -36,6 +38,10 @@ export const fileNameOf = (key: string): string => key.split('/').pop() ?? key;
 export function page<T>(items: T[], pageNo: number, pageSize: number, total: number) {
   return { items, page: pageNo, pageSize, total };
 }
+
+// M20c: where a test at the edge is taken by someone whose app cannot yet.
+export const inBrowser = ({ workspace }: Viewer, path: string) =>
+  `Take this test in your browser${workspace ? `: ${workspaceUrl(workspace.slug, path)}` : '.'}`;
 
 // A class's or meeting's row as the app's `SessionRow`.
 export const sessionRowOf = (row: LiveSessionRow) => ({
