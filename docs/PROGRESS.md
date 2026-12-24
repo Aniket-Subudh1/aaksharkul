@@ -27,7 +27,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. Left: T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
-| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. Next: T1. Q7 (the main site behind Cloudflare) blocks T3 |
+| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules) done the same day. Next: T2. Q7 (the main site behind Cloudflare) blocks T3 |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -95,6 +95,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit; as written; 30 days | M20c T4, T6, T2 |
 | M20c Q6 | ₹0.01 is the mark for a sitting of 60 saves; a test of 200 questions with a save each costs about ₹0.02. Keep the mark for 60 saves? | @owner | Yes; a longer test costs in proportion | M20c T8 |
 | M20c Q7 | The edge service is on the main site's host, which is not behind Cloudflare yet: M19b T8 waits for a zone token | @owner | Do M19b T8 before M20c T3 | M20c T3, T6, T7 |
+| M20c Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Yes, until EXM-08 is asked for | M20c T4 |
 | M20d Q1–Q5 | The Workers Paid plan ($5 a month) on the Cloudflare account and a token that may deploy Workers and containers; a Docker-compatible engine on the laptop, to build the image; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Yes; yes (Colima, free); not until a customer asks; no, every test runs; later | Q1 and Q2 block M20d T0 and everything after it |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | 7 days; yes; 72 h; to supply; 7 days; Monday; Rs 50,000 | M21 |
@@ -2325,3 +2326,31 @@ A start is counted from an open connection. Opening one took 669 ms in the middl
 - The full-length and the asleep run, compared together: 242 of 300 on the first check, the other 58 on the second; the rooms' counts: 200 and 100 handed in.
 - Usage from Cloudflare's analytics by run; prices read the same day on Cloudflare's pages for Workers, Durable Objects, Queues and R2.
 - `npx prettier --check` on the three documents → clean. No other check was run: nothing but documents changed.
+
+### 2026-12-24 · M20c/T1 · Claude Code
+
+What the device, the service and our server say to each other, and the rules both sides share.
+
+**Created**
+- `lib/schemas/sitting.ts` (new): the ticket, a room's opening, the sheet, the sealed sheet and its notice on the queue, a device's messages and the answers to them.
+- `lib/domain/sitting.ts` (new) and its test: signing and reading a ticket and a call; whether someone may begin; the deadline, its fifteen seconds of grace and the alarm; merging a save; opening a section; how often a device may speak. The deadline, the sections and the spread of hand-ins are today's rules, called and not copied (`lib/domain/attempts.ts`).
+- Changed: `docs/milestones/M20c-sittings.md` (§3, §5, §8.1, §8.2, §10, §11, Q8), this file.
+
+**Where the milestone was corrected against M20b as it was built**
+- An attempt holds more than answers: flags, seconds on each question, timed and no-going-back sections, its number and its second chance. The sheet and the ticket carry them, or T5's "field for field" could not hold.
+- "A save numbered at or below the last one stored changes nothing" would have lost answers. Two tabs number their saves apart, so the second tab's save 5 would have been dropped after the first's and still answered "saved 5". The counter on each question decides alone, and a save's answer names what was not taken.
+- The room is told everything at once each time something changes, instead of one small change at a time: a call that is lost, repeated or late is put right by the next.
+- The service does not know the paper (a test may draw each student's questions, Q1), so the section of an answer is the device's word. A false one gains nothing: a question keeps the section it was first saved under, and T5 leaves out an answer whose section is not its question's.
+
+**Not done** — none.
+
+**Assumptions**
+- A section's time gets the same fifteen seconds of grace as the test's. Today a save a moment after a section's end is refused; at the edge a save may have waited for a connection.
+- Minutes given to everyone also reach those who start afterwards (§10's formula). Today they reach only the attempts that are running.
+
+**Open questions** — M20c Q8 (@owner; copied in §3): a proctored test keeps today's path.
+
+**Verification**
+- `npx vitest run --project unit lib/domain/sitting.test.ts` → 44 passed: §10's tables (ticket, window, merge) and those of sections, beginning, minutes, how often, and the room's parts, each worked by hand.
+- `npm run lint` → 0 errors, the two known warnings; `npx tsc --noEmit` → clean; `npm run test` → 1,006 passed (962 before).
+- Not run: the integration and browser suites and the build. Nothing they load has changed; the new files have no caller yet.

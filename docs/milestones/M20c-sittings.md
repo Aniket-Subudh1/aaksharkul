@@ -62,7 +62,7 @@ Facts from the code (17 Dec 2026), to be read again after M20b T3:
 | Out | Why |
 |---|---|
 | Coding questions | `runCode` needs the code runner; a test with one keeps today's path. EXM-08 (Could). M20d moves the runner itself to Cloudflare; the answers of such a test still go through the origin |
-| Proctoring photos and beats through the service | Photos already go straight to storage; beats keep today's path until measured. EXM-08 |
+| Proctored tests | A beat and a photo are kept on the attempt in the database (`proctorBeat`, `addSnapshot`), and a test at the edge has none until it is handed in. Such a test keeps today's path (§19 Q8). EXM-08 |
 | Written answers longer than 100 KB, and file answers | They keep today's path: an upload is a presigned PUT already |
 | Results, ranks and analysis | Unchanged: the job worker computes them after marking (`testStats`) |
 | A course's short quiz with no time limit | Kept on today's path unless T0 shows no reason to; §19 Q3 |
@@ -103,8 +103,10 @@ A student removed from the test after opening its page holds a ticket. The test'
 
 | Object | One for | Holds |
 |---|---|---|
-| Sitting | an attempt | who, which test, started at, deadline, extra minutes, the sheet (one row), a count of saves, handed-in at |
-| Room | a test, in 64 parts | each part: the pack's key, opens and closes, minutes for everyone, minutes by person, the removed, and the counts of its own sittings |
+| Sitting | an attempt | the ticket, started at, deadline, the test's rules as they stand for this person, the sheet (one row), a count of saves, handed-in at and by whom |
+| Room | a test, in 64 parts | each part: the pack's key, the test's window and each second chance's, minutes for everyone and by person, the sections' times, whether it was ended, the removed, and a row for each of its own sittings, which are counted and told of a change |
+
+**The sheet** (`Sheet`, `lib/schemas/sitting.ts`) holds what an attempt holds today: for each question its answer, the flag, the seconds spent and a counter; the sections opened and left (TP-06); and the question changed last, where another device goes on. A test's second chance and the attempt's number travel in the ticket (M20b, TST-06).
 
 Attempt ids are made by the origin when it gives the ticket, so the id that orders the paper is the one the database will hold.
 
@@ -131,11 +133,12 @@ One Worker with two Durable Object classes and one queue, written against Cloudf
 | Request | Who | Does |
 |---|---|---|
 | `GET /sit/ws?ticket=…` (WebSocket) | the device | Checks the ticket; connects to that attempt's Sitting |
-| message `start` | the device | Asks its part of the Room: open, not removed, minutes; notes the start on the object's clock; sets the alarm; answers with the pack's key, the deadline and any answers already held |
-| message `save` `{ n, changes }` | the device | Refused after the deadline plus 15 seconds; merges into the sheet; stores it; answers `saved n` |
+| message `start` `{ agree }` | the device | A first start needs the rules agreed to. Asks its part of the Room: open, not removed, minutes; notes the start on the object's clock; sets the alarm; answers with the pack's key, the service's time, the deadline and the sheet. On a sitting that runs it only answers, so a device that comes back, or another one, goes on |
+| message `save` `{ n, changes }` | the device | Refused after the deadline plus 15 seconds; merges into the sheet; stores it; answers `saved n`, naming each question it did not take and what the sheet has instead |
+| message `section` `{ to }` | the device | Opens a section by the rules of today's `enterSection` (TP-06), and closes one with no going back |
 | message `hand-in` | the device | As the alarm does |
 | the alarm | the service | Seals the sheet into R2; puts `{ submissionId, assessmentId, workspaceId, sheetKey, startedAt, handedInAt, by }` on the queue; closes. A send the queue refuses (it takes 5,000 messages a second) is tried again by the alarm a few seconds later; the sheet is already in R2, so only the marking waits |
-| `POST /sit/room/:assessmentId` | our server, signed | Opens the room's 64 parts with the pack's key and the window; changes minutes, removes a person or ends the test in every part |
+| `POST /sit/room/:assessmentId` | our server, signed | `open`: everything the room knows of the test, sent whole each time something changes (the pack's key, windows, minutes, sections, ended), the newest standing; `people`: takes people out of the test or puts them back. Written to all 64 parts, and each tells its own running sittings |
 | `GET /sit/room/:assessmentId/counts` | our server, signed | The three counts: the sum of the 64 parts |
 
 A sitting reports to its part of the room when it starts and when it hands in, and reads minutes from it at its alarm before closing: a test extended at the last minute is extended.
@@ -157,7 +160,7 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 |---|---|---|
 | `packPaper(assessmentId)` | compute job, on publish and on every change to the paper before the first start | Builds the paper without keys (`buildPaper`'s source), locks it, stores it, opens the room |
 | `sittingTicket(assessmentId)` | action in the attempt segment, `can: 'member'` | Today's checks of `startAttempt`; makes the attempt's id; returns the ticket and the pack's address. Writes nothing |
-| `ingestSittings` | compute job, every 5 seconds from a test's opening until every sitting its room counts as handed in has arrived (an empty pull is no sign of an empty queue, §8.1) | Pulls 100; for each, reads the sheet, inserts the attempt as started and handed in (one bulk write, keyed by `submissionId` so a repeat changes nothing), writes the audit rows, queues marking, acknowledges |
+| `ingestSittings` | compute job, every 5 seconds from a test's opening until every sitting its room counts as handed in has arrived (an empty pull is no sign of an empty queue, §8.1) | Pulls 100; for each, reads the sheet, leaves out an answer that does not fit its question or was saved under another section than the question's (the service does not know the paper), inserts the attempt as started and handed in (one bulk write, keyed by `submissionId` so a repeat changes nothing), writes the audit rows, queues marking, acknowledges |
 | `giveMinutes`, `endTest`, removing a person | today's actions | Also tell the room |
 
 ### 8.3 What stays
@@ -172,9 +175,11 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 
 `lib/domain/sitting.ts`, pure, with these tables as its tests:
 
-- **Ticket.** `{ v, workspaceId, assessmentId, submissionId, studentId, notBefore, notAfter }`, signed with HMAC-SHA-256. Valid from when it is given until the test closes plus an hour. A ticket for another test, a changed field, or a wrong signature is refused.
+- **Ticket.** `{ v, workspaceId, assessmentId, submissionId, studentId, attemptNo, chanceId, notBefore, notAfter }`, signed with HMAC-SHA-256. A call from our server is signed with the same key as a different thing, with its time, method, path and body, and is good for five minutes. Valid from when it is given until the test closes plus an hour. A ticket for another test, a changed field, or a wrong signature is refused.
 - **Window.** `deadline = min(startedAt + minutes + extra, closes + extra)`; a save is accepted until `deadline + 15 s`; a hand-in after the deadline counts as made at the deadline (as `handInAttempts` does today).
-- **Merge.** Each change carries the question's id and a counter from the device; the higher counter wins for a question; a save numbered at or below the last one stored changes nothing.
+- **Merge.** Each change carries the question's id, its section and a counter from the device; the higher counter wins for a question, so a save sent twice changes nothing. The save's own number only matches an answer to it: two tabs number their saves apart, and going by that number would drop one tab's answer under the word "Saved". What is not taken is named in the answer, with what the sheet has. The seconds on a question are sent as a total, and the higher total stays.
+- **Sections.** As today (`planSectionMove`, `sectionOpen`), except that a section's time has the same 15 seconds of grace as the test's. A question keeps the section it was first saved under.
+- **How often.** Five messages at once, then one a second; a hand-in always passes.
 
 Marking is not here: it is M20b's `lib/domain/{grading,corrections}.ts`, called by the job worker.
 
@@ -185,7 +190,7 @@ Marking is not here: it is M20b's `lib/domain/{grading,corrections}.ts`, called 
 - **The device's clock is not believed.** Start, deadline and hand-in times are the service's.
 - **A ticket cannot be withdrawn**, so its life is short and the room keeps the list of the removed (J4).
 - **One sitting, one object:** a student cannot write to another's sheet, because the object is found by the ticket's attempt id.
-- **Abuse.** A sitting refuses more than one save a second and a sheet over 2 MB. The Worker refuses a ticket it cannot verify before any object is woken.
+- **Abuse.** A sitting refuses more than one message a second (five at once after a lost connection) and a sheet over 2 MB. The Worker refuses a ticket it cannot verify before any object is woken.
 - **What Cloudflare holds:** answers and attempt ids for the length of the test and 30 days after, then the object deletes itself. No name, e-mail or phone number is in a ticket or a sheet.
 
 ## 12. Performance and cost
@@ -283,3 +288,4 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | Q5 | How long the service keeps a sheet after the hand-in | @owner | 30 days | T2 |
 | Q6 | ₹0.01 is the mark for a sitting of 60 saves. A test may hold 200 questions (M20b), and 200 saves cost about ₹0.02 | @owner | Keep the mark for 60 saves; a longer test costs in proportion, about ₹100 for 5,000 students with 200 saves each | T8 |
 | Q7 | `/sit/*` is on the main site's host, which is not behind Cloudflare yet (M19b T8 waits for a zone token) | @owner | Do M19b T8 before T3. T1 and T2 do not need it | T3, T6, T7 |
+| Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Yes, until EXM-08 is asked for | T4 |
