@@ -544,7 +544,7 @@ Only the adapter imports the vendor's SDK or calls its URL (AGENTS.md law 8). If
 | AI | `ai.ts` | `openai`, structured output; suggestions only, a person always confirms | first build |
 | Payments | `payments.ts` | chosen and verified in M21 | M21 |
 | The CDN | `cdn.ts` | Cloudflare's cache API over `fetch`: clearing the edge | M19b |
-| The edge service | `edge.ts` | Our service in `edge/` and Cloudflare's queue API over `fetch`: tickets, rooms, pulling hand-ins | M20c |
+| The edge service | `edge.ts` | Our service in `edge/` and Cloudflare's queue API over `fetch`: tickets, rooms, pulling hand-ins. A sheet itself is read through `storage.ts` | M20c |
 
 ## 15. Hosting, capacity and cost
 

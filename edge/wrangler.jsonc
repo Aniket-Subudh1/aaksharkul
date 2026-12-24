@@ -13,6 +13,7 @@
     ],
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sitting", "Room"] }],
+  // Our server's end of the queue is made by command (infra/README.md, "The edge service").
   "queues": { "producers": [{ "binding": "HANDINS", "queue": "aaksharkul-hand-ins" }] },
   "r2_buckets": [{ "binding": "SHEETS", "bucket_name": "aaksharkul-files" }],
   // The secret EDGE_TICKET_KEY is set with `wrangler secret put`.

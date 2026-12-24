@@ -1,0 +1,154 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isOurCall, readTicket } from '@/lib/domain/sitting';
+import type { HandIn, RoomCall, Ticket } from '@/lib/schemas/sitting';
+
+const KEY = 'a-key-both-sides-hold-for-these-tests';
+const whole = {
+  EDGE_URL: 'https://edge.example' as string | undefined,
+  EDGE_TICKET_KEY: KEY,
+  EDGE_QUEUE_ID: 'queue-1',
+  CLOUDFLARE_ACCOUNT_ID: 'account-1',
+  CLOUDFLARE_API_TOKEN: 'token-1',
+};
+const settings = vi.hoisted(() => ({ now: {} }));
+vi.mock('@/lib/env', () => ({ env: () => settings.now }));
+
+const { ackHandIns, hasEdge, pullHandIns, roomCounts, tellRoom, ticketOf } = await import('./edge');
+
+settings.now = whole;
+const answer = (status: number, body: unknown) =>
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(body), { status }));
+const sent = (fetch: ReturnType<typeof answer>, n = 0) => {
+  const [url, init] = fetch.mock.calls[n] ?? [];
+  return {
+    url: String(url),
+    method: init?.method,
+    headers: new Headers(init?.headers),
+    body: String(init?.body ?? ''),
+  };
+};
+const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  settings.now = whole;
+});
+
+const test = 'a'.repeat(24);
+const handIn: HandIn = {
+  workspaceId: 'b'.repeat(24),
+  assessmentId: test,
+  submissionId: 'c'.repeat(24),
+  sheetKey: 'w/sheets/a/s.json',
+  startedAt: 1_000,
+  handedInAt: 2_000,
+  by: 'student',
+};
+// As the queue answered on 24 Dec 2026.
+const message = (id: string, body: unknown) => ({
+  id,
+  lease_id: `lease-${id}`,
+  timestamp_ms: 1,
+  attempts: 1,
+  metadata: { 'CF-Content-Type': 'json' },
+  body: typeof body === 'string' ? body : JSON.stringify(body),
+});
+const pulled = (...messages: unknown[]) => ({
+  success: true,
+  errors: [],
+  messages: [],
+  result: { metadata: {}, message_backlog_count: 0, messages },
+});
+
+describe('the edge service, from our side', () => {
+  it('is there only with every one of its settings', async () => {
+    expect(hasEdge()).toBe(true);
+    for (const name of Object.keys(whole)) {
+      settings.now = { ...whole, [name]: undefined };
+      expect(hasEdge()).toBe(false);
+    }
+    const fetch = answer(204, null);
+    await expect(roomCounts(test)).rejects.toThrow('not set up');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('signs a ticket the service reads', async () => {
+    const id = 'd'.repeat(24);
+    const ticket: Ticket = {
+      v: 1,
+      workspaceId: id,
+      assessmentId: test,
+      submissionId: id,
+      studentId: id,
+      attemptNo: 2,
+      chanceId: null,
+      notBefore: 100,
+      notAfter: 200,
+    };
+    expect(await readTicket(await ticketOf(ticket), KEY, 150)).toEqual(ticket);
+  });
+
+  it('signs what it tells a room', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
+    const people: RoomCall = { t: 'people', at: 5, studentIds: [handIn.submissionId], removed: true };
+    await tellRoom(test, people);
+    const { url, method = '', headers, body } = sent(fetch);
+    expect(url).toBe(`https://edge.example/sit/room/${test}`);
+    expect(JSON.parse(body)).toEqual(people);
+    const call = { at: Number(headers.get('x-edge-at')), method, path: `/sit/room/${test}`, body };
+    expect(await isOurCall(call, headers.get('x-edge-signature') ?? '', KEY, Date.now())).toBe(true);
+  });
+
+  it('says so when the service refuses or does not answer', async () => {
+    const errors = quiet();
+    answer(403, null);
+    await expect(roomCounts(test)).rejects.toMatchObject({ code: 'INTEGRATION' });
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no route'));
+    await expect(roomCounts(test)).rejects.toMatchObject({ code: 'INTEGRATION' });
+    expect(errors).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the queue of hand-ins', () => {
+  it('pulls a hundred, each with its lease', async () => {
+    const fetch = answer(200, pulled(message('1', handIn)));
+    expect(await pullHandIns()).toEqual([{ lease: 'lease-1', handIn }]);
+    const { url, headers, body } = sent(fetch);
+    expect(url).toBe('https://api.cloudflare.com/client/v4/accounts/account-1/queues/queue-1/messages/pull');
+    expect(headers.get('authorization')).toBe('Bearer token-1');
+    expect(JSON.parse(body)).toEqual({ batch_size: 100, visibility_timeout_ms: 120_000 });
+  });
+
+  it('reads a notice in base64 too, as the guide of the queue has it', async () => {
+    answer(200, pulled(message('1', Buffer.from(JSON.stringify(handIn)).toString('base64'))));
+    expect(await pullHandIns()).toEqual([{ lease: 'lease-1', handIn }]);
+  });
+
+  it('leaves what it cannot read on the queue, and says which it was', async () => {
+    const errors = quiet();
+    answer(200, pulled(message('1', 'not json'), message('2', { submissionId: 'x' }), message('3', handIn)));
+    expect(await pullHandIns()).toEqual([{ lease: 'lease-3', handIn }]);
+    expect(errors.mock.calls.map(([line]) => JSON.parse(String(line)).message)).toEqual(['1', '2']);
+  });
+
+  it('acknowledges a hundred at a time', async () => {
+    const fetch = answer(200, { success: true, errors: [], result: { ackCount: 100, retryCount: 0, warnings: {} } });
+    await ackHandIns(Array.from({ length: 150 }, (_, i) => `l${i}`));
+    expect(sent(fetch).url).toMatch(/\/messages\/ack$/);
+    expect(JSON.parse(sent(fetch).body).acks).toHaveLength(100);
+    expect(JSON.parse(sent(fetch, 1).body).acks).toHaveLength(50);
+    expect(JSON.parse(sent(fetch, 1).body).acks[0]).toEqual({ lease_id: 'l100' });
+    fetch.mockClear();
+    await ackHandIns([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('throws when Cloudflare refuses, also inside a 200', async () => {
+    const errors = quiet();
+    answer(403, { success: false, errors: [{ code: 10000, message: 'Authentication error' }], result: null });
+    await expect(pullHandIns()).rejects.toMatchObject({ code: 'INTEGRATION' });
+    expect(String(errors.mock.calls[0]?.[0])).toContain('Authentication error');
+    answer(200, { success: false, errors: [{ code: 1, message: 'no' }], result: null });
+    await expect(ackHandIns(['l1'])).rejects.toMatchObject({ code: 'INTEGRATION' });
+  });
+});

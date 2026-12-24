@@ -79,6 +79,25 @@ The recorder of live classes (LiveKit Egress) runs in Docker beside LiveKit and 
 for recordings: `docker run -d --name livekit-egress --restart unless-stopped --network host -e
 EGRESS_CONFIG_FILE=/etc/egress/egress.yaml -v /etc/livekit/egress.yaml:/etc/egress/egress.yaml livekit/egress:v1.15.0`.
 
+## The edge service
+
+`edge/` runs on Cloudflare, not on a server: a test while it is taken (M20c). It is not deployed yet. What it needs, once
+for each environment, so that two never take each other's hand-ins; from the laptop, with `CLOUDFLARE_API_TOKEN` (Workers
+Scripts: Edit, Queues: Edit, Workers R2 Storage: Edit for the bucket's binding) and `CLOUDFLARE_ACCOUNT_ID` in the
+environment:
+
+1. The queue, which keeps a hand-in for 14 days: `npx wrangler queues create aaksharkul-hand-ins
+   --message-retention-period-secs 1209600`.
+2. Its other end, our worker. Cloudflare takes this by command only, not from `wrangler.jsonc`: `npx wrangler queues
+   consumer http add aaksharkul-hand-ins --batch-size 100 --message-retries 100 --visibility-timeout-secs 120`. The
+   retries matter: a hand-in given out that many times without being acknowledged is dropped from the queue, and the
+   default is a few. Its sheet stays in the bucket.
+3. The service: `npx wrangler deploy --config edge/wrangler.jsonc`, with the address of the main site as its route.
+4. The key it shares with our server, 32 characters or more, typed or piped and never printed: `npx wrangler secret put
+   EDGE_TICKET_KEY --config edge/wrangler.jsonc`. For some seconds after it is set, a call may still be refused.
+5. In the server's `app.env`: `EDGE_URL`, `EDGE_TICKET_KEY`, `EDGE_QUEUE_ID` (the id, not the name), and
+   `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` there needs Queues: Edit and nothing else of the three.
+
 ## The database's copies
 
 `/etc/aaksharkul/backup.env`, written by hand (root, readable by the `lms` group), holds `BACKUP_MONGODB_URI` (a

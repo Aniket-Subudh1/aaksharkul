@@ -66,6 +66,13 @@ const Env = z
     // them nothing is cleared, as on a development machine with no edge in front.
     CLOUDFLARE_ZONE_ID: z.string().min(1).optional(),
     CLOUDFLARE_API_TOKEN: z.string().min(1).optional(),
+    // M20c (EXM-01 to EXM-05): the service in `edge/` where a test is taken: its address, the key it shares with us, and
+    // its queue, which the same token may read and write. All of them or none: without them every test is taken through
+    // this server.
+    EDGE_URL: z.url().optional(),
+    EDGE_TICKET_KEY: z.string().min(32).optional(),
+    EDGE_QUEUE_ID: z.string().min(1).optional(),
+    CLOUDFLARE_ACCOUNT_ID: z.string().min(1).optional(),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   })
   .transform((vars) => ({ ...vars, SITE_DOMAIN: vars.SITE_DOMAIN ?? new URL(vars.APP_URL).hostname }));

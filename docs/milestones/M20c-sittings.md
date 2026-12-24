@@ -171,7 +171,15 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 
 ## 9. Integrations
 
-`lib/integrations/edge.ts` (new; 02 §14 gains its row): `signTicket`, `openRoom`, `tellRoom`, `roomCounts`, `pullHandIns`, `ackHandIns`, `readSheet`. Only this file knows the service's address or Cloudflare's queue API.
+`lib/integrations/edge.ts` (new; 02 §14 has its row): `hasEdge`, `ticketOf`, `tellRoom`, `roomCounts`, `pullHandIns`, `ackHandIns`. Only this file knows the service's address or Cloudflare's queue API.
+
+**As built (T3).** Opening a room and changing it are one call, because a room is always told everything (§8.1), so there is `tellRoom` and no `openRoom`. A sheet is a file like any other and is read through `lib/integrations/storage.ts`, by the ingest that first needs it (T5). Without all five settings `hasEdge` is false and every test keeps today's path.
+
+**Seen on Cloudflare (T3, 24 Dec 2026).**
+
+- The queue hands a JSON notice to a puller as plain text, while its guide says base64. The adapter reads both.
+- The puller's end of a queue is made by a command and not from `wrangler.jsonc`, and a message given out more often than the queue's `max_retries` is dropped. It is set to 100, the most there is (`infra/README.md`).
+- Telling a room's 64 parts took 4.6 s the first time, when they are made, and 2.4 s each time after, from a laptop in India; reading the counts, 2.4 s.
 
 ## 10. Rules and calculations
 
@@ -290,4 +298,4 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | Q5 | How long the service keeps a sheet after the hand-in | @owner | 30 days | T2 |
 | Q6 | ₹0.01 is the mark for a sitting of 60 saves. A test may hold 200 questions (M20b), and 200 saves cost about ₹0.02 | @owner | Keep the mark for 60 saves; a longer test costs in proportion, about ₹100 for 5,000 students with 200 saves each | T8 |
 | Q7 | `/sit/*` is on the main site's host, which is not behind Cloudflare yet (M19b T8 waits for a zone token) | @owner | Do M19b T8 before T6, when a browser first reaches the service. T3 to T5 can be built and tried on Cloudflare's shared address | T6, T7 |
-| Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Yes, until EXM-08 is asked for | T4 |
+| Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |

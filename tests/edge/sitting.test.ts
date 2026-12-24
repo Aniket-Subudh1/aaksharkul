@@ -1,6 +1,6 @@
 import type { KVNamespace, R2Bucket } from '@cloudflare/workers-types';
 import { randomBytes } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestHarness, unstable_readConfig } from 'wrangler';
 import { signCall, signTicket } from '@/lib/domain/sitting';
 import {
@@ -19,6 +19,16 @@ import {
 // M20c T2: the service on Cloudflare's local runtime, with nothing of Cloudflare's reached. Each test has a test of
 // its own to sit, so they run side by side.
 const KEY = 'a-key-for-these-tests';
+// Our server's settings, for the adapter it calls the service with.
+const settings = vi.hoisted(() => ({
+  EDGE_URL: '',
+  EDGE_TICKET_KEY: 'a-key-for-these-tests',
+  EDGE_QUEUE_ID: 'q',
+  CLOUDFLARE_ACCOUNT_ID: 'a',
+  CLOUDFLARE_API_TOKEN: 't',
+}));
+vi.mock('@/lib/env', () => ({ env: () => settings }));
+const { roomCounts, tellRoom } = await import('@/lib/integrations/edge');
 const consumer = {
   config: {
     name: 'consumer',
@@ -115,6 +125,7 @@ function sitTest(on: Service = kept) {
   const tell = async (told: RoomCall) => expect((await call('POST', path, JSON.stringify(told))).status).toBe(204);
   return {
     assessmentId,
+    opening: () => opening,
     tell,
     open: async (change: Partial<RoomOpening> = {}) => {
       opening = { ...opening, at: opening.at + 1, ...change };
@@ -409,6 +420,14 @@ describe.concurrent('a room', () => {
 });
 
 describe.concurrent('the door', () => {
+  it('opens to our server, through its adapter', async () => {
+    const test = sitTest();
+    settings.EDGE_URL = (await kept.listen()).url.origin;
+    await tellRoom(test.assessmentId, test.opening());
+    await (await test.student().device()).start();
+    expect(await roomCounts(test.assessmentId)).toEqual({ started: 1, answering: 1, handedIn: 0 });
+  });
+
   it('opens to a ticket of ours only', async () => {
     const test = sitTest();
     await test.open();

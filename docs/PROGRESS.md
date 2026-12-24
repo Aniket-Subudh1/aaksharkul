@@ -27,7 +27,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. Left: T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
-| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules) and T2 (the service, not deployed) done the same day. Next: T3 and T4. Q8 blocks T4, and Q7 (the main site behind Cloudflare) T6 |
+| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed) and T3 (the adapter) done the same day. Next: T4. Q7 (the main site behind Cloudflare) blocks T6 |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -95,7 +95,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit; as written; 30 days | M20c T4, T6, T2 |
 | M20c Q6 | ₹0.01 is the mark for a sitting of 60 saves; a test of 200 questions with a save each costs about ₹0.02. Keep the mark for 60 saves? | @owner | Yes; a longer test costs in proportion | M20c T8 |
 | M20c Q7 | The edge service is on the main site's host, which is not behind Cloudflare yet: M19b T8 waits for a zone token | @owner | Do M19b T8 before M20c T6, when a browser first reaches the service | M20c T6, T7 |
-| M20c Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Yes, until EXM-08 is asked for | M20c T4 |
+| M20c Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |
 | M20d Q1–Q5 | The Workers Paid plan ($5 a month) on the Cloudflare account and a token that may deploy Workers and containers; a Docker-compatible engine on the laptop, to build the image; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Yes; yes (Colima, free); not until a customer asks; no, every test runs; later | Q1 and Q2 block M20d T0 and everything after it |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | 7 days; yes; 72 h; to supply; 7 days; Monday; Rs 50,000 | M21 |
@@ -2387,3 +2387,33 @@ The edge service: a sitting for each attempt and a room for each test. It is bui
 - `npx wrangler deploy --dry-run --config edge/wrangler.jsonc` → builds, 138 KB compressed; its inputs are `edge/`, seven files of `lib/schemas` and `lib/domain`, and zod.
 - `npm run check` → exit 0: 1,008 tests, the two known warnings, types of the app and of `edge/`. `npm run test:integration` → 701 passed. `npm run build` → exit 0; `npm run check:bundle` → clean.
 - Not run: the browser suite; no screen changed.
+
+### 2026-12-24 · M20c/T3 · Claude Code
+
+The adapter: our server opens a test's room on Cloudflare, tells it of changes, and takes the hand-ins off the queue. Nothing of ours calls it yet; T4 is the first.
+
+**Created**
+- `lib/integrations/edge.ts` (new) and its test: `hasEdge`, `ticketOf`, `tellRoom`, `roomCounts`, `pullHandIns`, `ackHandIns`.
+- Changed: `lib/env.ts` and `.env.example` (`EDGE_URL`, `EDGE_TICKET_KEY`, `EDGE_QUEUE_ID`, `CLOUDFLARE_ACCOUNT_ID`, all optional); `scripts/check-bundle.ts` (looks for the new secrets in what a browser gets); `tests/edge/sitting.test.ts` (the adapter against the service); `edge/wrangler.jsonc` (a comment).
+- Documents: `infra/README.md` ("The edge service": how it is set up); 02 §14; 03 §5.6, §8.2; M20c §9, Q8; this file.
+
+**Found on Cloudflare**
+- The queue's guide says a JSON message reaches a puller in base64. It came as plain text, and the first live run read none of its 12 hand-ins; it left them on the queue, and the next run took them. The adapter reads both.
+- The puller's end of a queue cannot be set in `wrangler.jsonc` any more, only by command. A message given out more often than the queue's `max_retries` is dropped, so it is set to 100, the most there is.
+- Telling a room's 64 parts took 4.6 s the first time and 2.4 s after that, from this laptop. AC-M20c-06 allows 10 s for minutes to reach every sitting.
+- A call in the first seconds after the service's secret was set was answered with an error. The adapter throws, and a job tries again.
+
+**Not done**
+- Deploying the service itself. The trial below was a copy under another name, deleted afterwards.
+- `readSheet` (M20c §9 named it here): a sheet is read through `storage.ts` by the ingest that needs it, T5.
+
+**Assumptions**
+- Each environment has a service and a queue of its own; two that share a queue would take each other's hand-ins.
+
+**Open questions** — none new. M20c Q8 is settled: a proctored test keeps today's path.
+
+**Verification**
+- `npm run check` → exit 0: 1,017 tests (9 new), the two known warnings. `npm run test:edge` → 17 passed, one of them the adapter opening a room of the real service and reading its counts.
+- On Cloudflare, a copy of the service named `aaksharkul-edge-trial` with a queue of its own, its sheets going nowhere so that the bucket was not touched: a room opened by the adapter, 12 students started, saved and handed in; the adapter pulled 24 hand-ins (12 of the run before), each with the time its student was told, and acknowledged them; two more pulls gave nothing. The queue's settings, read back: 14 days, 100 retries, 120 s.
+- The copy, its queue and its key were deleted; the account lists the one Worker it had before and no queue.
+- Not run: the integration and browser suites and the build. No page or job uses the adapter yet.
