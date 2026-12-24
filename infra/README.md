@@ -9,7 +9,7 @@ live classes, `/etc/livekit/livekit.yaml`). How to deploy is below; which server
 |---|---|---|
 | `bootstrap.sh` | run from a copy of the repository | Firewall, SSH by key only, the journal capped, swap, Redis, Caddy with the layer-4 module; then Node, the app's user and folders, the services and the deploy timer. `--live` sets up the live server instead: LiveKit behind Caddy, nothing of the app |
 | `deploy.sh` | `/usr/local/bin/aaksharkul-deploy` | Every minute: builds the newest commit on GitHub `main` beside the running release, syncs the indexes, restarts the worker and the web processes one at a time, goes back if one is unhealthy, clears the edge |
-| `caddy.json` | `/etc/caddy/caddy.json` on the main server | Port 443 for the main site, `www.` sent to it, and the addresses, read by name (layer 4) so that another name can be sent elsewhere; addresses' certificates on demand, asked of `/api/address/known`; the two web processes behind one name, with health checks |
+| `caddy.json` | `/etc/caddy/caddy.json` on the main server | Port 443 for the main site, `www.` sent to it, and the addresses, read by name (layer 4) so that another name can be sent elsewhere; addresses' certificates on demand, asked of `/api/address/known`; Cloudflare's ranges (cloudflare.com/ips), from which alone a visitor's address is believed; the two web processes behind one name, with health checks |
 | `caddy.live.json` | `/etc/caddy/caddy.json` on the live server | Port 443 for `live.` (LiveKit's signalling, 7880) and `turn.` (its relay over TLS, 5349), told apart by name; Caddy holds both certificates; port 80 for their renewal |
 | `caddy.service.d/json.conf` | `/etc/systemd/system/caddy.service.d/` | Caddy reads the JSON above instead of a Caddyfile |
 | `units/aaksharkul-web@.service` | `/etc/systemd/system/` | One web process per port: `aaksharkul-web@3100`, `aaksharkul-web@3101` |
@@ -115,6 +115,10 @@ Edit the file here, commit and push it, then on the server: `sudo git -C /root/a
 /root/aaksharkul/infra/bootstrap.sh` (`--live` on the live server). It changes only what differs, but on the live
 server it restarts LiveKit, which ends the classes in progress: do it when none runs. A deploy (`git push` to `main`)
 changes the app, never these files.
+
+For `caddy.json` alone, nothing needs to restart: copy it to the server, check it there with `caddy validate --config`,
+keep the old one beside it, put it in place and `systemctl reload caddy`. Commit it too, or the next `bootstrap.sh` puts
+the earlier one back.
 
 ## A deploy without a gap
 

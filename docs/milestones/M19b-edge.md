@@ -158,7 +158,10 @@ Both run from `infra/` timers on the server (`aaksharkul-copy.timer` every six h
 
 `infra/bootstrap.sh` (firewall, keys-only SSH, swap, Node, Redis, Caddy with the layer-4 module, the app's user and folders, the services; with `--live`, since 21 Dec 2026, a live server of its own instead: LiveKit behind Caddy, `infra/caddy.live.json`), `infra/caddy.json` and `infra/caddy.service.d/json.conf` (the layer-4 routes cannot be written as a Caddyfile), `infra/units/` (one web process per port, `aaksharkul-web@3100` and `@3101`; the worker; the deploy timer; LiveKit), `infra/livekit.example.yaml`, `infra/deploy.sh` (build beside the running release; restart the worker, then each web process, each waited for on `/api/health`; go back if one is unhealthy; keep two releases; clear the edge), `infra/README.md` (first setup, changing what runs, the recorder by hand). They are the files on the test server, read from it and made repeatable, with a second web process added; no secret is in them. RustFS is not in them: T9 replaces it with R2.
 
-Caddy, for the main site's host only: refuse a caller that is not in Cloudflare's published ranges, and set `X-Forwarded-For` to `CF-Connecting-IP`. Addresses keep today's rule.
+Caddy, in two steps, for the main site and the addresses alike (since 18 Dec 2026 the addresses are one level under the domain, and `www.` and `*.` are proxied):
+
+1. **It knows Cloudflare** (done 25 Dec 2026). `CF-Connecting-IP` is believed only from Cloudflare's published ranges (written in `infra/caddy.json`); from anyone else the visitor is the one who connected. `X-Forwarded-For`, `-Host` and `-Proto` are written new for the app, whatever was sent: once a proxy is trusted, Caddy would pass on the host a client claims, and the app reads its workspace from it. Nobody is refused, so it is right with the main site's record proxied or not.
+2. **It answers only Cloudflare**, with one origin certificate for the domain and `*.`. After the main site's record is proxied, never before: a browser that comes straight would be refused, and does not trust that certificate. One certificate also ends the wait, and Let's Encrypt's weekly limit, for each new address.
 
 ## 9. Integrations
 
@@ -192,7 +195,7 @@ None: no mark, attendance or money is touched.
 ## 13. Migration and rollout
 
 1. T0 to T7 change code and scripts; nothing on the server moves.
-2. T8 (Cloudflare in front) is done at a quiet hour: the origin certificate first, then the proxy turned on, then the rule. Turning the proxy off again undoes it.
+2. T8 (Cloudflare in front), in this order, since another one takes the site down: the server knows Cloudflare (§8.6, step 1); in Cloudflare the encryption mode **Full (strict)**, **Email Address Obfuscation** off (it rewrites the page's HTML, which React then finds changed) and **Browser Cache TTL** at **Respect Existing Headers**; the main site's record proxied; the server answers only Cloudflare (step 2); static files from one host (`NEXT_PUBLIC_ASSET_URL`), a token that may clear the cache, and the cache rule. `live.` and `turn.` stay "DNS only". Until step 2 turning the proxy off undoes it; after it, the server's earlier settings are put back first.
 3. T9 (R2): the few files on RustFS are copied, `S3_*` changed, a file opened from a school's address, then RustFS stopped. Its data is kept a week.
 4. T10 and T11 follow R2.
 
