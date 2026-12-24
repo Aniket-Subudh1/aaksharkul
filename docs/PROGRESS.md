@@ -2580,6 +2580,7 @@ Found while the runner was split: a fault in every test taken through our server
 - Review answers, moving to another section and handing in did nothing at all without a connection;
 - where they did get as far as reading the page again, Next answers a refresh that fails with a page load, so the test was replaced by the browser's error page;
 - when two answers were given within two seconds, the save of the first took the second off the device's own copy.
+- a written answer opened again without a connection showed the text our server last had, an empty box for a new one, and typing there replaced the newer text (a commit of its own, after the others).
 
 **Created**
 - Changed: `components/assessment-runner.tsx` (a save, a section and a hand-in that were not heard are treated as that: the answer is sent again, the section says so, the hand-in is tried until it is taken and only after the answers before it; the page is read again only in a test with sections and once our server is reached), `components/test-lobby.tsx` (`reachesServer`, taken out of the device check), `tests/e2e/assessments.spec.ts` (the connection goes in the middle of the test and again at the hand-in), this file.
@@ -2592,6 +2593,7 @@ Found while the runner was split: a fault in every test taken through our server
 
 **Verification**
 - The new steps of `assessments.spec.ts` against the build without the fix → failed; with it → passed, with all three answers in the hand-in and 9 of 10 marks as before.
+- For the written answer: the same spec now goes back to each question without a connection → failed before, passed after.
 - The other six browser tests that take a test → passed. Three of them failed at sign-in when they were started at the same moment on a fresh database, each asking for a code for the same teacher; one after another they passed.
 - By hand, in a browser script not kept: a test of two sections, the first with no going back and the second with one minute; it moved on, closed the first and ran the second's clock.
 - `npx tsc --noEmit` and `npx eslint` on the three files → clean.

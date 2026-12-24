@@ -82,6 +82,7 @@ import type { SampleRun } from '@/lib/data/code';
 import { BEAT_MS } from '@/lib/domain/proctoring';
 import { formatClock, formatTime, ITEM_LABEL, ordinal } from '@/lib/format';
 import { PROCTOR_LIMITS, type ReportedEvent, type RunStatus } from '@/lib/schemas/assessment';
+import { RichTextDoc } from '@/lib/schemas/common';
 
 type Payload = Extract<Parameters<typeof saveAnswer>[0], { answer: unknown }>['answer'];
 type Item = AttemptDTO['items'][number];
@@ -1704,6 +1705,10 @@ function Answer({
   const [typed, setTyped] = useState(() =>
     answer.type === 'numeric' && answer.value !== null ? String(answer.value) : '',
   );
+  // As it is now, not as it was last read from our server: the editor starts from this each time its question is shown.
+  const [written] = useState(() =>
+    answer.type === 'text' && answer.text ? RichTextDoc.parse(JSON.parse(answer.text)) : null,
+  );
   const options = item.options ?? [];
   const label = `q-${item.id}-title`;
   switch (answer.type) {
@@ -1897,7 +1902,7 @@ function Answer({
       return (
         <RichTextEditor
           name={`q-${item.id}`}
-          initial={item.saved.type === 'text' ? item.saved.text : null}
+          initial={written}
           placeholder="Write your answer…"
           onChange={(text) => onChange({ type: 'text', text })}
         />

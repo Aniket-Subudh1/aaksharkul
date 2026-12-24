@@ -146,6 +146,16 @@ test('a teacher builds and publishes a quiz; a student takes it; the teacher gra
     ),
   );
   expect(kept).toHaveLength(2);
+  // Going back to a question shows its answer as it was left, sent or not.
+  for (const n of [1, 2, 3]) {
+    await student.getByRole('button', { name: new RegExp(`^Question ${n}, answered`) }).click();
+    const prompt = (await student.locator('article [id$="-title"]').first().innerText()).toLowerCase();
+    if (prompt.includes('valid identifier')) await expect(student.getByRole('radio', { checked: true })).toHaveCount(1);
+    else if (prompt.includes('bytes is an int')) {
+      await expect(student.getByRole('textbox', { name: /bytes is an int/ })).toHaveValue('4');
+    } else await expect(student.locator('.ProseMirror')).toContainText('s += a[i];');
+    await student.getByRole('button', { name: 'Review all answers' }).click();
+  }
   await student.unroute('**/attempt');
   await student.context().setOffline(false);
   await expect(student.getByText('Saved', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
