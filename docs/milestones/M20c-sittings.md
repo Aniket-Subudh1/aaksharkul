@@ -30,10 +30,10 @@ A student notices that Start is instant and that a dropped connection loses noth
 | 01 §12.2b TST-08 | "5,000 students start a test within a minute, under load test" | EXM-07 raises it to 50,000 in one second for objective tests |
 | AGENTS.md law 6 | "Answer keys and hidden test cases never reach the browser" | A pack holds no key and no explanation; the service never sees one; marking stays in the job worker |
 | AGENTS.md law 7 | Marks come from pure functions; every change to a mark is in the audit log | Marking is `lib/domain`, unchanged; the ingest job writes the audit rows that `startAttempt` and `submitAttempt` write today |
-| Cloudflare, Durable Objects pricing and limits (fetched 17 Dec 2026) | A request $0.15 per million; 20 incoming WebSocket messages count as one request; a row written $1 per million; an object that only waits on a WebSocket is not charged for time; about 1,000 requests a second for one object; 10 GB an object | One object for each sitting. A sitting of 60 saves costs about $0.00007 |
+| Cloudflare, Durable Objects pricing and limits (fetched 17 Dec 2026) | A request $0.15 per million; 20 incoming WebSocket messages count as one request; a row written $1 per million; an object that only waits on a WebSocket is not charged for time; about 1,000 requests a second for one object; 10 GB an object | One object for each sitting. A sitting of 60 saves costs about $0.00008 (measured, §12) |
 | Cloudflare, Queues pricing, limits and pull consumers (same day) | $0.40 per million operations, three for a message; 5,000 messages a second for a queue; a message at most 128 KB; kept up to 14 days; "consuming messages from existing infrastructure outside of Cloudflare Workers" over HTTP, 100 at a time | The hand-in notice is small and points at the sheet in R2; our job worker pulls |
-| Cloudflare, data location (same day) | An object is created "close to where the first request is made"; hint `apac`; it does not move afterwards | Where it lands for a student in India is measured in T0 before anything is built |
-| Cloudflare, Free plan (same day) | Durable Objects with SQLite storage and Queues are on the Free plan, with daily limits | The trial and the test server cost nothing |
+| Cloudflare, data location (same day) | An object is created "close to where the first request is made"; hint `apac`; it does not move afterwards | Measured in T0 from one laptop in India: its provider carries the trial's address to Marseille, so the sittings were made in Paris, Marseille, Milan and London; the room's parts, with the hint, in Singapore, Hong Kong, Seoul, Osaka and Tokyo. A save still came back in 218 ms for 95 in 100 |
+| Cloudflare, Free plan (read again 24 Dec 2026) | Durable Objects with SQLite storage and Queues are on the Free plan, with daily limits: 100,000 rows written and 10,000 queue operations among them | Enough for about 1,300 sittings of 60 saves a day, so for the test server and not for a load test. The trial ran on the Workers Paid plan ($5 a month) |
 
 Facts from the code (17 Dec 2026), to be read again after M20b T3:
 
@@ -140,6 +140,15 @@ One Worker with two Durable Object classes and one queue, written against Cloudf
 
 A sitting reports to its part of the room when it starts and when it hands in, and reads minutes from it at its alarm before closing: a test extended at the last minute is extended.
 
+**Settled by the trial (T0, 24 Dec 2026).**
+
+- **Seal first, then wait.** A hand-in marks the sheet as handed in before it awaits anything. Otherwise a save that arrives while the sheet is being sent is answered "saved" and left out.
+- **Sent at least once.** The alarm is set again before the send and cleared after it, so a send that fails is repeated. The other side drops repeats by `submissionId`.
+- **A connection that goes is closed by the object** (`webSocketClose` calls `close`). Without it a dropped connection of a sleeping object took about 35 seconds to end; with it, 0.2.
+- **One row a save.** A table with a text primary key has an index, and Cloudflare charges the index's row as well. The sheet is one row (§5), or a table `WITHOUT ROWID`.
+- **An empty pull does not mean an empty queue.** With 58 hand-ins still in it, the queue answered with nothing several times running.
+- **A dropped connection is counted by Cloudflare as an error** (`clientDisconnected`), on alarms too, with every sheet safe. The alert must leave that status out.
+
 **Why the room is in parts.** One Durable Object answers about 1,000 requests a second (Cloudflare's limits, fetched 17 Dec 2026). With one room for a test, 50,000 students pressing Start in one second would send it 50,000 questions and 50,000 reports, and the last Start would wait well over a minute. So a test's room is 64 objects, and a sitting talks only to the part its attempt id falls in: about 800 a second each at that peak. Our server writes a change (minutes, a removal, the end) to all 64; the teacher's counts are their sum. The number of parts is a setting of the service, raised if T0 or T8 shows a part near its limit.
 
 ### 8.2 Our side
@@ -148,7 +157,7 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 |---|---|---|
 | `packPaper(assessmentId)` | compute job, on publish and on every change to the paper before the first start | Builds the paper without keys (`buildPaper`'s source), locks it, stores it, opens the room |
 | `sittingTicket(assessmentId)` | action in the attempt segment, `can: 'member'` | Today's checks of `startAttempt`; makes the attempt's id; returns the ticket and the pack's address. Writes nothing |
-| `ingestSittings` | compute job, every 5 seconds while the queue is not empty | Pulls 100; for each, reads the sheet, inserts the attempt as started and handed in (one bulk write, keyed by `submissionId` so a repeat changes nothing), writes the audit rows, queues marking, acknowledges |
+| `ingestSittings` | compute job, every 5 seconds from a test's opening until every sitting its room counts as handed in has arrived (an empty pull is no sign of an empty queue, §8.1) | Pulls 100; for each, reads the sheet, inserts the attempt as started and handed in (one bulk write, keyed by `submissionId` so a repeat changes nothing), writes the audit rows, queues marking, acknowledges |
 | `giveMinutes`, `endTest`, removing a person | today's actions | Also tell the room |
 
 ### 8.3 What stays
@@ -181,7 +190,7 @@ Marking is not here: it is M20b's `lib/domain/{grading,corrections}.ts`, called 
 
 ## 12. Performance and cost
 
-Estimates until T0 and T8 measure them:
+The cost of a sitting is measured (T0); the rest are estimates until T8:
 
 | | Through the database (M20b §12) | At the edge |
 |---|---|---|
@@ -191,8 +200,10 @@ Estimates until T0 and T8 measure them:
 | 50,000 starts in a second | far past any plan below Atlas M30 | 50,000 small messages, each to its own sitting; about 800 a second at each of the room's 64 parts |
 | Opening the test's page and getting a ticket | — | about 20 database operations a student, once: the page (about 12) and the ticket's checks (the session, the test, who it is given to, chances left). Spread over the day before, nothing; 5,000 in the last ten minutes, about 170 a second (within Atlas Flex's 500, past Free's 100); 50,000 in the last ten minutes, about 1,700 a second (past Flex: a dedicated plan, or tickets taken earlier) |
 | Marking after a deadline for 50,000 | — | 500 pulls of 100 from the queue; the attempts written in bulk (on Atlas Flex, 500 operations a second, about two minutes: estimate). Results come minutes after the deadline, not seconds |
-| One sitting of 60 saves | — | about $0.00007 (₹0.006): 60 rows written, 5 requests, 3 queue operations, 1 R2 write |
-| A test for 5,000 | — | about ₹30 |
+| One sitting of 60 saves | — | $0.00008 (₹0.0075 at ₹90 to the dollar), from Cloudflare's usage figures at list price: 72 rows written $0.000072, 0.28 GB-s of running time $0.0000035, 3 queue operations $0.0000012, 6.6 object requests $0.000001, the Worker $0.0000005; and one R2 write and read, priced and not tried, $0.0000049 |
+| Each further save | — | about ₹0.0001. ₹0.01 is reached at about 86 saves; 200 saves are about ₹0.02 (Q6) |
+| A test for 5,000 | — | about ₹38 with 60 saves each, ₹100 with 200 |
+| Included in the $5 plan | — | about 150,000 sittings of 60 saves a month before anything is charged for use; object requests run out first |
 
 ## 13. Migration and rollout
 
@@ -252,7 +263,7 @@ Estimates until T0 and T8 measure them:
 
 | Risk | Cover |
 |---|---|
-| Objects land far from India and saves are slow | T0 measures before anything is built |
+| Objects land far from India and saves are slow | Measured in T0: they landed in Europe, and 95 in 100 saves came back in 218 ms. Which data centre the main site's own address reaches is measured once it is behind Cloudflare (Q7) |
 | Everyone opens the test's page in its last minutes, and the database is asked for tens of thousands of tickets at once | A ticket is valid from when it is given until the test closes, so it can be taken the day before: the notice of the day before says "Open the test once today on the phone you will use" (M20b J2), and the test's page shows "Ready on this phone." once it is. The test itself is read from the server's cache, not once a ticket. A test for tens of thousands is scheduled on a dedicated Atlas plan (02 §15.4) |
 | One object becomes the bottleneck of a big test | Each student has a sitting of their own; the test's room is 64 parts; hand-ins at a deadline are spread over 20 seconds by attempt id (M20b §8.4) and a refused queue send is retried |
 | Cloudflare has an outage during a test | Answers stay on the device and are sent again; the teacher gives minutes; hand-ins already queued are safe |
@@ -270,3 +281,5 @@ Estimates until T0 and T8 measure them:
 | Q3 | Do a course's short quizzes use the service too? | @owner | Only those with a time limit; the rest keep today's path | T4 |
 | Q4 | The words of the save line and "Ready on this phone." | @owner | As written in J1 | T6 |
 | Q5 | How long the service keeps a sheet after the hand-in | @owner | 30 days | T2 |
+| Q6 | ₹0.01 is the mark for a sitting of 60 saves. A test may hold 200 questions (M20b), and 200 saves cost about ₹0.02 | @owner | Keep the mark for 60 saves; a longer test costs in proportion, about ₹100 for 5,000 students with 200 saves each | T8 |
+| Q7 | `/sit/*` is on the main site's host, which is not behind Cloudflare yet (M19b T8 waits for a zone token) | @owner | Do M19b T8 before T3. T1 and T2 do not need it | T3, T6, T7 |

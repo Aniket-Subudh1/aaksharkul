@@ -27,7 +27,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. Left: T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
-| M20c Sittings at the edge | Not started | Planned 17 Dec 2026 (D28). After M20b T3. Its T0 is a two-day trial that decides whether the rest is built |
+| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. Next: T1. Q7 (the main site behind Cloudflare) blocks T3 |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -93,6 +93,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20b Q9 | "Results published" and "Due soon" are listed under quizzes, so the filter on Notifications leaves them out where there are only tests | @dev | Done in T10: both are listed under quizzes and tests (`NOTICE_MODULES`) | — |
 | M20b Q10 | A test's lobby: Start sits under the device check, off the first screen on a phone and, for a coding test, on a laptop; the tick box "I have read the rules" stands open beside it (UX-21, UX-01). Show the test and Start first, the device check under them? | @owner | Settled 22 Dec 2026: yes. The test and Start first, its rules under them, then the device check; Start opens a window with the clock, the rules that can cost time or marks, and the tick box. Built the same day | — |
 | M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit; as written; 30 days | M20c T4, T6, T2 |
+| M20c Q6 | ₹0.01 is the mark for a sitting of 60 saves; a test of 200 questions with a save each costs about ₹0.02. Keep the mark for 60 saves? | @owner | Yes; a longer test costs in proportion | M20c T8 |
+| M20c Q7 | The edge service is on the main site's host, which is not behind Cloudflare yet: M19b T8 waits for a zone token | @owner | Do M19b T8 before M20c T3 | M20c T3, T6, T7 |
 | M20d Q1–Q5 | The Workers Paid plan ($5 a month) on the Cloudflare account and a token that may deploy Workers and containers; a Docker-compatible engine on the laptop, to build the image; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Yes; yes (Colima, free); not until a customer asks; no, every test runs; later | Q1 and Q2 block M20d T0 and everything after it |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | 7 days; yes; 72 h; to supply; 7 days; Monday; Rs 50,000 | M21 |
@@ -2270,3 +2272,56 @@ Asked by Aniket: "when clicked on start button it should open a new window for t
 - `npm run test:integration` → 701 passed; `npm run check` → exit 0 (962 tests, the two known warnings); `npm run build` → exit 0; `npm run check:bundle` → clean.
 - Not run again: the rest of the browser suite.
 - A person checks, on a laptop and a phone: Start opens the test in a new tab and the lobby then shows Continue, which goes back to that tab; with the browser's pop-ups blocked, the test opens in the same tab; a student's list of assessments on a phone.
+
+### 2026-12-24 · M20c/T0 · Claude Code
+
+The trial: does a test taken on Cloudflare pass its three marks (M20c §14)? It does, so the milestone can be built.
+
+| Mark | Asked | Measured |
+|---|---|---|
+| A save answered, 95 in 100, from India | under 500 ms | **218 ms** (middle 163, 99 in 100 281, slowest 1,670) over 117,830 saves; 211 ms for the 2,170 sent again after a dropped connection |
+| Answers lost with connections dropped at random | none | **none**: 5,000 of 5,000 sheets equal to what each student was told was saved, none missing, none twice |
+| Cost of a sitting | under ₹0.01 | **about ₹0.0075** for 60 saves, at list price and ₹90 to the dollar |
+
+**What was tried** — A throwaway Worker with a sitting for each student, a room in 64 parts and a queue, and 5,000 simulated students from one laptop in India: all started within a minute, saved every five seconds or so (about 1,000 saves a second at the peak), and handed in. 30 in 100 lost their connection once or twice just after sending an answer and came back within three seconds; 2 in 100 never handed in, and the deadline did it (113 of them). Every hand-in was pulled from the queue as our worker would, and compared by hash.
+
+| Run | Students × saves | Drops | Save, 95 in 100 | Start, 95 in 100 | Sheets equal |
+|---|---|---|---|---|---|
+| First | 100 × 30 | 44 | 200 ms | 595 ms | 100 of 100 |
+| Closing fixed | 60 × 30 | 28 | 211 ms | 605 ms | not compared: the check of the run before took its messages off the queue |
+| Middle | 1,000 × 20 | 461 | 210 ms | 529 ms | 1,000 of 1,000 |
+| **The bar** | 5,000 × 24 | 2,170 | 218 ms | 497 ms | 5,000 of 5,000 |
+| Full length | 200 × 60 | 87 | 212 ms | 601 ms | 200 of 200 |
+| Asleep between saves | 100 × 4, 12 to 37 s apart | 34 | 217 ms | 609 ms | 100 of 100 |
+
+A start is counted from an open connection. Opening one took 669 ms in the middle and 917 ms for 95 in 100 in the large run, so the page should connect before **Start** is pressed. A run of 20 before these, to find faults in the scripts, is not counted.
+
+**Created** — Changed: `docs/milestones/M20c-sittings.md` (§2, §8.1, §8.2, §12, §18; Q6 and Q7), `docs/02-ARCHITECTURE.md` (§15.3 and ADR-40: the measured cost), this file. No code: the trial's service and its scripts are outside the repository.
+
+**Found, and now in M20c §8.1**
+- The order of a hand-in decides whether an answer can be lost: sealed first, sent afterwards, sent again if the send fails.
+- A dropped connection of a sleeping object took about 35 seconds to end until the object closed its own side; then 0.2.
+- A text primary key costs a second row for each new answer. The first runs had one; the full-length run did not, and the cost is taken from that run.
+- The queue answered with nothing several times while 58 hand-ins were in it; they came on the next pull. An ingest that stops at the first empty answer would leave students unmarked.
+- An object that sleeps between saves answers as fast as one that is awake.
+- The Free plan's daily limits hold about 1,300 sittings, so "the trial costs nothing" was wrong for a load test. It ran on Workers Paid.
+
+**Not done**
+- The sealed sheet in R2: the trial sent the sheet itself on the queue. One write and one read are in the cost at list price; the time they add to a hand-in is not measured.
+- 50,000 starts in one second, and our server stopped during a test: T8.
+- A phone's network, and any provider but this laptop's.
+- The main site's own address: `/sit/*` was tried on Cloudflare's shared address for Workers, which this laptop's provider carries to Marseille, while it reaches cloudflare.com in Mumbai or Kolkata. The main site is not behind Cloudflare yet (Q7).
+
+**Assumptions**
+- ₹90 to the dollar, as in 02 §15. The mark holds up to about ₹119.
+- The cost is what Cloudflare's usage figures say each sitting used, priced as if nothing were included in the plan. The figures are sampled: by the messages they count, they cover 4,989 of the 5,000 sittings of the large run and 201 of the 200 of the full-length one. T8 measures the cost again on the real service.
+- `ingestSittings` stops when the room's count of hand-ins has arrived, not at an empty pull (T5 builds it).
+
+**Open questions** — M20c Q6 and Q7 (@owner; copied in §3).
+
+**Verification**
+- `k6 run` with `STUDENTS=5000 START_WINDOW=60 SAVE_FOR=120 SAVES=24` → exit 0, 212 s: 120,000 saves answered, none refused, no answer missing when a student came back. The slowest connection took 11 s; 95 in 100 under 0.92 s.
+- The comparison of the sheets → `expected 5000, same 5000, wrong 0, missing 0, twice 0`; the room's own counts: 5,000 started, 5,000 handed in.
+- The full-length and the asleep run, compared together: 242 of 300 on the first check, the other 58 on the second; the rooms' counts: 200 and 100 handed in.
+- Usage from Cloudflare's analytics by run; prices read the same day on Cloudflare's pages for Workers, Durable Objects, Queues and R2.
+- `npx prettier --check` on the three documents → clean. No other check was run: nothing but documents changed.
