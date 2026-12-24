@@ -10,7 +10,7 @@ import { presignDownload, readObject } from '@/lib/integrations/storage';
 import type { AssessmentDoc } from '@/lib/models/assessment';
 import { Submission } from '@/lib/models/submission';
 import { objectId } from '@/lib/schemas/common';
-import { Pack, Pool, SITTING_LIMITS, type PaperNames, type Ticket } from '@/lib/schemas/sitting';
+import { Pack, Pool, SITTING_LIMITS, type PaperNames, type PaperOrder, type Ticket } from '@/lib/schemas/sitting';
 
 // M20c: a test taken at the edge, seen from our side. The worker uses this too, so it imports nothing from next/* or
 // the session.
@@ -62,7 +62,9 @@ export async function giveTicket(
   const names = { pack: pack.sha256, pool: pack.pool ?? null };
   const submissionId = await attemptIdOf({ assessmentId, ...person });
   const { paper } = await paperFromPack(await planOf({ workspaceId, assessmentId }, names), submissionId, read);
-  const order = JSON.stringify(paper.map(({ _id, order }) => ({ id: String(_id), order: order ?? null })));
+  const order = JSON.stringify(
+    paper.map(({ _id, order }) => ({ id: String(_id), order: order ?? null })) satisfies PaperOrder,
+  );
   const [ticket, url, locked] = await Promise.all([
     ticketOf({
       v: 1,

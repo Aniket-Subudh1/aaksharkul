@@ -45,8 +45,7 @@ import { aiConfigured } from '@/lib/integrations/ai';
 import {
   countedAttempt,
   countedScore,
-  sectionDeadline,
-  sectionOpen,
+  sectionStanding,
   standing,
   startCheck,
   windowState,
@@ -1239,8 +1238,7 @@ export async function getAttemptForStudent(assessmentId: string): Promise<Attemp
       // The paper's own count: a section's drawn questions are on it.
       questions: items.filter((item) => item.sectionId === summary.id).length,
       passage: docOf(doc.sections[i].passage),
-      state: !shaped ? 'unvisited' : sectionOpen(rules[i], shaped, now, attempt.deadlineAt) ? 'open' : 'closed',
-      closesAt: shaped && rules[i].durationMin !== null ? sectionDeadline(rules[i], shaped, attempt.deadlineAt) : null,
+      ...sectionStanding(rules[i], shaped, now, attempt.deadlineAt),
     };
   });
   return {

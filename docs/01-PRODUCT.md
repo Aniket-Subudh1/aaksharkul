@@ -493,7 +493,7 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | EXM-02 | Starting, saving an answer and handing in need neither our web server nor the database | Must |
 | EXM-03 | An answer is shown as saved only once it is stored; no answer sent is lost, also while our server or the database is down | Must |
 | EXM-04 | The service's clock decides; the deadline hands in by itself; extra minutes and an early end reach a test in progress | Must |
-| EXM-05 | Hand-ins reach the database in batches through a queue, are marked by the same pure functions, and each is in the activity log | Must |
+| EXM-05 | Hand-ins reach the database in batches through a queue, and are marked by the same pure functions | Must |
 | EXM-06 | The teacher sees how many have started and handed in while the test runs | Must |
 | EXM-07 | 50,000 students start in one second, under load test, and a sitting costs under Rs 0.01 | Must |
 | EXM-08 | Coding questions and proctoring events are taken through the service too | Could |

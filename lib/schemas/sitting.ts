@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Answer, ASSESSMENT_LIMITS, DIFFICULTIES, OBJECTIVE_TYPES } from '@/lib/schemas/assessment';
-import { objectId, RichTextDoc } from '@/lib/schemas/common';
+import { objectId } from '@/lib/schemas/common';
 
 // M20c: a test taken at the edge. What the device, the edge service (`edge/`) and our server say to each other. Times
 // are milliseconds on the service's clock, never the device's.
@@ -14,6 +14,8 @@ export const SITTING_LIMITS = {
   pool: 16_000_000,
   // Messages a sitting takes: one a second, and this many at once after a lost connection.
   burst: 5,
+  // Seconds on one question in all.
+  spentSec: 24 * 60 * 60,
   // How old a call from our server may be.
   callMs: 5 * 60_000,
 } as const;
@@ -29,12 +31,14 @@ const sha256 = z.string().regex(/^[a-f\d]{64}$/);
 export const EDGE_ITEM_TYPES = [...OBJECTIVE_TYPES, 'text'] as const;
 
 // A question as a student sees it. What is not named here is left out when it is packed, so a new field of a question
-// reaches no device by itself. Steps and right sides stand in the order of their ids, which says nothing.
+// reaches no device by itself. Steps and right sides stand in the order of their ids, which says nothing. The words are
+// ready HTML, made by our server from the question's checked document (`renderRichText`), so a phone needs nothing to
+// show them.
 const Named = z.object({ id, text: z.string() });
 export const PackedItem = z.object({
   id,
   type: z.enum(EDGE_ITEM_TYPES),
-  prompt: RichTextDoc.nullable(),
+  prompt: z.string().nullable(),
   maxMarks: z.number(),
   negativeMarks: z.number(),
   partialCredit: z.boolean(),
@@ -58,12 +62,16 @@ export const Pack = z.object({
       title: z.string(),
       durationMin: z.int().nullable(),
       locked: z.boolean(),
-      passage: RichTextDoc.nullable(),
+      passage: z.string().nullable(),
     }),
   ),
   items: z.array(PackedItem),
 });
 export type Pack = z.output<typeof Pack>;
+
+// The order one attempt has its questions and each question's options in (`inOrder`), worked out by our server.
+export const PaperOrder = z.array(z.object({ id, order: z.string().nullable() }));
+export type PaperOrder = z.output<typeof PaperOrder>;
 
 // The bank questions its sections may draw, as they were when it was packed. No device is given it: a sitting reads
 // it at the start and sends its student the questions they draw.
@@ -162,10 +170,7 @@ const Held = z.object({
   sectionId: id.nullable(),
   answer: SentAnswer.nullable(),
   flagged: z.boolean(),
-  spentSec: z
-    .int()
-    .min(0)
-    .max(24 * 60 * 60),
+  spentSec: z.int().min(0).max(SITTING_LIMITS.spentSec),
 });
 export type Held = z.output<typeof Held>;
 export const Change = Held.extend({ itemId: id });

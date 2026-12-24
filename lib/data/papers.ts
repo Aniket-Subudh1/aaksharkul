@@ -4,7 +4,7 @@ import { questionOf, toStudentItem, type AnyItem } from '@/lib/data/questions';
 import { isDuplicateKey } from '@/lib/db';
 import { drawSections, inOrder, orderOf, shortfall, type Candidate, type DrawRule } from '@/lib/domain/papers';
 import { inIdOrder, seededShuffle } from '@/lib/domain/shuffle';
-import { docOf } from '@/lib/domain/rich-text';
+import { docOf, renderRichText } from '@/lib/domain/rich-text';
 import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
 import { BankItem } from '@/lib/models/bank-item';
@@ -381,9 +381,10 @@ export async function buildPaper(
 // the answer stand in the order of their ids.
 function packed(item: AnyItem): PackedItem {
   const shown = toStudentItem(item, '', false);
-  const { options, pairs } = shown;
+  const { prompt, options, pairs } = shown;
   return PackedItem.parse({
     ...shown,
+    prompt: prompt && renderRichText(prompt),
     options: options && item.type === 'ordering' ? inIdOrder(options, (step) => step.id) : options,
     pairs: pairs && { lefts: pairs.lefts, rights: inIdOrder(pairs.rights, (right) => right.id) },
   });
@@ -411,13 +412,16 @@ export async function packContents(
     paperId: await keepOwn(test),
     shuffleItems: test.shuffleItems,
     shuffleOptions: test.shuffleOptions,
-    sections: test.sections.map((section) => ({
-      id: String(section._id),
-      title: section.title,
-      durationMin: section.durationMin ?? null,
-      locked: section.locked,
-      passage: docOf(section.passage),
-    })),
+    sections: test.sections.map((section) => {
+      const passage = docOf(section.passage);
+      return {
+        id: String(section._id),
+        title: section.title,
+        durationMin: section.durationMin ?? null,
+        locked: section.locked,
+        passage: passage && renderRichText(passage),
+      };
+    }),
     items: test.items.map(packed),
   };
   const drawing = drawingSections(test, await sectionPools(test));

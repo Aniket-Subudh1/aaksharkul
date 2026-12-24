@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { lock, sitsAtEdge, unlock } from './pack';
+import type { PackedItem } from '@/lib/schemas/sitting';
+import { itemsOf, lock, sitsAtEdge, unlock } from './pack';
+import { seededShuffle } from './shuffle';
 
 describe('which tests are taken at the edge', () => {
   const quiz = { offeringId: 'a-course', durationMin: 30, proctoring: null, items: [{ type: 'mcq' }] };
@@ -35,5 +37,44 @@ describe('the lock on a paper', () => {
       changed[at] ^= 1;
       await expect(unlock(changed, key)).rejects.toThrow();
     }
+  });
+});
+
+describe('an attempt’s questions on the device', () => {
+  const [A, B, C] = ['a', 'b', 'c'].map((letter) => letter.repeat(24));
+  const named = (...texts: string[]) => texts.map((text, i) => ({ id: String(i).repeat(24), text }));
+  const item = (id: string, over: Partial<PackedItem> = {}): PackedItem => ({
+    id,
+    type: 'mcq',
+    prompt: `<p>${id[0]}</p>`,
+    maxMarks: 1,
+    negativeMarks: 0,
+    partialCredit: false,
+    sectionId: null,
+    options: named('one', 'two', 'three'),
+    template: null,
+    pairs: null,
+    ...over,
+  });
+
+  it('stand in the order our server gave, the drawn ones among them, each with its options in order', () => {
+    const order = [
+      { id: C, order: '201' },
+      { id: A, order: null },
+    ];
+    const items = itemsOf({ items: [item(A), item(B)] }, [item(C)], order, 'x');
+    expect(items.map((i) => [i.id, i.options?.map((o) => o.text)])).toEqual([
+      [C, ['three', 'one', 'two']],
+      [A, ['one', 'two', 'three']],
+    ]);
+  });
+  it('a matching question’s right sides are shuffled by the attempt', () => {
+    const pairs = { lefts: named('l1', 'l2', 'l3', 'l4'), rights: named('r1', 'r2', 'r3', 'r4') };
+    const matching = item(A, { type: 'matching', options: null, pairs });
+    const [shown] = itemsOf({ items: [matching] }, [], [{ id: A, order: null }], 'attempt-7');
+    expect(shown.pairs).toEqual({ lefts: pairs.lefts, rights: seededShuffle(pairs.rights, `attempt-7:${A}:rights`) });
+  });
+  it('a question that was not sent is a fault, never left out', () => {
+    expect(() => itemsOf({ items: [] }, [], [{ id: A, order: null }], 'x')).toThrow('not in the paper');
   });
 });

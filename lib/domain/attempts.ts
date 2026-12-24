@@ -61,6 +61,20 @@ export function sectionOpen(
   return Boolean(visit && !visit.closedAt && now < sectionDeadline(rule, visit, attemptDeadline));
 }
 
+// A section as its student sees it: not opened yet, open, or closed; and when one with a time of its own closes.
+export function sectionStanding(
+  rule: SectionRule,
+  visit: SectionVisit | undefined,
+  now: Date,
+  attemptDeadline: Date,
+): { state: 'open' | 'closed' | 'unvisited'; closesAt: Date | null } {
+  if (!visit) return { state: 'unvisited', closesAt: null };
+  return {
+    state: sectionOpen(rule, visit, now, attemptDeadline) ? 'open' : 'closed',
+    closesAt: rule.durationMin === null ? null : sectionDeadline(rule, visit, attemptDeadline),
+  };
+}
+
 export type SectionMove = { ok: true; close: string[] } | { ok: false; reason: 'closed' | 'gated' };
 
 // Moving to a section. A section that was left for good or ran out of time cannot be opened again. A "no going back"

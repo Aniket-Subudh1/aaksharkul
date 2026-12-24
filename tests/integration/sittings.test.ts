@@ -20,8 +20,11 @@ import {
 } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { handInAttempts } from '@/lib/data/attempts';
 import { withPapers, type PaperItem } from '@/lib/data/papers';
+import { toStudentItem } from '@/lib/data/questions';
 import { db } from '@/lib/db';
-import { unlock } from '@/lib/domain/pack';
+import { itemsOf, unlock } from '@/lib/domain/pack';
+import { drawSections } from '@/lib/domain/papers';
+import { renderRichText } from '@/lib/domain/rich-text';
 import {
   applySave,
   deadlineOf,
@@ -46,7 +49,7 @@ import { Paper } from '@/lib/models/paper';
 import { Submission } from '@/lib/models/submission';
 import { computeQueue, redis } from '@/lib/queue';
 import type { Answer } from '@/lib/schemas/assessment';
-import { RoomOpening, SealedSheet, type HandIn, type RoomCounts } from '@/lib/schemas/sitting';
+import { Pack, PaperOrder, Pool, RoomOpening, SealedSheet, type HandIn, type RoomCounts } from '@/lib/schemas/sitting';
 import { withWorkspace } from '@/lib/tenancy';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import { ingestSittings } from '@/worker/jobs/ingest-sittings';
@@ -400,6 +403,32 @@ describe('the ticket to a sitting', () => {
     const steps = paper.filter((item) => item.type === 'ordering');
     expect(steps).toHaveLength(3);
     for (const item of steps) expect(item.options?.map((o) => o.text)).not.toEqual(['one', 'two', 'three']);
+
+    // What the device puts together is what our own server's page shows for the same attempt.
+    const file = (name: string, kind: 'pack' | 'pool') =>
+      files.get(paperFile({ workspaceId: TEST_WORKSPACE_ID, assessmentId: aid }, name, kind)) ?? '';
+    const packKeyHex = await packKey(aid, pack.sha256, EDGE.EDGE_TICKET_KEY);
+    const packed = Pack.parse(
+      JSON.parse(await unlock(Uint8Array.from(Buffer.from(file(pack.sha256, 'pack'))), packKeyHex)),
+    );
+    const stored = (await Assessment.findById(aid).lean())?.pack;
+    const pool = Pool.parse(JSON.parse(Buffer.from(file(stored?.pool ?? '', 'pool')).toString()));
+    const given = pool.sections.flatMap((section) =>
+      (drawSections(pool.sections, ticket.submissionId)?.get(section.id) ?? []).map((id) => ({
+        ...pool.items[id].item,
+        sectionId: section.id,
+        maxMarks: section.marksEach,
+        negativeMarks: section.negativeEach,
+      })),
+    );
+    const shown = paper.map((item) => {
+      const { rubric, code, prompt, ...rest } = toStudentItem(item, ticket.submissionId, false);
+      expect([rubric, code]).toEqual([null, null]);
+      return { ...rest, prompt: prompt && renderRichText(prompt) };
+    });
+    expect(itemsOf(packed, given, PaperOrder.parse(told), ticket.submissionId)).toEqual(shown);
+    expect(shown.some((item) => item.pairs)).toBe(true);
+    expect(shown[0].prompt).toMatch(/^<p>/);
   });
 
   it('is refused as a start is: not given, closed, no attempt left, or for the teacher', async () => {

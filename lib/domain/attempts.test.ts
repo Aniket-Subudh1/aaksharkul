@@ -8,6 +8,7 @@ import {
   planSectionMove,
   sectionDeadline,
   sectionOpen,
+  sectionStanding,
   standing,
   startCheck,
   stepWindow,
@@ -115,6 +116,16 @@ describe('sections (TP-06)', () => {
     expect(sectionOpen(rules[0], visit('apt', t(0)), t(14), end)).toBe(true);
     expect(sectionOpen(rules[0], visit('apt', t(0)), t(15), end)).toBe(false);
     expect(sectionOpen(rules[1], undefined, t(1), end)).toBe(false);
+  });
+
+  it.each([
+    ['not opened yet', 0, undefined, t(1), { state: 'unvisited', closesAt: null }],
+    ['open, with its own time', 0, visit('apt', t(0)), t(14), { state: 'open', closesAt: t(15) }],
+    ['its time is up', 0, visit('apt', t(0)), t(15), { state: 'closed', closesAt: t(15) }],
+    ['open for as long as the test', 1, visit('ds', t(0)), t(14), { state: 'open', closesAt: null }],
+    ['left for good', 1, visit('ds', t(0), t(5)), t(6), { state: 'closed', closesAt: null }],
+  ])('a section as its student sees it: %s', (_, rule, seen, now, expected) => {
+    expect(sectionStanding(rules[rule], seen, now, end)).toEqual(expected);
   });
 
   it.each([

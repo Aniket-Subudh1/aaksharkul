@@ -54,7 +54,7 @@ Facts from the code (17 Dec 2026), to be read again after M20b T3:
 | EXM-02 | Start, save and hand-in go to the service; no request to our server and no database operation |
 | EXM-03 | "Saved" is shown only after the service has stored the answer; the device keeps every answer until then and sends again by itself |
 | EXM-04 | The service's clock decides; an alarm hands in at the deadline; extra minutes and "end now" reach sittings in progress |
-| EXM-05 | The job worker pulls hand-ins, writes them in bulk and marks them. Its last part, "each is in the activity log", waits for §19 Q10 |
+| EXM-05 | The job worker pulls hand-ins, writes them in bulk and marks them. The activity log has no line for each (§19 Q10) |
 | EXM-06 | The teacher's page for a running test shows started, answering and handed in, from the service |
 | EXM-07 | Load proof: 5,000, then 50,000 starts in one second; our server stopped for five minutes in the middle; a cost under ₹0.01 a sitting |
 
@@ -82,7 +82,7 @@ Facts from the code (17 Dec 2026), to be read again after M20b T3:
 
 ### J2 · A teacher watches and helps (typed: the minutes)
 
-On the test's page while it runs: "31,204 started · 30,870 answering · 334 handed in", refreshed as she looks. **Give minutes** → **Who** (Everyone, or a student) and **Minutes** → "Everyone has 10 more minutes." It reaches every phone within a few seconds. **End for everyone** asks to be sure.
+On the test's page while it runs: "31,204 started · 30,870 answering · 334 handed in", refreshed as she looks. **Give minutes** → **Who** (Everyone, or a student) and **Minutes** → "Everyone has 10 more minutes." It reaches every phone within a few seconds. **End for everyone** asks to be sure. **Message everyone** puts a line at the top of every running test ("Question 12: read 5 for 6").
 
 ### J3 · Our server is down
 
@@ -181,6 +181,7 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 - **Questions from a bank** (Q1). The device never gets the pool. The sitting draws from it at the start, with the attempt's id as the seed and the same function our server uses (`drawSections`), and sends the student only theirs. The pool is what the bank held when it was packed: a bank question changed later is not in it, so such a test is packed once more ten minutes before it opens.
 - **A bank that becomes too short.** Before the test opens it is withdrawn from the edge, and today's path says what is missing. After it opened it goes on with what was packed.
 - **A test that may no longer be taken at the edge** (made proctored, for example) has its room ended and its pack taken away.
+- **Words are packed as ready HTML** (T6), made by our server from the checked document as on today's page (`renderRichText`), so a phone loads no library to show them. The student app gets the same HTML from a pack.
 - **Lists whose stored order is the answer** (an ordering question's steps, the right sides of a matching one) are packed in the order of their ids, which says nothing.
 - **Old files stay.** Each is named by its contents, and a student may hold an earlier one; nothing deletes them yet.
 
@@ -232,6 +233,9 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 - **Sections.** As today (`planSectionMove`, `sectionOpen`), except that a section's time has the same 15 seconds of grace as the test's. A question keeps the section it was first saved under.
 - **How often.** Five messages at once, then one a second; a hand-in always passes.
 - **The paper's lock** (`lib/domain/pack.ts`). AES-256-GCM through WebCrypto, which Node, Cloudflare and browsers all have. The file is the lock's own number (12 bytes, new each time), then the text. A changed file does not open. The key is HMAC-SHA-256 of the test's id and the pack's hash, under the ticket key.
+
+- **What a device still owes** (`lib/domain/outbox.ts`). An answer is owed until the service has said it is stored. One message is under way at a time, with everything owed in it. A counter goes up only once the last change may have left the device, so ten changes made without a connection count as one and what another device did later wins over them. What is owed is written down on the device with its counters; after a reload or a lost connection it is laid over the service's sheet, and an old phone switched on later cannot undo newer answers. Seconds spent on a question whose answer did not change ask for no message of their own.
+- **An attempt's questions on the device** (`itemsOf`, `lib/domain/pack.ts`): the pack's and the drawn ones, in the order our server gave. The same, field for field, as what `toStudentItem` gives today's page (`tests/integration/sittings.test.ts`).
 
 Marking is not here: it is M20b's `lib/domain/{grading,corrections}.ts`, called by the job worker.
 
@@ -344,4 +348,7 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | Q6 | ₹0.01 is the mark for a sitting of 60 saves. A test may hold 200 questions (M20b), and 200 saves cost about ₹0.02 | @owner | Keep the mark for 60 saves; a longer test costs in proportion, about ₹100 for 5,000 students with 200 saves each | T8 |
 | Q7 | `/sit/*` is on the main site's host, whose traffic does not go through Cloudflare yet. The domain is in the right Cloudflare account since 24 Dec 2026; M19b T8 (the server made ready, then the records turned on) is not done | @owner | Do M19b T8 before T6, when a browser first reaches the service | T6, T7 |
 | Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |
-| Q10 | EXM-05 says each hand-in "is in the activity log". Today's start and hand-in write no row there, so the ingest writes none. Write one for each hand-in? | @owner | No: 50,000 rows for one big test, on a database we mean to keep small (D26). The attempt itself says when it was started and handed in and by whom it was ended, and the sealed sheet in R2 proves it. If yes, EXM-05 stays as it is and every path writes one; if no, its last words go | EXM-05's last part |
+| Q10 | EXM-05 said each hand-in "is in the activity log". Today's start and hand-in write no row there. Write one for each hand-in? | @owner | Settled 25 Dec 2026: no. 50,000 rows for one big test, on a database we mean to keep small (D26). The attempt says when it was started and handed in and by whom it was ended, and the sealed sheet in R2 proves it | — |
+| Q11 | What does the student app do with a test taken at the edge, until its maintainer updates it? | @owner | Settled 25 Dec 2026: it says "Take this test in your browser", with the address | — |
+| Q12 | The live monitor lets a teacher message those who are writing; J2 had no message. Keep it for a test at the edge? | @owner | Settled 25 Dec 2026: a message to everyone, no list of single students | — |
+| Q13 | How large is the proof (T8)? | @owner | Settled 25 Dec 2026: 5,000 from one laptop first; then 50,000 from machines rented for an hour, asked for again before any is started | — |

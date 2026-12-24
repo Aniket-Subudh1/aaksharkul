@@ -1,4 +1,6 @@
-import { EDGE_ITEM_TYPES } from '@/lib/schemas/sitting';
+import { inOrder } from '@/lib/domain/papers';
+import { seededShuffle } from '@/lib/domain/shuffle';
+import { EDGE_ITEM_TYPES, type Pack, type PackedItem, type PaperOrder } from '@/lib/schemas/sitting';
 
 // M20c (EXM-01): which tests are taken at the edge, and the lock on a paper that a device holds before the start.
 
@@ -35,4 +37,26 @@ export async function unlock(file: Uint8Array<ArrayBuffer>, key: string): Promis
   const iv = file.subarray(0, IV);
   const text = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await keyOf(key, 'decrypt'), file.subarray(IV));
   return new TextDecoder().decode(text);
+}
+
+// The questions of one attempt as its student is shown them, on the device: the pack's own and the ones drawn at the
+// start, in the order our server worked out (`PaperOrder`); the right sides of a matching question shuffled as
+// `toStudentItem` does. A question the order names and nobody sent is a fault: nothing is left out silently.
+export function itemsOf(
+  pack: Pick<Pack, 'items'>,
+  drawn: readonly PackedItem[],
+  order: PaperOrder,
+  attemptId: string,
+): PackedItem[] {
+  const known = new Map([...pack.items, ...drawn].map((item) => [item.id, item]));
+  return order.map(({ id, order: places }) => {
+    const item = known.get(id);
+    if (!item) throw new Error(`Question ${id} is not in the paper.`);
+    const { options, pairs } = item;
+    return {
+      ...item,
+      options: options && inOrder(options, places),
+      pairs: pairs && { ...pairs, rights: seededShuffle(pairs.rights, `${attemptId}:${id}:rights`) },
+    };
+  });
 }
