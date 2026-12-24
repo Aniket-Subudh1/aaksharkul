@@ -30,3 +30,10 @@ export function seededShuffle<T>(items: readonly T[], seed: string): T[] {
   }
   return out;
 }
+
+// A list whose stored order is an answer (the steps of an ordering question, the right sides of a matching one), in
+// the order of its ids, which are random and say nothing (`storedItem`). It is shuffled from here: the shuffle and its
+// seed are known to the browser, so from the stored order it could be undone.
+export function inIdOrder<T>(items: readonly T[], idOf: (item: T) => unknown): T[] {
+  return [...items].sort((a, b) => (String(idOf(a)) < String(idOf(b)) ? -1 : 1));
+}

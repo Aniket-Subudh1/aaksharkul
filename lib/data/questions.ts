@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import mongoose, { Types, type ClientSession } from 'mongoose';
 import { rubricTotal } from '@/lib/domain/grading';
 import { roundHalfUp } from '@/lib/domain/round';
@@ -15,6 +16,10 @@ export function fits(items: readonly unknown[], adding: readonly unknown[], repl
 }
 export const TOO_LONG = 'This test has become too long to keep. Shorten a question, or split the test.';
 
+// The ids a student's page names options, steps and sides by. MongoDB's own count up, so they would tell the order the
+// teacher wrote them in, which for steps and pairs is the answer.
+const randomId = () => new Types.ObjectId(randomBytes(12));
+
 // One question as stored, from its dialog or a CSV row: options, criteria, blanks, pairs and tests get new ids
 // (A-108), the key names options by id, and marks are rounded once. Shared by an assessment's questions and the
 // bank (M04b). A rubric must add up to the question's marks.
@@ -31,7 +36,7 @@ export function storedItem(input: ItemInput) {
       'criterion[]': [`The criteria add up to ${sum}; the question has ${maxMarks} marks.`],
     });
   }
-  const options = input.options?.map((text) => ({ _id: new Types.ObjectId(), text }));
+  const options = input.options?.map((text) => ({ _id: randomId(), text }));
   const key = input.key;
   let answer:
     | { optionId?: Types.ObjectId; optionIds?: Types.ObjectId[]; value?: number; tolerance?: number; truth?: boolean }
@@ -64,7 +69,7 @@ export function storedItem(input: ItemInput) {
     rubric,
     template: input.template ?? undefined,
     blanks: input.blanks?.map((blank) => ({ _id: new Types.ObjectId(), accepted: blank.accepted })),
-    pairs: input.pairs?.map((pair) => ({ _id: new Types.ObjectId(), rightId: new Types.ObjectId(), ...pair })),
+    pairs: input.pairs?.map((pair) => ({ _id: randomId(), rightId: randomId(), ...pair })),
     code: input.code
       ? { ...input.code, testCases: input.code.testCases.map((test) => ({ _id: new Types.ObjectId(), ...test })) }
       : undefined,

@@ -96,6 +96,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20c Q6 | ₹0.01 is the mark for a sitting of 60 saves; a test of 200 questions with a save each costs about ₹0.02. Keep the mark for 60 saves? | @owner | Yes; a longer test costs in proportion | M20c T8 |
 | M20c Q7 | The edge service is on the main site's host, which is not behind Cloudflare yet: M19b T8 waits for a zone token | @owner | Do M19b T8 before M20c T6, when a browser first reaches the service | M20c T6, T7 |
 | M20c Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |
+| M20c Q9 | Ordering and matching questions saved before 24 Dec 2026 keep ids that count up in the order they were written, so their answer can be read from a page's code. Saving a question again gives it new ids. Give every old one new ids with a one-time script? | @owner | Not while the test server holds only trial questions: open and save the few that matter. Before a customer's old questions are brought in, yes | — |
 | M20d Q1–Q5 | The Workers Paid plan ($5 a month) on the Cloudflare account and a token that may deploy Workers and containers; a Docker-compatible engine on the laptop, to build the image; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Yes; yes (Colima, free); not until a customer asks; no, every test runs; later | Q1 and Q2 block M20d T0 and everything after it |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | 7 days; yes; 72 h; to supply; 7 days; Monday; Rs 50,000 | M21 |
@@ -2417,3 +2418,22 @@ The adapter: our server opens a test's room on Cloudflare, tells it of changes, 
 - On Cloudflare, a copy of the service named `aaksharkul-edge-trial` with a queue of its own, its sheets going nowhere so that the bucket was not touched: a room opened by the adapter, 12 students started, saved and handed in; the adapter pulled 24 hand-ins (12 of the run before), each with the time its student was told, and acknowledged them; two more pulls gave nothing. The queue's settings, read back: 14 days, 100 retries, 120 s.
 - The copy, its queue and its key were deleted; the account lists the one Worker it had before and no queue.
 - Not run: the integration and browser suites and the build. No page or job uses the adapter yet.
+
+### 2026-12-24 · M20c, before T4 · Claude Code
+
+An ordering or matching question no longer gives its answer away to someone who reads the page's code. Found while deciding what a packed paper may hold; it was there on today's path too.
+
+**What was wrong** — Two things, each enough alone. The ids of a question's steps and sides were MongoDB's own, which count up in the order the teacher wrote them, and for these two types that order is the answer. And the order a student was shown came from a shuffle whose code and seed (the attempt's id) the browser has, so it could be undone, back to the same order. No screen showed it, and choice questions are not affected: their order says nothing.
+
+**Created**
+- Changed: `lib/domain/shuffle.ts` and its test (`inIdOrder`); `lib/data/questions.ts` (random ids for options and pairs); `lib/data/papers.ts` and `lib/data/assessments.ts` (steps and right sides are shuffled from the order of their ids); `tests/integration/build.test.ts`; 03 §5.9; this file.
+
+**Not done**
+- Questions already stored keep their old ids until they are saved again (M20c Q9, @owner; in §3).
+
+**Found, not fixed** — `tests/integration/meetings.test.ts` schedules an hour's meeting ten minutes from now, so its first test of "who reaches a meeting" fails after about ten to eleven at night, with or without this change.
+
+**Verification**
+- The new test takes the student's side: it sorts by id and undoes the shuffle, for eight steps and eight pairs. It failed with either half of the fix taken out, and passes with both.
+- The integration suite in three parts side by side: 700 of 702 passed. The two others: the meeting test above, and a guest test that ran out of its five seconds with three parts running, and passed when run alone.
+- `npx tsc --noEmit` → clean; `lib/domain/shuffle.test.ts` → 4 passed.

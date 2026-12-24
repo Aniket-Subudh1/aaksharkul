@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { seededShuffle } from './shuffle';
+import { inIdOrder, seededShuffle } from './shuffle';
 
 const ten = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
 
@@ -14,5 +14,13 @@ describe('seededShuffle', () => {
     const shuffled = seededShuffle(ten, 'seed');
     expect([...shuffled].sort()).toEqual(ten);
     expect(ten).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']);
+  });
+});
+
+describe('inIdOrder', () => {
+  it('puts a list in the order of its ids and leaves the list as it was', () => {
+    const steps = [{ id: 'c' }, { id: 'a' }, { id: 'b' }];
+    expect(inIdOrder(steps, (s) => s.id).map((s) => s.id)).toEqual(['a', 'b', 'c']);
+    expect(steps[0].id).toBe('c');
   });
 });

@@ -56,7 +56,7 @@ import { difficultyLabel, discriminationLabel } from '@/lib/domain/results';
 import { docOf } from '@/lib/domain/rich-text';
 import { GAP_MS, proctorPenalty } from '@/lib/domain/proctoring';
 import { roundHalfUp } from '@/lib/domain/round';
-import { seededShuffle } from '@/lib/domain/shuffle';
+import { inIdOrder, seededShuffle } from '@/lib/domain/shuffle';
 import { contactOf } from '@/lib/domain/student-id';
 import { earnsCertificate } from '@/lib/domain/test-files';
 import { assessmentPath } from '@/lib/domain/test-links';
@@ -611,7 +611,10 @@ export function toStudentItem(item: AnyItem, seed: string, resultsPublished: boo
       ? {
           lefts: item.pairs.map((pair) => ({ id: String(pair._id), text: pair.left })),
           rights: seededShuffle(
-            item.pairs.map((pair) => ({ id: String(pair.rightId), text: pair.right })),
+            inIdOrder(
+              item.pairs.map((pair) => ({ id: String(pair.rightId), text: pair.right })),
+              (right) => right.id,
+            ),
             `${seed}:${String(item._id)}:rights`,
           ),
         }

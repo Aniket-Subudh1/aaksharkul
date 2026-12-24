@@ -3,7 +3,7 @@ import { Types } from 'mongoose';
 import { questionOf } from '@/lib/data/questions';
 import { isDuplicateKey } from '@/lib/db';
 import { drawQuestions, inOrder, orderOf, shortfall, type Candidate, type DrawRule } from '@/lib/domain/papers';
-import { seededShuffle } from '@/lib/domain/shuffle';
+import { inIdOrder, seededShuffle } from '@/lib/domain/shuffle';
 import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
 import { BankItem } from '@/lib/models/bank-item';
@@ -122,7 +122,10 @@ export function shortfallMessages(
 function arrange<I extends SourceItem>(item: I, shuffleOptions: boolean, seed: string): I {
   if (!item.options) return item;
   if (item.type === 'ordering') {
-    let steps = seededShuffle(item.options, `${seed}:${item._id}`);
+    let steps = seededShuffle(
+      inIdOrder(item.options, (step) => step._id),
+      `${seed}:${item._id}`,
+    );
     const right = (item.answer?.optionIds ?? []).map(String);
     if (steps.every((step, i) => String(step._id) === right[i])) steps = [...steps.slice(1), steps[0]];
     return { ...item, options: steps };

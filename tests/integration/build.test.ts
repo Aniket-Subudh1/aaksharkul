@@ -752,6 +752,36 @@ describe('the runner rules on the server (TP-06, TP-07)', () => {
     expect(ordering?.options?.map((o) => o.text)).toEqual(['two', 'one']);
   });
 
+  it('tells no order by its ids, nor to someone who undoes the shuffle', async () => {
+    const w = await world();
+    await signInAs(w.faculty);
+    const words = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+    const base = { assessmentId: w.aid, maxMarks: '1', 'cos[]': [] };
+    await saveItem({ ...base, type: 'ordering', prompt: prompt('Order.'), 'option[]': words });
+    await saveItem({ ...base, type: 'matching', prompt: prompt('Match.'), 'left[]': words, 'right[]': words });
+    await publishAssessment({ assessmentId: w.aid });
+    await signInAs(w.student);
+    await started(w.aid);
+    const attempt = await getAttemptForStudent(w.aid);
+    const [steps, match] = attempt?.items ?? [];
+    // What the page holds: ids, words, the attempt's id, and the shuffle's own code.
+    const sorted = (list: { id: string; text: string }[] = []) =>
+      list.toSorted((a, b) => (a.id < b.id ? -1 : 1)).map((o) => o.text);
+    const undone = (list: { text: string }[] = [], seed: string) => {
+      const places = seededShuffle([...list.keys()], seed);
+      return places.map((_, place) => list[places.indexOf(place)].text);
+    };
+    const seed = `${attempt?.submissionId}:`;
+    expect(steps.options).toHaveLength(8);
+    expect(sorted(steps.options ?? [])).not.toEqual(words);
+    expect(undone(steps.options ?? [], `${seed}${steps.id}`)).not.toEqual(words);
+    // The left sides stand as written; the right ones must not be found from them.
+    expect(match.pairs?.lefts.map((l) => l.text)).toEqual(words);
+    expect(sorted(match.pairs?.lefts)).not.toEqual(words);
+    expect(sorted(match.pairs?.rights)).not.toEqual(words);
+    expect(undone(match.pairs?.rights, `${seed}${match.id}:rights`)).not.toEqual(words);
+  });
+
   it('gives one person extra time, at once on a running attempt, and audits it', async () => {
     const w = await world();
     await signInAs(w.faculty);
