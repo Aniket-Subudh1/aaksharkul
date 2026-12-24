@@ -21,6 +21,16 @@ export default defineConfig({
           fileParallelism: false,
         },
       },
+      // M20c: the edge service on Cloudflare's local runtime.
+      {
+        resolve: { alias },
+        test: {
+          name: 'edge',
+          environment: 'node',
+          include: ['tests/edge/**/*.test.ts'],
+          testTimeout: 60_000,
+        },
+      },
     ],
   },
 });

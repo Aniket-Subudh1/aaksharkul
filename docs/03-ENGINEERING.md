@@ -55,7 +55,7 @@ Install exact versions (`npm install --save-exact`). Before you use an API you h
 | `@phosphor-icons/react` | 2.1.10 | Icons on controls | `app/`, `components/` | Server Components import from `@phosphor-icons/react/ssr`. Use the `…Icon` names. `weight="duotone"`; size with `size-*`. |
 | `server-only` | 0.0.1 | Keeps server modules out of the browser | server modules (§2.5) | Empty in Vitest and under `tsx --conditions=react-server`. |
 
-Development packages: `typescript` ^5 (5.9.3 installed, `strict`), `eslint` ^9 and `eslint-config-next` 16.4.6, `tailwindcss` and `@tailwindcss/turbopack` ^4 (4.3.3; no PostCSS config), `@types/node` 24.19.2 (Vitest 5 rejects 20), `@types/react` and `@types/react-dom` ^19, `vitest` 5.0.4, `mongodb-memory-server` 11.3.0, `tsx` 4.23.15, `@playwright/test` 1.64.0, `@next/playwright` 16.4.6 (kept at Next's version), `prettier` 3.9.10 with `prettier-plugin-tailwindcss` 0.8.1, and `@types/nodemailer` 8.0.2, `@types/papaparse` 5.5.2, `@types/qrcode` 1.5.6, `@types/pdfkit` 0.17.6.
+Development packages: `typescript` ^5 (5.9.3 installed, `strict`), `eslint` ^9 and `eslint-config-next` 16.4.6, `tailwindcss` and `@tailwindcss/turbopack` ^4 (4.3.3; no PostCSS config), `@types/node` 24.19.2 (Vitest 5 rejects 20), `@types/react` and `@types/react-dom` ^19, `vitest` 5.0.4, `mongodb-memory-server` 11.3.0, `tsx` 4.23.15, `@playwright/test` 1.64.0, `@next/playwright` 16.4.6 (kept at Next's version), `prettier` 3.9.10 with `prettier-plugin-tailwindcss` 0.8.1, and `@types/nodemailer` 8.0.2, `@types/papaparse` 5.5.2, `@types/qrcode` 1.5.6, `@types/pdfkit` 0.17.6. `wrangler` 4.177.0 and `@cloudflare/workers-types` 5.20261217.1 build, test and deploy the edge service (`edge/`, M20c): Cloudflare publishes no other way to bundle and run a Worker with Durable Objects. Its `createTestHarness` runs the service on Cloudflare's own runtime (`workerd`, whose install script is approved in `allowScripts`) from Vitest 5; `@cloudflare/vitest-pool-workers` is not used, as it needs Vitest 4.
 
 ### 1.3 `next.config.ts`
 
@@ -766,13 +766,14 @@ An agent's report is a claim; a test run or a person's walkthrough is the verifi
 |---|---|---|---|---|
 | Unit | Vitest, project `unit` | `lib/**/*.test.ts`, beside the code | Pure functions and their vectors, CSV rows, schema edges | Every push |
 | Integration | Vitest, project `integration`, a MongoDB replica set and Redis | `tests/integration/**/*.test.ts` | Scoping, actions end to end (validation, auth, writes, audit), jobs, transactions | Every push |
+| Edge | Vitest, project `edge`, Cloudflare's local runtime | `tests/edge/**/*.test.ts` | The edge service: sittings, rooms, alarms, what reaches the bucket and the queue | Every push |
 | End to end | Playwright, Chromium | `tests/e2e/*.spec.ts` | Journeys in a real browser against a production build | Every push and pull request |
 | Load | k6 | `tests/load/*.js` | Capacity (§7.5) | Before each release |
 | Manual | A person with the milestone's checklist | `docs/milestones/` | A real inbox, a webcam, a second device, usability, the words | Each milestone |
 
 ### 7.2 Commands
 
-`npm run check` (lint, `typecheck` = `next typegen && tsc --noEmit`, unit tests) after every task · `npm run test:integration` · `npm run test:e2e` · `npm run build`, and `build:e2e`, which adds Next's testing API for `instant()` and is never deployed · `npm run check:bundle` (§5.6) · `start:e2e`, `worker:e2e`, `db:indexes:e2e`, `db:seed:e2e`, `s3:setup:e2e`, all reading `.env.e2e` alone (`start:e2e` first deletes the `.env` that `next build` copies into the build, so a laptop's own keys, its AI key among them, never reach the tests) · `db:seed:load`, which refuses any database that is not local and named `*_load` · `npm run format`.
+`npm run check` (lint, `typecheck` = `next typegen`, then `tsc --noEmit` for the app and for `edge/`, unit tests) after every task · `npm run test:integration` · `npm run test:edge` (nothing of Cloudflare's is reached, no settings needed) · `npm run test:e2e` · `npm run build`, and `build:e2e`, which adds Next's testing API for `instant()` and is never deployed · `npm run check:bundle` (§5.6) · `start:e2e`, `worker:e2e`, `db:indexes:e2e`, `db:seed:e2e`, `s3:setup:e2e`, all reading `.env.e2e` alone (`start:e2e` first deletes the `.env` that `next build` copies into the build, so a laptop's own keys, its AI key among them, never reach the tests) · `db:seed:load`, which refuses any database that is not local and named `*_load` · `npm run format`.
 
 ### 7.3 Integration tests
 
@@ -795,7 +796,7 @@ k6 against a production build, one web process per core, and a database of the t
 
 ### 7.6 CI and release gates
 
-`.github/workflows/ci.yml` runs on every push and pull request, on Node 24 after `npm ci`: **verify** (lint, typecheck, unit tests, `npm run build` with no env, `check:bundle`); **integration** (a Redis service and `mongodb-memory-server`, its `mongod` cached; service containers cannot start a replica set); **e2e** (Redis, Mailpit and RustFS services, a MongoDB replica set, LiveKit on the host network, Playwright's Chromium; it writes its own `.env.e2e`, builds with `build:e2e`, sets up indexes, bucket and fixtures, and keeps traces of failures).
+`.github/workflows/ci.yml` runs on every push and pull request, on Node 24 after `npm ci`: **verify** (lint, typecheck, unit tests, `test:edge`, `npm run build` with no env, `check:bundle`); **integration** (a Redis service and `mongodb-memory-server`, its `mongod` cached; service containers cannot start a replica set); **e2e** (Redis, Mailpit and RustFS services, a MongoDB replica set, LiveKit on the host network, Playwright's Chromium; it writes its own `.env.e2e`, builds with `build:e2e`, sets up indexes, bucket and fixtures, and keeps traces of failures).
 
 A release goes out only when each box is ticked and recorded in `PROGRESS.md`:
 - [ ] Every milestone in it is Done, its validation checklist signed by a person.

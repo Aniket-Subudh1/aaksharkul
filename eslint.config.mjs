@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     'next-env.d.ts',
     // M03c T10: MediaPipe's wasm loaders, copied from node_modules by `postinstall`.
     'public/mediapipe/wasm/**',
+    // M20c: what Wrangler builds while the edge service runs.
+    '**/.wrangler/**',
   ]),
 ]);
 

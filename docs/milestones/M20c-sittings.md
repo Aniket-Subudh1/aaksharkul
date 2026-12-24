@@ -103,7 +103,7 @@ A student removed from the test after opening its page holds a ticket. The test'
 
 | Object | One for | Holds |
 |---|---|---|
-| Sitting | an attempt | the ticket, started at, deadline, the test's rules as they stand for this person, the sheet (one row), a count of saves, handed-in at and by whom |
+| Sitting | an attempt | the ticket, started at, deadline, the test's rules as they stand for this person, the sheet, handed-in at and by whom; all of it one stored value, so a save is one row written |
 | Room | a test, in 64 parts | each part: the pack's key, the test's window and each second chance's, minutes for everyone and by person, the sections' times, whether it was ended, the removed, and a row for each of its own sittings, which are counted and told of a change |
 
 **The sheet** (`Sheet`, `lib/schemas/sitting.ts`) holds what an attempt holds today: for each question its answer, the flag, the seconds spent and a counter; the sections opened and left (TP-06); and the question changed last, where another device goes on. A test's second chance and the attempt's number travel in the ticket (M20b, TST-06).
@@ -128,7 +128,7 @@ No new look: the save line stands where today's stands. If the owner wants it to
 
 ### 8.1 The service (`edge/`)
 
-One Worker with two Durable Object classes and one queue, written against Cloudflare's runtime only. It imports `lib/schemas/sitting.ts` and `lib/domain/sitting.ts` and nothing else of ours.
+One Worker with two Durable Object classes and one queue, written against Cloudflare's runtime only. It imports `lib/schemas/sitting.ts` and `lib/domain/sitting.ts`, through them the shapes of an answer and today's attempt rules, and nothing else of ours (`lib/outside-next.test.ts` holds it to that).
 
 | Request | Who | Does |
 |---|---|---|
@@ -136,8 +136,8 @@ One Worker with two Durable Object classes and one queue, written against Cloudf
 | message `start` `{ agree }` | the device | A first start needs the rules agreed to. Asks its part of the Room: open, not removed, minutes; notes the start on the object's clock; sets the alarm; answers with the pack's key, the service's time, the deadline and the sheet. On a sitting that runs it only answers, so a device that comes back, or another one, goes on |
 | message `save` `{ n, changes }` | the device | Refused after the deadline plus 15 seconds; merges into the sheet; stores it; answers `saved n`, naming each question it did not take and what the sheet has instead |
 | message `section` `{ to }` | the device | Opens a section by the rules of today's `enterSection` (TP-06), and closes one with no going back |
-| message `hand-in` | the device | As the alarm does |
-| the alarm | the service | Seals the sheet into R2; puts `{ submissionId, assessmentId, workspaceId, sheetKey, startedAt, handedInAt, by }` on the queue; closes. A send the queue refuses (it takes 5,000 messages a second) is tried again by the alarm a few seconds later; the sheet is already in R2, so only the marking waits |
+| message `hand-in` | the device | Seals the sheet, tells every device of this sitting, and sets the alarm for now |
+| the alarm | the service | At the deadline plus 15 seconds, spread over 20 more: asks the room for the minutes once more, and seals the sheet unless there are more. For every sealed sheet, however it was sealed: puts it into R2; puts `{ submissionId, assessmentId, workspaceId, sheetKey, startedAt, handedInAt, by }` on the queue; closes. A send the queue refuses (it takes 5,000 messages a second) is tried again by the alarm a few seconds later; the sheet is already in R2, so only the marking waits |
 | `POST /sit/room/:assessmentId` | our server, signed | `open`: everything the room knows of the test, sent whole each time something changes (the pack's key, windows, minutes, sections, ended), the newest standing; `people`: takes people out of the test or puts them back. Written to all 64 parts, and each tells its own running sittings |
 | `GET /sit/room/:assessmentId/counts` | our server, signed | The three counts: the sum of the 64 parts |
 
@@ -148,9 +148,11 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 - **Seal first, then wait.** A hand-in marks the sheet as handed in before it awaits anything. Otherwise a save that arrives while the sheet is being sent is answered "saved" and left out.
 - **Sent at least once.** The alarm is set again before the send and cleared after it, so a send that fails is repeated. The other side drops repeats by `submissionId`.
 - **A connection that goes is closed by the object** (`webSocketClose` calls `close`). Without it a dropped connection of a sleeping object took about 35 seconds to end; with it, 0.2.
-- **One row a save.** A table with a text primary key has an index, and Cloudflare charges the index's row as well. The sheet is one row (§5), or a table `WITHOUT ROWID`.
+- **One row a save.** A table with a text primary key has an index, and Cloudflare charges the index's row as well. A sitting is one value in the object's key-value store (§5).
 - **An empty pull does not mean an empty queue.** With 58 hand-ins still in it, the queue answered with nothing several times running.
 - **A dropped connection is counted by Cloudflare as an error** (`clientDisconnected`), on alarms too, with every sheet safe. The alert must leave that status out.
+
+**As built (T2).** Every sheet leaves by the alarm, whoever sealed it, so there is one way out and one place where a failure is tried again. The alarm is set again before anything is tried: Cloudflare repeats an alarm that throws only six times. The student hears "handed in" as soon as the sheet is sealed, before it is in R2 or on the queue. A sitting that was opened and never begun stores nothing. How many parts a room has and how many days a sheet is kept are settings (`PARTS`, `KEEP_DAYS` in `edge/wrangler.jsonc`).
 
 **Why the room is in parts.** One Durable Object answers about 1,000 requests a second (Cloudflare's limits, fetched 17 Dec 2026). With one room for a test, 50,000 students pressing Start in one second would send it 50,000 questions and 50,000 reports, and the last Start would wait well over a minute. So a test's room is 64 objects, and a sitting talks only to the part its attempt id falls in: about 800 a second each at that peak. Our server writes a change (minutes, a removal, the end) to all 64; the teacher's counts are their sum. The number of parts is a setting of the service, raised if T0 or T8 shows a part near its limit.
 
@@ -190,7 +192,7 @@ Marking is not here: it is M20b's `lib/domain/{grading,corrections}.ts`, called 
 - **The device's clock is not believed.** Start, deadline and hand-in times are the service's.
 - **A ticket cannot be withdrawn**, so its life is short and the room keeps the list of the removed (J4).
 - **One sitting, one object:** a student cannot write to another's sheet, because the object is found by the ticket's attempt id.
-- **Abuse.** A sitting refuses more than one message a second (five at once after a lost connection) and a sheet over 2 MB. The Worker refuses a ticket it cannot verify before any object is woken.
+- **Abuse.** A sitting refuses more than one message a second (five at once after a lost connection) and a sheet or a message over 2 million characters. The Worker refuses a ticket it cannot verify before any object is woken.
 - **What Cloudflare holds:** answers and attempt ids for the length of the test and 30 days after, then the object deletes itself. No name, e-mail or phone number is in a ticket or a sheet.
 
 ## 12. Performance and cost
@@ -287,5 +289,5 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | Q4 | The words of the save line and "Ready on this phone." | @owner | As written in J1 | T6 |
 | Q5 | How long the service keeps a sheet after the hand-in | @owner | 30 days | T2 |
 | Q6 | ₹0.01 is the mark for a sitting of 60 saves. A test may hold 200 questions (M20b), and 200 saves cost about ₹0.02 | @owner | Keep the mark for 60 saves; a longer test costs in proportion, about ₹100 for 5,000 students with 200 saves each | T8 |
-| Q7 | `/sit/*` is on the main site's host, which is not behind Cloudflare yet (M19b T8 waits for a zone token) | @owner | Do M19b T8 before T3. T1 and T2 do not need it | T3, T6, T7 |
+| Q7 | `/sit/*` is on the main site's host, which is not behind Cloudflare yet (M19b T8 waits for a zone token) | @owner | Do M19b T8 before T6, when a browser first reaches the service. T3 to T5 can be built and tried on Cloudflare's shared address | T6, T7 |
 | Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Yes, until EXM-08 is asked for | T4 |

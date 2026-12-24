@@ -42,6 +42,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# M20c: what Wrangler builds and keeps while the edge service runs
+.wrangler/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

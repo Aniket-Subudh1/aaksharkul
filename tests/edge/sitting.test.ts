@@ -1,0 +1,503 @@
+import type { KVNamespace, R2Bucket } from '@cloudflare/workers-types';
+import { randomBytes } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createTestHarness, unstable_readConfig } from 'wrangler';
+import { signCall, signTicket } from '@/lib/domain/sitting';
+import {
+  HandIn,
+  RoomCounts,
+  SealedSheet,
+  SittingReply,
+  type Change,
+  type RoomCall,
+  type RoomOpening,
+  type SittingMessage,
+  type Terms,
+  type Ticket,
+} from '@/lib/schemas/sitting';
+
+// M20c T2: the service on Cloudflare's local runtime, with nothing of Cloudflare's reached. Each test has a test of
+// its own to sit, so they run side by side.
+const KEY = 'a-key-for-these-tests';
+const consumer = {
+  config: {
+    name: 'consumer',
+    main: './tests/edge/consumer.ts',
+    compatibility_date: '2026-12-01',
+    kv_namespaces: [{ binding: 'NOTICES', id: 'notices' }],
+    queues: { consumers: [{ queue: 'aaksharkul-hand-ins', max_batch_timeout: 1 }] },
+  },
+};
+const service = (KEEP_DAYS: number) =>
+  createTestHarness({
+    workers: [
+      { configPath: './edge/wrangler.jsonc', vars: { PARTS: 4, KEEP_DAYS }, secrets: { EDGE_TICKET_KEY: KEY } },
+      consumer,
+    ],
+  });
+type Service = ReturnType<typeof service>;
+type EdgeEnv = {
+  SHEETS: R2Bucket;
+  SITTING: { getByName: (name: string) => { retime: (terms: Terms) => Promise<void> } };
+};
+
+const kept = service(30);
+const forgetful = service(0);
+beforeAll(() => Promise.all([kept.listen(), forgetful.listen()]), 60_000);
+afterAll(() => Promise.all([kept.close(), forgetful.close()]), 60_000);
+
+const MINUTE = 60_000;
+const id = () => randomBytes(12).toString('hex');
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+async function until<T>(find: () => Promise<T | null | undefined | false>, ms = 15_000): Promise<T> {
+  for (const end = Date.now() + ms; Date.now() < end; await pause(100)) {
+    const found = await find();
+    if (found) return found;
+  }
+  throw new Error('It never came.');
+}
+
+const isA = <T extends SittingReply['t']>(reply: SittingReply, t: T): reply is Extract<SittingReply, { t: T }> =>
+  reply.t === t;
+
+class Device {
+  private readonly waiting: SittingReply[] = [];
+  readonly closed: Promise<void>;
+  private constructor(private readonly ws: WebSocket) {
+    ws.onmessage = (event) => this.waiting.push(SittingReply.parse(JSON.parse(String(event.data))));
+    this.closed = new Promise((done) => ws.addEventListener('close', () => done()));
+  }
+  static async connect(on: Service, token: string): Promise<Device> {
+    const { url } = await on.listen();
+    const ws = new WebSocket(`ws://${url.host}/sit/ws?ticket=${token}`);
+    const device = new Device(ws);
+    await new Promise((done, fail) => {
+      ws.onopen = done;
+      ws.onerror = () => fail(new Error('refused'));
+    });
+    return device;
+  }
+  say(message: SittingMessage): this {
+    this.ws.send(JSON.stringify(message));
+    return this;
+  }
+  // The next answer of a kind; one of another kind before it is a failure, so nothing passes unnoticed.
+  async hear<T extends SittingReply['t']>(t: T): Promise<Extract<SittingReply, { t: T }>> {
+    const next = await until(async () => this.waiting.shift());
+    if (!isA(next, t)) throw new Error(`Heard ${JSON.stringify(next)}, not ${t}.`);
+    return next;
+  }
+  start = () => this.say({ t: 'start', agree: true }).hear('started');
+  leave = () => this.ws.close();
+}
+
+// One test, open now for an hour, thirty minutes each, and what our server does to it.
+function sitTest(on: Service = kept) {
+  const assessmentId = id();
+  const now = Date.now();
+  let opening: RoomOpening = {
+    t: 'open',
+    at: now,
+    key: 'the-key-of-the-paper',
+    windows: [{ chanceId: null, opensAt: now - MINUTE, closesAt: now + 60 * MINUTE }],
+    durationMin: 30,
+    sections: [],
+    minutes: 0,
+    people: [],
+    ended: false,
+  };
+  const call = async (method: 'GET' | 'POST', path: string, body = '') => {
+    const at = Date.now();
+    const headers = { 'x-edge-at': String(at), 'x-edge-signature': await signCall({ at, method, path, body }, KEY) };
+    return on.fetch(path, { method, headers, ...(body ? { body } : {}) });
+  };
+  const path = `/sit/room/${assessmentId}`;
+  const tell = async (told: RoomCall) => expect((await call('POST', path, JSON.stringify(told))).status).toBe(204);
+  return {
+    assessmentId,
+    tell,
+    open: async (change: Partial<RoomOpening> = {}) => {
+      opening = { ...opening, at: opening.at + 1, ...change };
+      await tell(opening);
+      return opening.at;
+    },
+    window: (opensAt: number, closesAt: number) => ({ windows: [{ chanceId: null, opensAt, closesAt }] }),
+    counts: async () => RoomCounts.parse(await (await call('GET', `${path}/counts`)).json()),
+    // The end of an attempt's id is how long its hand-in waits (`handInDelay`): not at all, unless a test says so.
+    student: (wait = '0000') => {
+      const ticket: Ticket = {
+        v: 1,
+        workspaceId: id(),
+        assessmentId,
+        submissionId: `${id().slice(0, 20)}${wait}`,
+        studentId: id(),
+        attemptNo: 1,
+        chanceId: null,
+        notBefore: now - MINUTE,
+        notAfter: now + 120 * MINUTE,
+      };
+      return { ...ticket, ticket, device: async () => Device.connect(on, await signTicket(ticket, KEY)) };
+    },
+  };
+}
+
+async function notices(submissionId: string, on: Service = kept): Promise<HandIn[]> {
+  const { NOTICES } = await on.getWorker<{ NOTICES: KVNamespace }>('consumer').getEnv();
+  const { keys } = await NOTICES.list({ prefix: submissionId });
+  return Promise.all(keys.map(async ({ name }) => HandIn.parse(await NOTICES.get(name, 'json'))));
+}
+const handIn = (submissionId: string) => until(async () => (await notices(submissionId)).at(0));
+async function sheetAt(key: string): Promise<SealedSheet> {
+  const { SHEETS } = await kept.getWorker<EdgeEnv>().getEnv();
+  const file = await SHEETS.get(key);
+  return SealedSheet.parse(await file?.json());
+}
+
+const option = id();
+const other = id();
+const change = (itemId: string, c: number, optionId = option, more: Partial<Change> = {}): Change => ({
+  itemId,
+  c,
+  sectionId: null,
+  answer: { type: 'mcq', optionId },
+  flagged: false,
+  spentSec: 5 * c,
+  ...more,
+});
+const save = (n: number, ...changes: Change[]): SittingMessage => ({ t: 'save', n, changes });
+
+describe.concurrent('a sitting', () => {
+  it('begins once the test is open and the rules are agreed to, and its room counts it', async () => {
+    const test = sitTest();
+    const opensAt = Date.now() + 10 * MINUTE;
+    await test.open(test.window(opensAt, opensAt + 60 * MINUTE));
+    const student = test.student();
+    const device = await student.device();
+    expect(await device.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'not_open', opensAt });
+    expect(await device.say(save(1, change(id(), 1))).hear('refused')).toMatchObject({ why: 'not_started', n: 1 });
+
+    await test.open(test.window(Date.now() - 1, opensAt + 60 * MINUTE));
+    expect(await device.say({ t: 'start', agree: false }).hear('refused')).toMatchObject({ why: 'rules' });
+    const started = await device.start();
+    expect(started).toMatchObject({ key: 'the-key-of-the-paper', items: {}, lastItemId: null });
+    expect(started.deadlineAt - started.startedAt).toBe(30 * MINUTE);
+    expect(await test.counts()).toEqual({ started: 1, answering: 1, handedIn: 0 });
+  });
+
+  it('goes on where it was when the connection is lost, and on another device', async () => {
+    const test = sitTest();
+    await test.open();
+    const student = test.student();
+    const [q1, q2] = [id(), id()];
+    const phone = await student.device();
+    const { startedAt, deadlineAt } = await phone.start();
+    expect(await phone.say(save(1, change(q1, 1))).hear('saved')).toEqual({ t: 'saved', n: 1, held: {} });
+    expect(await phone.say(save(2, change(q2, 1, other, { flagged: true }))).hear('saved')).toMatchObject({ n: 2 });
+    phone.leave();
+    await phone.closed;
+
+    // Agreeing is asked once: a device that comes back only says that it is here.
+    const brothers = await student.device();
+    const again = await brothers.say({ t: 'start', agree: false }).hear('started');
+    expect(again).toMatchObject({ startedAt, deadlineAt, lastItemId: q2 });
+    expect(again.items).toEqual({
+      [q1]: { c: 1, sectionId: null, answer: { type: 'mcq', optionId: option }, flagged: false, spentSec: 5 },
+      [q2]: { c: 1, sectionId: null, answer: { type: 'mcq', optionId: other }, flagged: true, spentSec: 5 },
+    });
+    await pause(2_000);
+    // The first save, sent again because its answer was lost, and one an older tab still held.
+    expect(await brothers.say(save(1, change(q1, 1))).hear('saved')).toMatchObject({ held: {} });
+    expect(await brothers.say(save(1, change(q1, 1, other))).hear('saved')).toMatchObject({
+      held: { [q1]: { c: 1, answer: { optionId: option } } },
+    });
+    expect(await test.counts()).toMatchObject({ started: 1 });
+  });
+
+  it('keeps its answers when its object is put to sleep, and wakes for the next', async () => {
+    const test = sitTest();
+    await test.open();
+    const student = test.student();
+    const device = await student.device();
+    await device.start();
+    const [q1, q2] = [id(), id()];
+    await device.say(save(1, change(q1, 1))).hear('saved');
+    await kept.getWorker().evictDurableObject('Sitting', { name: student.submissionId, webSockets: 'hibernate' });
+    await device.say(save(2, change(q2, 1))).hear('saved');
+    expect(Object.keys((await device.start()).items)).toEqual([q1, q2]);
+  });
+
+  it('is handed in by the student: sealed in the bucket, told on the queue, closed everywhere', async () => {
+    const test = sitTest();
+    await test.open({ minutes: 5 });
+    const student = test.student();
+    const [phone, laptop] = [await student.device(), await student.device()];
+    const { startedAt, deadlineAt } = await phone.start();
+    await laptop.start();
+    const q1 = id();
+    await phone.say(save(1, change(q1, 1))).hear('saved');
+    await phone.say(save(2, change(q1, 2, other))).hear('saved');
+    phone.say({ t: 'hand-in' });
+    const { handedInAt } = await phone.hear('handed-in');
+    expect(await laptop.hear('handed-in')).toEqual({ t: 'handed-in', handedInAt, by: 'student' });
+    await Promise.all([phone.closed, laptop.closed]);
+
+    const notice = await handIn(student.submissionId);
+    const { workspaceId, assessmentId, submissionId, studentId } = student;
+    expect(notice).toEqual({
+      workspaceId,
+      assessmentId,
+      submissionId,
+      sheetKey: notice.sheetKey,
+      startedAt,
+      handedInAt,
+      by: 'student',
+    });
+    expect(notice.sheetKey).toMatch(
+      new RegExp(`^${workspaceId}/sheets/${assessmentId}/${submissionId}-[a-f0-9]{64}.json$`),
+    );
+    expect(await sheetAt(notice.sheetKey)).toEqual({
+      v: 1,
+      workspaceId,
+      assessmentId,
+      submissionId,
+      studentId,
+      attemptNo: 1,
+      chanceId: null,
+      startedAt,
+      deadlineAt,
+      extraMin: 5,
+      handedInAt,
+      by: 'student',
+      items: {
+        [q1]: { c: 2, sectionId: null, answer: { type: 'mcq', optionId: other }, flagged: false, spentSec: 10 },
+      },
+      lastItemId: q1,
+      visits: [],
+      currentSectionId: null,
+    });
+    await until(async () => (await test.counts()).handedIn === 1);
+    // Whoever comes back learns that it is over, and changes nothing.
+    const late = await student.device();
+    expect(await late.say({ t: 'start', agree: true }).hear('handed-in')).toMatchObject({ handedInAt });
+    expect(await late.say(save(3, change(q1, 3))).hear('handed-in')).toMatchObject({ handedInAt });
+    expect(await notices(submissionId)).toHaveLength(1);
+  });
+
+  it('hands itself in at its deadline, with nobody there', async () => {
+    const test = sitTest();
+    await test.open();
+    const student = test.student();
+    const device = await student.device();
+    const { startedAt } = await device.start();
+    const q1 = id();
+    await device.say(save(1, change(q1, 1))).hear('saved');
+    device.leave();
+    // The test's end is moved to forty seconds ago: past the grace and the spread.
+    const closesAt = startedAt - 40_000;
+    await test.open(test.window(startedAt - 60 * MINUTE, closesAt));
+    const notice = await handIn(student.submissionId);
+    expect(notice).toMatchObject({ handedInAt: closesAt, by: 'deadline' });
+    expect(Object.keys((await sheetAt(notice.sheetKey)).items)).toEqual([q1]);
+  });
+
+  it('takes a save up to fifteen seconds after its deadline, and none later', async () => {
+    const test = sitTest();
+    await test.open();
+    const student = test.student('4e20'); // hands itself in twenty seconds after the grace ends
+    const device = await student.device();
+    const { startedAt } = await device.start();
+    await test.open(test.window(startedAt - MINUTE, Date.now() - 10_000));
+    await device.hear('time');
+    await device.say(save(1, change(id(), 1))).hear('saved');
+    await pause(5_500);
+    expect(await device.say(save(2, change(id(), 1))).hear('refused')).toMatchObject({ why: 'over', n: 2 });
+  });
+});
+
+describe.concurrent('a room', () => {
+  it('gives everyone minutes, or one student, while they sit', async () => {
+    const test = sitTest();
+    await test.open();
+    const [riya, dev] = [test.student(), test.student()];
+    const [one, two] = [await riya.device(), await dev.device()];
+    const [first, second] = [await one.start(), await two.start()];
+    await test.open({ minutes: 10 });
+    expect((await one.hear('time')).deadlineAt).toBe(first.deadlineAt + 10 * MINUTE);
+    expect((await two.hear('time')).deadlineAt).toBe(second.deadlineAt + 10 * MINUTE);
+    await test.open({ people: [{ studentId: dev.studentId, minutes: 7 }] });
+    expect((await one.hear('time')).deadlineAt).toBe(first.deadlineAt + 10 * MINUTE);
+    expect((await two.hear('time')).deadlineAt).toBe(second.deadlineAt + 17 * MINUTE);
+  });
+
+  it('is asked once more at the deadline, so minutes that did not reach a sitting still count', async () => {
+    const test = sitTest();
+    const at = await test.open();
+    const student = test.student();
+    const device = await student.device();
+    const { startedAt, deadlineAt } = await device.start();
+    // The sitting alone believes the test ended long ago, so its alarm rings now; the room knows better.
+    const { SITTING } = await kept.getWorker<EdgeEnv>().getEnv();
+    const closesAt = startedAt - 40_000;
+    const wrong = { at, closesAt, durationMin: 30, extraMin: 0, sections: [], ended: false };
+    await SITTING.getByName(student.submissionId).retime(wrong);
+    expect((await device.hear('time')).deadlineAt).toBe(closesAt);
+    expect((await device.hear('time')).deadlineAt).toBe(deadlineAt);
+    await device.say(save(1, change(id(), 1))).hear('saved');
+    expect(await test.counts()).toMatchObject({ answering: 1 });
+  });
+
+  it('refuses the start of someone taken out, and lets them in when they are put back', async () => {
+    const test = sitTest();
+    await test.open();
+    const student = test.student();
+    const people = { t: 'people' as const, studentIds: [student.studentId] };
+    await test.tell({ ...people, at: 100, removed: true });
+    const device = await student.device();
+    expect(await device.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'removed' });
+    // An older call that comes late changes nothing.
+    await test.tell({ ...people, at: 99, removed: false });
+    expect(await device.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'removed' });
+    await test.tell({ ...people, at: 101, removed: false });
+    await device.start();
+    expect(await test.counts()).toMatchObject({ started: 1 });
+  });
+
+  it('ends the test for everyone', async () => {
+    const test = sitTest();
+    await test.open();
+    const [riya, dev] = [test.student(), test.student()];
+    const device = await riya.device();
+    await device.start();
+    const q1 = id();
+    await device.say(save(1, change(q1, 1))).hear('saved');
+    await test.open({ ended: true });
+    const { handedInAt, by } = await device.hear('handed-in');
+    expect(by).toBe('teacher');
+    await device.closed;
+    const late = await dev.device();
+    expect(await late.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'closed' });
+    const notice = await handIn(riya.submissionId);
+    expect(notice).toMatchObject({ handedInAt, by: 'teacher' });
+    expect(Object.keys((await sheetAt(notice.sheetKey)).items)).toEqual([q1]);
+  });
+
+  it('gives sections their own time and order', async () => {
+    const test = sitTest();
+    const [physics, chemistry] = [id(), id()];
+    await test.open({
+      sections: [
+        { id: physics, durationMin: 20, locked: true },
+        { id: chemistry, durationMin: null, locked: false },
+      ],
+    });
+    const student = test.student();
+    const device = await student.device();
+    expect(await device.start()).toMatchObject({ currentSectionId: physics, visits: [{ sectionId: physics }] });
+    const [q1, q2] = [id(), id()];
+    const early = change(q2, 1, option, { sectionId: chemistry });
+    await device.say(save(1, change(q1, 1, option, { sectionId: physics }))).hear('saved');
+    expect(await device.say(save(2, early)).hear('saved')).toMatchObject({ held: { [q2]: null } });
+    expect(await device.say({ t: 'section', to: chemistry }).hear('section')).toMatchObject({
+      currentSectionId: chemistry,
+    });
+    expect(await device.say(save(3, early)).hear('saved')).toMatchObject({ held: {} });
+    await pause(2_000);
+    expect(await device.say({ t: 'section', to: physics }).hear('refused')).toMatchObject({ why: 'section_closed' });
+    const back = change(q1, 2, other, { sectionId: physics });
+    expect(await device.say(save(4, back)).hear('saved')).toMatchObject({ held: { [q1]: { c: 1 } } });
+  });
+});
+
+describe.concurrent('the door', () => {
+  it('opens to a ticket of ours only', async () => {
+    const test = sitTest();
+    await test.open();
+    const { ticket } = test.student();
+    const token = await signTicket(ticket, KEY);
+    await expect(Device.connect(kept, '')).rejects.toThrow('refused');
+    await expect(Device.connect(kept, `${token.slice(0, -1)}x`)).rejects.toThrow('refused');
+    await expect(Device.connect(kept, await signTicket(ticket, 'another key'))).rejects.toThrow('refused');
+    await expect(Device.connect(kept, await signTicket({ ...ticket, notAfter: Date.now() }, KEY))).rejects.toThrow();
+    expect((await kept.fetch(`/sit/ws?ticket=${token}`)).status).toBe(426);
+  });
+
+  it('refuses a call that is not signed, or was signed for another test', async () => {
+    const test = sitTest();
+    const path = `/sit/room/${test.assessmentId}`;
+    const at = Date.now();
+    const signature = await signCall({ at, method: 'GET', path: `/sit/room/${id()}/counts`, body: '' }, KEY);
+    const signed = { 'x-edge-at': String(at), 'x-edge-signature': signature };
+    expect((await kept.fetch(`${path}/counts`)).status).toBe(403);
+    expect((await kept.fetch(`${path}/counts`, { headers: signed })).status).toBe(403);
+    expect((await kept.fetch(path, { method: 'POST', body: '{"t":"open"}' })).status).toBe(403);
+    expect((await kept.fetch(path)).status).toBe(405);
+    expect((await kept.fetch('/sit/anything')).status).toBe(404);
+  });
+
+  it('takes a few messages at once, then one a second, and always a hand-in', async () => {
+    const test = sitTest();
+    await test.open();
+    const student = test.student();
+    const device = await student.device();
+    await device.start();
+    const q1 = id();
+    for (let n = 1; n <= 4; n++) await device.say(save(n, change(q1, n))).hear('saved');
+    expect(await device.say(save(5, change(q1, 5))).hear('refused')).toMatchObject({ why: 'too_fast', n: 5 });
+    device.say({ t: 'hand-in' });
+    await device.hear('handed-in');
+    expect((await sheetAt((await handIn(student.submissionId)).sheetKey)).items[q1].c).toBe(4);
+  });
+});
+
+describe.concurrent('afterwards', () => {
+  it('forgets a sitting once it was kept long enough, and only then', async () => {
+    const again = async (on: Service) => {
+      const test = sitTest(on);
+      await test.open();
+      const student = test.student();
+      const device = await student.device();
+      await device.start();
+      device.say({ t: 'hand-in' });
+      await device.hear('handed-in');
+      await until(async () => (await notices(student.submissionId, on)).at(0));
+      await pause(1_500);
+      return (await student.device()).say({ t: 'start', agree: false });
+    };
+    const [forgotten, remembered] = await Promise.all([again(forgetful), again(kept)]);
+    // Kept for no days, its object knows nothing of it; kept for thirty, it still says when it was handed in.
+    expect(await forgotten.hear('refused')).toMatchObject({ why: 'rules' });
+    expect(await remembered.hear('handed-in')).toMatchObject({ by: 'student' });
+  });
+
+  it('delivers a sheet that could not be delivered, once it can', async () => {
+    // The service as it is set up, first without its bucket.
+    const { name, main, compatibility_date, durable_objects, migrations, queues, r2_buckets } = unstable_readConfig({
+      config: './edge/wrangler.jsonc',
+    });
+    const vars = { PARTS: 1, KEEP_DAYS: 30, EDGE_TICKET_KEY: KEY };
+    const base = { name, main, compatibility_date, durable_objects, migrations, queues, vars };
+    const worker = (buckets: typeof r2_buckets) => ({
+      workers: [{ config: { ...base, r2_buckets: buckets } }, consumer],
+    });
+    const on = createTestHarness(worker([]));
+    try {
+      await on.listen();
+      const test = sitTest(on);
+      await test.open();
+      const student = test.student();
+      const device = await student.device();
+      await device.start();
+      await device.say(save(1, change(id(), 1))).hear('saved');
+      device.say({ t: 'hand-in' });
+      // The student is told at once: the sheet is safe in its object, wherever it goes next.
+      await device.hear('handed-in');
+      await until(async () => on.getLogs().some((line) => line.message.includes('sitting: tried again')));
+      expect(await notices(student.submissionId, on)).toEqual([]);
+      await on.update(worker(r2_buckets));
+      const notice = await until(async () => (await notices(student.submissionId, on)).at(0), 25_000);
+      expect(notice).toMatchObject({ by: 'student' });
+    } finally {
+      await on.close();
+    }
+  });
+});

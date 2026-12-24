@@ -1,0 +1,22 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "aaksharkul-edge",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-01",
+  // Reached only on the main site's host, by a route given when it is deployed.
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [
+      { "name": "SITTING", "class_name": "Sitting" },
+      { "name": "ROOM", "class_name": "Room" },
+    ],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sitting", "Room"] }],
+  "queues": { "producers": [{ "binding": "HANDINS", "queue": "aaksharkul-hand-ins" }] },
+  "r2_buckets": [{ "binding": "SHEETS", "bucket_name": "aaksharkul-files" }],
+  // The secret EDGE_TICKET_KEY is set with `wrangler secret put`.
+  "vars": { "PARTS": 64, "KEEP_DAYS": 30 },
+  // Errors and what is logged, not each request: its address holds a ticket.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+}

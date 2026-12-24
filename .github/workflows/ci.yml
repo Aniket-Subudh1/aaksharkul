@@ -20,6 +20,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test
+      # The edge service on Cloudflare's local runtime; nothing of Cloudflare's is reached.
+      - run: npm run test:edge
       # The build must need no environment; the scan then checks the client bundle.
       - run: npm run build
       - run: npm run check:bundle

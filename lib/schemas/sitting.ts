@@ -8,8 +8,8 @@ import { objectId } from '@/lib/schemas/common';
 export const SITTING_LIMITS = {
   // A save sent just before the end may arrive a moment after it (M20c §10).
   graceMs: 15_000,
-  // A sheet, and a message from a device.
-  bytes: 2_000_000,
+  // Characters of a sheet, and of a message from a device. A stored value may be 8 MB, two bytes a character.
+  size: 2_000_000,
   // Messages a sitting takes: one a second, and this many at once after a lost connection.
   burst: 5,
   // How old a call from our server may be.
@@ -75,8 +75,11 @@ export type RoomCall = z.output<typeof RoomCall>;
 export const RoomCounts = z.object({ started: z.int(), answering: z.int(), handedIn: z.int() });
 export type RoomCounts = z.output<typeof RoomCounts>;
 
-// What a room tells one sitting: the test's rules as they stand for that person.
-export type Terms = Pick<RoomOpening, 'durationMin' | 'sections' | 'ended'> & { closesAt: number; extraMin: number };
+// What a room tells one sitting: the test's rules as they stand for that person, since `at`.
+export type Terms = Pick<RoomOpening, 'at' | 'durationMin' | 'sections' | 'ended'> & {
+  closesAt: number;
+  extraMin: number;
+};
 
 // --- The sheet ---
 

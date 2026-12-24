@@ -27,7 +27,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. Left: T8 and T11 (a zone token, the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
-| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules) done the same day. Next: T2. Q7 (the main site behind Cloudflare) blocks T3 |
+| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules) and T2 (the service, not deployed) done the same day. Next: T3 and T4. Q8 blocks T4, and Q7 (the main site behind Cloudflare) T6 |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -94,7 +94,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20b Q10 | A test's lobby: Start sits under the device check, off the first screen on a phone and, for a coding test, on a laptop; the tick box "I have read the rules" stands open beside it (UX-21, UX-01). Show the test and Start first, the device check under them? | @owner | Settled 22 Dec 2026: yes. The test and Start first, its rules under them, then the device check; Start opens a window with the clock, the rules that can cost time or marks, and the tick box. Built the same day | — |
 | M20c Q3–Q5 | Do a course's short quizzes use the edge service; the words "Saved" and "Ready on this phone."; how long the service keeps a handed-in sheet | @owner | Only quizzes with a time limit; as written; 30 days | M20c T4, T6, T2 |
 | M20c Q6 | ₹0.01 is the mark for a sitting of 60 saves; a test of 200 questions with a save each costs about ₹0.02. Keep the mark for 60 saves? | @owner | Yes; a longer test costs in proportion | M20c T8 |
-| M20c Q7 | The edge service is on the main site's host, which is not behind Cloudflare yet: M19b T8 waits for a zone token | @owner | Do M19b T8 before M20c T3 | M20c T3, T6, T7 |
+| M20c Q7 | The edge service is on the main site's host, which is not behind Cloudflare yet: M19b T8 waits for a zone token | @owner | Do M19b T8 before M20c T6, when a browser first reaches the service | M20c T6, T7 |
 | M20c Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Yes, until EXM-08 is asked for | M20c T4 |
 | M20d Q1–Q5 | The Workers Paid plan ($5 a month) on the Cloudflare account and a token that may deploy Workers and containers; a Docker-compatible engine on the laptop, to build the image; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Yes; yes (Colima, free); not until a customer asks; no, every test runs; later | Q1 and Q2 block M20d T0 and everything after it |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
@@ -2354,3 +2354,36 @@ What the device, the service and our server say to each other, and the rules bot
 - `npx vitest run --project unit lib/domain/sitting.test.ts` → 44 passed: §10's tables (ticket, window, merge) and those of sections, beginning, minutes, how often, and the room's parts, each worked by hand.
 - `npm run lint` → 0 errors, the two known warnings; `npx tsc --noEmit` → clean; `npm run test` → 1,006 passed (962 before).
 - Not run: the integration and browser suites and the build. Nothing they load has changed; the new files have no caller yet.
+
+### 2026-12-24 · M20c/T2 · Claude Code
+
+The edge service: a sitting for each attempt and a room for each test. It is built and tested on Cloudflare's local runtime; nothing is deployed.
+
+**Created**
+- `edge/` (new): `index.ts` (the Worker: checks a ticket before it wakes an object, and the signature of a call from our server), `sitting.ts`, `room.ts`, `wrangler.jsonc`, `tsconfig.json`.
+- `tests/edge/` (new): `sitting.test.ts`, and `consumer.ts`, which stands in for our server at the other end of the queue.
+- Changed: `lib/domain/sitting.ts`, its test and `lib/schemas/sitting.ts` (what the service needed: when a test's last sitting can end, the rules' own time, one limit of size); `lib/outside-next.test.ts` (the service reaches only the schemas, the rules, zod and Cloudflare's runtime); `package.json` and its lock (`wrangler`, `@cloudflare/workers-types`, `test:edge`, `typecheck` covers `edge/`, `workerd`'s install script approved after reading it); `tsconfig.json` (leaves `edge/` out, whose global types are Cloudflare's); `vitest.config.ts`; `.github/workflows/ci.yml`; `eslint.config.mjs` and `.gitignore` (what Wrangler builds while the service runs).
+- Documents: 02 §3; 03 §1.2, §7.1, §7.2, §7.6; `README.md`; M20c §5, §8.1, §11, Q7.
+
+**Found while building**
+- An alarm that came just after a sheet was delivered would have deleted it at once instead of after its thirty days. A sheet is now deleted only once its time has passed.
+- A change to a test that arrives while a student's Start is still asking the room was lost. The sitting now goes by the newer of the two.
+- Cloudflare repeats an alarm that throws six times and then never again. The next one is set before anything is tried.
+
+**Not done**
+- Deploying. The Worker has no route and no public address in its settings, so a deploy by mistake reaches nobody. T3 adds the queue's pull consumer and the settings; Q7 the route.
+- How long a change of minutes takes to reach every sitting of a large test (AC-M20c-06), and starts by the thousand: T8, on the deployed service.
+
+**Assumptions**
+- A sheet is kept thirty days after the hand-in (Q5's recommendation; the owner has not answered). It is one setting, `KEEP_DAYS`.
+- The bucket is the one our server uses, under the workspace's own prefix (§5).
+- `ws`, which `happy-dom` and `openai` also use, went from 8.22.0 to 8.23.1 in the lock with this install, within the range both allow.
+
+**Open questions** — none new. Q-P14 (the libraries): `npm audit` now rates the MongoDB driver under mongoose 9.11.1 critical and offers mongoose 9.13.6 in the same line. The two new packages add no advisory.
+
+**Verification**
+- `npm run test:edge` → 16 passed, four times running (14 s each): start (not open yet, rules not agreed to), save, a lost connection and another device, an object put to sleep, the hand-in with its file and its notice compared field by field, the deadline with nobody there, the fifteen seconds of grace, minutes for everyone and for one, minutes that did not reach the sitting, removal and return, the end for everyone, sections, tickets and calls that are not ours, how often, a sheet forgotten after its time, and a bucket that was missing when the sheet was to be stored.
+- The service broken on purpose in three places, each noticed by the one test meant for it: no alarm set before a delivery, the room not asked at the deadline, a save taken after the hand-in.
+- `npx wrangler deploy --dry-run --config edge/wrangler.jsonc` → builds, 138 KB compressed; its inputs are `edge/`, seven files of `lib/schemas` and `lib/domain`, and zod.
+- `npm run check` → exit 0: 1,008 tests, the two known warnings, types of the app and of `edge/`. `npm run test:integration` → 701 passed. `npm run build` → exit 0; `npm run check:bundle` → clean.
+- Not run: the browser suite; no screen changed.

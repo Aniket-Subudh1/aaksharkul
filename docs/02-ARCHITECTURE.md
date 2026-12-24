@@ -93,12 +93,15 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 ├── worker/
 │   ├── index.ts                 starts the processors and registers the schedulers
 │   └── jobs/                    one file per queue: mail, compute, sync, media, test-files
+├── edge/                        a test while it is taken, on Cloudflare: index (the Worker) · sitting · room · wrangler.jsonc,
+│                                with a tsconfig of its own (M20c)
 ├── scripts/                     seed · seed-load · create-admin · create-superadmin · sync-indexes · s3-setup · check-bundle
 │                                · clear-edge · db-copy · db-copy-check (M19b)
 ├── infra/                       the server as scripts: bootstrap, deploy, Caddy, the services (M19b, infra/README.md)
 ├── tests/
 │   ├── setup.ts · server-only.ts · factories.ts · next-request.ts
 │   ├── integration/             DAL, actions and jobs against MongoDB (isolation.test.ts from M19)
+│   ├── edge/                    the edge service on Cloudflare's local runtime
 │   ├── e2e/                     Playwright journeys
 │   └── load/                    k6 scripts
 ├── proxy.ts                     optimistic sign-in redirect; workspace links and addresses (M19)

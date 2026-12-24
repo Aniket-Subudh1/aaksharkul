@@ -38,6 +38,6 @@ npm run admin:create -- --email you@example.com --name "Your Name"   # an admin 
 
 Open the printed link (the same invitation arrives in Mailpit) to set your password. `/api/health` reports MongoDB and Redis.
 
-Checks: `npm run check` (lint, types, unit) · `npm run test:integration` (Redis on 6379) · `npm run build:e2e && npm run test:e2e` (needs `.env.e2e`; `docs/03-ENGINEERING.md` §7).
+Checks: `npm run check` (lint, types, unit) · `npm run test:integration` (Redis on 6379) · `npm run test:edge` · `npm run build:e2e && npm run test:e2e` (needs `.env.e2e`; `docs/03-ENGINEERING.md` §7).
 
 Mail: http://localhost:8025 · Object storage console: http://localhost:9001

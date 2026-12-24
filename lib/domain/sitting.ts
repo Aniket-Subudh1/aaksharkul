@@ -21,10 +21,9 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 const keyOf = (key: string) =>
   crypto.subtle.importKey('raw', bytes(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 
-async function sign(key: string, text: string): Promise<string> {
-  const signature = await crypto.subtle.sign('HMAC', await keyOf(key), bytes(text));
-  return [...new Uint8Array(signature)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
+export const hex = (buffer: ArrayBuffer) =>
+  [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+const sign = async (key: string, text: string) => hex(await crypto.subtle.sign('HMAC', await keyOf(key), bytes(text)));
 
 async function signedBy(key: string, text: string, signature: string): Promise<boolean> {
   if (!/^[a-f\d]{64}$/.test(signature)) return false;
@@ -68,6 +67,7 @@ export function termsFor(opening: RoomOpening, who: Sitter): Terms | null {
   const window = windowOf(opening, who);
   if (!window) return null;
   return {
+    at: opening.at,
     closesAt: window.closesAt,
     durationMin: opening.durationMin,
     extraMin: opening.minutes + (opening.people.find((p) => p.studentId === who.studentId)?.minutes ?? 0),
@@ -82,14 +82,19 @@ export function admit(
   who: Sitter,
   removed: boolean,
   now: number,
-): { ok: true; terms: Terms } | { ok: false; why: Refusal; opensAt?: number } {
+): { ok: true; key: string; terms: Terms } | { ok: false; why: Refusal; opensAt?: number } {
   const window = windowOf(opening, who);
   const terms = termsFor(opening, who);
   if (removed || !window || !terms) return { ok: false, why: 'removed' };
   if (opening.ended || now >= window.closesAt) return { ok: false, why: 'closed' };
   if (now < window.opensAt) return { ok: false, why: 'not_open', opensAt: window.opensAt };
-  return { ok: true, terms };
+  return { ok: true, key: opening.key, terms };
 }
+
+// When the last sitting of a test can end.
+export const lastEnd = (opening: RoomOpening) =>
+  Math.max(...opening.windows.map((w) => w.closesAt)) +
+  (opening.minutes + Math.max(0, ...opening.people.map((p) => p.minutes))) * 60_000;
 
 // --- The clock ---
 

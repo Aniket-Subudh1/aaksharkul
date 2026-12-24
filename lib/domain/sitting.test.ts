@@ -5,6 +5,7 @@ import {
   applySave,
   deadlineOf,
   handedInAt,
+  lastEnd,
   isOurCall,
   isOver,
   newSheet,
@@ -112,7 +113,7 @@ const riya = { studentId: RIYA, chanceId: null };
 describe('beginning', () => {
   it.each([
     ['a second before it opens', '09:59:59', {}, { ok: false, why: 'not_open', opensAt: at('10:00') }],
-    ['as it opens', '10:00', {}, { ok: true }],
+    ['as it opens', '10:00', {}, { ok: true, key: 'pack-key' }],
     ['a second before it closes', '12:59:59', {}, { ok: true }],
     ['as it closes', '13:00', {}, { ok: false, why: 'closed' }],
     ['as it closes, with minutes for everyone', '13:00', { minutes: 10 }, { ok: false, why: 'closed' }],
@@ -140,7 +141,14 @@ describe('beginning', () => {
   });
 });
 
-const terms: Terms = { closesAt: at('13:00'), durationMin: 60, extraMin: 0, sections: [], ended: false };
+const terms: Terms = {
+  at: at('09:00'),
+  closesAt: at('13:00'),
+  durationMin: 60,
+  extraMin: 0,
+  sections: [],
+  ended: false,
+};
 
 describe('the deadline', () => {
   it.each([
@@ -152,6 +160,11 @@ describe('the deadline', () => {
     ['no time limit, ten more minutes', '10:00', { durationMin: null, extraMin: 10 }, '13:10'],
   ])('is %s', (_, started, change, expected) => {
     expect(deadlineOf(at(started), { ...terms, ...change })).toBe(at(expected));
+  });
+
+  it('of a whole test is the last window with the longest extra time', () => {
+    expect(lastEnd(opening)).toBe(at('18:20'));
+    expect(lastEnd({ ...opening, minutes: 5, people: [] })).toBe(at('18:05'));
   });
 
   it('takes a save for fifteen seconds more', () => {
