@@ -17,6 +17,7 @@ export const JOB_NAMES = {
     'testStats',
     'remark',
     'packPaper',
+    'takenOut',
     'ingestSittings',
     'seriesSummary',
     'moveRecords',
@@ -148,6 +149,15 @@ export type RemarkJob = z.infer<typeof RemarkJob>;
 // `compute/packPaper` (M20c, EXM-01): a published test's paper packed for the edge, and its room told its rules.
 export const PackPaperJob = z.object({ assessmentId: objectId });
 export type PackPaperJob = z.infer<typeof PackPaperJob>;
+
+// `compute/takenOut` (M20c, EXM-06): who may no longer take a test at the edge, told to its room: of these people, else
+// of everyone here; for this test, else for all of them. `at` is when it was changed.
+export const TakenOutJob = z.object({
+  at: z.int().min(0),
+  assessmentId: objectId.optional(),
+  userIds: z.array(objectId).min(1).max(500).optional(),
+});
+export type TakenOutJob = z.infer<typeof TakenOutJob>;
 
 // `compute/ingestSittings` (M20c, EXM-05): what was handed in at the edge, for every workspace; it carries nothing.
 

@@ -27,7 +27,7 @@ import { Membership } from '@/lib/models/membership';
 import { Lesson } from '@/lib/models/lesson';
 import { Offering } from '@/lib/models/offering';
 import { User } from '@/lib/models/user';
-import { queueInternalMarks } from '@/lib/queue';
+import { queueInternalMarks, queueTakenOut } from '@/lib/queue';
 import { AddStudents, CreateCourse, RenameCourse, SetJoinLink, type Known } from '@/lib/schemas/course';
 import {
   ChangeEnrollments,
@@ -406,7 +406,7 @@ export const changeEnrollments = action(
     const errors: CsvError[] = [];
     const ops: Parameters<typeof Enrollment.bulkWrite>[0] = [];
     let added = 0;
-    let dropped = 0;
+    const dropped: Types.ObjectId[] = [];
     for (const { row, rollNo, action: change } of parsed.rows) {
       const studentId = studentIds.get(rollNo);
       if (!studentId) {
@@ -428,7 +428,7 @@ export const changeEnrollments = action(
           errors.push({ row, message: `${rollNo} is not enrolled in this offering.` });
           continue;
         }
-        dropped++;
+        dropped.push(studentId);
         ops.push({ updateOne: { filter: { offeringId, studentId }, update: { $set: { status: 'dropped' } } } });
       }
     }
@@ -447,17 +447,18 @@ export const changeEnrollments = action(
             entity: 'offering',
             entityId: offeringId,
             offeringId,
-            after: { added, dropped, source: 'csv' },
+            after: { added, dropped: dropped.length, source: 'csv' },
           },
           session,
         );
       });
       // M06: the class's internal marks follow who is in it.
       await queueInternalMarks(offeringId);
+      await queueTakenOut({ userIds: dropped.map(String) });
     }
     updateTag(cacheTags.classroom(offeringId));
     refresh();
-    return { added, dropped };
+    return { added, dropped: dropped.length };
   },
 );
 
@@ -533,6 +534,7 @@ export const setEnrollmentStatus = action(
       );
     });
     await queueInternalMarks(offeringId);
+    if (status === 'dropped') await queueTakenOut({ userIds: [String(enrolment.studentId)] });
     updateTag(cacheTags.classroom(offeringId));
     refresh();
   },

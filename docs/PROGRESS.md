@@ -27,7 +27,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. T8 begun 25 Dec 2026: the server knows Cloudflare; next, the owner's settings and the main site's record (M19b §13). Left: the rest of T8, and T11 (the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
-| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) built the same day. Without the edge service's settings every test is taken as before; it goes live after M19b T8 (Q7). T7 (the teacher's counts and minutes) is next |
+| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it goes live after M19b T8 (Q7). T8 (the big run) is next, 5,000 students first |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -2634,4 +2634,40 @@ The student's side of a test at the edge: getting ready, starting, taking and ha
 - `ux.spec.ts`: every role passed. The teacher's failed first, on a database filled with the hand-ins of earlier runs, and passed on a fresh one. What it found then is older than this task and stands: with a hand-in to mark, the marking page opens for writing (UX-01) and scrolls (UX-22); "… to grade" in a course's list of assessments is 16 px high on a phone (UX-30), put right in T7.
 - To see that the tests can fail, twelve rules of the server's part were broken on copies: 9 were caught, one is held by the browser test only, and two slipped through (a key without the person; the edge offered while an attempt runs here). A test was added for each, and both were then caught.
 - Looked at on 360 px and 1366 px: the lobby, the open test, saved, no connection, going on with another device, handed in.
+- Not run on the deployed service: it is not deployed.
+
+### 2026-12-25 · M20c/T7 · Claude Code
+
+The teacher's side of a test at the edge while it runs: how many, more minutes, a message to everyone, the end; and a student taken out of the test cannot start it.
+
+**Created**
+- New: `worker/jobs/taken-out.ts` (works out who lost a test, and tells its room).
+- Changed, the service: `edge/{index,room,sitting}.ts`, `lib/schemas/sitting.ts`, `lib/domain/sitting.ts`: when each window was ended, the messages, when someone was taken out, a ticket's `givenAt` in place of `notBefore`, the reply `told` in place of `time`; a student belongs to one part of a room for every attempt of theirs. The service is not deployed, so no device or room holds the older form.
+- Changed, the server: `lib/models/assessment.ts` (`minutes`, `endedAt`, `messages`); `app/(app)/courses/[offeringId]/assessments/actions.ts` (`giveMinutes`, `endTest`, and `messageTakers` for everyone); `worker/jobs/{pack-paper,ingest-sittings,compute}.ts`; `lib/queue.ts` (a teacher's change goes out without the five seconds' wait; `queueTakenOut`); `lib/data/{assessments,attempts,members,sittings}.ts`; `lib/domain/attempts.ts` (`endedIn`, `lastClose`); `lib/schemas/{assessment,tests,jobs,modules}.ts`. The room is told of a removal by the actions of `app/(app)/tests`, `app/(app)/tests/series`, `app/(app)/people`, `app/(app)/people/groups` and `app/(app)/courses`.
+- Changed, the pages: `components/live-monitor.tsx`, `components/assessment-runner.tsx`, `app/(attempt)/take/take.tsx`, `app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions.ts`; `app/(app)/courses/[offeringId]/assessments/page.tsx` ("… to grade" is tall enough to press on a phone: UX-30, found in T6).
+- Tests: `tests/edge/sitting.test.ts`, `tests/integration/{sittings,pack,isolation}.test.ts`, `tests/e2e/{sitting.spec,take}.ts`, `lib/domain/{sitting,attempts,outbox}.test.ts`, `lib/integrations/edge.test.ts`.
+- Documents: M20c §5, §7, §8.1, §8.2, §10, §11, §13, §15; 02 §11, §12.5; 03 §4.3, §5, §6.4; this file.
+
+**Found on the way and put right**
+- Start uses the test's tab where it is still open. After a refusal, or for a second attempt after a hand-in, that tab went on showing its last words. Each Start is now an opening of its own.
+
+**Not done**
+- The room is not told when someone's role changes so that they are no longer a student, or when a membership reaches its end date. Their ticket works until the test closes.
+- 2.4 seconds to tell a room's 64 parts was measured in T3 from a laptop. AC-M20c-06 is passed here on Cloudflare's local runtime with 4 parts; on the deployed service it is T8's.
+
+**Assumptions**
+- Someone taken out who has already begun goes on to the end, as on today's path. Their teacher sees the hand-in.
+- Whoever handed in during the seconds before the end reached them is counted as handed in at the end and not late.
+- A helper gives minutes and neither writes nor ends, as with a test on today's path. The monitor of today's path now shows a helper "Add time" too: the action already allowed it.
+- A message's words are kept in the activity log.
+
+**Open questions** — none.
+
+**Verification**
+- `npx vitest run --project unit` → 1,260 passed. `npm run test:edge` → 20 passed. `npx tsc --noEmit` → clean; `npx eslint` and `npx prettier --check` on the changed files → clean.
+- Integration: `sittings` → 43 passed; `pack` → 17, `isolation` → 5; `tests-own`, `assessments`, `quiz-steps`, `modules`, `series`, `proctoring`, `people`, `course-students`, `handover`, `offerings`, `tests`, `results`, `exams`, `only-tests`, `mobile-routes`, `mobile-api`, `groups-notices`, `access`, `build-and-preview`, `move` → passed. The rest of the integration suite was not run: nothing it covers changed.
+- `npm run build:e2e` and `npm run check:bundle` → exit 0; 411 files, no answer key and no secret.
+- Browser, on the last build and a fresh database: `ux.spec.ts` for a teacher → 1 passed; `assessments`, `proctoring`, `results`, `tests-only`, `tests` and J2 with J4 of `sitting.spec.ts` → 10 passed. The other three of `sitting.spec.ts` passed on the build before, from which only the monitor's look differs. In J2 a running test's timer moved about three seconds after the minutes were given.
+- To see that the tests can fail, 37 rules were broken on copies: 34 were noticed. Of the other three, a ticket dated by the clock has a test now and is noticed; a guest counted as a student cannot happen, since a guest holds no role; and one is held by no test: that a sitting which hears of the end only at its own deadline, because the room's call to it had failed, says "teacher" and not "deadline".
+- Looked at on 360 px and 1366 px: the monitor before and after minutes, both dialogs, the question before the end, the end, and on the student's side the message, the end and the refusal.
 - Not run on the deployed service: it is not deployed.

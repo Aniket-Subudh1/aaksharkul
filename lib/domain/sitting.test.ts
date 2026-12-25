@@ -41,16 +41,17 @@ const ticket: Ticket = {
   studentId: RIYA,
   attemptNo: 1,
   chanceId: null,
-  notBefore: at('09:00'),
+  givenAt: at('09:00'),
   notAfter: at('14:00'),
 };
 
 describe('a ticket', () => {
   it('is read back as it was given, from when it is given until it ends', async () => {
     const token = await signTicket(ticket, KEY);
-    expect(await readTicket(token, KEY, at('09:00'))).toEqual(ticket);
+    // The service's clock may be five minutes behind ours.
+    expect(await readTicket(token, KEY, at('08:55'))).toEqual(ticket);
     expect(await readTicket(token, KEY, at('13:59:59'))).toEqual(ticket);
-    expect(await readTicket(token, KEY, at('08:59:59'))).toBeNull();
+    expect(await readTicket(token, KEY, at('08:54:59'))).toBeNull();
     expect(await readTicket(token, KEY, at('14:00'))).toBeNull();
   });
 
@@ -111,16 +112,20 @@ const opening: RoomOpening = {
   at: at('09:00'),
   paper,
   windows: [
-    { chanceId: null, opensAt: at('10:00'), closesAt: at('13:00') },
-    { chanceId: CHANCE, opensAt: at('16:00'), closesAt: at('18:00') },
+    { chanceId: null, opensAt: at('10:00'), closesAt: at('13:00'), endedAt: null },
+    { chanceId: CHANCE, opensAt: at('16:00'), closesAt: at('18:00'), endedAt: null },
   ],
   durationMin: 60,
   sections: [],
   minutes: 0,
   people: [{ studentId: id(2), minutes: 20 }],
-  ended: false,
+  messages: [],
 };
-const riya = { studentId: RIYA, chanceId: null };
+const riya = { studentId: RIYA, chanceId: null, givenAt: at('09:00') };
+// The test's own window ended at eleven by its teacher, and its second chance still to come.
+const ended = {
+  windows: [{ ...opening.windows[0], closesAt: at('11:00'), endedAt: at('11:00') }, opening.windows[1]],
+};
 
 describe('beginning', () => {
   it.each([
@@ -129,27 +134,42 @@ describe('beginning', () => {
     ['a second before it closes', '12:59:59', {}, { ok: true }],
     ['as it closes', '13:00', {}, { ok: false, why: 'closed' }],
     ['as it closes, with minutes for everyone', '13:00', { minutes: 10 }, { ok: false, why: 'closed' }],
-    ['when it was ended', '10:30', { ended: true }, { ok: false, why: 'closed' }],
+    ['when it was ended', '11:00', ended, { ok: false, why: 'closed' }],
+    ['a moment before the end by a clock that is behind', '10:59:59', ended, { ok: false, why: 'closed' }],
   ])('%s', (_, time, change, expected) => {
-    expect(admit({ ...opening, ...change }, riya, false, at(time))).toMatchObject(expected);
+    expect(admit({ ...opening, ...change }, riya, null, at(time))).toMatchObject(expected);
   });
 
-  it('is refused to someone taken out of the test', () => {
-    expect(admit(opening, riya, true, at('10:30'))).toEqual({ ok: false, why: 'removed' });
+  it('is refused to someone taken out of the test, until they get a ticket after that', () => {
+    const removed = { ok: false, why: 'removed' };
+    expect(admit(opening, riya, at('09:30'), at('10:30'))).toEqual(removed);
+    expect(admit(opening, { ...riya, givenAt: at('09:30') }, at('09:30'), at('10:30'))).toEqual(removed);
+    expect(admit(opening, { ...riya, givenAt: at('09:31') }, at('09:30'), at('10:30'))).toMatchObject({ ok: true });
   });
 
   it("follows a second chance's own time, and ends with it when it is taken back", () => {
-    const who = { studentId: RIYA, chanceId: CHANCE };
-    expect(admit(opening, who, false, at('10:30'))).toEqual({ ok: false, why: 'not_open', opensAt: at('16:00') });
-    expect(admit(opening, who, false, at('16:30'))).toMatchObject({ ok: true, terms: { closesAt: at('18:00') } });
+    const who = { ...riya, chanceId: CHANCE };
+    expect(admit(opening, who, null, at('10:30'))).toEqual({ ok: false, why: 'not_open', opensAt: at('16:00') });
+    expect(admit(opening, who, null, at('16:30'))).toMatchObject({ ok: true, terms: { closesAt: at('18:00') } });
     const takenBack = { ...opening, windows: opening.windows.slice(0, 1) };
-    expect(admit(takenBack, who, false, at('16:30'))).toEqual({ ok: false, why: 'removed' });
+    expect(admit(takenBack, who, null, at('16:30'))).toEqual({ ok: false, why: 'removed' });
+    // Still to come when the teacher ended the test, it opens as it was set.
+    expect(admit({ ...opening, ...ended }, who, null, at('16:30'))).toMatchObject({ ok: true });
   });
 
   it("adds a person's own minutes to everyone's", () => {
     expect(termsFor(opening, riya)?.extraMin).toBe(0);
     expect(termsFor({ ...opening, minutes: 5 }, riya)?.extraMin).toBe(5);
     expect(termsFor({ ...opening, minutes: 5 }, { studentId: id(2), chanceId: null })?.extraMin).toBe(25);
+  });
+
+  it('is told what the teacher wrote since it opened, and not what was for others before', () => {
+    const messages = [
+      { text: 'Question 12: read 5 for 6', at: at('10:20') },
+      { text: 'Five minutes left', at: at('16:40') },
+    ];
+    expect(termsFor({ ...opening, messages }, riya)?.messages).toEqual(messages);
+    expect(termsFor({ ...opening, messages }, { ...riya, chanceId: CHANCE })?.messages).toEqual(messages.slice(1));
   });
 });
 
@@ -159,7 +179,8 @@ const terms: Terms = {
   durationMin: 60,
   extraMin: 0,
   sections: [],
-  ended: false,
+  messages: [],
+  endedAt: null,
 };
 
 describe('the deadline', () => {
@@ -170,6 +191,8 @@ describe('the deadline', () => {
     ['ten more minutes past the close', '12:30', { extraMin: 10 }, '13:10'],
     ['no time limit: the close', '10:00', { durationMin: null }, '13:00'],
     ['no time limit, ten more minutes', '10:00', { durationMin: null, extraMin: 10 }, '13:10'],
+    ['the end the teacher gave it, whatever the minutes', '10:00', { endedAt: at('10:40'), extraMin: 10 }, '10:40'],
+    ['its own hour, when the teacher ended it later', '10:00', { endedAt: at('11:30') }, '11:00'],
   ])('is %s', (_, started, change, expected) => {
     expect(deadlineOf(at(started), { ...terms, ...change })).toBe(at(expected));
   });
@@ -356,7 +379,7 @@ describe('what a sitting takes', () => {
 });
 
 describe("a test's room", () => {
-  it('spreads its sittings over its parts', () => {
+  it('spreads its students over its parts', () => {
     const counts = new Array(64).fill(0);
     for (let n = 0; n < 6400; n++) counts[partOf(id(n), 64)]++;
     expect(counts).toEqual(new Array(64).fill(100));

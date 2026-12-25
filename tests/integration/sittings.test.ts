@@ -1,15 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
-import type { AnyKeys } from 'mongoose';
+import type { AnyKeys, Types } from 'mongoose';
 import type { z } from 'zod';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  endTest,
+  giveMinutes,
+  messageTakers,
   publishResults,
   reorderItems,
   saveProctoring,
   updateAssessmentSettings,
 } from '@/app/(app)/courses/[offeringId]/assessments/actions';
+import { changeEnrollments, setEnrollmentStatus } from '@/app/(app)/courses/actions';
+import { removeMember, setMemberStatus } from '@/app/(app)/people/actions';
+import { deleteGroup, takeFromGroup } from '@/app/(app)/people/groups/actions';
+import { giveTest } from '@/app/(app)/tests/actions';
+import { deleteSeries, giveSeries, takeFromSeries } from '@/app/(app)/tests/series/actions';
 import { correctItem, takeBackChance } from '@/app/(app)/tests/[aid]/actions';
 import {
   enterSection,
@@ -21,9 +29,11 @@ import {
 import { POST as appStart } from '@/app/api/mobile/v1/assessments/[assessmentId]/attempts/route';
 import { GET as appLobby } from '@/app/api/mobile/v1/assessments/[assessmentId]/route';
 import { POST as appTicket } from '@/app/api/mobile/v1/assessments/[assessmentId]/ticket/route';
-import { getAssessmentPage as pageOf } from '@/lib/data/assessments';
+import { assessmentAccess } from '@/lib/auth/access';
 import { loadViewer } from '@/lib/auth/session';
+import { getAssessmentPage as pageOf, getBuilder, getMonitor, listSubmissions } from '@/lib/data/assessments';
 import { handInAttempts } from '@/lib/data/attempts';
+import { takersAmong } from '@/lib/data/members';
 import { withPapers, type PaperItem } from '@/lib/data/papers';
 import { toStudentItem } from '@/lib/data/questions';
 import { db } from '@/lib/db';
@@ -48,19 +58,25 @@ import { AuditLog } from '@/lib/models/audit-log';
 import { BankItem } from '@/lib/models/bank-item';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Group } from '@/lib/models/group';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
+import { Membership } from '@/lib/models/membership';
 import { Paper } from '@/lib/models/paper';
 import { Submission } from '@/lib/models/submission';
+import { TestGrant } from '@/lib/models/test-grant';
+import { TestSeries } from '@/lib/models/test-series';
 import { startMobileSession } from '@/lib/mobile/session';
 import { computeQueue, redis } from '@/lib/queue';
-import type { Answer } from '@/lib/schemas/assessment';
+import { ASSESSMENT_LIMITS, type Answer } from '@/lib/schemas/assessment';
+import { TakenOutJob } from '@/lib/schemas/jobs';
 import {
   Kit,
   Pack,
   PaperOrder,
   Pool,
-  RoomOpening,
+  RoomCall,
+  type RoomOpening,
   SealedSheet,
   type HandIn,
   type RoomCounts,
@@ -69,6 +85,7 @@ import { withWorkspace } from '@/lib/tenancy';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import { ingestSittings } from '@/worker/jobs/ingest-sittings';
 import { packPaper } from '@/worker/jobs/pack-paper';
+import { takenOut } from '@/worker/jobs/taken-out';
 import {
   enroll,
   makeAssessment,
@@ -106,9 +123,10 @@ const EDGE = {
 };
 const NO_EDGE = Object.fromEntries(Object.keys(EDGE).map((name) => [name, undefined]));
 
-// Cloudflare: each room's last opening and counts, and the queue, where a message pulled is out until it is
+// Cloudflare: each room's last opening, whom it was told of as taken out, and its counts; and the queue, where a message pulled is out until it is
 // acknowledged or its lease ends (`again`).
 const openings = new Map<string, RoomOpening>();
+let removals: { aid: string; studentIds: string[] }[] = [];
 const counts = new Map<string, RoomCounts>();
 let queue: { id: string; body: string; lease: string | null }[] = [];
 let calls: string[] = [];
@@ -131,7 +149,9 @@ function cloudflare(url: string, init: RequestInit | undefined): Response {
   if (pathname.endsWith('/counts')) {
     return Response.json(counts.get(aid) ?? { started: 0, answering: 0, handedIn: 0 });
   }
-  openings.set(aid, RoomOpening.parse(JSON.parse(String(init?.body))));
+  const told = RoomCall.parse(JSON.parse(String(init?.body)));
+  if (told.t === 'open') openings.set(aid, told);
+  else removals.push({ aid, studentIds: told.studentIds });
   return new Response(null, { status: 204 });
 }
 
@@ -143,10 +163,13 @@ beforeAll(async () => {
     BankItem,
     EngagementDaily,
     Enrollment,
+    Group,
     Lesson,
     LessonProgress,
     Paper,
     Submission,
+    TestGrant,
+    TestSeries,
   ]) {
     await model.createCollection();
     await model.createIndexes();
@@ -159,7 +182,7 @@ beforeEach(async () => {
   files.clear();
   openings.clear();
   counts.clear();
-  [queue, calls] = [[], []];
+  [queue, calls, removals] = [[], [], []];
   await redis().del('sittings-settle');
   await computeQueue().obliterate({ force: true });
   // In every workspace, past the guard on queries: the job looks across them all.
@@ -365,8 +388,10 @@ describe('the ticket to a sitting', () => {
       studentId: String(student._id),
       attemptNo: 1,
       chanceId: null,
-      notAfter: (before?.closesAt.getTime() ?? 0) + 60 * MIN,
+      notAfter: (before?.closesAt.getTime() ?? 0) + 24 * 60 * MIN,
     });
+    // Someone taken out while the checks before a ticket were made cannot begin with it.
+    expect(first.ticket.givenAt).toBeLessThanOrEqual(Date.now() - 5_000);
     const name = before?.pack?.sha256 ?? '';
     const file = paperFile(first.ticket, name, 'pack');
     expect(first).toMatchObject({
@@ -488,7 +513,7 @@ describe('the ticket to a sitting', () => {
     // Someone with extra minutes may still be writing then, and may have to go on with another device.
     const extraTime = [{ userId: student._id, minutes: 20 }];
     await Assessment.updateOne({ _id: aid }, { $set: { extraTime } });
-    expect((await ticketFor(aid)).ticket.notAfter).toBe(closed.closesAt.getTime() + 80 * MIN);
+    expect((await ticketFor(aid)).ticket.notAfter).toBe(closed.closesAt.getTime() + (24 * 60 + 20) * MIN);
   });
 
   it('is for the second chance once the test has closed, and that is another sitting', async () => {
@@ -501,7 +526,7 @@ describe('the ticket to a sitting', () => {
     await Assessment.updateOne({ _id: aid }, { $set: { closesAt: soon(-5), chances } });
     const { ticket } = await ticketFor(aid);
     expect(ticket).toMatchObject({ chanceId: String(chance._id), attemptNo: 1 });
-    expect(ticket.notAfter).toBe(chance.closesAt.getTime() + 60 * MIN);
+    expect(ticket.notAfter).toBe(chance.closesAt.getTime() + 24 * 60 * MIN);
     expect(ticket.submissionId).not.toBe(own.submissionId);
   });
 
@@ -1085,5 +1110,436 @@ describe('a test someone has begun at the edge', () => {
     const ids = ((await Assessment.findById(aid).lean())?.items ?? []).map((item) => String(item._id));
     await signInAs(teacher);
     expect(await reorderItems({ assessmentId: aid, 'ids[]': ids.toReversed() })).toMatchObject({ ok: true });
+  });
+});
+
+describe('a teacher, while a test runs at the edge', () => {
+  const read = async (aid: string) => (await Assessment.findById(aid).lean()) ?? expect.fail('no test');
+  const audited = (aid: string, action: string) => AuditLog.find({ entityId: aid, action }).sort({ at: 1 }).lean();
+  // As the worker does it: at once, not after the five seconds a change to the paper waits.
+  const told = async (aid: string) => {
+    const job = await computeQueue().getJob(`pack-${aid}`);
+    expect(job).toMatchObject({ name: 'packPaper', delay: 0 });
+    await job?.remove();
+    await packPaper({ assessmentId: aid });
+    return openings.get(aid) ?? expect.fail('no room');
+  };
+  const everyone: { to: 'everyone' } = { to: 'everyone' };
+  // One who began on our server, in the moment before the test was packed.
+  const beganHere = async (over: AnyKeys<AssessmentDoc> = {}) => {
+    const w = await standalone([choice('One')], over);
+    Object.assign(env(), NO_EDGE);
+    await signInAs(w.student);
+    expect(await startAttempt({ assessmentId: w.aid, agree: 'true' })).toMatchObject({ ok: true });
+    Object.assign(env(), EDGE);
+    await packPaper({ assessmentId: w.aid });
+    const [attempt] = await attemptsAt(w.aid);
+    return { ...w, attempt };
+  };
+
+  it('gives everyone minutes, or one student, on top of what they have', async () => {
+    const { teacher, student, aid, attempt } = await beganHere();
+    const other = await makeUser();
+    await signInAs(teacher);
+    const give = (minutes: string) => giveMinutes({ assessmentId: aid, ...everyone, minutes });
+    expect(await give('10')).toMatchObject({ ok: true, data: { message: 'Everyone has 10 more minutes.' } });
+    expect((await told(aid)).minutes).toBe(10);
+    expect(await give('1')).toMatchObject({ ok: true, data: { message: 'Everyone has 1 more minute.' } });
+    const one = { assessmentId: aid, to: 'one' as const, 'userIds[]': [String(other._id)] };
+    expect(await giveMinutes({ ...one, minutes: '7' })).toMatchObject({
+      ok: true,
+      data: { message: `${other.name} has 7 more minutes.` },
+    });
+    expect(await giveMinutes({ ...one, minutes: '5' })).toMatchObject({ ok: true });
+    expect(await told(aid)).toMatchObject({ minutes: 11, people: [{ studentId: String(other._id), minutes: 12 }] });
+    // The one writing here got everyone's.
+    expect((await attemptsAt(aid))[0].deadlineAt).toEqual(new Date(attempt.deadlineAt.getTime() + 11 * MIN));
+    expect((await audited(aid, 'assessment.time_added')).map(({ before, after }) => [before, after])).toEqual([
+      [
+        { userId: null, minutes: 0 },
+        { userId: null, minutes: 10 },
+      ],
+      [
+        { userId: null, minutes: 10 },
+        { userId: null, minutes: 11 },
+      ],
+      [
+        { userId: String(other._id), minutes: 0 },
+        { userId: String(other._id), minutes: 7 },
+      ],
+      [
+        { userId: String(other._id), minutes: 7 },
+        { userId: String(other._id), minutes: 12 },
+      ],
+    ]);
+
+    const most = ASSESSMENT_LIMITS.extraMin;
+    await Assessment.updateOne({ _id: aid }, { $set: { minutes: most - 5 } });
+    expect(await give('6')).toMatchObject({ code: 'VALIDATION', fieldErrors: { minutes: [expect.anything()] } });
+    expect(await giveMinutes({ ...one, 'userIds[]': [], minutes: '5' })).toMatchObject({ code: 'VALIDATION' });
+    expect(await giveMinutes({ ...one, 'userIds[]': [String(teacher._id)], minutes: '5' })).toMatchObject({
+      message: 'Choose students of this workspace.',
+    });
+    expect((await read(aid)).minutes).toBe(most - 5);
+    expect(await Submission.countDocuments({ assessmentId: aid, studentId: student._id })).toBe(1);
+  });
+
+  it('lets a student go on, and hand in on time, in the minutes everyone was given', async () => {
+    const { student, aid } = await standalone([choice('One')], { minutes: 15 });
+    await packPaper({ assessmentId: aid });
+    await Assessment.updateOne({ _id: aid }, { $set: { closesAt: soon(-10) } });
+    await packPaper({ assessmentId: aid });
+    await signInAs(student);
+    const { ticket, notAfter } = await ticketFor(aid);
+    expect(notAfter).toBeGreaterThan(soon(4).getTime());
+    const startedAt = soon(-39).getTime();
+    seal({ aid, studentId: String(student._id), submissionId: ticket.submissionId, startedAt, at: soon(-1).getTime() });
+    await ingestSittings(new Date());
+    expect((await attemptsAt(aid))[0]).toMatchObject({ late: false, autoSubmitted: false });
+  });
+
+  it('writes to everyone, those who start later too', async () => {
+    const { teacher, aid } = await beganHere();
+    await signInAs(teacher);
+    const text = 'Question 12: read 5 for 6';
+    expect(await messageTakers({ assessmentId: aid, text })).toMatchObject({ ok: true });
+    expect((await told(aid)).messages).toMatchObject([{ text }]);
+    expect((await attemptsAt(aid))[0].proctor?.messages).toMatchObject([{ text }]);
+    expect(await audited(aid, 'assessment.message')).toMatchObject([{ after: { text } }]);
+    const many = Array.from({ length: 20 }, (_, n) => ({ text: `No. ${n}`, at: new Date() }));
+    await Assessment.updateOne({ _id: aid }, { $set: { messages: many } });
+    expect(await messageTakers({ assessmentId: aid, text })).toMatchObject({ ok: true });
+    const { messages } = await told(aid);
+    expect([messages.length, messages[0].text, messages[19].text]).toEqual([20, 'No. 1', text]);
+  });
+
+  it('ends it for everyone: now, not late, and with a second chance still to come', async () => {
+    const chance = { userIds: [newId()], groupIds: [], reason: 'Ill', by: newId(), at: new Date() };
+    const open = { ...chance, _id: newId(), opensAt: soon(-5), closesAt: soon(60) };
+    const later = { ...chance, _id: newId(), opensAt: soon(120), closesAt: soon(180) };
+    const { teacher, aid } = await beganHere({ minutes: 20, chances: [open, later], lateUntil: soon(90) });
+    const before = await read(aid);
+    await signInAs(teacher);
+    expect(await endTest({ assessmentId: aid })).toMatchObject({ ok: true });
+    const { endedAt, closesAt, lateUntil, chances } = await read(aid);
+    expect([closesAt, lateUntil, chances[0].closesAt]).toEqual([endedAt, null, endedAt]);
+    expect(chances[1].closesAt).toEqual(later.closesAt);
+    expect(await audited(aid, 'assessment.ended')).toMatchObject([
+      { before: { closesAt: before.closesAt, lateUntil: before.lateUntil }, after: { endedAt } },
+    ]);
+    const { windows } = await told(aid);
+    const at = endedAt?.getTime() ?? 0;
+    expect(windows.map((window) => window.endedAt)).toEqual([at, at, null]);
+    // The one who was writing here is handed in with the others.
+    const ended = { status: 'graded', endedBy: 'teacher', late: false, submittedAt: endedAt };
+    expect(await attemptsAt(aid)).toMatchObject([ended]);
+
+    // At the edge: whoever the end reached, and whoever handed in just before it did.
+    const [reached, quick] = [await makeUser(), await makeUser()];
+    seal({ aid, studentId: String(reached._id), startedAt: at - 5 * MIN, at: at + 900, by: 'teacher' });
+    const notice = seal({ aid, studentId: String(quick._id), startedAt: at - 5 * MIN, at });
+    const sheet = SealedSheet.parse(JSON.parse(String(files.get(notice.sheetKey))));
+    files.set(notice.sheetKey, JSON.stringify({ ...sheet, deadlineAt: at + 25 * MIN, handedInAt: at + 2_000 }));
+    await ingestSittings(new Date());
+    const [one, two] = await Promise.all(
+      [reached, quick].map((who) => Submission.findOne({ assessmentId: aid, studentId: who._id }).lean()),
+    );
+    expect(one).toMatchObject(ended);
+    expect(two).toMatchObject({ ...ended, endedBy: null, autoSubmitted: false });
+
+    // Opened again by its teacher, it is open.
+    await Assessment.updateOne({ _id: aid }, { $set: { closesAt: soon(30) } });
+    await packPaper({ assessmentId: aid });
+    expect(openings.get(aid)?.windows[0].endedAt).toBeNull();
+  });
+
+  it('keeps the closing time when it had passed, since it says who was late', async () => {
+    const { teacher, aid } = await standalone([choice('One')], { closesAt: soon(-5), lateUntil: soon(60) });
+    await packPaper({ assessmentId: aid });
+    const { closesAt } = await read(aid);
+    await signInAs(teacher);
+    expect(await endTest({ assessmentId: aid })).toMatchObject({ ok: true });
+    const test = await read(aid);
+    expect([test.closesAt, test.lateUntil]).toEqual([closesAt, test.endedAt]);
+  });
+
+  it('cannot end one that has not opened, or a quiz between lessons', async () => {
+    const early = await standalone([choice('One')], { opensAt: soon(10), closesAt: soon(60) });
+    await packPaper({ assessmentId: early.aid });
+    await signInAs(early.teacher);
+    expect(await endTest({ assessmentId: early.aid })).toMatchObject({ message: /has not opened yet/ });
+
+    const course = await makeCourse();
+    const faculty = await makeUser({ presets: ['teacher'] });
+    const offering = await makeOffering({ courseId: course._id, facultyIds: [faculty._id] });
+    const quiz = await makeAssessment({ offeringId: offering._id, durationMin: 10, items: [choice('One')] });
+    await Lesson.create({
+      offeringId: offering._id,
+      moduleId: newId(),
+      title: 'Check yourself',
+      order: 0,
+      kind: 'quiz',
+      assessmentId: quiz._id,
+    });
+    await packPaper({ assessmentId: String(quiz._id) });
+    await signInAs(faculty);
+    expect(await endTest({ assessmentId: String(quiz._id) })).toMatchObject({ message: /stays open/ });
+    expect((await read(String(quiz._id))).endedAt ?? null).toBeNull();
+    expect((await getMonitor(String(quiz._id), 1)).edge).toMatchObject({ canEnd: false });
+  });
+
+  it('is its manager, or for minutes its helper; nobody else, and nobody of another workspace', async () => {
+    const { teacher, student, aid } = await standalone([choice('One')]);
+    const [helper, stranger] = [await makeUser({ presets: ['teacher'] }), await makeUser({ presets: ['teacher'] })];
+    await Assessment.updateOne({ _id: aid }, { $set: { helperIds: [helper._id] } });
+    await packPaper({ assessmentId: aid });
+    const no = 'not found';
+    const codes = async (assessmentId = aid) => {
+      const done: string[] = [];
+      for (const act of [
+        () => giveMinutes({ assessmentId, ...everyone, minutes: '5' }),
+        () => messageTakers({ assessmentId, text: 'Hello' }),
+        () => endTest({ assessmentId }),
+      ]) {
+        done.push(
+          await act().then(
+            (result) => (result.ok ? 'ok' : result.code),
+            (error: Error) => (error.message.endsWith(';404') ? no : error.message),
+          ),
+        );
+      }
+      return done;
+    };
+    await signInAs(student);
+    expect(await codes()).toEqual([no, no, no]);
+    await signInAs(stranger);
+    expect(await codes()).toEqual([no, no, no]);
+    await signInAs(helper);
+    expect(await codes()).toEqual(['ok', no, no]);
+    await signInAs(teacher);
+    const theirs = await withWorkspace(String(newId()), () =>
+      makeAssessment({ offeringId: null, ownerIds: [teacher._id], items: [choice('One')] }),
+    );
+    expect(await codes(String(theirs._id))).toEqual([no, no, no]);
+    expect(await codes()).toEqual(['ok', 'ok', 'ok']);
+  });
+
+  it('is sent to the list of who is writing where our own server takes the test', async () => {
+    const { teacher, aid } = await standalone([choice('One')], { proctoring: { fullscreen: true } });
+    await packPaper({ assessmentId: aid });
+    await signInAs(teacher);
+    expect(await giveMinutes({ assessmentId: aid, ...everyone, minutes: '5' })).toMatchObject({ code: 'CONFLICT' });
+    expect(await endTest({ assessmentId: aid })).toMatchObject({ code: 'CONFLICT' });
+    expect((await getMonitor(aid, 1)).edge).toBeNull();
+  });
+
+  it('sees how many started, are answering and have handed in', async () => {
+    const { teacher, aid } = await beganHere();
+    await signInAs(teacher);
+    counts.set(aid, { started: 31_204, answering: 30_870, handedIn: 334 });
+    const seen = async () => (await getMonitor(aid, 1)).edge?.counts;
+    expect(await seen()).toEqual({ started: 31_205, answering: 30_871, handedIn: 334 });
+    // One of the 334 is brought in: it is still counted once.
+    seal({ aid, studentId: String((await makeUser())._id) });
+    await ingestSittings(new Date());
+    expect(await seen()).toEqual({ started: 31_205, answering: 30_871, handedIn: 334 });
+    const builder = await getBuilder(aid);
+    expect([builder.locked, builder.counts.inProgress]).toEqual([true, 30_871]);
+    expect((await listSubmissions(aid, {}, 1)).counts).toMatchObject({ inProgress: 30_871, handedIn: 1 });
+
+    // Its pages open while the service does not answer, and nothing is taken for granted.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 503 }));
+    expect(await seen()).toBeNull();
+    await Submission.deleteMany({ assessmentId: aid });
+    expect((await getBuilder(aid)).locked).toBe(true);
+
+    // Once every sheet is here, our own records say it.
+    await Assessment.updateOne({ _id: aid }, { $set: { 'pack.settledAt': new Date() } });
+    expect(await seen()).toEqual({ started: 0, answering: 0, handedIn: 0 });
+  });
+
+  it('is told of nobody before it opens, without asking the service', async () => {
+    const { teacher, aid } = await standalone([choice('One')], { opensAt: soon(10), closesAt: soon(60) });
+    await packPaper({ assessmentId: aid });
+    await signInAs(teacher);
+    calls = [];
+    expect((await getMonitor(aid, 1)).edge?.counts).toEqual({ started: 0, answering: 0, handedIn: 0 });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('someone taken out of a test at the edge', () => {
+  const group = async () => (await Group.create({ name: `Batch ${String(newId())}`, createdBy: newId() }))._id;
+  const inGroups = async (groupIds: Types.ObjectId[], over = {}) => {
+    const person = await makeUser(over);
+    await Membership.updateOne({ userId: person._id }, { $set: { groupIds } });
+    return person;
+  };
+  // Every job asked for since, as the worker runs it, and whom each room was then told of.
+  const run = async () => {
+    removals = [];
+    for (const job of await computeQueue().getJobs(['waiting', 'delayed', 'prioritized'])) {
+      if (job.name !== 'takenOut') continue;
+      await job.remove();
+      await takenOut(TakenOutJob.parse(job.data));
+    }
+    return (aid: string) => new Set(removals.filter((r) => r.aid === aid).flatMap((r) => r.studentIds));
+  };
+  const ids = (...people: { _id: Types.ObjectId }[]) => new Set(people.map((person) => String(person._id)));
+
+  it('is whoever a start would refuse, however the test was given', async () => {
+    const [mine, other, bySeries, byChance] = [await group(), await group(), await group(), await group()];
+    const named = await makeUser();
+    const chance = { groupIds: [byChance], opensAt: soon(60), closesAt: soon(120), reason: '', by: newId() };
+    const { aid } = await standalone([choice('One')], {
+      givenTo: { everyone: false, groupIds: [mine] },
+      chances: [{ ...chance, _id: newId(), userIds: [named._id], at: new Date() }],
+    });
+    const people = {
+      grouped: await inGroups([mine]),
+      candidate: await inGroups([mine], { candidate: true }),
+      elsewhere: await inGroups([other]),
+      nobody: await makeUser(),
+      granted: await makeUser(),
+      series: await inGroups([bySeries]),
+      seriesGranted: await makeUser(),
+      named,
+      chanceGroup: await inGroups([byChance]),
+      suspended: await inGroups([mine]),
+      over: await inGroups([mine]),
+      guest: await makeUser({ candidate: true }),
+      staff: await makeUser({ presets: ['teacher'] }),
+    };
+    await Membership.updateOne({ userId: people.suspended._id }, { $set: { status: 'suspended' } });
+    await Membership.updateOne({ userId: people.over._id }, { $set: { endsAt: soon(-1) } });
+    const given = { status: 'published' as const, createdBy: newId() };
+    const series = await TestSeries.create({
+      ...given,
+      title: 'Mocks',
+      testIds: [aid],
+      givenTo: { everyone: false, groupIds: [bySeries] },
+    });
+    await TestGrant.create({ assessmentId: aid, userId: people.granted._id, by: newId(), grantedAt: new Date() });
+    await TestGrant.create({ assessmentId: aid, userId: people.suspended._id, by: newId(), grantedAt: new Date() });
+    const inSeries = { seriesId: series._id, by: newId(), grantedAt: new Date() };
+    await TestGrant.create({ ...inSeries, userId: people.seriesGranted._id });
+
+    // One by one, as a start asks, and all at once, as the job does.
+    const compared = async () => {
+      const [asked, all]: string[][] = [[], []];
+      const test = (await Assessment.findById(aid).lean()) ?? expect.fail('no test');
+      const everybody = Object.values(people).map((person) => person._id);
+      const can = await takersAmong(test, everybody);
+      for (const [name, person] of Object.entries(people)) {
+        if (can.has(String(person._id))) all.push(name);
+        const viewer = await loadViewer(String(person._id), person.sessionVersion, { learner: true });
+        if (!viewer?.workspace) continue;
+        const access = await assessmentAccess(viewer, aid).catch(() => null);
+        if (access?.given) asked.push(name);
+      }
+      expect(all).toEqual(asked);
+      return all;
+    };
+    const chosen = ['grouped', 'candidate', 'granted', 'series', 'seriesGranted', 'named', 'chanceGroup'];
+    expect(await compared()).toEqual(chosen);
+    await Assessment.updateOne({ _id: aid }, { $set: { 'givenTo.everyone': true } });
+    expect((await compared()).toSorted()).toEqual([...chosen, 'elsewhere', 'nobody'].toSorted());
+  });
+
+  it('is told to the room when the test is given to fewer people', async () => {
+    const [stays, goes] = [await group(), await group()];
+    const [keeps, named, dropped] = [await inGroups([stays]), await inGroups([goes]), await inGroups([goes])];
+    const { teacher, aid } = await standalone([choice('One')], {
+      givenTo: { everyone: false, groupIds: [stays, goes] },
+    });
+    await packPaper({ assessmentId: aid });
+    await signInAs(teacher);
+    const to = { assessmentId: aid, to: 'chosen' as const, names: '' };
+    const before = Date.now();
+    const fewer = { ...to, 'groupIds[]': [String(stays)], 'userIds[]': [String(named._id)] };
+    expect(await giveTest(fewer)).toMatchObject({ ok: true });
+    const [job] = await computeQueue().getJobs(['waiting']);
+    expect(TakenOutJob.parse(job.data)).toMatchObject({ assessmentId: aid });
+    expect(TakenOutJob.parse(job.data).at).toBeGreaterThanOrEqual(before);
+    const told = (await run())(aid);
+    expect(told).toContain(String(dropped._id));
+    for (const person of [keeps, named]) expect(told).not.toContain(String(person._id));
+    // A test no room waits for is not asked about.
+    await Assessment.updateOne({ _id: aid }, { $set: { 'pack.settledAt': new Date() } });
+    await giveTest({ ...to, 'groupIds[]': [], 'userIds[]': [] });
+    expect((await run())(aid).size).toBe(0);
+  });
+
+  it('is told when they leave a group, or the group goes', async () => {
+    const admin = await makeUser({ presets: ['admin'] });
+    const batch = await group();
+    const [one, two, three] = [await inGroups([batch]), await inGroups([batch]), await inGroups([batch])];
+    const { aid } = await standalone([choice('One')], { givenTo: { everyone: false, groupIds: [batch] } });
+    await TestGrant.create({ assessmentId: aid, userId: three._id, by: newId(), grantedAt: new Date() });
+    await packPaper({ assessmentId: aid });
+    await signInAs(admin);
+    const member = await Membership.findOne({ userId: one._id }).lean();
+    expect(await takeFromGroup({ groupId: String(batch), memberId: String(member?._id) })).toMatchObject({ ok: true });
+    expect((await run())(aid)).toEqual(ids(one));
+    expect(await deleteGroup({ groupId: String(batch) })).toMatchObject({ ok: true });
+    // Named besides, the third still takes it.
+    expect((await run())(aid)).toEqual(ids(two));
+  });
+
+  it('is told when they are suspended in the workspace, removed from it, or dropped from the course', async () => {
+    const admin = await makeUser({ presets: ['admin'] });
+    const [one, two, three] = [await makeUser(), await makeUser(), await makeUser({ rollNo: 'R903' })];
+    const { aid } = await standalone([choice('One')]);
+    await packPaper({ assessmentId: aid });
+    const course = await makeCourse();
+    const offering = await makeOffering({ courseId: course._id, facultyIds: [admin._id] });
+    const enrolment = await enroll(offering._id, one._id);
+    for (const person of [two, three]) await enroll(offering._id, person._id);
+    const quiz = String(
+      (await makeAssessment({ offeringId: offering._id, durationMin: 10, items: [choice('One')] }))._id,
+    );
+    await packPaper({ assessmentId: quiz });
+    await signInAs(admin);
+    const drop = { offeringId: String(offering._id), enrollmentId: String(enrolment._id), status: 'dropped' } as const;
+    expect(await setEnrollmentStatus(drop)).toMatchObject({ ok: true });
+    let told = await run();
+    expect([told(quiz), told(aid)]).toEqual([ids(one), new Set()]);
+    const list = new FormData();
+    list.set('offeringId', String(offering._id));
+    list.set('file', new File(['rollno,action\nR903,drop\n'], 'people.csv', { type: 'text/csv' }));
+    expect(await changeEnrollments(list)).toMatchObject({ ok: true, data: { dropped: 1 } });
+    told = await run();
+    expect([told(quiz), told(aid)]).toEqual([ids(three), new Set()]);
+    expect(await setMemberStatus({ memberId: String(one._id), status: 'suspended' })).toMatchObject({ ok: true });
+    told = await run();
+    expect(told(aid)).toEqual(ids(one));
+    expect(await removeMember({ memberId: String(two._id) })).toMatchObject({ ok: true });
+    told = await run();
+    expect([told(quiz), told(aid)]).toEqual([ids(two), ids(two)]);
+  });
+
+  it('is told when a series gave it: given to fewer, without the test, or gone', async () => {
+    const admin = await makeUser({ presets: ['admin'] });
+    const batch = await group();
+    const one = await inGroups([batch]);
+    const { aid } = await standalone([choice('One')], { givenTo: { everyone: false, groupIds: [] } });
+    await packPaper({ assessmentId: aid });
+    await signInAs(admin);
+    const start = async () => {
+      const over = { title: 'Mocks', testIds: [aid], status: 'published' as const, createdBy: admin._id };
+      return String((await TestSeries.create({ ...over, givenTo: { everyone: false, groupIds: [batch] } }))._id);
+    };
+    const nobody = { to: 'chosen' as const, 'groupIds[]': [], 'userIds[]': [], names: '' };
+    for (const less of [
+      (seriesId: string) => giveSeries({ seriesId, ...nobody }),
+      (seriesId: string) => takeFromSeries({ seriesId, testId: aid }),
+      (seriesId: string) => deleteSeries({ seriesId }),
+    ]) {
+      const seriesId = await start();
+      expect(await less(seriesId)).toMatchObject({ ok: true });
+      expect((await run())(aid)).toContain(String(one._id));
+      await TestSeries.deleteOne({ _id: seriesId });
+    }
   });
 });

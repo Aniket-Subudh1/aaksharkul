@@ -4,6 +4,7 @@ import {
   deadlineAt,
   handInDelay,
   isLate,
+  endedIn,
   lastClose,
   lengthened,
   planSectionMove,
@@ -260,6 +261,22 @@ describe('second chances (TST-06)', () => {
     expect(lastClose({ ...one, extraTime: [{ minutes: 10 }, { minutes: 30 }] })).toEqual(on(12, '19:30'));
     expect(lastClose({ ...one, chances: [], lateUntil: on(10, '14:00'), extraTime: [] })).toEqual(on(10, '14:00'));
     expect(lastClose({ ...one, chances: [], extraTime: [] })).toEqual(on(10, '13:00'));
+    // Everyone's minutes and the longest of one person (M20c).
+    expect(lastClose({ ...one, minutes: 15, extraTime: [{ minutes: 10 }] })).toEqual(on(12, '19:25'));
+  });
+
+  it('ends when its teacher ended it, and a chance still to come as it was set (M20c)', () => {
+    const endedAt = on(10, '11:40');
+    const ended = { ...test, chances: [], closesAt: endedAt, endedAt, minutes: 15 };
+    expect(lastClose(ended)).toEqual(endedAt);
+    // The time had passed, and those with extra minutes were still writing.
+    expect(lastClose({ ...ended, closesAt: on(10, '11:30') })).toEqual(endedAt);
+    expect(lastClose({ ...ended, chances: [test.chances[0]] })).toEqual(on(12, '19:15'));
+    // Opened again: its new time stands.
+    expect(lastClose({ ...ended, closesAt: on(10, '15:00') })).toEqual(on(10, '15:15'));
+    expect(endedIn(on(10, '15:00'), endedAt)).toBeNull();
+    expect(endedIn(endedAt, endedAt)).toEqual(endedAt);
+    expect(endedIn(endedAt, null)).toBeNull();
   });
 });
 

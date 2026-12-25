@@ -1,8 +1,9 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { choose } from './choose';
 import { SCHOOL, idOf, signedInPage, signInWithId } from './sign-in';
-import { handIn, ready, startTest } from './take';
+import { agreeAndStart, handIn, ready, startTest } from './take';
 
-// M20c (EXM-02 to EXM-04; J1, J3): a test taken at the edge, on tests/e2e/fake-edge.ts. faculty1 makes a test of two
+// M20c (EXM-02 to EXM-04, EXM-06; J1 to J4): a test taken at the edge, on tests/e2e/fake-edge.ts. faculty1 makes a test of two
 // parts in DEMO1602, which opens a minute or two later; student05 gets ready on a phone, and from then on our server
 // does not answer them.
 const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
@@ -230,4 +231,95 @@ test('a silent line is noticed and the answer sent again; at the end of its time
   await expect(taking.getByText(/handed in as soon as it is back/)).toBeVisible({ timeout: 75_000 });
   await taking.context().setOffline(false);
   await expect(taking.getByRole('heading', { name: /^Handed in at / })).toBeVisible({ timeout: 45_000 });
+});
+
+// J2 and J4.
+test('its teacher sees how many, gives minutes, writes to everyone and ends it; a student taken out cannot start', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const faculty = await signedInPage(browser, 'faculty1@seed.example.test');
+  const path = await newTest(faculty, `Class test ${run}`, Date.now() - 5 * 60_000);
+  await addQuestion(faculty, 'One answer', 'Is C compiled?', null, 'option');
+  await publish(faculty);
+
+  const [writing, leaving] = [
+    await signedInPage(browser, 'student08@seed.example.test'),
+    await signedInPage(browser, 'student09@seed.example.test'),
+  ];
+  for (const student of [writing, leaving]) {
+    await student.goto(path);
+    await ready(student);
+  }
+  const taking = await startTest(writing, 'written test');
+  await taking.getByText('Yes', { exact: true }).click();
+  await saved(taking);
+
+  await faculty.goto(`${path}/monitor`);
+  const tile = (label: string) => faculty.locator('dl > div', { hasText: label }).locator('dd');
+  await expect(tile('Started')).toHaveText('1', { timeout: 40_000 });
+  await expect(tile('Answering')).toHaveText('1');
+  await expect(tile('Handed in')).toHaveText('0');
+
+  // AC-M20c-06: the timer of a running test moves within ten seconds, for everyone and for one student. It closes 55
+  // minutes after it was made, so they had less than that.
+  const minutesLeft = async () => {
+    const timer = await taking
+      .getByText(/^[\d:]+\s*left$/)
+      .first()
+      .innerText();
+    const [seconds, minutes, hours = 0] = timer.split('left')[0].trim().split(':').map(Number).reverse();
+    return 60 * hours + minutes + seconds / 60;
+  };
+  const give = async (who: string, minutes: string, told: string) => {
+    await faculty.getByRole('button', { name: 'Give minutes' }).click();
+    const dialog = faculty.getByRole('dialog', { name: 'Give minutes' });
+    await choose(dialog, 'Who', who);
+    if (who === 'One student') {
+      await dialog.getByRole('combobox', { name: 'Student' }).fill('Student 08');
+      await dialog
+        .getByRole('option', { name: /Student 08/ })
+        .getByRole('button')
+        .click();
+    }
+    await dialog.getByLabel('Minutes', { exact: true }).fill(minutes);
+    await dialog.getByRole('button', { name: 'Give minutes' }).click();
+    await expect(dialog.getByText(told)).toBeVisible();
+    await expect(dialog).toBeHidden();
+  };
+  await give('Everyone', '20', 'Everyone has 20 more minutes.');
+  await expect.poll(minutesLeft, { timeout: 10_000 }).toBeGreaterThanOrEqual(70);
+  await give('One student', '15', 'Student 08 has 15 more minutes.');
+  await expect.poll(minutesLeft, { timeout: 10_000 }).toBeGreaterThanOrEqual(85);
+
+  await faculty.getByRole('button', { name: 'Message everyone' }).click();
+  const message = faculty.getByRole('dialog', { name: 'Message everyone' });
+  await message.getByRole('textbox').fill('Question 1: read C99 for C');
+  await message.getByRole('button', { name: /^Send/ }).click();
+  await expect(taking.getByRole('alert').getByText('Question 1: read C99 for C')).toBeVisible({ timeout: 10_000 });
+
+  // J4: out of the course after this device was ready; and back in, with what the device then gets.
+  const people = await faculty.context().newPage();
+  await people.goto(path.replace(/\/assessments\/.*$/, '/people?q=Student+09'));
+  await people.getByRole('link', { name: 'Student 09' }).first().click();
+  await people.getByRole('button', { name: /^Drop from the / }).click();
+  await expect(people.getByRole('button', { name: 'Add again' })).toBeVisible();
+  await people.waitForTimeout(3_000);
+  const out = await startTest(leaving, 'written test');
+  await expect(out.getByText('You are no longer in this test. Ask your teacher.')).toBeVisible();
+  await people.getByRole('button', { name: 'Add again' }).click();
+  await expect(people.getByRole('button', { name: /^Drop from the / })).toBeVisible();
+  await people.waitForTimeout(5_000);
+  await ready(leaving);
+  // In the tab that is still open.
+  await agreeAndStart(leaving, 'written test');
+  await expect(out.getByText('Is C compiled?')).toBeVisible();
+
+  await faculty.getByRole('button', { name: 'End for everyone' }).click();
+  await faculty.getByRole('alertdialog').getByRole('button', { name: 'End for everyone' }).click();
+  for (const page of [taking, out])
+    await expect(page.getByRole('heading', { name: /^Handed in at / })).toBeVisible({ timeout: 10_000 });
+  await expect(faculty.getByText(/Ended for everyone at \d+:\d\d [AP]M\./)).toBeVisible({ timeout: 20_000 });
+  await expect(tile('Handed in')).toHaveText('2', { timeout: 40_000 });
+  await expect(faculty.getByRole('button', { name: 'Give minutes' })).toBeHidden();
 });

@@ -145,7 +145,15 @@ describe('a device that comes back', () => {
 
 // The device against the service's own rules, with messages and answers lost at random on a poor connection.
 describe('a poor connection', () => {
-  const terms: Terms = { at: 0, closesAt: 1e9, durationMin: null, extraMin: 0, sections: [], ended: false };
+  const terms: Terms = {
+    at: 0,
+    closesAt: 1e9,
+    durationMin: null,
+    extraMin: 0,
+    sections: [],
+    messages: [],
+    endedAt: null,
+  };
   const ids = Array.from({ length: 8 }, (_, i) => String(i).repeat(24));
   const options = ['a', 'b', 'c', 'd'];
 

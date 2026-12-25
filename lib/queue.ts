@@ -36,6 +36,7 @@ import type {
   PackPaperJob,
   RemarkJob,
   SeriesSummaryJob,
+  TakenOutJob,
   TestStatsJob,
   JOB_NAMES,
   JobName,
@@ -90,6 +91,7 @@ type ComputeData =
   | TestStatsJob
   | RemarkJob
   | PackPaperJob
+  | TakenOutJob
   | SeriesSummaryJob
   | MoveRecordsJob
   | ActivityDayJob
@@ -330,12 +332,13 @@ export async function queueRemark(job: RemarkJob): Promise<void> {
 }
 
 // M20c (EXM-01): pack a test's paper for the edge and tell its room the rules, at publishing and after each change to a
-// published test's questions, sections, times or minutes. Nothing where there is no edge service.
-export async function queuePack(assessmentId: string, status?: string): Promise<void> {
+// published test's questions, sections, times or minutes. Nothing where there is no edge service. `now`: people are
+// writing and wait for it.
+export async function queuePack(assessmentId: string, status?: string, now = false): Promise<void> {
   if (status === 'draft' || !hasEdge()) return;
   const data: PackPaperJob = { assessmentId };
   await queueRecompute(
-    (jobId, delay) => computeQueue().add('packPaper', data, { jobId, delay }),
+    (jobId, delay) => computeQueue().add('packPaper', data, { jobId, delay: now ? 0 : delay }),
     computeQueue(),
     `pack-${assessmentId}`,
   );
@@ -349,6 +352,21 @@ export async function queuePackBefore(assessmentId: string, opensAt: Date): Prom
   const delay = opensAt.getTime() - REPACK_MS - Date.now();
   if (delay <= 0) return;
   await computeQueue().add('packPaper', data, { jobId: `pack-${assessmentId}-${opensAt.getTime()}`, delay });
+}
+
+// M20c (EXM-06): the ticket on someone's device outlives their place in a test, so the rooms are told who lost it: after
+// a change to who takes a test, or to someone's group, course or place in the workspace.
+export async function queueTakenOut(what: { assessmentIds: readonly string[] } | { userIds: readonly string[] }) {
+  if (!hasEdge()) return;
+  const at = Date.now();
+  const jobs: TakenOutJob[] =
+    'assessmentIds' in what
+      ? what.assessmentIds.map((assessmentId) => ({ at, assessmentId }))
+      : Array.from({ length: Math.ceil(what.userIds.length / 500) }, (_, i) => ({
+          at,
+          userIds: what.userIds.slice(500 * i, 500 * (i + 1)),
+        }));
+  await computeQueue().addBulk(jobs.map((data) => ({ name: 'takenOut' as const, data })));
 }
 
 // M20b (TST-02): tell those a published standalone test is given to. Whoever was told before is not told again

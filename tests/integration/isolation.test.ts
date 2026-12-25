@@ -405,6 +405,7 @@ const TABLE: Record<string, Entry> = {
   'attempts.windowsOf': { skip: pure },
   'attempts.storedAnswer': { skip: pure },
   'attempts.handedInWith': { skip: pure },
+  'attempts.extraMinOf': { skip: pure },
   'attempts.countHandIns': { skip: 'counts hand-ins their caller writes in the same transaction (sittings.test.ts)' },
   'attempts.handInAttempts': { b: (c) => attempts.handInAttempts([id(c.B.submission)], new Date()) },
   'audit.getAuditStats': { a: () => audit.getAuditStats() },
@@ -674,6 +675,14 @@ const TABLE: Record<string, Entry> = {
     a: async (c) => Array.fromAsync(members.takersOf({ everyone: true }, { seriesId: c.A.series._id })),
     b: async (c) => Array.fromAsync(members.takersOf({ everyone: true }, { seriesId: c.B.series._id })),
   },
+  'members.takersAmong': {
+    b: async (c) => {
+      const course = c.B.assessment.toObject();
+      const own = { ...course, offeringId: null, givenTo: { everyone: true, groupIds: [], batchIds: [] } };
+      const people = [c.B.student._id];
+      return [...(await members.takersAmong(course, people)), ...(await members.takersAmong(own, people))];
+    },
+  },
   'invitations.countNew': {
     skip: 'counts the day’s new people of the workspace in scope; reads no record (people.test.ts)',
   },
@@ -814,6 +823,7 @@ const TABLE: Record<string, Entry> = {
   'sittings.giveTicket': { skip: 'signs for a test and a person its caller has checked (sittings.test.ts)' },
   'sittings.hasBegun': { b: (c) => sittings.hasBegun({ _id: c.B.assessment._id }) },
   'sittings.sittingsOut': { b: (c) => sittings.sittingsOut({ _id: c.B.assessment._id }) },
+  'sittings.sittingsNow': { skip: 'asks the edge about a test its caller has read in scope (sittings.test.ts)' },
   'sittings.awaitsSittings': { skip: pure },
   'sittings.countArrived': { b: (c) => sittings.countArrived(c.B.assessment._id) },
   'structure.getStructureCounts': { a: () => structure.getStructureCounts() },

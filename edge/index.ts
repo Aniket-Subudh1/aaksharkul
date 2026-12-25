@@ -1,4 +1,4 @@
-import { isOurCall, readTicket } from '@/lib/domain/sitting';
+import { isOurCall, partOf, readTicket } from '@/lib/domain/sitting';
 import { RoomCall, type HandIn, type RoomCounts } from '@/lib/schemas/sitting';
 import { Room } from './room';
 import { Sitting } from './sitting';
@@ -43,16 +43,24 @@ export default {
     const signature = request.headers.get('x-edge-signature') ?? '';
     if (!(await isOurCall(call, signature, env.EDGE_TICKET_KEY, Date.now()))) return answer(403);
 
-    const parts = Array.from({ length: env.PARTS }, (_, part) => roomPart(env, assessmentId, part));
+    const everyPart = [...Array(env.PARTS).keys()];
+    const partAt = (part: number) => roomPart(env, assessmentId, part);
     if (counts) {
-      const each = await Promise.all(parts.map((part) => part.counts()));
+      const each = await Promise.all(everyPart.map((part) => partAt(part).counts()));
       const sum = (of: keyof RoomCounts) => each.reduce((total, part) => total + part[of], 0);
       return Response.json({ started: sum('started'), answering: sum('answering'), handedIn: sum('handedIn') });
     }
-    const told = RoomCall.safeParse(JSON.parse(body));
-    if (!told.success) return answer(400);
+    const said = RoomCall.safeParse(JSON.parse(body));
+    if (!said.success) return answer(400);
+    const told = said.data;
     // One part that fails, fails the call: our server sends it again, and a part told twice is told once.
-    await Promise.all(parts.map((part) => part.tell(told.data)));
+    await Promise.all(
+      told.t === 'open'
+        ? everyPart.map((part) => partAt(part).tell(told))
+        : [...Map.groupBy(told.studentIds, (studentId) => partOf(studentId, env.PARTS))].map(([part, studentIds]) =>
+            partAt(part).tell({ ...told, studentIds }),
+          ),
+    );
     return answer(204);
   },
 } satisfies ExportedHandler<Env>;

@@ -10,6 +10,7 @@ import { ownPaperId, packInMemory, papersInMemory } from '@/lib/data/assessments
 import {
   givenOf,
   gradableOf,
+  extraMinOf,
   handInAttempts,
   RELOAD,
   SAVE_GRACE_MS,
@@ -89,6 +90,7 @@ async function startOf(viewer: Viewer, assessmentId: string) {
       shuffleOptions: 1,
       sections: 1,
       extraTime: 1,
+      minutes: 1,
       chances: 1,
       results: 1,
       pack: 1,
@@ -116,7 +118,7 @@ async function startOf(viewer: Viewer, assessmentId: string) {
     now,
     made: mine.map((s) => ({ chanceId: s.chanceId ? String(s.chanceId) : null })),
     running: mine.some((s) => s.status === 'in_progress' && !isExpired(s, now)),
-    extraMin: assessment.extraTime.find((entry) => entry.userId.equals(viewer.id))?.minutes ?? 0,
+    extraMin: extraMinOf(assessment, viewer.id),
     // M20b (TST-06): the test's own time, or a second chance that names this person or one of their groups.
     windows: windowsOf(assessment, { id: viewer.id, groupIds: viewer.membership?.groupIds ?? [] }, chanceOnly),
   };

@@ -539,9 +539,14 @@ export type Line = {
   // What the page says instead of the test once it is over.
   closed: string | null;
   setClosed: (message: string) => void;
-  // At the edge: the deadline, which no beat of ours brings; the question to open on; and for a question answered on
-  // another device meanwhile, a number that goes up, so that its boxes are drawn again.
-  live?: { deadline: Date; openOn: string | null; redrawn: Readonly<Record<string, number>> };
+  // At the edge: the deadline and the teacher's messages, which no beat of ours brings; the question to open on; and for
+  // a question answered on another device meanwhile, a number that goes up, so that its boxes are drawn again.
+  live?: {
+    deadline: Date;
+    messages: readonly { id: string; text: string }[];
+    openOn: string | null;
+    redrawn: Readonly<Record<string, number>>;
+  };
 };
 
 // Each answer saves 2 s after its last change and retries until saved, kept on this device while offline; the seconds
@@ -777,7 +782,7 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
   const p = attempt.proctoring;
   const readKey = `lms-attempt-${attempt.submissionId}-read`;
   const read: string[] = JSON.parse(useStored(readKey) ?? '[]');
-  const message = proctor.messages.findLast((m) => !read.includes(m.id)) ?? null;
+  const message = (line.live ?? proctor).messages.findLast((m) => !read.includes(m.id)) ?? null;
   const [seenWarnings, setSeenWarnings] = useState(attempt.warnings);
   const shown = useRef<{ item: Item; at: number } | null>(null);
   const storedPrefs = useStored('lms-runner-prefs');

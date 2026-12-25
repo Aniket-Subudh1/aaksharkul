@@ -88,6 +88,7 @@ import {
   MoveRecordsJob,
   ActivityDayJob,
   PackPaperJob,
+  TakenOutJob,
   RemarkJob,
   SeriesSummaryJob,
   TestStatsJob,
@@ -100,6 +101,7 @@ import { runInWorkspace } from '@/worker/gate';
 import { ingestSittings } from '@/worker/jobs/ingest-sittings';
 import { moveRecords } from '@/worker/jobs/move-records';
 import { packPaper } from '@/worker/jobs/pack-paper';
+import { takenOut } from '@/worker/jobs/taken-out';
 import { remark } from '@/worker/jobs/remark';
 import { seriesSummary } from '@/worker/jobs/series-summary';
 import { makeTestFile } from '@/worker/jobs/test-files';
@@ -357,6 +359,8 @@ async function assessmentSweep(now: Date): Promise<void> {
       pack: 1,
       'chances.closesAt': 1,
       'extraTime.minutes': 1,
+      minutes: 1,
+      endedAt: 1,
     })
     .lean()
     .cursor();
@@ -378,12 +382,7 @@ async function assessmentSweep(now: Date): Promise<void> {
     });
     if (state !== 'closed') continue;
     // M20b (TST-06): not while a second chance is still to be taken: its student would see the answers first.
-    const last = lastClose({
-      closesAt: test.closesAt,
-      lateUntil: test.lateUntil ?? null,
-      chances: test.chances ?? [],
-      extraTime: test.extraTime ?? [],
-    });
+    const last = lastClose(test);
     // M20c: nor while a sheet handed in at the edge is still on its way.
     if (last > now || awaitsSittings(test)) continue;
     if (await Submission.exists({ assessmentId: test._id, status: { $in: ['in_progress', 'submitted'] } })) continue;
@@ -980,6 +979,7 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'testStats') return testStats(TestStatsJob.parse(job.data));
   if (job.name === 'remark') return remark(RemarkJob.parse(job.data), new Date());
   if (job.name === 'packPaper') return packPaper(PackPaperJob.parse(job.data));
+  if (job.name === 'takenOut') return takenOut(TakenOutJob.parse(job.data));
   if (job.name === 'seriesSummary') return seriesSummary(SeriesSummaryJob.parse(job.data), new Date());
   if (job.name === 'courseCompletion') {
     const finished = await recomputeCompletion(CourseCompletionJob.parse(job.data).offeringId, new Date());

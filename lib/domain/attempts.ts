@@ -208,16 +208,26 @@ export function startCheck(where: Standing, inProgress: boolean): StartCheck {
   return where.state === 'upcoming' ? 'not_open' : 'closed';
 }
 
-// When the last attempt at a test can end: the latest of its own end and every second chance's, with the longest
-// extra time anyone has. Results that go out by themselves wait for it.
+// M20c (EXM-06): when a window was ended for everyone, or null. The teacher's End closes every window open at that
+// moment, so one that closes later was still to come, or was opened again since.
+export const endedIn = (closesAt: Date, endedAt: Date | null | undefined): Date | null =>
+  endedAt && closesAt <= endedAt ? endedAt : null;
+
+// When the last attempt at a test can end: the latest of its own end and every second chance's, with everyone's extra
+// minutes and the longest extra time anyone has; one that was ended, when it was. Results that go out by themselves
+// wait for it.
 export function lastClose(test: {
   closesAt: Date;
-  lateUntil: Date | null;
-  chances: readonly { closesAt: Date }[];
-  extraTime: readonly { minutes: number }[];
+  lateUntil?: Date | null;
+  chances?: readonly { closesAt: Date }[];
+  extraTime?: readonly { minutes: number }[];
+  minutes?: number | null;
+  endedAt?: Date | null;
 }): Date {
-  const end = Math.max((test.lateUntil ?? test.closesAt).getTime(), ...test.chances.map((c) => c.closesAt.getTime()));
-  return new Date(end + Math.max(0, ...test.extraTime.map((e) => e.minutes)) * 60_000);
+  const extra = (test.minutes ?? 0) + Math.max(0, ...(test.extraTime ?? []).map((e) => e.minutes));
+  const closes = [test.lateUntil ?? test.closesAt, ...(test.chances ?? []).map((c) => c.closesAt)];
+  const ends = closes.map((at) => endedIn(at, test.endedAt)?.getTime() ?? at.getTime() + extra * 60_000);
+  return new Date(Math.max(...ends));
 }
 
 // M20b (TST-08): at a deadline the answers are already saved, so each page waits before it sends its hand-in, up to

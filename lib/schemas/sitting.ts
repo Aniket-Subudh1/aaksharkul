@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Answer, ASSESSMENT_LIMITS, DIFFICULTIES, OBJECTIVE_TYPES } from '@/lib/schemas/assessment';
+import { Answer, ASSESSMENT_LIMITS, DIFFICULTIES, OBJECTIVE_TYPES, PROCTOR_LIMITS } from '@/lib/schemas/assessment';
 import { objectId } from '@/lib/schemas/common';
 
 // M20c: a test taken at the edge. What the device, the edge service (`edge/`) and our server say to each other. Times
@@ -16,12 +16,16 @@ export const SITTING_LIMITS = {
   burst: 5,
   // Seconds on one question in all.
   spentSec: 24 * 60 * 60,
-  // How old a call from our server may be.
+  // How old a call from our server may be, and how far its clock and the service's may be apart.
   callMs: 5 * 60_000,
 } as const;
 
 const ms = z.int().min(0);
-const minutes = z.int().min(0).max(1_000);
+// Everyone's extra minutes and a person's own, together.
+const minutes = z
+  .int()
+  .min(0)
+  .max(2 * ASSESSMENT_LIMITS.extraMin);
 const id = objectId;
 const sha256 = z.string().regex(/^[a-f\d]{64}$/);
 
@@ -98,7 +102,8 @@ const OpenPaper = PaperNames.extend({ key: sha256 });
 // --- The ticket ---
 
 // Given by our server after the checks of a start, before the test or during it. `submissionId` is the attempt the
-// sheet becomes, so its number and its second chance (M20b, TST-06) travel with it. It holds no name or address.
+// sheet becomes, so its number and its second chance (M20b, TST-06) travel with it. It holds no name or address. Whoever
+// is taken out of the test after `givenAt` cannot begin with it.
 export const Ticket = z.object({
   v: z.literal(1),
   workspaceId: id,
@@ -107,7 +112,7 @@ export const Ticket = z.object({
   studentId: id,
   attemptNo: z.int().min(1),
   chanceId: id.nullable(),
-  notBefore: ms,
+  givenAt: ms,
   notAfter: ms,
 });
 export type Ticket = z.output<typeof Ticket>;
@@ -137,33 +142,35 @@ export type Kit = z.output<typeof Kit>;
 // A section's own time and its "no going back" (TP-06).
 const SectionTerms = z.object({ id, durationMin: z.int().min(1).max(600).nullable(), locked: z.boolean() });
 
+// What a teacher told everyone who takes it, the newest last.
+const Messages = z
+  .array(z.object({ text: z.string().max(PROCTOR_LIMITS.message), at: ms }))
+  .max(PROCTOR_LIMITS.messages);
+export type Messages = z.output<typeof Messages>;
+
 // Everything a room knows of a test, sent whole each time something changes; the newest `at` stands, so a call sent
 // twice or out of order does no harm. The paper's `key` opens the locked pack. A window is the test's own (`chanceId`
-// null) or a second chance's, and ends when hand-ins end. `minutes` are the extra minutes everyone has in all;
-// `people`, a person's own.
+// null) or a second chance's, and ends when hand-ins end; `endedAt` is when it was ended for everyone, from when nobody
+// begins in it and whoever was writing is handed in. `minutes` are the extra minutes everyone has in all; `people`, a
+// person's own.
 export const RoomOpening = z.object({
   t: z.literal('open'),
   at: ms,
   paper: OpenPaper,
   windows: z
-    .array(z.object({ chanceId: id.nullable(), opensAt: ms, closesAt: ms }))
+    .array(z.object({ chanceId: id.nullable(), opensAt: ms, closesAt: ms, endedAt: ms.nullable() }))
     .min(1)
     .max(ASSESSMENT_LIMITS.chances + 1),
   durationMin: z.int().min(1).max(600).nullable(),
   sections: z.array(SectionTerms).max(ASSESSMENT_LIMITS.sections),
   minutes,
   people: z.array(z.object({ studentId: id, minutes })).max(ASSESSMENT_LIMITS.extraTime),
-  ended: z.boolean(),
+  messages: Messages,
 });
 export type RoomOpening = z.output<typeof RoomOpening>;
 
-// People taken out of the test after their ticket was given (J4), or put back.
-export const RoomPeople = z.object({
-  t: z.literal('people'),
-  at: ms,
-  studentIds: z.array(id).min(1).max(500),
-  removed: z.boolean(),
-});
+// People taken out of the test at `at` (J4). A ticket given to one of them later stands: they were put back.
+export const RoomPeople = z.object({ t: z.literal('people'), at: ms, studentIds: z.array(id).min(1).max(500) });
 export const RoomCall = z.discriminatedUnion('t', [RoomOpening, RoomPeople]);
 export type RoomCall = z.output<typeof RoomCall>;
 
@@ -171,10 +178,8 @@ export const RoomCounts = z.object({ started: z.int(), answering: z.int(), hande
 export type RoomCounts = z.output<typeof RoomCounts>;
 
 // What a room tells one sitting: the test's rules as they stand for that person, since `at`.
-export type Terms = Pick<RoomOpening, 'at' | 'durationMin' | 'sections' | 'ended'> & {
-  closesAt: number;
-  extraMin: number;
-};
+export type Terms = Pick<RoomOpening, 'at' | 'durationMin' | 'sections' | 'messages'> &
+  Pick<RoomOpening['windows'][number], 'closesAt' | 'endedAt'> & { extraMin: number };
 
 // --- The sheet ---
 
@@ -214,7 +219,7 @@ export type HandedIn = z.output<typeof HandedIn>;
 // student was given, also when the test was packed again after they started.
 export const SealedSheet = z.object({
   v: z.literal(1),
-  ...Ticket.omit({ v: true, notBefore: true, notAfter: true }).shape,
+  ...Ticket.omit({ v: true, givenAt: true, notAfter: true }).shape,
   startedAt: ms,
   deadlineAt: ms,
   extraMin: minutes,
@@ -265,7 +270,8 @@ export const REFUSALS = [
 ] as const;
 export type Refusal = (typeof REFUSALS)[number];
 
-// `drawn` are the questions this student draws from a bank: the others are in the pack, which the key opens.
+// `drawn` are the questions this student draws from a bank: the others are in the pack, which the key opens. `told` comes
+// unasked, when the teacher gave minutes or sent a message.
 // `held` names the questions of a save that were not taken, each with what the sheet keeps instead (null: nothing), so
 // "Saved" is never shown over an answer the sheet does not have.
 export const SittingReply = z.discriminatedUnion('t', [
@@ -276,11 +282,12 @@ export const SittingReply = z.discriminatedUnion('t', [
     deadlineAt: ms,
     paper: OpenPaper,
     drawn: z.array(PackedItem),
+    messages: Messages,
     ...Sheet.shape,
   }),
   z.object({ t: z.literal('saved'), n: z.int(), held: z.record(id, Held.nullable()) }),
   z.object({ t: z.literal('section'), ...Paging.shape }),
-  z.object({ t: z.literal('time'), now: ms, deadlineAt: ms }),
+  z.object({ t: z.literal('told'), now: ms, deadlineAt: ms, messages: Messages }),
   z.object({ t: z.literal('handed-in'), ...HandedIn.shape }),
   z.object({ t: z.literal('refused'), why: z.enum(REFUSALS), n: z.int().optional(), opensAt: ms.optional() }),
 ]);

@@ -13,10 +13,10 @@ import { objectId } from '@/lib/schemas/common';
 import {
   Pack,
   Pool,
-  SITTING_LIMITS,
   type Kit,
   type PaperNames,
   type PaperOrder,
+  type RoomCounts,
   type Ticket,
 } from '@/lib/schemas/sitting';
 
@@ -50,8 +50,12 @@ export async function readPack(test: InWorkspace, names: PaperNames): Promise<Pa
   };
 }
 
-// How long after its test closes a ticket still opens a sitting: for a device that comes back to hand in.
-const AFTER_MS = 60 * 60_000;
+// How long after its test closes a ticket still opens a sitting: for a device that comes back to hand in, also when
+// minutes were given since. It begins nothing by then.
+const AFTER_MS = 24 * 60 * 60_000;
+// The checks before a ticket read who the person is some moments before it is given; someone taken out just then must
+// not begin with it.
+const CHECKED_MS = 5_000;
 
 // What a device needs to sit a test at the edge (EXM-02): a signed ticket, where the locked paper is, and the order this
 // attempt has its questions and options in. Only our server can work the order out, because an ordering question never
@@ -82,8 +86,7 @@ export async function giveTicket(
       assessmentId,
       submissionId,
       ...person,
-      // Our clock and the service's need not agree to the second.
-      notBefore: now.getTime() - SITTING_LIMITS.callMs,
+      givenAt: now.getTime() - CHECKED_MS,
       notAfter,
     }),
     presignDownload(paperFile({ workspaceId, assessmentId }, names.pack, 'pack'), 'paper'),
@@ -115,6 +118,15 @@ export async function sittingsOut(test: Test): Promise<number> {
   if (!awaitsSittings(test)) return 0;
   const [{ started }, here] = await Promise.all([roomCounts(String(test._id)), countArrived(test._id)]);
   return Math.max(0, started - here);
+}
+
+// What its room says of a test that is not settled, for a page of its teacher's; null for a test the edge does not take,
+// or whose sheets are all attempts here. Nobody has begun before it opens. A page still opens when the service does not
+// answer (`unheard`; the adapter logs why).
+export async function sittingsNow(test: Test & { opensAt: Date }): Promise<RoomCounts | 'unheard' | null> {
+  if (!awaitsSittings(test)) return null;
+  if (test.opensAt > new Date()) return { started: 0, answering: 0, handedIn: 0 };
+  return roomCounts(String(test._id)).catch(() => 'unheard' as const);
 }
 
 // A test the edge takes whose sheets are not all in (`settledAt`, written by `ingestSittings`).

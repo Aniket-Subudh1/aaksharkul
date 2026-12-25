@@ -21,7 +21,7 @@ import { Assessment } from '@/lib/models/assessment';
 import { Group } from '@/lib/models/group';
 import { Membership } from '@/lib/models/membership';
 import { TestLink } from '@/lib/models/test-link';
-import { mailQueue, queueTestGiven } from '@/lib/queue';
+import { mailQueue, queueTakenOut, queueTestGiven } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
 import { MODE_DEFAULTS } from '@/lib/schemas/assessment';
 import {
@@ -149,7 +149,7 @@ async function ownTest(viewer: Parameters<typeof requireManage>[0], assessmentId
   const { offeringId } = await requireManage(viewer, assessmentId);
   if (offeringId) throw new AppError('VALIDATION', 'A course’s test is for the students of its course.');
   await db();
-  const test = await Assessment.findById(assessmentId, { status: 1, givenTo: 1, helperIds: 1 }).lean();
+  const test = await Assessment.findById(assessmentId, { status: 1, givenTo: 1, helperIds: 1, pack: 1 }).lean();
   if (!test) throw new AppError('NOT_FOUND', 'Test not found.');
   return test;
 }
@@ -200,6 +200,7 @@ export const giveTest = action({ input: GiveTest, can: 'member' }, async (input,
     return after;
   });
   if (test.status !== 'draft') await queueTestGiven(String(test._id));
+  if (test.pack) await queueTakenOut({ assessmentIds: [input.assessmentId] });
   refresh();
   return counts;
 });

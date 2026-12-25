@@ -12,7 +12,7 @@ import { Assessment } from '@/lib/models/assessment';
 import { Group } from '@/lib/models/group';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
-import { queueSeriesSummary } from '@/lib/queue';
+import { queueSeriesSummary, queueTakenOut } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
 import { AddToSeries, GiveSeries, SaveSeries, SERIES_LIMITS, SeriesRef, TakeFromSeries } from '@/lib/schemas/series';
 import { TEST_LIMITS } from '@/lib/schemas/tests';
@@ -130,7 +130,10 @@ export const takeFromSeries = action(
         session,
       );
     });
-    if (series.status === 'published') await queueSeriesSummary(String(series._id));
+    if (series.status === 'published') {
+      await queueSeriesSummary(String(series._id));
+      await queueTakenOut({ assessmentIds: [input.testId] });
+    }
     refresh();
   },
 );
@@ -176,7 +179,10 @@ export const giveSeries = action({ input: GiveSeries, can: 'member', module: 'te
       session,
     );
   });
-  if (series.status === 'published') await queueSeriesSummary(String(series._id));
+  if (series.status === 'published') {
+    await queueSeriesSummary(String(series._id));
+    await queueTakenOut({ assessmentIds: series.testIds.map(String) });
+  }
   refresh();
   return after;
 });
@@ -227,5 +233,6 @@ export const deleteSeries = action({ input: SeriesRef, can: 'member', module: 't
     );
   });
   await queueSeriesSummary(String(series._id));
+  if (series.status === 'published') await queueTakenOut({ assessmentIds: series.testIds.map(String) });
   return { next: '/tests/series' };
 });

@@ -82,6 +82,10 @@ export function windowsOf(
   );
 }
 
+// The extra minutes someone has: everyone's (M20c), and their own.
+export const extraMinOf = (test: Pick<AssessmentDoc, 'minutes' | 'extraTime'>, userId: string): number =>
+  (test.minutes ?? 0) + (test.extraTime.find((entry) => String(entry.userId) === userId)?.minutes ?? 0);
+
 // --- Corrections (M20b, TST-04) ---
 
 // A correction as a test keeps it (lib/models/assessment.ts): the question, what is done, and for another answer the

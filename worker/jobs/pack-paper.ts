@@ -1,11 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { handInAttempts } from '@/lib/data/attempts';
 import { packContents } from '@/lib/data/papers';
+import { endedIn } from '@/lib/domain/attempts';
 import { lock, sitsAtEdge } from '@/lib/domain/pack';
 import { paperFile } from '@/lib/domain/sitting';
 import { packKeyOf, tellRoom } from '@/lib/integrations/edge';
 import { putObject } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
 import { Assessment } from '@/lib/models/assessment';
+import { Submission } from '@/lib/models/submission';
 import { queuePack, queuePackBefore } from '@/lib/queue';
 import type { PackPaperJob } from '@/lib/schemas/jobs';
 import type { RoomOpening } from '@/lib/schemas/sitting';
@@ -40,14 +43,22 @@ async function store(test: Test): Promise<Packed | null> {
   return { sha256: name, bytes, pool, packedAt: new Date(), settledAt: null };
 }
 
-const windowsOf = (test: Test): RoomOpening['windows'] => [
-  { chanceId: null, opensAt: test.opensAt.getTime(), closesAt: (test.lateUntil ?? test.closesAt).getTime() },
-  ...test.chances.map((chance) => ({
-    chanceId: String(chance._id),
-    opensAt: chance.opensAt.getTime(),
-    closesAt: chance.closesAt.getTime(),
-  })),
-];
+const windowsOf = (test: Test): RoomOpening['windows'] =>
+  [{ _id: null, opensAt: test.opensAt, closesAt: test.lateUntil ?? test.closesAt }, ...test.chances].map(
+    ({ _id, opensAt, closesAt }) => ({
+      chanceId: _id && String(_id),
+      opensAt: opensAt.getTime(),
+      closesAt: closesAt.getTime(),
+      endedAt: endedIn(closesAt, test.endedAt)?.getTime() ?? null,
+    }),
+  );
+
+// Those who began on our server, in the moment before the test was packed, when their teacher ends it for everyone.
+async function endHere(test: Test, endedAt: Date): Promise<void> {
+  const running = { assessmentId: test._id, status: 'in_progress' as const, startedAt: { $lte: endedAt } };
+  const ids = (await Submission.distinct('_id', { ...running, deadlineAt: { $gt: endedAt } })).map(String);
+  for (let at = 0; at < ids.length; at += 500) await handInAttempts(ids.slice(at, at + 500), endedAt, 'teacher');
+}
 
 export async function packPaper({ assessmentId }: PackPaperJob): Promise<void> {
   // Taken before the test is read: of two runs, the one that read later is the one the room keeps.
@@ -72,14 +83,15 @@ export async function packPaper({ assessmentId }: PackPaperJob): Promise<void> {
     t: 'open',
     at,
     paper: { pack: paper.sha256, pool: paper.pool ?? null, key: await packKeyOf(assessmentId, paper.sha256) },
-    windows,
+    // A test the edge no longer takes: nobody starts there, whatever ticket they hold.
+    windows: next ? windows : windows.map((window) => ({ ...window, endedAt: window.endedAt ?? at })),
     durationMin: test.durationMin ?? null,
     sections: test.sections.map((s) => ({ id: String(s._id), durationMin: s.durationMin ?? null, locked: s.locked })),
-    minutes: 0,
+    minutes: test.minutes ?? 0,
     people: test.extraTime.map((entry) => ({ studentId: String(entry.userId), minutes: entry.minutes })),
-    // A test the edge no longer takes: nobody starts there, whatever ticket they hold.
-    ended: !next,
+    messages: (test.messages ?? []).map(({ text, at }) => ({ text, at: at.getTime() })),
   });
+  if (test.endedAt) await endHere(test, test.endedAt);
   if (next?.pool) await queuePackBefore(assessmentId, test.opensAt);
   if (next?.sha256 === test.pack?.sha256 && next?.pool === test.pack?.pool) return;
   // Not a change to the test as its readers know it, so `updatedAt` stays.

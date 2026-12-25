@@ -214,9 +214,10 @@ function lineTo(kit: Kit, agree: boolean) {
 
   function heard(reply: SittingReply | null) {
     if (!reply) return lost();
-    if (reply.t === 'time') {
+    if (reply.t === 'told') {
       const { sitting } = state;
-      set({ sitting: sitting && { ...sitting, deadlineAt: reply.deadlineAt }, ahead: reply.now - Date.now() });
+      const { now, deadlineAt, messages } = reply;
+      set({ sitting: sitting && { ...sitting, deadlineAt, messages }, ahead: now - Date.now() });
       return;
     }
     if (reply.t === 'handed-in') return finish({ handedInAt: reply.handedInAt, by: reply.by });
@@ -224,8 +225,8 @@ function lineTo(kit: Kit, agree: boolean) {
     asked = null;
     window.clearTimeout(timers.answer);
     if (reply.t === 'started') {
-      const { now, items, startedAt, deadlineAt, paper, drawn, visits, currentSectionId, lastItemId } = reply;
-      const sitting = { startedAt, deadlineAt, paper, drawn, visits, currentSectionId, lastItemId };
+      const { now, items, startedAt, deadlineAt, paper, drawn, messages, visits, currentSectionId, lastItemId } = reply;
+      const sitting = { startedAt, deadlineAt, paper, drawn, messages, visits, currentSectionId, lastItemId };
       const box = rejoined(state.box, { items });
       joined = true;
       tries = 0;
@@ -346,11 +347,15 @@ function lineTo(kit: Kit, agree: boolean) {
 // --- The page ---
 
 // The test the address names. Start adds `&agreed`; it is taken off once the sitting has begun or is over, so that a
-// reload can only go on with it, and never begins another attempt.
+// reload can only go on with it, and never begins another attempt. Start opens this tab again where it is still open, for
+// another attempt or once a student is back in the test: each time is an opening of its own, numbered, since the address
+// may be the one it had.
 let address: string | null = null;
-const readAddress = () => (address ??= window.location.hash.slice(1));
+let openings = 0;
+const readAddress = () => (address ??= `${openings}&${window.location.hash.slice(1)}`);
 const onAddress = (notify: () => void) => {
   const moved = () => {
+    openings += 1;
     address = null;
     notify();
   };
@@ -362,7 +367,7 @@ const settleAddress = (aid: string) => window.history.replaceState(null, '', `/t
 export function Take() {
   const at = useSyncExternalStore(onAddress, readAddress, () => null);
   if (at === null) return <Waiting>Opening your test…</Waiting>;
-  const [aid, agreed] = at.split('&');
+  const [, aid, agreed] = at.split('&');
   if (!objectId.safeParse(aid).success) {
     return (
       <Said title="Open the test from its page" href="/home" back="Go to Home">
@@ -405,6 +410,10 @@ function Opening({ aid, agree }: { aid: string; agree: boolean }) {
   useEffect(() => {
     let left = false;
     let timer = 0;
+    const stop = (text: string) => {
+      settleAddress(aid);
+      setSaid({ text, final: true });
+    };
     async function go() {
       const here = stale === 0 ? await kept(aid) : null;
       const next =
@@ -413,8 +422,8 @@ function Opening({ aid, agree }: { aid: string; agree: boolean }) {
           : await prepare(aid, String(Date.now()));
       if (left) return;
       if (next.is === 'ready') return setReady({ kit: next.kit, paper: next.paper });
-      if (next.is === 'refused') return setSaid({ text: next.message, final: true });
-      if (next.is === 'elsewhere') return setSaid({ text: 'Open the test again from its page.', final: true });
+      if (next.is === 'refused') return stop(next.message);
+      if (next.is === 'elsewhere') return stop('Open the test again from its page.');
       setSaid({ text: 'We cannot open this just now. We keep trying; stay on this page.' });
       timer = window.setTimeout(() => void go(), AGAIN_MS * (1 + Math.random()));
     }
@@ -499,10 +508,17 @@ function Sitting({ aid, agree, ready, onStale }: { aid: string; agree: boolean; 
     else onStale();
   });
   useEffect(() => {
-    if (!begun) return;
-    settleAddress(aid);
-    void read().then(onRead);
-  }, [aid, begun]);
+    if (begun) void read().then(onRead);
+  }, [begun]);
+  const settled = begun || end !== null;
+  useEffect(() => {
+    if (settled) settleAddress(aid);
+  }, [aid, settled]);
+  // Put back into the test later, they need a ticket given after that.
+  const removed = end !== null && 'refused' in end && end.refused === 'removed';
+  useEffect(() => {
+    if (removed) void forget(aid);
+  }, [aid, removed]);
 
   if (end) {
     if ('handedInAt' in end) return <HandedInAt aid={aid} kit={kit} end={end} />;
@@ -583,7 +599,12 @@ function Sitting({ aid, agree, ready, onStale }: { aid: string; agree: boolean; 
     setNotice: to.notice,
     closed: null,
     setClosed: to.notice,
-    live: { deadline, openOn: sitting.lastItemId, redrawn: state.redrawn },
+    live: {
+      deadline,
+      messages: sitting.messages.map(({ at, text }) => ({ id: String(at), text })),
+      openOn: sitting.lastItemId,
+      redrawn: state.redrawn,
+    },
   };
   return (
     <Runner
@@ -602,7 +623,6 @@ function HandedInAt({ aid, kit, end }: { aid: string; kit: Kit; end: HandedIn })
   const { shared, atOnce } = kit;
   const { handedInAt, by } = end;
   useEffect(() => {
-    settleAddress(aid);
     void forget(aid);
     if (!shared) return;
     let timer = 0;

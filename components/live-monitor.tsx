@@ -4,13 +4,21 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeftIcon, ChatCircleTextIcon, StopCircleIcon, TimerIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { endAttempt, extendAttempts, messageTakers } from '@/app/(app)/courses/[offeringId]/assessments/actions';
-import { Field } from '@/components/action-form';
+import {
+  endAttempt,
+  endTest,
+  extendAttempts,
+  giveMinutes,
+  messageTakers,
+} from '@/app/(app)/courses/[offeringId]/assessments/actions';
+import { ActionForm, Field } from '@/components/action-form';
 import { AutoRefresh } from '@/components/auto-refresh';
+import { Choice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FormDialog } from '@/components/form-dialog';
 import { NumberInput } from '@/components/number-input';
 import { PageIcon } from '@/components/page-icon';
+import { PeoplePicker } from '@/components/people-picker';
 import { RowMenu } from '@/components/row-menu';
 import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
@@ -19,7 +27,7 @@ import { getMonitor, type Monitor, type MonitorRow } from '@/lib/data/assessment
 import { GAP_MS } from '@/lib/domain/proctoring';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { cn } from '@/lib/cn';
-import { formatClock, PROCTOR_EVENT_LABEL } from '@/lib/format';
+import { formatClock, formatTime, PROCTOR_EVENT_LABEL } from '@/lib/format';
 import { PROCTOR_LIMITS } from '@/lib/schemas/assessment';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
 
@@ -58,7 +66,8 @@ function Warnings({ row }: { row: MonitorRow }) {
 
 // TP-08 (mock-up "Live monitor"): who is writing now, how far they are, their time and warnings, and when each was
 // last heard from. Whoever manages the test adds time, sends a message or ends an attempt — one person or everyone; a
-// head of department watches. It reloads every 15 seconds. Shared by a course's assessments and standalone tests.
+// head of department watches. It reloads every 15 seconds. Shared by a course's assessments and standalone tests. A test
+// at the edge (M20c, EXM-06) shows how many, and acts on everyone at once or gives one student minutes.
 export async function LiveMonitor({
   params,
   searchParams,
@@ -72,10 +81,50 @@ export async function LiveMonitor({
   const m = await getMonitor(aid, page);
   if (m.path !== assessmentPath(offeringId ?? null, aid)) notFound();
   const base = `${m.path}/monitor`;
-  const { counts } = m;
-  const tiles: { icon: ReactNode; value: number; label: string; tone: string }[] = [
-    { icon: <PageIcon name="tests" className="size-7" />, value: counts.writing, label: 'Writing now', tone: '' },
-    { icon: <PageIcon name="handin" className="size-7" />, value: counts.handedIn, label: 'Handed in', tone: '' },
+  const { counts, edge } = m;
+  if (edge) {
+    const over = m.assessment.state === 'closed' && edge.counts?.answering === 0;
+    const running = m.assessment.state !== 'upcoming' && !over;
+    return (
+      <Frame m={m}>
+        <Section
+          icon={<PageIcon name="live" className="size-8" />}
+          title="Live monitor"
+          description="How many have started, are answering and have handed in. Refreshes every 15 seconds."
+          action={
+            running && (
+              <>
+                {m.canGiveTime && <GiveMinutesDialog m={m} />}
+                {m.canAct && <MessageDialog m={m} trigger="Message everyone" />}
+                {m.canAct && edge.canEnd && <EndForEveryone m={m} answering={edge.counts?.answering ?? null} />}
+              </>
+            )
+          }
+        >
+          <Tiles
+            tiles={[
+              { icon: <PageIcon name="students" className="size-7" />, value: edge.counts?.started, label: 'Started' },
+              { icon: <PageIcon name="tests" className="size-7" />, value: edge.counts?.answering, label: 'Answering' },
+              { icon: <PageIcon name="handin" className="size-7" />, value: edge.counts?.handedIn, label: 'Handed in' },
+            ]}
+          />
+          <p className="text-muted-foreground text-[0.8125rem] empty:hidden" role="status">
+            {[
+              !edge.counts && 'We cannot count them just now. The test goes on, and this page keeps trying.',
+              m.assessment.state === 'upcoming' && 'It has not opened yet. People are counted here as they start.',
+              edge.minutes > 0 && `Everyone has ${edge.minutes} extra minutes.`,
+              edge.endedAt && `Ended for everyone at ${formatTime(edge.endedAt)}.`,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          </p>
+        </Section>
+      </Frame>
+    );
+  }
+  const tiles: Tile[] = [
+    { icon: <PageIcon name="tests" className="size-7" />, value: counts.writing, label: 'Writing now' },
+    { icon: <PageIcon name="handin" className="size-7" />, value: counts.handedIn, label: 'Handed in' },
     {
       icon: <PageIcon name="warning" className="size-7" />,
       value: counts.warned,
@@ -92,40 +141,21 @@ export async function LiveMonitor({
   const target = open?.match(/^(time|message)-([a-f\d]{24})$/);
   const person = target ? m.rows.find((row) => row.id === target[2]) : undefined;
   return (
-    <>
-      <AutoRefresh seconds={15} />
-      <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
-        <Link href={`${m.path}/edit`}>
-          <ArrowLeftIcon /> {m.assessment.title}
-        </Link>
-      </Button>
+    <Frame m={m}>
       <Section
         icon={<PageIcon name="live" className="size-8" />}
         title="Live monitor"
         description={`Who is writing now, how far they are${m.assessment.proctoring ? ', and every warning as it happens' : ''}. Refreshes every 15 seconds.`}
         action={
-          m.canAct &&
           counts.writing > 0 && (
             <>
-              <TimeDialog m={m} trigger="Add time to all" />
-              <MessageDialog m={m} trigger="Message all" />
+              {m.canGiveTime && <TimeDialog m={m} trigger="Add time to all" />}
+              {m.canAct && <MessageDialog m={m} trigger="Message all" />}
             </>
           )
         }
       >
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {tiles.map((tile) => (
-            <div key={tile.label} className="ring-border/70 flex items-center gap-3 rounded-md px-3.5 py-3 ring-1">
-              <span className="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-md">
-                {tile.icon}
-              </span>
-              <div className="grid min-w-0">
-                <dd className={cn('text-lg leading-tight font-semibold tabular-nums', tile.tone)}>{tile.value}</dd>
-                <dt className="text-muted-foreground order-first text-xs">{tile.label}</dt>
-              </div>
-            </div>
-          ))}
-        </dl>
+        <Tiles tiles={tiles} />
         {!m.assessment.proctoring && (
           <p className="text-muted-foreground text-[0.8125rem]">
             This test is not proctored, so no warnings are recorded. You can still add time, send messages and end
@@ -183,12 +213,19 @@ export async function LiveMonitor({
             {
               header: '',
               className: 'w-12',
-              cell: (row) =>
-                m.canAct && (
+              cell: (row) => {
+                const addTime = {
+                  kind: 'link' as const,
+                  label: 'Add time',
+                  href: `${base}?new=time-${row.id}`,
+                  icon: <TimerIcon />,
+                };
+                if (!m.canAct) return m.canGiveTime && <RowMenu label={row.student.name} items={[addTime]} />;
+                return (
                   <RowMenu
                     label={row.student.name}
                     items={[
-                      { kind: 'link', label: 'Add time', href: `${base}?new=time-${row.id}`, icon: <TimerIcon /> },
+                      addTime,
                       {
                         kind: 'link',
                         label: 'Send a message',
@@ -213,7 +250,8 @@ export async function LiveMonitor({
                       },
                     ]}
                   />
-                ),
+                );
+              },
             },
           ]}
           rows={m.rows}
@@ -230,9 +268,111 @@ export async function LiveMonitor({
           }
         />
       </Section>
-      {m.canAct && person && target?.[1] === 'time' && <TimeDialog m={m} person={person} />}
+      {m.canGiveTime && person && target?.[1] === 'time' && <TimeDialog m={m} person={person} />}
       {m.canAct && person && target?.[1] === 'message' && <MessageDialog m={m} person={person} />}
+    </Frame>
+  );
+}
+
+function Frame({ m, children }: { m: Monitor; children: ReactNode }) {
+  return (
+    <>
+      <AutoRefresh seconds={15} />
+      <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2">
+        <Link href={`${m.path}/edit`}>
+          <ArrowLeftIcon /> {m.assessment.title}
+        </Link>
+      </Button>
+      {children}
     </>
+  );
+}
+
+type Tile = { icon: ReactNode; value: number | undefined; label: string; tone?: string };
+
+const Tiles = ({ tiles }: { tiles: Tile[] }) => (
+  <dl className={cn('grid grid-cols-2 gap-3', tiles.length === 3 ? 'sm:grid-cols-3' : 'lg:grid-cols-4')}>
+    {tiles.map((tile) => (
+      <div key={tile.label} className="ring-border/70 flex items-center gap-3 rounded-md px-3.5 py-3 ring-1">
+        <span className="bg-muted text-muted-foreground grid size-9 shrink-0 place-items-center rounded-md">
+          {tile.icon}
+        </span>
+        <div className="grid min-w-0">
+          <dd className={cn('text-lg leading-tight font-semibold tabular-nums', tile.tone)}>
+            {tile.value?.toLocaleString('en-IN') ?? '—'}
+          </dd>
+          <dt className="text-muted-foreground order-first text-xs">{tile.label}</dt>
+        </div>
+      </div>
+    ))}
+  </dl>
+);
+
+function GiveMinutesDialog({ m }: { m: Monitor }) {
+  return (
+    <FormDialog
+      trigger={
+        <Button variant="outline" size="sm">
+          <TimerIcon /> Give minutes
+        </Button>
+      }
+      icon={<PageIcon name="session" className="size-8" />}
+      title="Give minutes"
+      description="Added to the time they have. It shows on their timer within a few seconds. This is recorded."
+      action={giveMinutes}
+      submitLabel="Give minutes"
+      successMessage="Minutes given."
+    >
+      <input type="hidden" name="assessmentId" value={m.assessment.id} />
+      <div className="group/who grid gap-5">
+        <Choice
+          name="to"
+          label="Who"
+          options={[
+            { value: 'everyone', label: 'Everyone' },
+            { value: 'one', label: 'One student', flag: true },
+          ]}
+          defaultValue="everyone"
+        />
+        <div className="hidden group-has-[[data-flag]:is(:checked,[data-state=checked])]/who:block">
+          <PeoplePicker
+            name="userIds[]"
+            label="Student"
+            initial={[]}
+            max={1}
+            scope="students"
+            placeholder="Name, e-mail or ID"
+          />
+        </div>
+      </div>
+      <Field name="minutes" label="Minutes">
+        <NumberInput name="minutes" min={1} max={PROCTOR_LIMITS.addMinutes} required />
+      </Field>
+    </FormDialog>
+  );
+}
+
+function EndForEveryone({ m, answering }: { m: Monitor; answering: number | null }) {
+  const those =
+    answering === null
+      ? 'Whoever is answering is'
+      : answering === 1
+        ? 'The one student who is answering is'
+        : `The ${answering.toLocaleString('en-IN')} students who are answering are`;
+  return (
+    <ActionForm
+      action={endTest}
+      submitLabel="End for everyone"
+      submitVariant="destructive"
+      submitSize="sm"
+      submitIcon={<StopCircleIcon />}
+      confirm={{
+        title: 'End this test for everyone?',
+        message: `${those} handed in now, with the answers saved so far. Nobody can start it after that. This is recorded.`,
+      }}
+    >
+      <input type="hidden" name="assessmentId" value={m.assessment.id} />
+    </ActionForm>
   );
 }
 
@@ -275,8 +415,12 @@ function MessageDialog({ m, person, trigger }: { m: Monitor; person?: MonitorRow
       }
       openParam={person && `message-${person.id}`}
       icon={<PageIcon name="chat" className="size-8" />}
-      title={person ? `Message ${person.student.name}` : 'Message everyone writing'}
-      description="It appears at the top of their test within 15 seconds."
+      title={person ? `Message ${person.student.name}` : m.edge ? 'Message everyone' : 'Message everyone writing'}
+      description={
+        m.edge
+          ? 'It shows at the top of every running test within a few seconds, and to those who start later. This is recorded.'
+          : 'It appears at the top of their test within 15 seconds.'
+      }
       action={messageTakers}
       submitLabel="Send"
       successMessage="Message sent."

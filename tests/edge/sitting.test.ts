@@ -114,12 +114,12 @@ function sitTest(on: Service = kept) {
     t: 'open',
     at: now,
     paper: { pack: sha256(assessmentId), pool: null, key: PACK_KEY },
-    windows: [{ chanceId: null, opensAt: now - MINUTE, closesAt: now + 60 * MINUTE }],
+    windows: [{ chanceId: null, opensAt: now - MINUTE, closesAt: now + 60 * MINUTE, endedAt: null }],
     durationMin: 30,
     sections: [],
     minutes: 0,
     people: [],
-    ended: false,
+    messages: [],
   };
   const call = async (method: 'GET' | 'POST', path: string, body = '') => {
     const at = Date.now();
@@ -137,7 +137,9 @@ function sitTest(on: Service = kept) {
       await tell(opening);
       return opening.at;
     },
-    window: (opensAt: number, closesAt: number) => ({ windows: [{ chanceId: null, opensAt, closesAt }] }),
+    window: (opensAt: number, closesAt: number, endedAt: number | null = null) => ({
+      windows: [{ chanceId: null, opensAt, closesAt, endedAt }],
+    }),
     counts: async () => RoomCounts.parse(await (await call('GET', `${path}/counts`)).json()),
     // The end of an attempt's id is how long its hand-in waits (`handInDelay`): not at all, unless a test says so.
     student: (wait = '0000') => {
@@ -149,10 +151,13 @@ function sitTest(on: Service = kept) {
         studentId: id(),
         attemptNo: 1,
         chanceId: null,
-        notBefore: now - MINUTE,
+        givenAt: now - MINUTE,
         notAfter: now + 120 * MINUTE,
       };
-      return { ...ticket, ticket, device: async () => Device.connect(on, await signTicket(ticket, KEY)) };
+      // Another ticket for the same sitting, given at `givenAt`.
+      const device = async (givenAt = ticket.givenAt) =>
+        Device.connect(on, await signTicket({ ...ticket, givenAt }, KEY));
+      return { ...ticket, ticket, device };
     },
   };
 }
@@ -324,7 +329,7 @@ describe.concurrent('a sitting', () => {
     const device = await student.device();
     const { startedAt } = await device.start();
     await test.open(test.window(startedAt - MINUTE, Date.now() - 10_000));
-    await device.hear('time');
+    await device.hear('told');
     await device.say(save(1, change(id(), 1))).hear('saved');
     await pause(5_500);
     expect(await device.say(save(2, change(id(), 1))).hear('refused')).toMatchObject({ why: 'over', n: 2 });
@@ -396,7 +401,7 @@ describe.concurrent('a test that draws from a bank', () => {
     const laptop = await student.device();
     expect(await laptop.start()).toMatchObject({ drawn, paper });
     phone.say({ t: 'hand-in' });
-    await phone.hear('time');
+    await phone.hear('told');
     await phone.hear('handed-in');
     expect((await sheetAt((await handIn(student.submissionId)).sheetKey)).paper).toEqual({
       pack: paper.pack,
@@ -429,11 +434,11 @@ describe.concurrent('a room', () => {
     const [one, two] = [await riya.device(), await dev.device()];
     const [first, second] = [await one.start(), await two.start()];
     await test.open({ minutes: 10 });
-    expect((await one.hear('time')).deadlineAt).toBe(first.deadlineAt + 10 * MINUTE);
-    expect((await two.hear('time')).deadlineAt).toBe(second.deadlineAt + 10 * MINUTE);
+    expect((await one.hear('told')).deadlineAt).toBe(first.deadlineAt + 10 * MINUTE);
+    expect((await two.hear('told')).deadlineAt).toBe(second.deadlineAt + 10 * MINUTE);
     await test.open({ people: [{ studentId: dev.studentId, minutes: 7 }] });
-    expect((await one.hear('time')).deadlineAt).toBe(first.deadlineAt + 10 * MINUTE);
-    expect((await two.hear('time')).deadlineAt).toBe(second.deadlineAt + 17 * MINUTE);
+    expect((await one.hear('told')).deadlineAt).toBe(first.deadlineAt + 10 * MINUTE);
+    expect((await two.hear('told')).deadlineAt).toBe(second.deadlineAt + 17 * MINUTE);
   });
 
   it('is asked once more at the deadline, so minutes that did not reach a sitting still count', async () => {
@@ -445,28 +450,48 @@ describe.concurrent('a room', () => {
     // The sitting alone believes the test ended long ago, so its alarm rings now; the room knows better.
     const { SITTING } = await kept.getWorker<EdgeEnv>().getEnv();
     const closesAt = startedAt - 40_000;
-    const wrong = { at, closesAt, durationMin: 30, extraMin: 0, sections: [], ended: false };
+    const wrong = { at, closesAt, durationMin: 30, extraMin: 0, sections: [], messages: [], endedAt: null };
     await SITTING.getByName(student.submissionId).retime(wrong);
-    expect((await device.hear('time')).deadlineAt).toBe(closesAt);
-    expect((await device.hear('time')).deadlineAt).toBe(deadlineAt);
+    expect((await device.hear('told')).deadlineAt).toBe(closesAt);
+    expect((await device.hear('told')).deadlineAt).toBe(deadlineAt);
     await device.say(save(1, change(id(), 1))).hear('saved');
     expect(await test.counts()).toMatchObject({ answering: 1 });
   });
 
-  it('refuses the start of someone taken out, and lets them in when they are put back', async () => {
+  it('tells everyone what the teacher wrote, also those who start later', async () => {
     const test = sitTest();
     await test.open();
-    const student = test.student();
-    const people = { t: 'people' as const, studentIds: [student.studentId] };
-    await test.tell({ ...people, at: 100, removed: true });
-    const device = await student.device();
+    const [riya, dev] = [test.student(), test.student()];
+    const device = await riya.device();
+    const { deadlineAt, messages } = await device.start();
+    expect(messages).toEqual([]);
+    const told = [{ text: 'Question 12: read 5 for 6', at: Date.now() }];
+    await test.open({ messages: told });
+    expect(await device.hear('told')).toMatchObject({ deadlineAt, messages: told });
+    expect((await (await dev.device()).start()).messages).toEqual(told);
+    // Another device of the first student is told too.
+    expect((await (await riya.device()).start()).messages).toEqual(told);
+  });
+
+  it('refuses the start of someone taken out, and takes a ticket given to them after that', async () => {
+    const test = sitTest();
+    await test.open();
+    const [riya, dev, began] = [test.student(), test.student(), test.student()];
+    const writing = await began.device();
+    await writing.start();
+    const at = Date.now();
+    const studentIds = [riya.studentId, began.studentId];
+    await test.tell({ t: 'people', at, studentIds });
+    const device = await riya.device();
     expect(await device.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'removed' });
     // An older call that comes late changes nothing.
-    await test.tell({ ...people, at: 99, removed: false });
+    await test.tell({ t: 'people', at: riya.givenAt - 1, studentIds });
     expect(await device.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'removed' });
-    await test.tell({ ...people, at: 101, removed: false });
-    await device.start();
-    expect(await test.counts()).toMatchObject({ started: 1 });
+    // Someone else begins, whoever was writing goes on, and with a new ticket so does the one put back.
+    await (await dev.device()).start();
+    await writing.say(save(1, change(id(), 1))).hear('saved');
+    await (await riya.device(at + 1)).start();
+    expect(await test.counts()).toMatchObject({ started: 3 });
   });
 
   it('ends the test for everyone', async () => {
@@ -477,9 +502,12 @@ describe.concurrent('a room', () => {
     await device.start();
     const q1 = id();
     await device.say(save(1, change(q1, 1))).hear('saved');
-    await test.open({ ended: true });
+    // Everyone had been given minutes, which an end does not wait for.
+    const endedAt = Date.now() - 1_000;
+    await test.open({ ...test.window(endedAt - 60 * MINUTE, endedAt, endedAt), minutes: 10 });
     const { handedInAt, by } = await device.hear('handed-in');
     expect(by).toBe('teacher');
+    expect(handedInAt).toBe(endedAt);
     await device.closed;
     const late = await dev.device();
     expect(await late.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'closed' });

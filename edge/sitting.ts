@@ -72,8 +72,8 @@ export class Sitting extends DurableObject<Env> {
     this.ctx.storage.kv.put('sitting', state);
     return state;
   }
-  private room({ assessmentId, submissionId }: Ticket) {
-    return roomPart(this.env, assessmentId, partOf(submissionId, this.env.PARTS));
+  private room({ assessmentId, studentId }: Ticket) {
+    return roomPart(this.env, assessmentId, partOf(studentId, this.env.PARTS));
   }
   private tellDevices(reply: SittingReply): WebSocket[] {
     const open = this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN);
@@ -137,13 +137,13 @@ export class Sitting extends DurableObject<Env> {
     let { state } = this;
     if (!state) {
       if (!agree) return { t: 'refused', why: 'rules' };
-      const { submissionId, studentId, chanceId } = ticket;
-      const admission = await this.room(ticket).begin({ submissionId, studentId, chanceId });
+      const { submissionId, studentId, chanceId, givenAt } = ticket;
+      const admission = await this.room(ticket).begin({ submissionId, studentId, chanceId }, givenAt);
       if (!admission.ok) return { t: 'refused', why: admission.why, opensAt: admission.opensAt };
       // Before the clock starts: nobody loses time to a file that cannot be read.
       if (!(await this.draw(ticket, admission.paper.pool))) return { t: 'refused', why: 'not_ready' };
       const terms = this.told && this.told.at > admission.terms.at ? this.told : admission.terms;
-      if (terms.ended) return { t: 'refused', why: 'closed' };
+      if (terms.endedAt !== null) return { t: 'refused', why: 'closed' };
       // Another device of this student may have begun it while this one waited.
       state = this.state;
       if (!state) {
@@ -164,10 +164,11 @@ export class Sitting extends DurableObject<Env> {
       }
     }
     if (state.handedIn) return { t: 'handed-in', ...state.handedIn };
-    const { paper, startedAt, deadlineAt, sheet } = state;
+    const { paper, startedAt, deadlineAt, terms, sheet } = state;
     const drawn = await this.draw(ticket, paper.pool);
     if (!drawn) return { t: 'refused', why: 'not_ready' };
-    return { t: 'started', now: Date.now(), startedAt, deadlineAt, paper, drawn, ...sheet };
+    const { messages } = terms;
+    return { t: 'started', now: Date.now(), startedAt, deadlineAt, paper, drawn, messages, ...sheet };
   }
 
   // The questions this student draws, by the attempt's id: the same each time, and those our server works out when it
@@ -200,7 +201,7 @@ export class Sitting extends DurableObject<Env> {
     ws.close();
   }
 
-  // The room's rules changed: minutes given, the window moved, or the test ended by its teacher.
+  // The room's rules changed: minutes given, the window moved, a message, or the test ended by its teacher.
   async retime(terms: Terms): Promise<void> {
     const { state } = this;
     if (!state) {
@@ -210,15 +211,15 @@ export class Sitting extends DurableObject<Env> {
     if (state.handedIn || terms.at < state.terms.at) return;
     const { submissionId } = state.ticket;
     const now = Date.now();
-    if (terms.ended) {
-      this.seal(state, 'teacher', now);
+    const deadlineAt = deadlineOf(state.startedAt, terms);
+    if (terms.endedAt !== null) {
+      this.seal({ ...state, terms, deadlineAt }, 'teacher', now);
       await this.ctx.storage.setAlarm(now + handInDelay(submissionId));
       return;
     }
-    const deadlineAt = deadlineOf(state.startedAt, terms);
     this.keep({ ...state, terms, deadlineAt });
     await this.ctx.storage.setAlarm(alarmFor(deadlineAt, submissionId));
-    this.tellDevices({ t: 'time', now, deadlineAt });
+    this.tellDevices({ t: 'told', now, deadlineAt, messages: terms.messages });
   }
 
   // Closed in one step, before anything is waited for: a save that comes after it is refused, so none is answered
@@ -261,11 +262,11 @@ export class Sitting extends DurableObject<Env> {
     const terms = latest && latest.at >= state.terms.at ? latest : state.terms;
     const now = Date.now();
     const deadlineAt = deadlineOf(state.startedAt, terms);
-    if (!terms.ended && !isOver(deadlineAt, now)) {
+    if (terms.endedAt === null && !isOver(deadlineAt, now)) {
       await this.retime(terms);
       return null;
     }
-    return this.seal({ ...state, terms, deadlineAt }, terms.ended ? 'teacher' : 'deadline', now);
+    return this.seal({ ...state, terms, deadlineAt }, terms.endedAt === null ? 'deadline' : 'teacher', now);
   }
 
   // At least once: the sheet's name holds its hash, so a second write is the same file, and our server drops a second

@@ -239,7 +239,21 @@ const assessmentSchema = new Schema(
         {
           _id: false,
           userId: { type: Schema.Types.ObjectId, required: true },
-          minutes: { type: Number, required: true, min: 1, max: 600 },
+          minutes: { type: Number, required: true, min: 1, max: ASSESSMENT_LIMITS.extraMin },
+        },
+      ],
+      default: [],
+    },
+    // M20c (EXM-06), for a test taken at the edge: the extra minutes everyone has in all, when it was last ended for
+    // everyone, and the last PROCTOR_LIMITS.messages the teacher sent to all who take it.
+    minutes: { type: Number, min: 0, max: ASSESSMENT_LIMITS.extraMin, default: 0 },
+    endedAt: { type: Date, default: null },
+    messages: {
+      type: [
+        {
+          _id: false,
+          text: { type: String, required: true, maxlength: PROCTOR_LIMITS.message },
+          at: { type: Date, required: true },
         },
       ],
       default: [],

@@ -10,6 +10,7 @@ import { cleanLoginId } from '@/lib/domain/student-id';
 import { AppError } from '@/lib/errors';
 import { Group } from '@/lib/models/group';
 import { Membership } from '@/lib/models/membership';
+import { queueTakenOut } from '@/lib/queue';
 import { AddToGroupInput, GROUP_LIMITS, GroupRef, SaveGroupInput, TakeFromGroupInput } from '@/lib/schemas/workspace';
 
 // M20 (SMP-15): groups of students, kept by whoever manages the workspace's people. A group is a list to write to and
@@ -58,6 +59,7 @@ export const saveGroup = action({ input: SaveGroupInput, can: 'members.manage' }
 export const deleteGroup = action({ input: GroupRef, can: 'members.manage' }, async ({ groupId }, viewer) => {
   await db();
   const group = await groupNamed(groupId);
+  const people = await Membership.distinct('userId', { groupIds: group._id });
   await mongoose.connection.transaction(async (session) => {
     await Membership.updateMany({ groupIds: group._id }, { $pull: { groupIds: group._id } }, { session });
     await Group.deleteOne({ _id: group._id }, { session });
@@ -66,6 +68,7 @@ export const deleteGroup = action({ input: GroupRef, can: 'members.manage' }, as
       session,
     );
   });
+  await queueTakenOut({ userIds: people.map(String) });
   refresh();
 });
 
@@ -144,14 +147,20 @@ export const takeFromGroup = action(
   async ({ groupId, memberId }, viewer) => {
     await db();
     const group = await groupNamed(groupId);
-    await mongoose.connection.transaction(async (session) => {
-      const taken = await Membership.updateOne({ _id: memberId }, { $pull: { groupIds: group._id } }, { session });
-      if (taken.modifiedCount === 0) return;
+    const taken = await mongoose.connection.transaction(async (session) => {
+      const before = await Membership.findOneAndUpdate(
+        { _id: memberId, groupIds: group._id },
+        { $pull: { groupIds: group._id } },
+        { session, projection: { userId: 1 } },
+      ).lean();
+      if (!before) return null;
       await writeAudit(
         { actorId: viewer.id, action: 'group.people', entity: 'group', entityId: groupId, after: { removed: 1 } },
         session,
       );
+      return String(before.userId);
     });
+    if (taken) await queueTakenOut({ userIds: [taken] });
     refresh();
   },
 );

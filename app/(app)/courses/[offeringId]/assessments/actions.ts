@@ -2,7 +2,7 @@
 
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
-import mongoose, { Types } from 'mongoose';
+import mongoose, { Types, type ClientSession } from 'mongoose';
 import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import {
@@ -23,6 +23,7 @@ import { requireOfferedLanguages } from '@/lib/data/code';
 import { fits, questionOf, recountMarks, storedItem, tagsOf, TOO_LONG } from '@/lib/data/questions';
 import { releaseResults, rulesOf } from '@/lib/data/results';
 import { hasBegun, sittingsOut } from '@/lib/data/sittings';
+import { studentsNamed } from '@/lib/data/test-people';
 import { db } from '@/lib/db';
 import { countedAttempt, deadlineAt, windowState } from '@/lib/domain/attempts';
 import { rubricTotal } from '@/lib/domain/grading';
@@ -40,6 +41,7 @@ import { formatDateTime } from '@/lib/format';
 import { Assessment } from '@/lib/models/assessment';
 import { BankItem } from '@/lib/models/bank-item';
 import { Course } from '@/lib/models/course';
+import { Lesson } from '@/lib/models/lesson';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestFile } from '@/lib/models/test-file';
@@ -83,6 +85,7 @@ import {
 } from '@/lib/schemas/assessment';
 import { AddFromBank, ApproveTestDrafts, DraftIntoTest } from '@/lib/schemas/bank';
 import { SuggestMarks } from '@/lib/schemas/ai';
+import { GiveMinutes } from '@/lib/schemas/tests';
 import { marks as marksInput, RichTextDoc } from '@/lib/schemas/common';
 
 // These actions serve a course's assessments and standalone tests alike (M04b): access comes from the assessment.
@@ -669,12 +672,152 @@ export const extendAttempts = action({ input: ExtendAttempts, can: 'member' }, a
 export const messageTakers = action({ input: MessageTakers, can: 'member' }, async (input, viewer) => {
   const assessment = await manageAssessment(viewer, input.assessmentId);
   await limit('monitor-message', viewer.id, 30, 60_000);
-  const written = await Submission.updateMany(running(assessment._id, input.submissionId, new Date()), {
-    $push: {
-      'proctor.messages': { $each: [{ text: input.text, at: new Date() }], $slice: -PROCTOR_LIMITS.messages },
-    },
+  const $push = { $each: [{ text: input.text, at: new Date() }], $slice: -PROCTOR_LIMITS.messages };
+  const toRunning = (session?: ClientSession) =>
+    Submission.updateMany(
+      running(assessment._id, input.submissionId, new Date()),
+      { $push: { 'proctor.messages': $push } },
+      { session },
+    );
+  if (!assessment.pack || input.submissionId) {
+    if ((await toRunning()).matchedCount === 0) throw nobodyRunning(input.submissionId);
+    return;
+  }
+  await mongoose.connection.transaction(async (session) => {
+    await Assessment.updateOne({ _id: assessment._id }, { $push: { messages: $push } }, { session });
+    await toRunning(session);
+    await writeAudit(
+      {
+        actorId: viewer.id,
+        action: 'assessment.message',
+        entity: 'assessment',
+        entityId: input.assessmentId,
+        offeringId: assessment.offeringId ? String(assessment.offeringId) : undefined,
+        after: { text: input.text },
+      },
+      session,
+    );
   });
-  if (written.matchedCount === 0) throw nobodyRunning(input.submissionId);
+  await queuePack(input.assessmentId, assessment.status, true);
+});
+
+// --- A test at the edge while it runs (M20c, EXM-06). The test keeps what was given, and the worker tells its room, which
+// tells every device. Someone who began on our server, in the moment before the test was packed, gets the same here. ---
+
+const atEdgeOnly = () => new AppError('CONFLICT', 'This test is taken here: use its list of who is writing.');
+
+// Minutes on top of what everyone, or this student, has. A helper may give them too.
+export const giveMinutes = action({ input: GiveMinutes, can: 'member' }, async (input, viewer) => {
+  const assessment = await manageAssessment(viewer, input.assessmentId, requireMark);
+  if (!assessment.pack) throw atEdgeOnly();
+  const [userId] = input.to === 'one' ? await studentsNamed(input['userIds[]'], []) : [];
+  const person = userId ? await Membership.findOne({ userId }, { name: 1 }).lean() : null;
+  const who = person?.name ?? 'Everyone';
+  const own = userId ? assessment.extraTime.find((entry) => String(entry.userId) === userId) : undefined;
+  if (userId && !own && assessment.extraTime.length >= ASSESSMENT_LIMITS.extraTime) {
+    throw new AppError('CONFLICT', `Extra time can go to at most ${ASSESSMENT_LIMITS.extraTime} people per test.`);
+  }
+  const before = (userId ? own?.minutes : assessment.minutes) ?? 0;
+  const minutes = before + input.minutes;
+  if (minutes > ASSESSMENT_LIMITS.extraMin) {
+    const message = `${who} has ${before} extra minutes already; give at most ${ASSESSMENT_LIMITS.extraMin} in all.`;
+    throw new AppError('VALIDATION', message, { minutes: [message] });
+  }
+  await mongoose.connection.transaction(async (session) => {
+    // What it was is in the filter, so two people giving minutes at once cannot undo each other's.
+    const written = userId
+      ? await Assessment.updateOne(
+          { _id: assessment._id, extraTime: own ? { $elemMatch: own } : { $not: { $elemMatch: { userId } } } },
+          own ? { $inc: { 'extraTime.$.minutes': input.minutes } } : { $push: { extraTime: { userId, minutes } } },
+          { session },
+        )
+      : await Assessment.updateOne(
+          { _id: assessment._id, minutes: before || { $in: [0, null] } },
+          { $set: { minutes } },
+          { session },
+        );
+    if (written.matchedCount === 0) {
+      throw new AppError('CONFLICT', 'Someone else gave minutes just now. Look at the page, then try again.');
+    }
+    await Submission.updateMany(
+      { ...running(assessment._id, undefined, new Date()), ...(userId && { studentId: new Types.ObjectId(userId) }) },
+      [
+        {
+          $set: {
+            deadlineAt: { $add: ['$deadlineAt', input.minutes * 60_000] },
+            ...(!userId && {
+              'proctor.addedMin': { $add: [{ $ifNull: ['$proctor.addedMin', 0] }, input.minutes] },
+            }),
+          },
+        },
+      ],
+      { session, updatePipeline: true },
+    );
+    await writeAudit(
+      {
+        actorId: viewer.id,
+        action: 'assessment.time_added',
+        entity: 'assessment',
+        entityId: input.assessmentId,
+        offeringId: assessment.offeringId ? String(assessment.offeringId) : undefined,
+        before: { userId: userId ?? null, minutes: before },
+        after: { userId: userId ?? null, minutes },
+      },
+      session,
+    );
+  });
+  await queuePack(input.assessmentId, assessment.status, true);
+  refresh();
+  return { message: `${who} has ${input.minutes} more ${input.minutes === 1 ? 'minute' : 'minutes'}.` };
+});
+
+// Every window open now closes now: the test's own, and a second chance someone is writing in. One still to come opens
+// as it was set. A closing time that has passed stays, as it says who was late.
+export const endTest = action({ input: AssessmentRef, can: 'member' }, async ({ assessmentId }, viewer) => {
+  const assessment = await manageAssessment(viewer, assessmentId);
+  if (!assessment.pack) throw atEdgeOnly();
+  if (await Lesson.exists({ assessmentId: assessment._id })) {
+    throw new AppError('CONFLICT', 'A quiz between lessons stays open as long as its course.');
+  }
+  const { opensAt, closesAt, chances, lateUntil = null } = assessment;
+  const now = new Date();
+  if (opensAt > now) throw new AppError('CONFLICT', 'It has not opened yet. Change its times instead.');
+  const own = windowState({ now, opensAt, closesAt, lateUntil });
+  const chance = chances.some((c) => c.opensAt <= now && now < c.closesAt);
+  await mongoose.connection.transaction(async (session) => {
+    const written = await Assessment.updateOne(
+      { _id: assessment._id, closesAt, lateUntil },
+      {
+        $set: {
+          endedAt: now,
+          ...(own === 'open' && { closesAt: now, lateUntil: null }),
+          ...(own === 'late' && { lateUntil: now }),
+          ...(chance && { 'chances.$[open].closesAt': now }),
+        },
+      },
+      {
+        session,
+        ...(chance && { arrayFilters: [{ 'open.opensAt': { $lte: now }, 'open.closesAt': { $gt: now } }] }),
+      },
+    );
+    if (written.matchedCount === 0) {
+      throw new AppError('CONFLICT', 'The times of this test changed meanwhile. Look at the page, then try again.');
+    }
+    await writeAudit(
+      {
+        actorId: viewer.id,
+        action: 'assessment.ended',
+        entity: 'assessment',
+        entityId: assessmentId,
+        offeringId: assessment.offeringId ? String(assessment.offeringId) : undefined,
+        before: { closesAt, lateUntil },
+        after: { endedAt: now },
+      },
+      session,
+    );
+  });
+  await queuePack(assessmentId, assessment.status, true);
+  refresh();
 });
 
 // "End attempt": the answers saved so far are handed in now. Audited.

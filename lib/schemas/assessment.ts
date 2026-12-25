@@ -112,7 +112,9 @@ export const ASSESSMENT_LIMITS = {
   pairText: 200,
   topic: 60,
   template: 2000,
+  // The people with extra minutes, and the most minutes one person, or everyone (M20c), has.
   extraTime: 200,
+  extraMin: 600,
   spentSec: 600,
   // TP-09: code questions; inputs and expected outputs 8 KB, a student's code 64 KB.
   codeItems: 5,
@@ -227,7 +229,12 @@ export const CorrectItem = z.object({
   value: blankIsMissing(z.coerce.number({ error: 'Enter a number.' }).min(-1e12).max(1e12)),
   tolerance: blankIsMissing(z.coerce.number({ error: 'Enter a number.' }).min(0, 'Use 0 or more.').max(1e12)),
   'accepted[]': z
-    .array(z.string().trim().max(ASSESSMENT_LIMITS.blankText * 4))
+    .array(
+      z
+        .string()
+        .trim()
+        .max(ASSESSMENT_LIMITS.blankText * 4),
+    )
     .max(ASSESSMENT_LIMITS.blanks)
     .default([]),
   'rightIds[]': z.array(objectId).max(ASSESSMENT_LIMITS.pairs).default([]),
@@ -661,7 +668,11 @@ export const SetExtraTime = z.object({
   ...AssessmentRef.shape,
   // An email or a roll number.
   who: z.string().trim().min(1, 'Enter an email or a roll number.').max(120),
-  minutes: z.coerce.number().int('Use whole minutes.').min(0).max(600, 'Give at most 600 minutes.'),
+  minutes: z.coerce
+    .number()
+    .int('Use whole minutes.')
+    .min(0)
+    .max(ASSESSMENT_LIMITS.extraMin, `Give at most ${ASSESSMENT_LIMITS.extraMin} minutes.`),
 });
 
 // --- Proctoring and the live monitor (M04b, TP-08) ---

@@ -45,7 +45,9 @@ export async function readTicket(token: string, key: string, now: number): Promi
   const [payload = '', signature = ''] = token.split('.');
   if (!(await signedBy(key, ticketText(payload), signature))) return null;
   const ticket = Ticket.safeParse(JSON.parse(atob(payload.replaceAll('-', '+').replaceAll('_', '/'))));
-  return ticket.success && now >= ticket.data.notBefore && now < ticket.data.notAfter ? ticket.data : null;
+  if (!ticket.success) return null;
+  const { givenAt, notAfter } = ticket.data;
+  return now >= givenAt - SITTING_LIMITS.callMs && now < notAfter ? ticket.data : null;
 }
 
 // What opens a packed paper: worked out from the key both sides hold, so it is stored nowhere of ours. The room gives
@@ -61,7 +63,7 @@ export async function isOurCall(call: Call, signature: string, key: string, now:
 // The attempt a ticket is for. Worked out, not made up: until the hand-in is brought in our database does not know that
 // someone has begun, and their second device must be given the same sitting as their first.
 export const attemptId = async (
-  who: Omit<Ticket, 'v' | 'workspaceId' | 'submissionId' | 'notBefore' | 'notAfter'>,
+  who: Omit<Ticket, 'v' | 'workspaceId' | 'submissionId' | 'givenAt' | 'notAfter'>,
   key: string,
 ) =>
   (await sign(key, ['attempt', who.assessmentId, who.studentId, who.attemptNo, who.chanceId ?? ''].join('.'))).slice(
@@ -78,13 +80,14 @@ export const sheetsOf = (test: Pick<Ticket, 'workspaceId' | 'assessmentId'>) =>
 
 // --- The room ---
 
-// The part of a test's room a sitting belongs to.
-export const partOf = (submissionId: string, parts: number) => Number.parseInt(submissionId.slice(-8), 16) % parts;
+// The part of a test's room a student belongs to, with every sitting of theirs.
+export const partOf = (studentId: string, parts: number) => Number.parseInt(studentId.slice(-8), 16) % parts;
 
 type Sitter = Pick<Ticket, 'studentId' | 'chanceId'>;
 const windowOf = (opening: RoomOpening, who: Sitter) => opening.windows.find((w) => w.chanceId === who.chanceId);
 
-// The rules as they stand for one person; null when the second chance they hold was taken back.
+// The rules as they stand for one person; null when the second chance they hold was taken back. A message is for those
+// who could be writing when it was sent, not for a second chance that opens later.
 export function termsFor(opening: RoomOpening, who: Sitter): Terms | null {
   const window = windowOf(opening, who);
   if (!window) return null;
@@ -94,21 +97,24 @@ export function termsFor(opening: RoomOpening, who: Sitter): Terms | null {
     durationMin: opening.durationMin,
     extraMin: opening.minutes + (opening.people.find((p) => p.studentId === who.studentId)?.minutes ?? 0),
     sections: opening.sections,
-    ended: opening.ended,
+    messages: opening.messages.filter((message) => message.at >= window.opensAt),
+    endedAt: window.endedAt,
   };
 }
 
-// Whether someone may begin now. As with today's start, extra minutes lengthen a sitting and do not reopen the test.
+// Whether someone may begin now, with a ticket from before or after they were taken out (`removedAt`). As with today's
+// start, extra minutes lengthen a sitting and do not reopen the test.
 export function admit(
   opening: RoomOpening,
-  who: Sitter,
-  removed: boolean,
+  who: Sitter & Pick<Ticket, 'givenAt'>,
+  removedAt: number | null,
   now: number,
 ): { ok: true; paper: RoomOpening['paper']; terms: Terms } | { ok: false; why: Refusal; opensAt?: number } {
   const window = windowOf(opening, who);
   const terms = termsFor(opening, who);
+  const removed = removedAt !== null && who.givenAt <= removedAt;
   if (removed || !window || !terms) return { ok: false, why: 'removed' };
-  if (opening.ended || now >= window.closesAt) return { ok: false, why: 'closed' };
+  if (window.endedAt !== null || now >= window.closesAt) return { ok: false, why: 'closed' };
   if (now < window.opensAt) return { ok: false, why: 'not_open', opensAt: window.opensAt };
   return { ok: true, paper: opening.paper, terms };
 }
@@ -121,14 +127,15 @@ export const lastEnd = (opening: RoomOpening) =>
 // --- The clock ---
 
 export function deadlineOf(startedAt: number, terms: Terms): number {
-  const { closesAt, durationMin, extraMin } = terms;
-  return deadlineAt({
+  const { closesAt, endedAt, durationMin, extraMin } = terms;
+  const deadline = deadlineAt({
     startedAt: new Date(startedAt),
     durationMin,
     closesAt: new Date(closesAt),
     lateUntil: null,
     extraMin,
   }).getTime();
+  return endedAt === null ? deadline : Math.min(deadline, endedAt);
 }
 
 // Past the end and the time a last save needs to arrive.

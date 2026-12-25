@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Email } from '@/lib/schemas/auth';
 import { istDateTime, objectId } from '@/lib/schemas/common';
-import { ASSESSMENT_LIMITS, ASSESSMENT_MODES } from '@/lib/schemas/assessment';
+import { ASSESSMENT_LIMITS, ASSESSMENT_MODES, ExtendAttempts } from '@/lib/schemas/assessment';
 
 // M04b (TP-01–TP-03): standalone tests, share links and guest registration.
 
@@ -151,6 +151,19 @@ export const GiveTest = z.object({
   names: pasted(TEST_LIMITS.named),
 });
 export type GiveTest = z.output<typeof GiveTest>;
+
+// M20c (EXM-06): extra minutes at a test at the edge, for everyone or for one student.
+export const GiveMinutes = z
+  .object({
+    assessmentId: objectId,
+    to: z.enum(['everyone', 'one'], 'Choose who gets them.'),
+    'userIds[]': ids(1, 'Choose one student.'),
+    minutes: ExtendAttempts.shape.minutes,
+  })
+  .refine((input) => input.to === 'everyone' || input['userIds[]'].length === 1, {
+    path: ['userIds[]'],
+    message: 'Choose the student.',
+  });
 
 // M20b (TST-06): one more attempt for the groups and people named, in a time of its own.
 export const GiveChance = z

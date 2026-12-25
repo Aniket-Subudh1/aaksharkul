@@ -11,13 +11,17 @@ export async function ready(page: Page) {
   }).toPass({ timeout: 45_000 });
 }
 
-// The tab the test runs in.
-export async function startTest(page: Page, mode: string): Promise<Page> {
+export async function agreeAndStart(page: Page, mode: string) {
   await page.getByRole('button', { name: `Start ${mode}` }).click({ timeout: 130_000 });
   const rules = page.getByRole('dialog');
   await rules.getByRole('checkbox', { name: /I have read the rules/ }).check();
-  const opened = page.waitForEvent('popup');
   await rules.getByRole('button', { name: `Start ${mode}` }).click();
+}
+
+// The tab the test runs in.
+export async function startTest(page: Page, mode: string): Promise<Page> {
+  const opened = page.waitForEvent('popup', { timeout: 150_000 });
+  await agreeAndStart(page, mode);
   const taking = await opened;
   await expect(taking).toHaveURL(/\/take#[a-f\d]{24}/);
   return taking;

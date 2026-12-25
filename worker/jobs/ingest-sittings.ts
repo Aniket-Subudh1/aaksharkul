@@ -4,7 +4,7 @@ import { settleCompletion } from '@/lib/data/completion';
 import { addEngagement } from '@/lib/data/engagement';
 import { paperFromPack, paperOf, readOnce, type PaperItem, type PaperPlan, type PaperReader } from '@/lib/data/papers';
 import { countArrived, readPack } from '@/lib/data/sittings';
-import { lastClose } from '@/lib/domain/attempts';
+import { endedIn, lastClose } from '@/lib/domain/attempts';
 import { sheetsOf } from '@/lib/domain/sitting';
 import { AppError } from '@/lib/errors';
 import { ackHandIns, pullHandIns, roomCounts, type PulledHandIn } from '@/lib/integrations/edge';
@@ -92,7 +92,8 @@ async function writeAll(test: InWorkspace, sent: readonly Sent[], readers: Reade
   return written;
 }
 
-const readTest = (id: string) => Assessment.findById(id, { ...MARKED_BY, offeringId: 1, mode: 1 }).lean();
+const readTest = (id: string) =>
+  Assessment.findById(id, { ...MARKED_BY, lateUntil: 1, endedAt: 1, offeringId: 1, mode: 1 }).lean();
 type Test = NonNullable<Awaited<ReturnType<typeof readTest>>>;
 
 async function write({ workspaceId, assessmentId }: InWorkspace, sent: readonly Sent[], readers: Readers) {
@@ -193,7 +194,10 @@ function attemptOf(sheet: SealedSheet, paper: readonly PaperItem[], test: Test) 
   if (leftOut.length > 0) log.warn('answers left out of a sheet', { submissionId: sheet.submissionId, items: leftOut });
   const { submissionId, studentId, chanceId, visits, currentSectionId } = sheet;
   const deadlineAt = new Date(sheet.deadlineAt);
-  const at = new Date(sheet.handedInAt);
+  // Handed in by the student in the seconds before the end their teacher gave the test reached them: at that end.
+  const chance = chanceId && test.chances?.find((c) => String(c._id) === chanceId);
+  const endedAt = endedIn(chance ? chance.closesAt : (test.lateUntil ?? test.closesAt), test.endedAt);
+  const at = new Date(Math.min(sheet.handedInAt, endedAt?.getTime() ?? Infinity));
   return {
     _id: submissionId,
     assessmentId: test._id,
@@ -228,17 +232,19 @@ function attemptOf(sheet: SealedSheet, paper: readonly PaperItem[], test: Test) 
 async function settle(now: Date, readers: Readers): Promise<void> {
   const closed = await acrossWorkspaces(() =>
     Assessment.find({ ...AWAITED, opensAt: { $lte: now }, closesAt: { $lte: now } })
-      .select({ workspaceId: 1, closesAt: 1, lateUntil: 1, 'chances.closesAt': 1, 'extraTime.minutes': 1 })
+      .select({
+        workspaceId: 1,
+        closesAt: 1,
+        lateUntil: 1,
+        'chances.closesAt': 1,
+        'extraTime.minutes': 1,
+        minutes: 1,
+        endedAt: 1,
+      })
       .lean(),
   );
   for (const test of closed) {
-    const last = lastClose({
-      closesAt: test.closesAt,
-      lateUntil: test.lateUntil ?? null,
-      chances: test.chances ?? [],
-      extraTime: test.extraTime ?? [],
-    });
-    const since = now.getTime() - last.getTime();
+    const since = now.getTime() - lastClose(test).getTime();
     if (since < SETTLE_MS) continue;
     await withWorkspace(String(test.workspaceId), () => settleTest(test, since, now, readers)).catch((error: unknown) =>
       log.error('a test not settled', { assessmentId: String(test._id), error }),

@@ -119,6 +119,7 @@ const lastTold = () => {
   if (!last) throw new Error('The room was told nothing.');
   return last.opening;
 };
+const endedNow = () => lastTold().windows.every((window) => window.endedAt !== null);
 async function opened(aid: string): Promise<{ text: string; pack: Pack }> {
   const { pack, key } = lastTold().paper;
   const file = fileOf(aid, pack, 'pack');
@@ -235,7 +236,7 @@ describe('a paper packed for the edge', () => {
     const [first, second] = lastTold().windows;
     expect(told).toHaveLength(1);
     expect(told[0].path).toBe(`/sit/room/${aid}`);
-    expect(first).toEqual({ chanceId: null, opensAt: opensAt.getTime(), closesAt: lateUntil.getTime() });
+    expect(first).toEqual({ chanceId: null, opensAt: opensAt.getTime(), closesAt: lateUntil.getTime(), endedAt: null });
     expect(second).toMatchObject({ chanceId: String(chanceId) });
     expect(lastTold()).toMatchObject({
       paper: { pack: name, pool: null, key: await packKey(aid, name, EDGE.EDGE_TICKET_KEY) },
@@ -243,7 +244,7 @@ describe('a paper packed for the edge', () => {
       sections: [{ id: String(sectionId), durationMin: 20, locked: true }],
       minutes: 0,
       people: [{ studentId: String(student), minutes: 15 }],
-      ended: false,
+      messages: [],
     });
   });
 
@@ -361,11 +362,11 @@ describe('a test that draws from a bank', () => {
     await packPaper({ assessmentId: aid });
     await BankItem.deleteOne({ _id: bank[0]._id });
     await packPaper({ assessmentId: aid });
-    expect(lastTold().ended).toBe(true);
+    expect(endedNow()).toBe(true);
     expect(await packOf(aid)).toBeNull();
     await BankItem.create({ ...choice('Another'), ownerId, createdBy: ownerId });
     await packPaper({ assessmentId: aid });
-    expect(lastTold().ended).toBe(false);
+    expect(endedNow()).toBe(false);
     expect((await poolOf(aid)).text).toContain('Another');
   });
 
@@ -376,7 +377,8 @@ describe('a test that draws from a bank', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await BankItem.deleteOne({ _id: bank[0]._id });
     await packPaper({ assessmentId: aid });
-    expect(lastTold()).toMatchObject({ ended: false, paper: { pack: packed?.sha256, pool: packed?.pool } });
+    expect(lastTold().paper).toMatchObject({ pack: packed?.sha256, pool: packed?.pool });
+    expect(endedNow()).toBe(false);
     expect(await packOf(aid)).toEqual(packed);
   });
 });
@@ -401,7 +403,7 @@ describe('a test our server keeps', () => {
     await packPaper({ assessmentId: aid });
     await Assessment.updateOne({ _id: aid }, { $set: { proctoring: { ...proctoring, penaltyEach: 0 } } });
     await packPaper({ assessmentId: aid });
-    expect(lastTold().ended).toBe(true);
+    expect(endedNow()).toBe(true);
     expect(await packOf(aid)).toBeNull();
     await packPaper({ assessmentId: aid });
     expect(told).toHaveLength(2);

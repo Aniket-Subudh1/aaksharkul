@@ -17,7 +17,7 @@ import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
 import { cacheTags } from '@/lib/cache-tags';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
-import { correctionFor, SAVE_GRACE_MS, windowsOf } from '@/lib/data/attempts';
+import { correctionFor, extraMinOf, SAVE_GRACE_MS, windowsOf } from '@/lib/data/attempts';
 import {
   bankTopics,
   readPapers,
@@ -32,7 +32,7 @@ import {
 import { toStudentItem, type AnyItem, type StudentItem } from '@/lib/data/questions';
 import { correctText, figuresOf, givenText, rulesOf, type ResultFigures, type ResultRules } from '@/lib/data/results';
 import { getSettings } from '@/lib/data/settings';
-import { awaitsSittings, readPack } from '@/lib/data/sittings';
+import { awaitsSittings, countArrived, readPack, sittingsNow } from '@/lib/data/sittings';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
@@ -46,6 +46,7 @@ import { hasEdge } from '@/lib/integrations/edge';
 import {
   countedAttempt,
   countedScore,
+  endedIn,
   lengthened,
   sectionStanding,
   standing,
@@ -91,7 +92,7 @@ import {
   STAFF_FILE_KINDS,
 } from '@/lib/schemas/assessment';
 import { pageSize, type RichTextDoc } from '@/lib/schemas/common';
-import type { PaperNames } from '@/lib/schemas/sitting';
+import type { PaperNames, RoomCounts } from '@/lib/schemas/sitting';
 import { MAX_ENROLLMENTS, type BLOOM_LEVELS } from '@/lib/schemas/structure';
 import type { UploadedFile } from '@/lib/schemas/uploads';
 
@@ -754,7 +755,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     readAssessment(assessmentId),
     offeringId ? Offering.findById(offeringId, { courseId: 1, category: 1, credits: 1, title: 1 }).lean() : null,
   ]);
-  const [course, statuses, pools, people, runner, topics, step] = await Promise.all([
+  const [course, statuses, pools, people, runner, topics, step, out] = await Promise.all([
     offering ? Course.findById(offering.courseId, { 'cos._id': 1, 'cos.code': 1, 'cos.statement': 1 }).lean() : null,
     Submission.aggregate<{ _id: string; n: number }>([
       { $match: { assessmentId: doc._id } },
@@ -770,6 +771,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     getSettings('codeRunner'),
     bankTopics(doc),
     offeringId ? Lesson.exists({ assessmentId: doc._id }) : null,
+    sittingsNow(doc),
   ]);
   const n = (status: string) => statuses.find((s) => s._id === status)?.n ?? 0;
   // Where there are outcomes, every question of a credit course names one.
@@ -795,7 +797,8 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
     canEdit: access === 'manage',
     canRelease: access === 'manage' && (await releases(offeringId)),
     step: Boolean(step),
-    locked: statuses.length > 0,
+    // An open test whose room does not answer may have been begun.
+    locked: statuses.length > 0 || out === 'unheard' || (out !== null && out.started > 0),
     credit,
     theory: viewerHas(viewer, 'evaluation') && offering?.category === 'ugc' && offering.credits.theory > 0,
     has,
@@ -857,7 +860,11 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
       reason: c.reason,
       at: c.at,
     })),
-    counts: { handedIn: n('submitted') + n('graded'), toGrade: n('submitted'), inProgress: n('in_progress') },
+    counts: {
+      handedIn: n('submitted') + n('graded'),
+      toGrade: n('submitted'),
+      inProgress: n('in_progress') + (out === 'unheard' ? 0 : (out?.answering ?? 0)),
+    },
   };
 }
 
@@ -1073,7 +1080,7 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
   const windows = windowsOf(doc, { id: viewerId, groupIds: viewer.membership?.groupIds ?? [] }, chanceOnly);
   const made = mine.map((s) => ({ chanceId: s.chanceId ? String(s.chanceId) : null }));
   const where = standing(windows, now, made, doc.attemptsAllowed);
-  const extraMin = doc.extraTime.find((entry) => String(entry.userId) === viewerId)?.minutes ?? 0;
+  const extraMin = extraMinOf(doc, viewerId);
   // As `sittingTicket` has it.
   const atEdge = standing(lengthened(windows, extraMin), now, made, doc.attemptsAllowed);
   const check = startCheck(where, running);
@@ -1429,7 +1436,7 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
     ...(filter.late === undefined ? {} : { late: filter.late }),
     ...(students ? { studentId: { $in: students.map((s) => s._id) } } : {}),
   };
-  const [docs, total, statuses, late, enrolled] = await Promise.all([
+  const [docs, total, statuses, late, enrolled, out] = await Promise.all([
     Submission.find(query, {
       studentId: 1,
       attemptNo: 1,
@@ -1455,6 +1462,7 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
     offeringId
       ? Enrollment.countDocuments({ offeringId, status: 'active' })
       : TestGrant.countDocuments({ assessmentId }),
+    sittingsNow(doc),
   ]);
   const [users, warned] = await Promise.all([
     Membership.find(
@@ -1513,7 +1521,7 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
       graded: n('graded'),
       toGrade: n('submitted'),
       late,
-      inProgress: n('in_progress'),
+      inProgress: n('in_progress') + (out === 'unheard' ? 0 : (out?.answering ?? 0)),
     },
   };
 }
@@ -1828,9 +1836,15 @@ export type MonitorRow = {
 export type Monitor = {
   path: string;
   canAct: boolean;
+  // M20b (TST-03): a helper gives minutes too.
+  canGiveTime: boolean;
   assessment: { id: string; title: string; proctoring: Proctoring; state: DisplayState };
   counts: { writing: number; handedIn: number; warned: number; lost: number };
   rows: MonitorRow[];
+  // M20c (EXM-06), a test the edge takes: how many started, are answering and handed in (null while its room does not
+  // answer), instead of a list of who is writing. `minutes` are everyone's extra ones; `canEnd` is false for a quiz
+  // between lessons, which never closes.
+  edge: { counts: RoomCounts | null; minutes: number; endedAt: Date | null; canEnd: boolean } | null;
   now: Date;
 };
 
@@ -1844,7 +1858,7 @@ export async function getMonitor(assessmentId: string, page: number): Promise<Mo
   const doc = await readAssessment(assessmentId);
   const now = new Date();
   const running = { $eq: ['$status', 'in_progress'] };
-  const [[counts], raw] = await Promise.all([
+  const [[counts], raw, out, arrived, step] = await Promise.all([
     Submission.aggregate<Monitor['counts']>([
       { $match: { assessmentId: doc._id } },
       {
@@ -1906,7 +1920,21 @@ export async function getMonitor(assessmentId: string, page: number): Promise<Mo
         },
       },
     ]),
+    sittingsNow(doc),
+    countArrived(doc._id),
+    offeringId ? Lesson.exists({ assessmentId: doc._id }) : null,
   ]);
+  const { writing, handedIn } = counts ?? { writing: 0, handedIn: 0 };
+  // Those who began on our server, in the moment before the test was packed, are counted with the room's.
+  const handedInHere = handedIn - (out ? arrived : 0);
+  const edgeCounts =
+    out === 'unheard'
+      ? null
+      : {
+          started: writing + handedInHere + (out?.started ?? 0),
+          answering: writing + (out?.answering ?? 0),
+          handedIn: handedInHere + (out?.handedIn ?? 0),
+        };
   const users = await Membership.find(
     { userId: { $in: raw.map((r) => r.studentId) } },
     { userId: 1, name: 1, email: 1, loginId: 1 },
@@ -1918,6 +1946,7 @@ export async function getMonitor(assessmentId: string, page: number): Promise<Mo
   return {
     path: assessmentPath(offeringId, assessmentId),
     canAct: access === 'manage',
+    canGiveTime: access === 'manage' || access === 'help',
     assessment: { id: assessmentId, title: doc.title, proctoring: proctoringOf(doc), state: stateOf(doc, now) },
     counts: counts ?? { writing: 0, handedIn: 0, warned: 0, lost: 0 },
     rows: raw.map((r) => {
@@ -1935,6 +1964,14 @@ export async function getMonitor(assessmentId: string, page: number): Promise<Mo
         lastSeenAt: r.lastBeatAt,
       };
     }),
+    edge: doc.pack
+      ? {
+          counts: edgeCounts,
+          minutes: doc.minutes ?? 0,
+          endedAt: endedIn(doc.lateUntil ?? doc.closesAt, doc.endedAt),
+          canEnd: !step,
+        }
+      : null,
     now,
   };
 }

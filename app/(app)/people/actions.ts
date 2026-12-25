@@ -33,6 +33,7 @@ import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
+import { queueTakenOut } from '@/lib/queue';
 import { limit, tally } from '@/lib/rate-limit';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { PRESETS, type PresetKey } from '@/lib/schemas/permissions';
@@ -414,6 +415,7 @@ export const setMemberStatus = action(
         session,
       );
     });
+    if (status === 'suspended') await queueTakenOut({ userIds: [memberId] });
     refresh();
   },
 );
@@ -446,6 +448,7 @@ export const removeMember = action({ input: RemoveMemberInput, can: 'members.man
       session,
     );
   });
+  await queueTakenOut({ userIds: [memberId] });
   refresh();
 });
 

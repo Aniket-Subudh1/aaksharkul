@@ -204,7 +204,10 @@ function TeacherTable({
                   {row.handedIn} of {list.enrolled}
                 </span>
                 {row.toGrade > 0 ? (
-                  <Link href={`${base}/${row.id}/grade`} className="text-warning text-xs font-medium hover:underline">
+                  <Link
+                    href={`${base}/${row.id}/grade`}
+                    className="text-warning inline-flex min-h-6 items-center text-xs font-medium hover:underline"
+                  >
                     {row.toGrade} to grade
                   </Link>
                 ) : (

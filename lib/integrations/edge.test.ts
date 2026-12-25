@@ -83,7 +83,7 @@ describe('the edge service, from our side', () => {
       studentId: id,
       attemptNo: 2,
       chanceId: null,
-      notBefore: 100,
+      givenAt: 100,
       notAfter: 200,
     };
     expect(await readTicket(await ticketOf(ticket), KEY, 150)).toEqual(ticket);
@@ -91,7 +91,7 @@ describe('the edge service, from our side', () => {
 
   it('signs what it tells a room', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
-    const people: RoomCall = { t: 'people', at: 5, studentIds: [handIn.submissionId], removed: true };
+    const people: RoomCall = { t: 'people', at: 5, studentIds: [handIn.submissionId] };
     await tellRoom(test, people);
     const { url, method = '', headers, body } = sent(fetch);
     expect(url).toBe(`https://edge.example/sit/room/${test}`);

@@ -5,10 +5,9 @@ import type { Env } from './index';
 
 type Sitter = Pick<Ticket, 'submissionId' | 'studentId' | 'chanceId'>;
 type Entry = Sitter & { handedIn: boolean };
-type Person = { at: number; removed: boolean };
 
-// One part of a test's room (EXM-04, EXM-06): the test's rules as our server last told them, who was taken out, and
-// the sittings of this part.
+// One part of a test's room (EXM-04, EXM-06): the test's rules as our server last told them, and of this part's
+// students, who was taken out and when, and their sittings.
 export class Room extends DurableObject<Env> {
   private readonly kv = this.ctx.storage.kv;
 
@@ -16,12 +15,14 @@ export class Room extends DurableObject<Env> {
     return [...this.kv.list<Entry>({ prefix: 'sitting:' })].map(([, entry]) => entry);
   }
 
+  private removedAt(studentId: string): number | null {
+    return this.kv.get<number>(`removed:${studentId}`) ?? null;
+  }
+
   async tell(call: RoomCall): Promise<void> {
     if (call.t === 'people') {
       for (const studentId of call.studentIds) {
-        const known = this.kv.get<Person>(`person:${studentId}`);
-        if (!known || call.at >= known.at)
-          this.kv.put(`person:${studentId}`, { at: call.at, removed: call.removed } satisfies Person);
+        if (call.at > (this.removedAt(studentId) ?? 0)) this.kv.put(`removed:${studentId}`, call.at);
       }
       return;
     }
@@ -38,11 +39,10 @@ export class Room extends DurableObject<Env> {
   }
 
   // Asked by a sitting that begins, and again if it was cut off before it kept the answer.
-  async begin(who: Sitter): Promise<ReturnType<typeof admit>> {
+  async begin(who: Sitter, givenAt: number): Promise<ReturnType<typeof admit>> {
     const opening = this.kv.get<RoomOpening>('opening');
     if (!opening) return { ok: false, why: 'not_open' };
-    const removed = this.kv.get<Person>(`person:${who.studentId}`)?.removed ?? false;
-    const admission = admit(opening, who, removed, Date.now());
+    const admission = admit(opening, { ...who, givenAt }, this.removedAt(who.studentId), Date.now());
     if (admission.ok) this.kv.put(`sitting:${who.submissionId}`, { ...who, handedIn: false } satisfies Entry);
     return admission;
   }
