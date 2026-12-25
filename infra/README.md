@@ -101,6 +101,11 @@ environment:
 5. In the server's `app.env`: `EDGE_URL`, `EDGE_TICKET_KEY`, `EDGE_QUEUE_ID` (the id, not the name), and
    `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` there needs Queues: Edit and nothing else of the three.
 
+**A copy for a load run** (`tests/load/exam-start.js`) is the same steps with other names: a queue, a bucket and a key of
+its own, and a copy of `edge/wrangler.jsonc` in the git-ignored `edge/.wrangler/` with those names, `workers_dev` on and
+`main` one folder up. `EDGE_URL` is then the address `wrangler deploy` prints. Afterwards delete the service
+(`npx wrangler delete --config <the copy>`), the queue and the bucket.
+
 ## The database's copies
 
 `/etc/aaksharkul/backup.env`, written by hand (root, readable by the `lms` group), holds `BACKUP_MONGODB_URI` (a

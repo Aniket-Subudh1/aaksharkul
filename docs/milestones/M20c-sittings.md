@@ -320,7 +320,7 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | T5 | Ticket and ingest | the attempt segment's `actions.ts`, `lib/data/{sittings,attempts,papers}.ts`, `worker/jobs/{ingest-sittings,compute,pack-paper}.ts`, `lib/models/{assessment,submission}.ts` | an ingested sitting equals, field for field, the attempt the old path makes for the same answers; twice is once | `M20c(ingest): hand-ins from the queue` |
 | T6 | The attempt page and the app's routes | `app/(attempt)/**`, `app/api/mobile/v1/**` | J1 in the browser, with the network cut and restored | `M20c(attempt): taken at the edge` |
 | T7 | The teacher's counts and minutes, a message to everyone, the end; a student taken out | the monitor and its actions, `worker/jobs/{pack-paper,taken-out}.ts`, `edge/` | J2, J4 | `M20c(teacher): counts and minutes while it runs` |
-| T8 | Proof | `tests/load/exam-start.js`, `tests/e2e/sitting.spec.ts` | EXM-07 | `M20c(load): fifty thousand starts` |
+| T8 | Proof | `tests/load/{exam-start,exam-answers}.js`, `tests/load/exam-check.ts`, `scripts/seed-load.ts` (`--exam`) | EXM-07, on a copy of the service: 5,000 students first, then 50,000 | `M20c(load): five thousand starts`, then `M20c(load): fifty thousand starts` |
 
 ## 15. Tests
 
@@ -328,7 +328,7 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 - The service: on Cloudflare's local runtime, without the network.
 - Integration: ticket refused for a test not given, closed, or with no chance left; ingest twice; every field of the attempt, the marks, the engagement and the lesson equal to the old path's for the same answers (`tests/integration/sittings.test.ts`).
 - Browser (`tests/e2e/sitting.spec.ts`): J1 to J4, on the real service run by Cloudflare's local runtime (`tests/e2e/fake-edge.ts`, which also stands in for the queue's API). From "Ready" to the hand-in every request to our server is refused, and one is a failure. `results.spec.ts` and `tests.spec.ts` take their tests at the edge too; `assessments.spec.ts` keeps today's path, with a quiz that has no time limit.
-- Load: §14 T8.
+- Load (03 §7.5): `tests/load/exam-start.js` plays the students' phones, and `tests/load/exam-check.ts` compares every answer and mark with the database afterwards.
 
 ## 16. Acceptance criteria
 

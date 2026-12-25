@@ -30,6 +30,7 @@ import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { withWorkspace } from '@/lib/tenancy';
+import { packPaper } from '@/worker/jobs/pack-paper';
 
 // M19 T10 (§15.4; M18 T6, M11 T2.1): the volume the capacity targets name, for query plans and the k6 scripts in
 // tests/load. 30,000 students over 221 workspaces: one University of 20,000, 20 Institutes of 400 and 200 Individual
@@ -39,12 +40,17 @@ import { withWorkspace } from '@/lib/tenancy';
 // spread over every workspace, each for its workspace's address, to tests/load/.sessions.json, which the k6 scripts sign
 // in with. Run it on an empty local database whose name ends in `_load`, and nowhere else. None of this is real data.
 //
-// M20b T11 (TST-08): `--exam <n>` gives a new test of 200 questions, open now, to a group of n students of the
-// University, and writes their student-app tokens to tests/load/.exam.json for tests/load/exam-start.js. Each run makes
-// a test of its own, so no run meets the attempts of the one before.
-const { values } = parseArgs({ options: { sessions: { type: 'string' }, exam: { type: 'string' } } });
+// M20c T8 (EXM-07): `--exam <n>` gives a new test of 200 questions to a group of n students of the University, packs it
+// for the edge, and writes to tests/load/.exam.json what tests/load/exam-start.js needs: the test, its questions, and the
+// students with their student-app tokens. It opens in `--opens` minutes (3), by when every student has their ticket, and
+// gives each 10 minutes. Each run makes a test of its own, so no run meets the attempts of the one before.
+const { values } = parseArgs({
+  options: { sessions: { type: 'string' }, exam: { type: 'string' }, opens: { type: 'string' } },
+});
 const SESSIONS = Number(values.sessions ?? 0);
 const EXAM = Number(values.exam ?? 0);
+const EXAM_OPENS_MIN = Number(values.opens ?? 3);
+const EXAM_MIN = 10;
 const EXAM_QUESTIONS = 200;
 const SHAPE: { kind: WorkspaceKind; count: number; students: number }[] = [
   { kind: 'university', count: 1, students: 20_000 },
@@ -375,27 +381,36 @@ if (EXAM > 0) {
       (await Group.findOne({ name: 'Load exam batch' }, { _id: 1 }).lean()) ??
       (await Group.create({ name: 'Load exam batch', createdBy: owner._id }));
     await Membership.updateMany({ _id: { $in: members.map((m) => m._id) } }, { $addToSet: { groupIds: group._id } });
-    const opensAt = new Date(Date.now() - 60_000);
+    const opensAt = new Date(Date.now() + EXAM_OPENS_MIN * 60_000);
     const test = await Assessment.create({
       offeringId: null,
       ownerIds: [owner._id],
       mode: 'written_test',
       title: `Load exam ${opensAt.toISOString()}`,
       opensAt,
-      closesAt: new Date(opensAt.getTime() + 3 * 3_600_000),
-      durationMin: 60,
+      closesAt: new Date(opensAt.getTime() + 3 * EXAM_MIN * 60_000),
+      durationMin: EXAM_MIN,
       status: 'published',
       maxMarks: EXAM_QUESTIONS * 4,
       items: Array.from({ length: EXAM_QUESTIONS }, (_, n) => question(n + 1)),
       givenTo: { groupIds: [group._id] },
       createdBy: owner._id,
     });
-    return { id: String(test._id), userIds: members.map((m) => m.userId) };
+    await packPaper({ assessmentId: String(test._id) });
+    const packed = await Assessment.exists({ _id: test._id, 'pack.sha256': { $gt: '' } });
+    if (!packed) throw new Error('The test was not packed: the edge service is not set up (EDGE_*, CLOUDFLARE_*).');
+    return {
+      assessmentId: String(test._id),
+      opensAt: opensAt.getTime(),
+      // The options with the right one first.
+      questions: test.items.map(({ _id, options }) => ({ id: _id, options: options?.map((option) => option._id) })),
+      userIds: members.map((m) => m.userId),
+    };
   });
   // Each token sealed as signing in to the app seals it (lib/mobile/session.ts), as the cookies above are.
   const accounts = await User.find({ _id: { $in: exam.userIds } }, { sessionVersion: 1 }).lean();
-  const tokens = await Promise.all(
-    accounts.map((account) => {
+  const students = await Promise.all(
+    accounts.map(async (account) => {
       const token: MobileToken = {
         purpose: 'mobile',
         uid: String(account._id),
@@ -404,10 +419,14 @@ if (EXAM > 0) {
         jti: crypto.randomUUID(),
         exp: Date.now() + MOBILE_SESSION_SEC * 1000,
       };
-      return sealData(token, { password: env().SESSION_PASSWORD, ttl: MOBILE_SESSION_SEC });
+      const sealed = await sealData(token, { password: env().SESSION_PASSWORD, ttl: MOBILE_SESSION_SEC });
+      return { id: token.uid, token: sealed };
     }),
   );
-  writeFileSync('tests/load/.exam.json', JSON.stringify({ assessmentId: exam.id, tokens }));
-  console.log(`tests/load/.exam.json: test ${exam.id}, ${EXAM_QUESTIONS} questions, ${tokens.length} students`);
+  const { assessmentId, opensAt, questions } = exam;
+  writeFileSync('tests/load/.exam.json', JSON.stringify({ assessmentId, opensAt, questions, students }));
+  console.log(
+    `tests/load/.exam.json: test ${assessmentId}, ${questions.length} questions, ${students.length} students`,
+  );
 }
 await mongoose.disconnect();

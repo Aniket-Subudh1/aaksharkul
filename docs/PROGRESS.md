@@ -27,7 +27,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. T8 begun 25 Dec 2026: the server knows Cloudflare; next, the owner's settings and the main site's record (M19b §13). Left: the rest of T8, and T11 (the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
-| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it goes live after M19b T8 (Q7). T8 (the big run) is next, 5,000 students first |
+| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it goes live after M19b T8 (Q7). T8 (the big run): its scripts are written and were rehearsed on one laptop with 1,000 students; the 5,000 on Cloudflare wait for a bucket of their own |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -2671,3 +2671,31 @@ The teacher's side of a test at the edge while it runs: how many, more minutes, 
 - To see that the tests can fail, 37 rules were broken on copies: 34 were noticed. Of the other three, a ticket dated by the clock has a test now and is noticed; a guest counted as a student cannot happen, since a guest holds no role; and one is held by no test: that a sitting which hears of the end only at its own deadline, because the room's call to it had failed, says "teacher" and not "deadline".
 - Looked at on 360 px and 1366 px: the monitor before and after minutes, both dialogs, the question before the end, the end, and on the student's side the message, the end and the refusal.
 - Not run on the deployed service: it is not deployed.
+
+### 2026-12-25 · M20c/T8, the load run written and rehearsed · Claude Code
+
+The proof's scripts, tried on one laptop against the service on Cloudflare's local runtime. The 5,000 students on Cloudflare itself are still to be run.
+
+**Created**
+- New: `tests/load/exam-answers.js` (what each student answers, the same for the run and for the check), `tests/load/exam-check.ts` (every answer and mark compared with the database; fails if one attempt is missing, late, twice there or different).
+- Changed: `tests/load/exam-start.js` (written again for the edge: tickets and the locked paper beforehand, all starts within one second, 60 answers each, connections cut at random), `scripts/seed-load.ts` (`--exam` makes a test at the edge and packs it; `--opens`).
+- Documents: 03 §7.5; M20c §14, §15; `infra/README.md` (a copy of the service for a load run); this file.
+
+**Not done**
+- The run on Cloudflare with 5,000 students, and with it the cost from Cloudflare's usage figures, AC-M20c-04 and AC-M20c-08 on the deployed service, and AC-M20c-06 there. It needs a copy of the service with a bucket of its own, `aaksharkul-proof`, and keys that reach only it: the owner makes both.
+- 50,000 students (AC-M20c-10): after the service is live, and asked for again first.
+
+**Assumptions**
+- A start is timed from an open connection, as in T0. Everyone connects in the last 25 seconds before the test opens, as the page does.
+- 2 in 100 students never hand in, so that their deadline does it.
+- TST-08's bar for a test our own server takes was passed on 21 Dec 2026 with this script's earlier form, which is in the history (`a2aca72`).
+
+**Open questions** — none.
+
+**Verification**
+- Rehearsal with 1,000 students, 60 answers each, one every 3 seconds; the web processes and the worker stopped from 47 to 197 seconds after the opening. `k6 run … tests/load/exam-start.js` → exit 0, 64,539 checks, none failed; starts answered in 235 ms at the slowest; saves 5 ms for 95 in 100, 426 ms at the slowest; 60,000 answers saved; 466 connections cut. These times are a laptop's talking to itself and say nothing of Cloudflare's.
+- `tests/load/exam-check.ts`, 11 minutes after the opening → 1,000 asked, 1,000 the same in answers and marks, 20 of them handed in by their deadline; none missing, late or twice. The first hand-in came at 163 seconds and the last at 199, so nearly all were made while our server was stopped.
+- One acknowledgement failed in that run: the queue's stand-in (`tests/e2e/fake-edge.ts`) lost a connection to the local runtime. The worker logged it, the batch came again, and each hand-in was written once.
+- That the check can fail: after a run of 100 students with 12 answers each, `--saves 13` makes it fail.
+- `npx tsc --noEmit` → clean; `npx eslint` and `npx prettier --check` on the changed files → clean. No other test was run: nothing the product uses changed.
+- The copy's settings were built with `wrangler deploy --dry-run`; nothing was created on Cloudflare.
