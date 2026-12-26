@@ -2699,3 +2699,25 @@ The proof's scripts, tried on one laptop against the service on Cloudflare's loc
 - That the check can fail: after a run of 100 students with 12 answers each, `--saves 13` makes it fail.
 - `npx tsc --noEmit` → clean; `npx eslint` and `npx prettier --check` on the changed files → clean. No other test was run: nothing the product uses changed.
 - The copy's settings were built with `wrangler deploy --dry-run`; nothing was created on Cloudflare.
+
+### 2026-12-26 · M19b/EDG-05, no way back to Amazon's S3 · Claude Code
+
+Asked by Aniket: "is s3 needed as i have requested to not to keep it so remove the env and s3 usage competely". Files have been on Cloudflare R2 since M19b. What was left of Amazon was a default: with no `S3_ENDPOINT`, the app would have used Amazon's S3.
+
+**Created**
+- Changed: `lib/env.ts` (`S3_ENDPOINT` is required; `S3_REGION` is `auto` unless set), `lib/integrations/live.ts` (a recording is sent to that address, never to none).
+- Documents: 03 §8.2; this file.
+- On the owner's laptop, not in the repository: the six switched-off lines of the old Amazon bucket are out of `.env.local`.
+
+**Not done**
+- The settings keep their names (`S3_*`) and the code its library (`@aws-sdk/client-s3`): R2 is reached by the S3 protocol.
+- Mail goes out through Amazon SES (`SMTP_HOST`), which was not part of the request.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+- `npx tsc --noEmit` → clean; `npx eslint` and `npx prettier --check` on the changed files → clean; `npx vitest run --project unit lib/integrations` → 39 passed.
+- Settings read three ways: `.env.e2e` and `.env.local` are accepted (the second names R2); `.env.e2e` without `S3_ENDPOINT` is refused, by that name.
+- The main server's `app.env` has `S3_ENDPOINT`, and it is R2's (yes or no only, read on the server).

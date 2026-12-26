@@ -841,7 +841,8 @@ One schema, `lib/env.ts`, for the web process, the worker and scripts. A new var
 | `SITE_DOMAIN` | no | `APP_URL`'s host | M19 T7b: every workspace's address is `<slug>.<SITE_DOMAIN>`; it needs a wildcard DNS record and certificate where the site is reached by others |
 | `MONGODB_URI`, `REDIS_URL` | yes | | A replica set; Redis holds queues, rate limits, cache-tag expiry and app sign-outs |
 | `SESSION_PASSWORD` | yes | | At least 32 characters (§5.6) |
-| `S3_ENDPOINT`, `S3_REGION` | no | AWS; `us-east-1` | R2's or RustFS's endpoint; `auto` for R2 |
+| `S3_ENDPOINT` | yes | | Cloudflare R2's address, or RustFS's locally. R2 is reached by the S3 protocol, hence the names; Amazon's S3 is not used |
+| `S3_REGION` | no | `auto` | `auto` for R2; `us-east-1` for RustFS |
 | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | yes | | A private bucket; a key that reads and writes only it |
 | `S3_FORCE_PATH_STYLE` | no | `false` | `true` for RustFS |
 | `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | yes | | The sending domain needs SPF and DKIM; Mailpit locally |

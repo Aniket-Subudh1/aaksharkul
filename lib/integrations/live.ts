@@ -192,7 +192,7 @@ export async function startRecording(roomName: string, key: string): Promise<str
         secret: S3_SECRET_ACCESS_KEY,
         region: S3_REGION,
         bucket: S3_BUCKET,
-        endpoint: S3_ENDPOINT ?? '',
+        endpoint: S3_ENDPOINT,
         forcePathStyle: S3_FORCE_PATH_STYLE,
       }),
     },
