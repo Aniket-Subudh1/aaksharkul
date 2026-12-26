@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { signedInPage } from './sign-in';
+import { said } from './said';
 
 // M08 T9: the whole exchange on the e2e seed's closed term 2025-EVEN, whose one course is LAB0201 (practice only, every
 // student's rubric filled: 40.5 of 50). The seed starts that term over each time; Playwright starts the worker that
@@ -49,7 +50,7 @@ test('an admin locks a course, sends and brings back its marks and publishes; a 
     .getByLabel('The exam section’s file')
     .setInputFiles({ name: 'marks.csv', mimeType: 'text/csv', buffer: Buffer.from(filled) });
   await upload.getByRole('button', { name: 'Upload' }).click();
-  await expect(upload.getByText('Marks saved.')).toBeVisible();
+  await said(upload, 'Marks saved.');
   await expect(upload).toBeHidden();
 
   // Step 4: worked out in the worker (the page follows it), then published.

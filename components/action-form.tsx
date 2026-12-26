@@ -78,7 +78,7 @@ export function nextOf(data: unknown) {
 }
 
 // An action may say what it did ("3 people added."): `{ message }` is shown in place of the form's own words.
-const messageOf = (data: unknown) =>
+export const messageOf = (data: unknown) =>
   typeof data === 'object' && data !== null && 'message' in data && typeof data.message === 'string'
     ? data.message
     : null;

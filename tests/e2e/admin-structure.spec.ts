@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { choose } from './choose';
 import { idOf, SCHOOL, signInWithId, typePassword } from './sign-in';
+import { said } from './said';
 
 // Fixture users come from `npm run db:seed:e2e`; they all share E2E_PASSWORD from .env.e2e.
 const run = Date.now();
@@ -39,7 +40,7 @@ test('admin adds a department, finds a user and opens a course classroom', async
   await dialog.getByLabel('Code', { exact: true }).fill(code);
   await dialog.getByLabel('Name', { exact: true }).fill(`Department ${code}`);
   await dialog.getByRole('button', { name: 'Add department' }).click();
-  await expect(dialog.getByText('Department added.')).toBeVisible();
+  await said(dialog, 'Department added.');
   await expect(dialog).toBeHidden();
   await expect(showing).toHaveText(new RegExp(` of ${before + 1}$`));
 
@@ -99,7 +100,7 @@ test('admin offers a course to two sections at once and a student of one sees it
   // The course has project credits, so the project question appears.
   await dialog.getByRole('radio', { name: 'Task tracker' }).check();
   await dialog.getByRole('button', { name: 'Create offerings and enrol students' }).click();
-  await expect(dialog.getByText('Offerings created and students enrolled.')).toBeVisible();
+  await said(dialog, 'Offerings created and students enrolled.');
   await expect(dialog).toBeHidden();
 
   const title = `DEMO1014 · Gender, Human Rights and Ethics · ${term} · A`;
@@ -142,7 +143,7 @@ test('faculty drops and re-adds a student with a CSV of changes', async ({ page 
     await dialog.getByRole('button', { name: 'Apply changes' }).click();
   };
   await upload('rollNo,action\n2501CSE003,drop\n');
-  await expect(dialog.getByText('Enrolment updated.')).toBeVisible();
+  await said(dialog, 'Enrolment updated.');
   await expect(dialog).toBeHidden();
   await expect(row).toContainText('Dropped');
   await upload('rollNo,action\n2501CSE003,add\n');

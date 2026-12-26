@@ -58,3 +58,53 @@ test('a click between pages shows no skeleton', async ({ page }) => {
   await expect(page).toHaveURL(/\/home$/);
   expect(await page.evaluate(() => document.documentElement.dataset.sawSkeleton)).toBeUndefined();
 });
+
+// M18b (SPD-02 to SPD-04; AC-M18b-01 to -03): a New pop-up is on its page from the start. Its button and its closing
+// ask the server nothing; after a save it is gone as soon as the action has answered, with what it did at the foot of
+// the screen, and one page is loaded.
+test('New test opens and closes without the server, and a save does not wait', async ({ page }) => {
+  await signIn(page, 'faculty1@seed.example.test');
+  await page.goto('/tests');
+  await page.waitForLoadState('networkidle');
+  const asked: string[] = [];
+  // What the server is asked for a click; not a link's own loading ahead, which nobody waits for.
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    const ahead = 'next-router-segment-prefetch' in request.headers();
+    if (!pathname.startsWith('/_next/static/') && !ahead) asked.push(`${request.method()} ${pathname}`);
+  });
+  const dialog = page.getByRole('dialog', { name: 'New test' });
+
+  await page.getByRole('link', { name: 'New test' }).click();
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(/[?&]new=/);
+  // The next whole hour, by this browser's clock.
+  const opens = await dialog.getByLabel('Opens').inputValue();
+  expect(new Date(`${opens}+05:30`).getTime()).toBe(Math.ceil(Date.now() / 3_600_000) * 3_600_000);
+  // Back closes it and Forward opens it again, still without the server.
+  await page.goBack();
+  await expect(dialog).toBeHidden();
+  await page.goForward();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/tests$/);
+  expect(asked).toEqual([]);
+
+  await page.getByRole('link', { name: 'New test' }).click();
+  await dialog.getByLabel('Title').fill(`Speed ${Date.now()}`);
+  const pressed = Date.now();
+  await dialog.getByRole('button', { name: 'Create and add questions' }).click();
+  await expect(dialog).toBeHidden();
+  // At the foot of the screen, where it stays while the next page comes.
+  const foot = page.getByRole('region', { name: /^Notifications/ });
+  await expect(foot.getByText('Test created.', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/tests\/[a-f\d]{24}\/edit$/);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  // The pause of 1.6 s that every save had is gone.
+  expect(Date.now() - pressed).toBeLessThan(1_500);
+  // The action, then the builder's page: no request for the list in between.
+  await page.waitForLoadState('networkidle');
+  expect(asked.filter((line) => line === 'POST /tests')).toHaveLength(1);
+  expect(asked.filter((line) => line === 'GET /tests')).toEqual([]);
+});

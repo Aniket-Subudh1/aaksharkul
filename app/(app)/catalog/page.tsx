@@ -84,7 +84,7 @@ async function Catalog({ searchParams }: { searchParams: PageProps<'/catalog'>['
             openParam="course"
             action={saveCourse}
             submitLabel="Add course"
-            successMessage="Course added. Opening it…"
+            successMessage="Course added."
           >
             <CourseFields />
           </FormDialog>

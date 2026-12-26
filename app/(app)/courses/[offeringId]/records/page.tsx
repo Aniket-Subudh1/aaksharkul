@@ -9,6 +9,7 @@ import { NewAssessmentDialog } from '@/components/new-assessment-dialog';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { StudentList } from '@/components/assessment-lists';
+import { NewLink } from '@/components/new-link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { requireModule } from '@/lib/auth/modules';
@@ -43,7 +44,7 @@ async function Records({
   await connection();
   await requireModule('evaluation');
   const { offeringId } = await params;
-  const { page, q, new: open } = Search.parse(await searchParams);
+  const { page, q } = Search.parse(await searchParams);
   const classroom = await getClassroom(offeringId);
   const modules = (await requireViewer('member')).workspace?.modules ?? [];
   const base = `/courses/${offeringId}/records`;
@@ -95,14 +96,14 @@ async function Records({
           grid.canTeach && (
             <>
               <Button asChild variant="outline" size="sm">
-                <Link href={`${base}?${new URLSearchParams({ ...query, new: 'lab_record' })}`} scroll={false}>
+                <NewLink href={`${base}?${new URLSearchParams({ ...query, new: 'lab_record' })}`}>
                   <PlusIcon /> New lab record
-                </Link>
+                </NewLink>
               </Button>
               <Button asChild size="sm">
-                <Link href={`${base}?${new URLSearchParams({ ...query, new: 'learning_record' })}`} scroll={false}>
+                <NewLink href={`${base}?${new URLSearchParams({ ...query, new: 'learning_record' })}`}>
                   <PlusIcon /> New learning record
-                </Link>
+                </NewLink>
               </Button>
             </>
           )
@@ -159,15 +160,16 @@ async function Records({
           </ul>
         )}
       </Section>
-      {grid.canTeach && open && (
-        <NewAssessmentDialog
-          key={open}
-          offeringId={offeringId}
-          mode={open}
-          modules={modules}
-          theory={classroom.category === 'ugc' && classroom.credits.theory > 0}
-        />
-      )}
+      {grid.canTeach &&
+        RECORD_MODES.map((kind) => (
+          <NewAssessmentDialog
+            key={kind}
+            offeringId={offeringId}
+            mode={kind}
+            modules={modules}
+            theory={classroom.category === 'ugc' && classroom.credits.theory > 0}
+          />
+        ))}
     </>
   );
 }

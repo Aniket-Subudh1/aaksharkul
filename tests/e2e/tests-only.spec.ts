@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { choose } from './choose';
+import { said } from './said';
 import { signInWithCode, typePassword } from './sign-in';
 
 // M20b (J1, J4, J6, J7; AC-M20b-01, 02b, 03, 04, 09). The seed's Sunday Mock Tests runs only tests: faculty1 made it,
@@ -111,7 +112,7 @@ test('a wrong key put right marks everyone again and tells the student why; thei
   await fix.getByRole('button', { name: 'Next' }).click();
   await expect(fix.getByText('1 answer is marked again: 1 student gains marks, 0 lose some.')).toBeVisible();
   await fix.getByRole('button', { name: 'Mark everyone again' }).click();
-  await expect(teacher.getByText('Marking everyone again. Totals that change are updated in a minute.')).toBeVisible();
+  await said(fix, 'Marking everyone again. Totals that change are updated in a minute.');
 
   // The worker marks again and, the results being out, tells student01.
   const morning = await student(browser, 'student01@seed.example.test');

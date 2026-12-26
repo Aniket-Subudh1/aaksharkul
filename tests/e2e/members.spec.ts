@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { choose } from './choose';
 import { SCHOOL, signedInPage } from './sign-in';
+import { said } from './said';
 
 // M19 T8 (J2, J3, J4, J5): the admin of Demo University adds a teacher, who accepts and makes a test; writes a role of the
 // school's own; gives it to them in place of Teacher, with a last day, and they see only what it allows; then removes
@@ -68,7 +69,7 @@ test('an admin adds a teacher, writes a role, gives it to them and removes them'
   await box.fill(email);
   await choose(add, 'Role', 'Teacher');
   await add.getByRole('button', { name: 'Add people' }).click();
-  await expect(add.getByText('1 person added.')).toBeVisible();
+  await said(add, '1 person added.');
   const invited = await openPerson(admin, email, `new.teacher.${run}`);
   await expect(invited.getByText('Invited')).toBeVisible();
 
@@ -102,7 +103,7 @@ test('an admin adds a teacher, writes a role, gives it to them and removes them'
   await create.getByRole('checkbox', { name: 'Send a password reset link; give a new PIN' }).uncheck();
   await create.getByRole('checkbox', { name: 'See the activity log' }).check();
   await create.getByRole('button', { name: 'Create role' }).click();
-  await expect(create.getByText('Role created.')).toBeVisible();
+  await said(create, 'Role created.');
   await expect(create).toBeHidden();
 
   // J5: the role in place of Teacher; they see People and the log, and no longer the catalogue.
@@ -151,7 +152,7 @@ test('a student without an e-mail signs in with the slip the admin prints, and w
   await add.getByRole('radio', { name: 'With an ID and a PIN I give them' }).click();
   await add.getByLabel('Names').fill(`${run}-a, Tara ${run}\nUma ${run}`);
   await add.getByRole('button', { name: 'Make IDs and PINs' }).click();
-  await expect(add.getByText('2 people added. Print their slips now.')).toBeVisible();
+  await said(add, '2 people added. Print their slips now.');
   await expect(admin).toHaveURL(/\/people\/sheet$/);
   const slip = admin.getByRole('listitem').filter({ hasText: `Tara ${run}` });
   const pinOf = async () => (await slip.getByText(/^\d{3} \d{3}$/).textContent()) ?? '';
@@ -200,7 +201,7 @@ test('a student without an e-mail signs in with the slip the admin prints, and w
   await type.getByLabel(`Code sent to ${email}`).fill(subject.slice(0, 6));
   await type.getByRole('button', { name: 'Change e-mail' }).click();
   await expect(type).toBeHidden();
-  await expect(again.getByRole('listitem').filter({ hasText: 'E-mail' })).toContainText(email);
+  await expect(again.getByRole('listitem').filter({ hasText: /^E-mail/ })).toContainText(email);
 
   // WSP-17: or the school writes to an address they were given, and nothing changes before it is confirmed there.
   const uma = `uma.${run}@example.local`;

@@ -68,7 +68,7 @@ async function Programs({ searchParams }: { searchParams: PageProps<'/admin/prog
           description="You will continue on the programme page to add its courses, outcome titles and batches."
           action={saveProgram}
           submitLabel="Add programme"
-          successMessage="Programme added. Opening it…"
+          successMessage="Programme added."
         >
           <input type="hidden" name="status" value="active" />
           <Field name="name" label="Name">

@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, use, useCallback, useRef, useState, type ReactNode } from 'react';
+import { createContext, use, useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ActionForm, nextOf } from '@/components/action-form';
+import { ActionForm, messageOf, nextOf } from '@/components/action-form';
+import { useSaid } from '@/components/toaster';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -26,7 +27,6 @@ import { cn } from '@/lib/cn';
 import type { ActionResult } from '@/lib/errors';
 
 const SIZE = { default: 'sm:max-w-xl', wide: 'sm:max-w-3xl', full: 'sm:max-w-6xl' } as const;
-const SUCCESS_MS = 1600;
 // The design Aniket chose on 13 Oct 2026 ("A · Clean"): a header with a hairline under it, a body that scrolls on its
 // own, and a grey button bar that stays at the bottom. On phones the dialog is a full-width sheet from the bottom.
 const FRAME = cn(
@@ -116,7 +116,8 @@ export function FormDialog({
   onDiscard,
   children,
 }: {
-  // Absent for a dialog the page mounts only while `?new=<openParam>` is in the URL (a row menu's "Edit…" link).
+  // Absent for a dialog its address opens (`?new=<openParam>`): one the page holds from the start and a `NewLink` opens
+  // without asking the server (M18b), or one the page mounts only while the address says so (a row menu's "Edit…" link).
   trigger?: ReactNode;
   title: string;
   description?: string;
@@ -145,11 +146,18 @@ export function FormDialog({
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
+  const say = useSaid();
   const wanted = openParam !== undefined && params.get('new') === openParam;
   const [open, setOpen] = useState(wanted);
   const [pending, setPending] = useState(false);
-  const [done, setDone] = useState(false);
   const [step, setStep] = useState(1);
+  // The address came to name this dialog, or stopped: a `NewLink` or Back changed it without a new page.
+  const [was, setWas] = useState(wanted);
+  if (was !== wanted) {
+    setWas(wanted);
+    setOpen(wanted);
+    setStep(1);
+  }
   const [asking, setAsking] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
@@ -168,16 +176,51 @@ export function FormDialog({
   if (visit !== router.bfcacheId) {
     setVisit(router.bfcacheId);
     setOpen(wanted);
-    setDone(false);
   }
 
-  function close() {
-    setOpen(false);
-    if (openParam === undefined || params.get('new') !== openParam) return;
+  // The page's address without this dialog; null where the address did not open it.
+  function without(): string | null {
+    if (!wanted) return null;
     const rest = new URLSearchParams(params);
     rest.delete('new');
-    router.replace(rest.size ? `${pathname}?${rest}` : pathname, { scroll: false });
+    return rest.size ? `${pathname}?${rest}` : pathname;
   }
+  // Closed with nothing saved: the address is put right in the browser alone, and the server is not asked (M18b).
+  function close() {
+    setOpen(false);
+    const address = without();
+    if (address) window.history.replaceState(null, '', address);
+  }
+  // M18b (SPD-03): what the action answered, kept until the page behind this dialog shows what it changed. The dialog
+  // goes at that moment and not before: Next drops the page an action brought back when the address changes, or another
+  // page is asked for, while it is still on its way to the screen. What was done is said at the foot of the screen.
+  const saved = useRef<{ data: unknown } | null>(null);
+  const settle = useEffectEvent(() => {
+    const done = saved.current;
+    if (!done) return;
+    saved.current = null;
+    const next = onOpened || newWindow ? null : nextOf(done.data);
+    const address = without();
+    say(messageOf(done.data) ?? successMessage);
+    setOpen(false);
+    // Another page takes the place of this dialog's address, so Back does not open the dialog again.
+    if (next) return address ? router.replace(next) : router.push(next);
+    if (onOpened || newWindow) {
+      if (address) window.history.replaceState(null, '', address);
+      if (onOpened) onOpened();
+      else router.refresh();
+    } else if (address) {
+      // The page is read again at its own address: part of what an action brings back with its answer was read before
+      // the action wrote (who the viewer is, the workspace's settings), so a setting saved here would show its old value.
+      router.replace(address, { scroll: false });
+    }
+  });
+  useEffect(() => {
+    if (!pending) settle();
+  }, [pending]);
+  // A dialog its page shows only while something is left to finish (a code to type) goes with the page its action
+  // brought back: it says what was done as it goes.
+  useEffect(() => () => settle(), []);
 
   return (
     <Dialog
@@ -186,17 +229,16 @@ export function FormDialog({
         if (pending) return;
         if (!next) {
           const typed = before.current !== null && filledIn(body.current) !== before.current;
-          if (!done && (unsaved || typed)) return setAsking(true);
+          if (unsaved || typed) return setAsking(true);
           return close();
         }
-        setDone(false);
         setStep(1);
         setOpen(true);
       }}
     >
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
       <DialogContent
-        showCloseButton={!pending && !done}
+        showCloseButton={!pending}
         {...(description ? {} : { 'aria-describedby': undefined })}
         onOpenAutoFocus={() => {
           opener.current = document.activeElement;
@@ -209,9 +251,7 @@ export function FormDialog({
         }}
         className={cn(FRAME, SIZE[size])}
       >
-        <DialogHeader
-          className={cn('shrink-0 flex-row items-start gap-4 border-b px-6 py-5 pr-14 text-left', done && 'sr-only')}
-        >
+        <DialogHeader className="shrink-0 flex-row items-start gap-4 border-b px-6 py-5 pr-14 text-left">
           {icon && <span className="icon-chip size-11 [&_svg]:size-6">{icon}</span>}
           <div className="grid min-w-0 gap-1">
             <DialogTitle className="text-lg leading-snug">{title}</DialogTitle>
@@ -230,7 +270,7 @@ export function FormDialog({
           onDropCapture={noteBefore}
           className={BODY}
         >
-          {!done && preface && <div className="border-b px-6 py-4">{preface}</div>}
+          {preface && <div className="border-b px-6 py-4">{preface}</div>}
           {!action && (
             <div className="grid gap-5 px-6 pt-5 [&>*]:min-w-0">
               {children}
@@ -246,21 +286,13 @@ export function FormDialog({
               action={action}
               submitLabel={step < steps ? 'Next' : submitLabel}
               onNext={step < steps ? () => setStep(step + 1) : undefined}
-              successMessage={successMessage}
+              keepValues
               submitVariant={submitVariant}
               newWindow={newWindow}
-              replaceOnSuccess
               onPendingChange={setPending}
               onStep={setStep}
               onSuccess={(data) => {
-                setDone(true);
-                const next = nextOf(data);
-                setTimeout(() => {
-                  close();
-                  if (onOpened) onOpened();
-                  else if (newWindow) router.refresh();
-                  else if (next) router.push(next);
-                }, SUCCESS_MS);
+                saved.current = { data };
               }}
               secondary={
                 step > 1 ? (

@@ -5,8 +5,8 @@ import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { Input } from '@/components/ui/input';
+import { WindowFields } from '@/components/window-fields';
 import { modeOn } from '@/lib/domain/modules';
-import { istDayKey, istTimeOfDay } from '@/lib/domain/time';
 import { MODE_LABEL, PART_LABEL } from '@/lib/format';
 import { ASSESSMENT_MODES, COUNTS_TOWARD, type AssessmentMode, type CountsToward } from '@/lib/schemas/assessment';
 import type { ModuleKey } from '@/lib/schemas/modules';
@@ -50,12 +50,10 @@ export function CountsTowardField({ value }: { value: CountsToward | null }) {
   );
 }
 
-// What datetime-local shows for a time: its IST wall clock.
-export const istLocal = (date: Date) => `${istDayKey(date)}T${istTimeOfDay(date)}`;
-
-// M04 decision 2 (A-107): the type, a title and the window; the builder changes the rest. Opened from the URL
-// (`?new=<mode>`) on the Assessments and Records tabs, with that type chosen; without a course, on Tests (M04b, TP-02).
-// M20 (SMP-04): the types are those of the workspace's modules.
+// M04 decision 2 (A-107): the type, a title and the window; the builder changes the rest. Its page holds it from the
+// start, closed (M18b): the page's own button opens it without asking the server, and so does its address
+// (`?new=<mode>`), with that type chosen, on the Assessments and Records tabs and, without a course, on Tests (M04b,
+// TP-02). M20 (SMP-04): the types are those of the workspace's modules.
 export function NewAssessmentDialog({
   offeringId,
   mode,
@@ -69,9 +67,6 @@ export function NewAssessmentDialog({
   theory?: boolean;
 }) {
   const modes = ASSESSMENT_MODES.filter((value) => modeOn(value, modules));
-  // The next whole hour, and an hour later for a timed one or a week later for work done at home.
-  const opens = new Date(Math.ceil(new Date().getTime() / 3_600_000) * 3_600_000);
-  const closes = new Date(opens.getTime() + (mode === 'quiz' || mode === 'written_test' ? 3_600_000 : 7 * 86_400_000));
   return (
     <FormDialog
       openParam={mode}
@@ -80,7 +75,7 @@ export function NewAssessmentDialog({
       description="Pick the kind of work. You add the questions in the next step."
       action={offeringId ? createAssessment : createTest}
       submitLabel="Create and add questions"
-      successMessage="Created. Opening the builder…"
+      successMessage={offeringId ? 'Assessment created.' : 'Test created.'}
     >
       {offeringId && <input type="hidden" name="offeringId" value={offeringId} />}
       <Choice
@@ -93,14 +88,7 @@ export function NewAssessmentDialog({
         <Input name="title" required minLength={3} maxLength={160} placeholder="Quiz 2 · Arrays" />
       </Field>
       {theory && <CountsTowardField value={null} />}
-      <div role="group" aria-label="When it is open" className="grid gap-5 sm:grid-cols-2">
-        <Field name="opensAt" label="Opens">
-          <Input name="opensAt" type="datetime-local" required defaultValue={istLocal(opens)} />
-        </Field>
-        <Field name="closesAt" label="Closes">
-          <Input name="closesAt" type="datetime-local" required defaultValue={istLocal(closes)} />
-        </Field>
-      </div>
+      <WindowFields timed={mode === 'quiz' || mode === 'written_test'} />
       <p className="text-muted-foreground text-xs leading-relaxed">
         Times are Indian Standard Time. The time limit, attempts and shuffling start from the type’s usual settings;
         change them in the next step.

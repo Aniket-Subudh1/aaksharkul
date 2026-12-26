@@ -7,6 +7,7 @@ import { PlusIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { ProjectDialog } from './project-dialog';
 import { DataTable } from '@/components/data-table';
+import { NewLink } from '@/components/new-link';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -46,7 +47,7 @@ async function Projects({
   await requireModule('projects');
   cacheLife('screen');
   const { offeringId } = await params;
-  const { page, new: open } = Search.parse(await searchParams);
+  const { page } = Search.parse(await searchParams);
   const view = await listProjects(offeringId, page);
   const base = `/courses/${offeringId}/projects`;
   if (view.learn) {
@@ -109,9 +110,9 @@ async function Projects({
         action={
           view.canTeach && (
             <Button asChild size="sm">
-              <Link href={`${base}?new=project`} scroll={false}>
+              <NewLink href={`${base}?new=project`}>
                 <PlusIcon /> New project
-              </Link>
+              </NewLink>
             </Button>
           )
         }
@@ -226,7 +227,7 @@ async function Projects({
           empty={view.canTeach ? 'No projects yet. Make one with New project.' : 'No projects yet.'}
         />
       </Section>
-      {view.canTeach && open && <ProjectDialog key={open} offeringId={offeringId} openParam="project" view={view} />}
+      {view.canTeach && <ProjectDialog offeringId={offeringId} openParam="project" view={view} />}
     </>
   );
 }

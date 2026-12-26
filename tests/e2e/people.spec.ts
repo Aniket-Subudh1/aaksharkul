@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { signInWithPassword, typePassword } from './sign-in';
+import { said } from './said';
 
 // M03b T7, acceptance 9. Fixture users come from `npm run db:seed:e2e`. The student is dropped and added back,
 // so the class ends as it started.
@@ -45,7 +46,7 @@ test('a teacher drops a student from their side panel and adds them back by roll
   await box.press('Enter');
   await expect(dialog.getByText('2 in the list · 1 will be added')).toBeVisible();
   await dialog.getByRole('button', { name: 'Add 1 student' }).click();
-  await expect(dialog.getByText('1 student added.')).toBeVisible();
+  await said(dialog, '1 student added.');
   await expect(dialog).toBeHidden();
   await expect(row.getByText('Active', { exact: true })).toBeVisible();
 });

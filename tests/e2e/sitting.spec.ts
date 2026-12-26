@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { choose } from './choose';
+import { said } from './said';
 import { SCHOOL, idOf, signedInPage, signInWithId } from './sign-in';
 import { agreeAndStart, handIn, ready, startTest } from './take';
 
@@ -287,7 +288,7 @@ test('its teacher sees how many, gives minutes, writes to everyone and ends it; 
     }
     await dialog.getByLabel('Minutes', { exact: true }).fill(minutes);
     await dialog.getByRole('button', { name: 'Give minutes' }).click();
-    await expect(dialog.getByText(told)).toBeVisible();
+    await said(dialog, told);
     await expect(dialog).toBeHidden();
   };
   await give('Everyone', '20', 'Everyone has 20 more minutes.');

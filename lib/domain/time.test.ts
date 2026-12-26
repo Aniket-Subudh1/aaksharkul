@@ -3,6 +3,7 @@ import {
   classDates,
   istDateToDate,
   istDayKey,
+  istLocal,
   istMonth,
   istTimeOfDay,
   istWeekStart,
@@ -64,6 +65,13 @@ describe('istTimeOfDay', () => {
   it('gives the IST time for a time input', () => {
     expect(istTimeOfDay(new Date('2026-10-12T05:00:00.000Z'))).toBe('10:30');
     expect(istTimeOfDay(new Date('2026-10-12T18:45:00.000Z'))).toBe('00:15');
+  });
+});
+
+describe('istLocal', () => {
+  it('gives a date and time box its IST wall clock, over midnight and over the year', () => {
+    expect(istLocal(new Date('2026-10-12T05:00:00.000Z'))).toBe('2026-10-12T10:30');
+    expect(istLocal(new Date('2026-12-31T18:45:00.000Z'))).toBe('2027-01-01T00:15');
   });
 });
 

@@ -753,7 +753,7 @@ function QuizDialog({
       description="Students take it between lessons, and it is marked at once. You write its questions next."
       action={createQuizStep}
       submitLabel="Create quiz"
-      successMessage="Created. Opening it to add questions…"
+      successMessage="Quiz created."
     >
       <input type="hidden" name="offeringId" value={offeringId} />
       <Field name="title" label="Title">

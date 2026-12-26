@@ -10,6 +10,7 @@ import { NewAssessmentDialog } from '@/components/new-assessment-dialog';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { AssessmentMenu, ModeChip, STATE_LABEL, StudentList } from '@/components/assessment-lists';
+import { NewLink } from '@/components/new-link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { requireModule } from '@/lib/auth/modules';
@@ -54,6 +55,8 @@ async function Assessments({
   ]);
   const base = `/courses/${offeringId}/assessments`;
   const query = { ...(q ? { q } : {}), ...(mode ? { mode } : {}), ...(state ? { state } : {}) };
+  // The kind the New assessment dialog starts on: the address's, or the first this workspace has.
+  const kind = [open, ...ASSESSMENT_MODES].find((m) => m !== undefined && modeOn(m, modules));
   const filtered = Boolean(q || mode || state);
   const toolbar = (
     <FilterForm
@@ -112,9 +115,9 @@ async function Assessments({
         action={
           list.canTeach && (
             <Button asChild size="sm">
-              <Link href={`${base}?${new URLSearchParams({ ...query, new: 'quiz' })}`} scroll={false}>
+              <NewLink href={`${base}?${new URLSearchParams({ ...query, new: kind ?? 'quiz' })}`}>
                 <PlusIcon /> New assessment
-              </Link>
+              </NewLink>
             </Button>
           )
         }
@@ -122,11 +125,11 @@ async function Assessments({
         {toolbar}
         <TeacherTable list={list} offeringId={offeringId} page={page} query={query} filtered={filtered} />
       </Section>
-      {list.canTeach && open && modeOn(open, modules) && (
+      {list.canTeach && kind && (
         <NewAssessmentDialog
-          key={open}
+          key={kind}
           offeringId={offeringId}
-          mode={open}
+          mode={kind}
           modules={modules}
           theory={modules.includes('evaluation') && classroom.category === 'ugc' && classroom.credits.theory > 0}
         />

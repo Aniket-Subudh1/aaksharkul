@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import writeXlsxFile from 'write-excel-file/node';
 import { addressCode, signedInPage, signUpCode, typePassword } from './sign-in';
+import { said } from './said';
 
 // M20 (J1, J4; SMP-02, SMP-03, SMP-06): a teacher on their own goes from signing up to a published course with an
 // announcement. They are new, so no fixture account becomes an Owner (who is asked for a code at each new browser).
@@ -254,7 +255,7 @@ test('students come by e-mail, from a spreadsheet and by the join link; one fini
   await expect(add.getByText('Not a full e-mail address.', { exact: false })).toBeVisible();
   await add.getByRole('button', { name: 'Remove arjun@gmail' }).click();
   await add.getByRole('button', { name: 'Add 2 students' }).click();
-  await expect(add.getByText('2 students added.')).toBeVisible();
+  await said(add, '2 students added.');
   await expect(add).toBeHidden();
   const rows = page.getByRole('row').filter({ hasText: '@example.local' });
   await expect(rows).toHaveCount(2);
@@ -276,7 +277,7 @@ test('students come by e-mail, from a spreadsheet and by the join link; one fini
   await expect(add.getByText('2 are ready · 1 needs fixing')).toBeVisible();
   await expect(add.getByText('Row 3: “priya@” is not a full e-mail address.')).toBeVisible();
   await add.getByRole('button', { name: 'Add 2 students' }).click();
-  await expect(add.getByText('1 student added. 1 student was in this course already.')).toBeVisible();
+  await said(add, '1 student added. 1 student was in this course already.');
   await expect(add).toBeHidden();
   await expect(rows).toHaveCount(3);
 
@@ -602,18 +603,20 @@ test('a question under a lesson, a notice to a group, and the course and a test 
   const make = admin.getByRole('dialog', { name: 'New group' });
   await make.getByLabel('Name').fill(`Evening ${run}`);
   await make.getByRole('button', { name: 'Create group' }).click();
-  await expect(make.getByText(/Group created/)).toBeVisible();
-  await admin.keyboard.press('Escape');
+  await said(make, /Group created/);
+  await expect(make).toBeHidden();
   await admin.getByRole('link', { name: `Evening ${run}` }).click();
   await admin.getByRole('button', { name: 'Add students' }).click();
   const add = admin.getByRole('dialog', { name: `Add students to Evening ${run}` });
   await add.getByLabel('E-mail or ID').fill('student01@seed.example.test');
   await add.getByLabel('E-mail or ID').press('Enter');
   await add.getByRole('button', { name: 'Add students' }).click();
-  // "1 student added" shows for 1.6 s before the window closes, which a busy run can miss: the group's count holds.
   await expect(add).toBeHidden();
+  // The panel counts them; the list behind it is read once the panel is closed, as a person reads it.
+  const group = admin.getByRole('dialog', { name: `Evening ${run}` });
+  await expect(group.getByText('1 student', { exact: true })).toBeVisible();
+  await group.getByRole('button', { name: 'Close' }).click();
   await expect(admin.getByRole('row', { name: `Evening ${run} 1` })).toBeVisible();
-  await admin.keyboard.press('Escape');
 
   await admin.goto('/home');
   await admin.getByRole('button', { name: 'Post a notice' }).click();
@@ -623,7 +626,7 @@ test('a question under a lesson, a notice to a group, and the course and a test 
   await notice.getByLabel('Title').fill(`Lab moved ${run}`);
   await notice.locator('[contenteditable=true]').fill('The lab is in room 4 tomorrow.');
   await notice.getByRole('button', { name: 'Post notice' }).click();
-  await expect(notice.getByText(/Posted/)).toBeVisible();
+  await said(notice, /Posted/);
   await asker.goto('/home');
   await expect(asker.getByText(`Lab moved ${run}`)).toBeVisible();
   await other.goto('/home');

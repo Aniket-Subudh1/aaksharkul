@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
+import { said } from './said';
 import { newBrowserCode, typePassword } from './sign-in';
 
 const MAILPIT = 'http://localhost:8025';
@@ -178,7 +179,7 @@ test('changing the password and signing out everywhere end the other browser ses
   await password.getByLabel('New password', { exact: true }).fill('second-password-456');
   await password.getByLabel(/^Repeat/).fill('second-password-456');
   await password.getByRole('button', { name: 'Change password' }).click();
-  await expect(first.getByText('Your password has been changed.')).toBeVisible();
+  await said(password, 'Your password has been changed.');
   await second.goto('/profile');
   await expect(second).toHaveURL(/\/login$/);
 

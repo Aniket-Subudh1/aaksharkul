@@ -7,6 +7,7 @@ import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
+import { NewLink } from '@/components/new-link';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
@@ -55,7 +56,7 @@ const titleCell = (row: Row) => (
 // with their own place in each.
 async function SeriesListBody({ searchParams }: { searchParams: PageProps<'/tests/series'>['searchParams'] }) {
   await connection();
-  const { page, view, new: open } = Search.parse(await searchParams);
+  const { page, view } = Search.parse(await searchParams);
   const list = await listSeries(view ?? 'own', page);
   const query: Record<string, string> = view ? { view } : {};
   const picker = list.canCreate && (
@@ -86,9 +87,9 @@ async function SeriesListBody({ searchParams }: { searchParams: PageProps<'/test
           list.canCreate &&
           list.view === 'own' && (
             <Button asChild size="sm">
-              <Link href="/tests/series?new=series" scroll={false}>
+              <NewLink href="/tests/series?new=series">
                 <PlusIcon /> New series
-              </Link>
+              </NewLink>
             </Button>
           )
         }
@@ -154,7 +155,7 @@ async function SeriesListBody({ searchParams }: { searchParams: PageProps<'/test
           />
         )}
       </Section>
-      {open === 'series' && list.canCreate && (
+      {list.canCreate && list.view === 'own' && (
         <FormDialog
           openParam="series"
           icon={<PageIcon name="trophy" className="size-8" />}

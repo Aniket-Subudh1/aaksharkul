@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { typePassword } from './sign-in';
+import { said } from './said';
 
 // M01b T13. Fixture users and the course DEMO2101, which has no coordinator yet, come from `npm run db:seed:e2e`.
 
@@ -23,7 +24,7 @@ test('admin gives a course its coordinator, who completes it; other faculty only
   await coordinator.getByRole('combobox').fill('Pradeep');
   await coordinator.getByRole('button', { name: /Pradeep Sahoo/ }).click();
   await coordinator.getByRole('button', { name: 'Save coordinator' }).click();
-  await expect(coordinator.getByText('Coordinator saved.')).toBeVisible();
+  await said(coordinator, 'Coordinator saved.');
   await expect(page.getByText(/Coordinator: Pradeep Sahoo/)).toBeVisible();
 
   // CRS-07: the coordinator works through the readiness checklist.
@@ -41,7 +42,7 @@ test('admin gives a course its coordinator, who completes it; other faculty only
   await outcome.getByLabel('Outcome').fill(statement);
   await outcome.getByRole('checkbox', { name: 'create' }).check();
   await outcome.getByRole('button', { name: 'Add outcome' }).click();
-  await expect(outcome.getByText('Outcome added.')).toBeVisible();
+  await said(outcome, 'Outcome added.');
   await expect(page.getByText(statement)).toBeVisible();
 
   // AC-M01b-05: the grid is read until Edit mapping; a key press sets a level and the grid saves in one go.
@@ -51,7 +52,7 @@ test('admin gives a course its coordinator, who completes it; other faculty only
   await expect(mapping.getByRole('button', { name: `${code} to PO1: level 3` })).toBeVisible();
   await expect(mapping.getByText('1 change not saved yet')).toBeVisible();
   await mapping.getByRole('button', { name: 'Save mapping' }).click();
-  await expect(mapping.getByText('Mapping saved.')).toBeVisible();
+  await said(mapping, 'Mapping saved.');
   await expect(mapping).toBeHidden();
 
   // AC-M01b-04: another faculty member reads the course and cannot edit it.

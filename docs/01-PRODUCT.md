@@ -386,6 +386,7 @@ Built in this order (D11). Each milestone has its own file in `milestones/`.
 |---|---|---|
 | M19 | **Workspaces and roles** | Sign-up; a workspace in one step; memberships, presets and custom roles; every query scoped to its workspace; an address for each workspace where its students sign in; the superadmin console; the old customer's code and data gone |
 | M19b | **The edge and the bill** | The main site behind Cloudflare; scripts, styles and the large files of the live room from the CDN; files on R2; a copy of the database every six hours; lighter pages; the server as scripts |
+| M18b | **Every action fast** | The app's pages straight from the server (D32); pop-ups that open and close without asking the server; no pause after a save; a click's Redis beside the server |
 | M20 | **Simple course and modules** | The module registry gating menus, tabs, forms, settings and jobs; a course from one field and a checklist; announcements and notices; questions under a lesson; quizzes as steps in a course; the workspace's brand; plain words by kind |
 | M20b | **Tests on their own** | A workspace with only tests, or only courses; tests for chosen people and groups; helpers and a shared question bank; a wrong answer put right; 200 questions; a second chance; test series |
 | M20c | **Sittings at the edge** | An objective test is started, answered and handed in on Cloudflare, with our server and the database out of the way; 50,000 starts in one second |
@@ -452,6 +453,18 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | EDG-08 | The server is set up, doubled and deployed from scripts in the repository, and a deploy fails no request | Must |
 | EDG-09 | An alert when the site is down, and when the database reaches 70 % of its plan's size or speed | Should |
 | EDG-10 | Database operations a page are counted and cut; indexes no query uses are removed. Compressing traffic to the database was measured and left off (M19b §8.3) | Should |
+
+### 12.1c Every action fast (M18b)
+
+| ID | Requirement | Priority |
+|---|---|---|
+| SPD-01 | The app's pages reach a visitor straight from the server (D32) | Must |
+| SPD-02 | A **New** button on the page that holds its pop-up opens it without asking the server; the pop-up's address still opens it on arrival | Must |
+| SPD-03 | After a save a pop-up closes at once, with its short message at the foot of the screen, and a create loads one page | Must |
+| SPD-04 | Closing a pop-up without saving asks the server nothing | Should |
+| SPD-05 | What a click needs of Redis (rate limits, cache marks, spent links, the app's sign-outs) is kept beside the server; the queues stay where they are | Must |
+| SPD-06 | A teacher's page waits two seconds at most for a room's counts from the edge service | Should |
+| SPD-07 | The common actions are measured by one script, before and after | Should |
 
 ### 12.2 Simple course and modules (M20)
 

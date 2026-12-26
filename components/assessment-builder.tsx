@@ -59,7 +59,7 @@ import { DialogStep, FormDialog } from '@/components/form-dialog';
 import { InviteToTest } from '@/components/invite-to-test';
 import { MoreOptions } from '@/components/more-options';
 import { MoreRows } from '@/components/more-rows';
-import { CountsTowardField, istLocal } from '@/components/new-assessment-dialog';
+import { CountsTowardField } from '@/components/new-assessment-dialog';
 import { NumberInput } from '@/components/number-input';
 import { PeoplePicker } from '@/components/people-picker';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
@@ -85,6 +85,7 @@ import { listChances, namedPeople, whoTakes, type WhoTakes } from '@/lib/data/te
 import { correctionKinds } from '@/lib/domain/corrections';
 import { PAPERS_CAP } from '@/lib/domain/papers';
 import { plainText } from '@/lib/domain/rich-text';
+import { istLocal } from '@/lib/domain/time';
 import {
   formatDateTime,
   formatDuration,

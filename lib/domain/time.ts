@@ -25,6 +25,9 @@ export function istTimeOfDay(date: Date): string {
   return new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(11, 16);
 }
 
+// What a `datetime-local` box shows for a time: its IST wall clock.
+export const istLocal = (date: Date) => `${istDayKey(date)}T${istTimeOfDay(date)}`;
+
 const DAY_MS = 86_400_000;
 
 // M20b (TST-08): from six in the evening, India's time, the day that follows there, from its midnight to the next:

@@ -25,6 +25,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. T8: the server knows Cloudflare (25 Dec 2026) and answers only Cloudflare (26 Dec). T8 was finished on 27 Dec 2026 (static files from one host, a deploy that clears the cache, the cache rule), and the same day the owner took the app's pages off Cloudflare again (D32: 0.5 s a click through it from his line, 0.06 s straight). Left: T11 (the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
+| M18b Every action fast | In progress | Asked for and planned on 27 Dec 2026 (D32). T1, the route, done the same day: a click from the owner's line takes 0.06 s where it took 0.5 s. T2 to T4 built and checked on 27 Dec (the three entries at the end of this file); they go live with the next deploy |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
@@ -3002,3 +3003,43 @@ Asked by Aniket: "check why everything loads so slow … when i click on add tes
 - After the records were changed: the main site, `www.` and two schools resolve to the server at Cloudflare's own name server; asked straight, each answers with a trusted certificate and no header of Cloudflare's. By the headers of this test's own three requests on the server: the visitor's real address and the right host, also with a faked `CF-Connecting-IP`, `X-Forwarded-For` and `X-Forwarded-Host`. 150 requests → all answered.
 - From the laptop, once its own name cache had the new address: six requests on one connection → 0.16 s, then 0.05 to 0.07 s; a school's the same. In Chromium the sign-in page, loaded from nothing: 0.63 s on the main site and 0.70 s on a school's address, every file answered, none through Cloudflare.
 
+
+### 2026-12-27 · M18b T2 and T4, pop-ups without a trip and saves without a pause · Claude Code
+
+The app's part of the plan the owner approved on 27 Dec ("speed up each and everything … plan fix it and deploy everything"). T3, the server's part, is the next entry.
+
+**Measured** (`tests/load/clicks.mjs`: a production build on this laptop, 100 ms added to every request, a teacher on Tests)
+
+| Click | Before | After |
+|---|---|---|
+| **New test**, until the pop-up shows | 1 request, 291 ms | no request, 78 to 86 ms |
+| Closing it | 1 request | no request |
+| **Create test**, until the builder shows | 3 requests, 2,274 ms | 2 requests, 583 to 594 ms |
+
+**Created**
+- `components/new-link.tsx` (`NewLink`), `components/window-fields.tsx` (`WindowFields`), `tests/e2e/said.ts`, `tests/load/clicks.mjs`, `docs/milestones/M18b-speed.md`.
+- Changed: `components/form-dialog.tsx`, `action-form.tsx` (`messageOf` exported), `toaster.tsx` (`useSaid`), `new-assessment-dialog.tsx`, `new-course-dialog.tsx`, `assessment-builder.tsx`; `lib/domain/time.ts` and its test (`istLocal` moved here); the pages `/tests`, `/tests/series`, a course's Assessments, Records, Projects and Lessons, `/catalog`, `/admin/programs`; `tests/e2e/navigation.spec.ts` and ten other specs (their steps that read a pop-up's message); 00, 01 (§12.1c, the milestone row), 02 §6.1, 03 §6.4.
+- What changed for a person: **New test**, **New assessment**, **New series**, **New project** and a new record open and close at once; every pop-up closes as its save is answered, with what was done said at the foot of the screen for four seconds; the 1.6 s every save waited is gone.
+
+**Found on the way, and kept in the code's comments and M18b §5**
+- Next throws away the page a Server Action brings back if the address changes, or another page is asked for, before that page is on the screen, and then asks for it again. So a pop-up closes as the page shows the answer, not an instant sooner.
+- Part of what an action brings back was read before the action wrote: the viewer and the workspace's settings are read once a request. A pop-up its address opened, on a page the app stays on, therefore reads the page again at its own address, as it did before this milestone. A pop-up a button opens trusts the action's answer, also as before; a setting changed that way would show its old value until the next page (none found; not looked for on every screen).
+- A pop-up the page shows only while something is left to finish (the code for a new e-mail) is gone with the page its action brings: it says its message as it goes.
+
+**Not done**
+- The second pass, for the owner to ask for (M18b §3, out): pop-ups a row opens, a spinner on every button, settings saves that render the whole page, a room's counts without a wait.
+- People's own search (the people picker) is a Server Action, so each search renders the page again on the server. Seen on the catalogue's coordinator pop-up; not changed.
+
+**Assumptions**
+- The message at the foot of the screen is the toaster that already offered Undo there (UX-26, UX-27): no new look. Screenshots are with the owner.
+- A pop-up's own words inside it after a save are gone with the wait; twenty steps of the browser tests that read them there read them at the foot of the screen (`said`).
+
+**Open questions** — none.
+
+**Verification**
+- `npm run check` → exit 0: no lint error (two warnings, both in files this work does not touch), types, 1,262 unit tests. A worked example for `istLocal` was added after it: `lib/domain/time.test.ts` → 30 passed, and the types again.
+- The whole browser suite on the final code, on a newly seeded local database: 66 of 69 passed in 31 minutes. The three: the live class (no video server on this laptop, as in every run here); the group step of `simple-course.spec.ts`, which read the list's row behind the open side panel (changed to read the panel's count, close it and read the row; run again alone with the notice step that follows it → passed); the teacher's Home on a phone at 2.0 screens (UX-22; the next entry but one says why it is left).
+- `navigation.spec.ts`, "New test opens and closes without the server, and a save does not wait" → passed: no request to open, to close, on Back or Forward; one page after the create; the message at the foot of the screen.
+- Three faults found in earlier builds of the same night, each seen and then seen gone: with the pop-up closed before the page was shown, the page was asked for a second time (`clicks.mjs`); with the address only put right after a save, **What you do here** showed its old value (`tests-only.spec.ts`); with a pop-up that leaves with its page never told that its save was answered, a new teacher's first course did not open (`simple-course.spec.ts`).
+- `tests/load/clicks.mjs`, three runs each: the table above (the first figure of each range is the fastest run).
+- Not checked: any browser but Chromium; a real phone. The owner's own clicks on the live site are the last check, after the deploy.

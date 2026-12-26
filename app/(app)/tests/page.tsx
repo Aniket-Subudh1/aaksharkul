@@ -8,6 +8,7 @@ import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { NewAssessmentDialog } from '@/components/new-assessment-dialog';
+import { NewLink } from '@/components/new-link';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { Badge } from '@/components/ui/badge';
@@ -45,6 +46,8 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
   const modules = (await requireViewer('member')).workspace?.modules ?? [];
   const { page, view, q, mode, state, new: open, whose } = Search.parse(await searchParams);
   const list = await listTests(view ?? 'own', { q, mode, state, whose }, page);
+  // The kind the New test dialog starts on: the address's, or the first this workspace has.
+  const kind = [open, ...ASSESSMENT_MODES].find((m) => m !== undefined && modeOn(m, modules));
   const query = {
     ...(view ? { view } : {}),
     ...(q ? { q } : {}),
@@ -106,9 +109,9 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
               </Link>
             </Button>
             <Button asChild size="sm">
-              <Link href={`/tests?${new URLSearchParams({ ...query, new: 'quiz' })}`} scroll={false}>
+              <NewLink href={`/tests?${new URLSearchParams({ ...query, new: kind ?? 'quiz' })}`}>
                 <PlusIcon /> New test
-              </Link>
+              </NewLink>
             </Button>
           </>
         }
@@ -154,9 +157,7 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
         </FilterForm>
         <OwnTable list={list} page={page} query={query} filtered={filtered} />
       </Section>
-      {open && modeOn(open, modules) && (
-        <NewAssessmentDialog key={open} offeringId={null} mode={open} modules={modules} />
-      )}
+      {kind && <NewAssessmentDialog key={kind} offeringId={null} mode={kind} modules={modules} />}
     </>
   );
 }

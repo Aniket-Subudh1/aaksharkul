@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { signedInPage } from './sign-in';
+import { said } from './said';
 
 // M02 T11, M03b T2 and T4. Fixture users come from `npm run db:seed:e2e` and share E2E_PASSWORD; storage is RustFS and
 // mail is Mailpit from the compose stack, and Playwright starts the worker that transcodes and sends the email.
@@ -148,7 +149,7 @@ test('the course plan is written, its sessions added, edited and deleted, and pu
   await faculty.keyboard.press('ControlOrMeta+a');
   await faculty.keyboard.type(`Two lectures and one lab each week (run ${run}).`);
   await planDialog.getByRole('button', { name: 'Save changes' }).click();
-  await expect(planDialog.getByText('Plan saved.')).toBeVisible();
+  await said(planDialog, 'Plan saved.');
   await expect(planDialog).toBeHidden();
 
   // AC-M01b-09: the catalogue course's session plan, dated on Mondays, Wednesdays and Fridays.
@@ -161,7 +162,7 @@ test('the course plan is written, its sessions added, edited and deleted, and pu
   const replace = fill.getByRole('checkbox', { name: /^Replace the/ });
   if (await replace.count()) await replace.check();
   await fill.getByRole('button', { name: 'Fill sessions' }).click();
-  await expect(fill.getByText('Sessions filled.')).toBeVisible();
+  await said(fill, 'Sessions filled.');
   await expect(fill).toBeHidden();
   await expect(faculty.getByText('Structure of a C program').first()).toBeVisible();
 
