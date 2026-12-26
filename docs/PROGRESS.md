@@ -24,7 +24,7 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
-| M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. T8: the server knows Cloudflare (25 Dec 2026) and answers only Cloudflare (26 Dec). Left of T8: static files from one host, a token on the server that may clear the cache, and the cache rule (M19b §13). Left besides: T11 (the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
+| M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. T8: the server knows Cloudflare (25 Dec 2026) and answers only Cloudflare (26 Dec). T8 was finished on 27 Dec 2026: static files from one host, a deploy that clears the cache, and the cache rule. Left: T11 (the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night; the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
@@ -2938,4 +2938,28 @@ GitHub's browser suite failed for `0012f20` (verify and integration passed), as 
 - `npx playwright test`, whole, on a fresh database → 65 passed, 3 failed (the three above), in 32.6 minutes.
 - After the change, on a fresh database and build: `tests/e2e/edge.spec.ts` and `tests/e2e/simple-course.spec.ts` → 10 passed.
 - Before the next deploy: `npm run check` → lint and types clean, 1,261 unit tests passed.
+
+### 2026-12-27 · M19b/T8, the cache rule is on · Claude Code
+
+The last of T8. Asked by Aniket ("done whats next"); the push was allowed by him, and the rule is his click: no token here may read or write cache rules.
+
+**Created**
+- Deployed `232fcba` at 00:31: every frame carries the tag a deploy clears.
+- In Cloudflare, by the owner: the one cache rule of M19b §8.1, "Follow the app's headers" (all incoming requests; eligible for cache; Edge TTL "Use cache-control header if present, bypass cache if not").
+- Changed: M19b §13, this file.
+
+**Found**
+- Cloudflare keeps a copy in each of its data centres. The laptop's requests end in Paris and in Marseille by turns, so two requests one after the other may both be answered `MISS`.
+- The dashboard's Tiered Cache page warns that Cache Reserve is used without Tiered Cache. Tiered Cache is off (read through the API); whether Cache Reserve is on cannot be read with the tokens here. Cache Reserve is charged by use and nothing of ours needs it; Smart Tiered Cache is on every plan without charge (Cloudflare's pages, read 27 Dec 2026). Told to the owner.
+
+**Not done** — That a test is started from Cloudflare's copy of `/take` while our server is stopped (AC-M20c-08 on the live site): the live server is not stopped for a test. T11 and the rest of M19b as in the table above.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+- The deploy's log: `deploying 232fcba (running 6d89a4d)`, the edge `"result":"cleared"`, `deployed 232fcba`; the processes up since without a restart or an error; the pages and their files as after the deploy before.
+- With the rule, on the live site: `/take` asked five times on one connection → kept (`HIT`) on the main site, and `MISS` then four times `HIT` on a school's address. The sign-in page and `/api/health` → `BYPASS`. In Chromium, the four frames the sign-in page loads ahead (`/signup`, `/forgot-password`) → `MISS` on a first visit and `HIT` on the second, none with a cookie; nothing private and nothing with a cookie was kept.
+- A clearing by the tag `deploy` with the server's token, as a deploy makes it → accepted; on the next visit the frames were `MISS` again and then kept, and `/take` likewise.
 
