@@ -342,9 +342,15 @@ test('students come by e-mail, from a spreadsheet and by the join link; one fini
   await visitor.getByRole('button', { name: 'Review answers' }).click();
   await visitor.getByRole('button', { name: 'Hand in now' }).click();
   await visitor.getByRole('alertdialog').getByRole('button', { name: 'Hand in' }).click();
-  await expect(visitor.getByText('Your answers are handed in.', { exact: false })).toBeVisible();
-  await visitor.goto(new URL(course, url).href);
-  await expect(visitor.getByText('You finished this course on', { exact: false })).toBeVisible();
+  // A quiz with a time limit is taken at the edge (M20c), which says when it was handed in.
+  await expect(
+    visitor.getByText(/^(Handed in at |Your answers are handed in\.)/).filter({ visible: true }),
+  ).toBeVisible();
+  // The worker brings such a hand-in in some seconds later, and with it the course is finished.
+  await expect(async () => {
+    await visitor.goto(new URL(course, url).href);
+    await expect(visitor.getByText('You finished this course on', { exact: false })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 45_000 });
 
   // Opened again, the link leads into the course.
   await visitor.goto(url);

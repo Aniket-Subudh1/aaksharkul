@@ -2917,3 +2917,25 @@ Asked by Aniket: "done whats next"; the push was allowed by him. The last of T8 
 - `tests/e2e/edge.spec.ts` on a build with the change → 3 passed. On a build without it → failed, naming the frames that carried no tag (`/tests /_tree`, `/courses /_tree`, `/catalog /_tree` and more).
 - `npx tsc --noEmit`, `npx eslint` and `npx prettier --check` on the changed files → clean.
 
+### 2026-12-27 · M20c, the browser suite whole · Claude Code
+
+GitHub's browser suite failed for `0012f20` (verify and integration passed), as it had since 20 Dec. Its report cannot be read without signing in to GitHub, so the suite was run whole on the laptop.
+
+**Created** — Changed: `tests/e2e/simple-course.spec.ts` (a quiz with a time limit is taken at the edge: its page says when it was handed in, and the course is finished once the worker has brought the hand-in in); this file.
+
+**Found**
+- `simple-course.spec.ts`, "… one finishes the course …", expected the words of a hand-in through our server. Since T6 that quiz is taken at the edge, and it was handed in rightly ("Handed in at 11:48 PM."). The test was not among those run for T6 and T7.
+- `ux.spec.ts` for a teacher: with a hand-in to mark in the database, the marking page stands open for writing (UX-01: the marks and the comment of each question) and is 2.0 to 2.2 screens tall (UX-22); a teacher's Home on a phone is 2.0 screens tall. Noted first on 25 Dec (T6) and older than M20c.
+- `live.spec.ts` fails on the laptop, which runs no LiveKit; GitHub starts one for its run.
+
+**Not done** — The marking page and a teacher's Home on a phone (UX-01, UX-22). Until they are put right the browser suite fails on GitHub.
+
+**Assumptions** — What fails on GitHub is taken to be the two that fail here with a cause in the code; its own report was not read.
+
+**Open questions** — none.
+
+**Verification**
+- `npx playwright test`, whole, on a fresh database → 65 passed, 3 failed (the three above), in 32.6 minutes.
+- After the change, on a fresh database and build: `tests/e2e/edge.spec.ts` and `tests/e2e/simple-course.spec.ts` → 10 passed.
+- Before the next deploy: `npm run check` → lint and types clean, 1,261 unit tests passed.
+
