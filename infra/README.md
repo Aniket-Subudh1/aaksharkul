@@ -87,7 +87,7 @@ EGRESS_CONFIG_FILE=/etc/egress/egress.yaml -v /etc/livekit/egress.yaml:/etc/egre
 
 ## The edge service
 
-`edge/` runs on Cloudflare, not on a server: a test while it is taken (M20c). It is not deployed yet. What it needs, once
+`edge/` runs on Cloudflare, not on a server: a test while it is taken (M20c). Deployed since 26 Dec 2026. What it needs, once
 for each environment, so that two never take each other's hand-ins; from the laptop, with `CLOUDFLARE_API_TOKEN` (Workers
 Scripts: Edit, Queues: Edit, Workers R2 Storage: Edit for the bucket's binding) and `CLOUDFLARE_ACCOUNT_ID` in the
 environment:
@@ -100,12 +100,16 @@ environment:
    default is a few. Its sheet stays in the bucket.
 3. The service: `npx wrangler deploy --config edge/wrangler.jsonc`, with the address of the main site as its route and,
    as its bucket (`SHEETS`), the server's own `S3_BUCKET`: the server puts the papers there and reads the sheets.
+   A token without Zone: Workers Routes Edit uploads the service and is refused the route: add it by hand then, in the
+   dashboard under Workers & Pages → the service → Settings → Domains & Routes (`<the main site>/sit/*`).
 4. The key it shares with our server, 32 characters or more, typed or piped and never printed: `npx wrangler secret put
    EDGE_TICKET_KEY --config edge/wrangler.jsonc`. For some seconds after it is set, a call may still be refused.
    The attempts' ids and the papers' locks are worked out from it, and a paper already packed is not locked again by
    itself. So change it, in both places, only while no published test is open, still to open, or waiting for hand-ins.
 5. In the server's `app.env`: `EDGE_URL`, `EDGE_TICKET_KEY`, `EDGE_QUEUE_ID` (the id, not the name), and
-   `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` there needs Queues: Edit and nothing else of the three.
+   `CLOUDFLARE_ACCOUNT_ID`; `CLOUDFLARE_API_TOKEN` there needs Queues: Edit and nothing else of the three. Then the
+   worker and each web process are restarted in turn. With `CLOUDFLARE_ZONE_ID` set as well, the same token must be
+   allowed to clear the cache (Zone: Cache Purge), or every clearing fails.
 
 **A copy for a load run** (`tests/load/exam-start.js`) is the same steps with other names: a queue, a bucket and a key of
 its own, and a copy of `edge/wrangler.jsonc` in the git-ignored `edge/.wrangler/` with those names, `workers_dev` on and

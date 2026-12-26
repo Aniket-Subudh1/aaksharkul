@@ -310,6 +310,8 @@ The cost of a sitting is measured (T0, and T8 with 5,000 students: ₹0.0070); w
 3. On the test server first, with the seeded tests; then the load proof; then every new objective test.
 4. Tests in progress when the service is first deployed finish on the old path.
 
+**As done, 26 Dec 2026.** The service answers on the main site's `/sit/*`, with the queue `aaksharkul-hand-ins` and the server's own bucket, and the main server has known of it since 23:29 that night. The load proof was run once before (§12); its run again waits for the 50,000 (Q13). A test published or changed from then on is packed; the owner walks §17 with one small test.
+
 ## 14. Tasks
 
 | # | Task | Files | Done when | Commit |
@@ -381,7 +383,7 @@ The cost of a sitting is measured (T0, and T8 with 5,000 students: ₹0.0070); w
 | Q4 | The words of the save line and "Ready on this phone." | @owner | Settled 25 Dec 2026 with the plan of T6: as written in J1 | — |
 | Q5 | How long the service keeps a sheet after the hand-in | @owner | 30 days. Settled 25 Dec 2026 | — |
 | Q6 | ₹0.01 is the mark for a sitting of 60 saves. A test may hold 200 questions (M20b), and 200 saves cost about ₹0.02 | @owner | Keep the mark for 60 saves; a longer test costs in proportion, about ₹100 for 5,000 students with 200 saves each | T8 |
-| Q7 | `/sit/*` is on the main site's host, whose traffic goes through Cloudflare only once M19b T8 is done | @owner | T6 and T7 are built and tested on Cloudflare's local runtime; M19b T8 comes before the service goes live | Going live |
+| Q7 | `/sit/*` is on the main site's host, whose traffic goes through Cloudflare only once M19b T8 is done | @owner | T6 and T7 are built and tested on Cloudflare's local runtime; M19b T8 comes before the service goes live. Settled 26 Dec 2026: the main server answers only Cloudflare since that night | — |
 | Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |
 | Q10 | EXM-05 said each hand-in "is in the activity log". Today's start and hand-in write no row there. Write one for each hand-in? | @owner | Settled 25 Dec 2026: no. 50,000 rows for one big test, on a database we mean to keep small (D26). The attempt says when it was started and handed in and by whom it was ended, and the sealed sheet in R2 proves it | — |
 | Q11 | What does the student app do with a test taken at the edge, until its maintainer updates it? | @owner | Settled 25 Dec 2026: it says "Take this test in your browser", with the address | — |
