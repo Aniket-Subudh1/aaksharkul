@@ -25,7 +25,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. T8: the server knows Cloudflare (25 Dec 2026) and answers only Cloudflare (26 Dec). T8 was finished on 27 Dec 2026 (static files from one host, a deploy that clears the cache, the cache rule), and the same day the owner took the app's pages off Cloudflare again (D32: 0.5 s a click through it from his line, 0.06 s straight). Left: T11 (the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
-| M18b Every action fast | In progress | Asked for and planned on 27 Dec 2026 (D32). T1, the route, done the same day: a click from the owner's line takes 0.06 s where it took 0.5 s. T2 to T4 built and checked on 27 Dec (the three entries at the end of this file); they go live with the next deploy |
+| M18b Every action fast | Done | Asked for and planned on 27 Dec 2026 (D32) and live the same day: the route (a click from the owner's line 0.06 s where it took 0.5 s), pop-ups without a trip, saves without a pause, a click's Redis beside the server. Left: the owner's own clicks, and the second pass if he asks for it (M18b §3) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
@@ -3095,3 +3095,24 @@ Asked by Aniket on 27 Dec, as what comes after the speed work: "Marking page, th
 - In the whole browser suite of the entry before the last: the walk of a head of department passed; the teacher's found only Home's two (`/home`, `/home?day`); the specs that mark hand-ins (`assessments`, `code`, `proctoring`, `results`, `sitting`, `tests`, `tests-only`) passed.
 - `npm run check` → exit 0.
 - Not checked: a mark the server refuses inside a fold, by hand.
+
+### 2026-12-27 · M18b and the marking page are live · Claude Code
+
+Asked by Aniket: "plan fix it and deploy everything". The push was allowed at 04:07.
+
+**Created** — nothing in the code. On the main server, before the push: `REDIS_FAST_URL` names the server's own Redis (its database 2; it listens on the server only, keeps to disk and starts with the server), and `NEXT_PUBLIC_ASSET_URL` and `CLOUDFLARE_ZONE_ID` are out (D32); the settings before are `app.env.before-speed`. Valkey held no sign-out, spent link or count to copy, before the deploy or after it.
+
+**Not done**
+- The owner's own clicks on the live site.
+- UX Q1 (the teacher's Home on a phone) and M18b's second pass.
+
+**Assumptions** — none.
+
+**Open questions** — UX Q1.
+
+**Verification**
+- Before the push, on the committed code: `npm run check` → exit 0, 1,263 unit tests; `npm run build` → exit 0; `npm run test:integration` → 67 files, 763 passed.
+- The deploy's log: `deploying 225a378 (running 232fcba)`, then `deployed 225a378` fourteen minutes after the push (3.9 minutes compiling and 6.4 on the types, on the server); "edge not set up: nothing cleared", as meant with the zone's id out.
+- After it: both web processes and the worker active, each started once, no error in their logs; `/api/health` → ok, `redis` 15 ms, `nearRedis` 2 ms; the sign-in page of the main site and of a school → 200, their 19 and 20 files all answered by the page's own host; `/take` → 200; the test service refuses a stranger (403); live classes answer.
+- From the owner's laptop: the sign-in page in 0.30 s on a new connection, then 0.13 and 0.10 s; `/take` in 0.08 s.
+- Not checked: a signed-in click on the live site, since nothing is run against live data.
