@@ -2876,3 +2876,19 @@ Asked by Aniket: "do everything yourself you have all access", after the steps o
 - After the restart: the worker and both web processes active, no error in the worker's log; `/api/health`, `/login` and `/take` answer 200 on the main site and on a school's address.
 - `.env.local` alone: the settings are read, with the edge on (`npx tsx --env-file=.env.local …`); `npm run check:bundle` → clean.
 
+### 2026-12-26 · M19b/T8, the server may clear the cache · Claude Code
+
+Asked by Aniket: "done whats next", after he gave the server's token the right to clear the cache as well.
+
+**Created** — On the main server: `NEXT_PUBLIC_ASSET_URL` and `CLOUDFLARE_ZONE_ID` in `app.env`, with the one before kept as `app.env.before-cache`. Nothing was restarted: both are read at the next deploy, the first when the app is built. This file.
+
+**Not done**
+- The deploy that makes them count, and after it the cache rule (M19b §8.1), which is the owner's click.
+- GitHub's browser suite failed for `0012f20`, as it had for the commits of 20 Dec; verify and integration passed. Its report cannot be read from here without signing in to GitHub, so the suite is run on the laptop to find what fails.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification** — From the server, with its own token: Cloudflare accepts a clearing by tag.
+
