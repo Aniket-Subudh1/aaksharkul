@@ -161,7 +161,7 @@ Both run from `infra/` timers on the server (`aaksharkul-copy.timer` every six h
 Caddy, in two steps, for the main site and the addresses alike (since 18 Dec 2026 the addresses are one level under the domain, and `www.` and `*.` are proxied):
 
 1. **It knows Cloudflare** (done 25 Dec 2026). `CF-Connecting-IP` is believed only from Cloudflare's published ranges (written in `infra/caddy.json`); from anyone else the visitor is the one who connected. `X-Forwarded-For`, `-Host` and `-Proto` are written new for the app, whatever was sent: once a proxy is trusted, Caddy would pass on the host a client claims, and the app reads its workspace from it. Nobody is refused, so it is right with the main site's record proxied or not.
-2. **It answers only Cloudflare**, with one origin certificate for the domain and `*.`. After the main site's record is proxied, never before: a browser that comes straight would be refused, and does not trust that certificate. One certificate also ends the wait, and Let's Encrypt's weekly limit, for each new address.
+2. **It answers only Cloudflare** (done 26 Dec 2026), with one origin certificate for the domain and `*.`: whoever comes from elsewhere is answered 403. After the main site's record is proxied, never before: a browser that comes straight would be refused, and does not trust that certificate. One certificate also ends the wait, and Let's Encrypt's weekly limit, for each new address.
 
 ## 9. Integrations
 
@@ -195,7 +195,7 @@ None: no mark, attendance or money is touched.
 ## 13. Migration and rollout
 
 1. T0 to T7 change code and scripts; nothing on the server moves.
-2. T8 (Cloudflare in front), in this order, since another one takes the site down: the server knows Cloudflare (§8.6, step 1); in Cloudflare the encryption mode **Full (strict)**, **Email Address Obfuscation** off (it rewrites the page's HTML, which React then finds changed) and **Browser Cache TTL** at **Respect Existing Headers**; the main site's record proxied; the server answers only Cloudflare (step 2); static files from one host (`NEXT_PUBLIC_ASSET_URL`), a token that may clear the cache, and the cache rule. `live.` and `turn.` stay "DNS only". Until step 2 turning the proxy off undoes it; after it, the server's earlier settings are put back first.
+2. T8 (Cloudflare in front), in this order, since another one takes the site down: the server knows Cloudflare (§8.6, step 1); in Cloudflare the encryption mode **Full (strict)**, **Email Address Obfuscation** off (it rewrites the page's HTML, which React then finds changed) and **Browser Cache TTL** at **Respect Existing Headers**; the main site's record proxied; the server answers only Cloudflare (step 2); static files from one host (`NEXT_PUBLIC_ASSET_URL`), a token that may clear the cache, and the cache rule. Done on 26 Dec 2026 as far as the server answering only Cloudflare; the last three wait for a token that may clear the cache. `live.` and `turn.` stay "DNS only". Until step 2 turning the proxy off undoes it; after it, the server's earlier settings are put back first.
 3. T9 (R2): the few files on RustFS are copied, `S3_*` changed, a file opened from a school's address, then RustFS stopped. Its data is kept a week.
 4. T10 and T11 follow R2.
 
@@ -213,7 +213,7 @@ One commit each. T8 to T11 need the owner's Cloudflare and Atlas accounts (§19 
 | T5 | One place for static files | `next.config.ts`, the loaders of `public/` files, `lib/env.ts` | with `NEXT_PUBLIC_ASSET_URL` set, a page at a school's address loads every script, style, font and the background-blur engine from it; without it, as today | `M19b(cdn): static files from one place` |
 | T6 | *Moved to M21.* The main site's sign-in and sign-up were to be the first static pages at the edge. Sign-up's steps read a code from the database, so only the sign-in could be static, and only by moving it out of the layout that reads the host for every address: a change to the sign-in for one request a visit, whose other 22 requests (scripts, styles, fonts) reach the CDN anyway. M21 builds its public pages static from the start and proves the pattern there | — | — | — |
 | T7 | The server as scripts | `infra/**`, `02-ARCHITECTURE.md` §3 | a fresh virtual machine reaches `/api/health` from the scripts alone | `M19b(ops): the server as scripts` |
-| T8 | Cloudflare in front | the server; `infra/Caddyfile` | §16's edge criteria | `M19b(ops): the main site behind Cloudflare` |
+| T8 | Cloudflare in front | the server; `infra/caddy.json`, `infra/bootstrap.sh`, `infra/README.md` | §16's edge criteria | `M19b(ops): the main site behind Cloudflare` |
 | T9 | Files on R2 | the server's settings; `scripts/s3-setup.ts` run | upload and download from a school's address; RustFS stopped | `M19b(ops): files on R2` |
 | T10 | Copies of the database | `scripts/db-copy.ts`, `scripts/db-copy-check.ts`, `lib/integrations/storage.ts`, `infra/units/`, `infra/bootstrap.sh` | two copies six hours apart; one restore check passed | `M19b(ops): a copy of the database every six hours` |
 | T11 | Alerts | `infra/README.md` | the owner's phone rings when the site is stopped for the test | `M19b(ops): alerts` |

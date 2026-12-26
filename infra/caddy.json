@@ -1,22 +1,13 @@
 {
   "apps": {
     "tls": {
-      "automation": {
-        "policies": [
+      "certificates": {
+        "load_files": [
           {
-            "subjects": ["www.aaksharkul.com"]
-          },
-          {
-            "subjects": ["*.aaksharkul.com"],
-            "on_demand": true
+            "certificate": "/etc/caddy/origin.pem",
+            "key": "/etc/caddy/origin.key"
           }
-        ],
-        "on_demand": {
-          "permission": {
-            "module": "http",
-            "endpoint": "http://127.0.0.1:3100/api/address/known"
-          }
-        }
+        ]
       }
     },
     "layer4": {
@@ -116,6 +107,26 @@
             {
               "match": [
                 {
+                  "not": [
+                    {
+                      "vars": {
+                        "{http.vars.trusted_proxy}": ["true"]
+                      }
+                    }
+                  ]
+                }
+              ],
+              "handle": [
+                {
+                  "handler": "static_response",
+                  "status_code": 403
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "match": [
+                {
                   "host": ["www.aaksharkul.com"]
                 }
               ],
@@ -187,8 +198,7 @@
             }
           ],
           "automatic_https": {
-            "disable_redirects": true,
-            "skip_certificates": ["*.aaksharkul.com"]
+            "disable_redirects": true
           }
         },
         "redirect": {

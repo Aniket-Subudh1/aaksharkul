@@ -9,7 +9,7 @@ live classes, `/etc/livekit/livekit.yaml`). How to deploy is below; which server
 |---|---|---|
 | `bootstrap.sh` | run from a copy of the repository | Firewall, SSH by key only, the journal capped, swap, Redis, Caddy with the layer-4 module; then Node, the app's user and folders, the services and the deploy timer. `--live` sets up the live server instead: LiveKit behind Caddy, nothing of the app |
 | `deploy.sh` | `/usr/local/bin/aaksharkul-deploy` | Every minute: builds the newest commit on GitHub `main` beside the running release, syncs the indexes, restarts the worker and the web processes one at a time, goes back if one is unhealthy, clears the edge |
-| `caddy.json` | `/etc/caddy/caddy.json` on the main server | Port 443 for the main site, `www.` sent to it, and the addresses, read by name (layer 4) so that another name can be sent elsewhere; addresses' certificates on demand, asked of `/api/address/known`; Cloudflare's ranges (cloudflare.com/ips), from which alone a visitor's address is believed; the two web processes behind one name, with health checks |
+| `caddy.json` | `/etc/caddy/caddy.json` on the main server | Port 443 for the main site, `www.` sent to it, and the addresses, read by name (layer 4) so that another name can be sent elsewhere; one certificate from Cloudflare for every name; Cloudflare's ranges (cloudflare.com/ips): whoever comes from elsewhere is refused (403), and a visitor's address is what Cloudflare says; the two web processes behind one name, with health checks |
 | `caddy.live.json` | `/etc/caddy/caddy.json` on the live server | Port 443 for `live.` (LiveKit's signalling, 7880) and `turn.` (its relay over TLS, 5349), told apart by name; Caddy holds both certificates; port 80 for their renewal |
 | `caddy.service.d/json.conf` | `/etc/systemd/system/caddy.service.d/` | Caddy reads the JSON above instead of a Caddyfile |
 | `units/aaksharkul-web@.service` | `/etc/systemd/system/` | One web process per port: `aaksharkul-web@3100`, `aaksharkul-web@3101` |
@@ -22,8 +22,9 @@ live classes, `/etc/livekit/livekit.yaml`). How to deploy is below; which server
 The domains in `caddy.json` and `livekit.example.yaml` are the test server's (`aaksharkul.com`, `www.` sent to it, its
 addresses `*.aaksharkul.com`; `live.` and `turn.aaksharkul.com` for the live server; since 18 Dec 2026, before which it
 was `lms.devsomeware.com`). Another server changes them there. In Cloudflare, `turn.` and `live.` are "DNS only": the
-relay and the media are not web traffic. The addresses and `www.` may be proxied, as Cloudflare's free certificate covers
-one level under the domain.
+relay and the media are not web traffic. The main site, `www.` and `*.` are proxied and must stay so: the main server
+refuses a visitor who comes straight to it, and browsers do not trust its certificate. To take Cloudflare away, put an
+earlier `caddy.json` back on the server first (`git show 9b82e80:infra/caddy.json`), and only then turn the proxy off.
 
 ## The servers
 
@@ -67,6 +68,11 @@ says "deploy" after such a change, do that too, on the server the file belongs t
    production values. For the live server instead, `mkdir -p /etc/livekit` and write `/etc/livekit/livekit.yaml` from
    `livekit.example.yaml`, its key pair that of `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` in the main server's
    `app.env`, copied from server to server, never printed.
+   The main server also needs Cloudflare's certificate, which is good for 15 years. As root: `mkdir -p /etc/caddy && cd
+   /etc/caddy && umask 077 && openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out origin.key`, then
+   `openssl req -new -key origin.key -subj /CN=aaksharkul.com`. Paste what that prints into Cloudflare, SSL/TLS → Origin
+   Server → Create Certificate → "Use my private key and CSR", for the domain and `*.` under it, and write the
+   certificate it gives to `origin.pem`. The key never leaves the server.
 3. `git clone https://github.com/Aniket-Subudh1/aaksharkul.git /root/aaksharkul && /root/aaksharkul/infra/bootstrap.sh`
    (`--live` on the live server).
 4. The main server's first deploy starts within two minutes: `journalctl -fu aaksharkul-deploy`. It ends with
