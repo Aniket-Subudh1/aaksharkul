@@ -42,7 +42,8 @@ import { OBJECTIVE_TYPES, type RunStatus } from '@/lib/schemas/assessment';
 // T6: one hand-in. Each answer sits beside the key and its marks (automatic marks can be changed), a rubric question's
 // criteria, and a comment; "Save and open the next" goes to the next hand-in waiting for marks (M04 decision 5).
 // Shared by a course's assessments and standalone tests (M04b).
-// A hand-in already marked is text until Edit marks is pressed.
+// A hand-in is text until its marks are asked for (`?edit=1`): the list's Grade link, Next to grade and the button here
+// ask; a link that only shows a hand-in does not (UX-01).
 const Search = z.object({ edit: z.literal('1').optional().catch(undefined) });
 
 export async function GradingPage({
@@ -60,7 +61,7 @@ export async function GradingPage({
   const list = `${view.path}/grade`;
   const { edit } = Search.parse(await searchParams);
   const may = view.canGrade && s.status !== 'in_progress';
-  const editing = may && (s.status === 'submitted' || edit === '1');
+  const editing = may && edit === '1';
   // M04b: this attempt's own paper, under each section's title.
   const questions = (
     <div className="grid gap-4">
@@ -92,7 +93,7 @@ export async function GradingPage({
           )}
           {view.nextToGradeId && (
             <Button asChild variant="outline" size="sm">
-              <Link href={`${list}/${view.nextToGradeId}`}>
+              <Link href={`${list}/${view.nextToGradeId}${view.canGrade ? '?edit=1' : ''}`}>
                 Next to grade <CaretRightIcon />
               </Link>
             </Button>
@@ -190,7 +191,7 @@ export async function GradingPage({
         <div className="mb-4 flex justify-end">
           <Button asChild>
             <Link href={`${list}/${s.id}?edit=1`} scroll={false}>
-              Edit marks
+              {s.status === 'submitted' ? 'Mark this hand-in' : 'Edit marks'}
             </Link>
           </Button>
         </div>
@@ -209,13 +210,11 @@ export async function GradingPage({
                   Save and open the next
                 </Button>
               )}
-              {edit === '1' && (
-                <Button asChild variant="outline">
-                  <Link href={`${list}/${s.id}`} scroll={false}>
-                    Done
-                  </Link>
-                </Button>
-              )}
+              <Button asChild variant="outline">
+                <Link href={`${list}/${s.id}`} scroll={false}>
+                  Done
+                </Link>
+              </Button>
             </>
           }
         >
@@ -329,8 +328,67 @@ function QuestionCard({
 }) {
   const answer = view.submission.answers[item.id];
   const score = view.submission.scores[item.id];
-  const auto = OBJECTIVE_TYPES.some((type) => type === item.type) || item.type === 'code';
+  const keyed = OBJECTIVE_TYPES.some((type) => type === item.type);
+  const auto = keyed || item.type === 'code';
   const spent = view.submission.spent[item.id] ?? 0;
+  const rest = (
+    <>
+      <AnswerView item={item} answer={answer} view={view} />
+      {item.rubric?.map((criterion) => {
+        const given = score?.criteria[criterion.id];
+        if (!editing) {
+          return (
+            <p key={criterion.id} className="flex items-center justify-between gap-3 text-[0.8125rem]">
+              <span>{criterion.criterion}</span>
+              <span className="tabular-nums">
+                <b className="font-medium">{given ?? '—'}</b>{' '}
+                <span className="text-muted-foreground">/ {criterion.maxMarks}</span>
+              </span>
+            </p>
+          );
+        }
+        const box = `criterion-${criterion.id}`;
+        return (
+          <div key={criterion.id} data-field={box} className="grid gap-1">
+            <label className="flex items-center justify-between gap-3 text-[0.8125rem]">
+              <span>{criterion.criterion}</span>
+              <span className="flex items-center gap-1.5">
+                <input type="hidden" name="criterion[]" value={`${item.id}:${criterion.id}`} />
+                <NumberInput
+                  name="criterionMarks[]"
+                  data-criterion={criterion.id}
+                  min={0}
+                  max={criterion.maxMarks}
+                  step={0.01}
+                  defaultValue={given ?? ''}
+                  aria-label={`${criterion.criterion}, out of ${criterion.maxMarks}`}
+                  className="w-20 text-right"
+                />
+                <span className="text-muted-foreground">/ {criterion.maxMarks}</span>
+              </span>
+            </label>
+            <FieldErrors name={box} />
+          </div>
+        );
+      })}
+      <FieldErrors name={`marks-${item.id}`} />
+      {editing ? (
+        <label className="grid gap-2">
+          <span data-slot="field-label" className="text-sm font-medium">
+            Comment for the student
+          </span>
+          <Textarea name="comment[]" maxLength={1000} rows={2} defaultValue={score?.comment ?? ''} />
+        </label>
+      ) : (
+        score?.comment && (
+          <p className="text-[0.8125rem]">
+            <span className="text-muted-foreground">Comment for the student: </span>
+            {score.comment}
+          </p>
+        )
+      )}
+    </>
+  );
   return (
     <article className="surface grid gap-3 p-4 sm:p-5">
       {editing && <input type="hidden" name="item[]" value={item.id} />}
@@ -375,62 +433,17 @@ function QuestionCard({
           </label>
         )}
       </header>
-      <div className="grid gap-3 sm:pl-9">
-        <AnswerView item={item} answer={answer} view={view} />
-        {item.rubric?.map((criterion) => {
-          const given = score?.criteria[criterion.id];
-          if (!editing) {
-            return (
-              <p key={criterion.id} className="flex items-center justify-between gap-3 text-[0.8125rem]">
-                <span>{criterion.criterion}</span>
-                <span className="tabular-nums">
-                  <b className="font-medium">{given ?? '—'}</b>{' '}
-                  <span className="text-muted-foreground">/ {criterion.maxMarks}</span>
-                </span>
-              </p>
-            );
-          }
-          const box = `criterion-${criterion.id}`;
-          return (
-            <div key={criterion.id} data-field={box} className="grid gap-1">
-              <label className="flex items-center justify-between gap-3 text-[0.8125rem]">
-                <span>{criterion.criterion}</span>
-                <span className="flex items-center gap-1.5">
-                  <input type="hidden" name="criterion[]" value={`${item.id}:${criterion.id}`} />
-                  <NumberInput
-                    name="criterionMarks[]"
-                    data-criterion={criterion.id}
-                    min={0}
-                    max={criterion.maxMarks}
-                    step={0.01}
-                    defaultValue={given ?? ''}
-                    aria-label={`${criterion.criterion}, out of ${criterion.maxMarks}`}
-                    className="w-20 text-right"
-                  />
-                  <span className="text-muted-foreground">/ {criterion.maxMarks}</span>
-                </span>
-              </label>
-              <FieldErrors name={box} />
-            </div>
-          );
-        })}
-        <FieldErrors name={`marks-${item.id}`} />
-        {editing ? (
-          <label className="grid gap-2">
-            <span data-slot="field-label" className="text-sm font-medium">
-              Comment for the student
-            </span>
-            <Textarea name="comment[]" maxLength={1000} rows={2} defaultValue={score?.comment ?? ''} />
-          </label>
-        ) : (
-          score?.comment && (
-            <p className="text-[0.8125rem]">
-              <span className="text-muted-foreground">Comment for the student: </span>
-              {score.comment}
-            </p>
-          )
-        )}
-      </div>
+      {keyed ? (
+        // An answer marked by its key has nothing to judge: it stays folded, and a hand-in opens within two screens.
+        <details className="text-[0.8125rem] sm:pl-9">
+          <summary className="text-muted-foreground cursor-pointer py-1">
+            {editing || score?.comment ? 'Their answer, the key and your comment' : 'Their answer and the key'}
+          </summary>
+          <div className="grid gap-3 pt-2">{rest}</div>
+        </details>
+      ) : (
+        <div className="grid gap-3 sm:pl-9">{rest}</div>
+      )}
     </article>
   );
 }

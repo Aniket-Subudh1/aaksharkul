@@ -71,6 +71,11 @@ const placeOf = (el: Control) =>
   (el.name && el.form?.querySelector(`[data-errors="${CSS.escape(el.name)}"]`) ? el.name : null);
 
 // A create answers `{ next }`, the page to open (03 §4.1).
+// A box the form brings into view may sit in a folded section, or in several.
+function unfold(el: Element) {
+  for (let fold = el.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true;
+}
+
 export function nextOf(data: unknown) {
   return typeof data === 'object' && data !== null && 'next' in data && typeof data.next === 'string'
     ? data.next
@@ -177,7 +182,10 @@ export function ActionForm({
     const box = boxes.find(Boolean);
     const step = box?.closest<HTMLElement>('[data-step][hidden]')?.dataset.step;
     if (step) onStep?.(Number(step));
-    else box?.focus();
+    else if (box) {
+      unfold(box);
+      box.focus();
+    }
   });
   useEffect(() => refused(Object.keys(answered ?? {})), [answered]);
 
@@ -199,9 +207,7 @@ export function ActionForm({
     for (const el of wrong.toReversed()) say(el, problemOf(el));
     const [first] = wrong;
     if (!first) return true;
-    for (let fold = first.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) {
-      fold.open = true;
-    }
+    unfold(first);
     // The radio buttons we draw keep a hidden one of the browser's beside them.
     const hidden = first.getAttribute('aria-hidden') === 'true';
     (hidden ? first.closest('[data-field]')?.querySelector('button') : first)?.focus();

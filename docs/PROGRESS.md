@@ -105,6 +105,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
+| UX Q1 | A teacher's Home on a phone is 1.9 screens with one thing waiting, 2.0 with two and about 2.3 with five (UX-22), and the check of 04-UX §5 fails on it. Every other card is folded there already; the two that are open lead the page | @owner | **Waiting for you** shows two and folds the rest on a phone, and **Your week** shows five hours there, not seven; shown as a mock-up first | The browser suite on GitHub (its teacher's walk) |
 
 ## 4. Assumptions
 
@@ -3067,3 +3068,30 @@ The server's part of the same plan (the owner's answer of 27 Dec: "Per-click wor
 - The whole integration suite → 756 passed and 7 failed, in four files, each on a timeout while the browser suite ran beside it; those four files and `near-redis.test.ts` run alone → 70 passed.
 - Broken on purpose, then put back: the limits on the queues' Redis again → `near-redis.test.ts` failed ("expected [] to have a length of 1"); the caller's wait ignored → "waits for a room as long as it is told, and no longer" failed after 5 s.
 - Not checked here: the server with the setting. `/api/health` names both Redis and is read after the deploy.
+
+### 2026-12-27 · A hand-in opens as text, within two screens · Claude Code
+
+Asked by Aniket on 27 Dec, as what comes after the speed work: "Marking page, then code runner".
+
+**Found** — the check of 04-UX §5 has failed for a teacher and a head of department since 20 Dec. A hand-in waiting for marks stood open for typing whichever link opened it (Previous, an alike answer, a record), where only **Grade** was meant to open the boxes (UX-01). A hand-in of four questions marked by their key was 2.0 to 2.2 screens tall (UX-22).
+
+**Created**
+- Changed: `components/grading-view.tsx`. The boxes show only when they are asked for (`?edit=1`): by the list's **Grade**, by **Next to grade**, by "Save and open the next", and by the button on the hand-in itself, which reads **Mark this hand-in** while it waits and **Edit marks** after. An answer marked by its key is its question, its marks and one line that opens the answer, the key and the comment.
+- Changed: `components/action-form.tsx`. A box the server refuses is brought out of a folded section, as one the browser refuses already was.
+
+**Not done**
+- The teacher's Home on a phone (UX Q1 above): the suite's teacher walk still fails on it once two things wait. Which of its two open cards gives way is a look, and the owner's to choose.
+- A hand-in of many written answers is as long as its answers: they are what the marker came to read.
+
+**Assumptions**
+- The fold is the page's own small line that opens (a code answer's "Every run" has it): no new look. A screenshot is with the owner.
+- A code answer stays open though tests mark it: the marker reads the code, and the AI's suggestion fills its box in view.
+- While a saved message is at the foot of the screen, Esc closes the message first and the panel or page under it second: the toaster's own behaviour, now met after every save.
+
+**Open questions** — UX Q1.
+
+**Verification**
+- Measured in Chromium at 1366×768 and 360×800 on seeded hand-ins: three answers marked by their key → 1.00 screens reading, 1.00 and 1.05 marking; three written answers → 1.10 and 1.23 reading, 1.55 and 1.74 marking.
+- In the whole browser suite of the entry before the last: the walk of a head of department passed; the teacher's found only Home's two (`/home`, `/home?day`); the specs that mark hand-ins (`assessments`, `code`, `proctoring`, `results`, `sitting`, `tests`, `tests-only`) passed.
+- `npm run check` → exit 0.
+- Not checked: a mark the server refuses inside a fold, by hand.
