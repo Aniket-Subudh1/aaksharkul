@@ -2804,3 +2804,27 @@ Asked by Aniket, when a machine in Mumbai was offered for the second run: "leave
 
 **Verification** — nothing was run for this entry.
 
+### 2026-12-26 · Deployed `0012f20` · Claude Code
+
+Asked by Aniket: "yes deploy". The 24 commits that waited since 21 Dec (the last four of M20b, two of M19b, M20c T0 to T8) are on the main server. Without the edge service's settings every test is taken as before.
+
+**Created** — nothing in the repository but this file. On the main server: release `0012f20` in place of `69f4761`.
+
+**Not done**
+- Cloudflare's cache is not cleared after a deploy: `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN` and `NEXT_PUBLIC_ASSET_URL` are not on the server yet. The owner sets them with one command, which asks for a token of two permissions (Zone: Cache Purge; Account: Queues Edit). The cache rule (M19b §8.1) comes after a deploy has cleared the cache once.
+- The main server still answers a visitor who comes to it directly (M19b T8); the change is set for the same night.
+- The edge service is not deployed, and `EDGE_*` are not set.
+
+**Found**
+- `tests/integration/attainment.test.ts`, "Work it out again … once a minute", failed once in the full run and passed alone. The limit counts by the clock's minute (`lib/rate-limit.ts`), and the test's two requests were five seconds apart, across the end of a minute. Neither was changed by these commits, and the test is not put right here.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+- Before: `npm run check` → lint and types clean, 1,261 unit tests passed. `npm run build` → exit 0; `npm run check:bundle` → 411 files, clean. `npm run test:integration` → 761 passed and 1 failed (above); that file alone → 14 passed.
+- `git push origin main` at 22:31 IST. The server's log: `deploying 0012f20 (running 69f4761)`, then `edge not set up: nothing cleared` and `deployed 0012f20` at 22:44.
+- After: both web processes and the worker up since the deploy, with no restart and no error in their logs. `/api/health`, `/login` and `/take` answer 200 on the main site and on a school's address; `/take` carries `s-maxage=31536000` and sets no cookie (Cloudflare does not keep it yet: no cache rule). A script and a style of the new build answer 200; `www.` goes to the main site; the live server answers `OK`. `/login` through Cloudflare, asked from Mumbai: 0.10 to 0.24 s.
+- GitHub's checks for `0012f20`: verify and integration passed; the browser suite was still running when this was written. Integration and the browser suite had failed there for the commits of 20 Dec.
+
