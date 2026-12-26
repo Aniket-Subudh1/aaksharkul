@@ -27,7 +27,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. T8 begun 25 Dec 2026: the server knows Cloudflare; next, the owner's settings and the main site's record (M19b §13). Left: the rest of T8, and T11 (the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
-| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it goes live after M19b T8 (Q7). T8 (the big run): its scripts are written and were rehearsed on one laptop with 1,000 students; the 5,000 on Cloudflare wait for a bucket of their own |
+| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it goes live after M19b T8 (Q7). T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; not passed, since the slowest start took 5.2 seconds and the bar is 2 |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -2721,3 +2721,39 @@ Asked by Aniket: "is s3 needed as i have requested to not to keep it so remove t
 - `npx tsc --noEmit` → clean; `npx eslint` and `npx prettier --check` on the changed files → clean; `npx vitest run --project unit lib/integrations` → 39 passed.
 - Settings read three ways: `.env.e2e` and `.env.local` are accepted (the second names R2); `.env.e2e` without `S3_ENDPOINT` is refused, by that name.
 - The main server's `app.env` has `S3_ENDPOINT`, and it is R2's (yes or no only, read on the server).
+
+### 2026-12-26 · M20c/T8, 5,000 students on Cloudflare: not passed yet · Claude Code
+
+Run on a copy of the service with a queue and a bucket of its own; the students, our app, the worker and the database on one laptop. Everything passed but the time of the slowest starts.
+
+| Bar | Measured |
+|---|---|
+| Every start answered within 2 s | **Missed.** Middle 476 ms, 95 in 100 within 877 ms, 99 in 100 within 1.38 s, the slowest 5.17 s |
+| 95 in 100 saves under 500 ms | 353 ms |
+| No answer lost | 4,993 students began; all 4,993 are in the database with the same answers and marks, none late or twice. 299,580 answers were saved, 2,181 connections cut |
+| Every hand-in marked, our server stopped for five minutes (AC-M20c-08) | Yes. It was stopped from 122 to 422 seconds after the opening; every student who handed in did so in that time |
+| Under ₹0.01 a sitting | ₹0.0070, at list price and ₹90 to the dollar; the run cost about ₹35 |
+
+**Created** — nothing in the repository but these documents: M20c §12, §18; this file.
+
+**Found**
+- The slow starts are the service's, not the laptop's. In those seconds Cloudflare's own figures show a sitting taking up to 5.0 s to answer a message, and in a quiet minute about 15 ms. The laptop's provider carries it to Marseille, so the sittings were made in Paris, Milan, Marseille and London, while the room's parts are in Asia; and a start asks its room before it answers.
+- Seven students never began: the locked paper did not reach the laptop, which had to download it 5,000 times in under three minutes. A phone downloads it once.
+- The worker brings in 20 hand-ins a second from here: the last of 5,000 was written 11 and a half minutes after the opening, more than four after our server came back. The first comparison, at 11 minutes, therefore found 432 missing; the last found only the seven.
+
+**Not done**
+- A start that does not wait for the room, and the run again.
+- AC-M20c-06 on the deployed service (minutes to every device within 10 seconds). AC-M20c-10, 50,000 students.
+- How fast hand-ins are brought in from the server, which is in Mumbai and enters Cloudflare there.
+
+**Assumptions**
+- The figures are Cloudflare's, sampled: they count 4,938 of the 4,993 hand-ins.
+- The bucket's keys in this run were made from the owner's own Cloudflare token, with their leave.
+
+**Open questions** — none.
+
+**Verification**
+- Before it, 100 students with 12 answers each: 96 had handed in when it was stopped, all the same in the database; 95 in 100 saves in 276 ms, the slowest start 1.12 s.
+- `k6 run … tests/load/exam-start.js`, 5,000 students, 60 answers, one every 6 s → exit 99 (thresholds `starting` and `checks`); 323,408 checks, 7 failed, all of them "the locked paper came".
+- `tests/load/exam-check.ts` → at 660 s: 4,568 the same, 432 missing. At 677 s: 4,908 and 92. At 691 s: 4,993 the same, 7 missing, 100 handed in by their deadline, none different, late or twice.
+- Cloudflare's errors in the run: 194, every one a connection closed from this side.

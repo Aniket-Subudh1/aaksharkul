@@ -285,7 +285,7 @@ Marking is not here: it is M20b's `lib/domain/{grading,corrections}.ts`, called 
 
 ## 12. Performance and cost
 
-The cost of a sitting is measured (T0); the rest are estimates until T8:
+The cost of a sitting is measured (T0, and T8 with 5,000 students: ₹0.0070); what is not marked measured is an estimate:
 
 | | Through the database (M20b §12) | At the edge |
 |---|---|---|
@@ -295,7 +295,7 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 | 50,000 starts in a second | far past any plan below Atlas M30 | 50,000 small messages, each to its own sitting; about 800 a second at each of the room's 64 parts |
 | Opening the test's page and getting a ticket | — | about 20 database operations a student, once: the page (about 12) and the ticket's checks (the session, the test, who it is given to, chances left). Spread over the day before, nothing; 5,000 in the last ten minutes, about 170 a second (within Atlas Flex's 500, past Free's 100); 50,000 in the last ten minutes, about 1,700 a second (past Flex: a dedicated plan, or tickets taken earlier) |
 | Asking the queue | — | one call every 5 seconds while a packed test is open and until it is settled: 17,280 a day. Nothing while no such test exists. A test that never closes is asked after for ever; on the Free plan (10,000 operations a day) that may be too many, if empty pulls count (unverified) |
-| Marking after a deadline for 50,000 | — | 500 pulls and 500 acknowledgements, under Cloudflare's 1,200 calls in five minutes; the attempts written 20 at a time (on Atlas Flex, 500 operations a second, about two minutes: estimate). Results come minutes after the deadline, not seconds |
+| Marking after a deadline for 50,000 | — | 500 pulls and 500 acknowledgements, under Cloudflare's 1,200 calls in five minutes; the attempts written 20 at a time (on Atlas Flex, 500 operations a second, about two minutes: estimate). Measured in T8 with the worker on a laptop: 20 hand-ins a second, 5,000 in a little over four minutes; at that rate 50,000 take about 40, so it is measured again from the server. Results come minutes after the deadline, not seconds |
 | One sitting of 60 saves | — | $0.00008 (₹0.0075 at ₹90 to the dollar), from Cloudflare's usage figures at list price: 72 rows written $0.000072, 0.28 GB-s of running time $0.0000035, 3 queue operations $0.0000012, 6.6 object requests $0.000001, the Worker $0.0000005; and one R2 write and read, priced and not tried, $0.0000049 |
 | Each further save | — | about ₹0.0001. ₹0.01 is reached at about 86 saves; 200 saves are about ₹0.02 (Q6) |
 | A test for 5,000 | — | about ₹38 with 60 saves each, ₹100 with 200 |
@@ -359,7 +359,7 @@ The cost of a sitting is measured (T0); the rest are estimates until T8:
 
 | Risk | Cover |
 |---|---|
-| Objects land far from India and saves are slow | Measured in T0: they landed in Europe, and 95 in 100 saves came back in 218 ms. Which data centre the main site's own address reaches is measured once it is behind Cloudflare (Q7) |
+| Objects land far from India and saves are slow | Measured in T0: they landed in Europe, and 95 in 100 saves came back in 218 ms; in T8 353 ms, with 5,000 at once. A start is what suffers: it waits for the room, in Asia, before it answers (T8: 99 in 100 within 1.4 s, the slowest 5.2 s). Which data centre the main site's own address reaches is measured once it is behind Cloudflare (Q7) |
 | Everyone opens the test's page in its last minutes, and the database is asked for tens of thousands of tickets at once | A ticket is valid from when it is given until the test closes, so it can be taken the day before: the notice of the day before says "Open the test once today on the phone you will use" (M20b J2), and the test's page shows "Ready on this phone." once it is. The test itself is read from the server's cache, not once a ticket. A test for tens of thousands is scheduled on a dedicated Atlas plan (02 §15.4) |
 | One object becomes the bottleneck of a big test | Each student has a sitting of their own; the test's room is 64 parts; hand-ins at a deadline are spread over 20 seconds by attempt id (M20b §8.4) and a refused queue send is retried |
 | Cloudflare has an outage during a test | Answers stay on the device and are sent again; the teacher gives minutes; hand-ins already queued are safe |
