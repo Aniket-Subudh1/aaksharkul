@@ -108,6 +108,19 @@ describe('the edge service, from our side', () => {
     await expect(roomCounts(test)).rejects.toMatchObject({ code: 'INTEGRATION' });
     expect(errors).toHaveBeenCalledTimes(2);
   });
+
+  it('waits for a room as long as it is told, and no longer', async () => {
+    const errors = quiet();
+    // A service that never answers: only the wait ends the call.
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_url, init) =>
+        new Promise((_, refuse) => init?.signal?.addEventListener('abort', () => refuse(init.signal?.reason))),
+    );
+    const started = Date.now();
+    await expect(roomCounts(test, 50)).rejects.toMatchObject({ code: 'INTEGRATION' });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(errors).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('the queue of hand-ins', () => {

@@ -13,6 +13,9 @@ const Env = z
       .optional(),
     MONGODB_URI: z.string().min(1),
     REDIS_URL: z.string().min(1),
+    // M18b (SPD-05): a Redis beside the server for what a click needs (rate limits, cache marks, spent links, the app's
+    // sign-outs). Every web process and the worker must reach the same one. Without it, REDIS_URL.
+    REDIS_FAST_URL: z.string().min(1).optional(),
     SESSION_PASSWORD: z.string().min(32),
     S3_ENDPOINT: z.url(),
     S3_REGION: z.string().default('auto'),

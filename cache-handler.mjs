@@ -73,7 +73,8 @@ let linked = false;
 function link() {
   if (linked) return;
   linked = true;
-  const url = process.env.REDIS_URL;
+  // The one beside the server where there is one (M18b): a mark is published on the path of the action that made it.
+  const url = process.env.REDIS_FAST_URL || process.env.REDIS_URL;
   if (!url) return;
   publisher = new Redis(url, { maxRetriesPerRequest: 2 });
   const subscriber = new Redis(url, { maxRetriesPerRequest: null });

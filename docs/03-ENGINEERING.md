@@ -841,7 +841,8 @@ One schema, `lib/env.ts`, for the web process, the worker and scripts. A new var
 | `NODE_ENV` | no | `development` | `production` makes cookies secure and turns `autoIndex` off |
 | `APP_URL` | yes | | Absolute: links in emails, OAuth redirects, bucket CORS, invitation ids |
 | `SITE_DOMAIN` | no | `APP_URL`'s host | M19 T7b: every workspace's address is `<slug>.<SITE_DOMAIN>`; it needs a wildcard DNS record and certificate where the site is reached by others |
-| `MONGODB_URI`, `REDIS_URL` | yes | | A replica set; Redis holds queues, rate limits, cache-tag expiry and app sign-outs |
+| `MONGODB_URI`, `REDIS_URL` | yes | | A replica set; Redis holds the queues and, unless the next names another, all that Redis holds |
+| `REDIS_FAST_URL` | no | `REDIS_URL` | M18b: a Redis beside the server for what a click waits for: rate limits, cache-tag expiry and its broadcast, spent hop links, the app's sign-outs (`nearRedis()`, `lib/queue.ts`). Every web process and the worker must reach the same one |
 | `SESSION_PASSWORD` | yes | | At least 32 characters (§5.6) |
 | `S3_ENDPOINT` | yes | | Cloudflare R2's address, or RustFS's locally. R2 is reached by the S3 protocol, hence the names; Amazon's S3 is not used |
 | `S3_REGION` | no | `auto` | `auto` for R2; `us-east-1` for RustFS |

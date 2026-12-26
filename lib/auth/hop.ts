@@ -4,7 +4,7 @@ import { sealData, unsealData } from 'iron-session';
 import { z } from 'zod';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
-import { redis } from '@/lib/queue';
+import { nearRedis } from '@/lib/queue';
 
 // M19 T7b (LRN-06, §8.10): the hop takes someone signed in on the main site to a workspace's address, signed in there,
 // with nothing typed. The address sets a random state in a cookie of its own; the main site seals who it is for, that
@@ -64,5 +64,5 @@ export async function openHop(token: string): Promise<Hop | null> {
 
 // True the first time a token is used, false after: a link that leaks lets nobody in a second time.
 export async function spendHop(jti: string): Promise<boolean> {
-  return (await redis().set(`hop:${jti}`, '1', 'PX', SPENT_MS, 'NX')) === 'OK';
+  return (await nearRedis().set(`hop:${jti}`, '1', 'PX', SPENT_MS, 'NX')) === 'OK';
 }

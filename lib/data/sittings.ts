@@ -120,13 +120,16 @@ export async function sittingsOut(test: Test): Promise<number> {
   return Math.max(0, started - here);
 }
 
+// M18b (SPD-06): a page waits this long for a room's counts, which it only shows, and then opens without them.
+const PAGE_WAIT_MS = 2_000;
+
 // What its room says of a test that is not settled, for a page of its teacher's; null for a test the edge does not take,
 // or whose sheets are all attempts here. Nobody has begun before it opens. A page still opens when the service does not
 // answer (`unheard`; the adapter logs why).
 export async function sittingsNow(test: Test & { opensAt: Date }): Promise<RoomCounts | 'unheard' | null> {
   if (!awaitsSittings(test)) return null;
   if (test.opensAt > new Date()) return { started: 0, answering: 0, handedIn: 0 };
-  return roomCounts(String(test._id)).catch(() => 'unheard' as const);
+  return roomCounts(String(test._id), PAGE_WAIT_MS).catch(() => 'unheard' as const);
 }
 
 // A test the edge takes whose sheets are not all in (`settledAt`, written by `ingestSittings`).

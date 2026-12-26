@@ -7,7 +7,7 @@ const logError = vi.fn();
 vi.mock('@/lib/log', () => ({ log: { error: logError } }));
 const updateTag = vi.fn();
 vi.mock('next/cache', () => ({ refresh: vi.fn(), updateTag }));
-vi.mock('@/lib/queue', () => ({ redis: () => ({}) }));
+vi.mock('@/lib/queue', () => ({ redis: () => ({}), nearRedis: () => ({}) }));
 
 const WS = '64b000000000000000000001';
 // A viewer as lib/auth/session reads one (M19): the workspace they are in and what their roles let them do there.

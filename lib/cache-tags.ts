@@ -1,5 +1,5 @@
 import 'server-only';
-import { redis } from '@/lib/queue';
+import { nearRedis } from '@/lib/queue';
 
 // M18 T2: the tags of the server-side cached reads, and how code outside a Server Action expires one.
 // An action calls `updateTag(tag)` from `next/cache`; the cache handler (`cache-handler.mjs`) then tells every web
@@ -36,7 +36,7 @@ export const TAG_TTL_SECONDS = 2 * 60 * 60;
 export async function expireTags(tags: string[]): Promise<void> {
   if (tags.length === 0) return;
   const at = Date.now();
-  const batch = redis().multi();
+  const batch = nearRedis().multi();
   for (const tag of tags) batch.set(`${TAG_KEY}${tag}`, String(at), 'EX', TAG_TTL_SECONDS);
   batch.publish(CHANNEL, JSON.stringify({ tags, at }));
   await batch.exec();

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/queue', () => ({ redis: () => ({}) }));
+vi.mock('@/lib/queue', () => ({ redis: () => ({}), nearRedis: () => ({}) }));
 
 describe('cache tags', () => {
   it('speaks on the channel and under the keys the cache handler listens to', async () => {

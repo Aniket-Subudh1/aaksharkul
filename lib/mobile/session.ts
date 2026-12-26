@@ -12,7 +12,7 @@ import { Device } from '@/lib/models/device';
 import { Membership } from '@/lib/models/membership';
 import { Program } from '@/lib/models/program';
 import { User } from '@/lib/models/user';
-import { redis } from '@/lib/queue';
+import { nearRedis } from '@/lib/queue';
 import { withWorkspace } from '@/lib/tenancy';
 
 // M16 (MOB-01): the student mobile app's session. A sealed bearer token instead of
@@ -119,7 +119,7 @@ export async function readMobileToken(header: string): Promise<{ viewer: Viewer;
   );
   if (!parsed.success || parsed.data.exp <= Date.now()) return null;
   const token = parsed.data;
-  if (await redis().exists(revokedKey(token.jti))) return null;
+  if (await nearRedis().exists(revokedKey(token.jti))) return null;
   const viewer = await loadViewer(token.uid, token.sv, { ws: token.ws, learner: true });
   if (viewer?.workspace?.id !== token.ws || !viewer.membership?.presets.includes('student')) return null;
   return { viewer, token };
@@ -127,7 +127,7 @@ export async function readMobileToken(header: string): Promise<{ viewer: Viewer;
 
 export async function revokeMobileToken(token: MobileToken): Promise<void> {
   const leftMs = token.exp - Date.now();
-  if (leftMs > 0) await redis().set(revokedKey(token.jti), '1', 'PX', leftMs);
+  if (leftMs > 0) await nearRedis().set(revokedKey(token.jti), '1', 'PX', leftMs);
   // MOB-08: a signed-out phone gets no more notifications.
   await Device.deleteMany({ jti: token.jti });
 }

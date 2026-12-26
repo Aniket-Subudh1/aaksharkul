@@ -3043,3 +3043,27 @@ The app's part of the plan the owner approved on 27 Dec ("speed up each and ever
 - Three faults found in earlier builds of the same night, each seen and then seen gone: with the pop-up closed before the page was shown, the page was asked for a second time (`clicks.mjs`); with the address only put right after a save, **What you do here** showed its old value (`tests-only.spec.ts`); with a pop-up that leaves with its page never told that its save was answered, a new teacher's first course did not open (`simple-course.spec.ts`).
 - `tests/load/clicks.mjs`, three runs each: the table above (the first figure of each range is the fastest run).
 - Not checked: any browser but Chromium; a real phone. The owner's own clicks on the live site are the last check, after the deploy.
+
+### 2026-12-27 · M18b T3, what a click waits for is beside the server · Claude Code
+
+The server's part of the same plan (the owner's answer of 27 Dec: "Per-click work local").
+
+**Created**
+- `tests/integration/near-redis.test.ts`.
+- Changed: `lib/queue.ts` (`nearRedis()`), `lib/rate-limit.ts`, `lib/cache-tags.ts`, `cache-handler.mjs`, `lib/auth/hop.ts`, `lib/mobile/session.ts`, `lib/env.ts` (`REDIS_FAST_URL`, optional), `app/api/health/route.ts` (it answers for both), `lib/integrations/edge.ts` (`roomCounts` is told how long it may wait), `lib/data/sittings.ts` (a page gives it two seconds), `lib/integrations/edge.test.ts`, `lib/action.test.ts`, `lib/cache-tags.test.ts`, `.env.example`, 03 §8.2.
+- For a person there is nothing to see. A sign-in, a save and a page that marks the cache each asked the owner's Valkey, 16 ms a call from the server; with the setting they ask the server's own Redis, under 1 ms (both measured on the server on 27 Dec). A teacher's page of a test at the edge waits two seconds at most for the room's counts, where it could wait fifteen; what decides whether questions may still change keeps its wait and still refuses when it hears nothing.
+
+**Not done**
+- The setting is not on the server yet. `REDIS_FAST_URL` goes into its settings just before the deploy, and the app's sign-outs, spent links and counts are copied from Valkey with the time each has left, then once more after the deploy. `NEXT_PUBLIC_ASSET_URL` and `CLOUDFLARE_ZONE_ID` come out in the same step (D32).
+- Without the setting nothing changes: one Redis, as before.
+
+**Assumptions**
+- One server. A second one must name a Redis that both reach, or leave the setting out (M18b §8).
+
+**Open questions** — none.
+
+**Verification**
+- `npm run check` → exit 0, 1,262 unit tests; `lib/integrations/edge.test.ts` → 10 passed.
+- The whole integration suite → 756 passed and 7 failed, in four files, each on a timeout while the browser suite ran beside it; those four files and `near-redis.test.ts` run alone → 70 passed.
+- Broken on purpose, then put back: the limits on the queues' Redis again → `near-redis.test.ts` failed ("expected [] to have a length of 1"); the caller's wait ignored → "waits for a room as long as it is told, and no longer" failed after 5 s.
+- Not checked here: the server with the setting. `/api/health` names both Redis and is read after the deploy.

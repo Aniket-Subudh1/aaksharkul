@@ -42,14 +42,14 @@ export const ticketOf = (ticket: Ticket) => signTicket(ticket, service().key);
 export const attemptIdOf = (who: Parameters<typeof attemptId>[0]) => attemptId(who, service().key);
 export const packKeyOf = (assessmentId: string, pack: string) => packKey(assessmentId, pack, service().key);
 
-async function call(method: 'GET' | 'POST', path: string, body = ''): Promise<Response> {
+async function call(method: 'GET' | 'POST', path: string, body = '', waitMs = WAIT_MS): Promise<Response> {
   const { url, key } = service();
   const at = Date.now();
   const response = await fetch(new URL(path, url), {
     method,
     headers: { 'x-edge-at': String(at), 'x-edge-signature': await signCall({ at, method, path, body }, key) },
     ...(body ? { body } : {}),
-    signal: AbortSignal.timeout(WAIT_MS),
+    signal: AbortSignal.timeout(waitMs),
   }).catch((error: unknown) => failed(method, { path, error }));
   if (!response.ok) failed(method, { path, status: response.status });
   return response;
@@ -61,8 +61,10 @@ export async function tellRoom(assessmentId: string, told: RoomCall): Promise<vo
   await call('POST', `/sit/room/${assessmentId}`, JSON.stringify(told));
 }
 
-export async function roomCounts(assessmentId: string): Promise<RoomCounts> {
-  return RoomCounts.parse(await (await call('GET', `/sit/room/${assessmentId}/counts`)).json());
+// `waitMs`: how long whoever asks can wait. A page that only shows the counts gives less than an action that decides by
+// them (M18b, SPD-06).
+export async function roomCounts(assessmentId: string, waitMs?: number): Promise<RoomCounts> {
+  return RoomCounts.parse(await (await call('GET', `/sit/room/${assessmentId}/counts`, '', waitMs)).json());
 }
 
 const Answer = z.object({

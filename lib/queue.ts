@@ -109,6 +109,7 @@ export type ComputeName = (typeof JOB_NAMES.compute)[number];
 type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {
   redis?: Redis;
+  near?: Redis;
   mail?: MailQueue;
   media?: MediaQueue;
   sync?: SyncQueue;
@@ -118,6 +119,15 @@ const globalForQueue = globalThis as typeof globalThis & {
 export function redis(): Redis {
   globalForQueue.redis ??= new Redis(env().REDIS_URL, { maxRetriesPerRequest: null });
   return globalForQueue.redis;
+}
+
+// M18b (SPD-05): the Redis a click waits for. The queues' Redis may be a managed one some milliseconds away; a rate
+// limit, a cache mark, a spent link and an app sign-out are asked on the request's own path, so they go to the one
+// beside the server (`REDIS_FAST_URL`). A command is tried twice and then fails: a limit that cannot count refuses, and
+// no action hangs on a Redis that is gone.
+export function nearRedis(): Redis {
+  globalForQueue.near ??= new Redis(env().REDIS_FAST_URL ?? env().REDIS_URL, { maxRetriesPerRequest: 2 });
+  return globalForQueue.near;
 }
 
 // M19 T7b (02 §11): every mail job waits behind the codes and password links, which are added with `CODE_FIRST`:

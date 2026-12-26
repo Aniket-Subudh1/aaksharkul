@@ -1,7 +1,7 @@
 import { connection } from 'next/server';
 import { db } from '@/lib/db';
 import { log } from '@/lib/log';
-import { redis } from '@/lib/queue';
+import { nearRedis, redis } from '@/lib/queue';
 
 const TIMEOUT_MS = 2000;
 
@@ -27,17 +27,27 @@ async function status(part: string, check: () => Promise<unknown>): Promise<{ st
 
 export async function GET() {
   await connection();
-  const [mongo, cache] = await Promise.all([
+  const [mongo, cache, near] = await Promise.all([
     status('mongo', async () => {
       const database = (await db()).connection.db;
       if (!database) throw new Error('no database handle');
       await database.admin().ping();
     }),
     status('redis', () => redis().ping()),
+    // The Redis a click waits for (M18b); the same one as above where no other is named.
+    status('near redis', () => nearRedis().ping()),
   ]);
-  const ok = mongo.state === 'up' && cache.state === 'up';
+  const ok = mongo.state === 'up' && cache.state === 'up' && near.state === 'up';
   return Response.json(
-    { ok, mongo: mongo.state, redis: cache.state, mongoMs: mongo.ms, redisMs: cache.ms },
+    {
+      ok,
+      mongo: mongo.state,
+      redis: cache.state,
+      nearRedis: near.state,
+      mongoMs: mongo.ms,
+      redisMs: cache.ms,
+      nearRedisMs: near.ms,
+    },
     { status: ok ? 200 : 503 },
   );
 }
