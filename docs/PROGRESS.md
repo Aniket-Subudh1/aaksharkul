@@ -2757,3 +2757,33 @@ Run on a copy of the service with a queue and a bucket of its own; the students,
 - `k6 run … tests/load/exam-start.js`, 5,000 students, 60 answers, one every 6 s → exit 99 (thresholds `starting` and `checks`); 323,408 checks, 7 failed, all of them "the locked paper came".
 - `tests/load/exam-check.ts` → at 660 s: 4,568 the same, 432 missing. At 677 s: 4,908 and 92. At 691 s: 4,993 the same, 7 missing, 100 handed in by their deadline, none different, late or twice.
 - Cloudflare's errors in the run: 194, every one a connection closed from this side.
+
+### 2026-12-26 · M20c/T8, a start that waits for nobody · Claude Code
+
+The first run of 5,000 missed one bar, the slowest start: each start asked its test's room before it answered. The owner asked for the change and for the run again.
+
+**Created**
+- Changed, the service: `edge/{room,sitting}.ts`, `lib/domain/sitting.ts` (`permissionFor`, `newest`; `admit` decides from what the room said), `lib/schemas/sitting.ts` (`Permission`). A sitting asks the room when a device first connects, keeps the answer, is told of every change while it waits, and begins by itself. The room is told after the start, again at each message and at the deadline until it has heard, and counts only those who have begun.
+- Changed, the page: `components/edge-sitting.tsx`. A test's page speaks to its sitting once before the opening, at a moment of its own within the last ten minutes.
+- Changed, the load run: `scripts/seed-load.ts`, `tests/load/exam-check.ts`, `tests/load/exam-start.js` (99.9 in 100 is shown too).
+- Tests: `tests/edge/sitting.test.ts`, `tests/e2e/sitting.spec.ts`, `lib/domain/sitting.test.ts`.
+- Documents: M20c §4, §5, §8.1, §8.2; this file.
+
+**Found on the way and put right**
+- `tests/load/exam-check.ts` of 25 Dec read across workspaces, which 02 §7.4 allows only in named files. The unit test that holds this was not run then. It reads inside the test's workspace now.
+
+**Not done**
+- The run again with 5,000 students. At the time of writing the way from this laptop to Cloudflare, over Marseille, was slow by itself: a plain request, answered by none of this code, took 837 ms for 95 in 100, against 13 ms to Cloudflare's nearest address. It waits for a clear line.
+- The student app does not speak to its sitting before the opening; it is written down for its maintainer (M20c §8.2).
+
+**Assumptions**
+- A page left open for more than a day does not speak early; the test's own tab then does, when Start is pressed.
+- Five more rows are written for a sitting, about ₹0.0005; the run will measure it.
+
+**Open questions** — none.
+
+**Verification**
+- `npx vitest run --project edge` → 27 passed. `npx vitest run --project unit` → 1,260 passed and 1 failed (the rule above); `lib/tenancy.test.ts` after the correction → 6 passed. `tests/integration/sittings.test.ts` → 43 passed. Types, `eslint` and `prettier --check` on the changed files → clean.
+- `npm run build:e2e` and `npm run check:bundle` → exit 0; 411 files, no answer key and no secret. Browser: `sitting.spec.ts` and `results.spec.ts` → 5 passed, after a first try with no bucket in the local file store.
+- To see that the tests can fail, 11 rules were broken on copies. Two breaks passed unnoticed at first, a start that still asks the room among them; the tests were made sharper and notice both. One rule is held by no test: that a sitting begun by one device keeps its deadline's alarm when another device's question to the room comes back a moment later.
+- On the deployed copy, 100 students with 12 answers each, before and after: a start took 564 and 275 ms in the middle. Saves were slower in the second (276 and 849 ms for 95 in 100) by the line above; Cloudflare's own times were the same in both.

@@ -108,11 +108,14 @@ test('a test is started, taken and handed in while our server does not answer, o
   // J1, 1 and 2: the phone has the paper before the test opens, and Start by its own clock.
   const phone = await signedInPage(browser, 'student05@seed.example.test');
   await phone.setViewportSize(PHONE);
+  // Once before the opening the page speaks to its sitting, so that Start waits for nobody (EXM-07).
+  const early = phone.waitForEvent('websocket', { timeout: 150_000 }).then(() => Date.now());
   await phone.goto(path);
   await ready(phone);
   await expect(phone.getByRole('button', { name: 'Start' })).toBeDisabled();
   await expect(phone.getByText('2 of 2 ready')).toBeVisible({ timeout: 15_000 });
   const asked = await serverGone(phone.context());
+  expect(await early).toBeLessThan(opensAt);
   const taking = await startTest(phone, 'written test');
   await taking.setViewportSize(PHONE);
 

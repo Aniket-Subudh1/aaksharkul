@@ -90,7 +90,7 @@ Nobody taking the test sees anything. A student who opens the test's page for th
 
 ### J4 · A student who was removed
 
-A student removed from the test after opening its page holds a ticket. The test's room refuses the Start: "You are no longer in this test. Ask your teacher."
+A student removed from the test after opening its page holds a ticket. The test's room has told her sitting, which refuses the Start: "You are no longer in this test. Ask your teacher."
 
 ## 5. Data model
 
@@ -114,8 +114,8 @@ A student removed from the test after opening its page holds a ticket. The test'
 
 | Object | One for | Holds |
 |---|---|---|
-| Sitting | an attempt | the ticket, started at, deadline, the test's rules as they stand for this person, the sheet, handed-in at and by whom; all of it one stored value, so a save is one row written |
-| Room | a test, in 64 parts | each part: the names of the pack and the pool and the pack's key, the test's window and each second chance's with when it was ended, minutes for everyone and by person, the sections' times, the messages; and of its own students, when one was taken out, and a row for each sitting, which are counted and told of a change |
+| Sitting | an attempt | the ticket, started at, deadline, the test's rules as they stand for this person, the sheet, handed-in at and by whom; all of it one stored value, so a save is one row written. Before it begins: what the room said of this student (`Permission`), until the test closes |
+| Room | a test, in 64 parts | each part: the names of the pack and the pool and the pack's key, the test's window and each second chance's with when it was ended, minutes for everyone and by person, the sections' times, the messages; and of its own students, when one was taken out, and a row for each sitting from its first connection, which is told of every change, and counted once it has begun |
 
 **The sheet** (`Sheet`, `lib/schemas/sitting.ts`) holds what an attempt holds today: for each question its answer, the flag, the seconds spent and a counter; the sections opened and left (TP-06); and the question changed last, where another device goes on. A test's second chance and the attempt's number travel in the ticket (M20b, TST-06).
 
@@ -144,17 +144,17 @@ One Worker with two Durable Object classes and one queue, written against Cloudf
 
 | Request | Who | Does |
 |---|---|---|
-| `GET /sit/ws?ticket=…` (WebSocket) | the device | Checks the ticket; connects to that attempt's Sitting |
-| message `start` `{ agree }` | the device | A first start needs the rules agreed to. Asks its part of the Room: open, not taken out since the ticket was given, minutes, messages; reads the questions this student draws, if the test draws any; notes the start on the object's clock; sets the alarm; answers with the pack's name and key, the drawn questions, the service's time, the deadline, the teacher's messages and the sheet. When the questions cannot be read it answers `not_ready` and no clock starts. On a sitting that runs it only answers, so a device that comes back, or another one, goes on |
+| `GET /sit/ws?ticket=…` (WebSocket) | the device | Checks the ticket; connects to that attempt's Sitting. One that has not begun first asks its part of the Room about this student, once, and keeps the answer: the paper's name and key, the window, minutes, messages, and whether they were taken out |
+| message `start` `{ agree }` | the device | A first start needs the rules agreed to. Goes by what the Room said before: open, not taken out since the ticket was given, minutes, messages; asks it again only before it refuses. Reads the questions this student draws, if the test draws any; notes the start on the object's clock; sets the alarm; answers with the pack's name and key, the drawn questions, the service's time, the deadline, the teacher's messages and the sheet. When the questions cannot be read it answers `not_ready` and no clock starts. On a sitting that runs it only answers, so a device that comes back, or another one, goes on |
 | message `save` `{ n, changes }` | the device | Refused after the deadline plus 15 seconds; merges into the sheet; stores it; answers `saved n`, naming each question it did not take and what the sheet has instead |
 | message `section` `{ to }` | the device | Opens a section by the rules of today's `enterSection` (TP-06), and closes one with no going back |
 | message `hand-in` | the device | Seals the sheet, tells every device of this sitting, and sets the alarm for now |
 | reply `told` `{ now, deadlineAt, messages }` | the service, unasked | Minutes given or a message written since: the timer moves and the line shows. A test ended for everyone is sealed at once, and the device hears "handed in" |
 | the alarm | the service | At the deadline plus 15 seconds, spread over 20 more: asks the room for the minutes once more, and seals the sheet unless there are more. For every sealed sheet, however it was sealed: puts it into R2; puts `{ submissionId, assessmentId, workspaceId, sheetKey, startedAt, handedInAt, by }` on the queue; closes. A send the queue refuses (it takes 5,000 messages a second) is tried again by the alarm a few seconds later; the sheet is already in R2, so only the marking waits |
-| `POST /sit/room/:assessmentId` | our server, signed | `open`: everything the room knows of the test, sent whole each time something changes (the paper, windows and when each was ended, minutes, sections, messages), the newest standing. Written to all 64 parts, and each tells its own running sittings. `people` `{ at, studentIds }`: those taken out of the test at that time, each written to the one part they belong to |
+| `POST /sit/room/:assessmentId` | our server, signed | `open`: everything the room knows of the test, sent whole each time something changes (the paper, windows and when each was ended, minutes, sections, messages), the newest standing. Written to all 64 parts, and each tells its own sittings, those that wait for the opening too. `people` `{ at, studentIds }`: those taken out of the test at that time, each written to the one part they belong to, which tells their sittings that have not begun |
 | `GET /sit/room/:assessmentId/counts` | our server, signed | The three counts: the sum of the 64 parts |
 
-A sitting reports to its part of the room when it starts and when it hands in, and reads minutes from it at its alarm before closing: a test extended at the last minute is extended.
+A sitting reports to its part of the room when it starts (nobody waits for that; it is told again at each message and at the deadline until the room has heard, since our server waits for the hand-ins of those the room counts) and when it hands in, and reads minutes from it at its alarm before closing: a test extended at the last minute is extended.
 
 **Settled by the trial (T0, 24 Dec 2026).**
 
@@ -165,9 +165,9 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 - **An empty pull does not mean an empty queue.** With 58 hand-ins still in it, the queue answered with nothing several times running.
 - **A dropped connection is counted by Cloudflare as an error** (`clientDisconnected`), on alarms too, with every sheet safe. The alert must leave that status out.
 
-**As built (T2).** Every sheet leaves by the alarm, whoever sealed it, so there is one way out and one place where a failure is tried again. The alarm is set again before anything is tried: Cloudflare repeats an alarm that throws only six times. The student hears "handed in" as soon as the sheet is sealed, before it is in R2 or on the queue. A sitting that was opened and never begun stores nothing. How many parts a room has and how many days a sheet is kept are settings (`PARTS`, `KEEP_DAYS` in `edge/wrangler.jsonc`).
+**As built (T2).** Every sheet leaves by the alarm, whoever sealed it, so there is one way out and one place where a failure is tried again. The alarm is set again before anything is tried: Cloudflare repeats an alarm that throws only six times. The student hears "handed in" as soon as the sheet is sealed, before it is in R2 or on the queue. A sitting that was opened and never begun keeps what the room said until the test closes, and then nothing (T8). How many parts a room has and how many days a sheet is kept are settings (`PARTS`, `KEEP_DAYS` in `edge/wrangler.jsonc`).
 
-**Why the room is in parts.** One Durable Object answers about 1,000 requests a second (Cloudflare's limits, fetched 17 Dec 2026). With one room for a test, 50,000 students pressing Start in one second would send it 50,000 questions and 50,000 reports, and the last Start would wait well over a minute. So a test's room is 64 objects, and a sitting talks only to the part its student falls in (T7: by the student and not the attempt, so that someone taken out is written once, for every attempt of theirs): about 800 a second each at that peak. Our server writes a change (minutes, a message, the end) to all 64; the teacher's counts are their sum. The number of parts is a setting of the service, raised if T0 or T8 shows a part near its limit.
+**Why the room is in parts.** One Durable Object answers about 1,000 requests a second (Cloudflare's limits, fetched 17 Dec 2026). With one room for a test, 50,000 students pressing Start in one second would send it 50,000 reports, which take the better part of a minute. So a test's room is 64 objects, and a sitting talks only to the part its student falls in (T7: by the student and not the attempt, so that someone taken out is written once, for every attempt of theirs): about 800 a second each at that peak. Since T8 no Start waits for them: with 5,000 at once, a Start that asked the room first took up to 5 seconds. Our server writes a change (minutes, a message, the end) to all 64; the teacher's counts are their sum. The number of parts is a setting of the service, raised if T0 or T8 shows a part near its limit.
 
 ### 8.2 Our side
 
@@ -216,6 +216,7 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 - **What the service knows, the page asks it**: with `start { agree: false }`, which begins nothing. The answer is "running" (Continue), "handed in" (its time), or the rules not agreed to (Start).
 - **A paper packed again** after the device got ready: the room names another pack, and the device asks for a new kit by itself.
 - **The connection.** One message is under way at a time. One without an answer in 8 seconds counts as a lost connection: the socket is closed and opened again, at once the first time and then with growing waits up to 15 seconds, and what is still owed is sent. Answers go 2 seconds after the last change, and at least every 10.
+- **It speaks to its sitting before the opening** (T8). The test's page connects once, at a moment of its own within the last ten minutes, so that the sitting has asked the room before everyone presses Start.
 - **Start agrees to the rules once.** `&agreed` in the address is taken off when the sitting has begun, so a reload can go on with it and never begin another attempt.
 - **Marks shown at once** (TP-11) take the seconds until the worker has brought the hand-in in. The page says "in about a minute" and reads itself again with growing waits, only while it is looked at. Where another attempt is left it does the same.
 - **On a shared computer** the browser is signed out after the hand-in as today; while our server does not answer, it is tried again.
@@ -228,6 +229,7 @@ A sitting reports to its part of the room when it starts and when it hands in, a
 - `GET …/assessments/:id` has a new field, `sitting: { key, opensAt } | null`. When it is not null, this person's next attempt is taken at the edge. An app that does not know the field sees `check.action: "none"`, with the reason "Take this test in your browser: <address>".
 - `POST …/assessments/:id/attempts` answers 409 `CLOSED` with the same words for such a test. An attempt that runs at our server goes on as before.
 - `POST …/assessments/:id/ticket` (new; no body) gives the `Kit`; 409 where our server takes the test. It may be asked for before the test opens, and is asked for again when `sitting.key` has changed.
+- Within the last ten minutes before the opening, at a random moment, connect once, send `start` with `agree: false` and close. Start then waits for nobody.
 - Then, as `components/edge-sitting.tsx` and `app/(attempt)/take/take.tsx` do it: download `pack.url` (a link for a short time) and keep the file; connect to `<socket>?ticket=<ticket>`; speak `SittingMessage` and read `SittingReply`, one message at a time; open the pack and `order` with `paper.key` from `started` (AES-256-GCM; the first 12 bytes are the lock's number); line the questions up in `order`. An answer is saved only when `saved` says so.
 
 **As built (T7).**

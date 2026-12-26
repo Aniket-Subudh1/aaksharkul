@@ -5,25 +5,28 @@ import { z } from 'zod';
 import { db } from '@/lib/db';
 import { Assessment } from '@/lib/models/assessment';
 import { Submission } from '@/lib/models/submission';
-import { acrossWorkspaces } from '@/lib/tenancy';
+import { withWorkspace } from '@/lib/tenancy';
 import { answersOf } from './exam-answers.js';
 
 // M20c T8: after exam-start.js, whether every answer its students were told was saved is in the database, once, and
 // marked. Fails when one attempt is missing, late or different.
 const { values } = parseArgs({ options: { students: { type: 'string' }, saves: { type: 'string', default: '60' } } });
 const Exam = z.object({
+  workspaceId: z.string(),
   assessmentId: z.string(),
   questions: z.array(z.object({ id: z.string(), options: z.array(z.string()) })),
   students: z.array(z.object({ id: z.string() })),
 });
-const { assessmentId, questions, students } = Exam.parse(JSON.parse(readFileSync('tests/load/.exam.json', 'utf8')));
+const { workspaceId, assessmentId, questions, students } = Exam.parse(
+  JSON.parse(readFileSync('tests/load/.exam.json', 'utf8')),
+);
 const all = students.slice(0, Number(values.students ?? students.length));
 const tally = { asked: all.length, same: 0, answersDiffer: 0, marksDiffer: 0, missing: 0, twice: 0, late: 0 };
 // Handed in by their deadline, not by the student.
 let byDeadline = 0;
 
 await db();
-await acrossWorkspaces(async () => {
+await withWorkspace(workspaceId, async () => {
   for (let at = 0; at < all.length; at += 500) {
     const some = all.slice(at, at + 500);
     const attempts = await Submission.find({ assessmentId, studentId: { $in: some.map(({ id }) => id) } }).lean();

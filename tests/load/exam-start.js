@@ -51,7 +51,7 @@ export const options = {
     saving: ['p(95)<500'],
     checks: ['rate==1'],
   },
-  summaryTrendStats: ['med', 'p(95)', 'p(99)', 'max'],
+  summaryTrendStats: ['med', 'p(95)', 'p(99)', 'p(99.9)', 'max'],
 };
 
 const connecting = new Trend('connecting', true);

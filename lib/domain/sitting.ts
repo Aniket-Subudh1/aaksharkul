@@ -6,6 +6,7 @@ import {
   type Change,
   type Held,
   type Paging,
+  type Permission,
   type Refusal,
   type RoomOpening,
   type Sheet,
@@ -102,21 +103,32 @@ export function termsFor(opening: RoomOpening, who: Sitter): Terms | null {
   };
 }
 
-// Whether someone may begin now, with a ticket from before or after they were taken out (`removedAt`). As with today's
-// start, extra minutes lengthen a sitting and do not reopen the test.
-export function admit(
-  opening: RoomOpening,
-  who: Sitter & Pick<Ticket, 'givenAt'>,
-  removedAt: number | null,
-  now: number,
-): { ok: true; paper: RoomOpening['paper']; terms: Terms } | { ok: false; why: Refusal; opensAt?: number } {
-  const window = windowOf(opening, who);
-  const terms = termsFor(opening, who);
-  const removed = removedAt !== null && who.givenAt <= removedAt;
-  if (removed || !window || !terms) return { ok: false, why: 'removed' };
-  if (window.endedAt !== null || now >= window.closesAt) return { ok: false, why: 'closed' };
-  if (now < window.opensAt) return { ok: false, why: 'not_open', opensAt: window.opensAt };
-  return { ok: true, paper: opening.paper, terms };
+// What one person's sitting is told before it begins (`removedAt`: when they were taken out of the test).
+export const permissionFor = (opening: RoomOpening, who: Sitter, removedAt: number | null): Permission => ({
+  at: opening.at,
+  paper: opening.paper,
+  opensAt: windowOf(opening, who)?.opensAt ?? null,
+  terms: termsFor(opening, who),
+  removedAt,
+});
+
+// Of two, whichever came first: the test as it was told last, and the last time they were taken out.
+export function newest(held: Permission | undefined, told: Permission): Permission {
+  if (!held) return told;
+  const removedAt = Math.max(held.removedAt ?? 0, told.removedAt ?? 0);
+  return { ...(held.at > told.at ? held : told), removedAt: removedAt || null };
+}
+
+// Whether someone may begin now, with a ticket from before or after they were taken out. As with today's start, extra
+// minutes lengthen a sitting and do not reopen the test.
+export type Admission =
+  { ok: true; paper: RoomOpening['paper']; terms: Terms } | { ok: false; why: Refusal; opensAt?: number };
+export function admit({ paper, opensAt, terms, removedAt }: Permission, givenAt: number, now: number): Admission {
+  const removed = removedAt !== null && givenAt <= removedAt;
+  if (removed || opensAt === null || !terms) return { ok: false, why: 'removed' };
+  if (terms.endedAt !== null || now >= terms.closesAt) return { ok: false, why: 'closed' };
+  if (now < opensAt) return { ok: false, why: 'not_open', opensAt };
+  return { ok: true, paper, terms };
 }
 
 // When the last sitting of a test can end.

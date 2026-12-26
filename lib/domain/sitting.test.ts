@@ -10,8 +10,10 @@ import {
   isOurCall,
   isOver,
   newSheet,
+  newest,
   openSection,
   partOf,
+  permissionFor,
   readTicket,
   signCall,
   signTicket,
@@ -127,6 +129,14 @@ const ended = {
   windows: [{ ...opening.windows[0], closesAt: at('11:00'), endedAt: at('11:00') }, opening.windows[1]],
 };
 
+// As the service does it: the room says what it knows, and the sitting decides.
+const begin = (
+  test: RoomOpening,
+  who: Pick<Ticket, 'studentId' | 'chanceId' | 'givenAt'>,
+  removedAt: number | null,
+  now: number,
+) => admit(permissionFor(test, who, removedAt), who.givenAt, now);
+
 describe('beginning', () => {
   it.each([
     ['a second before it opens', '09:59:59', {}, { ok: false, why: 'not_open', opensAt: at('10:00') }],
@@ -137,24 +147,38 @@ describe('beginning', () => {
     ['when it was ended', '11:00', ended, { ok: false, why: 'closed' }],
     ['a moment before the end by a clock that is behind', '10:59:59', ended, { ok: false, why: 'closed' }],
   ])('%s', (_, time, change, expected) => {
-    expect(admit({ ...opening, ...change }, riya, null, at(time))).toMatchObject(expected);
+    expect(begin({ ...opening, ...change }, riya, null, at(time))).toMatchObject(expected);
   });
 
   it('is refused to someone taken out of the test, until they get a ticket after that', () => {
     const removed = { ok: false, why: 'removed' };
-    expect(admit(opening, riya, at('09:30'), at('10:30'))).toEqual(removed);
-    expect(admit(opening, { ...riya, givenAt: at('09:30') }, at('09:30'), at('10:30'))).toEqual(removed);
-    expect(admit(opening, { ...riya, givenAt: at('09:31') }, at('09:30'), at('10:30'))).toMatchObject({ ok: true });
+    expect(begin(opening, riya, at('09:30'), at('10:30'))).toEqual(removed);
+    expect(begin(opening, { ...riya, givenAt: at('09:30') }, at('09:30'), at('10:30'))).toEqual(removed);
+    expect(begin(opening, { ...riya, givenAt: at('09:31') }, at('09:30'), at('10:30'))).toMatchObject({ ok: true });
   });
 
   it("follows a second chance's own time, and ends with it when it is taken back", () => {
     const who = { ...riya, chanceId: CHANCE };
-    expect(admit(opening, who, null, at('10:30'))).toEqual({ ok: false, why: 'not_open', opensAt: at('16:00') });
-    expect(admit(opening, who, null, at('16:30'))).toMatchObject({ ok: true, terms: { closesAt: at('18:00') } });
+    expect(begin(opening, who, null, at('10:30'))).toEqual({ ok: false, why: 'not_open', opensAt: at('16:00') });
+    expect(begin(opening, who, null, at('16:30'))).toMatchObject({ ok: true, terms: { closesAt: at('18:00') } });
     const takenBack = { ...opening, windows: opening.windows.slice(0, 1) };
-    expect(admit(takenBack, who, null, at('16:30'))).toEqual({ ok: false, why: 'removed' });
+    expect(begin(takenBack, who, null, at('16:30'))).toEqual({ ok: false, why: 'removed' });
     // Still to come when the teacher ended the test, it opens as it was set.
-    expect(admit({ ...opening, ...ended }, who, null, at('16:30'))).toMatchObject({ ok: true });
+    expect(begin({ ...opening, ...ended }, who, null, at('16:30'))).toMatchObject({ ok: true });
+  });
+
+  it('goes by what was told last, in whichever order it came', () => {
+    const before = permissionFor(opening, riya, null);
+    const longer = permissionFor({ ...opening, at: at('09:10'), minutes: 5 }, riya, null);
+    // Taken out in between: the room's rules were still those from before.
+    const out = permissionFor(opening, riya, at('09:05'));
+    expect(newest(undefined, before)).toEqual(before);
+    expect(newest(before, longer)).toEqual(longer);
+    expect(newest(longer, before)).toEqual(longer);
+    for (const both of [newest(longer, out), newest(out, longer)]) {
+      expect(both).toEqual({ ...longer, removedAt: at('09:05') });
+      expect(admit(both, riya.givenAt, at('10:30'))).toEqual({ ok: false, why: 'removed' });
+    }
   });
 
   it("adds a person's own minutes to everyone's", () => {

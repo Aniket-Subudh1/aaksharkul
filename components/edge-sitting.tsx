@@ -115,6 +115,10 @@ export const resultComes = (atOnce: boolean, here: string) =>
 
 const RETRY_MS = 5_000;
 const RETRY_MOST_MS = 60_000;
+// Before the opening each device speaks to its sitting once, at a moment of its own within this time.
+const EARLY_MS = 10 * 60_000;
+// The longest a browser's timer waits is 24 days.
+const DAY_MS = 86_400_000;
 
 // The lobby's own part of a packed test: getting it ready, the countdown, and Start or Continue. At opening time Start
 // appears by the corrected clock of the device: our server is not asked, since everyone waits for the same second.
@@ -146,7 +150,8 @@ export function EdgeLobby({
 }) {
   const router = useRouter();
   const [prepared, setPrepared] = useState<Prepared | null>(null);
-  const [open, setOpen] = useState(() => new Date(opensAt).getTime() <= serverNow);
+  const [untilOpen] = useState(() => new Date(opensAt).getTime() - serverNow);
+  const [open, setOpen] = useState(untilOpen <= 0);
   // What the service said: `begin` when this attempt has not begun, or when it did not say.
   const [place, setPlace] = useState<'begin' | 'running' | { handedInAt: number } | { refused: string } | null>(
     open ? null : 'begin',
@@ -197,6 +202,15 @@ export function EdgeLobby({
     document.addEventListener('visibilitychange', seen);
     return () => document.removeEventListener('visibilitychange', seen);
   }, [kit, unknown, running]);
+
+  // The sitting asks its test's room about this student when a device first connects. Done now, Start waits for neither,
+  // when everyone presses it in the same second.
+  useEffect(() => {
+    if (!kit || open || untilOpen > DAY_MS) return;
+    const wait = Math.max(0, untilOpen - EARLY_MS) + Math.random() * Math.min(untilOpen, EARLY_MS) * 0.9;
+    const timer = window.setTimeout(() => void ask(kit), wait);
+    return () => window.clearTimeout(timer);
+  }, [kit, open, untilOpen]);
 
   const handedIn = typeof place === 'object' && place !== null && 'handedInAt' in place ? place.handedInAt : null;
   // Our server hears of a hand-in some seconds later. This page is read again then only where that changes something:

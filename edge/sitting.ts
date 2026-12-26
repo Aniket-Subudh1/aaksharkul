@@ -1,11 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  admit,
   alarmFor,
   applySave,
   deadlineOf,
   handedInAt,
   hex,
   isOver,
+  newest,
   newSheet,
   openSection,
   paperFile,
@@ -13,6 +15,7 @@ import {
   readTicket,
   sheetsOf,
   spend,
+  type Admission,
   type Allowance,
 } from '@/lib/domain/sitting';
 import { handInDelay } from '@/lib/domain/attempts';
@@ -22,6 +25,7 @@ import {
   SittingMessage,
   type HandedIn,
   type PackedItem,
+  type Permission,
   type Pool,
   type Refusal,
   type RoomOpening,
@@ -41,6 +45,8 @@ type State = {
   terms: Terms;
   sheet: Sheet;
   handedIn: HandedIn | null;
+  // Whether the room knows that it has begun.
+  counted: boolean;
   sent: boolean;
 };
 
@@ -60,8 +66,7 @@ function read(message: string | ArrayBuffer): SittingMessage | null {
 // one write. What it sends leaves only once what it stored before is safe, so "saved" means kept.
 export class Sitting extends DurableObject<Env> {
   private allowance: Allowance = { left: SITTING_LIMITS.burst, at: 0 };
-  // The rules, when the room changed them while this sitting was still beginning.
-  private told: Terms | null = null;
+  private counting = false;
   // What this student drew, for as long as the object is awake.
   private drawn: { pool: string; items: PackedItem[] } | null = null;
 
@@ -71,6 +76,10 @@ export class Sitting extends DurableObject<Env> {
   private keep(state: State): State {
     this.ctx.storage.kv.put('sitting', state);
     return state;
+  }
+  // What the room said of this student before they begin.
+  private get permission(): Permission | undefined {
+    return this.ctx.storage.kv.get<Permission>('permission');
   }
   private room({ assessmentId, studentId }: Ticket) {
     return roomPart(this.env, assessmentId, partOf(studentId, this.env.PARTS));
@@ -86,6 +95,8 @@ export class Sitting extends DurableObject<Env> {
     const token = new URL(request.url).searchParams.get('ticket') ?? '';
     const ticket = await readTicket(token, this.env.EDGE_TICKET_KEY, Date.now());
     if (!ticket) return new Response(null, { status: 403 });
+    // Now, and not at Start, when everyone would ask in one second (EXM-07). If it fails, Start asks.
+    if (!this.state && !this.permission) await this.ask(ticket).catch((error) => this.log(ticket, 'not asked', error));
     const { 0: device, 1: ours } = new WebSocketPair();
     this.ctx.acceptWebSocket(ours);
     ours.serializeAttachment(ticket);
@@ -113,6 +124,7 @@ export class Sitting extends DurableObject<Env> {
 
     const { state } = this;
     if (!state) return refuse('not_started');
+    this.ctx.waitUntil(this.count(state));
     if (state.handedIn) return { t: 'handed-in', ...state.handedIn };
     if (said.t === 'hand-in') {
       this.seal(state, 'student', now);
@@ -133,17 +145,63 @@ export class Sitting extends DurableObject<Env> {
     return { t: 'saved', n: said.n, held };
   }
 
+  private log({ submissionId }: Ticket, msg: string, error: unknown): void {
+    console.error(JSON.stringify({ level: 'error', msg: `sitting: ${msg}`, submissionId, error: String(error) }));
+  }
+
+  private async ask(ticket: Ticket): Promise<void> {
+    const { submissionId, studentId, chanceId } = ticket;
+    const permission = await this.room(ticket).permit({ submissionId, studentId, chanceId });
+    if (permission) await this.hold(permission);
+  }
+
+  // Kept until nobody can begin any more; from the start on, the sitting has its own clock.
+  private async hold(told: Permission): Promise<void> {
+    if (this.state) return;
+    const permission = newest(this.permission, told);
+    this.ctx.storage.kv.put('permission', permission);
+    await this.ctx.storage.setAlarm(permission.terms?.closesAt ?? Date.now() + 60_000);
+  }
+
+  // Whether this student may begin, by what the room said before; asked again before anyone is refused.
+  private async admitted(ticket: Ticket): Promise<Admission> {
+    const held = this.permission;
+    const admission = held && admit(held, ticket.givenAt, Date.now());
+    if (admission?.ok) return admission;
+    await this.ask(ticket);
+    const { permission } = this;
+    return permission ? admit(permission, ticket.givenAt, Date.now()) : { ok: false, why: 'not_open' };
+  }
+
+  // Tells the room that this one has begun, with nobody waiting for it, and again at each message and at the deadline
+  // until it has heard: our server waits for the hand-ins of those the room counts.
+  private async count({ ticket, counted }: State): Promise<void> {
+    if (counted || this.counting) return;
+    this.counting = true;
+    try {
+      const { submissionId, studentId, chanceId } = ticket;
+      await this.room(ticket).began({ submissionId, studentId, chanceId });
+      const { state } = this;
+      if (state) this.keep({ ...state, counted: true });
+    } catch (error) {
+      this.log(ticket, 'not counted', error);
+    } finally {
+      this.counting = false;
+    }
+  }
+
   private async start(ticket: Ticket, agree: boolean): Promise<SittingReply> {
     let { state } = this;
     if (!state) {
       if (!agree) return { t: 'refused', why: 'rules' };
-      const { submissionId, studentId, chanceId, givenAt } = ticket;
-      const admission = await this.room(ticket).begin({ submissionId, studentId, chanceId }, givenAt);
+      const admission = await this.admitted(ticket);
       if (!admission.ok) return { t: 'refused', why: admission.why, opensAt: admission.opensAt };
       // Before the clock starts: nobody loses time to a file that cannot be read.
       if (!(await this.draw(ticket, admission.paper.pool))) return { t: 'refused', why: 'not_ready' };
-      const terms = this.told && this.told.at > admission.terms.at ? this.told : admission.terms;
-      if (terms.endedAt !== null) return { t: 'refused', why: 'closed' };
+      // The room may have changed the rules meanwhile.
+      const latest = await this.admitted(ticket);
+      if (!latest.ok) return { t: 'refused', why: latest.why, opensAt: latest.opensAt };
+      const { terms } = latest;
       // Another device of this student may have begun it while this one waited.
       state = this.state;
       if (!state) {
@@ -158,11 +216,13 @@ export class Sitting extends DurableObject<Env> {
           terms,
           sheet,
           handedIn: null,
+          counted: false,
           sent: false,
         });
-        await this.ctx.storage.setAlarm(alarmFor(deadlineAt, submissionId));
+        await this.ctx.storage.setAlarm(alarmFor(deadlineAt, ticket.submissionId));
       }
     }
+    this.ctx.waitUntil(this.count(state));
     if (state.handedIn) return { t: 'handed-in', ...state.handedIn };
     const { paper, startedAt, deadlineAt, terms, sheet } = state;
     const drawn = await this.draw(ticket, paper.pool);
@@ -188,10 +248,7 @@ export class Sitting extends DurableObject<Env> {
       this.drawn = { pool, items: mine };
       return mine;
     } catch (error) {
-      const { submissionId } = ticket;
-      console.error(
-        JSON.stringify({ level: 'error', msg: 'sitting: no questions', submissionId, error: String(error) }),
-      );
+      this.log(ticket, 'no questions', error);
       return null;
     }
   }
@@ -201,14 +258,16 @@ export class Sitting extends DurableObject<Env> {
     ws.close();
   }
 
-  // The room's rules changed: minutes given, the window moved, a message, or the test ended by its teacher.
+  // The room's word changed. Whoever has not begun will go by it.
+  async told(permission: Permission): Promise<void> {
+    if (!this.state) await this.hold(permission);
+    else if (permission.terms) await this.retime(permission.terms);
+  }
+
+  // The rules changed: minutes given, the window moved, a message, or the test ended by its teacher.
   async retime(terms: Terms): Promise<void> {
     const { state } = this;
-    if (!state) {
-      this.told = terms;
-      return;
-    }
-    if (state.handedIn || terms.at < state.terms.at) return;
+    if (!state || state.handedIn || terms.at < state.terms.at) return;
     const { submissionId } = state.ticket;
     const now = Date.now();
     const deadlineAt = deadlineOf(state.startedAt, terms);
@@ -235,21 +294,20 @@ export class Sitting extends DurableObject<Env> {
   // next is set before anything is tried, so whatever fails is tried again for as long as it takes.
   async alarm(): Promise<void> {
     const { state } = this;
-    if (!state) return;
+    // It never began, and the test is closed.
+    if (!state) return this.ctx.storage.deleteAll();
     if (state.sent) {
       const until = this.keptUntil(state);
       await (Date.now() < until ? this.ctx.storage.setAlarm(until) : this.ctx.storage.deleteAll());
       return;
     }
     await this.ctx.storage.setAlarm(Date.now() + RETRY_MS);
+    await this.count(state);
     try {
       const sealed = state.handedIn ? state : await this.end(state.ticket);
       if (sealed) await this.deliver(sealed);
     } catch (error) {
-      const { submissionId } = state.ticket;
-      console.error(
-        JSON.stringify({ level: 'error', msg: 'sitting: tried again', submissionId, error: String(error) }),
-      );
+      this.log(state.ticket, 'tried again', error);
     }
   }
 

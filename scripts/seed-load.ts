@@ -424,7 +424,10 @@ if (EXAM > 0) {
     }),
   );
   const { assessmentId, opensAt, questions } = exam;
-  writeFileSync('tests/load/.exam.json', JSON.stringify({ assessmentId, opensAt, questions, students }));
+  writeFileSync(
+    'tests/load/.exam.json',
+    JSON.stringify({ workspaceId: workspace, assessmentId, opensAt, questions, students }),
+  );
   console.log(
     `tests/load/.exam.json: test ${assessmentId}, ${questions.length} questions, ${students.length} students`,
   );

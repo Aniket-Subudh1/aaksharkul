@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestHarness, unstable_readConfig } from 'wrangler';
 import { drawSections } from '@/lib/domain/papers';
-import { paperFile, signCall, signTicket } from '@/lib/domain/sitting';
+import { paperFile, partOf, permissionFor, signCall, signTicket } from '@/lib/domain/sitting';
 import {
   HandIn,
   RoomCounts,
@@ -11,6 +11,7 @@ import {
   SittingReply,
   type Change,
   type PackedItem,
+  type Permission,
   type Pool,
   type RoomCall,
   type RoomOpening,
@@ -44,16 +45,27 @@ const consumer = {
 const service = (KEEP_DAYS: number) =>
   createTestHarness({
     workers: [
-      { configPath: './edge/wrangler.jsonc', vars: { PARTS: 4, KEEP_DAYS }, secrets: { EDGE_TICKET_KEY: KEY } },
+      { configPath: './edge/wrangler.jsonc', vars: { PARTS, KEEP_DAYS }, secrets: { EDGE_TICKET_KEY: KEY } },
       consumer,
     ],
   });
 type Service = ReturnType<typeof service>;
 type EdgeEnv = {
   SHEETS: R2Bucket;
-  SITTING: { getByName: (name: string) => { retime: (terms: Terms) => Promise<void> } };
+  SITTING: {
+    getByName: (name: string) => {
+      retime: (terms: Terms) => Promise<void>;
+      told: (permission: Permission) => Promise<void>;
+    };
+  };
+  ROOM: {
+    getByName: (name: string) => {
+      began: (who: Pick<Ticket, 'submissionId' | 'studentId' | 'chanceId'>) => Promise<void>;
+    };
+  };
 };
 
+const PARTS = 4;
 const kept = service(30);
 const forgetful = service(0);
 beforeAll(() => Promise.all([kept.listen(), forgetful.listen()]), 60_000);
@@ -202,7 +214,8 @@ describe.concurrent('a sitting', () => {
     const started = await device.start();
     expect(started).toMatchObject({ paper: test.opening().paper, drawn: [], items: {}, lastItemId: null });
     expect(started.deadlineAt - started.startedAt).toBe(30 * MINUTE);
-    expect(await test.counts()).toEqual({ started: 1, answering: 1, handedIn: 0 });
+    // The room hears of it in its own time: nobody waits for that.
+    await vi.waitFor(async () => expect(await test.counts()).toEqual({ started: 1, answering: 1, handedIn: 0 }));
   });
 
   it('goes on where it was when the connection is lost, and on another device', async () => {
@@ -426,6 +439,86 @@ describe.concurrent('a test that draws from a bank', () => {
   });
 });
 
+// EXM-07: everyone presses Start in one second, so by then the room has nothing left to say.
+describe.concurrent('a device that connects before the test opens', () => {
+  async function waiting() {
+    const test = sitTest();
+    const opensAt = Date.now() + 1_500;
+    await test.open(test.window(opensAt, opensAt + 60 * MINUTE));
+    const student = test.student();
+    return { test, student, device: await student.device(), opensAt, opens: () => pause(opensAt + 50 - Date.now()) };
+  }
+  // Its room knew nothing of the test when it connected: all it goes by is what it is told here.
+  async function alone(opensAt: number, closesAt: number) {
+    const test = sitTest();
+    const student = test.student();
+    const device = await student.device();
+    const { SITTING } = await kept.getWorker<EdgeEnv>().getEnv();
+    const permission = permissionFor({ ...test.opening(), ...test.window(opensAt, closesAt) }, student, null);
+    await SITTING.getByName(student.submissionId).told(permission);
+    return { test, device };
+  }
+  const refused = (device: Device) => device.say({ t: 'start', agree: true }).hear('refused');
+
+  it('is told no key before, and is counted once it begins', async () => {
+    const { test, device, opensAt, opens } = await waiting();
+    expect(await refused(device)).toEqual({ t: 'refused', why: 'not_open', opensAt });
+    expect(await test.counts()).toEqual({ started: 0, answering: 0, handedIn: 0 });
+    await opens();
+    await device.start();
+    await vi.waitFor(async () => expect(await test.counts()).toEqual({ started: 1, answering: 1, handedIn: 0 }));
+  });
+
+  it('starts by what it was told, without asking the room', async () => {
+    const { test, device } = await alone(Date.now() - MINUTE, Date.now() + 60 * MINUTE);
+    // Asked now, the room would refuse; it has never heard of this student, so it could not tell them.
+    const now = Date.now();
+    await test.open(test.window(now - MINUTE, now, now));
+    expect(await device.start()).toMatchObject({ paper: test.opening().paper });
+    await vi.waitFor(async () => expect(await test.counts()).toMatchObject({ started: 1 }));
+  });
+
+  it('has asked the room by the time it is connected', async () => {
+    const { test, student, device, opens } = await waiting();
+    // Something older, which stands only where nothing is known yet.
+    const { SITTING } = await kept.getWorker<EdgeEnv>().getEnv();
+    const older = permissionFor({ ...test.opening(), at: test.opening().at - 1, minutes: 99 }, student, null);
+    await SITTING.getByName(student.submissionId).told(older);
+    await opens();
+    const { deadlineAt, startedAt } = await device.start();
+    expect(deadlineAt - startedAt).toBe(30 * MINUTE);
+  });
+
+  it('goes by what changed while it waited: the minutes, the messages, the paper', async () => {
+    const { test, device, opens } = await waiting();
+    const paper = { pack: sha256('another pack'), pool: null, key: sha256('its key') };
+    const messages = [{ text: 'Question 3 has two right answers', at: Date.now() + 2_000 }];
+    await test.open({ minutes: 10, paper, messages });
+    await opens();
+    const started = await device.start();
+    expect(started).toMatchObject({ paper, messages });
+    expect(started.deadlineAt - started.startedAt).toBe(40 * MINUTE);
+  });
+
+  it('cannot begin once it was taken out, or once the test was ended', async () => {
+    const [out, over] = await Promise.all([waiting(), waiting()]);
+    await out.test.tell({ t: 'people', at: Date.now(), studentIds: [out.student.studentId] });
+    const now = Date.now();
+    await over.test.open(over.test.window(now - MINUTE, now, now));
+    await out.opens();
+    expect(await refused(out.device)).toMatchObject({ why: 'removed' });
+    expect(await refused(over.device)).toMatchObject({ why: 'closed' });
+    expect(await out.test.counts()).toMatchObject({ started: 0 });
+  });
+
+  it('is forgotten when the test closes and it never began', async () => {
+    const { device } = await alone(Date.now() - MINUTE, Date.now() + 500);
+    await pause(1_500);
+    // Had it kept what it was told, it would say that the test has closed.
+    expect(await refused(device)).toEqual({ t: 'refused', why: 'not_open' });
+  });
+});
+
 describe.concurrent('a room', () => {
   it('gives everyone minutes, or one student, while they sit', async () => {
     const test = sitTest();
@@ -491,7 +584,23 @@ describe.concurrent('a room', () => {
     await (await dev.device()).start();
     await writing.say(save(1, change(id(), 1))).hear('saved');
     await (await riya.device(at + 1)).start();
-    expect(await test.counts()).toMatchObject({ started: 3 });
+    await vi.waitFor(async () => expect(await test.counts()).toMatchObject({ started: 3 }));
+  });
+
+  it('counts a hand-in once, also when it hears of the start after it', async () => {
+    const test = sitTest();
+    await test.open();
+    const { submissionId, studentId, chanceId, device } = test.student();
+    const phone = await device();
+    await phone.start();
+    phone.say({ t: 'hand-in' });
+    await phone.hear('handed-in');
+    const done = { started: 1, answering: 0, handedIn: 1 };
+    await vi.waitFor(async () => expect(await test.counts()).toEqual(done), 5_000);
+    const { ROOM } = await kept.getWorker<EdgeEnv>().getEnv();
+    const part = partOf(studentId, PARTS);
+    await ROOM.getByName(`${test.assessmentId}:${part}`).began({ submissionId, studentId, chanceId });
+    expect(await test.counts()).toEqual(done);
   });
 
   it('ends the test for everyone', async () => {

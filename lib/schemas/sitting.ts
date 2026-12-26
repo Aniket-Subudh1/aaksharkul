@@ -181,6 +181,14 @@ export type RoomCounts = z.output<typeof RoomCounts>;
 export type Terms = Pick<RoomOpening, 'at' | 'durationMin' | 'sections' | 'messages'> &
   Pick<RoomOpening['windows'][number], 'closesAt' | 'endedAt'> & { extraMin: number };
 
+// What a room tells a sitting that has not begun, and tells it again when it changes: all it needs to begin without
+// asking. No device is given it. `terms` are null once the second chance it is for was taken back.
+export type Permission = Pick<RoomOpening, 'at' | 'paper'> & {
+  opensAt: number | null;
+  terms: Terms | null;
+  removedAt: number | null;
+};
+
 // --- The sheet ---
 
 // Checked here and kept as the device sent it: our server reads it with `Answer` when it is handed in, as it reads a
