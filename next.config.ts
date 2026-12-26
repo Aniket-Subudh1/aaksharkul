@@ -70,6 +70,13 @@ const nextConfig: NextConfig = {
     { source: '/_next/static/:path*', headers: [ANY_HOST] },
     // M20c: the page a test at the edge is taken on, the same for everyone, names this build's scripts.
     { source: '/take', headers: [{ key: 'Cache-Tag', value: DEPLOY_TAG }] },
+    // M19b (02 §6.5): so does a route's frame loaded ahead of a click, which the CDN keeps too. A browser on the new
+    // build takes no frame of an older one, so one that outlived a deploy would cost every visitor the quick navigation.
+    {
+      source: '/:path*',
+      has: [{ type: 'header', key: 'next-router-segment-prefetch' }],
+      headers: [{ key: 'Cache-Tag', value: DEPLOY_TAG }],
+    },
     ...SHARED_FILES.map((source) => ({
       source,
       headers: [

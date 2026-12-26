@@ -5,13 +5,14 @@ import { signedInPage } from './sign-in';
 // a response marked private or no-store never, one without `Cache-Control` never either (the edge's rule, M19b §8.1).
 // Next marks one kind of page data cacheable on purpose: a route's frame loaded ahead of a click (a segment prefetch),
 // which by 02 §6.1 holds nothing about the person or the workspace. So every page, and all page data that is not such
-// a frame, must be private; and each frame must be byte for byte the same for two different people.
+// a frame, must be private; and each frame must be byte for byte the same for two different people. A frame names its
+// build's scripts, so each carries the tag a deploy clears.
 const SHARED = /^\/(_next\/static|mediapipe|excalidraw)\//;
 
-type Seen = { personal: string[]; frames: Map<string, string> };
+type Seen = { personal: string[]; frames: Map<string, string>; untagged: string[] };
 
 function watch(page: Page): Seen {
-  const seen: Seen = { personal: [], frames: new Map() };
+  const seen: Seen = { personal: [], frames: new Map(), untagged: [] };
   page.on('response', async (response) => {
     const url = new URL(response.url());
     const kind = response.request().resourceType();
@@ -24,8 +25,10 @@ function watch(page: Page): Seen {
       seen.personal.push(`${url.pathname}${url.search} → "${control}"`);
       return;
     }
+    const frame = `${url.pathname.replace(/[0-9a-f]{24}/g, ':id')} ${segment}`;
+    if (response.headers()['cache-tag'] !== 'deploy') seen.untagged.push(frame);
     const body = await response.text().catch(() => '');
-    seen.frames.set(`${url.pathname.replace(/[0-9a-f]{24}/g, ':id')} ${segment}`, body);
+    seen.frames.set(frame, body);
   });
   return seen;
 }
@@ -65,6 +68,7 @@ for (const [where, one, other] of [
     test.setTimeout(180_000);
     const [a, b] = [await walk(browser, one), await walk(browser, other)];
     expect([...a.personal, ...b.personal]).toEqual([]);
+    expect([...a.untagged, ...b.untagged]).toEqual([]);
     const both = [...a.frames.keys()].filter((key) => b.frames.has(key));
     expect(both.length).toBeGreaterThan(5);
     expect(both.filter((key) => a.frames.get(key) !== b.frames.get(key))).toEqual([]);

@@ -2892,3 +2892,28 @@ Asked by Aniket: "done whats next", after he gave the server's token the right t
 
 **Verification** — From the server, with its own token: Cloudflare accepts a clearing by tag.
 
+### 2026-12-27 · M19b/T8, static files from one host; a deploy clears the frames too · Claude Code
+
+Asked by Aniket: "done whats next"; the push was allowed by him. The last of T8 but the cache rule, and a gap found before the rule is turned on.
+
+**Created**
+- Deployed `6d89a4d` on 26 Dec at 23:54: the app built with `NEXT_PUBLIC_ASSET_URL`, the server restarted with `CLOUDFLARE_ZONE_ID`.
+- Changed: `next.config.ts` (every frame loaded ahead of a click carries `Cache-Tag: deploy`), `tests/e2e/edge.spec.ts`, M19b §8.1, 02 §6.5, this file.
+
+**Found**
+- A route's frame, which the CDN would keep a year, carried no tag, so no deploy would have cleared it. A browser on the new build takes a frame of another build for missing (Next's segment cache: "The server build does not match the client. Treat as a 404"), so after each deploy every visitor would have lost the quick navigation on those routes. Each frame is tagged now, as `/take` is.
+- Cloudflare adds its own visitor-statistics script (`static.cloudflareinsights.com`) to every page, the test's among them. The app does not ask for it: it is a setting of the owner's in Cloudflare.
+
+**Not done** — The cache rule (M19b §8.1), the owner's click: after the deploy that carries the tag. Then, on the live site: that `/take` and a frame are kept, and that a clearing by tag drops them.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+- The deploy's log: `deploying 6d89a4d (running 0012f20)`, the edge `"result":"cleared"` for the first time, `deployed 6d89a4d`. Both web processes and the worker up since, without a restart or an error.
+- In Chromium, a school's sign-in page: 21 answers from the main host and 4 from its own, none failed, no error in the console, the fonts loaded; the main site's the same. By `curl`: every script, style and font named in both pages is on the main host and answers 200, and a font says that another host may read it.
+- At Cloudflare: a script of the build is kept (`HIT`); `/take` is not yet (`DYNAMIC`, no rule); `/login` is private.
+- `tests/e2e/edge.spec.ts` on a build with the change → 3 passed. On a build without it → failed, naming the frames that carried no tag (`/tests /_tree`, `/courses /_tree`, `/catalog /_tree` and more).
+- `npx tsc --noEmit`, `npx eslint` and `npx prettier --check` on the changed files → clean.
+

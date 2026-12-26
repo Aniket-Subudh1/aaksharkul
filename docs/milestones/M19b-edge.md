@@ -112,7 +112,7 @@ One Cloudflare cache rule for the main site: every request is eligible; Edge TTL
 | `/mediapipe/**`, `/excalidraw/**` | `public, max-age=86400, s-maxage=31536000` and `Cache-Tag: deploy`, set in `next.config.ts`: their names carry no hash, so a browser keeps one a day | Kept until a deploy clears the tag |
 | A static page (from M21) | `s-maxage` and the page's tags | Kept until cleared |
 | Any page or data that read a cookie, a header or `connection()` | `private, no-cache, no-store` | Never |
-| A route's frame loaded ahead of a click (a segment prefetch: `?_rsc=…` with `next-router-segment-prefetch`), route without an id | `s-maxage=31536000` | Kept: the same for everyone (02 §6.1), as `tests/e2e/edge.spec.ts` checks |
+| A route's frame loaded ahead of a click (a segment prefetch: `?_rsc=…` with `next-router-segment-prefetch`), route without an id | `s-maxage=31536000` and `Cache-Tag: deploy` | Kept until a deploy clears the tag: the same for everyone (02 §6.1), as `tests/e2e/edge.spec.ts` checks. It names its build's scripts, and a browser on the new build takes no frame of an older one (Next's segment cache treats it as missing), so a frame that outlived a deploy would cost the quick navigation |
 | The same, route with an id (`/courses/[offeringId]/…`) | none | Never, by the rule's second half |
 | Any response with `Set-Cookie` | | Never |
 | `/api/**` | none or `no-store` | Never |
