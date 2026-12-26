@@ -104,6 +104,8 @@ None.
 
 ### 8.1 What may be cached at the edge
 
+Since D32 (27 Dec 2026) no page of the app is behind the CDN, so none of the below is kept anywhere; the headers, the tag and the test stay, for the day a CDN is put in front again.
+
 One Cloudflare cache rule for the main site: every request is eligible; Edge TTL **"Use cache-control header if present, bypass cache if not"**. The second half matters: Next sends no `Cache-Control` at all on the frames of routes with an id in their path (below), and Cloudflare's other choice would keep such a response for its own default time. Then:
 
 | Response | Header the app sends | At the edge |
@@ -162,6 +164,7 @@ Caddy, in two steps, for the main site and the addresses alike (since 18 Dec 202
 
 1. **It knows Cloudflare** (done 25 Dec 2026). `CF-Connecting-IP` is believed only from Cloudflare's published ranges (written in `infra/caddy.json`); from anyone else the visitor is the one who connected. `X-Forwarded-For`, `-Host` and `-Proto` are written new for the app, whatever was sent: once a proxy is trusted, Caddy would pass on the host a client claims, and the app reads its workspace from it. Nobody is refused, so it is right with the main site's record proxied or not.
 2. **It answers only Cloudflare** (done 26 Dec 2026), with one origin certificate for the domain and `*.`: whoever comes from elsewhere is answered 403. After the main site's record is proxied, never before: a browser that comes straight would be refused, and does not trust that certificate. One certificate also ends the wait, and Let's Encrypt's weekly limit, for each new address.
+3. **Since 27 Dec 2026 it answers everyone again** (D32): the settings of step 1, with the Let's Encrypt certificates the server holds and one on demand for each new address. The records of the main site, `www.` and `*.` are "DNS only". Step 1's rule stays: a visitor's address is taken from Cloudflare's header only when the request comes from Cloudflare's ranges, so nobody can claim another address by coming straight.
 
 ## 9. Integrations
 
@@ -195,7 +198,7 @@ None: no mark, attendance or money is touched.
 ## 13. Migration and rollout
 
 1. T0 to T7 change code and scripts; nothing on the server moves.
-2. T8 (Cloudflare in front), in this order, since another one takes the site down: the server knows Cloudflare (§8.6, step 1); in Cloudflare the encryption mode **Full (strict)**, **Email Address Obfuscation** off (it rewrites the page's HTML, which React then finds changed) and **Browser Cache TTL** at **Respect Existing Headers**; the main site's record proxied; the server answers only Cloudflare (step 2); static files from one host (`NEXT_PUBLIC_ASSET_URL`), a token that may clear the cache, and the cache rule. Done: the server answers only Cloudflare since 26 Dec 2026; static files come from one host and the server's token clears the cache since the same night; the cache rule is on since 27 Dec. `live.` and `turn.` stay "DNS only". Until step 2 turning the proxy off undoes it; after it, the server's earlier settings are put back first.
+2. T8 (Cloudflare in front), in this order, since another one takes the site down: the server knows Cloudflare (§8.6, step 1); in Cloudflare the encryption mode **Full (strict)**, **Email Address Obfuscation** off (it rewrites the page's HTML, which React then finds changed) and **Browser Cache TTL** at **Respect Existing Headers**; the main site's record proxied; the server answers only Cloudflare (step 2); static files from one host (`NEXT_PUBLIC_ASSET_URL`), a token that may clear the cache, and the cache rule. Done: the server answers only Cloudflare since 26 Dec 2026; static files come from one host and the server's token clears the cache since the same night; the cache rule is on since 27 Dec. The same day the owner took the app's pages off the proxy again (D32, measured: 0.5 s a click through Cloudflare from an Airtel line, 0.06 s straight): step 3 of §8.6. The cache rule still stands in Cloudflare and applies to nothing of the app. `live.` and `turn.` stay "DNS only". Until step 2 turning the proxy off undoes it; after it, the server's earlier settings are put back first.
 3. T9 (R2): the few files on RustFS are copied, `S3_*` changed, a file opened from a school's address, then RustFS stopped. Its data is kept a week.
 4. T10 and T11 follow R2.
 

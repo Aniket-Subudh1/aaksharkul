@@ -19,8 +19,6 @@ if $live; then
   [ -f /etc/livekit/livekit.yaml ] || { echo "write /etc/livekit/livekit.yaml first: infra/README.md" >&2; exit 1; }
 else
   [ -f /etc/aaksharkul/app.env ] || { echo "write /etc/aaksharkul/app.env first: infra/README.md" >&2; exit 1; }
-  [ -f /etc/caddy/origin.pem ] && [ -f /etc/caddy/origin.key ] ||
-    { echo "make /etc/caddy/origin.pem and origin.key first: infra/README.md" >&2; exit 1; }
 fi
 
 export DEBIAN_FRONTEND=noninteractive
@@ -81,8 +79,6 @@ if $live; then
   echo "done. LiveKit: journalctl -fu livekit; its certificates: journalctl -fu caddy"
   exit 0
 fi
-chown root:caddy /etc/caddy/origin.key
-chmod 640 /etc/caddy/origin.key
 install -m 644 "$here/caddy.json" /etc/caddy/caddy.json
 
 # Node, from nodejs.org.

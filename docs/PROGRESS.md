@@ -24,10 +24,10 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|
 | M18 Performance | Done | Seven commits on local `main`, not pushed (`ce78d77` … `35cf838`). Carried over: §5 |
 | M19 Workspaces and roles | In progress | T0 to T10 committed; the load bar (Q18) met in M19b T3; Integrations (Q15) became sections of Settings in M20 T17 |
-| M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. T8: the server knows Cloudflare (25 Dec 2026) and answers only Cloudflare (26 Dec). T8 was finished on 27 Dec 2026: static files from one host, a deploy that clears the cache, and the cache rule. Left: T11 (the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
+| M19b The edge and the bill | In progress | T0 to T5, T7, T9, T10 and the first half of T12 done; T6 moved to M21. `infra/` runs the main server since 21 Dec 2026 (M19b Q5), and the live server (`--live`) the same day. T8: the server knows Cloudflare (25 Dec 2026) and answers only Cloudflare (26 Dec). T8 was finished on 27 Dec 2026 (static files from one host, a deploy that clears the cache, the cache rule), and the same day the owner took the app's pages off Cloudflare again (D32: 0.5 s a click through it from his line, 0.06 s straight). Left: T11 (the alerts, M19b Q1); T12's deploy under load; the read-only database user and the new password (Q8) |
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
-| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night; the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
+| M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
 | M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
@@ -2962,4 +2962,43 @@ The last of T8. Asked by Aniket ("done whats next"); the push was allowed by him
 - The deploy's log: `deploying 232fcba (running 6d89a4d)`, the edge `"result":"cleared"`, `deployed 232fcba`; the processes up since without a restart or an error; the pages and their files as after the deploy before.
 - With the rule, on the live site: `/take` asked five times on one connection → kept (`HIT`) on the main site, and `MISS` then four times `HIT` on a school's address. The sign-in page and `/api/health` → `BYPASS`. In Chromium, the four frames the sign-in page loads ahead (`/signup`, `/forgot-password`) → `MISS` on a first visit and `HIT` on the second, none with a cookie; nothing private and nothing with a cookie was kept.
 - A clearing by the tag `deploy` with the server's token, as a deploy makes it → accepted; on the next visit the frames were `MISS` again and then kept, and `/take` likewise.
+
+### 2026-12-27 · D32, the app's pages go straight to the server · Claude Code
+
+Asked by Aniket: "check why everything loads so slow … when i click on add test it takes so much time to open modal", then "i am telling the deployed one is so slow" and "speed up each and everything … plan fix it and deploy everything". He approved the plan; this is its first step, the route. The app's part follows (M18b).
+
+**Found, measured on the live site**
+
+| | A page, until its first byte |
+|---|---|
+| On the server itself | 0.03 to 0.07 s |
+| Through Cloudflare, asked from Mumbai (enters at Mumbai) | 0.05 to 0.10 s |
+| Through Cloudflare, from the owner's laptop on Airtel broadband (enters at Marseille or Paris) | 0.45 to 0.60 s on a warm connection; 0.9 to 1.8 s on a new one |
+| Straight to the server from the same laptop | 0.05 to 0.07 s; 0.16 s on a new connection |
+
+- Cloudflare's own resolver is answered for that laptop from Kolkata, 7 ms away; the site, on the free plan, from France, 167 ms away. A phone on mobile data was answered from India (the owner's check). Others report the same of Airtel and Jio lines; Cloudflare has said nothing of it (unverified beyond these measurements).
+- An ordinary page makes no Redis call and costs 8 to 15 ms of server time (M19b's figures); a call to the owner's Valkey takes 16 ms from the server, the server's own Redis under 1 ms.
+- The server's signed call for a room's counts took 3.7 s the first time and 0.76 s the second. The builder, the hand-ins and the monitor of a test at the edge wait for it.
+- In the app: "New test" is a link, so the whole page is rendered again before its pop-up shows and again when it closes; every pop-up waits 1.6 s after a save before it closes; a create then loads two pages.
+
+**Created**
+- On the main server: `/etc/caddy/caddy.json` is step 1's settings again (the one before: `caddy.json.before-direct`); `EDGE_URL` names the service's own address (before: `app.env.before-edge-address`), the worker and each web process restarted in turn.
+- In Cloudflare: the custom domain `sit.aaksharkul.com` on `aaksharkul-edge`, through the API with the laptop's token, which may do that and may not add a route; by the owner, the records of the main site, `www.` and `*.` set to "DNS only".
+- Changed: `infra/caddy.json`, `infra/bootstrap.sh`, `infra/README.md`, `edge/wrangler.jsonc` (a comment); 01 (D32, EDG-01, EDG-02); 02 §6.5; M19b §8.1, §8.6, §13; M20c §13, §19 (Q7); this file. On the laptop: the service's address in `.env.local`.
+
+**Not done**
+- The app's part of the plan (M18b): pop-ups that open without a trip to the server, no wait after a save, the server's smaller costs.
+- `NEXT_PUBLIC_ASSET_URL` still names the main site, which is our server now, and `CLOUDFLARE_ZONE_ID` is still set, so a deploy still asks Cloudflare to clear a cache that keeps nothing. Both go with the next deploy. The route `aaksharkul.com/sit/*` and the cache rule stand in Cloudflare and apply to nothing.
+
+**Assumptions**
+- Each school's address gets its certificate from Let's Encrypt on demand, 50 new ones a week at most for the domain. The server held six, good until 20 and 21 March.
+- The shield in front of the app and a test started while our server is down are given up (D32); a test that runs still goes on.
+
+**Open questions** — none.
+
+**Verification**
+- The server's settings: `caddy validate` → valid; the reload kept the process. During it 30 of 30 requests to the main site and 31 of 31 to a school's address, through Cloudflare, were answered. Then, for the main site and two schools: through Cloudflare 200, and straight with the certificate checked 200.
+- The service on its own address: a stranger's call and a stranger's connection → 403, the certificate trusted. With the new address and the running release, on the server, before anything restarted: the signed call answered, the queue read. After the restart: processes active, no error in the worker's log.
+- After the records were changed: the main site, `www.` and two schools resolve to the server at Cloudflare's own name server; asked straight, each answers with a trusted certificate and no header of Cloudflare's. By the headers of this test's own three requests on the server: the visitor's real address and the right host, also with a faked `CF-Connecting-IP`, `X-Forwarded-For` and `X-Forwarded-Host`. 150 requests → all answered.
+- From the laptop, once its own name cache had the new address: six requests on one connection → 0.16 s, then 0.05 to 0.07 s; a school's the same. In Chromium the sign-in page, loaded from nothing: 0.63 s on the main site and 0.70 s on a school's address, every file answered, none through Cloudflare.
 

@@ -68,6 +68,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec), in answer t
 | D29 | What is served from the CDN? | "we can also put many heavy things on cdns which will significantly make it cheaper" | Everything heavy or the same for everyone: video, files, pictures, scripts, the background-blur engine, test papers, and pages every visitor sees alike. Never a record, and nothing about one person (`02-ARCHITECTURE.md` §6.5) |
 | D30 | Which video qualities are kept? | Approved with the plan of 17 Dec 2026 | 240p, 360p and 480p for every video; 720p when the workspace turns it on. Half of what a video hour stores is its 720p copy |
 | D31 | Who runs a learner's code? | A code runner of our own "where it can use cloudflare architecture to execute the code", "very very and real cheap"; "the system design should be top notch research about it , so it would cost us pennies to run it" (19 Dec 2026) | Learners' code is compiled and run by a small service of ours on Cloudflare: an open-source sandbox in containers that are paid for by the second, sleep when nobody runs code and open in number with the load. Judge0 goes. A trial on Cloudflare decides first (M20d) |
+| D32 | How do the app's pages reach a visitor? | "everything loads so slow"; of three ways shown with their measurements he chose "Go direct now" (27 Dec 2026) | Straight to our server. Behind Cloudflare's free plan a click from his Airtel line went through France and took about 0.5 s; straight to the server in Mumbai it takes 0.06 s. Cloudflare stays where it earns its place: the tests' edge service, on an address of its own, and R2. The shield in front of the app, and a test started while our server is down, are given up knowingly. This replaces EDG-01 and sets EDG-02's CDN aside until traffic asks for it |
 
 ## 4. Who it is for, and what the research says each needs
 
@@ -441,8 +442,8 @@ One line per requirement; the milestone file holds the detail and the acceptance
 
 | ID | Requirement | Priority |
 |---|---|---|
-| EDG-01 | The main site is behind Cloudflare; for it the server answers Cloudflare only and takes the visitor's address from Cloudflare | Must |
-| EDG-02 | Scripts, styles, fonts, icons, artwork and the live room's background-blur engine come from the CDN, for every address | Must |
+| EDG-01 | The app's pages go straight to the server (D32; from 26 to 27 Dec 2026 the main site was behind Cloudflare and the server answered Cloudflare only). The server takes a visitor's address from Cloudflare's header only when Cloudflare itself is asking | Must |
+| EDG-02 | Scripts, styles, fonts, icons, artwork and the live room's background-blur engine come from one host, for every address: a CDN when the setting names one, our own server since D32 | Must |
 | EDG-03 | What the edge holds is cleared by tag the moment it changes; a deploy clears what keeps its name from build to build. Pages that are the same for everyone are cached by the same means from M21 | Must |
 | EDG-04 | No signed-in page and no record can be cached at the edge, and a test proves it for every signed-in route | Must |
 | EDG-05 | Files are on R2 | Must |

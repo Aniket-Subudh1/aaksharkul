@@ -244,6 +244,8 @@ An unknown record, or one the viewer may not see, is `notFound()`: existence is 
 
 ### 6.5 What the CDN may hold (M19b, D29)
 
+Since D32 (27 Dec 2026) the app's pages go straight to the server and nothing of the app is behind the CDN; what follows is what the app sends, and what a CDN in front of it may keep.
+
 Cloudflare's CDN does not charge for traffic, so whatever it serves costs nothing and never loads a server. One cache rule makes every response eligible and lets the origin's `Cache-Control` decide; a response without one is not kept (Edge TTL "bypass cache if not" present). Next sends `s-maxage` for a static page and `private, no-cache, no-store` for anything rendered for a request (the bundled `cdn-caching.md`), and Cloudflare never caches a response that sets a cookie.
 
 | Served from the CDN | How it gets there | Cleared |
