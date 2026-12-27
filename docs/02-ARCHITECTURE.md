@@ -72,7 +72,8 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   ├── (attempt)/               a quiz or test being taken, full screen; take/ is the page of one taken at the edge
 │   ├── (room)/                  a live class or meeting, full screen; m/[token] for a meeting guest
 │   ├── (platform)/platform/…    the superadmin console (M19)
-│   ├── (public)/…               course pages, the marketplace, a workspace's page (M21)
+│   ├── (public)/…               M21: (site)/ the marketplace and the legal pages; school/[workspace]/ a workspace's
+│   │                            own page and its pages that sell, which proxy.ts shows for its address's / and c/…
 │   └── api/                     external callers only: health, beacon, files/[...key],
 │                                webhooks/{live,github}, auth/github, exports, mobile/v1/…
 ├── components/                  app components in the inventory (03 §6)
@@ -200,6 +201,7 @@ Any read of `cookies()`, `headers()`, `params`, `searchParams`, `connection()` o
 - **A New modal asks the server nothing to open or close** (M18b). Its page renders it from the start, closed, and its button is a `NewLink`, which puts `?new=…` in the browser's history itself; `FormDialog` follows the address. After a save it closes as the page shows what the action's answer brought, and the result is said at the foot of the screen (`toaster`): no pause, and a create loads one page. Nothing changes the address or asks for another page before that moment, because Next then drops what the action brought back and reads the page again. A modal a row opens (its Edit, a panel) shows that row's own values, so the page renders it only while the address names it, at the cost of one request.
 - The exceptions keep `<Suspense fallback={<PageSkeleton />}>` in the page because they can take longer than a skeleton lasts: the reports, the exam pages, the audit log, Integrations, and a student's engagement page (which can call the AI).
 - `(attempt)`, `(room)`, `(auth)`, `(platform)` and `(public)` have no such layout boundary and keep one boundary per page.
+- **A build reads no database.** A page kept for everyone (M21's public pages) reads its records through `'use cache'` functions only after awaiting a route parameter, and its route's sample parameter names nothing; a read with no parameter to wait for waits for the request (`connection()`). CI builds with no database at all.
 - **A static shell is one for every host.** Nothing about a workspace may be written into it: a title inside the app carries no product name, and the name and picture at the top of the menu are a hole filled for each request (§8.5).
 - Layouts never `await` the session at the top level. Next's development checks would report every page as a navigation that blocks, so `experimental.instantInsights.validationLevel` is `'manual-warning'`.
 

@@ -177,6 +177,11 @@ export function formatRupees(paise: number, exact = false): string {
   return `${paise < 0 ? '−' : ''}₹${figure}`;
 }
 
+// `4.6`, `4.0`: a rating out of five, always with one decimal (M21 §10.9).
+export function formatRating(average: number): string {
+  return average.toFixed(1);
+}
+
 // `74%`, `66.67%`: up to two decimals, no trailing zeros.
 export function formatPct(value: number): string {
   return `${pctFormat.format(value)}%`;

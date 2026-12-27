@@ -1,8 +1,8 @@
 import { createHmac } from 'node:crypto';
 import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { placeOrder } from '@/app/(public)/c/[slug]/buy/actions';
-import { confirmPayment } from '@/app/(public)/pay/[ref]/actions';
+import { placeOrder } from '@/app/(public)/school/[workspace]/c/[slug]/buy/actions';
+import { confirmPayment } from '@/app/(public)/(site)/pay/[ref]/actions';
 import { POST as webhook } from '@/app/api/webhooks/payments/route';
 import { sealPayLink } from '@/lib/auth/pay-link';
 import { getViewer } from '@/lib/auth/session';

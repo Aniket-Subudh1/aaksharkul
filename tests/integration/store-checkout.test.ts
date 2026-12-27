@@ -1,8 +1,8 @@
 import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCoupon, endCoupon, restartCoupon } from '@/app/(app)/earnings/coupons/actions';
-import { checkCoupon, placeOrder, saveBuyer } from '@/app/(public)/c/[slug]/buy/actions';
-import { GET as go } from '@/app/(public)/explore/go/[listingId]/route';
+import { checkCoupon, placeOrder, saveBuyer } from '@/app/(public)/school/[workspace]/c/[slug]/buy/actions';
+import { GET as go } from '@/app/(public)/(site)/explore/go/[listingId]/route';
 import { arrivalCookie, keepArrival, readArrival, sealArrival } from '@/lib/auth/arrival';
 import { openPayLink, sealPayLink } from '@/lib/auth/pay-link';
 import { signIn } from '@/lib/auth/session';

@@ -269,6 +269,8 @@ export const ReportReview = z.object({
   details: z.string().trim().max(STORE_LIMITS.note, most(STORE_LIMITS.note)).default(''),
 });
 export const ReviewReason = z.object({ ...ReviewRef.shape, reason: reason(STORE_LIMITS.note) });
+// One page of a page's published reviews, for anyone.
+export const ReviewsPage = z.object({ listingId: objectId, page: z.coerce.number().int().min(1).max(1_000) });
 
 // STO-13: a complaint about a purchase, from anyone.
 const told = z

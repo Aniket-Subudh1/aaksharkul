@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   formatBytes,
   formatDate,
+  formatDateTime,
   formatDay,
   formatDayAgo,
-  formatDateTime,
   formatDuration,
   formatLongDate,
   formatPct,
+  formatRating,
   formatRupees,
   formatShortDate,
   formatTime,
@@ -113,5 +114,14 @@ describe('formatRupees (M21)', () => {
   ])('%i paise → %s, and in an account %s', (paise, short, exact) => {
     expect(formatRupees(paise)).toBe(short);
     expect(formatRupees(paise, true)).toBe(exact);
+  });
+});
+
+describe('formatRating (M21 §10.9)', () => {
+  it('keeps one decimal, half up', () => {
+    expect(formatRating(4.6)).toBe('4.6');
+    expect(formatRating(4)).toBe('4.0');
+    expect(formatRating(14 / 3)).toBe('4.7');
+    expect(formatRating(4.25)).toBe('4.3');
   });
 });

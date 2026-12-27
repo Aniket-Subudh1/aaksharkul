@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { savePlatformSetting, savePolicy } from '@/app/(platform)/platform/selling/actions';
-import { raiseComplaint } from '@/app/(public)/legal/contact/actions';
+import { raiseComplaint } from '@/app/(public)/(site)/legal/contact/actions';
 import { getPlatformSetting, getStoreState } from '@/lib/data/platform-settings';
 import { db } from '@/lib/db';
 import { resolveBy } from '@/lib/domain/store';

@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { requestRefund } from '@/app/(app)/purchases/actions';
-import { placeOrder } from '@/app/(public)/c/[slug]/buy/actions';
+import { placeOrder } from '@/app/(public)/school/[workspace]/c/[slug]/buy/actions';
 import { addAdjustment, declineRefund, refundAnyOrder } from '@/app/(platform)/platform/orders/actions';
 import { POST as webhook } from '@/app/api/webhooks/payments/route';
 import { fulfilOrder, markPaid, refundOrder, settleRefund } from '@/lib/data/orders';

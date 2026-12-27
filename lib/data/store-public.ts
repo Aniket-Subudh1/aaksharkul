@@ -15,6 +15,7 @@ import { Offering } from '@/lib/models/offering';
 import { Review } from '@/lib/models/review';
 import { Workspace } from '@/lib/models/workspace';
 import type { LessonKind } from '@/lib/schemas/content';
+import type { WorkspaceKind } from '@/lib/schemas/modules';
 import type { Access, Pricing, SaleItem } from '@/lib/schemas/store';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
@@ -126,7 +127,7 @@ export async function getMarketplace(ask: {
   return { open: true, ...(await readMarket(ask.q.trim().slice(0, 80), ask.order, ask.page)) };
 }
 
-export type StoreWorkspace = { id: string; slug: string; brand: Brand };
+export type StoreWorkspace = { id: string; slug: string; kind: WorkspaceKind; brand: Brand };
 
 // The workspace at an address, if it is active and sells. Its Owner's e-mail is no part of a public page: only what
 // the workspace itself gave for questions.
@@ -143,7 +144,7 @@ async function readWorkspace(slug: string): Promise<StoreWorkspace | null> {
   const id = String(workspace._id);
   cacheTag(cacheTags.storeWorkspace(id));
   const { name, kind, brand } = workspace;
-  return { id, slug, brand: brandOf({ name, kind, brand, ownerEmail: null }, workspaceUrl(slug, '')) };
+  return { id, slug, kind, brand: brandOf({ name, kind, brand, ownerEmail: null }, workspaceUrl(slug, '')) };
 }
 
 async function readStore(workspaceId: string, page: number): Promise<{ rows: StoreCard[]; total: number }> {

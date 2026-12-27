@@ -1,15 +1,21 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { arrivalCookie, keepArrival } from '@/lib/auth/arrival';
-import { classifyHost, normalizeHost, sessionCookie } from '@/lib/domain/hosts';
+import { addressUrl, classifyHost, normalizeHost, sessionCookie } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 
 // Pages anyone opens signed out: signing in and up, the hop (M19 T7b), a test's share link (TP-01), a course's join link
 // (M20), a certificate check (TP-12), a meeting's personal link (M03c T4), a student's move to another e-mail (M19 T8),
-// an owner keeping their workspace (T9), the page a test at the edge is taken on (M20c), and the marketplace (M21).
+// an owner keeping their workspace (T9), the page a test at the edge is taken on (M20c), and, of M21, the marketplace,
+// the legal pages and a workspace's pages that sell (`c/`).
 const OPEN =
-  /^\/(?:take|login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|explore|t|j|v|m)(?:\/|$)/;
+  /^\/(?:take|login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|explore|legal|c|t|j|v|m)(?:\/|$)/;
 // The main site's alone: someone at a workspace's address who opens one goes to the main site.
-const MAIN_ONLY = /^\/(?:signup|forgot-password|reset-password|switch|platform|keep|explore|login\/code)(?:\/|$)/;
+const MAIN_ONLY = /^\/(?:signup|forgot-password|reset-password|switch|platform|keep|explore|legal|login\/code)(?:\/|$)/;
+// M21: a workspace's public pages are kept once for everyone, so they cannot ask the request whose address it is:
+// each is a route under `/school/<workspace>`, shown here for the address's own `/` and `/c/…`. Nobody opens that
+// route by its own name.
+const SCHOOL = /^\/school(?:\/([^/]+)(\/.*)?)?$/;
+const SELLS = /^\/c\/./;
 // The tab's icons, which at an address are the workspace's building.
 const ICONS = new Set(['/icon.png', '/favicon.ico']);
 // They read `w` themselves.
@@ -27,7 +33,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const file = /\.[a-z0-9]+$/i.test(pathname);
   const passes = file || pathname.startsWith('/api/');
   if (!kind) return passes ? NextResponse.next() : NextResponse.rewrite(new URL('/sign-in', request.url));
-  if (kind.at === 'address') return atAddress(request);
+  if (kind.at === 'address') return atAddress(request, kind.slug);
   return passes ? NextResponse.next() : onMainSite(request);
 }
 
@@ -35,6 +41,15 @@ function onMainSite(request: NextRequest) {
   const { pathname, search, searchParams } = request.nextUrl;
   if (pathname === '/sign-in' || pathname === '/hop' || pathname === '/hop/finish') {
     return NextResponse.redirect(new URL('/login', request.url));
+  }
+  // M21: a workspace's public page belongs to its address.
+  const school = SCHOOL.exec(pathname);
+  if (school) {
+    const { APP_URL, SITE_DOMAIN } = env();
+    const [, slug, rest = '/'] = school;
+    const to =
+      slug && normalizeHost(slug) === slug && !slug.includes('.') ? addressUrl(slug, rest, APP_URL, SITE_DOMAIN) : null;
+    return NextResponse.redirect(to ?? new URL('/explore', request.url));
   }
   // M03c T14: sign-in comes back to the page that asked for it.
   if (!OPEN.test(pathname) && !request.cookies.has(sessionCookie(env().APP_URL))) {
@@ -55,7 +70,7 @@ function onMainSite(request: NextRequest) {
   return NextResponse.next();
 }
 
-async function atAddress(request: NextRequest) {
+async function atAddress(request: NextRequest, slug: string) {
   const { pathname, search, searchParams } = request.nextUrl;
   if (ICONS.has(pathname)) return NextResponse.rewrite(new URL('/api/address/icon', request.url));
   if (/\.[a-z0-9]+$/i.test(pathname) || pathname.startsWith('/api/')) return NextResponse.next();
@@ -79,6 +94,17 @@ async function atAddress(request: NextRequest) {
     if (kept) on.cookies.set(cookie.name, kept, cookie.options);
     return on;
   }
+  const signedIn = request.cookies.has(sessionCookie(env().APP_URL));
+  if (SCHOOL.test(pathname)) return here('/');
+  // M21: signed out, the address opens on what the workspace sells; a page that sells is the same for everyone.
+  if (pathname === '/' && !signedIn) {
+    // A later page of what it sells is a path of its own, so each page is kept once: `/?page=2` shows `/school/<ws>/2`.
+    const page = searchParams.get('page') ?? '';
+    return NextResponse.rewrite(
+      new URL(`/school/${slug}${/^[1-9]\d{0,3}$/.test(page) ? `/${page}` : ''}`, request.url),
+    );
+  }
+  if (SELLS.test(pathname)) return NextResponse.rewrite(new URL(`/school/${slug}${pathname}${search}`, request.url));
   if (pathname === '/' || pathname === '/learning') return here('/home');
   // The address already names its workspace: `?w=` is dropped.
   if (searchParams.has('w') && request.method === 'GET') {
@@ -87,7 +113,7 @@ async function atAddress(request: NextRequest) {
     return here(rest.size ? `${pathname}?${rest}` : pathname);
   }
   if (pathname === '/login') return NextResponse.rewrite(new URL(`/sign-in${search}`, request.url));
-  if (!OPEN.test(pathname) && !request.cookies.has(sessionCookie(env().APP_URL))) {
+  if (!OPEN.test(pathname) && !signedIn) {
     return here(`/login?next=${encodeURIComponent(`${pathname}${search}`)}`);
   }
   return NextResponse.next();

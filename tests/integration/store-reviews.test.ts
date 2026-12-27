@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Types } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { postReview } from '@/app/(app)/purchases/actions';
-import { reportReview } from '@/app/(public)/c/[slug]/actions';
+import { moreReviews, reportReview } from '@/app/(public)/school/[workspace]/c/[slug]/actions';
 import { hideReview, publishReview, restoreReview } from '@/app/(platform)/platform/complaints/actions';
 import { refundOrder } from '@/lib/data/orders';
 import { listReviewsToModerate, MODERATION_PAGE } from '@/lib/data/platform-store';
@@ -611,6 +611,43 @@ describe('what is read of reviews', () => {
     await signInAs(teacher);
     await expect(listReviewsForSelling(course, 1)).rejects.toMatchObject(NOT_FOUND);
     await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES } });
+  });
+
+  it('gives anyone, signed out, a page’s published reviews ten at a time, as they are now', async () => {
+    const listing = await page();
+    const people = await Promise.all(Array.from({ length: 12 }, () => buyerOf(listing)));
+    for (const [i, person] of people.entries()) {
+      await rate(person, person.ref, 5, i === 0 ? 'Mail me at a@b.co' : `Review ${i}`);
+    }
+    switchBrowser(new Map());
+    const first = await moreReviews({ listingId: listing.id, page: 1 });
+    // Eleven are in sight: the one held for a look is not.
+    expect(first).toMatchObject({ ok: true, data: { total: 11 } });
+    expect(first.ok && first.data.rows.map((row) => row.text)).toEqual(
+      [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((i) => `Review ${i}`),
+    );
+    expect(first.ok && Object.keys(first.data.rows[0] ?? {}).sort()).toEqual([
+      'id',
+      'name',
+      'postedAt',
+      'rating',
+      'text',
+    ]);
+    const second = await moreReviews({ listingId: listing.id, page: 2 });
+    expect(second.ok && second.data.rows.map((row) => row.text)).toEqual(['Review 1']);
+    // A page that is not on sale has none to show, and a page number that is none is refused.
+    await Listing.updateOne({ _id: listing._id }, { $set: { status: 'draft' } });
+    expect(await moreReviews({ listingId: listing.id, page: 1 })).toMatchObject({ code: 'NOT_FOUND' });
+    expect(await moreReviews({ listingId: String(newId()), page: 1 })).toMatchObject({ code: 'NOT_FOUND' });
+    expect(await moreReviews({ listingId: listing.id, page: 0 })).toMatchObject({ code: 'VALIDATION' });
+    // Read page after page by one connection, it is slowed: 120 in a quarter of an hour.
+    const asked = [];
+    for (let i = 0; i < 125; i++) {
+      const answer = await moreReviews({ listingId: String(newId()), page: 1 });
+      asked.push(answer.ok ? 'OK' : answer.code);
+    }
+    expect(asked.slice(0, 100)).not.toContain('RATE_LIMITED');
+    expect(asked.at(-1)).toBe('RATE_LIMITED');
   });
 
   it('gives a learner their own review of a page, however it stands, and nobody else’s', async () => {

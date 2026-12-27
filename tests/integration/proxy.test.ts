@@ -32,6 +32,24 @@ describe('at a workspace’s address', () => {
     expect(await redirectTo(call(ADDRESS, '/learning', true))).toBe(`http://${ADDRESS}/home`);
   });
 
+  // M21: a workspace's public pages are routes under /school/<workspace>, kept once for everyone.
+  it('opens on what the workspace sells for someone signed out, and shows a page that sells to anyone', async () => {
+    expect(await rewriteTo(call(ADDRESS, '/'))).toBe('/school/asha');
+    expect(await rewriteTo(call(ADDRESS, '/?page=2'))).toBe('/school/asha/2');
+    expect(await rewriteTo(call(ADDRESS, '/?page=x&q=1'))).toBe('/school/asha');
+    expect(await rewriteTo(call(ADDRESS, '/c/physics-basics'))).toBe('/school/asha/c/physics-basics');
+    expect(await rewriteTo(call(ADDRESS, '/c/physics-basics', true))).toBe('/school/asha/c/physics-basics');
+    expect(await rewriteTo(call(ADDRESS, '/c/physics-basics?preview=abc'))).toBe(
+      '/school/asha/c/physics-basics?preview=abc',
+    );
+    expect(await rewriteTo(call(ADDRESS, '/c/physics-basics/buy', true))).toBe('/school/asha/c/physics-basics/buy');
+    // Nobody opens such a route by its own name, least of all another workspace's.
+    expect(await redirectTo(call(ADDRESS, '/school/other/c/physics-basics'))).toBe(`http://${ADDRESS}/`);
+    expect(await redirectTo(call(ADDRESS, '/school'))).toBe(`http://${ADDRESS}/`);
+    // Bare, it is no page: not found, as any other.
+    expect(await passes(call(ADDRESS, '/c'))).toBe(true);
+  });
+
   it('sends the main site’s own pages to the main site', async () => {
     for (const path of [
       '/signup?next=%2Fx',
@@ -138,5 +156,19 @@ describe('an arrival from the marketplace', () => {
     expect(await passes(call(MAIN, '/explore'))).toBe(true);
     expect(await passes(call(MAIN, '/explore/go/abc'))).toBe(true);
     expect(await redirectTo(call(ADDRESS, '/explore?q=physics'))).toBe(`http://${MAIN}/explore?q=physics`);
+  });
+
+  it('opens the legal pages signed out on the main site, and sends them there from an address', async () => {
+    expect(await passes(call(MAIN, '/legal/refunds'))).toBe(true);
+    expect(await passes(call(MAIN, '/legal/contact'))).toBe(true);
+    expect(await redirectTo(call(ADDRESS, '/legal/terms'))).toBe(`http://${MAIN}/legal/terms`);
+  });
+
+  it('sends a workspace’s public page named on the main site to that workspace’s address', async () => {
+    expect(await redirectTo(call(MAIN, '/school/asha/c/physics-basics'))).toBe(`http://${ADDRESS}/c/physics-basics`);
+    expect(await redirectTo(call(MAIN, '/school/asha', true))).toBe(`http://${ADDRESS}/`);
+    for (const path of ['/school', '/school/a.b/c/x', '/school/Not%20One']) {
+      expect(await redirectTo(call(MAIN, path))).toBe(`http://${MAIN}/explore`);
+    }
   });
 });
