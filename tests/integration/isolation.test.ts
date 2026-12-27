@@ -817,7 +817,6 @@ const TABLE: Record<string, Entry> = {
   'roles.listRoles': { a: () => roles.listRoles() },
   'roles.getRole': { a: (c) => roles.getRole(id(c.A.custom)), b: (c) => roles.getRole(id(c.B.custom)) },
   'settings.getSettings': { a: () => settings.getSettings('evaluation') },
-  'settings.getRunnerLanguages': { skip: 'asks the code runner which languages it has; reads no record' },
   'settings.getSettingsPage': { a: () => settings.getSettingsPage('evaluation') },
   'sittings.readPack': { skip: 'reads a file of the bucket named by its workspace, for a test read in scope' },
   'sittings.giveTicket': { skip: 'signs for a test and a person its caller has checked (sittings.test.ts)' },

@@ -5,7 +5,6 @@ import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { settingsOn } from '@/lib/domain/modules';
-import { listLanguages } from '@/lib/integrations/code-runner';
 import { Setting } from '@/lib/models/setting';
 import { User } from '@/lib/models/user';
 import { SETTINGS, type SettingsKey, type SettingsValue } from '@/lib/schemas/settings';
@@ -37,16 +36,6 @@ const PARSE: { [K in SettingsKey]: (stored: unknown) => SettingsValue<K> } = {
 
 export async function getSettings<K extends SettingsKey>(key: K): Promise<SettingsValue<K>> {
   return PARSE[key](await readStored(await workspaceInScope(), key));
-}
-
-// TP-09: the code runner's own languages, to check the ids in the codeRunner setting; null when it does not answer
-// (the adapter logs why).
-export async function getRunnerLanguages(): Promise<{ id: number; name: string }[] | null> {
-  await requireViewer('workspace.settings');
-  return listLanguages().then(
-    (languages) => languages,
-    () => null,
-  );
 }
 
 export type SettingsPage<K extends SettingsKey> = {

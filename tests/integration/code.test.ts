@@ -17,7 +17,8 @@ import {
 import { getAttemptForStudent, getSubmissionForGrading, listSubmissions } from '@/lib/data/assessments';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
-import type { RunJob, RunResult } from '@/lib/integrations/code-runner';
+import { AppError } from '@/lib/errors';
+import type { ProgramResult } from '@/lib/integrations/code-runner';
 import { Assessment } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
 import { BankItem } from '@/lib/models/bank-item';
@@ -26,27 +27,31 @@ import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
+import type { RunProgram } from '@/lib/schemas/runner';
 import { computeQueue, mailQueue, redis } from '@/lib/queue';
 import { startComputeWorker } from '@/worker/jobs/compute';
 import { enroll, makeAssessment, makeCourse, makeOffering, makeUser, newId, signInAs } from '../factories';
 
-// The runner, played by the source: `sum` adds the numbers it reads, `five` always prints 5, `broken` does not
-// compile and `slow` runs out of time.
-const { runBatch } = vi.hoisted(() => ({
-  runBatch: vi.fn(async (jobs: readonly RunJob[]) =>
-    jobs.map((job): RunResult => {
-      const base = { stderr: '', compileOutput: '', timeMs: 12, memoryKb: 3_100 };
-      if (job.source === 'broken') return { ...base, status: 'compile_error', stdout: '', compileOutput: 'error: ;' };
-      if (job.source === 'slow') return { ...base, status: 'time_limit', stdout: '' };
-      const sum = job.stdin
-        .split(/\s+/)
-        .filter(Boolean)
-        .reduce((total, n) => total + Number(n), 0);
-      return { ...base, status: 'accepted', stdout: job.source === 'five' ? '5\n' : `${sum}\n` };
-    }),
-  ),
+// The runner, played by the source: `sum` adds the numbers each test gives it, `five` always prints 5, `broken` does
+// not compile and `slow` runs out of time.
+const { runProgram } = vi.hoisted(() => ({
+  runProgram: vi.fn(async (program: RunProgram): Promise<ProgramResult> => {
+    if (program.source === 'broken') return { compiled: false, output: 'error: ;' };
+    return {
+      compiled: true,
+      runs: program.inputs.map((input) => {
+        const base = { stderr: '', timeMs: 12, memoryKb: 3_100 };
+        if (program.source === 'slow') return { ...base, status: 'time_limit', stdout: '' };
+        const sum = input
+          .split(/\s+/)
+          .filter(Boolean)
+          .reduce((total, n) => total + Number(n), 0);
+        return { ...base, status: 'accepted', stdout: program.source === 'five' ? '5\n' : `${sum}\n` };
+      }),
+    };
+  }),
 }));
-vi.mock('@/lib/integrations/code-runner', () => ({ runBatch, listLanguages: vi.fn(async () => []) }));
+vi.mock('@/lib/integrations/code-runner', () => ({ runProgram }));
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
@@ -210,7 +215,15 @@ describe('taking a code question (TP-09)', () => {
       hidden: 2,
       runLimit: 3,
     });
-    expect(attempt?.languages.map((l) => l.key)).toEqual(['c', 'cpp', 'java']);
+    // M20d: every language of the runner is offered until Settings says otherwise.
+    expect(attempt?.languages).toEqual([
+      { key: 'c', label: 'C (GCC 14)' },
+      { key: 'cpp', label: 'C++ (G++ 14)' },
+      { key: 'java', label: 'Java (OpenJDK 25)' },
+      { key: 'javascript', label: 'JavaScript (Node.js 26)' },
+      { key: 'python', label: 'Python 3.13' },
+      { key: 'sql', label: 'SQL (SQLite 3.46)' },
+    ]);
   });
 
   it('saves and runs the code on the visible tests only, within the run limit and the wait between runs', async () => {
@@ -224,7 +237,15 @@ describe('taking a code question (TP-09)', () => {
       data: { runsLeft: 2, results: [{ status: 'accepted', stdout: '5\n', timeMs: 12 }] },
     });
     expect(JSON.stringify(first)).not.toContain(HIDDEN_OUTPUT);
-    expect(runBatch).toHaveBeenLastCalledWith([expect.objectContaining({ stdin: '2 3', runnerLanguageId: 50 })]);
+    // One program, with the visible test's input and no expected output (AC-M20d-03).
+    expect(runProgram).toHaveBeenLastCalledWith({
+      language: 'c',
+      source: 'sum',
+      timeLimitSec: 2,
+      memoryKb: 128_000,
+      inputs: ['2 3'],
+      urgency: 'now',
+    });
     expect(await run('five')).toMatchObject({ code: 'RATE_LIMITED' });
     const stored = await Submission.findById(sid).lean();
     expect(stored?.answers?.[w.itemId]?.code).toEqual({ language: 'c', source: 'sum' });
@@ -275,15 +296,24 @@ describe('grading code (TP-09, LAB-05)', () => {
       { _id: sid },
       { $push: { runs: { $each: [0, 1].map((passed) => ({ itemId: w.itemId, at: new Date(), passed, total: 1 })) } } },
     );
-    runBatch.mockClear();
+    runProgram.mockClear();
     await handIn(sid);
     // `five` passes the visible test (weight 1 of 4): 8 × 1/4 = 2.
     const graded = await Submission.findById(sid).lean();
     expect(graded?.scores?.[w.itemId]).toMatchObject({ marks: 2, by: 'auto' });
     expect(graded?.results.map((r) => r.status)).toEqual(['accepted', 'wrong_answer', 'wrong_answer']);
     expect(graded).toMatchObject({ status: 'submitted', total: null });
-    expect(runBatch).toHaveBeenCalledTimes(1);
-    expect(runBatch.mock.calls[0][0]).toHaveLength(3);
+    // One program for the question, with every test's input and no expected output; marking can wait (AC-M20d-03).
+    expect(runProgram).toHaveBeenCalledTimes(1);
+    expect(runProgram.mock.calls[0][0]).toEqual({
+      language: 'c',
+      source: 'five',
+      timeLimitSec: 2,
+      memoryKb: 128_000,
+      inputs: ['2 3', HIDDEN_INPUT, '-1 1'],
+      urgency: 'later',
+    });
+    expect(JSON.stringify(runProgram.mock.calls[0][0])).not.toContain(HIDDEN_OUTPUT);
 
     await signInAs(w.faculty);
     const view = await getSubmissionForGrading(w.aid, sid);
@@ -328,6 +358,30 @@ describe('grading code (TP-09, LAB-05)', () => {
     // M19: a student is a member, so the test itself refuses them, as not found.
     await signInAs(w.student);
     await expect(rerunCode({ submissionId: sid })).rejects.toMatchObject({ digest: 'NEXT_HTTP_ERROR_FALLBACK;404' });
+  });
+
+  it('stores no result when the runner fails, and marks the hand-in when it is tried again (RUN-05)', async () => {
+    const w = await world();
+    const sid = await start(w, w.student);
+    await saveAnswer({ submissionId: sid, itemId: w.itemId, answer: { type: 'code', language: 'c', source: 'sum' } });
+    runProgram.mockRejectedValueOnce(new AppError('INTEGRATION', 'The code runner is busy. Try again in a minute.'));
+    await expect(submitAttempt({ submissionId: sid })).rejects.toMatchObject({ digest: expect.any(String) });
+    const job = await computeQueue().getJob(`code-${sid}`);
+    if (!job) throw new Error('The hand-in was not queued for marking.');
+    // The first try failed and the job waits for its next one.
+    for (const end = Date.now() + 15_000; Date.now() < end && (await job.getState()) !== 'delayed';) {
+      await new Promise((go) => setTimeout(go, 50));
+    }
+    expect(await job.getState()).toBe('delayed');
+    const waiting = await Submission.findById(sid).lean();
+    expect(waiting?.results).toEqual([]);
+    expect(waiting?.scores?.[w.itemId]).toBeUndefined();
+    expect(waiting?.codeGradedAt).toBeFalsy();
+    await job.promote();
+    await job.waitUntilFinished(queueEvents);
+    const marked = await Submission.findById(sid).lean();
+    expect(marked?.scores?.[w.itemId]).toMatchObject({ marks: 8, by: 'auto' });
+    expect(marked?.results.map((r) => r.status)).toEqual(['accepted', 'accepted', 'accepted']);
   });
 
   it('scores code that does not compile, and an unanswered question, 0', async () => {

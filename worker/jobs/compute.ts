@@ -34,7 +34,7 @@ import { similarPairs } from '@/lib/domain/similarity';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { draftQuestions } from '@/lib/integrations/ai';
 import { closeRoom, muteMicrophone, roomPeople, setRights, tell } from '@/lib/integrations/live';
-import { runBatch, type RunJob } from '@/lib/integrations/code-runner';
+import { runProgram } from '@/lib/integrations/code-runner';
 import { paperOf, readOnce } from '@/lib/data/papers';
 import { awaitsSittings } from '@/lib/data/sittings';
 import { deleteObjects } from '@/lib/integrations/storage';
@@ -433,8 +433,8 @@ async function proctorRetention(now: Date): Promise<void> {
 }
 
 // `compute/gradeCode` (TP-09, LAB-05): each answered code question of a handed-in attempt is run on all its
-// tests, hidden ones too, and marked by the weight of the tests it passed; an unanswered one scores 0, and one
-// in a language the setting no longer has fails every test. A mark a grader gave stays. Results and marks replace the
+// tests, hidden ones too, as one program (M20d: compiled once), and marked by the weight of the tests it passed; an
+// unanswered one scores 0, and one in a language the setting no longer has fails every test. A mark a grader gave stays. Results and marks replace the
 // last run's, so a repeat changes nothing; the write is guarded by the attempt's `updatedAt`, so a grader saving at the
 // same moment makes this read again. A runner failure throws, and BullMQ retries.
 async function gradeCode({ submissionId }: GradeCodeJob): Promise<void> {
@@ -443,45 +443,56 @@ async function gradeCode({ submissionId }: GradeCodeJob): Promise<void> {
   const attempt = await Submission.findById(submissionId, { status: 1, paperId: 1, paper: 1, answers: 1 }).lean();
   if (!attempt || attempt.status === 'in_progress') return;
   const [paper] = await paperOf([attempt]);
-  const jobs: RunJob[] = [];
-  const tests: { itemId: Types.ObjectId; testCaseId: Types.ObjectId; expected: string; run: number | null }[] = [];
-  for (const item of paper) {
-    if (item.type !== 'code' || !item.code) continue;
-    const answer = attempt.answers?.[String(item._id)]?.code;
-    if (!answer || answer.source.trim() === '') continue;
+  // One program for each answered code question, with every test of it as an input; four at a time at most.
+  const asked = paper.flatMap((item) => {
+    const answer = item.type === 'code' && item.code ? attempt.answers?.[String(item._id)]?.code : undefined;
+    if (item.type !== 'code' || !item.code || !answer || answer.source.trim() === '') return [];
     const language = item.code.languages.includes(answer.language)
-      ? languages.find((l) => l.key === answer.language)
+      ? languages.find((key) => key === answer.language)
       : undefined;
-    for (const test of item.code.testCases) {
-      tests.push({
-        itemId: item._id,
-        testCaseId: test._id,
-        expected: test.expected,
-        run: language ? jobs.length : null,
-      });
-      if (language) {
-        jobs.push({
-          runnerLanguageId: language.runnerId,
-          source: answer.source,
-          stdin: test.input,
-          timeLimitSec: item.code.timeLimitSec,
-          memoryKb: item.code.memoryKb,
-        });
-      }
-    }
-  }
-  const runs = await runBatch(jobs);
-  const results = tests.map((test) => {
-    const run = test.run === null ? undefined : runs[test.run];
-    const status: RunStatus = run ? testStatus(run.status, run.stdout, test.expected) : 'internal_error';
-    return {
-      itemId: test.itemId,
-      testCaseId: test.testCaseId,
-      status,
-      timeMs: run?.timeMs ?? null,
-      memoryKb: run?.memoryKb ?? null,
-    };
+    return [{ item, code: item.code, source: answer.source, language }];
   });
+  const results: {
+    itemId: Types.ObjectId;
+    testCaseId: Types.ObjectId;
+    status: RunStatus;
+    timeMs: number | null;
+    memoryKb: number | null;
+  }[] = [];
+  for (let at = 0; at < asked.length; at += 4) {
+    const round = await Promise.all(
+      asked.slice(at, at + 4).map(async ({ item, code, source, language }) => {
+        // A language no longer offered is not run.
+        const result = language
+          ? await runProgram({
+              language,
+              source,
+              timeLimitSec: code.timeLimitSec,
+              memoryKb: code.memoryKb,
+              inputs: code.testCases.map((test) => test.input),
+              urgency: 'later',
+            })
+          : null;
+        const rows = language === 'sql' ? { ordered: code.rowOrder ?? false } : undefined;
+        return code.testCases.map((test, i) => {
+          const run = result?.compiled ? result.runs[i] : undefined;
+          const status: RunStatus = run
+            ? testStatus(run.status, run.stdout, test.expected, rows)
+            : result
+              ? 'compile_error'
+              : 'internal_error';
+          return {
+            itemId: item._id,
+            testCaseId: test._id,
+            status,
+            timeMs: run?.timeMs ?? null,
+            memoryKb: run?.memoryKb ?? null,
+          };
+        });
+      }),
+    );
+    results.push(...round.flat());
+  }
   const codeMarks = new Map(
     paper.flatMap((item) =>
       item.type === 'code' && item.code
@@ -539,7 +550,7 @@ async function gradeCode({ submissionId }: GradeCodeJob): Promise<void> {
       },
     );
     if (written.matchedCount > 0) {
-      log.info('code graded', { submissionId, runs: jobs.length });
+      log.info('code graded', { submissionId, tests: results.length });
       // Marks changed after the results went out: ranks follow.
       const test = await Assessment.findById(current.assessmentId, { status: 1 }).lean();
       if (test?.status === 'results_published') {

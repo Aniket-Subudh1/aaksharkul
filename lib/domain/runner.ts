@@ -90,6 +90,10 @@ export const LANGUAGES: Record<RunnerLanguage, Language> = {
   },
 };
 
+// The languages as a screen lists them.
+export const languageNames = (keys: readonly RunnerLanguage[]) =>
+  keys.map((key) => ({ key, label: LANGUAGES[key].name }));
+
 // One test's command and what it reads. For SQL the test's tables and then the learner's query are the last two
 // arguments; the space before the query keeps a line that starts with a dot from being read as the tool's own
 // command instead of SQL.

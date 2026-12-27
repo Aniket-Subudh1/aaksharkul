@@ -42,7 +42,18 @@ test('a teacher sets a code question; a student runs the sample test and hands i
   await question.locator('.ProseMirror').first().click();
   await faculty.keyboard.type('Print the line you read.');
   await question.getByRole('button', { name: 'Next' }).click();
-  await expect(question.getByRole('checkbox', { name: 'C (GCC 9.2.0)' })).toBeChecked();
+  await expect(question.getByRole('checkbox', { name: 'C (GCC 14)' })).toBeChecked();
+  // M20d: SQL is offered and starts unticked, since it is asked on its own; ticked, a test is tables and rows.
+  const sql = question.getByRole('checkbox', { name: 'SQL (SQLite 3.46)' });
+  const rowOrder = question.getByRole('checkbox', { name: 'Row order matters' });
+  await expect(sql).not.toBeChecked();
+  await expect(rowOrder).toBeHidden();
+  await sql.check();
+  await expect(question.getByText('Tables and rows', { exact: true })).toBeVisible();
+  await expect(question.getByText('Rows expected', { exact: true })).toBeVisible();
+  await expect(rowOrder).toBeVisible();
+  await sql.uncheck();
+  await expect(rowOrder).toBeHidden();
   await question.getByLabel('Test 1 input').fill('hello');
   await question.getByLabel('Test 1 expected output').fill('hello');
   await question.getByLabel('Test 2 input').fill('world');
@@ -99,4 +110,25 @@ test('a teacher sets a code question; a student runs the sample test and hands i
   const hidden = faculty.locator('li', { hasText: 'Test 2' });
   await expect(hidden.getByText('Hidden')).toBeVisible();
   await expect(hidden.getByText(/Passed/)).toBeVisible();
+});
+
+test('an admin sees the runner’s six languages as tick boxes, and cannot untick them all (M20d)', async ({
+  browser,
+}) => {
+  const admin = await signedInPage(browser, 'admin@seed.example.test');
+  await admin.goto('/settings?section=codeRunner');
+  await admin.getByRole('button', { name: 'Edit' }).click();
+  const coding = admin.getByRole('dialog');
+  const names = [
+    'C (GCC 14)',
+    'C++ (G++ 14)',
+    'Java (OpenJDK 25)',
+    'JavaScript (Node.js 26)',
+    'Python 3.13',
+    'SQL (SQLite 3.46)',
+  ];
+  for (const name of names) await expect(coding.getByRole('checkbox', { name })).toBeChecked();
+  for (const name of names) await coding.getByRole('checkbox', { name }).uncheck();
+  await coding.getByRole('button', { name: 'Save' }).click();
+  await expect(coding.getByText('Keep at least one language.')).toBeVisible();
 });

@@ -7,12 +7,14 @@ import { DialogStep, FormDialog } from '@/components/form-dialog';
 import { NumberInput } from '@/components/number-input';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { Section } from '@/components/section';
-import { GradeScaleEditor, LanguagesEditor } from '@/components/settings-tables';
+import { GradeScaleEditor } from '@/components/settings-tables';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
-import { getRunnerLanguages, getSettingsPage, type SettingsPage } from '@/lib/data/settings';
+import { getSettingsPage, type SettingsPage } from '@/lib/data/settings';
+import { languageNames } from '@/lib/domain/runner';
+import { RUNNER_LANGUAGES } from '@/lib/schemas/runner';
 import type { SettingsKey, SettingsValue } from '@/lib/schemas/settings';
 
 // The marking policy has a section of its own (policy-section.tsx); every other one is shown as text and changed in a
@@ -58,12 +60,20 @@ const FORMS: { [K in FormKey]: Form<K> } = {
       {
         name: 'languages',
         label: 'Languages',
-        text: (v) => v.languages.map((l) => l.label).join(', '),
+        text: (v) => listed(languageNames(v.languages).map((language) => language.label)),
         control: (page) => (
-          <>
-            <LanguagesEditor name="languages" initial={page.value.languages} hint={page.fieldHelp.languages} />
-            <RunnerLanguages />
-          </>
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-medium">Languages</legend>
+            {/* An unticked box sends nothing; the empty value keeps "none ticked" from reading as "never set". */}
+            <input type="hidden" name="languages" value="" />
+            {languageNames(RUNNER_LANGUAGES).map(({ key, label }) => (
+              <label key={key} className="flex items-center gap-3 text-sm">
+                <Checkbox name="languages" value={key} defaultChecked={page.value.languages.includes(key)} /> {label}
+              </label>
+            ))}
+            <p className="text-muted-foreground text-xs leading-relaxed">{page.fieldHelp.languages}</p>
+            <FieldErrors name="languages" />
+          </fieldset>
         ),
       },
       { name: 'runCooldownSec', label: 'Wait between runs', unit: 'seconds', range: [1, 60] },
@@ -313,26 +323,5 @@ function TargetLevel({ value, hint }: { value: number; hint: string }) {
       options={levels.map((level) => ({ value: String(level), label: String(level) }))}
       defaultValue={String(value)}
     />
-  );
-}
-
-// The code runner's own list, to find the number of a language being added.
-async function RunnerLanguages() {
-  const runner = await getRunnerLanguages();
-  if (!runner) return <p className="text-muted-foreground text-xs">The code runner did not answer just now.</p>;
-  return (
-    <details className="text-sm">
-      <summary className="cursor-pointer py-0.5 font-medium pointer-coarse:py-3">
-        Every language the code runner has ({runner.length})
-      </summary>
-      <ul className="mt-2 grid max-h-60 gap-1 overflow-y-auto text-[0.8125rem]">
-        {runner.map((language) => (
-          <li key={language.id} className="flex justify-between gap-3">
-            <span>{language.name}</span>
-            <b className="tabular-nums">{language.id}</b>
-          </li>
-        ))}
-      </ul>
-    </details>
   );
 }

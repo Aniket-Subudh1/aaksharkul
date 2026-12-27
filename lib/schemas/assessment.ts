@@ -354,6 +354,8 @@ const ItemFields = z.discriminatedUnion(
         .min(1, 'Allow at least 1 run.')
         .max(ASSESSMENT_LIMITS.runLimit, `Allow at most ${ASSESSMENT_LIMITS.runLimit} runs.`)
         .default(10),
+      // M20d: for a SQL question, whether an answer's rows must come in the expected order.
+      rowOrder: z.stringbool().default(false),
       'caseInput[]': list(caseText, ASSESSMENT_LIMITS.testCases),
       'caseExpected[]': list(caseText, ASSESSMENT_LIMITS.testCases),
       'caseWeight[]': list(z.string().trim().max(3), ASSESSMENT_LIMITS.testCases),
@@ -381,6 +383,7 @@ export type CodeParts = {
   timeLimitSec: number;
   memoryKb: number;
   runLimit: number;
+  rowOrder: boolean;
   testCases: { input: string; expected: string; hidden: boolean; weight: number }[];
 };
 
@@ -497,6 +500,11 @@ export const ItemInput = ItemFields.transform((input, ctx) => {
     case 'code': {
       const languages = [...new Set(input['language[]'])];
       if (languages.length === 0) return fail('language[]', 'Tick at least one language.');
+      // M20d: a SQL question's tests are tables, which no other language reads.
+      const sql = languages.includes('sql');
+      if (sql && languages.length > 1) {
+        return fail('language[]', 'SQL is asked on its own: its tests are tables.');
+      }
       const starter = input['starterLanguage[]'].flatMap((language, row) => {
         const source = lf(input['starter[]'][row] ?? '');
         return languages.includes(language) && source.trim() !== '' ? [{ language, source }] : [];
@@ -527,6 +535,7 @@ export const ItemInput = ItemFields.transform((input, ctx) => {
           timeLimitSec: input.timeLimitSec,
           memoryKb: input.memoryMb * 1000,
           runLimit: input.runLimit,
+          rowOrder: sql && input.rowOrder,
           testCases,
         },
       };

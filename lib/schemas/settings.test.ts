@@ -44,33 +44,38 @@ describe('evaluation policy', () => {
   });
 });
 
-describe('code questions (TP-09)', () => {
+describe('code questions (TP-09, M20d)', () => {
   const schema = SETTINGS.codeRunner.schema;
-  it('defaults to C, C++ and Java with Judge0 CE ids, and a 3 s wait', () => {
+  it('offers the runner’s six languages and a 3 s wait until a workspace says otherwise', () => {
     expect(schema.parse({})).toEqual({
-      languages: [
-        { key: 'c', label: 'C (GCC 9.2.0)', runnerId: 50 },
-        { key: 'cpp', label: 'C++ (GCC 9.2.0)', runnerId: 54 },
-        { key: 'java', label: 'Java (OpenJDK 13.0.1)', runnerId: 62 },
-      ],
+      languages: ['c', 'cpp', 'java', 'javascript', 'python', 'sql'],
       runCooldownSec: 3,
     });
   });
-  it('reads the form’s lines, and a stored list again', () => {
-    const parsed = schema.parse({ languages: 'python | Python (3.8.1) | 71\r\n\r\nc | C | 50', runCooldownSec: '5' });
-    expect(parsed.languages).toEqual([
-      { key: 'python', label: 'Python (3.8.1)', runnerId: 71 },
-      { key: 'c', label: 'C', runnerId: 50 },
-    ]);
+  it('reads the form’s ticked boxes, in the runner’s order, and a stored list again', () => {
+    // The form always sends an empty value with the boxes that are ticked.
+    const parsed = schema.parse({ languages: ['', 'sql', 'c'], runCooldownSec: '5' });
+    expect(parsed).toEqual({ languages: ['c', 'sql'], runCooldownSec: 5 });
     expect(schema.parse(parsed)).toEqual(parsed);
   });
+  it('keeps the keys of a list stored before M20d, when each language had Judge0’s number', () => {
+    const stored = {
+      languages: [
+        { key: 'python', label: 'Python (3.8.1)', runnerId: 71 },
+        { key: 'c', label: 'C (GCC 9.2.0)', runnerId: 50 },
+        { key: 'pascal', label: 'Pascal', runnerId: 67 },
+      ],
+      runCooldownSec: 4,
+    };
+    expect(schema.parse(stored)).toEqual({ languages: ['c', 'python'], runCooldownSec: 4 });
+  });
   it.each([
-    ['a key used twice', 'c | C | 50\nc | C again | 49'],
-    ['a key with capitals', 'Cpp | C++ | 54'],
-    ['a runner id that is not a number', 'c | C | gcc'],
-    ['no language', ''],
-  ])('refuses %s', (_, languages) => {
-    expect(schema.safeParse({ languages }).success).toBe(false);
+    ['no box ticked', { languages: '' }],
+    ['only a language the runner does not have', { languages: ['', 'pascal'] }],
+    ['a wait of 0 seconds', { runCooldownSec: '0' }],
+    ['a wait of 61 seconds', { runCooldownSec: '61' }],
+  ])('refuses %s', (_, input) => {
+    expect(schema.safeParse(input).success).toBe(false);
   });
 });
 

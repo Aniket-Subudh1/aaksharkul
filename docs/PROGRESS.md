@@ -3255,3 +3255,32 @@ Aniket on 27 Dec, to the plan shown that day (six languages; every saving measur
 - Broken on purpose, then put back: the key not compared → the door's test failed; a kept program never found → "is not compiled again" failed; a fault that does not retire the machine → "starts anew" failed.
 - `npx tsc --noEmit` for the app and for `runner/`, `npx eslint runner tests/runner`, `npx prettier --check`: clean.
 - On Cloudflare: a request without the key → 404; `/state` with it → one bench open. The checks of T2 ran through this service.
+
+### 2026-12-27 · M20d T4, our side · Claude Code
+
+**Created**
+- Changed: `lib/integrations/code-runner.ts` (rewritten: `runProgram`, one request a program to our runner; a full runner asked again for 20 seconds while someone waits and 2 minutes for marking; a fault, an unreadable answer or none throws; Judge0's code is gone), `lib/env.ts` and `.env.example` (`CODE_RUNNER_URL` has no default: without it and the key a run says the runner is not set up).
+- Changed: `lib/data/code.ts` (`runSamples`: one program with the visible tests as its inputs), the attempt's `actions.ts`, `worker/jobs/compute.ts` (`gradeCode`: one program a question with every test, `later`, four at once; a compile error is every test's result; a throw fails the job as before), `lib/domain/runner.ts` (`languageNames`), `lib/data/assessments.ts`, `lib/data/bank.ts`, `lib/data/questions.ts`.
+- Changed: `lib/schemas/settings.ts` (`codeRunner.languages` is keys of the runner's six, all offered until some are unticked; a list stored for Judge0 is read by its keys), `lib/data/settings.ts` (`getRunnerLanguages` deleted), `app/(app)/settings/forms.tsx` (six tick boxes), `components/settings-tables.tsx` (`LanguagesEditor` deleted).
+- Changed: `lib/schemas/assessment.ts` and `lib/models/assessment.ts` (`rowOrder`; SQL alone on a question), `components/question-dialog.tsx` (with SQL ticked the tests read "Tables and rows" and "Rows expected", a note says what they hold, and **Row order matters** shows; a new question starts with every language but SQL), `components/code-editor.tsx` with `@codemirror/lang-javascript` 6.2.5, `@codemirror/lang-python` 6.2.1 and `@codemirror/lang-sql` 6.10.0 (`package.json`, `package-lock.json`).
+- Changed: `components/grading-view.tsx`: "Every run" under a code answer is tall enough for a finger (UX-30; the walk found it once a code hand-in was the one it opened).
+- Tests: `tests/integration/code-runner.test.ts` (rewritten), `tests/integration/code.test.ts`, `tests/integration/isolation.test.ts`, `tests/setup.ts`, `lib/schemas/settings.test.ts`, `lib/schemas/assessment.test.ts`, `tests/e2e/fake-runner.ts` (speaks the new contract), `tests/e2e/code.spec.ts`, `playwright.config.ts`.
+- Documents: `docs/02-ARCHITECTURE.md` §1, §3, §12.6, §14; `docs/03-ENGINEERING.md` §1, §4.7, §6.4, §8.2, §8.4; `docs/milestones/M20d-runner.md` §13, §14.
+
+**Not done**
+- No record is rewritten and no script was written for it: a stored list of Judge0's languages is read by its keys (M20d §13). A list in which no key is one of the six would refuse to load; none such is known.
+- What the boxes of a test are called follows the SQL tick box by the page's styles, so the names a screen reader reads ("Test 1 input") do not change with it.
+- The live server still runs the old adapter and has no runner in its settings: that is T5, with the push.
+
+**Assumptions**
+- A new workspace offers all six languages, since the owner asked for them all.
+- A new code question has every offered language ticked but SQL.
+- A language that is no longer offered still fails every test of an answer in it when the hand-in is marked, as before.
+
+**Open questions** — none.
+
+**Verification**
+- `npx vitest run --project unit` → 1,339 passed. `npm run test:runner` → 13 passed.
+- `tests/integration/code-runner.test.ts` and `code.test.ts` → 19 passed: one request a program with our key and no expected output (`runSamples` and `gradeCode`, AC-M20d-03); `busy` waited for and given up on at 20 s and 2 min; five ways of failing each throw; with the runner failing once a hand-in holds no result and no mark, and is marked on the next try (AC-M20d-07). The whole integration suite, run while the load proof of T5 ran beside it → 768 passed, 1 failed on its 5-second limit (`attainment.test.ts`, "Work it out again"); that file alone, three times, with and without these changes → 14 passed each time.
+- Browser, on a fresh database with the new stand-in: `tests/e2e/code.spec.ts` → 2 passed (a C question built, run and marked; SQL's wording in the builder; Settings → Coding shows six ticked boxes and refuses none ticked). `tests/e2e/ux.spec.ts` → the admin's walk passed (Settings → Coding no longer scrolls); the teacher's walk named only "Every run" (304×16), fixed after that run and not yet walked again.
+- `npx tsc --noEmit` (app and `runner/`), `npx eslint`, `npx prettier --check` on what changed: clean.

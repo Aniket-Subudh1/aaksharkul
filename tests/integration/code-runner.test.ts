@@ -1,111 +1,91 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { listLanguages, runBatch, type RunJob } from '@/lib/integrations/code-runner';
+import { runProgram } from '@/lib/integrations/code-runner';
+import type { ProgramReply, RunProgram } from '@/lib/schemas/runner';
 
-// The Judge0 adapter against a stand-in for its HTTP API. Each poll answers "processing" once, then the
-// status ids given, one per token in order.
-const encode = (text: string) => Buffer.from(text).toString('base64');
-const job = (stdin: string): RunJob => ({
-  runnerLanguageId: 50,
-  source: 'int main() {}',
-  stdin,
+// M20d: the adapter against a stand-in for our runner, which gives the replies listed, one a request.
+const program = (over: Partial<RunProgram> = {}): RunProgram => ({
+  language: 'c',
+  source: 'int main(void) { return 0; }',
   timeLimitSec: 2,
   memoryKb: 128_000,
+  inputs: ['1', '2'],
+  urgency: 'now',
+  ...over,
 });
+const ran = (stdout: string) => ({ status: 'accepted' as const, stdout, stderr: '', timeMs: 12, memoryKb: 3_100 });
+const done: ProgramReply = { compile: { ok: true, output: '' }, runs: [ran('1\n'), ran('2\n')] };
+const full: ProgramReply = { busy: true, retryAfterMs: 100 };
 
-function judge0(statusIds: number[]) {
-  const posted: { submissions: Record<string, unknown>[] }[] = [];
-  const polled = new Set<string>();
-  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method === 'POST') {
-      const body: { submissions: Record<string, unknown>[] } = JSON.parse(String(init.body));
-      const offset = posted.reduce((sum, batch) => sum + batch.submissions.length, 0);
-      posted.push(body);
-      return Response.json(
-        body.submissions.map((_, i) => ({ token: `t${offset + i}` })),
-        { status: 201 },
-      );
-    }
-    const tokens = (new URL(url).searchParams.get('tokens') ?? '').split(',');
-    const ready = polled.has(tokens[0]);
-    polled.add(tokens[0]);
-    return Response.json({
-      submissions: tokens.map((token) => ({
-        token,
-        status: { id: ready ? (statusIds[Number(token.slice(1))] ?? 3) : 2 },
-        stdout: encode(`${token}\n`),
-        stderr: null,
-        compile_output: ready && statusIds[Number(token.slice(1))] === 6 ? encode('main.c:1: error') : null,
-        time: '0.012',
-        memory: 3_100,
-      })),
-    });
-  });
-  vi.stubGlobal('fetch', fetch);
-  return { posted, fetch };
+function runner(replies: (ProgramReply | Response | Error)[]) {
+  const asked: { url: string; headers: Headers; body: unknown }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      asked.push({ url, headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
+      const reply = replies[asked.length - 1] ?? replies[replies.length - 1];
+      if (reply instanceof Error) throw reply;
+      return reply instanceof Response ? reply : Response.json(reply);
+    }),
+  );
+  return asked;
 }
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
-describe('runBatch', () => {
-  it('sends base64 batches of at most 20 without expected outputs, and waits for every run', async () => {
-    const { posted } = judge0([]);
-    const results = await runBatch(Array.from({ length: 25 }, (_, i) => job(`${i}`)));
-    expect(posted.map((batch) => batch.submissions.length)).toEqual([20, 5]);
-    expect(posted[0].submissions[3]).toEqual({
-      source_code: encode('int main() {}'),
-      language_id: 50,
-      stdin: encode('3'),
-      cpu_time_limit: 2,
-      memory_limit: 128_000,
+describe('runProgram', () => {
+  it('sends one request a program, with our key and no expected output, and reads each test’s run', async () => {
+    const asked = runner([done]);
+    expect(await runProgram(program())).toEqual({ compiled: true, runs: done.runs });
+    expect(asked).toHaveLength(1);
+    expect(asked[0].url).toBe('http://runner.test/run');
+    expect(asked[0].headers.get('x-auth-token')).toBe('a-token-for-the-runner');
+    expect(asked[0].body).toEqual(program());
+    expect(JSON.stringify(asked[0].body)).not.toContain('expected');
+  });
+
+  it('gives the compiler’s message when the program does not compile', async () => {
+    runner([{ compile: { ok: false, output: 'main.c:1: error' }, runs: [] }]);
+    expect(await runProgram(program())).toEqual({ compiled: false, output: 'main.c:1: error' });
+  });
+
+  it('asks a full runner again, as long as it was told to wait', async () => {
+    const asked = runner([full, full, done]);
+    const began = Date.now();
+    expect(await runProgram(program())).toMatchObject({ compiled: true });
+    expect(asked).toHaveLength(3);
+    expect(Date.now() - began).toBeGreaterThanOrEqual(190);
+  });
+
+  it('gives up on a runner that stays full: after 20 seconds for someone waiting, 2 minutes for marking', async () => {
+    vi.useFakeTimers();
+    const asked = runner([{ busy: true, retryAfterMs: 1_000 }]);
+    const now = expect(runProgram(program())).rejects.toMatchObject({ code: 'INTEGRATION' });
+    await vi.advanceTimersByTimeAsync(21_000);
+    await now;
+    expect(asked.length).toBeGreaterThanOrEqual(19);
+    expect(asked.length).toBeLessThanOrEqual(21);
+    const before = asked.length;
+    const later = expect(runProgram(program({ urgency: 'later' }))).rejects.toMatchObject({ code: 'INTEGRATION' });
+    await vi.advanceTimersByTimeAsync(121_000);
+    await later;
+    expect(asked.length - before).toBeGreaterThanOrEqual(119);
+  });
+
+  const failures: [string, () => ProgramReply | Response | Error][] = [
+    ['a fault of the runner', () => ({ fault: 'running: Internal Error' })],
+    ['an answer it cannot read', () => Response.json({ runs: 'yes' })],
+    ['a refusal', () => new Response(null, { status: 404 })],
+    ['no answer', () => new Error('fetch failed')],
+    ['fewer runs than tests', () => ({ compile: { ok: true, output: '' }, runs: [ran('1\n')] })],
+  ];
+  it.each(failures)('throws on %s, so that nothing is taken for a result', async (_, reply) => {
+    runner([reply()]);
+    await expect(runProgram(program())).rejects.toMatchObject({
+      code: 'INTEGRATION',
+      message: 'The code runner is busy. Try again in a minute.',
     });
-    expect(results).toHaveLength(25);
-    expect(results[24]).toEqual({
-      status: 'accepted',
-      stdout: 't24\n',
-      stderr: '',
-      compileOutput: '',
-      timeMs: 12,
-      memoryKb: 3_100,
-    });
-  });
-
-  it('maps the runner’s status ids', async () => {
-    judge0([3, 4, 5, 6, 7, 12, 13]);
-    const results = await runBatch(Array.from({ length: 7 }, (_, i) => job(`${i}`)));
-    expect(results.map((r) => r.status)).toEqual([
-      'accepted',
-      'wrong_answer',
-      'time_limit',
-      'compile_error',
-      'runtime_error',
-      'runtime_error',
-      'internal_error',
-    ]);
-    expect(results[3].compileOutput).toBe('main.c:1: error');
-  });
-
-  it('says the runner is busy when it does not answer or answers nonsense', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw new TypeError('fetch failed');
-      }),
-    );
-    await expect(runBatch([job('1')])).rejects.toMatchObject({ code: 'INTEGRATION' });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => Response.json({ error: 'Too many requests' }, { status: 429 })),
-    );
-    await expect(runBatch([job('1')])).rejects.toMatchObject({ code: 'INTEGRATION' });
-  });
-
-  it('lists the runner’s languages', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => Response.json([{ id: 50, name: 'C (GCC 9.2.0)' }])),
-    );
-    expect(await listLanguages()).toEqual([{ id: 50, name: 'C (GCC 9.2.0)' }]);
   });
 });

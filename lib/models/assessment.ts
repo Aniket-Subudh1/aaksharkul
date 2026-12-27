@@ -76,6 +76,8 @@ const codeSchema = new Schema(
     memoryKb: { type: Number, required: true, min: 64_000, max: 512_000 },
     // Runs of the visible tests a student may make on this question in one attempt.
     runLimit: { type: Number, required: true, min: 1, max: ASSESSMENT_LIMITS.runLimit },
+    // M20d, read for SQL only: whether the rows of an answer must come in the expected order.
+    rowOrder: { type: Boolean, default: false },
     // Its own schema: an inline one would take the parent's `_id: false`, and results name each test by its id.
     testCases: { type: [testCaseSchema], required: true },
   },

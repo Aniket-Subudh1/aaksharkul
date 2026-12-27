@@ -314,7 +314,7 @@ export const runCode = action({ input: RunCode, can: 'member' }, async (input, v
   const code = item.code;
   const { languages, runCooldownSec } = await getSettings('codeRunner');
   const language = code.languages.includes(input.language)
-    ? languages.find((l) => l.key === input.language)
+    ? languages.find((key) => key === input.language)
     : undefined;
   if (!language) throw new AppError('VALIDATION', 'Pick one of the languages this question offers.');
   const used = attempt.runs.filter((run) => run.itemId.equals(item._id)).length;
@@ -336,7 +336,7 @@ export const runCode = action({ input: RunCode, can: 'member' }, async (input, v
   const samples = code.testCases.filter((test) => !test.hidden);
   const results = await runSamples(
     samples,
-    { runnerLanguageId: language.runnerId, timeLimitSec: code.timeLimitSec, memoryKb: code.memoryKb },
+    { language, timeLimitSec: code.timeLimitSec, memoryKb: code.memoryKb, rowOrder: code.rowOrder ?? false },
     input.source,
   );
   const passed = results.filter((result) => result.status === 'accepted').length;

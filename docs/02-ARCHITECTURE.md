@@ -28,7 +28,7 @@ A section marked with a milestone (for example "M19") describes a design that mi
    MongoDB on Atlas    ◄─────────────────────────────────────┘          │        │
    (shared collections, every tenant record carries workspaceId)        │        └─► SMTP relay, Expo push
                                                                         └─► GitHub, OpenAI (suggestions only)
-   web ──► code runner (Judge0) for coding questions          web ──► payment gateway, behind one adapter (M21)
+   web ──► code runner (our own, on Cloudflare)               web ──► payment gateway, behind one adapter (M21)
 ```
 
 One web application and one worker, from one repository, on flat-priced servers in India with Cloudflare in front. Files and video never pass through the web processes. Whatever is heavy or the same for everyone is served by Cloudflare's CDN (§6.5), and from M20c a test in progress is held by one small service at Cloudflare's edge (§12.5). From M20d learners' code is run there too, by a second small service that sleeps when nobody runs code (§12.6). Live media runs on LiveKit; long or wide work runs in the worker.
@@ -45,8 +45,7 @@ One web application and one worker, from one repository, on flat-priced servers 
 | Cloudflare CDN | Scripts, styles, fonts, the live room's background-blur engine and pages that are the same for everyone (M19b, §6.5); video and files from M22 | Provider-managed; **traffic is not charged** | A cache: everything in it can be made again |
 | Edge service (M20c) | `edge/`: one Cloudflare Worker, a Durable Object for each sitting and each test, one queue (§12.5) | Provider-managed, paid per use | A sitting's answers until they are marked, and 30 days after |
 | LiveKit, self-hosted | Live classes and meetings in the browser, a paid extra (D27); egress to recordings and, from M23, to HLS broadcasts | More nodes; a room lives on one node | Ephemeral |
-| Code runner (Judge0 CE) | Compiling and running learners' code (`lab` module), until M20d | Its own workers | Ephemeral |
-| Code runner of our own (M20d) | `runner/`: one Cloudflare Worker and containers holding a sandbox and the compilers, asleep when idle (§12.6) | Provider-managed, paid per second of use | None |
+| Code runner of our own (M20d) | `runner/`: one Cloudflare Worker and containers holding a sandbox and the tools of six languages, asleep when idle (§12.6). Compiles and runs learners' code (`lab` module) | Provider-managed, paid per second of use | None |
 | SMTP relay | Outbound e-mail | Provider | — |
 | Payment gateway (M21) | Checkout, payment confirmation, refunds | Provider | — |
 
@@ -523,7 +522,7 @@ An objective test is started, answered and handed in on Cloudflare (D28). Publis
 
 ### 12.6 A learner's code (M20d)
 
-From M20d a learner's program is compiled and run by a service of ours on Cloudflare (D31), not by Judge0. The origin sends one request a program: the language, the source, the limits and the inputs of the question's tests, never an expected output. A Worker gives it to a bench: a Durable Object with a container of its own, which is a small virtual machine holding an open-source sandbox and the compilers, with no network. The program is compiled once and run on every input, side by side; the reply gives each run's status, output, time and memory, and `lib/domain/code.ts` compares and marks at the origin as before. A bench sleeps a minute after its last run and costs nothing asleep; one desk object opens more benches when they refuse work and closes them when it is quiet. A fault of the sandbox is thrown, never stored as a result. The service stores nothing and is told no person's or workspace's id.
+From M20d a learner's program is compiled and run by a service of ours on Cloudflare (D31), not by Judge0. The origin sends one request a program: the language, the source, the limits and the inputs of the question's tests, never an expected output. A Worker gives it to a bench: a Durable Object with a container of its own, which is a small virtual machine holding an open-source sandbox and the tools of six languages (C, C++, Java, JavaScript, Python and SQL), with no network. The program is compiled once and run on every input, as many at once as the bench has free seats; the reply gives each run's status, output, time and memory, and `lib/domain/code.ts` compares and marks at the origin as before. A bench sleeps a minute after its last run and costs nothing asleep; one desk object opens more benches when they refuse work and closes them when it is quiet. A fault of the sandbox is thrown, never stored as a result. The service stores nothing and is told no person's or workspace's id.
 
 ## 13. Money
 
@@ -546,7 +545,7 @@ Only the adapter imports the vendor's SDK or calls its URL (AGENTS.md law 8). If
 | E-mail | `mail.ts` | `nodemailer` over SMTP | first build |
 | Push to the student app | `push.ts` | Expo's push service over `fetch`; the platform holds no Firebase credential | first build |
 | Live classes | `live.ts` | `livekit-server-sdk` against self-hosted LiveKit; egress to MP4, and to HLS from M23 | first build |
-| Code runner | `code-runner.ts` | Judge0 CE HTTP API; from M20d our service in `runner/` over `fetch`, one request a program | first build; M20d |
+| Code runner | `code-runner.ts` | Our service in `runner/` over `fetch`, one request a program (until M20d: Judge0) | first build; M20d |
 | GitHub | `github.ts` | `octokit`: an App installation and OAuth for linking an account | first build |
 | AI | `ai.ts` | `openai`, structured output; suggestions only, a person always confirms | first build |
 | Payments | `payments.ts` | chosen and verified in M21 | M21 |

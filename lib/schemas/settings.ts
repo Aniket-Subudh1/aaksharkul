@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RUNNER_LANGUAGES } from './runner';
 
 // Marks in half steps; the evaluation policy's cross-field rules are below.
 const marks = (fallback: number) =>
@@ -38,24 +39,14 @@ const weight = (fallback: number) =>
     .multipleOf(0.05, 'Use steps of 0.05.')
     .default(fallback);
 
-// TP-09: Judge0 CE's ids for its GCC 9.2.0 and OpenJDK 13.0.1 (the free public server has the same ids). A
-// form posts the languages as lines of `key | label | runner id`; a stored value is the parsed list.
-const LANGUAGES = [
-  { key: 'c', label: 'C (GCC 9.2.0)', runnerId: 50 },
-  { key: 'cpp', label: 'C++ (GCC 9.2.0)', runnerId: 54 },
-  { key: 'java', label: 'Java (OpenJDK 13.0.1)', runnerId: 62 },
-];
-const languageLines = (value: unknown) =>
-  typeof value !== 'string'
-    ? value
-    : value
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          const [key = '', label = '', runnerId = ''] = line.split('|').map((part) => part.trim());
-          return { key, label, runnerId };
-        });
+// M20d: the languages offered, out of the runner's six. A form posts the ticked boxes, and an empty value with them
+// so that none ticked is read as none; a value stored before M20d was a list of `{ key, label, runnerId }` for
+// Judge0, of which the keys the runner has are kept.
+const offeredKeys = (value: unknown) =>
+  (typeof value === 'string' ? [value] : Array.isArray(value) ? value : []).flatMap((entry: unknown) => {
+    const key = typeof entry === 'string' ? entry : z.object({ key: z.string() }).safeParse(entry).data?.key;
+    return key ? [key] : [];
+  });
 
 // (M08): UGC CBCS letter grades (Q-40). The form's
 // table posts the scale as lines of `grade | from % | points`; a stored value is the parsed list.
@@ -199,23 +190,13 @@ export const SETTINGS = {
     schema: z.object({
       languages: z
         .preprocess(
-          languageLines,
+          (value) => (value === undefined ? undefined : offeredKeys(value)),
           z
-            .array(
-              z.object({
-                key: z.string().regex(/^[a-z][a-z0-9_]{0,19}$/, 'Each key is lower-case letters and digits, like cpp.'),
-                label: z.string().min(1, 'Give each language a name.').max(60),
-                runnerId: z.coerce
-                  .number({ error: 'Each runner id is a number.' })
-                  .int('Each runner id is a whole number.')
-                  .positive('Each runner id is a number.'),
-              }),
-            )
-            .min(1, 'Keep at least one language.')
-            .max(10, 'Use at most 10 languages.')
-            .refine((list) => new Set(list.map((l) => l.key)).size === list.length, 'Use each key once.'),
+            .array(z.string())
+            .transform((keys) => RUNNER_LANGUAGES.filter((key) => keys.includes(key)))
+            .refine((keys) => keys.length > 0, 'Keep at least one language.'),
         )
-        .default(LANGUAGES),
+        .default([...RUNNER_LANGUAGES]),
       runCooldownSec: z.coerce
         .number({ error: 'Enter a number of seconds.' })
         .int('Use whole seconds.')
@@ -227,7 +208,7 @@ export const SETTINGS = {
     description: 'The languages coding questions can use, and how often a student may run their code.',
     fieldHelp: {
       languages:
-        'The key is what questions keep (lower-case letters, like cpp), so remove a language only when no running test uses it. The runner id is the code runner’s number for the language.',
+        'A coding question can offer the languages ticked here. Untick one only when no running test uses it. SQL is SQLite’s.',
       runCooldownSec:
         'The wait between two runs by the same student. Each question also has its own limit on runs; there are at most 200 runs an hour.',
     },

@@ -141,6 +141,14 @@ describe('SaveItem, code (TP-09)', () => {
     });
   });
 
+  it('keeps whether the rows’ order matters for SQL alone (M20d)', () => {
+    const sql = { ...code, 'language[]': ['sql'] };
+    expect(SaveItem.parse(code)).toMatchObject({ code: { rowOrder: false } });
+    expect(SaveItem.parse({ ...code, rowOrder: 'true' })).toMatchObject({ code: { rowOrder: false } });
+    expect(SaveItem.parse(sql)).toMatchObject({ code: { languages: ['sql'], rowOrder: false } });
+    expect(SaveItem.parse({ ...sql, rowOrder: 'true' })).toMatchObject({ code: { rowOrder: true } });
+  });
+
   it.each([
     ['no language', { 'language[]': [] }, 'language[]: Tick at least one language.'],
     ['no test', { 'caseInput[]': [''], 'caseExpected[]': [''] }, 'caseExpected[]: Write at least one test.'],
@@ -156,6 +164,11 @@ describe('SaveItem, code (TP-09)', () => {
     ],
     ['a weight of 11', { 'caseWeight[]': ['11', '', ''] }, 'caseWeight[]: Test 1: weigh it from 1 to 10.'],
     ['a limit of 31 runs', { runLimit: '31' }, 'runLimit: Allow at most 30 runs.'],
+    [
+      'SQL beside another language',
+      { 'language[]': ['sql', 'python'] },
+      'language[]: SQL is asked on its own: its tests are tables.',
+    ],
   ])('refuses %s', (_, change, message) => {
     expect(issues(SaveItem.safeParse({ ...code, ...change }))).toEqual([message]);
   });

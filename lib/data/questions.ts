@@ -256,6 +256,8 @@ export type StudentItem = {
     timeLimitSec: number;
     memoryKb: number;
     runLimit: number;
+    // M20d, for SQL: whether an answer's rows must come in the expected order.
+    rowOrder: boolean;
     samples: { id: string; input: string; expected: string }[];
     hidden: number;
   } | null;
@@ -297,6 +299,7 @@ export function toStudentItem(item: AnyItem, seed: string, resultsPublished: boo
           timeLimitSec: item.code.timeLimitSec,
           memoryKb: item.code.memoryKb,
           runLimit: item.code.runLimit,
+          rowOrder: item.code.rowOrder ?? false,
           samples: item.code.testCases
             .filter((test) => !test.hidden)
             .map((test) => ({ id: String(test._id), input: test.input, expected: test.expected })),

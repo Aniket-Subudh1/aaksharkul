@@ -17,7 +17,7 @@ The code is the truth. When this file and the code disagree, fix this file in th
 | Object storage | Any S3 API: Cloudflare R2 in production, `rustfs/rustfs:1.0.1` locally | A private bucket. Only presigned URLs reach a browser. |
 | Mail (local) | `axllent/mailpit:v1.31` | SMTP on 1025, web on 8025. |
 | Live engine | `livekit/livekit-server:v1.13`, self-hosted | LiveKit Cloud works with the same code (an env change). Egress records rooms (§8.5). |
-| Code runner | Judge0 CE 1.13.1 API | A Linux host with cgroup v1. Never public; always set its token. |
+| Code runner | Our own service in `runner/` (M20d): go-judge 1.14.2 in Cloudflare containers | Deployed from the laptop with `wrangler`; its image's versions are pinned in `runner/image/Dockerfile`. Only our server calls it, with a key. |
 
 ### 1.2 Packages
 
@@ -47,7 +47,7 @@ Install exact versions (`npm install --save-exact`). Before you use an API you h
 | `read-excel-file` | 9.3.20 | Reads the spreadsheet of students in the browser (M20 T16) | `…/people/add-students.tsx` | `readSheet` from `read-excel-file/web-worker`, imported when a file is first chosen; that build reads in place and starts no worker, so the content policy allows it. The file itself is never sent. |
 | `pdfkit`, `write-excel-file` | 0.17.2, 4.1.1 | Scorecards, certificates and reports; the Excel export of results | `worker/jobs/test-files.ts` | The built-in fonts print Windows-1252 only: text goes through `pdfSafe` (`lib/domain/test-files.ts`). `import writeXlsxFile from 'write-excel-file/node'`; dates are written as IST text. |
 | `ffmpeg-static` | 5.3.0 | A lesson's frame and its 480p copy | `worker/jobs/media.ts` | Spawned as a process, never linked; its install script is approved in `allowScripts`. Keep `-pix_fmt yuv420p -profile:v main -movflags +faststart`: phones cannot play some sources without them. |
-| `@uiw/react-codemirror`, `@codemirror/lang-cpp`, `@codemirror/lang-java` | 4.25.12, 6.0.3, 6.0.2 | Code editor | `components/code-editor.tsx` | |
+| `@uiw/react-codemirror`, `@codemirror/lang-cpp`, `@codemirror/lang-java`, `@codemirror/lang-javascript`, `@codemirror/lang-python`, `@codemirror/lang-sql` | 4.25.12, 6.0.3, 6.0.2, 6.2.5, 6.2.1, 6.10.0 | Code editor; the last three colour the languages M20d added (SQL in SQLite's dialect) | `components/code-editor.tsx` | |
 | `@dnd-kit/core`, `@dnd-kit/sortable` | 6.3.1, 10.0.0 | Reordering, with a keyboard sensor | `components/sortable-list.tsx` | Give `DndContext` an `id` from `useId()`. |
 | `recharts`, `react-is` | 3.10.1, 19.3.0 | Charts | `components/ui/chart.tsx`, `components/bar-chart.tsx` | Client only: a Server Component that imports `BarChart` ships Recharts with its page. `Cell` is deprecated: colour a bar with `shape`. Never run `shadcn add chart`. |
 | `radix-ui`, `class-variance-authority` | 1.6.7, 0.7.1 | Primitives and variants under shadcn | `components/ui/` | The unified package: `import { Dialog as SheetPrimitive } from 'radix-ui'`. It also holds `Select`, not vendored yet (§6.3), and `Toast`, used by `components/toaster.tsx`. |
@@ -425,7 +425,7 @@ Every key has a Zod schema with defaults; `getSettings(key)` returns `Schema.par
 | `lessons` | `completePct` (90): a lesson counts as done at this share watched |
 | `evaluation` | Theory parts: mid-terms 15 and 15, assignment 5, attendance 5, end-semester 60 (total 100). Attendance minimum 75 % and bands 90 → 5, 85 → 4, 80 → 3, 75 → 2. A practice rubric of six criteria totalling 50; project rubrics totalling 100. Copied onto each credit class when it is created |
 | `attendance` | `liveThresholdPct` (75): the share of a live class that counts as present |
-| `codeRunner` | `languages` (C 50, C++ 54, Java 62 as Judge0 ids; 1–10, keys unique), `runCooldownSec` (3; 1–60) |
+| `codeRunner` | `languages` (keys of the runner's six: `c`, `cpp`, `java`, `javascript`, `python`, `sql`; all six until a workspace unticks some, at least one; a list stored before M20d as `{ key, label, runnerId }` is read by its keys), `runCooldownSec` (3; 1–60) |
 | `proctoring` | `snapshotRetentionDays` (90; 7–365) |
 | `ceTrend` | `window` (6; 3–12), `minPoints` (3; at most `window`), `slopeThreshold` (2; 0.5–20 in steps of 0.5) |
 | `projects` | `lastMinuteHours` (48; 1–168), `hugeCommitLines` (1000; 100–100,000), `messageStopWords` (up to 50) |
@@ -727,7 +727,7 @@ A file is here only if two or more routes use it, or it is a required client bou
 | `picture-drop` (client) | `PictureDrop` | M20 T14: a picture changed where it is shown, by a camera button or a drop (04-UX) | Classroom layout (the cover); Settings (the logo, T17) |
 | `rich-text-editor`, `rich-text-editor-tiptap` (client); `rich-text-view` (server) | `RichTextEditor`; `TiptapEditor`; `RichTextView` | Loads the editor on demand; the editor; renders stored rich text | Editor: `…/content`, `…/content/[lessonId]`, `…/plan`, project pages, builder, runner, `QuestionDialog`. View: `…/content/[lessonId]`, `…/plan`, attempt, builder, overview, `GradingPage` |
 | `row-menu` (client) | `RowMenu`, `RowMenuItem` | A row's ⋮ menu, with the likeliest action as a button before it where there is one | Classroom layout, Overview, `/admin/offerings`, `…/content`, `…/content/[lessonId]`, `…/live`, `…/people`, `…/plan`; in builder, `AssessmentLists`, `CourseOutcomes`, `CourseSyllabus`, `LiveMonitor`, `QuestionBank` |
-| `settings-tables` (client) | `GradeScaleEditor`, `LanguagesEditor` | Table editors in settings | `/settings` |
+| `settings-tables` (client) | `GradeScaleEditor` | The grade scale's table editor in settings | `/settings` |
 | `sortable-list` (client) | `SortableList` | Reorder by drag, keyboard or menu | `…/content`, builder, `CourseSyllabus` |
 | `tab-nav` (client) | `TabNav` | Tabs of a course and of Reports | Classroom layout, reports layout |
 | `toaster` (client) | `Toaster`; `useUndo`, `useSaid`, `bodyOf`, `Undo` | M20 T15: what was done, with Undo, at the foot of the screen for 8 seconds. M18b: what a modal saved, said there for 4 seconds (UX-26) | `(app)` layout; in `ActionForm`, `RowMenu`, `FormDialog` |
@@ -853,7 +853,7 @@ One schema, `lib/env.ts`, for the web process, the worker and scripts. A new var
 | `SMTP_SECURE`; `SMTP_USER`, `SMTP_PASSWORD` | no | `false`; none | Mailpit needs no login |
 | `LIVEKIT_URL`, `LIVEKIT_API_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | yes | | The browser's URL (passed as a prop) and the room service URL; the secret has at least 32 characters; both match the engine's keys and webhook key |
 | `LIVEKIT_EGRESS` | no | `off` | `on` only where Egress runs; otherwise recording stays hidden |
-| `CODE_RUNNER_URL`, `CODE_RUNNER_TOKEN` | no | Judge0's public server; none | The public server sends learners' code to a third party under its own limits: run your own before launch |
+| `CODE_RUNNER_URL`, `CODE_RUNNER_TOKEN` | no | none | Our code runner's address and the key it lets our server in by (`infra/README.md`, "The code runner"). Without both, running a coding question says the runner is not set up |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | no | none; `gpt-5.4-mini` | Without the key AI help is off; any model with structured outputs works |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET` | no | | All six, or GitHub is "not set up"; the key may use `\n` escapes |
 | `EXPO_ACCESS_TOKEN` | no | | Push notices to the student app |
@@ -881,7 +881,7 @@ Without Docker on macOS, `brew install minio` stands in for RustFS: `MINIO_ROOT_
 ### 8.4 Live engine and code runner locally
 
 - **LiveKit:** `livekit.yaml` holds development keys and sends webhooks to `http://localhost:3000/api/webhooks/live` (dev) and `:3100` (e2e). On Linux, `docker compose --profile live up -d livekit` (host network, so webhooks reach `localhost`); on macOS, `brew install livekit` and `livekit-server --config livekit.yaml`. Set `LIVEKIT_URL=ws://localhost:7880` and `LIVEKIT_API_URL=http://localhost:7880`, and run the worker: it finalizes attendance after a class.
-- **Judge0:** only on a Linux host with cgroup v1 (`systemd.unified_cgroup_hierarchy=0`), from its release archive's compose file with `AUTHN_TOKEN` set. On macOS point `CODE_RUNNER_URL` at a shared Linux runner. Never expose it to the internet.
+- **The code runner** (M20d) is not run locally: point `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN` at a deployed one, or leave them out. The suites use stand-ins (`tests/e2e/fake-runner.ts`, `tests/runner/sandbox.ts`).
 
 ### 8.5 Build and deploy
 

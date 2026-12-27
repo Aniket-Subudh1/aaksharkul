@@ -372,11 +372,18 @@ export function QuestionDialog({
 
       {type === 'code' && (
         <DialogStep n={2}>
-          <fieldset className="grid gap-2">
+          {/* M20d: what is said of a test follows the SQL box below, in the page's own styles (`data-sql`). */}
+          <fieldset className="group/code grid gap-2">
             <legend className="mb-2 text-sm font-medium">Tests</legend>
             <div className="text-muted-foreground hidden gap-2 text-[0.8125rem] font-medium sm:grid sm:grid-cols-[1fr_1fr_4.5rem_5.5rem]">
-              <span>Input</span>
-              <span>Expected output</span>
+              <span>
+                <span className="group-has-[~fieldset_[data-sql]:checked]/code:hidden">Input</span>
+                <span className="hidden group-has-[~fieldset_[data-sql]:checked]/code:inline">Tables and rows</span>
+              </span>
+              <span>
+                <span className="group-has-[~fieldset_[data-sql]:checked]/code:hidden">Expected output</span>
+                <span className="hidden group-has-[~fieldset_[data-sql]:checked]/code:inline">Rows expected</span>
+              </span>
               <span>Weight</span>
               <span />
             </div>
@@ -385,6 +392,20 @@ export function QuestionDialog({
               Students can run their code on the tests you leave visible. Every test counts when they hand in, by its
               weight.
             </p>
+            <p className="text-muted-foreground hidden text-xs leading-relaxed group-has-[~fieldset_[data-sql]:checked]/code:block">
+              For SQL, a test’s input is its tables and rows (CREATE TABLE and INSERT lines), and its expected output is
+              the answer’s rows as SQLite prints them: one row a line, columns parted by |.
+            </p>
+            <label className="hidden items-center gap-2.5 text-sm group-has-[~fieldset_[data-sql]:checked]/code:flex">
+              <input
+                type="checkbox"
+                name="rowOrder"
+                value="true"
+                defaultChecked={item?.code?.rowOrder ?? false}
+                className="accent-foreground size-4 shrink-0"
+              />
+              Row order matters
+            </label>
             <FieldErrors name="caseExpected[]" />
             <FieldErrors name="caseWeight[]" />
           </fieldset>
@@ -397,7 +418,9 @@ export function QuestionDialog({
                     type="checkbox"
                     name="language[]"
                     value={language.key}
-                    defaultChecked={item?.code ? item.code.languages.includes(language.key) : true}
+                    data-sql={language.key === 'sql' ? '' : undefined}
+                    // A new question offers every language but SQL, which is asked on its own.
+                    defaultChecked={item?.code ? item.code.languages.includes(language.key) : language.key !== 'sql'}
                     className="accent-foreground size-4"
                   />
                   {language.label}

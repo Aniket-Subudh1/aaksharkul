@@ -58,6 +58,7 @@ import {
 import { distinctPapers } from '@/lib/domain/papers';
 import { difficultyLabel, discriminationLabel } from '@/lib/domain/results';
 import { docOf } from '@/lib/domain/rich-text';
+import { languageNames } from '@/lib/domain/runner';
 import { GAP_MS, proctorPenalty } from '@/lib/domain/proctoring';
 import { roundHalfUp } from '@/lib/domain/round';
 import { contactOf } from '@/lib/domain/student-id';
@@ -850,7 +851,7 @@ export async function getBuilder(assessmentId: string): Promise<Builder> {
       };
     }),
     proctoring: proctoringOf(doc),
-    languages: runner.languages.map(({ key, label }) => ({ key, label })),
+    languages: languageNames(runner.languages),
     results: rulesOf(doc),
     missingCos: credit ? items.flatMap((item, i) => (item.coIds.length === 0 ? [i + 1] : [])) : [],
     aiDrafts: doc.items.flatMap((item, i) => (item.aiDraft ? [i + 1] : [])),
@@ -1286,7 +1287,7 @@ export async function getAttemptForStudent(assessmentId: string): Promise<Attemp
     sections,
     currentSectionId: attempt.currentSectionId ? String(attempt.currentSectionId) : null,
     flags: attempt.flags.map(String),
-    languages: runner.languages.map(({ key, label }) => ({ key, label })),
+    languages: languageNames(runner.languages),
     runCooldownSec: runner.runCooldownSec,
     items,
     preview: false,
@@ -1331,7 +1332,7 @@ export async function getPreviewAttempt(assessmentId: string): Promise<AttemptDT
     })),
     currentSectionId: doc.sections[0] ? String(doc.sections[0]._id) : null,
     flags: [],
-    languages: runner.languages.map(({ key, label }) => ({ key, label })),
+    languages: languageNames(runner.languages),
     runCooldownSec: runner.runCooldownSec,
     items,
     preview: true,
@@ -1683,7 +1684,7 @@ export async function getSubmissionForGrading(assessmentId: string, submissionId
       ),
       codeGradedAt: attempt.codeGradedAt ?? null,
     },
-    languages: (await getSettings('codeRunner')).languages.map(({ key, label }) => ({ key, label })),
+    languages: languageNames((await getSettings('codeRunner')).languages),
     similar: attempt.similar.map((entry) => ({
       submissionId: String(entry.submissionId),
       name: otherNames.get(studentOf.get(String(entry.submissionId)) ?? '') ?? 'Someone',

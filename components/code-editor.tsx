@@ -1,12 +1,23 @@
 'use client';
 
 import { useMemo } from 'react';
-import CodeMirror, { EditorView } from '@uiw/react-codemirror';
+import CodeMirror, { EditorView, type Extension } from '@uiw/react-codemirror';
 import { cpp } from '@codemirror/lang-cpp';
 import { java } from '@codemirror/lang-java';
+import { javascript } from '@codemirror/lang-javascript';
+import { python } from '@codemirror/lang-python';
+import { SQLite, sql } from '@codemirror/lang-sql';
 
-// TP-09 (mock-up B3): a code question's editor — CodeMirror 6, dark, with C/C++ or Java highlighting; a language the
-// codeRunner setting adds beyond those is plain text. The runner loads this file only when a code question shows.
+// TP-09 (mock-up B3): a code question's editor — CodeMirror 6, dark, coloured for the runner's six languages (M20d);
+// a key it does not know is plain text. The runner loads this file only when a code question shows.
+const COLOURS: Record<string, () => Extension> = {
+  c: cpp,
+  cpp,
+  java,
+  javascript: () => javascript(),
+  python,
+  sql: () => sql({ dialect: SQLite }),
+};
 export function CodeEditor({
   value,
   language,
@@ -22,7 +33,7 @@ export function CodeEditor({
   const extensions = useMemo(
     () => [
       EditorView.contentAttributes.of({ 'aria-label': label }),
-      ...(language === 'java' ? [java()] : language === 'c' || language === 'cpp' ? [cpp()] : []),
+      ...(language in COLOURS ? [COLOURS[language]()] : []),
     ],
     [language, label],
   );

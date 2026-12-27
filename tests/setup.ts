@@ -42,6 +42,7 @@ beforeAll(async () => {
     LIVEKIT_API_SECRET: 'test-live-secret-at-least-32-characters',
     LIVEKIT_EGRESS: 'on',
     CODE_RUNNER_URL: 'http://runner.test',
+    CODE_RUNNER_TOKEN: 'a-token-for-the-runner',
     LOG_LEVEL: 'error',
   });
   // Redis database 1 belongs to the tests: start every file without rate-limit counters or queued jobs.

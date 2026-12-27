@@ -2,9 +2,10 @@ import { defineConfig, devices } from '@playwright/test';
 
 // Fixture passwords live only in .env.e2e; the specs read E2E_PASSWORD from the environment.
 process.loadEnvFile('.env.e2e');
-// M04b (TP-09): the app and the worker run code on tests/e2e/fake-runner.ts, never on a server on the internet. The
-// environment wins over --env-file, so this applies to both.
+// M04b (TP-09), M20d: the app and the worker run code on tests/e2e/fake-runner.ts, never on a service on the
+// internet. The environment wins over --env-file, so this applies to both.
 process.env.CODE_RUNNER_URL = 'http://localhost:2358';
+process.env.CODE_RUNNER_TOKEN = 'a-token-for-the-fake-runner';
 // M20c: tests of objective questions are taken at the edge, on tests/e2e/fake-edge.ts, as on the live site.
 Object.assign(process.env, {
   EDGE_URL: 'http://localhost:2360',
@@ -38,7 +39,7 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
-    { command: 'npx tsx tests/e2e/fake-runner.ts', url: 'http://localhost:2358/languages', timeout: 30_000 },
+    { command: 'npx tsx tests/e2e/fake-runner.ts', url: 'http://localhost:2358/ready', timeout: 30_000 },
     {
       command: 'npx tsx --env-file=.env.e2e --conditions=react-server tests/e2e/fake-edge.ts',
       url: 'http://localhost:2360/ready',

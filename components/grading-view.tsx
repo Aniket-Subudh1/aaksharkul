@@ -483,7 +483,7 @@ function AnswerView({ item, answer, view }: { item: TeacherItem; answer: AnswerV
         </p>
         {runs.length > 0 && (
           <details className="text-xs">
-            <summary className="text-muted-foreground cursor-pointer">Every run</summary>
+            <summary className="text-muted-foreground cursor-pointer py-1 pointer-coarse:py-3.5">Every run</summary>
             <ol className="text-muted-foreground mt-1 grid gap-0.5 tabular-nums">
               {runs.map((run, i) => (
                 <li key={i}>

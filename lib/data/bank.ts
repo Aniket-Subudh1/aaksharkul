@@ -9,6 +9,7 @@ import { escapeRegex } from '@/lib/data/courses';
 import { getSettings } from '@/lib/data/settings';
 import { db } from '@/lib/db';
 import { plainText } from '@/lib/domain/rich-text';
+import { languageNames } from '@/lib/domain/runner';
 import { aiConfigured } from '@/lib/integrations/ai';
 import { BankItem, type BankItemDoc } from '@/lib/models/bank-item';
 import { Course } from '@/lib/models/course';
@@ -161,7 +162,7 @@ export async function getBank(offeringId: string | undefined, filter: BankFilter
     seesShared: own && (viewer.permissions.has('tests.create') || viewer.permissions.has('bank.manage')),
     copiesToShared: 'ownerId' in bank.filter && viewer.permissions.has('bank.manage'),
     courseTitle: course?.title ?? null,
-    languages: runner.languages.map(({ key, label }) => ({ key, label })),
+    languages: languageNames(runner.languages),
     cos,
     topics: topics
       .filter((t): t is string => typeof t === 'string')

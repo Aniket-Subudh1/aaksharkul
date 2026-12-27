@@ -36,9 +36,9 @@ const Env = z
     LIVEKIT_API_SECRET: z.string().min(32),
     // M03c T5: `on` where a LiveKit Egress service runs beside the engine; recording is hidden otherwise.
     LIVEKIT_EGRESS: z.enum(['on', 'off']).default('off'),
-    // M04b (TP-09): a Judge0 CE server. Until the university runs its own, Judge0's free public server,
-    // which needs no token; students' code is sent to it (Q-55).
-    CODE_RUNNER_URL: z.url().default('https://ce.judge0.com'),
+    // M20d: our own code runner on Cloudflare (`runner/`), and the key it lets our server in by. Without both a
+    // coding question says the runner is not set up; nothing else needs them.
+    CODE_RUNNER_URL: z.url().optional(),
     CODE_RUNNER_TOKEN: z.string().min(1).optional(),
     // M04b (TP-10): OpenAI's key and model. Without the key the AI helpers say they are not set up; nothing else
     // needs it. The default model is a small, inexpensive one.
