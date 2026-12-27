@@ -1,14 +1,16 @@
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import mongoose from 'mongoose';
 import { workspaceUrl } from '@/lib/auth/address';
 import { checkRefund, fulfilOrder, sendRefund, settleFromGateway } from '@/lib/data/orders';
+import { notify } from '@/lib/data/notify';
 import { keepBankFile, payoutsToPay, preparePayoutBatch, workspacesDue } from '@/lib/data/payouts';
 import { readPlatformSetting } from '@/lib/data/platform-rules';
 import { isDuplicateKey } from '@/lib/db';
 import { buildBankFile } from '@/lib/domain/csv';
-import { receiptEmail, refundEmail } from '@/lib/domain/email-templates';
+import { certificateEmail, receiptEmail, refundEmail } from '@/lib/domain/email-templates';
 import { rupees } from '@/lib/domain/money';
 import {
   documentAmounts,
@@ -19,20 +21,42 @@ import {
   payoutTaxBps,
   saleDescription,
 } from '@/lib/domain/store';
+import { codeFromBytes } from '@/lib/domain/test-files';
 import { buildKey, PLATFORM_FILES } from '@/lib/domain/uploads';
 import { formatDate, formatRupees } from '@/lib/format';
 import { deleteObjects, putObject, uploadFromFile } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
 import { DocumentCounter } from '@/lib/models/document-counter';
+import { Enrollment } from '@/lib/models/enrollment';
 import { Invoice, type InvoiceDoc } from '@/lib/models/invoice';
+import { Membership } from '@/lib/models/membership';
+import { Offering } from '@/lib/models/offering';
 import { Order } from '@/lib/models/order';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue, queueInvoice, queueRefund } from '@/lib/queue';
-import type { StoreFulfilJob, StoreInvoiceJob, StorePayoutsJob, StoreRefundJob } from '@/lib/schemas/jobs';
+import type {
+  CourseCertificateJob,
+  StoreFulfilJob,
+  StoreInvoiceJob,
+  StorePayoutsJob,
+  StoreRefundJob,
+} from '@/lib/schemas/jobs';
 import { INDIAN_STATES, type InvoiceKind } from '@/lib/schemas/store';
 import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
-import { contentWidth, facts, footer, INK, LOGO, MARGIN, MUTED, RULE, table, writePdf } from '@/worker/pdf';
+import {
+  contentWidth,
+  drawCertificate,
+  facts,
+  footer,
+  INK,
+  LOGO,
+  MARGIN,
+  MUTED,
+  RULE,
+  table,
+  writePdf,
+} from '@/worker/pdf';
 
 // M21 (STO-05, J5): the jobs of an order. A payment is confirmed by the buyer's return, by the gateway's webhook, or,
 // when neither arrived, by the sweep here.
@@ -436,4 +460,103 @@ export async function storePayouts({ batch, actorId }: StorePayoutsJob, now: Dat
     );
   }
   log.info('payouts prepared', { batch, ...outcome, inFile: toPay.length });
+}
+
+// --- Certificates (STO-12) ---
+
+// `compute/courseCertificate`: the certificate of someone who finished a course, where the workspace sells. Its code
+// is given once and its file drawn once; run again, it makes nothing new, and the e-mail's own id sends it once.
+export async function courseCertificate({ enrollmentId }: CourseCertificateJob, now: Date): Promise<void> {
+  const finished = { _id: enrollmentId, status: 'active' as const, completedAt: { $ne: null } };
+  await Enrollment.updateOne(
+    { ...finished, certificate: { $exists: false } },
+    { $set: { certificate: { code: codeFromBytes(randomBytes(10)), issuedAt: now } } },
+  );
+  const enrolment = await Enrollment.findOne(finished, {
+    offeringId: 1,
+    studentId: 1,
+    completedAt: 1,
+    certificate: 1,
+  }).lean();
+  if (!enrolment?.completedAt || !enrolment.certificate) {
+    log.info('no certificate: the course is not finished, or is no longer theirs', { enrollmentId });
+    return;
+  }
+  const [course, member, account, workspace] = await Promise.all([
+    Offering.findById(enrolment.offeringId, { title: 1, facultyIds: 1 }).lean(),
+    Membership.findOne({ userId: enrolment.studentId }, { name: 1 }).lean(),
+    User.findById(enrolment.studentId, { name: 1, email: 1 }).lean(),
+    Workspace.findById(await workspaceInScope(), { name: 1, slug: 1 }).lean(),
+  ]);
+  if (!course || !account || !workspace) return;
+  const name = member?.name ?? account.name;
+  const on = formatDate(enrolment.completedAt);
+  if (!enrolment.certificate.fileKey) {
+    const [first] = course.facultyIds;
+    const teacher = first ? await Membership.findOne({ userId: first }, { name: 1 }).lean() : null;
+    const dir = await mkdtemp(join(tmpdir(), 'lms-certificate-'));
+    try {
+      const path = join(dir, 'certificate.pdf');
+      await writePdf(
+        path,
+        { size: 'A4', layout: 'landscape', margin: 0, title: `Certificate: ${course.title}` },
+        async (doc) =>
+          drawCertificate(doc, {
+            heading: 'Certificate of completion',
+            name,
+            sentence: [
+              ['completed ', false],
+              [course.title, true],
+              [', from ', false],
+              [workspace.name, true],
+              [`, on ${on}.`, false],
+            ],
+            signer: teacher
+              ? { name: teacher.name, line: workspace.name }
+              : { name: workspace.name, line: 'Course provider' },
+            code: enrolment.certificate?.code ?? '',
+          }),
+      );
+      const key = buildKey(
+        String(workspace._id),
+        'certificate',
+        enrollmentId,
+        String(enrolment.studentId),
+        crypto.randomUUID(),
+        'application/pdf',
+      );
+      await uploadFromFile(key, path, 'application/pdf');
+      const kept = await Enrollment.updateOne(
+        { _id: enrollmentId, 'certificate.fileKey': { $exists: false } },
+        { $set: { 'certificate.fileKey': key } },
+      );
+      // Another run stored it meanwhile: its file stays, and it told the learner.
+      if (kept.modifiedCount === 0) await deleteObjects([key]);
+      else {
+        await notify([String(enrolment.studentId)], {
+          kind: 'certificate.issued',
+          title: `Your certificate for ${course.title} is ready`,
+          href: '/learning',
+        });
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+  // A student who signs in with an ID has no e-mail: the notice in the app is theirs.
+  if (account.email) {
+    await mailQueue().add(
+      'send',
+      certificateEmail({
+        to: account.email,
+        name,
+        title: course.title,
+        school: workspace.name,
+        on,
+        link: workspaceUrl(workspace.slug, '/learning'),
+      }),
+      { jobId: `mail-cert-${enrollmentId}` },
+    );
+  }
+  log.info('certificate issued', { enrollmentId });
 }

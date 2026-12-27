@@ -14,10 +14,14 @@ import { earnsCertificate } from '@/lib/domain/test-files';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
+import { Enrollment } from '@/lib/models/enrollment';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
+import { Order } from '@/lib/models/order';
 import { Submission, type SubmissionDoc } from '@/lib/models/submission';
 import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
+import { Workspace } from '@/lib/models/workspace';
 import { queueAttainment, queueInternalMarks, queueTestStats } from '@/lib/queue';
 import type { ReleaseRule } from '@/lib/schemas/assessment';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
@@ -223,7 +227,22 @@ export async function releaseResults(
   return true;
 }
 
-export type CertificateCheck = {
+// What a certificate's public check states: of a test, what its taker scored; of a course (M21, STO-12), that its
+// learner finished it.
+export type CertificateCheck = TestCertificate | CourseCertificate;
+
+export type CourseCertificate = {
+  of: 'course';
+  name: string;
+  course: string;
+  workspace: string;
+  completedOn: Date;
+  // False once the course is no longer theirs: the enrolment was dropped, or its order refunded.
+  valid: boolean;
+};
+
+export type TestCertificate = {
+  of: 'test';
   name: string;
   test: string;
   // The course (its code and title), or null for a standalone test.
@@ -245,10 +264,40 @@ export async function getCertificate(code: string): Promise<CertificateCheck | n
   await db();
   // M19: a certificate code is unique on the platform and checked signed out; its paper names the workspace.
   const found = await acrossWorkspaces(() => Submission.findOne({ certificateCode: code }, { workspaceId: 1 }).lean());
-  return found ? withWorkspace(String(found.workspaceId), () => certificateIn(code)) : null;
+  if (found) return withWorkspace(String(found.workspaceId), () => certificateIn(code));
+  // M21 (STO-12): then a course's certificate of completion, whose code is unique on the platform too.
+  const finished = await acrossWorkspaces(() =>
+    Enrollment.findOne({ 'certificate.code': code }, { workspaceId: 1 }).lean(),
+  );
+  return finished ? withWorkspace(String(finished.workspaceId), () => completionIn(code)) : null;
 }
 
-async function certificateIn(code: string): Promise<CertificateCheck | null> {
+async function completionIn(code: string): Promise<CourseCertificate | null> {
+  const enrolment = await Enrollment.findOne(
+    { 'certificate.code': code },
+    { workspaceId: 1, offeringId: 1, studentId: 1, status: 1, completedAt: 1, orderId: 1 },
+  ).lean();
+  if (!enrolment?.completedAt) return null;
+  const [course, member, account, workspace, refunded] = await Promise.all([
+    Offering.findById(enrolment.offeringId, { title: 1 }).lean(),
+    Membership.findOne({ userId: enrolment.studentId }, { name: 1 }).lean(),
+    User.findById(enrolment.studentId, { name: 1 }).lean(),
+    Workspace.findById(enrolment.workspaceId, { name: 1 }).lean(),
+    enrolment.orderId ? Order.exists({ _id: enrolment.orderId, status: { $in: ['refunding', 'refunded'] } }) : null,
+  ]);
+  const name = member?.name ?? account?.name;
+  if (!course || !name || !workspace) return null;
+  return {
+    of: 'course',
+    name,
+    course: course.title,
+    workspace: workspace.name,
+    completedOn: enrolment.completedAt,
+    valid: enrolment.status === 'active' && !refunded,
+  };
+}
+
+async function certificateIn(code: string): Promise<TestCertificate | null> {
   const paper = await Submission.findOne(
     { certificateCode: code },
     { assessmentId: 1, studentId: 1, status: 1, total: 1, rank: 1, submittedAt: 1, startedAt: 1 },
@@ -278,6 +327,7 @@ async function certificateIn(code: string): Promise<CertificateCheck | null> {
   const pct = total !== null && test.maxMarks > 0 ? roundHalfUp((100 * total) / test.maxMarks, 2) : 0;
   const rules = rulesOf(test);
   return {
+    of: 'test',
     name: person.name,
     test: test.title,
     course: course ? `${course.code} · ${course.title}` : null,

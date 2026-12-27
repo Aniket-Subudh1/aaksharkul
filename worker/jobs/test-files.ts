@@ -3,7 +3,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Types } from 'mongoose';
-import QRCode from 'qrcode';
 import writeXlsxFile, { type Row } from 'write-excel-file/node';
 import { correctionFor } from '@/lib/data/attempts';
 import { readOnce, withPapers } from '@/lib/data/papers';
@@ -14,7 +13,6 @@ import { docOf, plainText } from '@/lib/domain/rich-text';
 import { contactOf } from '@/lib/domain/student-id';
 import { codeFromBytes, earnsCertificate, pdfSafe } from '@/lib/domain/test-files';
 import { buildKey, sanitizeFileName } from '@/lib/domain/uploads';
-import { env } from '@/lib/env';
 import { formatDate, formatDateTime, formatPct, ITEM_LABEL, ordinal } from '@/lib/format';
 import { deleteObjects, uploadFromFile } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
@@ -30,17 +28,25 @@ import { XLSX_TYPE } from '@/lib/schemas/assessment';
 import type { MakeTestFileJob } from '@/lib/schemas/jobs';
 import { BRAND } from '@/lib/schemas/common';
 import { workspaceInScope } from '@/lib/tenancy';
-import { contentWidth, facts, footer, INK, LOGO, MARGIN, MUTED, RULE, SHADE, table, writePdf } from '@/worker/pdf';
+import {
+  contentWidth,
+  drawCertificate,
+  facts,
+  footer,
+  INK,
+  LOGO,
+  MARGIN,
+  MUTED,
+  RULE,
+  SHADE,
+  table,
+  writePdf,
+} from '@/worker/pdf';
 
 // M04b (TP-12): the files made from a test's results — a taker's scorecard and certificate (mock-up C7), the staff's
 // reports PDF (a page or more per hand-in) and Excel export. Built on disk, put in storage under `test-file/…`, then the
 // `testFiles` record points at it; the object it pointed at before is deleted.
 
-const NAVY = '#1d2b5c';
-const GOLD = '#a57c2a';
-const PALE_BLUE = '#c9d6f7';
-const PALE_GOLD = '#d8bf8a';
-const BODY = '#3a3f4b';
 const BATCH = 200;
 const HANDED_IN = ['submitted', 'graded'] as const;
 
@@ -153,47 +159,6 @@ function tiles(doc: PDFKit.PDFDocument, figures: [string, string][]) {
   });
 }
 
-// pdfkit cannot centre a line whose font changes part-way, so a sentence with bold parts is set here: its words fill
-// lines up to `width`, and each line is drawn centred on `middle`, a run of one font at a time.
-function centred(
-  doc: PDFKit.PDFDocument,
-  parts: [string, boolean][],
-  { middle, top, width, size }: { middle: number; top: number; width: number; size: number },
-) {
-  const fontOf = (bold: boolean) => (bold ? 'Helvetica-Bold' : 'Helvetica');
-  const measure = (text: string, bold: boolean) => doc.font(fontOf(bold)).fontSize(size).widthOfString(text);
-  const lines: { text: string; bold: boolean }[][] = [[]];
-  let used = 0;
-  for (const [text, bold] of parts) {
-    for (const word of pdfSafe(text).split(/(?<= )/)) {
-      const line = lines[lines.length - 1];
-      if (line.length > 0 && used + measure(word.trimEnd(), bold) > width) {
-        lines.push([]);
-        used = 0;
-      }
-      const current = lines[lines.length - 1];
-      if (current.length === 0 && word.trim() === '') continue;
-      const last = current.at(-1);
-      if (last?.bold === bold) last.text += word;
-      else current.push({ text: word, bold });
-      used += measure(word, bold);
-    }
-  }
-  lines.forEach((runs, i) => {
-    const last = runs.at(-1);
-    if (last) last.text = last.text.trimEnd();
-    const widths = runs.map((run) => measure(run.text, run.bold));
-    let x = middle - widths.reduce((sum, w) => sum + w, 0) / 2;
-    runs.forEach((run, j) => {
-      doc
-        .font(fontOf(run.bold))
-        .fontSize(size)
-        .text(run.text, x, top + i * size * 1.6, { lineBreak: false });
-      x += widths[j];
-    });
-  });
-}
-
 function figureTiles(figures: ResultFigures): [string, string][] {
   return [
     ['Marks', `${figures.total} / ${figures.maxMarks}`],
@@ -274,42 +239,10 @@ function drawScorecard(
   footer(doc, `Made by ${BRAND.product} on ${formatDateTime(new Date())} from the marks on record then.`);
 }
 
-function drawCertificate(
-  doc: PDFKit.PDFDocument,
-  c: {
-    test: Test;
-    context: Context;
-    person: Person;
-    figures: ResultFigures;
-    takenOn: Date;
-    signer: { name: string; line: string };
-    code: string;
-  },
-) {
-  const { width: w, height: h } = doc.page;
-  doc
-    .lineWidth(1.5)
-    .strokeColor(PALE_BLUE)
-    .rect(14, 14, w - 28, h - 28)
-    .stroke();
-  doc
-    .lineWidth(0.75)
-    .strokeColor(PALE_GOLD)
-    .rect(20, 20, w - 40, h - 40)
-    .stroke();
-  doc.image(LOGO, w / 2 - 31, 70, { height: 62 });
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(10)
-    .fillColor(GOLD)
-    .text('CERTIFICATE OF ACHIEVEMENT', 0, 200, { width: w, align: 'center', characterSpacing: 3 });
-  doc
-    .font('Times-Roman')
-    .fontSize(40)
-    .fillColor(NAVY)
-    .text(pdfSafe(c.person.name), 60, 222, { width: w - 120, align: 'center' });
+// What a test's certificate says of its taker, the parts in bold marked.
+function achievement(c: { test: Test; context: Context; figures: ResultFigures; takenOn: Date }): [string, boolean][] {
   const { standing, band } = c.figures;
-  const parts: [string, boolean][] = [
+  return [
     ['took ', false],
     [c.test.title, true],
     [` on ${formatDate(c.takenOn)} and scored `, false],
@@ -320,47 +253,6 @@ function drawCertificate(
       : []),
     ['.', false],
   ];
-  doc.fillColor(BODY);
-  centred(doc, parts, { middle: w / 2, top: doc.y + 18, width: w - 300, size: 12.5 });
-
-  const base = h - 128;
-  const url = `${env().APP_URL}/v/${c.code}`;
-  const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
-  const cell = 70 / qr.modules.size;
-  const qrX = w / 2 - 35;
-  for (let row = 0; row < qr.modules.size; row++) {
-    for (let col = 0; col < qr.modules.size; col++) {
-      if (qr.modules.get(row, col)) doc.rect(qrX + col * cell, base + row * cell, cell, cell);
-    }
-  }
-  doc.fillColor(INK).fill();
-  doc.link(qrX, base, 70, 70, url);
-  doc
-    .font('Helvetica')
-    .fontSize(8.5)
-    .fillColor(BODY)
-    .text(`Verify: ${new URL(env().APP_URL).host}/v/${c.code}`, 0, base + 78, { width: w, align: 'center' });
-
-  const signature = (x: number, align: 'left' | 'right', name: string, line: string) => {
-    doc
-      .moveTo(x, base + 50)
-      .lineTo(x + 180, base + 50)
-      .lineWidth(0.75)
-      .strokeColor(BODY)
-      .stroke();
-    doc
-      .font('Helvetica-Bold')
-      .fontSize(9.5)
-      .fillColor(INK)
-      .text(pdfSafe(name), x, base + 58, { width: 180, align });
-    doc
-      .font('Helvetica')
-      .fontSize(9)
-      .fillColor(BODY)
-      .text(pdfSafe(line), x, base + 72, { width: 180, align });
-  };
-  signature(90, 'left', c.signer.name, c.signer.line);
-  signature(w - 270, 'right', BRAND.product, 'Issuing platform');
 }
 
 async function drawReports(doc: PDFKit.PDFDocument, test: Test, context: Context) {
@@ -641,11 +533,9 @@ async function build(
     { size: 'A4', layout: 'landscape', margin: 0, title: `Certificate: ${test.title}` },
     async (doc) =>
       drawCertificate(doc, {
-        test,
-        context,
-        person,
-        figures,
-        takenOn: paper.submittedAt ?? paper.startedAt,
+        heading: 'Certificate of achievement',
+        name: person.name,
+        sentence: achievement({ test, context, figures, takenOn: paper.submittedAt ?? paper.startedAt }),
         signer: {
           name: owner?.name ?? BRAND.product,
           line: department ? `Department of ${department.name}` : BRAND.product,

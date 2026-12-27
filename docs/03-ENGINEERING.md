@@ -368,6 +368,7 @@ The server builds the key, `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.
 | `proctor-snapshot` | The taker: own running attempt on a camera test, < 240 an attempt | JPEG | 300 KB | The assessment's staff only, never the person in it |
 | `test-file` | Nobody: the `makeTestFile` job | PDF, XLSX | 200 MB | Current key only: the staff; a scorecard or certificate also its person |
 | `payout-file` (M21) | Nobody: the `storePayouts` job | CSV | 20 MB | The superadmin alone, and only a file some payout names: it lists account numbers in full. Its key's workspace is the platform's own id (`PLATFORM_FILES`, 24 zeros) |
+| `certificate` (M21) | Nobody: the `courseCertificate` job | PDF | 5 MB | The key the enrolment itself names (`enrollments.certificate.fileKey`), while the enrolment is active: its learner, in whatever workspace they are signed in, and the course's staff in theirs |
 | `invoice` (M21) | Nobody: the `storeInvoice` job | PDF | 5 MB | The key the document itself names (`invoices.fileKey`): whoever paid, in whatever workspace they are signed in, and the superadmin. Not the workspace that sold: the invoice is between the buyer and the platform |
 | `live-recording` | Nobody: LiveKit Egress | MP4 | 20 GB | A saved recording: whoever reaches the class; a meeting's hosts and members |
 
@@ -391,7 +392,7 @@ Queues, their jobs and the schedulers: `02-ARCHITECTURE.md` §11. Concurrency pe
 | `media/transcodeLesson` | `transcode-<lessonId>-<file uuid>`: a replaced video is a new job |
 | `compute/finalizeLiveSession`, `compute/gradeCode` | `live-final-<sessionId>`, `code-<submissionId>` |
 | `compute/testStats`, `internalMarks`, `attainment`, `courseCompletion` (M20), `remark`, `seriesSummary` (M20b), `packPaper` (M20c); `sync/githubProject` | `stats-<assessmentId>`, `ce-<offeringId>`, `att-<offeringId>`, `completion-<offeringId>`, `remark-<assessmentId>`, `series-<seriesId>`, `pack-<assessmentId>`; `gh-<projectId>` (work it out again). A test that draws from a bank is also packed ten minutes before it opens: `pack-<assessmentId>-<opensAt ms>`. A teacher's minutes, message or end (M20c) is packed without the five seconds' wait |
-| `compute/storeFulfil`, `compute/storeSweep`, `compute/storeInvoice` (M21) | `fulfil-<workspaceId>-<orderId>`; `storeSweep-<workspaceId>-<quarter hour>`, one a workspace a run; `refund-<workspaceId>-<orderId>` (`compute/storeRefund`); `payouts-<day>` (`compute/storePayouts`, the platform's own job, one try), whose e-mails are `mail-payout-<payoutId>`, and a bank change's `mail-bank-<workspaceId>-<ms>-<userId>`; `invoice-<workspaceId>-<orderId>` and `credit-<workspaceId>-<orderId>`, whose e-mails are `mail-receipt-<orderId>` and `mail-refund-<orderId>`. A failed invoice job is tried again when it is asked for again |
+| `compute/storeFulfil`, `compute/storeSweep`, `compute/storeInvoice` (M21) | `fulfil-<workspaceId>-<orderId>`; `storeSweep-<workspaceId>-<quarter hour>`, one a workspace a run; `refund-<workspaceId>-<orderId>` (`compute/storeRefund`); `payouts-<day>` (`compute/storePayouts`, the platform's own job, one try), whose e-mails are `mail-payout-<payoutId>`, and a bank change's `mail-bank-<workspaceId>-<ms>-<userId>`; `invoice-<workspaceId>-<orderId>` and `credit-<workspaceId>-<orderId>`, whose e-mails are `mail-receipt-<orderId>` and `mail-refund-<orderId>`. A failed invoice job is tried again when it is asked for again; `cert-<workspaceId>-<enrollmentId>` (`compute/courseCertificate`, asked for once, when the course is finished), whose e-mail is `mail-cert-<enrollmentId>` |
 | `compute/moveRecords` | `move-<membershipId>-<ms>`; added inside the transaction that records the move, and run 3 s later |
 | `compute/engagementSnapshot` | `eng-<offeringId>-<IST day>` |
 | `compute/makeTestFile` | `file-<fileId>-<requestedAt ms>`; 3 tries, 10 s apart |
@@ -422,6 +423,7 @@ Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.
 | `notice.posted` (M20) | The workspace's students, or those of its chosen groups (each once) | A notice of the workspace is posted | `/home?notice=<announcementId>` |
 | `question.asked`, `question.answered` (M20) | The course's teachers and assistants; who asked | A question under a lesson; its answer | the lesson, `?question=<questionId>` |
 | `test.given` (M20b T4; also e-mailed), `test.corrected` (T5), `test.tomorrow` (T8; also e-mailed) | Those a published standalone test is given to: everyone, its groups, or people named, each once; those a second chance names and the members of its groups, each once for that chance, by the notice alone (T6); everyone who can take a standalone test that opens the next day in India (those it is given to, those a link let in, those a published series that holds it is given to), each once, told to sign in today; those whose total a correction changed, once results are out | Published, or who takes it changed; six in the evening of the day before; marked again | the test |
+| `certificate.issued` (M21; also e-mailed) | The learner who finished a course, where the workspace sells | The certificate's file is stored, once | `/learning` |
 
 ### 4.7 Settings registry — `lib/schemas/settings.ts`, `lib/data/settings.ts`
 
@@ -542,7 +544,7 @@ Staff sending a password link (`sendResetLink`, admin and support) is not limite
 - Pictures are JPEG, PNG or WebP, never SVG, which can carry script; the browser re-encodes them as JPEG and the server still accepts only picture types.
 - Downloads send `Content-Disposition: inline; filename="<ASCII>"; filename*=UTF-8''<encoded name>`. User files are never served from the app's own origin.
 - M20b: `/api/files` and `/api/beacon` answer 404 for what belongs to a module the workspace does not have, as its page does: a syllabus, a cover and a lesson's files need `courses`; an answer's file, a camera snapshot and a results file need their assessment's module (`assessmentModule`: `assessments` for a course's, `tests` for a test on its own); a recording needs `live`; a lesson's beacon `courses` and a class's `live`. The public check of a certificate, `/v/<code>`, asks no module (M20b Q7).
-- Only the worker writes `test-file/…`, `invoice/…` and `payout-file/…` objects. A certificate code is 10 characters from 32 (50 bits); `/v/<code>` shows only what the certificate prints.
+- Only the worker writes `test-file/…`, `invoice/…`, `payout-file/…` and `certificate/…` objects. A certificate code is 10 characters from 32 (50 bits); `/v/<code>` shows only what the certificate prints.
 
 ### 5.5 Audit log — `lib/audit.ts`
 

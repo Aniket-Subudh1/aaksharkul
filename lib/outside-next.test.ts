@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { JOB_NAMES } from '@/lib/schemas/jobs';
 
 // The layer rule of 02 §4: the worker and the scripts run outside Next. Importing the session, even through a shared
 // file of lib/data, brings in next/navigation, which fails on load there: no mail, no seed, and no other test says so.
@@ -43,5 +44,15 @@ describe('the edge service', () => {
     const { from, packages } = walk('edge/index.ts');
     expect([...from.keys()].filter((file) => !/^(edge|lib\/schemas|lib\/domain)\//.test(file))).toEqual([]);
     expect([...packages].sort()).toEqual(['cloudflare:workers', 'zod']);
+  });
+});
+
+// A compute job with no branch of its own in the worker falls through to the last one, the live sweep, and that runs
+// in its place without a word.
+describe('the worker', () => {
+  it('has a branch for every compute job', () => {
+    const source = readFileSync('worker/jobs/compute.ts', 'utf8');
+    const named = new Set([...source.matchAll(/job\.name === '(\w+)'/g)].map(([, name]) => name));
+    expect(JOB_NAMES.compute.filter((name) => !named.has(name))).toEqual(['liveSweep']);
   });
 });

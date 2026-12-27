@@ -17,8 +17,9 @@ export default function CertificatePage({ params }: PageProps<'/v/[code]'>) {
   );
 }
 
-// TP-12: what anyone scanning a certificate's QR code, or typing its link, sees — whether the LMS issued it, and what it
-// states, from the record as it is now. No sign-in, and nothing the certificate does not already print.
+// TP-12, M21 (STO-12): what anyone scanning a certificate's QR code, or typing its link, sees: whether the LMS issued
+// it, and what it states, from the record as it is now, for a test's certificate and for a course's. No sign-in, and
+// nothing the certificate does not already print.
 async function Check({ params }: { params: PageProps<'/v/[code]'>['params'] }) {
   await connection();
   const { code } = await params;
@@ -52,23 +53,31 @@ async function Check({ params }: { params: PageProps<'/v/[code]'>['params'] }) {
         </span>
       )}
       <div className="grid gap-2">
-        <p className="text-gold text-xs font-semibold tracking-[0.25em] uppercase">Certificate of achievement</p>
-        <h1 className="font-serif text-3xl leading-tight text-balance">{found.name}</h1>
-        <p className="text-sm leading-relaxed">
-          took <b>{found.test}</b> on {formatDate(found.takenOn)} and scored <b>{formatPct(found.pct)}</b>
-          {found.standing && `, ranking ${ordinal(found.standing.rank)} of ${found.standing.of}`}
-          {found.band && (
-            <>
-              , with the rating <b>{found.band}</b>
-            </>
-          )}
-          .
+        <p className="text-gold text-xs font-semibold tracking-[0.25em] uppercase">
+          {found.of === 'course' ? 'Certificate of completion' : 'Certificate of achievement'}
         </p>
+        <h1 className="font-serif text-3xl leading-tight text-balance">{found.name}</h1>
+        {found.of === 'course' ? (
+          <p className="text-sm leading-relaxed">
+            completed <b>{found.course}</b>, from <b>{found.workspace}</b>, on {formatDate(found.completedOn)}.
+          </p>
+        ) : (
+          <p className="text-sm leading-relaxed">
+            took <b>{found.test}</b> on {formatDate(found.takenOn)} and scored <b>{formatPct(found.pct)}</b>
+            {found.standing && `, ranking ${ordinal(found.standing.rank)} of ${found.standing.of}`}
+            {found.band && (
+              <>
+                , with the rating <b>{found.band}</b>
+              </>
+            )}
+            .
+          </p>
+        )}
       </div>
       <dl className="grid grid-cols-2 gap-2">
         {[
           ['Code', parsed.success ? parsed.data : code],
-          ...(found.course ? [['Course', found.course]] : []),
+          ...(found.of === 'test' && found.course ? [['Course', found.course]] : []),
         ].map(([label, value]) => (
           <div key={label} className="bg-card ring-border/70 grid content-start gap-0.5 rounded-md p-2.5 ring-1">
             <dt className="text-muted-foreground text-xs">{label}</dt>
@@ -78,7 +87,9 @@ async function Check({ params }: { params: PageProps<'/v/[code]'>['params'] }) {
       </dl>
       {!found.valid && (
         <p className="text-muted-foreground bg-muted/60 rounded-md px-3 py-2 text-[0.8125rem]">
-          The marks for this attempt changed after the certificate was made, and the result no longer earns one.
+          {found.of === 'course'
+            ? 'The course is no longer this learner’s: its payment was refunded, or they were taken out of it.'
+            : 'The marks for this attempt changed after the certificate was made, and the result no longer earns one.'}
         </p>
       )}
     </div>

@@ -5,9 +5,10 @@ import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { isPayoutFile } from '@/lib/data/platform-store';
 import { db } from '@/lib/db';
 import { assessmentModule } from '@/lib/domain/modules';
-import { parseKey, type KeyOwner } from '@/lib/domain/uploads';
+import { parseKey, sanitizeFileName, type KeyOwner } from '@/lib/domain/uploads';
 import { presignDownload } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
+import { Enrollment } from '@/lib/models/enrollment';
 import { Invoice } from '@/lib/models/invoice';
 import { Lesson } from '@/lib/models/lesson';
 import { LiveSession } from '@/lib/models/live-session';
@@ -16,6 +17,7 @@ import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestFile } from '@/lib/models/test-file';
+import { withWorkspace } from '@/lib/tenancy';
 
 const missing = () => new Response(null, { status: 404 });
 
@@ -80,6 +82,26 @@ export async function GET(_request: Request, context: RouteContext<'/api/files/[
   if (owner.purpose === 'payout-file') {
     if (!viewer.platformRoles.includes('superadmin') || !(await isPayoutFile(key))) return missing();
     return redirect(await presignDownload(key, 'payouts.csv'));
+  }
+  // M21 (STO-12): a certificate of completion is its learner's, wherever they are signed in, while the course is
+  // theirs; and the course's staff's, in their workspace. The enrolment names its own file.
+  if (owner.purpose === 'certificate') {
+    return withWorkspace(owner.workspaceId, async () => {
+      const enrolment = await Enrollment.findOne(
+        { _id: owner.contextId, status: 'active', 'certificate.fileKey': key },
+        { offeringId: 1, studentId: 1 },
+      ).lean();
+      if (!enrolment) return missing();
+      const offeringId = String(enrolment.offeringId);
+      const theirs =
+        String(enrolment.studentId) === viewer.id ||
+        (owner.workspaceId === viewer.workspace?.id &&
+          viewerHas(viewer, 'courses') &&
+          (await reach(viewer, { _id: offeringId })) === 'staff');
+      if (!theirs) return missing();
+      const course = await Offering.findById(offeringId, { title: 1 }).lean();
+      return redirect(await presignDownload(key, sanitizeFileName(`Certificate - ${course?.title ?? 'course'}.pdf`)));
+    });
   }
   // M19: a key of another workspace is not found, whatever else it names.
   if (owner.workspaceId !== viewer.workspace?.id) return missing();

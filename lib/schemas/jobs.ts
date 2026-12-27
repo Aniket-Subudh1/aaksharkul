@@ -39,6 +39,7 @@ export const JOB_NAMES = {
     'storeInvoice',
     'storeRefund',
     'storePayouts',
+    'courseCertificate',
   ],
 } as const;
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES][number];
@@ -206,6 +207,10 @@ export type StoreRefundJob = z.infer<typeof StoreRefundJob>;
 // due in turn, and writes one file for the bank.
 export const StorePayoutsJob = z.object({ batch: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), actorId: objectId });
 export type StorePayoutsJob = z.infer<typeof StorePayoutsJob>;
+// `compute/courseCertificate` (M21, STO-12): the certificate of an enrolment whose course was finished, where the
+// workspace sells.
+export const CourseCertificateJob = z.object({ enrollmentId: objectId });
+export type CourseCertificateJob = z.infer<typeof CourseCertificateJob>;
 // `compute/attainment` (M09): one credit offering's attainment worked out again; `actorId` when someone
 // pressed "Work it out again".
 export const AttainmentJob = z.object({ offeringId: objectId, actorId: objectId.optional() });

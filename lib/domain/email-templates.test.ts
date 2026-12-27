@@ -4,6 +4,7 @@ import {
   addedEmail,
   announcementEmail,
   bankChangedEmail,
+  certificateEmail,
   complaintReceivedEmail,
   coursePlanEmail,
   guestCodeEmail,
@@ -425,6 +426,26 @@ describe('testGivenEmail (M20b)', () => {
     expect(mail.text).toContain('It now ends 4821 (IFSC HDFC0001234).');
     expect(mail.text).toContain('payouts to the new account start on 30 Dec 2026, 10:30 am');
     expect(mail.html).toContain('Ravi &#60;Kumar&#62; changed');
+  });
+
+  it('tells a learner the certificate of a finished course is ready (M21, STO-12)', () => {
+    const mail = certificateEmail({
+      to: 'riya@example.org',
+      name: 'Riya Das',
+      title: 'Physics <Basics>',
+      school: 'Asha’s Physics Classes',
+      on: '3 Jan 2027',
+      link: 'http://asha-physics.localhost:3000/learning',
+    });
+    expect(mail.to).toBe('riya@example.org');
+    expect(mail.subject).toBe('Your certificate for Physics <Basics> is ready');
+    expect(mail.text).toContain(
+      'You finished Physics <Basics>, from Asha’s Physics Classes, on 3 Jan 2027. Well done. Your certificate is ready to download.',
+    );
+    expect(mail.text).toContain('Download it: http://asha-physics.localhost:3000/learning');
+    expect(mail.html).toContain('Physics &#60;Basics&#62;');
+    expect(mail.html).not.toContain('<Basics>');
+    expect(mail.html).toContain('href="http://asha-physics.localhost:3000/learning"');
   });
 
   it('tells an owner their payout was sent, with the bank’s reference (M21, STO-10)', () => {

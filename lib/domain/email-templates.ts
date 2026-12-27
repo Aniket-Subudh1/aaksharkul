@@ -946,6 +946,28 @@ export function receiptEmail(
   };
 }
 
+// M21 (STO-12): a learner finished a course where the workspace sells, and its certificate is made. The link opens
+// My learning there, where it is downloaded.
+export function certificateEmail(mail: Recipient & { title: string; school: string; on: string }): MailSend {
+  const said = `You finished ${mail.title}, from ${mail.school}, on ${mail.on}. Well done. Your certificate is ready to download.`;
+  return {
+    to: mail.to,
+    subject: `Your certificate for ${mail.title} is ready`,
+    text: `Hello ${mail.name},\n\n${said}\n\nAnyone can check it with the code printed on it.\n\nDownload it: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Certificate',
+      heading: 'Your certificate is ready',
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        paragraph('Anyone can check it with the code printed on it.') +
+        button('Download your certificate', mail.link),
+    }),
+  };
+}
+
 // M21 (STO-09): the gateway has sent a refund, and its credit note is ready. The money takes some working days to
 // arrive.
 export function refundEmail(

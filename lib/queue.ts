@@ -10,6 +10,7 @@ import { scopeOrNull, withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import type {
   AssessmentSweepJob,
   AttainmentJob,
+  CourseCertificateJob,
   CourseCompletionJob,
   DraftQuestionsJob,
   EngagementNightlyJob,
@@ -114,7 +115,8 @@ type ComputeData =
   | StoreSweepJob
   | StoreInvoiceJob
   | StoreRefundJob
-  | StorePayoutsJob;
+  | StorePayoutsJob
+  | CourseCertificateJob;
 export type ComputeName = (typeof JOB_NAMES.compute)[number];
 type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {
@@ -341,6 +343,19 @@ export async function queuePayouts(job: StorePayoutsJob): Promise<boolean> {
   }
   await computeQueue().add('storePayouts', job, { jobId, attempts: 1 });
   return true;
+}
+
+// M21 (STO-12): the certificate of each enrolment whose course was just finished. An enrolment finishes once, so its
+// job is asked for once; one that failed for good stays among the failed jobs, where the console tries it again.
+export async function queueCertificates(enrollmentIds: readonly string[]): Promise<void> {
+  const workspaceId = await workspaceInScope();
+  await computeQueue().addBulk(
+    enrollmentIds.map((enrollmentId) => ({
+      name: 'courseCertificate' as const,
+      data: { enrollmentId },
+      opts: { jobId: `cert-${workspaceId}-${enrollmentId}` },
+    })),
+  );
 }
 
 // Whether a run of payouts is waiting or working now.

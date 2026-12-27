@@ -92,6 +92,7 @@ import {
   RemarkJob,
   SeriesSummaryJob,
   TestStatsJob,
+  CourseCertificateJob,
   CourseCompletionJob,
   StoreFulfilJob,
   StoreInvoiceJob,
@@ -104,7 +105,15 @@ import { SETTINGS } from '@/lib/schemas/settings';
 import { jobWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
 import { ingestSittings } from '@/worker/jobs/ingest-sittings';
-import { storeFulfil, storeInvoice, storePayouts, storeRefund, storeSweep, storeSweepAll } from '@/worker/jobs/store';
+import {
+  courseCertificate,
+  storeFulfil,
+  storeInvoice,
+  storePayouts,
+  storeRefund,
+  storeSweep,
+  storeSweepAll,
+} from '@/worker/jobs/store';
 import { moveRecords } from '@/worker/jobs/move-records';
 import { packPaper } from '@/worker/jobs/pack-paper';
 import { takenOut } from '@/worker/jobs/taken-out';
@@ -1011,6 +1020,7 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
     StoreSweepJob.parse(job.data);
     return storeSweep(new Date());
   }
+  if (job.name === 'courseCertificate') return courseCertificate(CourseCertificateJob.parse(job.data), new Date());
   if (job.name === 'courseCompletion') {
     const finished = await recomputeCompletion(CourseCompletionJob.parse(job.data).offeringId, new Date());
     if (finished > 0) log.info('course completions settled', { finished });

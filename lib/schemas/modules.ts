@@ -172,7 +172,8 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     settings: [],
     jobs: ['assessmentSweep', 'testStats', 'makeTestFile', 'remark', 'packPaper', 'takenOut', 'seriesSummary'],
   },
-  store: none,
+  // M21 (STO-12): a finished course earns a certificate only where the workspace sells.
+  store: { ...none, jobs: ['courseCertificate'] },
   batches: none,
   // Syllabus and Course plan come from a university's course records (M20 §19 Q2).
   structure: {
