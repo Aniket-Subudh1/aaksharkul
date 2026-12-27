@@ -295,7 +295,7 @@ Marking is not here: it is `codeItemMarks`, unchanged.
 
 ## 12. Performance and cost
 
-Prices are Cloudflare's (§2); Rs 90 to the dollar as elsewhere in these documents. The processor times and the wake times below were **measured in T0 on Cloudflare** (27 Dec 2026, `PROGRESS.md`); the bill is read in T5.
+Prices are Cloudflare's (§2); Rs 90 to the dollar as elsewhere in these documents. The processor times and the wake times below were **measured in T0 on Cloudflare** (27 Dec 2026, `PROGRESS.md`); the proof and its bill, at the end, in T5.
 
 **What a program of ten tests uses** (vCPU-seconds of the whole container, the sandbox's own work included, on a bench of four processors):
 
@@ -347,7 +347,7 @@ The fixed cost is the $5 Workers Paid plan, which the edge service (M20c) needs 
 
 **Against the plan until 19 Dec.** A Judge0 server of two to four cores is $24 to $48 every month, used or not, and on the morning of that test for 5,000 it has four seats where about sixty are needed. Bought as a service, the same test is about 525,000 submissions (three visible tests a press, fifteen a marked question), some $600 at the listed price.
 
-**Time.** Aims, measured in T5 from the server in Mumbai: a C program with three tests answered in under 1.5 seconds for 95 in 100 on an awake bench; Java under 3 seconds; a sleeping bench answering in under 2 seconds for 95 in 100.
+**The proof (T5, 27 Dec 2026).** 1,000 programs in a minute and then 10,000 in five, in the six languages with three tests each, sent from the laptop: 11,002 answered rightly, none lost, none wrong; half within 0.24 s, 95 in 100 within 0.49 s, the slowest 4.5 s; 94 answers of `busy`, each asked again unseen. Five benches opened, and three of them were replaced after 2,000 programs while it ran. By Cloudflare's own figures the six minutes cost $0.051 (Rs 4.60): **Rs 0.0004 a program**, of which the processors are two thirds. With 200 marking programs waiting, a program for someone pressing Run was answered in 0.7 to 1.1 s. Ten minutes after the last run no machine was running.
 
 ## 13. Migration and rollout
 

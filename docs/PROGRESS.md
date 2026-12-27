@@ -29,7 +29,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
-| M20d The code runner | In progress | The owner's yes on 27 Dec 2026 to the plan in six languages. T0 (the trial on Cloudflare) and T1 (the rules) done that day; T2 the image, T3 the service, T4 our side, T5 deploy and proof follow |
+| M20d The code runner | Built, not live | The owner's yes on 27 Dec 2026 to the plan in six languages; T0 to T5 done that day. The runner is on Cloudflare and proved under load; the app's side goes live with the next push, with two settings on the server (the log's last M20d entry) |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
@@ -3284,3 +3284,45 @@ Aniket on 27 Dec, to the plan shown that day (six languages; every saving measur
 - `tests/integration/code-runner.test.ts` and `code.test.ts` → 19 passed: one request a program with our key and no expected output (`runSamples` and `gradeCode`, AC-M20d-03); `busy` waited for and given up on at 20 s and 2 min; five ways of failing each throw; with the runner failing once a hand-in holds no result and no mark, and is marked on the next try (AC-M20d-07). The whole integration suite, run while the load proof of T5 ran beside it → 768 passed, 1 failed on its 5-second limit (`attainment.test.ts`, "Work it out again"); that file alone, three times, with and without these changes → 14 passed each time.
 - Browser, on a fresh database with the new stand-in: `tests/e2e/code.spec.ts` → 2 passed (a C question built, run and marked; SQL's wording in the builder; Settings → Coding shows six ticked boxes and refuses none ticked). `tests/e2e/ux.spec.ts` → the admin's walk passed (Settings → Coding no longer scrolls); the teacher's walk named only "Every run" (304×16), fixed after that run and not yet walked again.
 - `npx tsc --noEmit` (app and `runner/`), `npx eslint`, `npx prettier --check` on what changed: clean.
+
+### 2026-12-27 · M20d T5, the proof · Claude Code
+
+**Created**
+- New: `tests/load/code-run.js` (k6): programs sent to the runner as our server sends them, 1,000 in a minute and then 10,000 in five, six languages, three tests each; `busy` asked again as it says; it fails on a lost or a wrong program and on a 95th percentile over 5 s.
+- Changed: `docs/milestones/M20d-runner.md` (§12, the proof; §14, T5's row), `docs/00-START-HERE.md`, this file's table.
+- On the laptop: `.env.local` names the runner and its key (the old file is kept beside my scripts).
+
+**The proof** (the runner as deployed, from the laptop, which reaches Cloudflare in Marseille)
+
+| | First run | Second run, from a sleeping runner |
+|---|---|---|
+| Programs answered rightly | 11,001 | 11,002 |
+| Lost | 1: the laptop's connection gave no answer to one request (status 0) | 0 |
+| Wrong | 0 | 0 |
+| Time to a result: half, 95 in 100, slowest | 0.24 s, 0.49 s, 3.5 s | 0.24 s, 0.49 s, 4.5 s |
+| Answers of `busy`, asked again | 39 | 94 |
+| Benches opened; replaced after 2,000 programs | 5; 3 | 5; 3 |
+| Cloudflare's usage: vCPU-seconds, GiB-seconds of memory | 1,644; 4,658 | 1,628; 4,627 |
+| Cost by its prices, and a program | $0.052 (Rs 4.66); Rs 0.00042 | $0.051 (Rs 4.62); Rs 0.00042 |
+
+- AC-M20d-04: twenty minutes after the second run `GET /state` showed one bench open and its machine not running.
+- AC-M20d-05: sixty programs sent after the runner had slept were all answered within 1.0 s.
+- AC-M20d-08: with 200 marking programs waiting (each three tests of 0.25 s), four programs sent as `now` at 0.5, 2, 4 and 7 s were each answered on the first asking in 0.70 to 1.06 s; all 200 were done, the slowest after 11.1 s.
+- AC-M20d-09 and -10: the table.
+
+**Not done**
+- **Not live.** The server still runs the old adapter. Going live is the push, and with it two lines in the server's `app.env` (`CODE_RUNNER_URL`, `CODE_RUNNER_TOKEN`) before the new release starts: both wait for the owner's word.
+- The seeded questions were not run on Judge0 and on the runner side by side (M20d §13 step 3): the public Judge0 server is a third party. The runner's checks stand in for it: a right, a wrong, a slow and a broken program in each language give the statuses they must.
+- The proof was sent from the laptop, not from the server in Mumbai: nothing is measured from the live server. From Mumbai the round trip is shorter (T0: 0.11 s).
+- The cost is from Cloudflare's usage figures and its list prices, not from an invoice: the month's use is inside what the plan includes.
+- The trial's Worker and container application are still on Cloudflare, asleep; they are deleted when the owner says so.
+- Waking benches before a booked test (M20d Q8) is not built: the proof went from one sleeping bench to five with 95 in 100 answered in half a second.
+
+**Assumptions** — The proof's programs are small (two numbers added, three tests): 0.15 vCPU-seconds a program. A program of ten heavier tests costs what T0 measured for its language.
+
+**Open questions** — M20d Q5 (@owner, later).
+
+**Verification**
+- `k6 run tests/load/code-run.js` twice, as above; the second ended with every threshold met.
+- Cloudflare's GraphQL usage for the service, its two classes of objects and its container application, between the minutes of each run: no error of the Worker or of an object.
+- `npx eslint tests/load/code-run.js`, `npx prettier --check`: clean.
