@@ -20,9 +20,10 @@ const service = createTestHarness({
         durable_objects,
         // As deployed, without the machine a bench would start.
         exports: { ...exports, Bench: { type: 'durable-object', storage: 'sqlite' } },
-        vars: { RUNNER_TOKEN: TOKEN },
         services: [{ binding: 'SANDBOX', service: 'sandbox' }],
       },
+      // As a secret: a developer's own settings file would win over a key given among `vars`.
+      secrets: { RUNNER_TOKEN: TOKEN },
     },
     { config: { name: 'sandbox', main: './tests/runner/sandbox.ts', compatibility_date: '2026-12-01' } },
   ],

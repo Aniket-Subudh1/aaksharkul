@@ -726,10 +726,11 @@ describe.concurrent('afterwards', () => {
     const { name, main, compatibility_date, durable_objects, migrations, queues, r2_buckets } = unstable_readConfig({
       config: './edge/wrangler.jsonc',
     });
-    const vars = { PARTS: 1, KEEP_DAYS: 30, EDGE_TICKET_KEY: KEY };
+    const vars = { PARTS: 1, KEEP_DAYS: 30 };
     const base = { name, main, compatibility_date, durable_objects, migrations, queues, vars };
+    // The key as a secret, as above: a developer's own settings file would win over one given among `vars`.
     const worker = (buckets: typeof r2_buckets) => ({
-      workers: [{ config: { ...base, r2_buckets: buckets } }, consumer],
+      workers: [{ config: { ...base, r2_buckets: buckets }, secrets: { EDGE_TICKET_KEY: KEY } }, consumer],
     });
     const on = createTestHarness(worker([]));
     try {

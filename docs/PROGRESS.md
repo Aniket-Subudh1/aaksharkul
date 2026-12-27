@@ -3326,3 +3326,13 @@ Aniket on 27 Dec, to the plan shown that day (six languages; every saving measur
 - `k6 run tests/load/code-run.js` twice, as above; the second ended with every threshold met.
 - Cloudflare's GraphQL usage for the service, its two classes of objects and its container application, between the minutes of each run: no error of the Worker or of an object.
 - `npx eslint tests/load/code-run.js`, `npx prettier --check`: clean.
+
+### 2026-12-27 · The services' tests no longer read a developer's own key · Claude Code
+
+**Found** — before a push, `npm run test:edge` failed on the laptop: "delivers a sheet that could not be delivered, once it can" was answered 403. The local runtime reads a `.env.local` beside the project, and a key in it wins over the one a test gives among `vars`; the laptop's file has held the edge's own key since 26 Dec. In a clean copy of the same code, as on GitHub, the test passed.
+
+**Created** — Changed: `tests/edge/sitting.test.ts` and `tests/runner/service.test.ts` give their keys as secrets, as the other services in those files already did.
+
+**Not done** — nothing. **Assumptions** — none. **Open questions** — none.
+
+**Verification** — in a clean copy with a `.env.local` holding another `EDGE_TICKET_KEY`: 1 failed of 27, the same 403. With the change, in the project folder where that file is: `npm run test:edge` → 27 passed, `npm run test:runner` → 13 passed.
