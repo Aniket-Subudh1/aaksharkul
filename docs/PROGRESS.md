@@ -3187,3 +3187,24 @@ Aniket on 27 Dec, to the plan shown that day (six languages; every saving measur
 - Each figure above is what the trial's script printed on 27 Dec 2026; the programs sort a thousand numbers, sum them and count the different ones, and every run's output was compared with the expected one (none wrong).
 - The attack list's last run on a bench with both settings ended "EVERY ATTACK HELD".
 - `npx prettier --check` on the four documents: clean.
+
+### 2026-12-27 · M20d T1, the runner's contract and rules · Claude Code
+
+**Created**
+- New: `lib/schemas/runner.ts` (the six languages; the request, which refuses a field it does not know, so no expected output can be sent; the three replies) and its test.
+- New: `lib/domain/runner.ts` and its test: each language's commands, processes and memory beyond the question's; the limits of a run; what the sandbox's words become, anything unknown a fault; a bench's size from its seats; which program a bench takes; how many benches are open next.
+- Changed: `lib/domain/code.ts` and its test: `rowsMatch` for a SQL answer (the same rows, in any order unless the question says the order matters), and `testStatus` takes it.
+
+**Not done** — Nothing calls these yet: the service is T3 and our side T4.
+
+**Assumptions**
+- A seat is 640,000 KB: the most a question may set and Java's 128,000 KB beyond it. A compilation has a seat's memory too, where the milestone first said 1 GiB; the trial's compilations held 6 to 186 MB.
+- A question's memory limit stays in the kilobytes Judge0 was given (a megabyte is 1,000 of them), so a limit means what it meant.
+- The rows of a SQL answer are compared as text: `10` and `10.0` are different rows.
+
+**Open questions** — none.
+
+**Verification**
+- `npx vitest run lib/domain/code.test.ts lib/domain/runner.test.ts lib/schemas/runner.test.ts` → 3 files, 90 tests passed.
+- Broken on purpose, then put back: marking allowed the last seat → two `admits` rows failed; the rows not sorted → five `rowsMatch` and `testStatus` rows failed; an unknown word of the sandbox read as a runtime error → four `outcomeOf` rows failed.
+- `npx tsc --noEmit`, `npx eslint` and `npx prettier --check` on the six files: clean.

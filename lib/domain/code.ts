@@ -13,11 +13,22 @@ export const normalizeOutput = (text: string) =>
 
 export const outputsMatch = (stdout: string, expected: string) => normalizeOutput(stdout) === normalizeOutput(expected);
 
+// M20d: the rows of a SQL answer, one a line. Where the question says the order matters they are compared line by
+// line, as any output is; where it does not, the same rows must be there the same number of times, in any order.
+export function rowsMatch(stdout: string, expected: string, ordered: boolean): boolean {
+  if (ordered) return outputsMatch(stdout, expected);
+  const rows = (text: string) => normalizeOutput(text).split('\n').sort();
+  const got = rows(stdout);
+  const wanted = rows(expected);
+  return got.length === wanted.length && got.every((row, i) => row === wanted[i]);
+}
+
 // A test passes when the runner accepted the run and the output matches; a run it accepted with another output is a
-// wrong answer; otherwise what the runner said.
-export function testStatus(run: RunStatus, stdout: string, expected: string): RunStatus {
+// wrong answer; otherwise what the runner said. `rows` is given for a SQL answer, with whether their order matters.
+export function testStatus(run: RunStatus, stdout: string, expected: string, rows?: { ordered: boolean }): RunStatus {
   if (run !== 'accepted') return run;
-  return outputsMatch(stdout, expected) ? 'accepted' : 'wrong_answer';
+  const same = rows ? rowsMatch(stdout, expected, rows.ordered) : outputsMatch(stdout, expected);
+  return same ? 'accepted' : 'wrong_answer';
 }
 
 // The question's marks in proportion to the weight of the tests passed.

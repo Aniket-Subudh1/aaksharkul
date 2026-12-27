@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunStatus } from '@/lib/schemas/assessment';
-import { codeItemMarks, normalizeOutput, outputsMatch, testStatus } from './code';
+import { codeItemMarks, normalizeOutput, outputsMatch, rowsMatch, testStatus } from './code';
 
 describe('outputsMatch', () => {
   it.each([
@@ -41,5 +41,33 @@ describe('codeItemMarks', () => {
     ['no tests', 5, [], 0],
   ])('%s → %d', (_, maxMarks, cases, marks) => {
     expect(codeItemMarks(maxMarks, cases)).toBe(marks);
+  });
+});
+
+describe('rowsMatch', () => {
+  it.each([
+    // output, expected, does the order matter → match
+    ['1|a\n2|b\n', '2|b\n1|a\n', false, true],
+    ['1|a\n2|b\n', '2|b\n1|a\n', true, false],
+    ['1|a\n2|b\n', '1|a\n2|b', true, true],
+    ['1|a\n1|a\n', '1|a\n', false, false], // a row too many
+    ['1|a\n', '1|a\n1|a\n', false, false], // a row too few
+    ['1|a\n1|a\n2|b\n', '1|a\n2|b\n1|a\n', false, true], // the same rows the same number of times
+    ['1|a\n', '1|a \n\n', true, true], // tidied as any output is
+    ['1|a\r\n2|b\r\n', '2|b\n1|a', false, true],
+    ['', '', false, true], // no row expected, none given
+    ['1|a\n', '', false, false],
+    ['10\n9\n', '9\n10\n', false, true], // rows are compared as text, not as numbers
+  ])('%j against %j, ordered %s → %s', (stdout, expected, ordered, match) => {
+    expect(rowsMatch(stdout, expected, ordered)).toBe(match);
+  });
+});
+
+describe('testStatus for SQL', () => {
+  it('passes the right rows in another order only where the order does not matter', () => {
+    expect(testStatus('accepted', '2|b\n1|a\n', '1|a\n2|b\n', { ordered: false })).toBe('accepted');
+    expect(testStatus('accepted', '2|b\n1|a\n', '1|a\n2|b\n', { ordered: true })).toBe('wrong_answer');
+    expect(testStatus('accepted', '2|b\n1|a\n', '1|a\n2|b\n')).toBe('wrong_answer');
+    expect(testStatus('runtime_error', '1|a\n', '1|a\n', { ordered: false })).toBe('runtime_error');
   });
 });
