@@ -775,13 +775,14 @@ An agent's report is a claim; a test run or a person's walkthrough is the verifi
 | Unit | Vitest, project `unit` | `lib/**/*.test.ts`, beside the code | Pure functions and their vectors, CSV rows, schema edges | Every push |
 | Integration | Vitest, project `integration`, a MongoDB replica set and Redis | `tests/integration/**/*.test.ts` | Scoping, actions end to end (validation, auth, writes, audit), jobs, transactions | Every push |
 | Edge | Vitest, project `edge`, Cloudflare's local runtime | `tests/edge/**/*.test.ts` | The edge service: sittings, rooms, alarms, what reaches the bucket and the queue | Every push |
+| Runner | Vitest, project `runner`, Cloudflare's local runtime, a stand-in for the sandbox | `tests/runner/**/*.test.ts` | The code runner (M20d): the door, one compilation a program, seats, `busy`, a fault, recycling, the desk | Every push |
 | End to end | Playwright, Chromium | `tests/e2e/*.spec.ts` | Journeys in a real browser against a production build | Every push and pull request |
 | Load | k6 | `tests/load/*.js` | Capacity (§7.5) | Before each release |
 | Manual | A person with the milestone's checklist | `docs/milestones/` | A real inbox, a webcam, a second device, usability, the words | Each milestone |
 
 ### 7.2 Commands
 
-`npm run check` (lint, `typecheck` = `next typegen`, then `tsc --noEmit` for the app and for `edge/`, unit tests) after every task · `npm run test:integration` · `npm run test:edge` (nothing of Cloudflare's is reached, no settings needed) · `npm run test:e2e` · `npm run build`, and `build:e2e`, which adds Next's testing API for `instant()` and is never deployed · `npm run check:bundle` (§5.6) · `start:e2e`, `worker:e2e`, `db:indexes:e2e`, `db:seed:e2e`, `s3:setup:e2e`, all reading `.env.e2e` alone (`start:e2e` first deletes the `.env` that `next build` copies into the build, so a laptop's own keys, its AI key among them, never reach the tests) · `db:seed:load`, which refuses any database that is not local and named `*_load` · `npm run format`.
+`npm run check` (lint, `typecheck` = `next typegen`, then `tsc --noEmit` for the app, for `edge/` and for `runner/`, unit tests) after every task · `npm run test:integration` · `npm run test:edge` and `npm run test:runner` (nothing of Cloudflare's is reached, no settings needed) · `npm run test:e2e` · `npm run build`, and `build:e2e`, which adds Next's testing API for `instant()` and is never deployed · `npm run check:bundle` (§5.6) · `start:e2e`, `worker:e2e`, `db:indexes:e2e`, `db:seed:e2e`, `s3:setup:e2e`, all reading `.env.e2e` alone (`start:e2e` first deletes the `.env` that `next build` copies into the build, so a laptop's own keys, its AI key among them, never reach the tests) · `db:seed:load`, which refuses any database that is not local and named `*_load` · `npm run format`.
 
 ### 7.3 Integration tests
 
@@ -806,7 +807,7 @@ k6 against a production build, one web process per core, and a database of the t
 
 ### 7.6 CI and release gates
 
-`.github/workflows/ci.yml` runs on every push and pull request, on Node 24 after `npm ci`: **verify** (lint, typecheck, unit tests, `test:edge`, `npm run build` with no env, `check:bundle`); **integration** (a Redis service and `mongodb-memory-server`, its `mongod` cached; service containers cannot start a replica set); **e2e** (Redis, Mailpit and RustFS services, a MongoDB replica set, LiveKit on the host network, Playwright's Chromium; it writes its own `.env.e2e`, builds with `build:e2e`, sets up indexes, bucket and fixtures, and keeps traces of failures).
+`.github/workflows/ci.yml` runs on every push and pull request, on Node 24 after `npm ci`: **verify** (lint, typecheck, unit tests, `test:edge`, `test:runner`, `npm run build` with no env, `check:bundle`); **integration** (a Redis service and `mongodb-memory-server`, its `mongod` cached; service containers cannot start a replica set); **e2e** (Redis, Mailpit and RustFS services, a MongoDB replica set, LiveKit on the host network, Playwright's Chromium; it writes its own `.env.e2e`, builds with `build:e2e`, sets up indexes, bucket and fixtures, and keeps traces of failures).
 
 A release goes out only when each box is ticked and recorded in `PROGRESS.md`:
 - [ ] Every milestone in it is Done, its validation checklist signed by a person.

@@ -115,6 +115,29 @@ its own, and a copy of `edge/wrangler.jsonc` in the git-ignored `edge/.wrangler/
 `main` one folder up. `EDGE_URL` is then the address `wrangler deploy` prints. Afterwards delete the service
 (`npx wrangler delete --config <the copy>`), the queue and the bucket.
 
+## The code runner
+
+`runner/` runs on Cloudflare (M20d): a Worker, and benches that each start a machine of their own from the image in
+`runner/image/`. It needs the Workers Paid plan and, on the laptop, a Docker-compatible engine (Colima: `colima start`),
+because `wrangler` builds the image where it deploys from. With `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the
+environment:
+
+1. The service and its image: `cd runner && npx wrangler deploy`. A new image is pulled by each machine the first time
+   it starts there, which takes some seconds: run step 3 after every deploy, so that no learner meets that wait.
+2. The key it shares with our server, typed or piped and never printed: `npx wrangler secret put RUNNER_TOKEN`
+   (in `runner/`). The server sends the same value as `CODE_RUNNER_TOKEN`.
+3. The checks, which also wake bench 0: `CODE_RUNNER_TOKEN=… npx tsx runner/checks/check.ts <the address>`. They run a
+   right, a wrong, a slow and a broken program in each language and then the attack list; an image that does not end
+   "Every check held." is not used: deploy the last one that did.
+4. In the server's `app.env`: `CODE_RUNNER_URL` (the address `wrangler deploy` prints) and `CODE_RUNNER_TOKEN`.
+
+Only our server calls it, so it keeps the address Cloudflare gives a Worker; anyone else is answered 404. `GET /state`
+with the key shows how many benches are open and whether each one's machine is running: ten minutes after the last run,
+none is.
+
+The image's versions are pinned in `runner/image/Dockerfile`. Once a month: move `ARCHIVE` to the day, and `GOJUDGE` and
+`NODE` with their checksums to their newest releases; build, deploy and run the checks.
+
 ## The database's copies
 
 `/etc/aaksharkul/backup.env`, written by hand (root, readable by the `lms` group), holds `BACKUP_MONGODB_URI` (a

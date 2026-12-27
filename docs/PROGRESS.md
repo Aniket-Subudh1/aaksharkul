@@ -3230,3 +3230,28 @@ Aniket on 27 Dec, to the plan shown that day (six languages; every saving measur
 - `docker buildx build --platform linux/amd64 runner/image` → built; 245 MB packed (the trial's was 411 MB).
 - Deployed to Cloudflare with the service of T3, then `npx tsx runner/checks/check.ts <the address>` → 77 lines, each "held", ending "Every check held.": twenty-four for the six languages (C, C++ and Java "compile_error" for the broken program, the other three "runtime_error" with the interpreter's or SQLite's message; every slow program "time_limit" within 1.1 s of a 1 s limit) and fifty-three for the attacks.
 - An earlier run of the same checks found one of mine that could not fail (the clock was never really set): it now sets the clock to what it already says, and is refused.
+
+### 2026-12-27 · M20d T3, the service · Claude Code
+
+**Created**
+- New: `runner/src/index.ts` (the door: our server's key or 404 before anything is read; a program checked against the contract; two benches of those open, the lower number first, then one more pair, then `busy`; what was asked and refused told to the desk every two seconds), `runner/src/desk.ts` (how many benches are open, by `nextOpen`, moved once for every two seconds of reports), `runner/src/bench.ts` (starts its own machine at its size with the internet off and the 60-second sleep; takes programs while it has seats; a seat in turn for every compilation and test; a compiled program used again for two minutes; a fault, or 2,000 programs, and the machine is destroyed once what is in hand is done), `runner/src/sandbox.ts` (the sandbox's own request and reply), `runner/wrangler.jsonc`, `runner/tsconfig.json`.
+- New: `tests/runner/service.test.ts` and `tests/runner/sandbox.ts` (a stand-in that answers as the sandbox would).
+- Changed: `package.json` (`test:runner`; `typecheck` reads `runner/` too), `vitest.config.ts` (the project `runner`), `tsconfig.json` (the Worker's code is checked by its own settings), `.github/workflows/ci.yml` (`test:runner`), `docs/03-ENGINEERING.md` §9, `infra/README.md` ("The code runner").
+- On Cloudflare: the service `aaksharkul-runner` with its key, on the address Cloudflare gives a Worker.
+
+**Not done**
+- An address under our own domain: adding one was not allowed to me without the owner's word, and nothing needs it (only our server calls the service).
+- The desk closing benches is not timed in a test (30 quiet seconds a bench); its rule is `nextOpen`'s table.
+- A bench that is put out of memory while its machine sleeps forgets its compiled programs and its count to 2,000; the machine starts from a clean image when it wakes, so neither is needed then.
+
+**Assumptions**
+- `GET /state` (with the key) is part of the service: how many benches are open and what each has done, in counts. The deploy's check and the load proof read it.
+- A reply of `busy`, a fault and a result all come with status 200; the body says which.
+
+**Open questions** — none.
+
+**Verification**
+- `npm run test:runner` → 13 passed: the door (404 without the key, 400 for an expected output), one compilation for three tests, none for the same source again, a compile error, the statuses and the 64 KB cut, SQL's arguments, two at once on bench 0's two seats, `busy` on the third program, marking refused on the last seat, a fault answered as a fault and a new machine after it, a new machine after 2,000 programs, a second bench after refusals.
+- Broken on purpose, then put back: the key not compared → the door's test failed; a kept program never found → "is not compiled again" failed; a fault that does not retire the machine → "starts anew" failed.
+- `npx tsc --noEmit` for the app and for `runner/`, `npx eslint runner tests/runner`, `npx prettier --check`: clean.
+- On Cloudflare: a request without the key → 404; `/state` with it → one bench open. The checks of T2 ran through this service.

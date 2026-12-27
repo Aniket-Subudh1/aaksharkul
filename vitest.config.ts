@@ -31,6 +31,16 @@ export default defineConfig({
           testTimeout: 60_000,
         },
       },
+      // M20d: the code runner on Cloudflare's local runtime, with a stand-in for the sandbox.
+      {
+        resolve: { alias },
+        test: {
+          name: 'runner',
+          environment: 'node',
+          include: ['tests/runner/**/*.test.ts'],
+          testTimeout: 60_000,
+        },
+      },
     ],
   },
 });

@@ -1,0 +1,31 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "aaksharkul-runner",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Only our server calls it, so it keeps the address Cloudflare gives a Worker (infra/README.md, "The code runner").
+  "workers_dev": true,
+  "preview_urls": false,
+  // A bench starts its own machine, at the size it chooses, from the image built here.
+  "containers": [
+    {
+      "name": "aaksharkul-runner",
+      "class_name": "Bench",
+      "scheduling_policy": "durable_object",
+      "images": { "bench": { "dockerfile": "./image/Dockerfile" } },
+    },
+  ],
+  "exports": {
+    "Bench": { "type": "durable-object", "storage": "sqlite", "container": "aaksharkul-runner" },
+    "Desk": { "type": "durable-object", "storage": "sqlite" },
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "BENCH", "class_name": "Bench" },
+      { "name": "DESK", "class_name": "Desk" },
+    ],
+  },
+  // The secret RUNNER_TOKEN is set with `wrangler secret put`: what our server sends as CODE_RUNNER_TOKEN.
+  // Errors and what is logged, not each request.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+}
