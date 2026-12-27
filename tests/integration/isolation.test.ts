@@ -48,6 +48,7 @@ import * as ownership from '@/lib/data/ownership';
 import * as papers from '@/lib/data/papers';
 import * as people from '@/lib/data/people';
 import * as platform from '@/lib/data/platform';
+import * as platformRules from '@/lib/data/platform-rules';
 import * as platformSettings from '@/lib/data/platform-settings';
 import * as projects from '@/lib/data/projects';
 import * as questions from '@/lib/data/questions';
@@ -323,6 +324,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       share: 40_174,
       status: 'paid',
       paidAt: new Date(),
+      gateway: { orderId: `order_Of${name}000001` },
       consent: { terms: 1, refunds: 1, privacy: 1, at: new Date() },
     });
     return {
@@ -793,6 +795,44 @@ const TABLE: Record<string, Entry> = {
     b: (c) => orders.gatewayOrderFor({ id: id(c.B.order), ref: c.B.order.ref, amount: 49_900 }),
   },
   'orders.fulfilOrder': { b: (c) => orders.fulfilOrder(id(c.B.order), new Date()) },
+  'orders.markPaid': {
+    b: (c) =>
+      orders.markPaid(
+        id(c.B.order),
+        {
+          id: 'pay_Isolation00001',
+          orderId: 'order_OfBeta000001',
+          amount: 49_900,
+          currency: 'INR',
+          status: 'captured',
+          method: 'upi',
+          fee: 1_178,
+          tax: 180,
+          error: null,
+        },
+        new Date(),
+      ),
+  },
+  'orders.confirmCheckout': {
+    b: (c) =>
+      orders.confirmCheckout(
+        id(c.B.order),
+        { gatewayOrderId: 'order_OfBeta000001', paymentId: 'pay_Isolation00001', signature: 'a'.repeat(64) },
+        new Date(),
+      ),
+  },
+  'orders.settleFromGateway': {
+    skip: 'asks the gateway about an order already read in scope, then markPaid and fulfilOrder (store-orders.test.ts)',
+  },
+  'orders.findOrderByGateway': {
+    skip: 'the webhook’s: by the gateway’s own id, across workspaces, naming the order and its workspace only (store-orders.test.ts)',
+  },
+  'orders.payFromWebhook': {
+    skip: 'the webhook’s: pays the order the gateway’s id names, in that order’s own workspace (store-orders.test.ts)',
+  },
+  'orders.noteFailedPayment': {
+    skip: 'the webhook’s: notes a failed try on the order the gateway’s id names, in its own workspace (store-orders.test.ts)',
+  },
   'listings.sellableFor': {
     a: async (c) => listings.sellableFor(await viewer(), { item: 'course', id: id(c.A.offering) }),
     b: async (c) => listings.sellableFor(await viewer(), { item: 'course', id: id(c.B.offering) }),
@@ -861,6 +901,10 @@ const TABLE: Record<string, Entry> = {
   },
   'store-public.previewFor': {
     skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
+  },
+  'platform-rules.parseSetting': { skip: pure },
+  'platform-rules.readPlatformSetting': {
+    skip: 'the platform’s own settings for selling: no workspace’s record is read (store-settings.test.ts)',
   },
   'platform-settings.getPlatformSetting': {
     skip: 'the platform’s own settings for selling: no workspace’s record is read (store-settings.test.ts)',
@@ -1059,6 +1103,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   papers,
   people,
   platform,
+  'platform-rules': platformRules,
   'platform-settings': platformSettings,
   projects,
   questions,

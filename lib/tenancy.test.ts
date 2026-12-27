@@ -49,6 +49,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     'lib/data/learning.ts',
     'lib/data/meetings.ts',
     'lib/data/notifications.ts',
+    'lib/data/orders.ts',
     'lib/data/platform.ts',
     'lib/data/results.ts',
     'lib/data/store-public.ts',
@@ -59,6 +60,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     'tests/integration/store-models.test.ts',
     'tests/integration/tenancy.test.ts',
     'worker/jobs/ingest-sittings.ts',
+    'worker/jobs/store.ts',
   ],
   setFallbackWorkspace: ['tests/integration/isolation.test.ts', 'tests/setup.ts', 'tests/integration/tenancy.test.ts'],
 };

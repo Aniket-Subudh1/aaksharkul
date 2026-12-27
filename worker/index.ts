@@ -55,6 +55,12 @@ await computeQueue().upsertJobScheduler(
   { pattern: '10,40 * * * *', tz: 'Asia/Kolkata' },
   { name: 'platformDay', data: {} },
 );
+// M21 (STO-05): the orders a payment's confirmation never reached, every quarter hour.
+await computeQueue().upsertJobScheduler(
+  'storeSweep',
+  { pattern: '*/15 * * * *', tz: 'Asia/Kolkata' },
+  { name: 'storeSweep', data: {} },
+);
 // M20c: hand-ins from the edge. A run that fails is not repeated, as the next is seconds away, and a finished one leaves
 // nothing behind: there are 17,280 a day.
 if (hasEdge()) {

@@ -93,12 +93,15 @@ import {
   SeriesSummaryJob,
   TestStatsJob,
   CourseCompletionJob,
+  StoreFulfilJob,
+  StoreSweepJob,
 } from '@/lib/schemas/jobs';
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { jobWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
 import { ingestSittings } from '@/worker/jobs/ingest-sittings';
+import { storeFulfil, storeSweep, storeSweepAll } from '@/worker/jobs/store';
 import { moveRecords } from '@/worker/jobs/move-records';
 import { packPaper } from '@/worker/jobs/pack-paper';
 import { takenOut } from '@/worker/jobs/taken-out';
@@ -976,6 +979,8 @@ async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   // T9: the platform's day reads every workspace's summary; it runs in none. Nor do the hand-ins from the edge (M20c).
   if (job.name === 'platformDay') return rollUpPlatformDay(new Date());
   if (job.name === 'ingestSittings') return ingestSittings(new Date());
+  // M21: the store's sweep visits only the workspaces that have an order waiting.
+  if (job.name === 'storeSweep' && !jobWorkspace(job.data)) return storeSweepAll(new Date());
   return runInWorkspace(job.name, job.data, () => runIn(job));
 }
 
@@ -992,6 +997,11 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'packPaper') return packPaper(PackPaperJob.parse(job.data));
   if (job.name === 'takenOut') return takenOut(TakenOutJob.parse(job.data));
   if (job.name === 'seriesSummary') return seriesSummary(SeriesSummaryJob.parse(job.data), new Date());
+  if (job.name === 'storeFulfil') return storeFulfil(StoreFulfilJob.parse(job.data), new Date());
+  if (job.name === 'storeSweep') {
+    StoreSweepJob.parse(job.data);
+    return storeSweep(new Date());
+  }
   if (job.name === 'courseCompletion') {
     const finished = await recomputeCompletion(CourseCompletionJob.parse(job.data).offeringId, new Date());
     if (finished > 0) log.info('course completions settled', { finished });

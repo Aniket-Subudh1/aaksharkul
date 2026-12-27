@@ -3,9 +3,10 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
 import { storeMissing } from '@/lib/domain/store';
+import { parseSetting } from '@/lib/data/platform-rules';
 import { paymentsConfigured } from '@/lib/integrations/payments';
 import { PlatformSetting } from '@/lib/models/platform-setting';
-import { PLATFORM_SETTINGS, type PlatformKey, type PlatformSettings } from '@/lib/schemas/store';
+import type { PlatformKey, PlatformSettings } from '@/lib/schemas/store';
 
 // M21 (STO-13): the platform's own settings for selling. They are not about any person or workspace, so the one read
 // is cached by key, and `savePlatformSetting` expires it.
@@ -18,20 +19,8 @@ async function readStored(key: PlatformKey): Promise<unknown> {
   return doc?.value ?? null;
 }
 
-// One parser a key, so a generic key keeps its own value's type. A section never saved is its empty value: nothing is
-// filled in for the owner.
-const PARSE: { [K in PlatformKey]: (stored: unknown) => PlatformSettings[K] } = {
-  seller: (stored) => PLATFORM_SETTINGS.seller.parse(stored ?? {}),
-  grievance: (stored) => PLATFORM_SETTINGS.grievance.parse(stored ?? {}),
-  tax: (stored) => PLATFORM_SETTINGS.tax.parse(stored ?? {}),
-  rules: (stored) => PLATFORM_SETTINGS.rules.parse(stored ?? {}),
-  fees: (stored) => PLATFORM_SETTINGS.fees.parse(stored ?? {}),
-  payoutTax: (stored) => PLATFORM_SETTINGS.payoutTax.parse(stored ?? {}),
-  policies: (stored) => PLATFORM_SETTINGS.policies.parse(stored ?? {}),
-};
-
 export async function getPlatformSetting<K extends PlatformKey>(key: K): Promise<PlatformSettings[K]> {
-  return PARSE[key](await readStored(key));
+  return parseSetting(key, await readStored(key));
 }
 
 async function everySetting(): Promise<PlatformSettings> {

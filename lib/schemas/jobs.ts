@@ -33,6 +33,8 @@ export const JOB_NAMES = {
     'engagementSnapshot',
     'engagementNightly',
     'courseCompletion',
+    'storeFulfil',
+    'storeSweep',
   ],
 } as const;
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES][number];
@@ -182,6 +184,13 @@ export type InternalMarksJob = z.infer<typeof InternalMarksJob>;
 // `compute/courseCompletion` (M20, SMP-08): a course's completions worked out again after a step is taken away.
 export const CourseCompletionJob = z.object({ offeringId: objectId });
 export type CourseCompletionJob = z.infer<typeof CourseCompletionJob>;
+
+// `compute/storeFulfil` (M21, STO-05): gives the learner what a paid order bought, after the gateway's webhook.
+export const StoreFulfilJob = z.object({ orderId: objectId });
+export type StoreFulfilJob = z.infer<typeof StoreFulfilJob>;
+// `compute/storeSweep` (M21, STO-05): every quarter hour, the orders a confirmation never reached.
+export const StoreSweepJob = z.object({});
+export type StoreSweepJob = z.infer<typeof StoreSweepJob>;
 // `compute/attainment` (M09): one credit offering's attainment worked out again; `actorId` when someone
 // pressed "Work it out again".
 export const AttainmentJob = z.object({ offeringId: objectId, actorId: objectId.optional() });

@@ -129,7 +129,8 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     tabs: [],
     settings: [],
     // Snapshots are deleted on time whatever the modules (03 §5.10); the console's daily counts cover every workspace, and
-    // so does the one queue of hand-ins from the edge.
+    // so does the one queue of hand-ins from the edge. M21: an order that was paid is given, whatever the workspace sells
+    // by now.
     jobs: [
       'send',
       'fanout',
@@ -140,6 +141,8 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
       'activityDay',
       'platformDay',
       'ingestSittings',
+      'storeFulfil',
+      'storeSweep',
     ],
   },
   courses: {

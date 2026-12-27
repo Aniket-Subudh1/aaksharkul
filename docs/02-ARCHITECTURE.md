@@ -325,11 +325,12 @@ With no workspace in scope, a query on a tenant-owned collection **throws**. Not
 - the platform's daily summary (`lib/data/activity.ts`), which adds up every workspace's day, and the superadmin console's reads (`lib/data/platform.ts`);
 - moving a student to another e-mail, which counts the account's memberships, and no more, to know whether the account itself may change (`lib/auth/move.ts`);
 - the job that brings in tests taken at the edge (`worker/jobs/ingest-sittings.ts`, M20c): one queue holds every workspace's hand-ins, so it asks whether any test awaits some, and writes each in the workspace it names;
+- the payment gateway's webhook, which finds an order's workspace by the gateway's own id for it (`findOrderByGateway` in `lib/data/orders.ts`, M21), and the store's sweep, which reads the ids of the workspaces that have an order waiting, and no more (`worker/jobs/store.ts`);
 - a webhook that must find a record's workspace by an id the vendor gave, and a public link that must find its workspace by its token (a test's share link `t/[token]`, a course's join link `j/[token]` (M20, `lib/data/join.ts`), a meeting guest's link `m/[token]`, a certificate check `v/[code]`), each reading only that workspace id.
 
 Tokens and codes that are looked up before the workspace is known stay unique on the whole platform: they are random, and their unique index does not lead with `workspaceId`. So are an order's number and the gateway's id for it (M21: a person types the number, and the webhook knows only the gateway's id) and a course certificate's code. `GLOBAL_UNIQUE` in `lib/models/tenant.ts` lists them all.
 
-The sweeps need no escape: they read the platform-wide list of active workspaces (§11).
+The other sweeps need no escape: they read the platform-wide list of active workspaces (§11).
 
 `lib/tenancy.test.ts` lists the files that call `acrossWorkspaces` and fails when a new one appears without being added there and here.
 
@@ -474,7 +475,7 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 | Queue | Jobs | Concurrency per process | Producers |
 |---|---|---|---|
 | `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-in and sign-up codes, invitations, notices, announcements (M20), receipts (M21) |
-| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packPaper`, `takenOut`, `ingestSittings` (M20c) | 4 | actions, schedulers, webhooks |
+| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep` (M21) | 4 | actions, schedulers, webhooks |
 | `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
 | `media` | `transcodeLesson` (packaging for streaming in M22) | 1, CPU-bound; scale by adding processes | lesson upload |
 
@@ -488,6 +489,7 @@ Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/K
 | `internalMarksNightly` | `0 2 * * *` | recomputes internal marks as a safety net | `evaluation` |
 | `engagementNightly` | `30 2 * * *` | snapshots engagement for every active run | `engagement` |
 | `githubNightly` | `30 1 * * *` | syncs every active GitHub project | `projects` |
+| `storeSweep` (M21) | `*/15 * * * *` | the orders a payment's confirmation never reached: asks the gateway about one that waits (at a quarter hour, 1, 6, 24 and 48 hours, and once more before giving it up at 72), and gives one that was paid and not given. Its own run reads only the ids of the workspaces that have such an order, and queues a job for each | `core`: a learner who paid is given what they bought whatever the workspace sells by then |
 | `ingestSittings` (M20c) | every 5 s, only where the edge service is set up | brings in the tests handed in at the edge; one run for all workspaces, which asks Cloudflare's queue only while a packed test has opened and is not settled | `core` |
 
 Rules:

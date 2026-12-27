@@ -6,7 +6,7 @@ import { istDayKey } from '@/lib/domain/time';
 import { env } from '@/lib/env';
 import { hasEdge } from '@/lib/integrations/edge';
 import { Workspace } from '@/lib/models/workspace';
-import { scopeOrNull, withWorkspace } from '@/lib/tenancy';
+import { scopeOrNull, withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import type {
   AssessmentSweepJob,
   AttainmentJob,
@@ -36,6 +36,8 @@ import type {
   PackPaperJob,
   RemarkJob,
   SeriesSummaryJob,
+  StoreFulfilJob,
+  StoreSweepJob,
   TakenOutJob,
   TestStatsJob,
   JOB_NAMES,
@@ -104,7 +106,9 @@ type ComputeData =
   | AttainmentJob
   | EngagementSnapshotJob
   | EngagementNightlyJob
-  | CourseCompletionJob;
+  | CourseCompletionJob
+  | StoreFulfilJob
+  | StoreSweepJob;
 export type ComputeName = (typeof JOB_NAMES.compute)[number];
 type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {
@@ -287,6 +291,13 @@ export async function queueCourseCompletion(offeringId: string): Promise<void> {
     computeQueue(),
     `completion-${offeringId}`,
   );
+}
+
+// M21 (STO-05): gives a paid order to its learner, off the gateway's webhook, which must be answered in seconds.
+// Giving happens once however often this is asked (`fulfilOrder`); the sweep gives what a failed job left.
+export async function queueFulfil(orderId: string): Promise<void> {
+  const data: StoreFulfilJob = { orderId };
+  await computeQueue().add('storeFulfil', data, { jobId: `fulfil-${await workspaceInScope()}-${orderId}` });
 }
 
 // M10: an offering's engagement snapshot, `eng-<offeringId>-<IST day>`. The nightly run adds it once a day;
