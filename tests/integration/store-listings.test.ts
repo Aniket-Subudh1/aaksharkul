@@ -9,6 +9,7 @@ import {
 } from '@/app/(app)/courses/[offeringId]/selling/actions';
 import { platformRestore, platformSetModules, platformSuspend } from '@/app/(platform)/platform/actions';
 import { savePolicy } from '@/app/(platform)/platform/selling/actions';
+import { listCouponPages } from '@/lib/data/coupons';
 import { getSellingTab } from '@/lib/data/listings';
 import { db } from '@/lib/db';
 import { istDayKey } from '@/lib/domain/time';
@@ -490,6 +491,22 @@ describe('the Selling tab', () => {
     await signInAs(owner);
     await expect(getSellingTab(c.id)).rejects.toMatchObject(NOT_FOUND);
     await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES } });
+  });
+});
+
+// M21 T18: what a new coupon can be for.
+describe('the pages a coupon can be for', () => {
+  it('are the workspace’s own, saved or on sale, newest first; not one the platform took off sale', async () => {
+    await signInAs(owner);
+    const [first, second, taken] = [await course(), await course(), await course()];
+    for (const c of [first, second, taken]) await saveListing(page(c));
+    await Listing.updateOne({ itemId: taken.courseId }, { $set: { status: 'removed' } });
+    const pages = await listCouponPages();
+    expect(pages.slice(0, 2).map((p) => p.title)).toEqual([second.title, first.title]);
+    expect(pages.map((p) => p.title)).not.toContain(taken.title);
+    expect(Object.keys(pages[0] ?? {}).sort()).toEqual(['id', 'title']);
+    await signInAs(await makeUser({ presets: ['teacher'] }));
+    await expect(listCouponPages()).rejects.toThrow('NEXT_REDIRECT');
   });
 });
 

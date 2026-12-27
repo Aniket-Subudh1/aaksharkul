@@ -59,6 +59,19 @@ export async function listCoupons(page: number): Promise<{ rows: CouponRow[]; to
   };
 }
 
+// What a new coupon can be for: every page of the workspace that the platform has not taken off sale, newest first.
+export async function listCouponPages(): Promise<{ id: string; title: string }[]> {
+  await requireViewer('member');
+  await requireModule('store');
+  await requireViewer('store.manage');
+  await db();
+  const pages = await Listing.find({ status: { $in: ['draft', 'published'] } }, { title: 1 })
+    .sort({ _id: -1 })
+    .limit(100)
+    .lean();
+  return pages.map((page) => ({ id: String(page._id), title: page.title }));
+}
+
 // The coupon a code names, if it gives its discount on this page now. For the checkout, which runs in the page's
 // workspace; nothing says why a code does not count.
 export async function findCoupon(

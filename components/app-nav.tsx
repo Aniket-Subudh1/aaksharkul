@@ -98,6 +98,11 @@ const NAV: Group[] = [
     ],
   },
   {
+    // M21 (STO-14): what the workspace sells and earns, for whoever may see sales, coupons or the bank account.
+    label: 'Selling',
+    items: [{ href: '/earnings', label: 'Earnings', icon: 'baskets' }],
+  },
+  {
     label: 'System',
     items: [
       { href: '/people', label: 'People', icon: 'users' },

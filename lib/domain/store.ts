@@ -1,4 +1,4 @@
-import { istDateToDate, istDayKey, parseIstLocal } from '@/lib/domain/time';
+import { istDateToDate, istDayKey, istWeekStart, parseIstLocal } from '@/lib/domain/time';
 import type {
   Access,
   ComplaintKind,
@@ -133,6 +133,41 @@ export function nextPayoutDay(now: Date, weekday: number): string {
   // The weekday in India of a moment that is midnight there: the same day's noon in UTC is the same weekday.
   const here = new Date(today.getTime() + 12 * HOUR_MS).getUTCDay();
   return istDayKey(new Date(today.getTime() + ((weekday - here + 7) % 7) * DAY_MS + 12 * HOUR_MS));
+}
+
+export type ShareWeek = { week: string; own: number; market: number };
+type Summed = { source: SaleSource; share: number };
+
+// STO-14 (the Earnings chart): the workspace's share for each of the last `count` weeks, this one last. A week starts
+// on Monday in India and is named by that day. `own` is what the workspace's own link and its coupons brought, `market`
+// what the marketplace brought; a refund counts in the week it was made, so a week can stand below nothing. A week
+// with no line stands at nothing; a sum of an older week is left out.
+export function shareWeeks(sums: readonly (Summed & { week: string })[], now: Date, count = 12): ShareWeek[] {
+  const last = istDateToDate(istWeekStart(istDayKey(now))).getTime() + 12 * HOUR_MS;
+  return Array.from({ length: count }, (_, i) => {
+    const week = istDayKey(new Date(last - (count - 1 - i) * 7 * DAY_MS));
+    const of = (market: boolean) =>
+      sums
+        .filter((sum) => sum.week === week && (sum.source === 'marketplace') === market)
+        .reduce((total, sum) => total + sum.share, 0);
+    return { week, own: of(false), market: of(true) };
+  });
+}
+
+const SOURCE_ORDER = ['link', 'coupon', 'marketplace'] as const;
+
+// STO-14: where a period's sales came from, always in the same order and with nothing for a source that brought none.
+export function shareSources(
+  sums: readonly (Summed & { sales: number })[],
+): { source: SaleSource; sales: number; share: number }[] {
+  return SOURCE_ORDER.map((source) => {
+    const found = sums.filter((sum) => sum.source === source);
+    return {
+      source,
+      sales: found.reduce((total, sum) => total + sum.sales, 0),
+      share: found.reduce((total, sum) => total + sum.share, 0),
+    };
+  });
 }
 
 // The rate of tax held back from payouts, in basis points, once the accountant has confirmed it; null until then,

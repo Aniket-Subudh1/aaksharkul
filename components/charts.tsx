@@ -200,6 +200,106 @@ export function ColumnChart({
   );
 }
 
+const SERIES_FILL = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)'] as const;
+
+// A round figure at or above `most`, for the top of an axis, whose half is round too: 1, 2, 3, 4, 5, 6 or 8 times a
+// power of ten.
+function roundTop(most: number): number {
+  if (most <= 0) return 1;
+  const unit = 10 ** Math.floor(Math.log10(most));
+  return [1, 2, 3, 4, 5, 6, 8, 10].map((step) => step * unit).find((top) => top >= most) ?? 10 * unit;
+}
+
+// Columns of one measure split in up to three parts, stacked (M21: a workspace's share week by week, by where the
+// sales came from). The parts keep one colour each, in the order given, and are named in the legend above; each part
+// says its own figure when pointed at; a part below nothing is not drawn (the table beside the chart has it).
+// `tick` writes a figure of the axis, `format` a part's own.
+export function StackedColumns({
+  series,
+  labels,
+  label,
+  tick,
+  format,
+  width = 760,
+  height = 230,
+}: {
+  series: readonly { name: string; values: readonly number[] }[];
+  labels: readonly string[];
+  label: string;
+  tick: (value: number) => string;
+  format: (value: number) => string;
+  width?: number;
+  height?: number;
+}) {
+  const [left, top, bottom] = [48, 8, 26];
+  const [iw, ih] = [width - left, height - top - bottom];
+  const totals = labels.map((_, i) => series.reduce((sum, part) => sum + Math.max(0, part.values[i] ?? 0), 0));
+  const most = roundTop(Math.max(...totals, 0));
+  const band = iw / labels.length;
+  const bw = Math.min(26, band * 0.56);
+  const y = (value: number) => top + ih - (value / most) * ih;
+  return (
+    <figure className="grid gap-2.5">
+      <figcaption className="flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] font-medium">
+        {series.map((part, s) => (
+          <span key={part.name} className="inline-flex items-center gap-1.5">
+            <i aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: SERIES_FILL[s] }} />
+            {part.name}
+          </span>
+        ))}
+      </figcaption>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="block h-auto w-full">
+        {[0, most / 2, most].map((value) => (
+          <g key={value}>
+            <line
+              x1={left}
+              x2={width}
+              y1={y(value)}
+              y2={y(value)}
+              stroke="var(--input)"
+              strokeWidth={value === 0 ? 1 : 0.75}
+            />
+            <text x={left - 8} y={y(value) + 4} textAnchor="end" fontSize={12} fill="var(--muted-foreground)">
+              {tick(value)}
+            </text>
+          </g>
+        ))}
+        {labels.map((name, i) => {
+          const x = left + band * i + (band - bw) / 2;
+          let from = 0;
+          return (
+            <g key={name}>
+              {series.map((part, s) => {
+                const value = Math.max(0, part.values[i] ?? 0);
+                if (value === 0) return null;
+                const [low, high] = [y(from), y(from + value)];
+                from += value;
+                // A 2 px gap of the surface between two parts, and round corners on the top one alone.
+                const h = Math.max(1, low - high - (s > 0 ? 2 : 0));
+                const r = from >= (totals[i] ?? 0) ? Math.min(4, h) : 0;
+                return (
+                  <path
+                    key={part.name}
+                    d={`M${x} ${high + h} V${high + r} Q${x} ${high} ${x + r} ${high} H${x + bw - r} Q${x + bw} ${high} ${x + bw} ${high + r} V${high + h}Z`}
+                    fill={SERIES_FILL[s]}
+                  >
+                    <title>{`${name} · ${part.name}: ${format(part.values[i] ?? 0)}`}</title>
+                  </path>
+                );
+              })}
+              {(i % 2 === 1 || labels.length <= 6) && (
+                <text x={x + bw / 2} y={height - 6} textAnchor="middle" fontSize={12} fill="var(--muted-foreground)">
+                  {name}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+    </figure>
+  );
+}
+
 // How far along, as a ring with the share written inside (or a word, such as "Done").
 export function ProgressRing({
   value,

@@ -10,6 +10,8 @@ import {
   payoutReference,
   payoutTaxBps,
   ratingShift,
+  shareSources,
+  shareWeeks,
   saleDescription,
   couponEnd,
   couponState,
@@ -533,5 +535,66 @@ describe('ratingShift (STO-11)', () => {
     ['nothing at all', null, null, { sum: 0, count: 0 }],
   ] as const)('%s shifts the rating by %o', (_name, before, after, shift) => {
     expect(ratingShift(before, after)).toEqual(shift);
+  });
+});
+
+describe('shareWeeks and shareSources (STO-14, the Earnings chart)', () => {
+  // Sunday 27 Dec 2026, 10:00 in India: its week began on Monday 21 Dec.
+  const now = ist('2026-12-27T10:00:00');
+  it('names the last weeks by their Mondays in India, this one last, and fills a week without a line with nothing', () => {
+    const weeks = shareWeeks(
+      [
+        { week: '2026-12-21', source: 'link', share: 40_174 },
+        { week: '2026-12-21', source: 'coupon', share: 32_139 },
+        { week: '2026-12-21', source: 'marketplace', share: 33_830 },
+        { week: '2026-12-14', source: 'marketplace', share: 33_830 },
+        // A refund made that week of a sale from an earlier one.
+        { week: '2026-12-07', source: 'link', share: -40_174 },
+        // Older than the weeks asked for.
+        { week: '2026-11-30', source: 'link', share: 99_999 },
+      ],
+      now,
+      3,
+    );
+    expect(weeks).toEqual([
+      { week: '2026-12-07', own: -40_174, market: 0 },
+      { week: '2026-12-14', own: 0, market: 33_830 },
+      // 40,174 + 32,139 = 72,313.
+      { week: '2026-12-21', own: 72_313, market: 33_830 },
+    ]);
+    expect(shareWeeks([], now).map((week) => week.week)).toEqual([
+      '2026-10-05',
+      '2026-10-12',
+      '2026-10-19',
+      '2026-10-26',
+      '2026-11-02',
+      '2026-11-09',
+      '2026-11-16',
+      '2026-11-23',
+      '2026-11-30',
+      '2026-12-07',
+      '2026-12-14',
+      '2026-12-21',
+    ]);
+  });
+
+  it('counts a Monday’s first minute in India in the new week, and the minute before in the old', () => {
+    expect(shareWeeks([], ist('2026-12-28T00:00:00'), 1)).toEqual([{ week: '2026-12-28', own: 0, market: 0 }]);
+    expect(shareWeeks([], ist('2026-12-27T23:59:00'), 1)).toEqual([{ week: '2026-12-21', own: 0, market: 0 }]);
+  });
+
+  it('lists own link, coupon and marketplace in that order, with nothing for one that brought none', () => {
+    expect(
+      shareSources([
+        { source: 'marketplace', sales: 2, share: 67_660 },
+        { source: 'link', sales: 3, share: 120_522 },
+        // The refund's own line: no sale, and its share back.
+        { source: 'link', sales: 0, share: -40_174 },
+      ]),
+    ).toEqual([
+      { source: 'link', sales: 3, share: 80_348 },
+      { source: 'coupon', sales: 0, share: 0 },
+      { source: 'marketplace', sales: 2, share: 67_660 },
+    ]);
   });
 });

@@ -534,6 +534,8 @@ The `public` cache profile is added to `next.config.ts`: `{ stale: 300, revalida
 | `findAnyOrder(ref)` | `lib/data/platform-store.ts` | superadmin | `acrossWorkspaces`, by the order's number |
 | `findOrderByGateway(gatewayOrderId)` | same | webhook | `acrossWorkspaces`, returns only `{ _id, workspaceId }` |
 | `getEarningsSummary()`, `listSales({ page, status, source })`, `getSale(ref)`, `getPayoutAccount()`, `listPayouts(page)` | `lib/data/earnings.ts` | `store.sales` | live; the Earnings page's reads, in a file of their own because they ask who is signed in (`next/navigation`), which the worker cannot load, while `orders.ts` and `payouts.ts` are the worker's too. Of a learner only the name is read; of an account only what may be shown |
+| `getEarningsCharts(now?)` | same | `store.sales` | live (Q37): the share of each of the last 12 weeks, own link and coupon beside marketplace (`shareWeeks`), and this month's sales and share by where they came from (`shareSources`); two aggregations of the ledger's `sale` and `refund` lines from `{ workspaceId, at }`, grouped by the database into at most 36 and 3 rows. Weeks and months are India's. `getEarningsSummary` also gives what paid payouts sent this month |
+| `listCouponPages()` | `lib/data/coupons.ts` | `store.manage` | the workspace's pages a new coupon can be for (saved or on sale, newest first, at most 100) |
 | `listMyPurchases(page)`, `getMyPurchase(ref)` | `lib/data/purchases.ts` | `'account'` | `acrossWorkspaces`, always `{ buyerId: viewer.id }`; invoices by `buyerId` |
 | `listCoupons(page)` | `lib/data/coupons.ts` | `store.manage` | |
 | `findCoupon(code, listingId)` | same | internal | active, not ended, under its uses, for this listing or all |
@@ -905,7 +907,8 @@ Checkout collects name, e-mail, phone and State, and records the policy versions
 | Checkout page | viewer (M19), listing, store state (cached), order count for "already bought" | `{ workspaceId, buyerId, listingId, status }` |
 | `placeOrder` | listing, coupon, run's enrolment count, insert, one gateway call | `{ workspaceId, code }`, `{ offeringId, status }` |
 | `fulfilOrder` | one transaction of 5 writes; then 1 job and 1 tag | unique keys of §5 |
-| Earnings figures | 3 aggregations over one workspace | `{ workspaceId, payoutId, payableAt }`, `{ workspaceId, at }` |
+| Earnings figures | 2 aggregations over one workspace (what is unpaid; what payouts sent this year) | `{ workspaceId, payoutId, payableAt }`; the payouts' own |
+| Earnings charts (Q37) | 2 aggregations of at most 12 weeks of ledger lines, each grouped to a few rows | `{ workspaceId, at }` |
 | Sales tab | one page of 25 and a count | `{ workspaceId, status, _id }`; T4 adds `{ workspaceId, source, _id: -1 }` for the "Came from" filter |
 | Purchases | one page of 25 across workspaces by buyer, invoices by `$in` | `{ buyerId, _id }`, `invoices { buyerId, issuedAt }` |
 

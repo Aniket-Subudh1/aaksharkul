@@ -4,7 +4,8 @@ import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { readPlatformSetting } from '@/lib/data/platform-rules';
 import { db } from '@/lib/db';
-import { financialYearStart, nextPayoutDay } from '@/lib/domain/store';
+import { financialYearStart, nextPayoutDay, shareSources, shareWeeks, type ShareWeek } from '@/lib/domain/store';
+import { istDateToDate, istDayKey, istWeekStart } from '@/lib/domain/time';
 import { Earning } from '@/lib/models/earning';
 import { Invoice } from '@/lib/models/invoice';
 import { Order } from '@/lib/models/order';
@@ -24,6 +25,9 @@ async function seller(): Promise<void> {
   await requireViewer('store.sales');
 }
 
+// The first moment of the month in India that holds `at`.
+const monthStart = (at: Date) => istDateToDate(`${istDayKey(at).slice(0, 7)}-01`);
+
 const SALE_STATUSES = ['fulfilled', 'refunding', 'refunded'] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 
@@ -32,33 +36,93 @@ export type EarningsSummary = {
   due: number;
   // Sales still inside their learners' refund window.
   inWindow: number;
-  // What paid payouts sent since 1 April.
+  // What paid payouts sent since 1 April, and of that since the first of this month.
   paidThisYear: number;
+  paidThisMonth: number;
   nextPayout: string;
   refundDays: number;
 };
 
-export async function getEarningsSummary(): Promise<EarningsSummary> {
+export async function getEarningsSummary(now = new Date()): Promise<EarningsSummary> {
   await seller();
   await db();
-  const now = new Date();
   const [rules, unpaid, paid] = await Promise.all([
     readPlatformSetting('rules'),
     Earning.aggregate<{ _id: boolean; share: number }>([
       { $match: { payoutId: null } },
       { $group: { _id: { $lte: ['$payableAt', now] }, share: { $sum: '$share' } } },
     ]),
-    Payout.aggregate<{ net: number }>([
+    Payout.aggregate<{ _id: boolean; net: number }>([
       { $match: { status: 'paid', paidOn: { $gte: financialYearStart(now) } } },
-      { $group: { _id: null, net: { $sum: '$net' } } },
+      { $group: { _id: { $gte: ['$paidOn', monthStart(now)] }, net: { $sum: '$net' } } },
     ]),
   ]);
+  const thisMonth = paid.find((sum) => sum._id)?.net ?? 0;
   return {
     due: unpaid.find((sum) => sum._id)?.share ?? 0,
     inWindow: unpaid.find((sum) => !sum._id)?.share ?? 0,
-    paidThisYear: paid[0]?.net ?? 0,
+    paidThisYear: thisMonth + (paid.find((sum) => !sum._id)?.net ?? 0),
+    paidThisMonth: thisMonth,
     nextPayout: nextPayoutDay(now, rules.payoutDay),
     refundDays: rules.refundDays,
+  };
+}
+
+export type EarningsCharts = {
+  // The workspace's share for each of the last 12 weeks, this one last.
+  weeks: ShareWeek[];
+  // This month in India: each source with how many sales it brought and the share they left.
+  month: { source: SaleSource; sales: number; share: number }[];
+};
+
+const WEEKS = 12;
+const WEEK_MS = 7 * 86_400_000;
+
+// The two charts above the sales (the look approved on 27 Dec 2026): sums of the ledger's own lines, grouped by the
+// database from the index on `at` into at most 36 and 3 rows. A sale counts when it was made and a refund when it
+// was made; a line added by hand names no source and is in neither chart.
+export async function getEarningsCharts(now = new Date()): Promise<EarningsCharts> {
+  await seller();
+  await db();
+  const from = new Date(istDateToDate(istWeekStart(istDayKey(now))).getTime() - (WEEKS - 1) * WEEK_MS);
+  const lines = { kind: { $in: ['sale', 'refund'] as const } };
+  const [byWeek, byMonth] = await Promise.all([
+    Earning.aggregate<{ _id: { week: string; source: SaleSource }; share: number }>([
+      { $match: { ...lines, at: { $gte: from, $lte: now } } },
+      {
+        $group: {
+          _id: {
+            week: {
+              $dateToString: {
+                date: { $dateTrunc: { date: '$at', unit: 'week', startOfWeek: 'monday', timezone: 'Asia/Kolkata' } },
+                format: '%Y-%m-%d',
+                timezone: 'Asia/Kolkata',
+              },
+            },
+            source: '$source',
+          },
+          share: { $sum: '$share' },
+        },
+      },
+    ]),
+    Earning.aggregate<{ _id: SaleSource; share: number; sales: number }>([
+      { $match: { ...lines, at: { $gte: monthStart(now), $lte: now } } },
+      {
+        $group: {
+          _id: '$source',
+          share: { $sum: '$share' },
+          sales: { $sum: { $cond: [{ $eq: ['$kind', 'sale'] }, 1, 0] } },
+        },
+      },
+    ]),
+  ]);
+  return {
+    weeks: shareWeeks(
+      byWeek.map((sum) => ({ ...sum._id, share: sum.share })),
+      now,
+      WEEKS,
+    ),
+    month: shareSources(byMonth.map((sum) => ({ source: sum._id, share: sum.share, sales: sum.sales }))),
   };
 }
 

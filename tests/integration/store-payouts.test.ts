@@ -6,6 +6,7 @@ import { GET as download } from '@/app/api/files/[...key]/route';
 import { hashPassword } from '@/lib/auth/password';
 import { setWorkspace, signIn } from '@/lib/auth/session';
 import {
+  getEarningsCharts,
   getEarningsSummary,
   getPayoutAccount,
   getSale,
@@ -553,10 +554,84 @@ describe('what a workspace reads of its earnings (J7)', () => {
     await at(place, place.owner);
     const summary = await reading(place, getEarningsSummary);
     expect(summary).toMatchObject({ due: 120_522, inWindow: 80_348, paidThisYear: 1_241_000, refundDays: 7 });
+    // The one payout of this financial year was paid on 21 Dec 2026: this month's while it is December, not after.
+    const on = (day: string) => reading(place, () => getEarningsSummary(new Date(day)));
+    expect(await on('2026-12-27T04:30:00Z')).toMatchObject({ paidThisYear: 1_241_000, paidThisMonth: 1_241_000 });
+    expect(await on('2027-01-05T04:30:00Z')).toMatchObject({ paidThisYear: 1_241_000, paidThisMonth: 0 });
+    // The first minute of January in India is 18:30 on 31 December elsewhere.
+    expect((await on('2026-12-31T18:30:00Z')).paidThisMonth).toBe(0);
+    expect((await on('2026-12-31T18:29:00Z')).paidThisMonth).toBe(1_241_000);
     expect(summary.nextPayout).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // A refund of a sale already paid out leaves what is due below zero.
     await earned(place, -200_000, HOUR, 'refund');
     expect((await reading(place, getEarningsSummary)).due).toBe(-79_478);
+  });
+
+  it('sums its share week by week and this month by where the sales came from', async () => {
+    const place = await shop('Charts');
+    // Sunday 27 Dec 2026, 10:00 in India: its week began on Monday 21 Dec, its month on 1 Dec.
+    const now = new Date('2026-12-27T04:30:00Z');
+    const line = (
+      at: string,
+      share: number,
+      source: 'link' | 'coupon' | 'marketplace',
+      kind: 'sale' | 'refund' = 'sale',
+    ) =>
+      withWorkspace(place.id, () =>
+        Earning.create({
+          kind,
+          orderId: newId(),
+          source,
+          amount: 0,
+          gst: 0,
+          taxable: 0,
+          fee: 0,
+          share,
+          payableAt: new Date(at),
+          at: new Date(at),
+        }),
+      );
+    await line('2026-12-21T18:30:00Z', 40_174, 'link'); // Tuesday 22 Dec, 00:00 in India
+    await line('2026-12-24T06:00:00Z', 32_139, 'coupon');
+    await line('2026-12-26T06:00:00Z', 33_830, 'marketplace');
+    await line('2026-12-20T18:29:00Z', 33_830, 'marketplace'); // Sunday 20 Dec, 23:59 in India: the week before
+    await line('2026-12-20T19:00:00Z', 1_000, 'link'); // Monday 21 Dec, 00:30 in India, still Sunday elsewhere
+    await line('2026-12-16T06:00:00Z', -40_174, 'link', 'refund');
+    await line('2026-11-30T18:29:00Z', 40_174, 'link'); // Monday 30 Nov, 23:59 in India: November
+    await line('2026-10-04T18:29:00Z', 99_999, 'link'); // Sunday 4 Oct: a week too old
+    await line('2026-12-27T05:00:00Z', 77_777, 'link'); // after `now`
+    // A line added by hand names no source: in neither chart.
+    await withWorkspace(place.id, () =>
+      Earning.create({
+        kind: 'adjustment',
+        amount: 0,
+        gst: 0,
+        taxable: 0,
+        fee: 0,
+        share: 5_000,
+        payableAt: now,
+        at: new Date('2026-12-23T06:00:00Z'),
+        note: 'By hand',
+      }),
+    );
+    await at(place, place.owner);
+    const charts = await reading(place, () => getEarningsCharts(now));
+    expect(charts.weeks).toHaveLength(12);
+    expect(charts.weeks.slice(-4)).toEqual([
+      { week: '2026-11-30', own: 40_174, market: 0 },
+      { week: '2026-12-07', own: 0, market: 0 },
+      { week: '2026-12-14', own: -40_174, market: 33_830 },
+      // 40,174 + 32,139 + 1,000 = 73,313.
+      { week: '2026-12-21', own: 73_313, market: 33_830 },
+    ]);
+    expect(charts.weeks[0]).toEqual({ week: '2026-10-05', own: 0, market: 0 });
+    // December: the link's two sales (40,174 + 1,000) and its refund of another (−40,174), the coupon's one, the
+    // marketplace's two.
+    expect(charts.month).toEqual([
+      { source: 'link', sales: 2, share: 1_000 },
+      { source: 'coupon', sales: 1, share: 32_139 },
+      { source: 'marketplace', sales: 2, share: 67_660 },
+    ]);
   });
 
   it('lists its sales newest first, ten a page, by status and by where they came from', async () => {

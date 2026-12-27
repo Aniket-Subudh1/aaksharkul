@@ -837,6 +837,7 @@ const TABLE: Record<string, Entry> = {
     skip: 'public: the checkout of the page its address names, and only one on sale (store-checkout.test.ts)',
   },
   'coupons.listCoupons': { a: () => coupons.listCoupons(1) },
+  'coupons.listCouponPages': { a: () => coupons.listCouponPages() },
   'coupons.findCoupon': {
     a: (c) => coupons.findCoupon('SAME20', id(c.A.listing), new Date()),
     b: (c) => coupons.findCoupon('SAME20', id(c.B.listing), new Date()),
@@ -910,6 +911,7 @@ const TABLE: Record<string, Entry> = {
     skip: 'the webhook’s: notes a failed try on the order the gateway’s id names, in its own workspace (store-orders.test.ts)',
   },
   'earnings.getEarningsSummary': { a: () => earnings.getEarningsSummary() },
+  'earnings.getEarningsCharts': { a: () => earnings.getEarningsCharts() },
   'earnings.listSales': { a: () => earnings.listSales({ page: 1 }) },
   'earnings.getSale': {
     a: (c) => earnings.getSale(c.A.order.ref),
