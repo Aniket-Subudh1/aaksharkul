@@ -3336,3 +3336,19 @@ Aniket on 27 Dec, to the plan shown that day (six languages; every saving measur
 **Not done** — nothing. **Assumptions** — none. **Open questions** — none.
 
 **Verification** — in a clean copy with a `.env.local` holding another `EDGE_TICKET_KEY`: 1 failed of 27, the same 403. With the change, in the project folder where that file is: `npm run test:edge` → 27 passed, `npm run test:runner` → 13 passed.
+
+### 2026-12-27 · Before the push that brings M20d · Claude Code
+
+**Created** — nothing. On the laptop, written and not run: a script that puts `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN` into the server's `app.env` (it first checks from the server that the runner takes the key).
+
+**Not done** — The push and the server's two settings, which wait for the owner's word; then `infra/README.md` → Deploying. After it: the owner's walk of M20d §17.
+
+**Assumptions** — none. **Open questions** — M20d Q5.
+
+**Verification** (on the committed code, 27 Dec 2026)
+- `npm run check` → exit 0, 1,339 unit tests. `npm run build` → exit 0.
+- `npm run test:edge` → 27 passed, `npm run test:runner` → 13 passed (after the fix of the entry above).
+- `npm run test:integration` → 768 passed, 1 failed on its time limit while the load proof ran beside it; that file alone → 14 passed, three times.
+- The whole browser suite on a fresh database → 69 passed, 1 failed in 31.3 min: the live class, which needs LiveKit and has none here. Every walk of `ux.spec.ts` passed, the teacher's too, which had failed since 20 Dec.
+- The runner's checks on the image as deployed → "Every check held." (77 lines).
+- Not checked: the live site with the new code (nothing is run against it); a real phone; browsers other than Chromium.
