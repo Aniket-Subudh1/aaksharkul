@@ -3376,3 +3376,15 @@ Aniket on 27 Dec, to "Shall I put the runner's address and key into the main ser
 - `https://aaksharkul.com/api/health` → `"ok":true`, with MongoDB and both Redis up. The sign-in page of the main site and of a school: 200, with their 19 and 20 files all answering; the test page 200; the test service refuses a stranger (403); live classes answer.
 - The runner: `/state` with the key → one bench open, its machine asleep; a request without the key → 404. The trial's Worker → 404 at Cloudflare's own list; its application and images no longer listed.
 - Not checked: GitHub's own run for `2264bc9` (no tool for it on the laptop).
+
+### 2026-12-27 · The map of milestones matches this file · Claude Code
+
+**Created** — changed: `docs/00-START-HERE.md` (§2: M19, M19b, M20, M20b and M20c said "Not started" or "T0 to T7" while each is built and live; each row now says what the table above says is left).
+
+**Not done** — nothing built; no status in this file changed.
+
+**Assumptions** — none.
+
+**Open questions** — none new.
+
+**Verification** — the five rows read beside rows M19 to M20c of the table above; `npx prettier --check docs/00-START-HERE.md docs/PROGRESS.md`.
