@@ -831,9 +831,11 @@ const TABLE: Record<string, Entry> = {
   'checkout.getPayPage': {
     skip: 'the payment page’s: by a sealed link that names one order of one workspace, and shows that order alone (store-orders.test.ts)',
   },
-  'checkout.opensAt': { skip: pure },
   'checkout.refusalFor': {
     skip: 'answers why a page already read in scope cannot be bought by one person (store-checkout.test.ts)',
+  },
+  'checkout.learnerOf': {
+    skip: 'a step of placeOrder: a student by their ID in the workspace in scope, or an account by its e-mail, which no workspace owns (store-checkout.test.ts)',
   },
   'checkout.getCheckout': {
     skip: 'public: the checkout of the page its address names, and only one on sale (store-checkout.test.ts)',
@@ -1230,6 +1232,10 @@ const TABLE: Record<string, Entry> = {
   'test-links.getLinkLanding': { skip: 'a test’s public link: found by its token, any workspace (tests.test.ts)' },
   'users.getPendingSignup': { skip: 'a sign-up’s code, before there is any workspace (signup.test.ts)' },
   'users.getGithubLink': { a: () => users.getGithubLink() },
+  'users.getPhoneSharing': { a: () => users.getPhoneSharing() },
+  'users.sharePhoneHere': {
+    skip: 'the learner’s own tick, on their own membership where they are signed in (store-checkout.test.ts)',
+  },
   'users.changeOwnPassword': { skip: 'changes the viewer’s own account, which no workspace owns (profile.test.ts)' },
   'users.revokeOwnSessions': { skip: 'changes the viewer’s own account, which no workspace owns (profile.test.ts)' },
   'users.unlinkOwnGithub': { skip: 'changes the viewer’s own account, which no workspace owns (profile.test.ts)' },

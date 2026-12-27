@@ -149,11 +149,29 @@ describe('CreateCoupon (STO-07)', () => {
     expect(PlaceOrder.parse({ slug: 'physics-basics', coupon: '', consent: 'on' })).toEqual({
       slug: 'physics-basics',
       consent: true,
+      who: 'me',
+      typed: '',
     });
   });
 });
 
 describe('PlaceOrder and ConfirmPayment (STO-04)', () => {
+  it('asks who will learn only when it is someone else (STO-22)', () => {
+    const order = { slug: 'physics-basics', consent: 'on' };
+    expect(fieldErrors(PlaceOrder.safeParse({ ...order, who: 'other' }))).toEqual({
+      typed: ['Enter their e-mail, or their ID.'],
+    });
+    expect(fieldErrors(PlaceOrder.safeParse({ ...order, who: 'other', typed: '   ' }))).toEqual({
+      typed: ['Enter their e-mail, or their ID.'],
+    });
+    expect(PlaceOrder.parse({ ...order, who: 'other', typed: ' riya@example.test ' })).toMatchObject({
+      who: 'other',
+      typed: 'riya@example.test',
+    });
+    expect(PlaceOrder.safeParse({ ...order, who: 'anyone' }).success).toBe(false);
+    expect(PlaceOrder.safeParse({ ...order, who: 'me', typed: '' }).success).toBe(true);
+  });
+
   it('needs the tick', () => {
     for (const order of [{ slug: 'physics-basics' }, { slug: 'physics-basics', consent: 'off' }]) {
       expect(fieldErrors(PlaceOrder.safeParse(order))).toEqual({ consent: ['Agree to continue.'] });

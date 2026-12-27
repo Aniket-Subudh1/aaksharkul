@@ -1095,6 +1095,27 @@ export function complaintReceivedEmail(mail: Recipient & { number: string; by: s
   };
 }
 
+// M21 (STO-22, J14): someone bought a course, a test or a series for this person. `link` is where it opens, at the
+// workspace's address, where they sign in with their own code or PIN.
+// `name` is empty for an account that has not signed in yet: its name is theirs to give.
+export function giftEmail(mail: Recipient & { giver: string; title: string; school: string }): MailSend {
+  const hello = mail.name ? `Hello ${mail.name},` : 'Hello,';
+  const said = `${mail.giver} gave you ${mail.title}, from ${mail.school}. It is yours to learn from now.`;
+  const how = 'Sign in with this e-mail address: we send you a code, and it opens.';
+  return {
+    to: mail.to,
+    subject: `${mail.giver} gave you ${mail.title}`,
+    text: `${hello}\n\n${said}\n\n${how}\n${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: mail.school,
+      heading: `${mail.title} is yours`,
+      body: paragraph(hello) + paragraph(said) + paragraph(how) + button('Open it', mail.link),
+    }),
+  };
+}
+
 // M21 (STO-21, J13): a report of a page, to the superadmin at once, for the kinds the law counts in hours. `by` is
 // already in words.
 export function reportReceivedEmail(

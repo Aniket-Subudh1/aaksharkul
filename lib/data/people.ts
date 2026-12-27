@@ -183,6 +183,9 @@ export type MemberDetail = MemberRow & {
   courses: Named[];
   courseCount: number;
   self: boolean;
+  // M21 (STO-20, D23): their phone number, where they agreed that this workspace sees it, for whoever holds
+  // `members.contact`; null otherwise.
+  phone: string | null;
   // M21 (STO-17): what they paid for here and still hold, for someone whose time here is paused: they are refunded,
   // or let back in.
   paidFor: string | null;
@@ -199,7 +202,7 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
   await db();
   const [member, user, roles, holding] = await Promise.all([
     Membership.findOne({ userId, candidate: false }).lean(),
-    User.findById(userId, { status: 1, lastLoginAt: 1 }).lean(),
+    User.findById(userId, { status: 1, lastLoginAt: 1, phone: 1 }).lean(),
     roleOptions(viewer.workspace?.modules ?? []),
     holdingOf(userId),
   ]);
@@ -251,6 +254,10 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
     }),
     courseCount,
     self: userId === viewer.id,
+    phone:
+      member.phoneShared && viewer.permissions.has('members.contact') && user.phone
+        ? `+${user.phone.slice(0, 2)} ${user.phone.slice(2, 7)} ${user.phone.slice(7)}`
+        : null,
     paidFor: member.status === 'suspended' ? ((await standingPurchase([userId]))?.title ?? null) : null,
     changeable: changeable && !member.moved,
   };

@@ -8,12 +8,13 @@ import { activeWorkspaceAt, hostSchool } from '@/lib/auth/host';
 import { sealPayLink } from '@/lib/auth/pay-link';
 import type { Viewer } from '@/lib/auth/session';
 import { copyToMemberships } from '@/lib/auth/sign-in';
-import { opensAt, pageOnSale, refusalFor, type Refusal } from '@/lib/data/checkout';
+import { learnerOf, pageOnSale, refusalFor, type Refusal } from '@/lib/data/checkout';
 import { findCoupon } from '@/lib/data/coupons';
 import { createOrder, gatewayOrderFor } from '@/lib/data/orders';
 import { getPlatformSetting, getStoreState } from '@/lib/data/platform-settings';
 import { db } from '@/lib/db';
 import { chargeable, couponDiscount, splitSale } from '@/lib/domain/money';
+import { opensAt } from '@/lib/domain/store';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
@@ -83,7 +84,8 @@ export const checkCoupon = publicAction(CheckCoupon, async ({ workspace, course,
 
 // Places the order and says where to go next: the payment page on the main site, by a sealed link that names this
 // order for half an hour; or, with nothing to pay, the thing itself, already theirs.
-export const placeOrder = action({ input: PlaceOrder, can: 'account' }, async ({ slug, coupon: code }, viewer) => {
+export const placeOrder = action({ input: PlaceOrder, can: 'account' }, async (input, viewer) => {
+  const { slug, coupon: code, who, typed } = input;
   const workspace = await atAddress(viewer);
   await limit('order', viewer.id, 10, HOUR);
   await limit('order-ip', await clientIp(), 30, HOUR);
@@ -91,10 +93,25 @@ export const placeOrder = action({ input: PlaceOrder, can: 'account' }, async ({
   await db();
   const page = await pageOnSale(slug);
   if (!page) throw new AppError('CLOSED', 'This page is no longer on sale.');
-  const now = new Date();
-  const refusal = await refusalFor(page, viewer.id, now);
-  if (refusal) throw REFUSED[refusal](page.item);
   if (!viewer.email) throw new AppError('CONFLICT', 'Sign in with your e-mail to buy.');
+  const now = new Date();
+  // STO-22 (J14): whoever pays may buy it for someone else, by their e-mail or their ID here.
+  const learner = await learnerOf({ id: viewer.id, email: viewer.email }, who, typed);
+  if (!learner) {
+    throw fieldError(
+      'typed',
+      typed.includes('@') ? 'Enter their e-mail in full, or their ID.' : 'No student here has this ID.',
+    );
+  }
+  const refusal = await refusalFor(page, learner.id, now);
+  // Whether an e-mail already has the thing is its owner's to know: they are asked to sign in and see.
+  if (refusal === 'owned' && learner.by !== 'me') {
+    throw fieldError(
+      'typed',
+      learner.by === 'id' ? 'They already have this.' : 'Ask them to sign in: it may already be theirs.',
+    );
+  }
+  if (refusal) throw REFUSED[refusal](page.item);
   const [account, membership, policies, counted, jar] = await Promise.all([
     User.findById(viewer.id, { phone: 1, state: 1 }).lean(),
     Membership.findOne({ userId: viewer.id }, { createdAt: 1 }).lean(),
@@ -108,7 +125,7 @@ export const placeOrder = action({ input: PlaceOrder, can: 'account' }, async ({
   const order = await createOrder({
     page,
     buyer: { id: viewer.id, name: viewer.name, email: viewer.email, state: account.state },
-    learnerId: viewer.id,
+    learnerId: learner.id,
     coupon: counted,
     consent: {
       terms: policies.terms.version,
@@ -119,7 +136,8 @@ export const placeOrder = action({ input: PlaceOrder, can: 'account' }, async ({
     studentSince: membership?.createdAt ?? null,
     now,
   });
-  if (order.status !== 'created') return { next: opensAt(page) };
+  // With nothing to pay it is theirs already: the buyer's own opens; a gift goes back to the checkout, which says so.
+  if (order.status !== 'created') return { next: learner.by === 'me' ? opensAt(page) : `/c/${page.slug}/buy?paid=1` };
   await gatewayOrderFor(order);
   return { next: new URL(`/pay/${await sealPayLink(order.id, workspace.id)}`, env().APP_URL).href };
 });

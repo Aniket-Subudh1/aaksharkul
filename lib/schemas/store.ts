@@ -232,15 +232,25 @@ export const SaveBuyer = z.object({
   state: z.enum(STATE_CODES, 'Choose your State.'),
   sharePhone: z.stringbool().default(false),
 });
-export const SharePhone = z.object({ share: z.stringbool() });
+// An unticked box sends nothing: then it is not shared.
+export const SharePhone = z.object({ share: z.stringbool().default(false) });
 
 const workspaceSlug = z.string().trim().toLowerCase().max(40).regex(SLUG_PATTERN);
 export const CheckCoupon = z.object({ workspace: workspaceSlug, course: pageSlug, coupon: couponCode });
-export const PlaceOrder = z.object({
-  slug: pageSlug,
-  coupon: blankIsMissing(couponCode),
-  consent: z.stringbool({ error: 'Agree to continue.' }).refine((agreed) => agreed, 'Agree to continue.'),
-});
+export const PlaceOrder = z
+  .object({
+    slug: pageSlug,
+    coupon: blankIsMissing(couponCode),
+    consent: z.stringbool({ error: 'Agree to continue.' }).refine((agreed) => agreed, 'Agree to continue.'),
+    // STO-22: who will learn. For someone else, their e-mail, or their ID at the workspace.
+    who: z.enum(['me', 'other']).default('me'),
+    typed: z.string().trim().max(254, most(254)).default(''),
+  })
+  .refine((input) => input.who === 'me' || input.typed !== '', {
+    path: ['typed'],
+    message: 'Enter their e-mail, or their ID.',
+  });
+
 // The sealed link of the payment page, and the three fields the gateway's window hands back.
 export const ConfirmPayment = z.object({
   seal: z.string().min(1).max(1_000),

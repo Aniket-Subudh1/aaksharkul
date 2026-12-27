@@ -2,11 +2,15 @@ import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCoupon, endCoupon, restartCoupon } from '@/app/(app)/earnings/coupons/actions';
 import { checkCoupon, placeOrder, saveBuyer } from '@/app/(public)/school/[workspace]/c/[slug]/buy/actions';
+import { sharePhone } from '@/app/(app)/profile/actions';
 import { GET as go } from '@/app/(public)/(site)/explore/go/[listingId]/route';
 import { arrivalCookie, keepArrival, readArrival, sealArrival } from '@/lib/auth/arrival';
 import { openPayLink, sealPayLink } from '@/lib/auth/pay-link';
 import { signIn } from '@/lib/auth/session';
-import { getCheckout } from '@/lib/data/checkout';
+import { getCheckout, learnerOf } from '@/lib/data/checkout';
+import { getMember } from '@/lib/data/people';
+import { getMyPurchase } from '@/lib/data/purchases';
+import { getPhoneSharing } from '@/lib/data/users';
 import { COUPONS_PAGE, findCoupon, listCoupons } from '@/lib/data/coupons';
 import { fulfilOrder } from '@/lib/data/orders';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
@@ -21,17 +25,21 @@ import { Earning } from '@/lib/models/earning';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Listing } from '@/lib/models/listing';
 import { Membership } from '@/lib/models/membership';
+import { Notification } from '@/lib/models/notification';
 import { Order } from '@/lib/models/order';
 import { PlatformSetting } from '@/lib/models/platform-setting';
+import { Role } from '@/lib/models/role';
 import { TestGrant } from '@/lib/models/test-grant';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
+import { mailQueue } from '@/lib/queue';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { withWorkspace } from '@/lib/tenancy';
 import {
   addressHost,
   form,
   makeCourse,
+  makeIdStudent,
   makeOffering,
   makeUser,
   newId,
@@ -1042,6 +1050,192 @@ describe('fulfilling a paid order (§10.4)', () => {
     const membership = await Membership.findOne({ userId: person._id }).lean();
     expect(membership).toMatchObject({ name: person.name, email: person.email, status: 'active' });
     expect(membership?.roleIds).toHaveLength(1);
+  });
+});
+
+describe('one person pays, another learns (J14, STO-22)', () => {
+  it('finds who will learn by their ID here or their e-mail, and makes an invited account for a new e-mail', async () => {
+    const meera = await buyer();
+    const me = { id: String(meera._id), email: meera.email ?? null };
+    const known = await makeUser();
+    const { user: byId, loginId } = await makeIdStudent();
+    const here = <T>(work: () => Promise<T>) => withWorkspace(TEST_WORKSPACE_ID, work);
+    expect(await here(() => learnerOf(me, 'me', 'whatever is typed'))).toEqual({ id: me.id, by: 'me' });
+    expect(await here(() => learnerOf(me, 'other', ` ${loginId.toLowerCase()} `))).toEqual({
+      id: String(byId._id),
+      by: 'id',
+    });
+    expect(await here(() => learnerOf(me, 'other', 'ZZZ9999'))).toBeNull();
+    // An ID is one workspace's: asked at another, it is nobody's.
+    const other = await createWorkspaceFor(
+      { id: String(owner._id), name: owner.name, email: owner.email },
+      'A shop with its own IDs',
+    );
+    expect(await withWorkspace(other.id, () => learnerOf(me, 'other', loginId))).toBeNull();
+    expect(await here(() => learnerOf(me, 'other', (known.email ?? '').toUpperCase()))).toEqual({
+      id: String(known._id),
+      by: 'email',
+    });
+    // Their own e-mail is themselves; half an e-mail is nobody.
+    expect(await here(() => learnerOf(me, 'other', meera.email ?? ''))).toEqual({ id: me.id, by: 'me' });
+    expect(await here(() => learnerOf(me, 'other', 'riya@gmail'))).toBeNull();
+    const fresh = `gift${Date.now()}@example.test`;
+    const made = await here(() => learnerOf(me, 'other', fresh));
+    expect(made?.by).toBe('email');
+    expect(await User.findById(made?.id).lean()).toMatchObject({
+      email: fresh,
+      status: 'invited',
+      name: fresh.split('@')[0],
+    });
+    // Asked again, the same account: nothing is made twice.
+    expect(await here(() => learnerOf(me, 'other', fresh))).toEqual(made);
+    expect(await User.countDocuments({ email: fresh })).toBe(1);
+  });
+
+  it('gives what was bought to the other person, who is told, and keeps the receipt with the buyer', async () => {
+    const page = await onSale();
+    const riya = await makeUser();
+    const meera = await buyer();
+    expect(await pay(page, { who: 'other' })).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { typed: ['Enter their e-mail, or their ID.'] },
+    });
+    expect(await pay(page, { who: 'other', typed: 'ZZZ9999' })).toMatchObject({
+      fieldErrors: { typed: ['No student here has this ID.'] },
+    });
+    expect(await pay(page, { who: 'other', typed: 'riya@gmail' })).toMatchObject({
+      fieldErrors: { typed: ['Enter their e-mail in full, or their ID.'] },
+    });
+    expect(await orderOf(meera._id, page.id)).toHaveLength(0);
+
+    expect(await pay(page, { who: 'other', typed: riya.email ?? '' })).toMatchObject({ ok: true });
+    const [order] = await orderOf(meera._id, page.id);
+    expect(order).toMatchObject({
+      buyerId: meera._id,
+      learnerId: riya._id,
+      buyer: { name: meera.name, email: meera.email },
+    });
+    await Order.updateOne({ _id: order?._id }, { $set: { status: 'paid', paidAt: new Date() } });
+    expect(await fulfilOrder(String(order?._id), new Date())).toBe('fulfilled');
+    // The course is the other person's; the buyer is in nothing.
+    expect(await Enrollment.findOne({ offeringId: page.offeringId, studentId: riya._id }).lean()).toMatchObject({
+      status: 'active',
+      source: 'checkout',
+    });
+    expect(await Enrollment.exists({ offeringId: page.offeringId, studentId: meera._id })).toBeNull();
+    const notice = await Notification.findOne({ userId: riya._id, kind: 'course.enrolled' }).lean();
+    expect(notice).toMatchObject({
+      title: `${meera.name} gave you ${order?.title ?? ''}`,
+      href: `/courses/${page.offeringId}`,
+    });
+    const mail = await mailQueue().getJob(`mail-gift-${String(order?._id)}`);
+    expect(mail?.data).toMatchObject({
+      to: riya.email,
+      subject: `${meera.name} gave you ${order?.title ?? ''}`,
+      text: expect.stringContaining(`/courses/${page.offeringId}`),
+    });
+    expect(mail?.data).toMatchObject({ text: expect.stringContaining(`Hello ${riya.name},`) });
+    expect(await Notification.exists({ userId: meera._id, kind: 'course.enrolled' })).toBeNull();
+    // The receipt is the buyer's, who does not learn from it; the other person's purchases do not hold it.
+    expect(await getMyPurchase(String(meera._id), order?.ref ?? '', new Date())).toMatchObject({ learns: false });
+    expect(await getMyPurchase(String(riya._id), order?.ref ?? '', new Date())).toBeNull();
+    // The checkout tells the buyer it is theirs now, and that it was for someone else.
+    const checkout = await getCheckout(slug, page.slug);
+    expect(checkout.order).toMatchObject({ status: 'fulfilled', gift: true });
+    expect(checkout.state).toBe('open');
+
+    // For whoever already has it: said plainly of an ID, and only hinted at of an e-mail.
+    const { user: withId, loginId } = await makeIdStudent();
+    await Enrollment.create({ offeringId: page.offeringId, studentId: withId._id });
+    expect(await pay(page, { who: 'other', typed: loginId })).toMatchObject({
+      fieldErrors: { typed: ['They already have this.'] },
+    });
+    expect(await pay(page, { who: 'other', typed: riya.email ?? '' })).toMatchObject({
+      fieldErrors: { typed: ['Ask them to sign in: it may already be theirs.'] },
+    });
+    // Whoever has it themselves may still buy it for someone else.
+    await Enrollment.create({ offeringId: page.offeringId, studentId: meera._id });
+    expect(await pay(page)).toMatchObject({ code: 'CONFLICT' });
+    expect(await pay(page, { who: 'other', typed: `new${Date.now()}@example.test` })).toMatchObject({ ok: true });
+  });
+
+  it('gives a free one at once and says so at the checkout; a student with no e-mail is told by a notice alone', async () => {
+    const page = await onSale({ price: 0 });
+    const meera = await buyer();
+    const { user: riya, loginId } = await makeIdStudent();
+    expect(await pay(page, { who: 'other', typed: loginId })).toEqual({
+      ok: true,
+      data: { next: `/c/${page.slug}/buy?paid=1` },
+    });
+    const [order] = await orderOf(meera._id, page.id);
+    expect(order).toMatchObject({ learnerId: riya._id, amount: 0, status: 'fulfilled' });
+    expect(await Enrollment.exists({ offeringId: page.offeringId, studentId: riya._id })).not.toBeNull();
+    expect(await Notification.findOne({ userId: riya._id, kind: 'course.enrolled' }).lean()).toMatchObject({
+      title: `${meera.name} gave you ${order?.title ?? ''}`,
+    });
+    expect(await mailQueue().getJob(`mail-gift-${String(order?._id)}`)).toBeUndefined();
+    // An e-mail nobody has signed in with yet: the letter greets no made-up name.
+    const fresh = `gift.free${Date.now()}@example.test`;
+    expect(await pay(page, { who: 'other', typed: fresh })).toMatchObject({ ok: true });
+    const [, second] = await orderOf(meera._id, page.id);
+    const letter = await mailQueue().getJob(`mail-gift-${String(second?._id)}`);
+    expect(letter?.data).toMatchObject({ to: fresh, text: expect.stringMatching(/^Hello,\n/) });
+  });
+
+  it('tells nobody of a gift when someone buys for themselves', async () => {
+    const page = await onSale();
+    const person = await buyer();
+    expect(await pay(page)).toMatchObject({ ok: true });
+    const [order] = await orderOf(person._id, page.id);
+    expect(String(order?.learnerId)).toBe(String(person._id));
+    await Order.updateOne({ _id: order?._id }, { $set: { status: 'paid', paidAt: new Date() } });
+    await fulfilOrder(String(order?._id), new Date());
+    expect(await mailQueue().getJob(`mail-gift-${String(order?._id)}`)).toBeUndefined();
+    expect(await Notification.exists({ userId: person._id, title: /gave you/ })).toBeNull();
+    expect((await getCheckout(slug, page.slug)).order).toMatchObject({ status: 'fulfilled', gift: false });
+  });
+});
+
+describe('sharing the phone number (STO-20, D23)', () => {
+  it('is the student’s own tick, off at first, and shows the number only to whoever may see it', async () => {
+    const riya = await buyer({ phone: '919876543210', state: 'OD' });
+    const read = () => withWorkspace(TEST_WORKSPACE_ID, () => getMember(String(riya._id)));
+    const owner = await makeUser({ presets: ['owner'] });
+    const teacher = await makeUser({ presets: ['teacher'] });
+    await signInAs(owner);
+    expect((await read())?.phone).toBeNull();
+
+    await signInAtAddress(riya, slug);
+    expect(await getPhoneSharing()).toMatchObject({ ending: '3210', shared: false });
+    expect(await sharePhone(form({ share: 'true' }))).toEqual({ ok: true, data: undefined });
+    expect(await getPhoneSharing()).toMatchObject({ shared: true });
+    expect((await Membership.findOne({ userId: riya._id }).lean())?.phoneShared).toBe(true);
+    // Whoever holds `members.contact` sees it; a teacher, who does not, sees none.
+    await signInAs(owner);
+    expect((await read())?.phone).toBe('+91 98765 43210');
+    await signInAs(teacher);
+    await expect(read()).rejects.toMatchObject({ digest: expect.stringMatching(/^NEXT_/) });
+    // Someone who sees the people here, but was not given their numbers, sees none either.
+    const desk = await makeUser({ presets: ['teacher'] });
+    const role = await Role.create({
+      name: `Front desk ${Date.now()}`,
+      description: 'Sees who is here',
+      permissions: ['members.view'],
+      createdBy: desk._id,
+    });
+    await Membership.updateOne({ userId: desk._id }, { $set: { roleIds: [role._id] } });
+    await signInAs(desk);
+    expect(await read()).toMatchObject({ name: riya.name, phone: null });
+    // Unticked, it is hidden again. The tick is a learner's at an address: whoever works here, with a number on
+    // their account, is asked nothing.
+    await signInAtAddress(riya, slug);
+    expect(await sharePhone(form({}))).toMatchObject({ ok: true });
+    await User.updateOne({ _id: owner._id }, { $set: { phone: '919812345678' } });
+    await signInAs(owner);
+    expect((await read())?.phone).toBeNull();
+    expect(await getPhoneSharing()).toBeNull();
+    expect(await sharePhone(form({ share: 'true' }))).toMatchObject({ code: 'NOT_FOUND' });
+    expect((await Membership.findOne({ userId: riya._id }).lean())?.phoneShared).toBe(false);
   });
 });
 

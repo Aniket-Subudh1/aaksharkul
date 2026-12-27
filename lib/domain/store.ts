@@ -118,6 +118,12 @@ export function saleDescription(item: SaleItem, title: string, workspace: string
   return `${SOLD_AS[item]}: ${title}, by ${workspace}`;
 }
 
+// Where what was bought opens for its learner, in the workspace it was bought from.
+export function opensAt(bought: { item: SaleItem; itemId: string; offeringId: string | null }): string {
+  if (bought.item === 'course') return `/courses/${bought.offeringId ?? ''}`;
+  return bought.item === 'series' ? `/tests/series/${bought.itemId}` : `/tests/${bought.itemId}`;
+}
+
 // STO-10: why a workspace gets no payout in this run, or null when it gets one: nothing is due, it has given no bank
 // account, or its account changed too lately. What is due may be below zero after a refund; it waits for later sales.
 export type PayoutBlock = 'nothing' | 'no_account' | 'held';

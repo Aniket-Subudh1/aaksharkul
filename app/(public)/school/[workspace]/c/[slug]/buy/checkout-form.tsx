@@ -21,6 +21,7 @@ export function CheckoutForm({
   workspace,
   page,
   gst,
+  owned,
   buyer,
   states,
   legal,
@@ -29,6 +30,8 @@ export function CheckoutForm({
   workspace: { slug: string; name: string };
   page: { id: string; slug: string; title: string; cover: boolean; price: number; refundNote: string | null };
   gst: number;
+  // The buyer already has it: it can only be bought for someone else (STO-22).
+  owned: { word: string; opens: string } | null;
   buyer: { name: string; phone: string; state: string; phoneShared: boolean };
   states: readonly (readonly [string, string])[];
   legal: { terms: string; refunds: string };
@@ -40,6 +43,7 @@ export function CheckoutForm({
   const [typed, setTyped] = useState('');
   const [wrong, setWrong] = useState('');
   const [checking, check] = useTransition();
+  const [gift, setGift] = useState(owned !== null);
   const apply = () =>
     check(async () => {
       const counted = await checkCoupon({ workspace: workspace.slug, course: page.slug, coupon: typed });
@@ -67,6 +71,36 @@ export function CheckoutForm({
         >
           <input type="hidden" name="slug" value={page.slug} />
           <input type="hidden" name="coupon" value={coupon?.code ?? ''} />
+          {owned ? (
+            <p className="bg-brand-soft rounded-xl px-4 py-3 text-[0.9375rem]">
+              You already have this {owned.word}.{' '}
+              <a href={owned.opens} className="text-brand-ink font-medium underline underline-offset-2">
+                Open it
+              </a>
+              , or buy it for someone else.
+              <input type="hidden" name="who" value="other" />
+            </p>
+          ) : (
+            <label className="flex min-h-6 items-start gap-2.5 text-[0.9375rem]">
+              <Checkbox
+                name="who"
+                value="other"
+                checked={gift}
+                onCheckedChange={(ticked) => setGift(ticked === true)}
+                className="mt-0.5"
+              />
+              <span>This is for someone else</span>
+            </label>
+          )}
+          {gift && (
+            <Field
+              name="typed"
+              label="Their e-mail, or their ID"
+              hint="It becomes theirs. Any refund comes back to you."
+            >
+              <Input name="typed" required maxLength={254} autoComplete="off" spellCheck={false} />
+            </Field>
+          )}
           <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
             <Field name="name" label="Your name">
               <Input name="name" required maxLength={120} autoComplete="name" defaultValue={buyer.name} />

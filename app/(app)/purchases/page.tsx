@@ -220,8 +220,8 @@ export default async function PurchasesPage({ searchParams }: PageProps<'/purcha
                   >
                     <input type="hidden" name="ref" value={shown.ref} />
                     <p className="text-[0.9375rem] leading-relaxed">
-                      You lose access to the {WORD[shown.item]} now. The money goes back to how you paid, in 5 to 7
-                      working days. This cannot be undone.
+                      {shown.learns ? 'You lose' : 'Whoever you bought it for loses'} access to the {WORD[shown.item]}{' '}
+                      now. The money goes back to how you paid, in 5 to 7 working days. This cannot be undone.
                     </p>
                   </FormDialog>
                 </>
@@ -256,12 +256,17 @@ export default async function PurchasesPage({ searchParams }: PageProps<'/purcha
               Refunded{shown.refundedAt ? ` on ${formatDate(shown.refundedAt)}` : ''}.
             </p>
           )}
-          {shown.status === 'paid' && (
+          {shown.status === 'paid' && !shown.learns && (
+            <p className="border-border/70 border-t pt-4 text-[0.9375rem]">
+              You bought this for someone else. It opens with their own sign-in, and the rating is theirs to give.
+            </p>
+          )}
+          {shown.status === 'paid' && shown.learns && (
             <div className="border-border/70 flex flex-wrap gap-2 border-t pt-4">
               <Button asChild>
                 <a href={shown.opens}>Open {WORD[shown.item]}</a>
               </Button>
-              {shown.learns && shown.review?.status !== 'hidden' && (
+              {shown.review?.status !== 'hidden' && (
                 <RateCourse
                   orderRef={shown.ref}
                   title={shown.title}

@@ -8,6 +8,7 @@ import { AppError } from '@/lib/errors';
 import { maskEmail } from '@/lib/domain/test-links';
 import { githubConfigured } from '@/lib/integrations/github';
 import { Otp } from '@/lib/models/otp';
+import { Membership } from '@/lib/models/membership';
 import { User } from '@/lib/models/user';
 
 // M19 (WSP-01, J1): a sign-up waiting for its code, for the page's second step. The address is half hidden, as anyone
@@ -27,6 +28,27 @@ export async function getGithubLink(): Promise<GithubLink> {
   await db();
   const user = await User.findById(viewer.id, { github: 1 }).lean();
   return { ready: githubConfigured(), login: user?.github?.login ?? null, linkedAt: user?.github?.linkedAt ?? null };
+}
+
+// M21 (STO-20, D23): for a learner at a workspace's address who gave a phone number: its last four digits, and
+// whether this workspace may see it. Null for anyone else, and for an account with no number.
+export async function getPhoneSharing(): Promise<{ ending: string; shared: boolean; school: string } | null> {
+  const viewer = await requireViewer('account');
+  if (!viewer.learner || !viewer.workspace) return null;
+  await db();
+  const [user, membership] = await Promise.all([
+    User.findById(viewer.id, { phone: 1 }).lean(),
+    Membership.findOne({ userId: viewer.id }, { phoneShared: 1 }).lean(),
+  ]);
+  if (!user?.phone || !membership) return null;
+  return { ending: user.phone.slice(-4), shared: membership.phoneShared, school: viewer.workspace.name };
+}
+
+// The learner's own tick: whether the workspace they are at may see their phone number. Off until they say so.
+export async function sharePhoneHere(viewer: Viewer, share: boolean): Promise<void> {
+  if (!viewer.learner || !viewer.workspace) throw new AppError('NOT_FOUND', 'Open this at your school’s address.');
+  await db();
+  await Membership.updateOne({ userId: viewer.id }, { $set: { phoneShared: share } });
 }
 
 // The account's own writes, from the Profile page and (M16, MOB-01) the mobile app. Callers pass the signed-in

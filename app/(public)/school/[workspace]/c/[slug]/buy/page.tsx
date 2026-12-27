@@ -86,18 +86,32 @@ async function Checkout({ params, searchParams }: PageProps<'/school/[workspace]
       </Message>
     );
   }
-  if (checkout.state === 'owned') {
-    return paid !== undefined && order?.status === 'fulfilled' ? (
-      <Message title={`You’re in. ${page.title} is ready.`} action={open('Start learning')}>
-        {page.pricing === 'paid' && `Your receipt and GST invoice are on their way to ${buyer.email}.`}
-      </Message>
-    ) : (
-      <Message title={`You already have this ${word}`} action={open(`Open ${word}`)}>
-        It is in your learning, at {checkout.workspace.name}.
+  // STO-22 (J14): bought for someone else, it is theirs, and the buyer is told so here.
+  if (paid !== undefined && order?.status === 'fulfilled' && order.gift) {
+    return (
+      <Message
+        title={`Done. ${page.title} is theirs now.`}
+        action={
+          <Button asChild variant="outline" className="h-11 rounded-full px-5.5 text-[0.9375rem]">
+            <Link href="/purchases">See your purchases</Link>
+          </Button>
+        }
+      >
+        We have told them who gave it and how to open it.
+        {page.pricing === 'paid' && ` Your receipt and GST invoice are on their way to ${buyer.email}.`}
       </Message>
     );
   }
-  if (checkout.state !== 'open') {
+  if (checkout.state === 'owned' && paid !== undefined && order?.status === 'fulfilled') {
+    return (
+      <Message title={`You’re in. ${page.title} is ready.`} action={open('Start learning')}>
+        {page.pricing === 'paid' && `Your receipt and GST invoice are on their way to ${buyer.email}.`}
+      </Message>
+    );
+  }
+  // Whoever already has it may still buy it for someone else: the form opens with that chosen.
+  const owned = checkout.state === 'owned';
+  if (checkout.state !== 'open' && !owned) {
     return (
       <>
         {back}
@@ -124,7 +138,7 @@ async function Checkout({ params, searchParams }: PageProps<'/school/[workspace]
             <li
               key={step}
               aria-current={i === 1 ? 'step' : undefined}
-              className="aria-[current=step]:text-foreground [&:not(:last-child)]:after:bg-border flex items-center gap-2 aria-[current=step]:font-semibold [&:not(:last-child)]:after:ml-0.5 [&:not(:last-child)]:after:h-px [&:not(:last-child)]:after:w-6 [&:not(:last-child)]:after:content-[''] sm:[&:not(:last-child)]:after:w-9"
+              className="aria-[current=step]:text-foreground [&:not(:last-child)]:after:bg-border flex items-center gap-2 aria-[current=step]:font-semibold [&:not(:last-child)]:after:ml-0.5 [&:not(:last-child)]:after:h-px [&:not(:last-child)]:after:w-3 [&:not(:last-child)]:after:content-[''] sm:[&:not(:last-child)]:after:w-9"
             >
               <span
                 className={
@@ -163,6 +177,7 @@ async function Checkout({ params, searchParams }: PageProps<'/school/[workspace]
               : 'You can ask for your money back until you start the first test.',
         }}
         gst={checkout.gst}
+        owned={owned ? { word, opens: checkout.opens } : null}
         buyer={{
           name: buyer.name,
           phone: buyer.phone?.replace(/^91/, '') ?? '',

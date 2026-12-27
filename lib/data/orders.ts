@@ -2,24 +2,28 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import { writeAudit } from '@/lib/audit';
+import { workspaceUrl } from '@/lib/auth/address';
 import { cacheTags, expireTags } from '@/lib/cache-tags';
 import type { OnSale } from '@/lib/data/checkout';
+import { notify } from '@/lib/data/notify';
 import { readPlatformSetting } from '@/lib/data/platform-rules';
 import { hideReviewOf } from '@/lib/data/ratings';
 import { db } from '@/lib/db';
+import { giftEmail } from '@/lib/domain/email-templates';
 import { chargeable, couponDiscount, GST_BPS, splitSale, sumPaise } from '@/lib/domain/money';
 import {
   accessFrom,
   accessUntil,
   feeBpsOf,
   needsReview,
+  opensAt,
   ORDER_MOVES,
   placedAs,
   refundableUntil,
   refundBy,
   refundLine,
-  saleSource,
   type RefundRefusal,
+  saleSource,
 } from '@/lib/domain/store';
 import { codeFromBytes } from '@/lib/domain/test-files';
 import { AppError } from '@/lib/errors';
@@ -43,7 +47,8 @@ import { Submission } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
-import { queueFulfil, queueInvoice, queueRefund } from '@/lib/queue';
+import { Workspace } from '@/lib/models/workspace';
+import { mailQueue, queueFulfil, queueInvoice, queueRefund } from '@/lib/queue';
 import type { Refunder, SaleItem, StateCode } from '@/lib/schemas/store';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
@@ -215,7 +220,7 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<'fulfille
   }
   const [student, learner, rules] = await Promise.all([
     Role.findOne({ preset: 'student' }, { _id: 1 }).lean(),
-    User.findById(learnerId, { name: 1, email: 1 }).lean(),
+    User.findById(learnerId, { name: 1, email: 1, status: 1 }).lean(),
     readPlatformSetting('rules'),
   ]);
   if (!student || !learner) throw new AppError('INTERNAL', 'This workspace cannot take students right now.');
@@ -284,6 +289,27 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<'fulfille
     );
   });
   if (!given) return 'unchanged';
+  // STO-22 (J14): bought for someone else, they are told who gave it and where it opens.
+  if (!order.buyerId.equals(learnerId)) {
+    const path = opensAt({ item: order.item, itemId: String(order.itemId), offeringId });
+    const title = `${order.buyer.name} gave you ${order.title}`;
+    await notify([learnerId], { kind: order.item === 'course' ? 'course.enrolled' : 'test.given', title, href: path });
+    const workspace = await Workspace.findById(await workspaceInScope(), { name: 1, slug: 1 }).lean();
+    if (learner.email && workspace) {
+      await mailQueue().add(
+        'send',
+        giftEmail({
+          to: learner.email,
+          name: learner.status === 'invited' ? '' : learner.name,
+          giver: order.buyer.name,
+          title: order.title,
+          school: workspace.name,
+          link: workspaceUrl(workspace.slug, path),
+        }),
+        { jobId: `mail-gift-${orderId}` },
+      );
+    }
+  }
   // The invoice and the receipt follow in a job; nothing was paid for a free order, so it has neither.
   if (order.amount > 0) await queueInvoice(orderId, 'invoice');
   if (offeringId) await expireTags([cacheTags.classroom(offeringId)]);

@@ -7,7 +7,8 @@ import { getViewer } from '@/lib/auth/session';
 import { getStoreState } from '@/lib/data/platform-settings';
 import { db } from '@/lib/db';
 import { splitSale } from '@/lib/domain/money';
-import { accessFrom } from '@/lib/domain/store';
+import { accessFrom, opensAt } from '@/lib/domain/store';
+import { cleanLoginId } from '@/lib/domain/student-id';
 import { istDayKey } from '@/lib/domain/time';
 import { checkoutOptions } from '@/lib/integrations/payments';
 import type { CheckoutOptions } from '@/lib/integrations/payments-browser';
@@ -18,6 +19,7 @@ import { Order } from '@/lib/models/order';
 import { TestGrant } from '@/lib/models/test-grant';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
+import { Email } from '@/lib/schemas/auth';
 import type { Access, OrderStatus, Pricing, SaleItem, StateCode } from '@/lib/schemas/store';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
@@ -60,12 +62,6 @@ export async function pageOnSale(slug: string): Promise<OnSale | null> {
   );
 }
 
-// Where what was bought opens for its learner.
-export function opensAt(page: Pick<OnSale, 'item' | 'itemId' | 'offeringId'>): string {
-  if (page.item === 'course') return `/courses/${page.offeringId ?? ''}`;
-  return page.item === 'series' ? `/tests/series/${page.itemId}` : `/tests/${page.itemId}`;
-}
-
 // Why a page cannot be bought by this person now, or null when it can: its last day has passed, they have it and it
 // is still open to them, or its run has no seat left.
 export type Refusal = 'ended' | 'owned' | 'full';
@@ -87,6 +83,31 @@ export async function refusalFor(page: OnSale, learnerId: string, now: Date): Pr
   return null;
 }
 
+// STO-22 (§10.12): who will learn from what is bought. `me`: the buyer. For someone else, what was typed is an ID, and
+// then the member of this workspace who signs in with it, or an e-mail, and then that account, made as an invited one
+// if nobody has it yet (the purchase makes them a student here when it is given). Nothing tells the buyer whether an
+// e-mail had an account. Null for an ID nobody here has, and for what is neither.
+export async function learnerOf(
+  buyer: { id: string; email: string | null },
+  who: 'me' | 'other',
+  typed: string,
+): Promise<{ id: string; by: 'me' | 'id' | 'email' } | null> {
+  if (who === 'me') return { id: buyer.id, by: 'me' };
+  await db();
+  if (typed.includes('@')) {
+    const email = Email.safeParse(typed);
+    if (!email.success) return null;
+    if (email.data === buyer.email) return { id: buyer.id, by: 'me' };
+    const account =
+      (await User.findOne({ email: email.data }, { _id: 1 }).lean()) ??
+      (await User.create({ name: email.data.split('@')[0], email: email.data, status: 'invited' }));
+    return { id: String(account._id), by: 'email' };
+  }
+  const loginId = cleanLoginId(typed);
+  const member = loginId ? await Membership.findOne({ loginId }, { userId: 1 }).lean() : null;
+  return member && { id: String(member.userId), by: 'id' };
+}
+
 export type Checkout = {
   state: 'open' | 'closed' | Refusal;
   workspace: { id: string; slug: string; name: string };
@@ -102,7 +123,8 @@ export type Checkout = {
     phoneShared: boolean;
   } | null;
   // Their newest order of this page, if any: a return from paying reads how it stands (J2 step 7).
-  order: { ref: string; status: OrderStatus; problem: string | null } | null;
+  // `gift`: bought for someone else to learn from (STO-22).
+  order: { ref: string; status: OrderStatus; problem: string | null; gift: boolean } | null;
   opens: string;
 };
 
@@ -122,7 +144,7 @@ export async function getCheckout(workspaceSlug: string, pageSlug: string): Prom
       here && Membership.findOne({ userId: here.id }, { phoneShared: 1 }).lean(),
       here && refusalFor(page, here.id, new Date()),
       here &&
-        Order.findOne({ buyerId: here.id, listingId: page.id }, { ref: 1, status: 1, problem: 1 })
+        Order.findOne({ buyerId: here.id, listingId: page.id }, { ref: 1, status: 1, problem: 1, learnerId: 1 })
           .sort({ _id: -1 })
           .lean(),
     ]);
@@ -138,7 +160,12 @@ export async function getCheckout(workspaceSlug: string, pageSlug: string): Prom
         state: account?.state ?? null,
         phoneShared: membership?.phoneShared ?? false,
       },
-      order: order && { ref: order.ref, status: order.status, problem: order.problem ?? null },
+      order: order && {
+        ref: order.ref,
+        status: order.status,
+        problem: order.problem ?? null,
+        gift: here !== null && String(order.learnerId) !== here.id,
+      },
       opens: opensAt(page),
     };
   });

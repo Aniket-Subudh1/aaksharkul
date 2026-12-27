@@ -22,6 +22,7 @@ import {
   schoolLook,
   signupCodeEmail,
   deviceCodeEmail,
+  giftEmail,
   studentInvitationEmail,
   testGivenEmail,
 } from '@/lib/domain/email-templates';
@@ -485,6 +486,35 @@ describe('testGivenEmail (M20b)', () => {
     expect(mail.html).toContain('Riya &#60;Das&#62;');
     expect(mail.html).not.toContain('<Das>');
     expect(mail.html).toContain('href="http://localhost:3000/legal/contact"');
+  });
+
+  it('tells whoever a thing was bought for who gave it, and how to open it', () => {
+    const mail = giftEmail({
+      to: 'riya@example.org',
+      name: 'riya',
+      giver: 'Meera <Das>',
+      title: 'Physics Basics',
+      school: 'Asha’s Physics Classes',
+      link: 'http://asha.localhost:3000/courses/abc',
+    });
+    expect(mail.subject).toBe('Meera <Das> gave you Physics Basics');
+    expect(mail.text).toContain('Meera <Das> gave you Physics Basics, from Asha’s Physics Classes.');
+    expect(mail.text).toContain('Sign in with this e-mail address: we send you a code');
+    expect(mail.html).toContain('Meera &#60;Das&#62; gave you Physics Basics');
+    expect(mail.html).not.toContain('<Das>');
+    expect(mail.html).toContain('href="http://asha.localhost:3000/courses/abc"');
+    expect(mail.text.startsWith('Hello riya,\n')).toBe(true);
+    // Someone who has not signed in yet has given no name: nothing is made up for them.
+    const unnamed = giftEmail({
+      to: 'new@example.org',
+      name: '',
+      giver: 'Meera',
+      title: 'T',
+      school: 'S',
+      link: 'http://x/y',
+    });
+    expect(unnamed.text.startsWith('Hello,\n')).toBe(true);
+    expect(unnamed.html).toContain('>Hello,<');
   });
 
   it('tells the superadmin of a report with its time, and the owner what was taken out of sight and why', () => {

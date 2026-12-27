@@ -73,6 +73,8 @@ export async function MemberPanel({
       <Block title="Signing in" action={moves && <MoveEmail person={person} />}>
         <Fact label={person.email ? 'E-mail' : 'ID'}>{person.email ?? person.loginId}</Fact>
         {person.email && person.loginId && <Fact label="ID">{person.loginId}</Fact>}
+        {/* M21 (D23): only where the student agreed, and only for whoever may see it. */}
+        {person.phone && <Fact label="Phone">{person.phone}</Fact>}
         {person.moveTo && <Fact label="Asked to confirm">{person.moveTo}</Fact>}
         {person.movedTo && <Fact label="Moved to">{person.movedTo}</Fact>}
         <Fact label="Last signed in">{person.lastLoginAt ? formatDateTime(person.lastLoginAt) : 'Not yet'}</Fact>

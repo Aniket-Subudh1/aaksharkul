@@ -7,12 +7,13 @@ import { action } from '@/lib/action';
 import { confirmEmailChange, startEmailChange } from '@/lib/auth/email-change';
 import { keepSession, signIn, signOut } from '@/lib/auth/session';
 import { createToken } from '@/lib/auth/tokens';
-import { changeOwnPassword, revokeOwnSessions, unlinkOwnGithub } from '@/lib/data/users';
+import { changeOwnPassword, revokeOwnSessions, sharePhoneHere, unlinkOwnGithub } from '@/lib/data/users';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { githubConfigured, oauthAuthorizeUrl } from '@/lib/integrations/github';
 import { User } from '@/lib/models/user';
 import { ChangePasswordInput, ConfirmEmailChangeInput, StartEmailChangeInput } from '@/lib/schemas/auth';
+import { SharePhone } from '@/lib/schemas/store';
 
 export const changePassword = action(
   { input: ChangePasswordInput, can: 'account' },
@@ -54,5 +55,11 @@ export const startGithubLink = action({ input: z.object({}), can: 'account' }, a
 
 export const unlinkGithub = action({ input: z.object({}), can: 'account' }, async (_input, viewer) => {
   await unlinkOwnGithub(viewer);
+  refresh();
+});
+
+// M21 (STO-20, D23): a learner says whether the workspace whose address they are at may see their phone number.
+export const sharePhone = action({ input: SharePhone, can: 'account' }, async ({ share }, viewer) => {
+  await sharePhoneHere(viewer, share);
   refresh();
 });

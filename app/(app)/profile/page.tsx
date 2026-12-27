@@ -7,6 +7,7 @@ import {
   askEmailChange,
   changePassword,
   confirmOwnEmail,
+  sharePhone,
   signOutEverywhere,
   startGithubLink,
   unlinkGithub,
@@ -20,10 +21,11 @@ import { Section } from '@/components/section';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { emailEditOf, pendingEmailChange, type EmailEdit } from '@/lib/auth/email-change';
 import { requireViewer } from '@/lib/auth/session';
-import { getGithubLink } from '@/lib/data/users';
+import { getGithubLink, getPhoneSharing } from '@/lib/data/users';
 import { formatDate, initials } from '@/lib/format';
 import { contactOf } from '@/lib/domain/student-id';
 import { objectId } from '@/lib/schemas/common';
@@ -56,10 +58,12 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
   const viewer = await requireViewer('account');
   const { github: result, change } = Search.parse(await searchParams);
   // A student's commits in a project repository count as theirs once GitHub is linked.
-  const [github, emailEdit, pending] = await Promise.all([
+  const [github, emailEdit, pending, phone] = await Promise.all([
     viewer.membership?.presets.includes('student') ? getGithubLink() : null,
     emailEditOf(viewer),
     change ? pendingEmailChange(viewer, change) : null,
+    // M21 (STO-20, D23): at a workspace's address, whether it may see the number its student gave when buying.
+    getPhoneSharing(),
   ]);
   return (
     <>
@@ -125,6 +129,39 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
             )}
             <p className="text-muted-foreground text-xs">
               “Link GitHub account” takes you to GitHub to confirm, then back here. We read only your username and id.
+            </p>
+          </Section>
+        )}
+
+        {phone && (
+          <Section
+            icon={<PageIcon name="profile" className="size-8" />}
+            title="Phone number"
+            description={`Ending ${phone.ending}. It is shown faintly on the videos you watch, so they cannot be shared.`}
+            action={
+              <FormDialog
+                trigger={
+                  <Button variant="outline" size="sm">
+                    Edit
+                  </Button>
+                }
+                title="Phone number"
+                description={`Ending ${phone.ending}. Whether ${phone.school} sees it is yours to say.`}
+                action={sharePhone}
+                submitLabel="Save changes"
+                successMessage="Saved."
+              >
+                <label className="flex items-start gap-3 text-[0.9375rem]">
+                  <Checkbox name="share" value="true" defaultChecked={phone.shared} className="mt-0.5" />
+                  {phone.school} can see my phone number
+                </label>
+              </FormDialog>
+            }
+          >
+            <p className="text-[0.9375rem]">
+              {phone.shared
+                ? `${phone.school} can see your number, so they can reach you.`
+                : `${phone.school} cannot see your number.`}
             </p>
           </Section>
         )}

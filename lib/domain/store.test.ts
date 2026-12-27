@@ -13,6 +13,7 @@ import {
   shareSources,
   shareWeeks,
   saleDescription,
+  opensAt,
   couponEnd,
   couponState,
   canRefund,
@@ -469,6 +470,12 @@ describe('documentAmounts and saleDescription (STO-06)', () => {
     );
     expect(saleDescription('test', 'Electrostatics', 'Asha’s')).toBe('Online test: Electrostatics, by Asha’s');
     expect(saleDescription('series', 'NEET 2027', 'Meera’s')).toBe('Online test series: NEET 2027, by Meera’s');
+  });
+
+  it('opens a course at its run, a test and a series at their own pages', () => {
+    expect(opensAt({ item: 'course', itemId: 'c1', offeringId: 'run1' })).toBe('/courses/run1');
+    expect(opensAt({ item: 'test', itemId: 't1', offeringId: null })).toBe('/tests/t1');
+    expect(opensAt({ item: 'series', itemId: 's1', offeringId: null })).toBe('/tests/series/s1');
   });
 });
 
