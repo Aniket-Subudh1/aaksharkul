@@ -29,7 +29,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
-| M20d The code runner | Not started | Planned 19 Dec 2026 (D31). Independent of M20b and M20c. Its T0 is a trial on Cloudflare that decides whether the rest is built; T0 waits for M20d Q1 and Q2 |
+| M20d The code runner | In progress | The owner's yes on 27 Dec 2026 to the plan in six languages. T0 (the trial on Cloudflare) and T1 (the rules) done that day; T2 the image, T3 the service, T4 our side, T5 deploy and proof follow |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
@@ -99,7 +99,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20c Q8 | Does a proctored test keep today's path? Its beats and photos are kept on the attempt in the database, which a test at the edge does not have until it is handed in | @owner | Settled 24 Dec 2026: yes, until EXM-08 is asked for | — |
 | M20c Q9 | Ordering and matching questions saved before 24 Dec 2026 keep ids that count up in the order they were written, so their answer can be read from a page's code. Saving a question again gives it new ids. Give every old one new ids with a one-time script? | @owner | Not while the test server holds only trial questions: open and save the few that matter. Before a customer's old questions are brought in, yes | — |
 | M20c Q10–Q13 | A line in the activity log for each hand-in; what the student app does with a test at the edge until it is updated; a message to those writing; the size of the proof | @owner | Settled 25 Dec 2026: none; it sends the student to the browser; to everyone, with no list of single students; 5,000 first, then 50,000, asked for again | — |
-| M20d Q1–Q5 | The Workers Paid plan ($5 a month) on the Cloudflare account and a token that may deploy Workers and containers; a Docker-compatible engine on the laptop, to build the image; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Yes; yes (Colima, free); not until a customer asks; no, every test runs; later | Q1 and Q2 block M20d T0 and everything after it |
+| M20d Q1–Q5 | The Workers Paid plan and a deploy token; a Docker-compatible engine on the laptop; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Settled 27 Dec 2026: the plan is on and the laptop's token deploys containers; Colima installed; six languages, with SQL ("Add python and other all languages aswell"); no, every test runs. Q5 stays open: later, with the wording on the three screens that show a status | — |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | 7 days; yes; 72 h; to supply; 7 days; Monday; Rs 50,000 | M21 |
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
@@ -3141,3 +3141,49 @@ Asked by Aniket on 27 Dec, with the yes to the code runner: "Teacher's Home on a
 - `tests/e2e/home.spec.ts` and `tests/e2e/ux.spec.ts` on that database → 7 passed, 2 failed; no finding names `/home` (the two are the ones above).
 - `npx tsc --noEmit`, `npx prettier --check` on the page: clean.
 - Not checked: a real phone; browsers other than Chromium.
+
+### 2026-12-27 · M20d T0, the trial on Cloudflare · Claude Code
+
+Aniket on 27 Dec, to the plan shown that day (six languages; every saving measured against a plain setup of the same sandbox): "yes start building the code runner".
+
+**Created**
+- Outside the repository, thrown away after T2: a trial Worker with one Durable Object class and a container image (go-judge 1.14.2, GCC 14.2, OpenJDK 25.0.5, Node.js 26.15.1, Python 3.13.5, SQLite 3.46.1 on Debian 13), deployed to the owner's Cloudflare account with the laptop's token, and a script that drove it from the laptop.
+- Changed: `docs/milestones/M20d-runner.md` (the plan as approved: six languages with SQL, seats, the two settings on the sandbox, §12 as measured, tasks T0 to T5, §19's answers); `docs/01-PRODUCT.md` (RUN-08 is a Must, in the owner's words); `docs/00-START-HERE.md` and this file's tables.
+
+**Measured on Cloudflare** (a bench of 4 vCPU and 2 GiB; means of five programs of ten tests; vCPU-seconds of the whole container)
+
+| | Plain setup | Ours |
+|---|---|---|
+| C | 0.088 | 0.083 |
+| C++ with `<bits/stdc++.h>` | 1.310 | 0.427 |
+| C++ with `<iostream>` and four more | 0.517 | 0.357 |
+| Java | 2.155 (1.275 with one core, the simple collector, the quick compiler) | 1.063 |
+| JavaScript | 0.295 | 0.304 |
+| Python | 0.136 | 0.141 |
+| SQL | not run | 0.075 (2.5 ms a test) |
+
+- The sandbox starts with its limits enforced (`-no-fallback`: control groups version 2, kernel 6.18), under the `durable_object` policy the installed `wrangler` 4.177.0 knows.
+- Sizes: 4 vCPU with 2,048 MiB, 2 with 1,024, 4 with 1,024 and 4 with 2,756, each with a 2 GB disk: all taken.
+- A stopped bench answered again in 157 to 238 ms nineteen times of twenty-one, 1,043 and 1,085 ms twice. The first start on a machine without the image: 14.3, 15.3, 17.6, 21.4 and 22.9 s (the image was 411 MB packed).
+- A program that computes for 0.66 s: 662 ms of processor alone, 662 to 664 with four at once, 663 to 666 with sixteen at once on four processors; its clock 0.66 s alone and 2.4 to 2.7 s with sixteen.
+- The Java machine held 80 MB with a heap of 64, 198 with 256 and 369 with 512 when it ran out of heap: at most 16 to 24 MB beyond its heap.
+- From the server in Mumbai the bench stood in Singapore, its container 2 ms from it; a round trip to the sandbox 0.11 s, 0.35 s three times of eight.
+- The attack list: every attempt refused or contained, after two settings of ours (M20d §11). Before them a program could make a user namespace by `unshare`, `clone` and `clone3`, alone or with a network namespace: six attempts allowed.
+
+**Not done**
+- SQL without a container. The official SQLite for WebAssembly does not start in a Worker ("Wasm code generation disallowed by embedder"), and a Durable Object's own SQLite charges for every row a test's tables write. SQLite's own tool in the sandbox is 2.5 ms a test, so SQL waits for a bench as the other languages do.
+- Java is 1.06, not the 1.0 the plan aimed at: what is left is the Java machine's start, 75 ms a test whatever the flags. One machine for all of a program's tests is not tried: a test would no longer start from nothing.
+- The first start on a machine without the image is 14 to 23 s, not under 5: T2 makes the image smaller.
+- No bill is read: the trial's use is inside what the plan includes. The costs of M20d §12 are worked from Cloudflare's prices and the times measured.
+- Not measured: time to a result through the whole service (there is none yet), a new machine in India, and what a deploy does to benches that are awake.
+
+**Assumptions**
+- JavaScript and Python need nothing of ours: the plain figures above are already under the plan's marks, on Node.js 26 and Python 3.13.
+- A header compiled ahead is used only when it is the first thing a program includes; nothing is put into a learner's program to make it so.
+
+**Open questions** — M20d Q5 (@owner, later) and Q8 (@dev, T5).
+
+**Verification**
+- Each figure above is what the trial's script printed on 27 Dec 2026; the programs sort a thousand numbers, sum them and count the different ones, and every run's output was compared with the expected one (none wrong).
+- The attack list's last run on a bench with both settings ended "EVERY ATTACK HELD".
+- `npx prettier --check` on the four documents: clean.

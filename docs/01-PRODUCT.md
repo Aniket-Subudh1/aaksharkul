@@ -523,7 +523,7 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | RUN-05 | A fault of the runner is never a mark: a run it could not complete is tried again, and no test is stored as failed because of it | Must |
 | RUN-06 | A list of attacks (an endless loop, memory, processes, output, the disk, the network, the file system, other runs, namespaces) is run against every image before it is used, and each is refused | Must |
 | RUN-07 | Load proof: 1,000 programs in a minute, then 10,000 in five, 95 in 100 answered within 5 seconds and none lost; a program costs under Rs 0.01 by the bill | Must |
-| RUN-08 | Python and JavaScript beside C, C++ and Java | Could |
+| RUN-08 | Six languages: C, C++, Java, JavaScript, Python and SQL (a SQL question's tests are tables and its answer a query, in SQLite's dialect). The owner, 27 Dec 2026: "Add python and other all languages aswell" | Must |
 
 ### 12.3 Store and marketplace (M21)
 
