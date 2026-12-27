@@ -1,0 +1,6 @@
+#!/bin/sh
+# Run once in every sandbox while it is being made, before its system-call filter is on: no program in it may
+# make a user namespace of its own (which would hand it rights over new namespaces and more of the kernel).
+mount -o remount,rw /proc && echo 0 > /proc/sys/user/max_user_namespaces
+mount -o remount,ro /proc || exit 8
+[ "$(cat /proc/sys/user/max_user_namespaces)" = 0 ] || exit 9

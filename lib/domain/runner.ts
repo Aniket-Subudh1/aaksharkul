@@ -3,7 +3,7 @@ import type { RunOutcome, RunnerLanguage } from '@/lib/schemas/runner';
 // M20d: the code runner's rules, pure and shared by our server and the service in runner/. How an output is compared
 // and what a test is worth are not here: they are lib/domain/code.ts.
 
-const JAVA = '/usr/lib/jvm/java-25-openjdk-amd64/bin';
+const JAVA = '/opt/java/bin';
 // One core, the simple collector and the quick compiler only: a learner's program is small and short-lived.
 const JVM = ['-XX:+UseSerialGC', '-XX:TieredStopAtLevel=1', '-XX:ActiveProcessorCount=1'];
 const SQLITE = ['/usr/bin/sqlite3', '-safe', '-batch', '-bail', '-noheader', '-list', '-nullvalue', 'NULL', ':memory:'];

@@ -3208,3 +3208,25 @@ Aniket on 27 Dec, to the plan shown that day (six languages; every saving measur
 - `npx vitest run lib/domain/code.test.ts lib/domain/runner.test.ts lib/schemas/runner.test.ts` → 3 files, 90 tests passed.
 - Broken on purpose, then put back: marking allowed the last seat → two `admits` rows failed; the rows not sorted → five `rowsMatch` and `testStatus` rows failed; an unknown word of the sandbox read as a runtime error → four `outcomeOf` rows failed.
 - `npx tsc --noEmit`, `npx eslint` and `npx prettier --check` on the six files: clean.
+
+### 2026-12-27 · M20d T2, the image and its checks · Claude Code
+
+**Created**
+- New: `runner/image/Dockerfile`, `mount.yaml`, `bench-init`, `train/Train.java`, `train/Main.java`. The sandbox (go-judge 1.14.2, by its checksum), GCC and G++ 14.2, Python 3.13.5, SQLite 3.46.1 and `zip` from Debian 13 as its archive stood on 26 Dec 2026, Node.js 26.15.1 (by its checksum), and of OpenJDK 25 only the compiler and what a console program uses (`jlink`: `java.base`, `java.compiler`, `jdk.compiler`, `java.logging`, `java.sql`, `jdk.unsupported`). The two C++ headers compiled ahead and Java's two start-up caches are made while the image is built. The link-time optimiser and the sanitizers' libraries are taken out. `bench-init` and the sandbox's own user for each run are M20d §11's two settings.
+- New: `runner/checks/check.ts`, `probe.c`, `hog.c`: asked of a deployed runner as our server asks it, a right, a wrong, a slow and a broken program in each language, then the attack list.
+- Changed: `lib/domain/runner.ts` (Java is at `/opt/java`).
+
+**Not done**
+- The checks are not run on the laptop: the image is built for x86-64 and the laptop's processor is another, where the sandbox's filter cannot be trusted to behave as it will. They are run on Cloudflare, which is what is deployed.
+- Whether a process a run leaves behind is ended is not looked at from outside the sandbox (the service has no door for that, by design); the trial looked, and found none.
+
+**Assumptions**
+- A console program needs no more of Java than those six modules. One that names another (`java.desktop`, say) does not compile here.
+- Debian's archive of a given day stays readable at `snapshot.debian.org`; if it does not, the image does not build and the one deployed stays.
+
+**Open questions** — none.
+
+**Verification**
+- `docker buildx build --platform linux/amd64 runner/image` → built; 245 MB packed (the trial's was 411 MB).
+- Deployed to Cloudflare with the service of T3, then `npx tsx runner/checks/check.ts <the address>` → 77 lines, each "held", ending "Every check held.": twenty-four for the six languages (C, C++ and Java "compile_error" for the broken program, the other three "runtime_error" with the interpreter's or SQLite's message; every slow program "time_limit" within 1.1 s of a 1 s limit) and fifty-three for the attacks.
+- An earlier run of the same checks found one of mine that could not fail (the clock was never really set): it now sets the clock to what it already says, and is refused.
