@@ -54,6 +54,7 @@ import * as roles from '@/lib/data/roles';
 import * as series from '@/lib/data/series';
 import * as settings from '@/lib/data/settings';
 import * as sittings from '@/lib/data/sittings';
+import * as storePublic from '@/lib/data/store-public';
 import * as structure from '@/lib/data/structure';
 import * as studentIds from '@/lib/data/student-ids';
 import * as testHome from '@/lib/data/test-home';
@@ -468,6 +469,9 @@ const TABLE: Record<string, Entry> = {
   },
   'code.runSamples': { skip: 'sends the viewer’s own code to the code runner and reads no record (code.test.ts)' },
   'code.requireOfferedLanguages': { a: () => code.requireOfferedLanguages([]) },
+  'content.readLessonTree': {
+    skip: 'the cached tree of the run its caller names, inside the workspace its caller names: `getContent` checks access first, and the public page reads only a run on sale (content.test.ts, store-public.test.ts)',
+  },
   'content.getContent': {
     a: (c) => content.getContent(id(c.A.offering)),
     b: (c) => content.getContent(id(c.B.offering)),
@@ -769,6 +773,24 @@ const TABLE: Record<string, Entry> = {
   'people.getMemberPlaces': { a: () => people.getMemberPlaces() },
   'people.getJoining': { a: () => people.getJoining() },
   'platform.queueOf': { skip: 'names one of the platform’s queues; reads no record' },
+  'store-public.getMarketplace': {
+    skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
+  },
+  'store-public.getWorkspaceStore': {
+    skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
+  },
+  'store-public.getCoursePage': {
+    skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
+  },
+  'store-public.listCourseReviews': {
+    skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
+  },
+  'store-public.coverFor': {
+    skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
+  },
+  'store-public.previewFor': {
+    skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
+  },
   'platform-settings.getPlatformSetting': {
     skip: 'the platform’s own settings for selling: no workspace’s record is read (store-settings.test.ts)',
   },
@@ -972,6 +994,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   series,
   settings,
   sittings,
+  'store-public': storePublic,
   structure,
   'student-ids': studentIds,
   'test-home': testHome,

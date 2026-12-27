@@ -1,0 +1,362 @@
+import { Types } from 'mongoose';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { GET as getCover } from '@/app/api/covers/[listingId]/route';
+import { GET as getPreview } from '@/app/api/previews/[lessonId]/route';
+import { setUses } from '@/app/(app)/settings/actions';
+import { setWorkspaceListings } from '@/lib/data/listings';
+import {
+  coverFor,
+  getCoursePage,
+  getMarketplace,
+  getWorkspaceStore,
+  listCourseReviews,
+  previewFor,
+} from '@/lib/data/store-public';
+import { createWorkspaceFor } from '@/lib/data/workspaces';
+import { db } from '@/lib/db';
+import { Lesson } from '@/lib/models/lesson';
+import { Listing } from '@/lib/models/listing';
+import { PlatformSetting } from '@/lib/models/platform-setting';
+import { Review } from '@/lib/models/review';
+import { User } from '@/lib/models/user';
+import { Workspace } from '@/lib/models/workspace';
+import type { PlatformKey } from '@/lib/schemas/store';
+import { withWorkspace } from '@/lib/tenancy';
+import { form, makeOffering, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
+
+// M21 T7 (STO-02, STO-03): what anyone reads signed out: the marketplace, a workspace's page, the page of one thing,
+// its reviews, its cover and its free previews.
+
+const MODULES = ['core', 'courses', 'assessments', 'tests', 'store'];
+const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+const written = (text: string) => ({ doc: doc(text), version: 1, updatedAt: new Date() });
+
+let here: string;
+let other: { id: string; slug: string };
+let n = 0;
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+
+// A page as the database holds it; on sale unless the test says otherwise.
+const listing = (over: Record<string, unknown> = {}) => {
+  const i = ++n;
+  return Listing.create({
+    itemId: newId(),
+    slug: `page-${i}`,
+    title: `Page ${i}`,
+    pricing: 'paid',
+    price: 49_900,
+    status: 'published',
+    publishedAt: minutesAgo(1_000 - i),
+    ...over,
+  });
+};
+const titles = (rows: { title: string }[]) => rows.map((row) => row.title);
+// Every page of both workspaces: a delete, like any query, reaches one workspace at a time.
+const wipe = async () => {
+  await Listing.deleteMany({});
+  await withWorkspace(other.id, () => Listing.deleteMany({}));
+};
+
+async function openStore() {
+  const by = newId();
+  const at = new Date();
+  const person = { email: 'help@example.test', phone: '+91 674 123 4567', address: 'Bhubaneswar' };
+  const kept = (_id: PlatformKey, value: unknown) => ({ _id, value, updatedBy: by, updatedAt: at });
+  await PlatformSetting.create([
+    kept('seller', { ...person, legalName: 'A Company', state: 'OD', gstin: '21ABCDE1234F1Z5' }),
+    kept('grievance', { ...person, name: 'A Person', designation: 'Officer' }),
+    kept('tax', { sac: '999293', confirmed: true, confirmedOn: '2027-01-10' }),
+    kept('policies', { terms: written('a'), teachers: written('b'), refunds: written('c'), privacy: written('d') }),
+  ]);
+}
+
+beforeAll(async () => {
+  await db();
+  await Promise.all([Listing, Review, Lesson].map((model) => model.createIndexes()));
+  await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES, name: 'Asha’s Physics Classes' } });
+  here = (await Workspace.findById(TEST_WORKSPACE_ID, { slug: 1 }).lean())?.slug ?? '';
+  const owner = await User.create({ name: 'Ravi Owner', email: `ravi.${Date.now()}@example.test`, status: 'active' });
+  other = await createWorkspaceFor(
+    { id: String(owner._id), name: owner.name, email: owner.email ?? '' },
+    'Ravi Chemistry',
+  );
+});
+
+afterAll(async () => {
+  await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { status: 'active', modules: MODULES } });
+});
+
+describe('the marketplace (STO-03)', () => {
+  it('shows nothing while the store is closed', async () => {
+    await listing({ title: 'Too early' });
+    expect(await getMarketplace({ q: '', order: 'newest', page: 1 })).toEqual({ open: false, rows: [], total: 0 });
+    await openStore();
+    await wipe();
+  });
+
+  it('lists what is on sale in every workspace, newest first, and nothing else', async () => {
+    await listing({ title: 'Older', publishedAt: minutesAgo(30), summary: 'From the start.', coverKey: 'a/cover.jpg' });
+    await withWorkspace(other.id, () =>
+      listing({ title: 'Newer', publishedAt: minutesAgo(5), pricing: 'free', price: 0 }),
+    );
+    await listing({ title: 'A draft', status: 'draft' });
+    await listing({ title: 'Taken off', status: 'removed' });
+    await listing({ title: 'Out of sight', workspaceActive: false });
+    const market = await getMarketplace({ q: '', order: 'newest', page: 1 });
+    expect(market).toMatchObject({ open: true, total: 2 });
+    expect(market.rows).toMatchObject([
+      {
+        title: 'Newer',
+        pricing: 'free',
+        price: 0,
+        cover: false,
+        workspace: { slug: other.slug, name: 'Ravi Chemistry' },
+      },
+      {
+        title: 'Older',
+        summary: 'From the start.',
+        price: 49_900,
+        cover: true,
+        rating: { avg: 0, count: 0 },
+        workspace: { slug: here, name: 'Asha’s Physics Classes' },
+      },
+    ]);
+    // A card says there is a cover; where it is kept is nobody's to read.
+    expect(JSON.stringify(market)).not.toContain('a/cover.jpg');
+  });
+
+  it('orders the best rated first, among those with at least five ratings', async () => {
+    await listing({ title: 'Four stars', ratingCount: 5, ratingSum: 20, ratingAvg: 4 });
+    await listing({ title: 'Nearly five', ratingCount: 12, ratingSum: 58, ratingAvg: 58 / 12 });
+    await listing({ title: 'Five, from four people', ratingCount: 4, ratingSum: 20, ratingAvg: 5 });
+    const { rows, total } = await getMarketplace({ q: '', order: 'rated', page: 1 });
+    expect(titles(rows)).toEqual(['Nearly five', 'Four stars']);
+    expect(total).toBe(2);
+  });
+
+  it('searches titles before summaries, among what is on sale', async () => {
+    await listing({ title: 'Organic chemistry', summary: 'Carbon and its friends.' });
+    await listing({ title: 'Class 12 revision', summary: 'With organic chemistry problems.' });
+    await listing({ title: 'Organic chemistry, unfinished', status: 'draft' });
+    const found = await getMarketplace({ q: ' organic chem ', order: 'rated', page: 1 });
+    expect(titles(found.rows)).toEqual(['Organic chemistry', 'Class 12 revision']);
+    expect(found.total).toBe(2);
+    expect((await getMarketplace({ q: 'astrophysics', order: 'newest', page: 1 })).rows).toEqual([]);
+  });
+
+  it('gives 24 a page, each page once', async () => {
+    await wipe();
+    const at = minutesAgo(10);
+    // Published in the same instant: the order still holds from page to page.
+    for (let i = 0; i < 26; i++) await listing({ publishedAt: at });
+    const [first, second, third] = await Promise.all(
+      [1, 2, 3].map((page) => getMarketplace({ q: '', order: 'newest', page })),
+    );
+    expect([first.rows.length, second.rows.length, third.rows.length]).toEqual([24, 2, 0]);
+    expect(first.total).toBe(26);
+    expect(new Set([...first.rows, ...second.rows].map((row) => row.id)).size).toBe(26);
+  });
+});
+
+describe('a workspace’s own page (STO-02)', () => {
+  it('lists what that workspace sells, under its name', async () => {
+    await wipe();
+    await listing({ title: 'Mechanics' });
+    await listing({ title: 'Optics, unfinished', status: 'draft' });
+    await withWorkspace(other.id, () => listing({ title: 'Acids and bases' }));
+    const store = await getWorkspaceStore(here, 1);
+    expect(store?.workspace).toMatchObject({
+      id: TEST_WORKSPACE_ID,
+      slug: here,
+      brand: { name: 'Asha’s Physics Classes' },
+    });
+    expect(titles(store?.rows ?? [])).toEqual(['Mechanics']);
+    expect(store?.total).toBe(1);
+    expect(titles((await getWorkspaceStore(other.slug, 1))?.rows ?? [])).toEqual(['Acids and bases']);
+    // The Owner's own e-mail is no part of a public page.
+    expect((await getWorkspaceStore(other.slug, 1))?.workspace.brand.email).toBeNull();
+  });
+
+  it('is not there at an address nobody has, or where the workspace does not sell or is suspended', async () => {
+    expect(await getWorkspaceStore('nobody-here', 1)).toBeNull();
+    expect(await getWorkspaceStore('Not A Slug', 1)).toBeNull();
+    await Workspace.updateOne({ _id: other.id }, { $pull: { modules: 'store' } });
+    expect(await getWorkspaceStore(other.slug, 1)).toBeNull();
+    await Workspace.updateOne({ _id: other.id }, { $set: { modules: MODULES, status: 'suspended' } });
+    expect(await getWorkspaceStore(other.slug, 1)).toBeNull();
+    await Workspace.updateOne({ _id: other.id }, { $set: { status: 'active' } });
+    expect(await getWorkspaceStore(other.slug, 1)).not.toBeNull();
+  });
+});
+
+describe('the page of one thing (STO-02)', () => {
+  async function coursePage() {
+    const teacher = await makeUser({ presets: ['teacher'] });
+    const [first, second] = [new Types.ObjectId(), new Types.ObjectId()];
+    const run = await makeOffering({ facultyIds: [teacher._id] });
+    await Workspace.db.collection('offerings').updateOne(
+      { _id: run._id },
+      {
+        $set: {
+          modules: [
+            { _id: second, title: 'Waves', order: 2 },
+            { _id: first, title: 'Motion', order: 1 },
+          ],
+        },
+      },
+    );
+    const lesson = (moduleId: Types.ObjectId, order: number, title: string, over: Record<string, unknown> = {}) =>
+      Lesson.create({
+        offeringId: run._id,
+        moduleId,
+        order,
+        kind: 'video',
+        title,
+        published: true,
+        durationSec: 600,
+        ...over,
+      });
+    const intro = await lesson(first, 1, 'What is motion?', { preview: true, fileKey: 'a/intro.mp4' });
+    await lesson(first, 2, 'Speed and velocity', { fileKey: 'a/speed.mp4' });
+    await lesson(first, 3, 'Not ready', { published: false });
+    await lesson(second, 1, 'Taken down', { hiddenByPlatform: { reason: 'Copied', at: new Date() } });
+    const page = await listing({
+      title: 'Physics Basics',
+      slug: `physics-basics-${++n}`,
+      offeringId: run._id,
+      courseId: run.courseId,
+      access: { kind: 'days', days: 365 },
+      coverKey: 'a/cover.jpg',
+    });
+    return { run, page, teacher, intro };
+  }
+  const post = (page: { _id: Types.ObjectId }, i: number, over: Record<string, unknown> = {}) =>
+    Review.create({
+      listingId: page._id,
+      userId: newId(),
+      orderId: newId(),
+      name: `Learner ${i}`,
+      rating: 5,
+      text: `Review ${i}`,
+      postedAt: minutesAgo(100 - i),
+      ...over,
+    });
+
+  it('shows the course’s published lessons by module, its teachers and its newest reviews', async () => {
+    const { page, teacher } = await coursePage();
+    for (let i = 1; i <= 12; i++) await post(page, i);
+    await post(page, 13, { status: 'held', text: 'Call 98765 43210' });
+    await post(page, 14, { status: 'hidden' });
+    const found = await getCoursePage(here, page.slug);
+    expect(found?.workspace.slug).toBe(here);
+    expect(found?.page).toMatchObject({
+      id: String(page._id),
+      item: 'course',
+      title: 'Physics Basics',
+      price: 49_900,
+      cover: true,
+      access: { kind: 'days', days: 365 },
+      teachers: [teacher.name],
+      outline: [
+        {
+          title: 'Motion',
+          lessons: [
+            { title: 'What is motion?', kind: 'video', durationSec: 600, preview: true },
+            { title: 'Speed and velocity', preview: false },
+          ],
+        },
+      ],
+    });
+    expect(found?.page.reviews.map((review) => review.text)).toEqual(
+      [12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map((i) => `Review ${i}`),
+    );
+    const all = JSON.stringify(found);
+    for (const secret of ['Not ready', 'Taken down', 'a/cover.jpg', 'a/intro.mp4', 'a/speed.mp4', '98765'])
+      expect(all).not.toContain(secret);
+  });
+
+  it('is not there for a draft, an address of another workspace, or a slug that is not one', async () => {
+    const { page } = await coursePage();
+    expect(await getCoursePage(other.slug, page.slug)).toBeNull();
+    expect(await getCoursePage(here, 'no-such-page')).toBeNull();
+    expect(await getCoursePage(here, '../etc')).toBeNull();
+    await Listing.updateOne({ _id: page._id }, { $set: { status: 'draft' } });
+    expect(await getCoursePage(here, page.slug)).toBeNull();
+  });
+
+  it('gives every published review ten at a time, and none of a page that is not on sale', async () => {
+    const { page } = await coursePage();
+    for (let i = 1; i <= 12; i++) await post(page, i);
+    await post(page, 13, { status: 'hidden' });
+    const first = await listCourseReviews(String(page._id), 1);
+    const second = await listCourseReviews(String(page._id), 2);
+    expect([first?.rows.length, second?.rows.length, first?.total]).toEqual([10, 2, 12]);
+    expect(second?.rows.map((review) => review.name)).toEqual(['Learner 2', 'Learner 1']);
+    await Listing.updateOne({ _id: page._id }, { $set: { status: 'draft' } });
+    expect(await listCourseReviews(String(page._id), 1)).toBeNull();
+    expect(await listCourseReviews('not-an-id', 1)).toBeNull();
+  });
+
+  it('serves the cover and a free preview of a page on sale, and of no other', async () => {
+    const { page, intro, run } = await coursePage();
+    const ask = (id: unknown) => ({ params: Promise.resolve({ listingId: String(id), lessonId: String(id) }) });
+    expect(await coverFor(String(page._id))).toBe('a/cover.jpg');
+    const cover = await getCover(new Request('http://localhost:3000/'), ask(page._id));
+    expect(cover.status).toBe(302);
+    expect(cover.headers.get('location')).toContain('a/cover.jpg');
+    expect(cover.headers.get('cache-control')).toBe('public, max-age=300');
+    expect((await getCover(new Request('http://localhost:3000/'), ask(newId()))).status).toBe(404);
+    expect((await getCover(new Request('http://localhost:3000/'), ask('nonsense'))).status).toBe(404);
+
+    expect(await previewFor(String(intro._id))).toEqual({ key: 'a/intro.mp4', name: 'preview.mp4' });
+    const preview = await getPreview(new Request('http://localhost:3000/'), ask(intro._id));
+    expect(preview.status).toBe(302);
+    expect(preview.headers.get('location')).toContain('a/intro.mp4');
+    // The smaller copy, once the worker has made it.
+    await Lesson.updateOne(
+      { _id: intro._id },
+      { $set: { lowKey: 'a/intro-480.mp4', transcode: 'ready', fileName: 'Intro.mp4' } },
+    );
+    expect(await previewFor(String(intro._id))).toEqual({ key: 'a/intro-480.mp4', name: 'Intro.mp4' });
+
+    const paid = await Lesson.findOne({ offeringId: run._id, title: 'Speed and velocity' }).lean();
+    expect(await previewFor(String(paid?._id))).toBeNull();
+    for (const change of [{ published: false }, { hiddenByPlatform: { reason: 'Copied', at: new Date() } }]) {
+      await Lesson.updateOne({ _id: intro._id }, { $set: change });
+      expect(await previewFor(String(intro._id))).toBeNull();
+      await Lesson.updateOne({ _id: intro._id }, { $set: { published: true }, $unset: { hiddenByPlatform: 1 } });
+    }
+    expect(await previewFor(String(intro._id))).not.toBeNull();
+    await Listing.updateOne({ _id: page._id }, { $set: { status: 'draft' } });
+    expect(await previewFor(String(intro._id))).toBeNull();
+    expect(await coverFor(String(page._id))).toBeNull();
+    expect((await getPreview(new Request('http://localhost:3000/'), ask(intro._id))).status).toBe(404);
+  });
+});
+
+describe('a workspace that stops having courses or tests (M20b)', () => {
+  it('keeps on sale only the kind of thing it still has', async () => {
+    await wipe();
+    const course = await listing({ title: 'A course', item: 'course' });
+    const test = await listing({ title: 'A test', item: 'test' });
+    const on = async () => titles((await getWorkspaceStore(here, 1))?.rows ?? []).sort();
+    await setWorkspaceListings(TEST_WORKSPACE_ID, { status: 'active', modules: ['core', 'tests', 'store'] });
+    expect(await on()).toEqual(['A test']);
+    await setWorkspaceListings(TEST_WORKSPACE_ID, { status: 'active', modules: ['core', 'courses', 'store'] });
+    expect(await on()).toEqual(['A course']);
+    await setWorkspaceListings(TEST_WORKSPACE_ID, { status: 'suspended', modules: MODULES });
+    expect(await on()).toEqual([]);
+    await setWorkspaceListings(TEST_WORKSPACE_ID, { status: 'active', modules: MODULES });
+    expect(await on()).toEqual(['A course', 'A test']);
+    expect((await Listing.findById(course._id).lean())?.status).toBe('published');
+    expect((await Listing.findById(test._id).lean())?.status).toBe('published');
+  });
+
+  it('follows the Owner’s own change of what the workspace is for', async () => {
+    await signInAs(await makeUser({ presets: ['owner'] }));
+    expect(await setUses(form({ uses: 'tests' }))).toMatchObject({ ok: true });
+    expect(titles((await getWorkspaceStore(here, 1))?.rows ?? [])).toEqual(['A test']);
+    expect(await setUses(form({ uses: 'both' }))).toMatchObject({ ok: true });
+    expect(titles((await getWorkspaceStore(here, 1))?.rows ?? []).sort()).toEqual(['A course', 'A test']);
+  });
+});

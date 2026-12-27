@@ -54,13 +54,25 @@ export async function sellableFor(viewer: Viewer, ref: { item: SaleItem; id: str
   return { ...none, item: 'series', itemId: ref.id, title: series.title, live: series.status === 'published' };
 }
 
-// M21 §6.2: a workspace that is suspended, or has selling turned off, has no pages that sell; turned on again,
-// everything shows as it was. Called by the console when it changes a workspace's status or modules.
-export async function setWorkspaceListings(workspaceId: string, active: boolean): Promise<void> {
+// M21 §6.2: a page that sells is there while its workspace is active, sells, and still has the kind of thing the
+// page is of (a workspace may turn courses or tests off, M20b). Otherwise it is out of sight, and comes back as it was.
+// Called by whatever changes a workspace's status, kind or modules.
+export async function setWorkspaceListings(
+  workspaceId: string,
+  workspace: { status: string; modules: readonly string[] },
+): Promise<void> {
+  const sells = workspace.status === 'active' && workspace.modules.includes('store');
+  const courses = sells && workspace.modules.includes('courses');
+  const tests = sells && workspace.modules.includes('tests');
   await db();
   const changed = await withWorkspace(workspaceId, () =>
-    Listing.updateMany({ workspaceActive: !active }, { $set: { workspaceActive: active } }),
+    Promise.all([
+      Listing.updateMany({ item: 'course', workspaceActive: !courses }, { $set: { workspaceActive: courses } }),
+      Listing.updateMany({ item: { $ne: 'course' }, workspaceActive: !tests }, { $set: { workspaceActive: tests } }),
+    ]),
   );
   // Every page of the workspace carries its tag, so none need be named one by one.
-  if (changed.modifiedCount > 0) await expireTags([cacheTags.storeWorkspace(workspaceId), cacheTags.market()]);
+  if (changed.some((update) => update.modifiedCount > 0)) {
+    await expireTags([cacheTags.storeWorkspace(workspaceId), cacheTags.market()]);
+  }
 }

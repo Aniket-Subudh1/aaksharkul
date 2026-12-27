@@ -63,7 +63,7 @@ Development packages: `typescript` ^5 (5.9.3 installed, `strict`), `eslint` ^9 a
 |---|---|---|
 | `cacheComponents` | `true` | Static shells; reads of request data sit under `<Suspense>` (§6.5). |
 | `partialPrefetching` | `true` | A browser can load a pre-loadable region before the click (§6.5). |
-| `cacheLife` | `screen` `{ stale: 60 }`; `facts` `{ stale: 300, revalidate: 300, expire: 3600 }` | `screen`: how long a browser may show a pre-loadable region again. `facts`: server-cached shared reads (§3.5). |
+| `cacheLife` | `screen` `{ stale: 60 }`; `facts` `{ stale: 300, revalidate: 300, expire: 3600 }`; `public` `{ stale: 300, revalidate: 60, expire: 3600 }` (M21) | `screen`: how long a browser may show a pre-loadable region again. `facts`: server-cached shared reads (§3.5). `public`: the reads behind the pages that sell, the same for everyone; a tag expires one at once, and what no tag tells of shows within a minute. |
 | `cacheHandlers.default` | `cache-handler.mjs` | Entries live in each web process's memory. Tag expiry reaches every process through the Redis channel `lms:cache:expired` and keys `lms:cache:tag:*` (2 hours). The standalone build carries the file. |
 | `output` | `'standalone'` | `node .next/standalone/server.js`. |
 | `serverExternalPackages` | `bullmq`, `ioredis` | bullmq loads ioredis with a dynamic require. `mongoose`, `mongodb`, `@node-rs/argon2` and `@aws-sdk/client-s3` are already in Next's built-in list. |
@@ -340,6 +340,8 @@ Only for callers outside our UI. Each answers with a status, never `ActionResult
 | `/api/health` | GET | Load balancer, uptime monitor | none | `200 { ok, mongo, redis, mongoMs, redisMs }`; `503` naming the failing part | Pings MongoDB and Redis with a 2 s timeout; nothing else |
 | `/api/beacon` | POST | `sendBeacon` | session | `204`, `400`, `401`, `404`, `429` | `Beacon` (`lib/schemas/content.ts`): `{ kind: 'video', lessonId, ranges ≤ 50 }` or `{ kind: 'live', sessionId, focusedSec ≤ 120 }`; updates progress, focus and daily engagement counters |
 | `/api/files/[...key]` | GET | Links, `<video>`, `<img>` | session | `302` to a presigned GET with `Cache-Control: private, max-age=300`; `404` | Re-checks §4.4's download rule on every request |
+| `/api/covers/[listingId]` (M21) | GET | `<img>` on the pages that sell | none | `302` to a presigned GET with `Cache-Control: public, max-age=300`; `404` | The cover of a page on sale, of a workspace that is active and sells; of no other (`coverFor`) |
+| `/api/previews/[lessonId]` (M21) | GET | The free preview's player | none | the same | A published lesson marked as a free preview, of the run a page on sale sells, its smaller copy where there is one (`previewFor`) |
 | `/api/webhooks/live` | POST | Live engine | engine signature | `200`; `401` bad signature | Presence, room ends (queues the attendance finalize), recordings; removes a removed student who comes back |
 | `/api/webhooks/github` | POST | GitHub App | `X-Hub-Signature-256` | `200`; `401` bad signature; `404` when GitHub is not set up | A push to a linked repository queues `sync/githubProject` |
 | `/api/auth/github/callback` | GET | GitHub OAuth | session and sealed `state` (or a sealed app `state` alone) | `302` to `/profile?github=<result>` | Links the GitHub account after checking `sessionVersion` |

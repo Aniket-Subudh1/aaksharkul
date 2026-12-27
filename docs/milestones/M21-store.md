@@ -256,12 +256,12 @@ One per course offered or prepared for sale. Its own collection, not fields on `
 | `coverKey` | String | no | | copy of the run's `coverKey`, updated by the cover action |
 | `status` | String | yes | `'draft'` | `draft` · `published` · `removed` |
 | `publishedAt` | Date | no | | first publish; sorts "Newest" |
-| `workspaceActive` | Boolean | yes | `true` | false while the workspace is suspended (set by M19's suspend and restore through `setWorkspaceListings`) |
+| `workspaceActive` | Boolean | yes | `true` | false while the workspace is suspended, does not sell, or no longer has the kind of thing the page is of (courses or tests turned off, M20b); set through `setWorkspaceListings` by whatever changes a workspace's status, kind or modules |
 | `ratingCount`, `ratingSum` | Number | yes | `0` | changed only by one update pipeline with the review write (§10.9) |
 | `ratingAvg` | Number | yes | `0` | `ratingSum ÷ ratingCount`, set in the same pipeline; sorts "Highest rated" |
 | `removed` | `{ reason ≤ 500, at, by }` | no | | the superadmin's takedown |
 
-Indexes: `{ workspaceId, itemId }` unique (one listing for each thing sold); `{ workspaceId, slug }` unique (the course page); `{ status: 1, workspaceActive: 1, publishedAt: -1 }` ("Newest"); `{ status: 1, workspaceActive: 1, ratingAvg: -1 }` with the filter `ratingCount ≥ 5` ("Highest rated", §12.3); `{ workspaceId, status, publishedAt: -1 }` (the workspace's page); text index on `title` (weight 10) and `summary` (weight 1), `default_language: 'english'` (search). Invariants: `published` needs `price` valid for `pricing`, the run published (M20's `publishCourse`), the teacher terms accepted, and the store open (§10.11); summary, cover and previews are optional (J1); a `removed` listing is published again only by the superadmin. A listed run's join link (M20 SMP-05) opens the checkout when the listing is paid (M20 §4.3).
+Indexes: `{ workspaceId, itemId }` unique (one listing for each thing sold); `{ workspaceId, slug }` unique (the course page); `{ status: 1, workspaceActive: 1, publishedAt: -1, _id: -1 }` ("Newest"); `{ status: 1, workspaceActive: 1, ratingAvg: -1, _id: -1 }` with the filter `ratingCount ≥ 5` ("Highest rated", §12.3); `{ workspaceId, status, publishedAt: -1, _id: -1 }` (the workspace's page); each of the three ends with the id, so pages published in one instant or rated alike keep one order from page to page; text index on `title` (weight 10) and `summary` (weight 1), `default_language: 'english'` (search). Invariants: `published` needs `price` valid for `pricing`, the run published (M20's `publishCourse`), the teacher terms accepted, and the store open (§10.11); summary, cover and previews are optional (J1); a `removed` listing is published again only by the superadmin. A listed run's join link (M20 SMP-05) opens the checkout when the listing is paid (M20 §4.3).
 
 ### 5.2 `orders` (new, plugin)
 
@@ -492,13 +492,13 @@ Inputs are Zod schemas in `lib/schemas/store.ts`; job payloads in `lib/schemas/j
 | `platform:<key>` | platform settings reads, legal pages, the store gate | `savePlatformSetting` |
 | `content:<offeringId>` (existing) | the outline | lesson actions as today, and `setLessonPreview` |
 
-The `public` cache profile is added to `next.config.ts`: `{ stale: 300, revalidate: 60, expire: 3600 }`. A tag expires the server copy at once; a CDN copy lives at most `s-maxage=60` more (the bundled `cdn-caching.md`: on-demand revalidation does not purge a CDN). Checkout reads the price live, so a stale page can never charge a stale price. Since M19b `lib/integrations/cdn.ts` clears the edge; this milestone adds clearing by tag to it, called where a public tag is expired, so a CDN copy goes with the server's and the 60 seconds are only the backstop (02 §6.5).
+The `public` cache profile is added to `next.config.ts`: `{ stale: 300, revalidate: 60, expire: 3600 }`. A tag expires the server copy at once; a CDN copy lives at most `s-maxage=60` more (the bundled `cdn-caching.md`: on-demand revalidation does not purge a CDN). Checkout reads the price live, so a stale page can never charge a stale price. Since D32 (27 Dec 2026) the app's pages are answered by our own server and pass no CDN, so no copy of a public page is kept at an edge and nothing is cleared there; if they go behind one again, `lib/integrations/cdn.ts` clears by tag where a public tag is expired (02 §6.5).
 
 ### 8.2 DAL functions
 
 | Function | File | Access | Notes |
 |---|---|---|---|
-| `getMarketplace({ q, order, page })` | `lib/data/store-public.ts` | public | inner `readMarket` (`'use cache'`, `public`, tag `store:market`) inside `acrossWorkspaces`: `{ status: 'published', workspaceActive: true }` plus `$text` or the order; 24 a page; workspace names by one `$in` on `workspaces` |
+| `getMarketplace({ q, order, page })` → `{ open, rows, total }` | `lib/data/store-public.ts` | public | nothing while the store is closed; inner `readMarket` (`'use cache'`, `public`, tag `store:market`) inside `acrossWorkspaces`: `{ status: 'published', workspaceActive: true }` plus `$text` or the order; 24 a page; workspace names by one `$in` on `workspaces` |
 | `getWorkspaceStore(slug, page)` | same | public | workspace by `slug` (platform-wide); 404 unless active with `store` on; inner read `withWorkspace(id)` |
 | `getCoursePage(workspaceSlug, courseSlug)` | same | public | listing by slug inside `withWorkspace`; outline from `readLessonTree` filtered to published lessons; teacher names by `$in`; 10 newest published reviews; cached per listing |
 | `listCourseReviews(listingId, page)` | same | public | live; 10 a page; `published` only |

@@ -78,13 +78,17 @@ tenantScoped(listingSchema);
 listingSchema.index({ workspaceId: 1, itemId: 1 }, { unique: true });
 listingSchema.index({ workspaceId: 1, slug: 1 }, { unique: true });
 // The marketplace, across workspaces: "Newest", and "Highest rated" among those with at least 5 ratings.
-listingSchema.index({ status: 1, workspaceActive: 1, publishedAt: -1 });
+// Each ends with the id, so two pages published in the same instant, or rated alike, keep one order from page to page.
+listingSchema.index({ status: 1, workspaceActive: 1, publishedAt: -1, _id: -1 });
 listingSchema.index(
-  { status: 1, workspaceActive: 1, ratingAvg: -1 },
-  { partialFilterExpression: { ratingCount: { $gte: 5 } }, name: 'status_1_workspaceActive_1_ratingAvg_-1_rated' },
+  { status: 1, workspaceActive: 1, ratingAvg: -1, _id: -1 },
+  {
+    partialFilterExpression: { ratingCount: { $gte: 5 } },
+    name: 'status_1_workspaceActive_1_ratingAvg_-1__id_-1_rated',
+  },
 );
 // The workspace's own page.
-listingSchema.index({ workspaceId: 1, status: 1, publishedAt: -1 });
+listingSchema.index({ workspaceId: 1, status: 1, publishedAt: -1, _id: -1 });
 // The marketplace's search.
 listingSchema.index(
   { title: 'text', summary: 'text' },

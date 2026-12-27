@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { checkPassword } from '@/lib/auth/sign-in';
+import { setWorkspaceListings } from '@/lib/data/listings';
 import { QUEUE_NAMES, queueOf } from '@/lib/data/integrations';
 import { addressTaken, deleteEmptyWorkspace, inTheWayOf, whatIsInside } from '@/lib/data/workspaces';
 import { db, isDuplicateKey } from '@/lib/db';
@@ -135,6 +136,8 @@ export const setUses = action({ input: SetUsesInput, can: 'workspace.settings' }
       session,
     );
   });
+  // M21: a page that sells a kind of thing the workspace no longer has goes out of sight with it.
+  await setWorkspaceListings(id, { status: 'active', modules });
   refresh();
 });
 

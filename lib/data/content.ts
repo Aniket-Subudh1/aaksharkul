@@ -54,7 +54,7 @@ export type Content = {
 
 // M18 T2: an offering's modules and every lesson in them, the same for whoever asks, so it is cached. A
 // lesson or module action expires it (`cacheTags.content`), and so does the worker when a video is ready.
-async function readLessonTree(workspaceId: string, offeringId: string) {
+export async function readLessonTree(workspaceId: string, offeringId: string) {
   'use cache';
   cacheLife('facts');
   cacheTag(cacheTags.content(offeringId));
@@ -76,6 +76,8 @@ async function readLessonTree(workspaceId: string, offeringId: string) {
           transcode: 1,
           attachments: 1,
           assessmentId: 1,
+          preview: 1,
+          hiddenByPlatform: 1,
         },
       )
         .sort({ moduleId: 1, order: 1 })
@@ -100,6 +102,9 @@ async function readLessonTree(workspaceId: string, offeringId: string) {
         notes: lesson.attachments?.length ?? 0,
         transcode: lesson.transcode ?? null,
         assessmentId: lesson.assessmentId ? String(lesson.assessmentId) : null,
+        // M21: a free preview on the course's page (STO-01); hidden by the platform after a report (STO-21).
+        preview: lesson.preview === true,
+        hidden: Boolean(lesson.hiddenByPlatform),
       })),
     };
   });

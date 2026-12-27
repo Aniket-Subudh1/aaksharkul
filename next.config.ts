@@ -38,6 +38,9 @@ const nextConfig: NextConfig = {
     // M18 T2: the server-side cached reads. A tag expires an entry the moment its data changes; if that is
     // ever missed, an entry is refreshed in the background after five minutes and is gone after an hour.
     facts: { stale: 300, revalidate: 300, expire: 3600 },
+    // M21: the pages that sell, the same for everyone and read signed out. A tag expires an entry when a page, a
+    // price or a review changes; what no tag tells of (a workspace's new name or logo) shows within a minute.
+    public: { stale: 300, revalidate: 60, expire: 3600 },
   },
   // M18 T2: `'use cache'` entries stay in each process's memory, and a tag's expiry reaches every process through Redis.
   cacheHandlers: { default: path.join(process.cwd(), 'cache-handler.mjs') },

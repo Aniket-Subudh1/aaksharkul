@@ -51,6 +51,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     'lib/data/notifications.ts',
     'lib/data/platform.ts',
     'lib/data/results.ts',
+    'lib/data/store-public.ts',
     'lib/data/test-links.ts',
     'lib/data/workspaces.ts',
     'tests/integration/activity.test.ts',

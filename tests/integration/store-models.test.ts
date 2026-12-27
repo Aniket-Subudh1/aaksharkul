@@ -108,12 +108,12 @@ describe('the indexes of M21 §5', () => {
     [
       Listing,
       [
-        'status_1_workspaceActive_1_publishedAt_-1',
-        'status_1_workspaceActive_1_ratingAvg_-1_rated',
+        'status_1_workspaceActive_1_publishedAt_-1__id_-1',
+        'status_1_workspaceActive_1_ratingAvg_-1__id_-1_rated',
         'title_text_summary_text',
         'workspaceId_1_itemId_1',
         'workspaceId_1_slug_1',
-        'workspaceId_1_status_1_publishedAt_-1',
+        'workspaceId_1_status_1_publishedAt_-1__id_-1',
       ],
     ],
     [

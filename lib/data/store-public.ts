@@ -1,0 +1,299 @@
+import 'server-only';
+import { cacheLife, cacheTag } from 'next/cache';
+import { isValidObjectId, type Types } from 'mongoose';
+import { workspaceUrl } from '@/lib/auth/address';
+import { cacheTags } from '@/lib/cache-tags';
+import { readLessonTree } from '@/lib/data/content';
+import { getStoreState } from '@/lib/data/platform-settings';
+import { db } from '@/lib/db';
+import { brandOf, type Brand } from '@/lib/domain/brand';
+import { Lesson } from '@/lib/models/lesson';
+import { Listing } from '@/lib/models/listing';
+import { Membership } from '@/lib/models/membership';
+import { Offering } from '@/lib/models/offering';
+import { Review } from '@/lib/models/review';
+import { Workspace } from '@/lib/models/workspace';
+import type { LessonKind } from '@/lib/schemas/content';
+import type { Access, Pricing, SaleItem } from '@/lib/schemas/store';
+import { SLUG_PATTERN } from '@/lib/schemas/workspace';
+import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
+
+// M21 (STO-02, STO-03): what anyone may read signed out: the marketplace, a workspace's page and the page that sells
+// one thing. Nothing here reads a session or a cookie, so each read is the same for everybody and is cached; only a
+// page on sale, of a workspace that is active and sells, is ever answered.
+
+export const MARKET_PAGE = 24;
+export const REVIEWS_PAGE = 10;
+export type MarketOrder = 'newest' | 'rated';
+
+const ON_SALE = { status: 'published', workspaceActive: true } as const;
+const CARD = {
+  workspaceId: 1,
+  item: 1,
+  slug: 1,
+  title: 1,
+  summary: 1,
+  pricing: 1,
+  price: 1,
+  coverKey: 1,
+  ratingAvg: 1,
+  ratingCount: 1,
+} as const;
+
+export type StoreCard = {
+  id: string;
+  item: SaleItem;
+  slug: string;
+  title: string;
+  summary: string;
+  pricing: Pricing;
+  // Paise.
+  price: number;
+  cover: boolean;
+  rating: { avg: number; count: number };
+};
+export type MarketCard = StoreCard & { workspace: { slug: string; name: string } };
+
+type CardDoc = {
+  _id: unknown;
+  item: SaleItem;
+  slug: string;
+  title: string;
+  summary?: string | null;
+  pricing: Pricing;
+  price: number;
+  coverKey?: string | null;
+  ratingAvg: number;
+  ratingCount: number;
+};
+const card = (listing: CardDoc): StoreCard => ({
+  id: String(listing._id),
+  item: listing.item,
+  slug: listing.slug,
+  title: listing.title,
+  summary: listing.summary ?? '',
+  pricing: listing.pricing,
+  price: listing.price,
+  cover: Boolean(listing.coverKey),
+  rating: { avg: listing.ratingAvg, count: listing.ratingCount },
+});
+
+// One page of the marketplace. With words to search for, the best match first; else the newest, or the best rated
+// among those with at least five ratings.
+async function readMarket(q: string, order: MarketOrder, page: number): Promise<{ rows: MarketCard[]; total: number }> {
+  'use cache';
+  cacheLife('public');
+  cacheTag(cacheTags.market());
+  await db();
+  return acrossWorkspaces(async () => {
+    const filter = q
+      ? { ...ON_SALE, $text: { $search: q } }
+      : order === 'rated'
+        ? { ...ON_SALE, ratingCount: { $gte: 5 } }
+        : ON_SALE;
+    const found = q
+      ? Listing.find(filter, { ...CARD, score: { $meta: 'textScore' } }).sort({ score: { $meta: 'textScore' } })
+      : Listing.find(filter, CARD).sort(order === 'rated' ? { ratingAvg: -1, _id: -1 } : { publishedAt: -1, _id: -1 });
+    const [listings, total] = await Promise.all([
+      found
+        .skip((page - 1) * MARKET_PAGE)
+        .limit(MARKET_PAGE)
+        .lean(),
+      Listing.countDocuments(filter),
+    ]);
+    const workspaces = await Workspace.find(
+      { _id: { $in: listings.map((listing) => listing.workspaceId) } },
+      { slug: 1, name: 1 },
+    ).lean();
+    const byId = new Map(workspaces.map((workspace) => [String(workspace._id), workspace]));
+    const rows = listings.flatMap((listing) => {
+      const workspace = byId.get(String(listing.workspaceId));
+      return workspace ? [{ ...card(listing), workspace: { slug: workspace.slug, name: workspace.name } }] : [];
+    });
+    return { rows, total };
+  });
+}
+
+export async function getMarketplace(ask: {
+  q: string;
+  order: MarketOrder;
+  page: number;
+}): Promise<{ open: boolean; rows: MarketCard[]; total: number }> {
+  if (!(await getStoreState()).open) return { open: false, rows: [], total: 0 };
+  return { open: true, ...(await readMarket(ask.q.trim().slice(0, 80), ask.order, ask.page)) };
+}
+
+export type StoreWorkspace = { id: string; slug: string; brand: Brand };
+
+// The workspace at an address, if it is active and sells. Its Owner's e-mail is no part of a public page: only what
+// the workspace itself gave for questions.
+async function readWorkspace(slug: string): Promise<StoreWorkspace | null> {
+  'use cache';
+  cacheLife('public');
+  if (!SLUG_PATTERN.test(slug)) return null;
+  await db();
+  const workspace = await Workspace.findOne(
+    { slug, status: 'active', modules: 'store' },
+    { name: 1, kind: 1, brand: 1 },
+  ).lean();
+  if (!workspace) return null;
+  const id = String(workspace._id);
+  cacheTag(cacheTags.storeWorkspace(id));
+  const { name, kind, brand } = workspace;
+  return { id, slug, brand: brandOf({ name, kind, brand, ownerEmail: null }, workspaceUrl(slug, '')) };
+}
+
+async function readStore(workspaceId: string, page: number): Promise<{ rows: StoreCard[]; total: number }> {
+  'use cache';
+  cacheLife('public');
+  cacheTag(cacheTags.storeWorkspace(workspaceId));
+  await db();
+  return withWorkspace(workspaceId, async () => {
+    const [listings, total] = await Promise.all([
+      Listing.find(ON_SALE, CARD)
+        .sort({ publishedAt: -1, _id: -1 })
+        .skip((page - 1) * MARKET_PAGE)
+        .limit(MARKET_PAGE)
+        .lean(),
+      Listing.countDocuments(ON_SALE),
+    ]);
+    return { rows: listings.map(card), total };
+  });
+}
+
+// A workspace's own page: what it sells, newest first. Null where no workspace sells at this address.
+export async function getWorkspaceStore(
+  slug: string,
+  page: number,
+): Promise<{ workspace: StoreWorkspace; rows: StoreCard[]; total: number } | null> {
+  const workspace = await readWorkspace(slug);
+  return workspace && { workspace, ...(await readStore(workspace.id, page)) };
+}
+
+export type PublicReview = { id: string; name: string; rating: number; text: string; postedAt: Date };
+export type OutlineLesson = {
+  id: string;
+  kind: LessonKind;
+  title: string;
+  durationSec: number | null;
+  preview: boolean;
+};
+export type CoursePage = StoreCard & {
+  access: Access;
+  // A course's modules with their published lessons; a test and a series have none.
+  outline: { title: string; lessons: OutlineLesson[] }[];
+  teachers: string[];
+  reviews: PublicReview[];
+};
+
+const review = (doc: { _id: unknown; name: string; rating: number; text?: string | null; postedAt: Date }) => ({
+  id: String(doc._id),
+  name: doc.name,
+  rating: doc.rating,
+  text: doc.text ?? '',
+  postedAt: doc.postedAt,
+});
+const newest = (listingId: Types.ObjectId) =>
+  Review.find({ listingId, status: 'published' }, { name: 1, rating: 1, text: 1, postedAt: 1 }).sort({ postedAt: -1 });
+
+async function readCoursePage(workspaceId: string, slug: string): Promise<CoursePage | null> {
+  'use cache';
+  cacheLife('public');
+  cacheTag(cacheTags.storeWorkspace(workspaceId));
+  await db();
+  return withWorkspace(workspaceId, async () => {
+    const listing = await Listing.findOne({ slug, ...ON_SALE }, { ...CARD, access: 1, offeringId: 1 }).lean();
+    if (!listing) return null;
+    cacheTag(cacheTags.listing(String(listing._id)));
+    const runId = listing.offeringId ? String(listing.offeringId) : null;
+    if (runId) cacheTag(cacheTags.content(runId));
+    const [tree, run, reviews] = await Promise.all([
+      runId ? readLessonTree(workspaceId, runId) : null,
+      runId ? Offering.findById(runId, { facultyIds: 1 }).lean() : null,
+      newest(listing._id).limit(REVIEWS_PAGE).lean(),
+    ]);
+    const teachers = run
+      ? await Membership.find({ userId: { $in: run.facultyIds } }, { name: 1 })
+          .limit(20)
+          .lean()
+      : [];
+    const access: Access =
+      listing.access.kind === 'days'
+        ? { kind: 'days', days: listing.access.days ?? 1 }
+        : listing.access.kind === 'until'
+          ? { kind: 'until', until: listing.access.until ?? '' }
+          : { kind: 'always' };
+    return {
+      ...card(listing),
+      access,
+      outline: (tree?.modules ?? []).flatMap((module) => {
+        const lessons = tree?.lessons
+          .filter((lesson) => lesson.moduleId === module.id && lesson.published && !lesson.hidden)
+          .map(({ id, kind, title, durationSec, preview }) => ({ id, kind, title, durationSec, preview }));
+        return lessons?.length ? [{ title: module.title, lessons }] : [];
+      }),
+      teachers: teachers.map((teacher) => teacher.name),
+      reviews: reviews.map(review),
+    };
+  });
+}
+
+// The page that sells one thing, at its workspace's address. Null for a page that is not on sale.
+export async function getCoursePage(
+  workspaceSlug: string,
+  slug: string,
+): Promise<{ workspace: StoreWorkspace; page: CoursePage } | null> {
+  const workspace = await readWorkspace(workspaceSlug);
+  const page = workspace && SLUG_PATTERN.test(slug) ? await readCoursePage(workspace.id, slug) : null;
+  return workspace && page && { workspace, page };
+}
+
+// Finds a page on sale by its id, across workspaces, and reads inside its own workspace only.
+async function onSale(listingId: string) {
+  if (!isValidObjectId(listingId)) return null;
+  await db();
+  return acrossWorkspaces(() =>
+    Listing.findOne({ _id: listingId, ...ON_SALE }, { workspaceId: 1, coverKey: 1 }).lean(),
+  );
+}
+
+// Every published review of a page, ten at a time, newest first. Live: a review shows the moment it is posted.
+export async function listCourseReviews(
+  listingId: string,
+  page: number,
+): Promise<{ rows: PublicReview[]; total: number } | null> {
+  const listing = await onSale(listingId);
+  if (!listing) return null;
+  return withWorkspace(String(listing.workspaceId), async () => {
+    const [reviews, total] = await Promise.all([
+      newest(listing._id)
+        .skip((page - 1) * REVIEWS_PAGE)
+        .limit(REVIEWS_PAGE)
+        .lean(),
+      Review.countDocuments({ listingId: listing._id, status: 'published' }),
+    ]);
+    return { rows: reviews.map(review), total };
+  });
+}
+
+// The file behind a card's picture: the cover of a page on sale.
+export async function coverFor(listingId: string): Promise<string | null> {
+  return (await onSale(listingId))?.coverKey ?? null;
+}
+
+// The file a free preview plays: a published lesson marked as one, of the run a page on sale sells. The smaller copy
+// where the worker has made it.
+export async function previewFor(lessonId: string): Promise<{ key: string; name: string } | null> {
+  if (!isValidObjectId(lessonId)) return null;
+  await db();
+  return acrossWorkspaces(async () => {
+    const lesson = await Lesson.findOne(
+      { _id: lessonId, published: true, preview: true, hiddenByPlatform: null },
+      { workspaceId: 1, offeringId: 1, fileKey: 1, fileName: 1, lowKey: 1, transcode: 1 },
+    ).lean();
+    const key = lesson && (lesson.transcode === 'ready' && lesson.lowKey ? lesson.lowKey : lesson.fileKey);
+    if (!lesson || !key) return null;
+    const sold = await Listing.exists({ workspaceId: lesson.workspaceId, offeringId: lesson.offeringId, ...ON_SALE });
+    return sold ? { key, name: lesson.fileName ?? 'preview.mp4' } : null;
+  });
+}

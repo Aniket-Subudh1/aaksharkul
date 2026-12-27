@@ -40,9 +40,6 @@ import { withWorkspace } from '@/lib/tenancy';
 const DAY = 24 * 60 * 60_000;
 const NOTICE_MS = 7 * DAY;
 
-// M21 §6.2: a workspace's pages that sell are there while it is active and has selling on.
-const sells = (status: string, modules: readonly string[]) => status === 'active' && modules.includes('store');
-
 async function workspaceBy(id: string) {
   await db();
   const workspace = await Workspace.findById(id).lean();
@@ -110,7 +107,7 @@ export const platformSetKind = platformAction(SetKindInput, async ({ workspaceId
       );
     });
   });
-  await setWorkspaceListings(workspaceId, sells(workspace.status, KIND_MODULES[kind]));
+  await setWorkspaceListings(workspaceId, { status: workspace.status, modules: KIND_MODULES[kind] });
   refresh();
 });
 
@@ -135,7 +132,7 @@ export const platformSetModules = platformAction(SetModulesInput, async (input, 
       ),
     );
   });
-  await setWorkspaceListings(workspaceId, sells(before.status, modules));
+  await setWorkspaceListings(workspaceId, { status: before.status, modules });
   refresh();
 });
 
@@ -168,7 +165,7 @@ async function setStatus(
       ),
     );
   });
-  await setWorkspaceListings(workspaceId, sells(change.status, workspace.modules));
+  await setWorkspaceListings(workspaceId, { status: change.status, modules: workspace.modules });
 }
 
 export const platformSuspend = platformAction(WithReasonInput, async ({ workspaceId, reason }, viewer) => {
