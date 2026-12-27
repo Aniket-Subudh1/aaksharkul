@@ -103,6 +103,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | Q12 (7 days), Q16's window (7 days) and Q17's schedule (weekly) settled 27 Dec 2026 with Q-P3. Still his, built as recommended until he says otherwise: any coupon counts (Q13); 72 h (Q14); a third refund in 90 days goes to a person (Q16); Monday (Q17); Rs 50,000 (Q18). Q15: the bank's format, to supply | Q15: the bank file's final format |
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
+| M21 Q37 | The second mock-ups draw things §7 of the milestone does not name: on Earnings, a chart of the share week by week and "Where sales came from"; on the console's Orders, four figures, a chart of sales day by day and "Where sales came from"; on its Complaints, four figures; a console row opens a window in two halves where §7.4 says a side panel; the console's bar gains one item, Selling, with Orders, Payouts, Complaints and Settings under it; on a course's Selling tab, the card as learners will see it | @owner | Yes to each: they follow his notes of 17 Dec 2026 (lead with figures and a chart; in the console a row opens a window). Each figure is a sum the server does not have yet: it is added to §8 and §12 with its index when he says yes, and §7 is changed to match | The screens of M21 (T15–T20d) |
 | M21 Q36 | The marketplace's cards a page | @owner | Settled 27 Dec 2026: 12 a page on every device ("keep 12") | — |
 | M21 Q35 | A student moved to another e-mail (WSP-17) who bought something there | @owner | What they learn and their reviews go with them; the receipt and the right to a refund stay with the account that paid. Built so (M21 T4) | — |
 | M21 Q34 | An order of a court or the government has 3 hours (M21 §10.10, `05-CASES.md` G1) and is "entered by the superadmin", but no screen of §7.4 enters one | @owner | **Enter an order** on `/platform/complaints`, a small modal, shown with the mock-ups first | the 3-hour clock of an order (M21 T20c) |
@@ -3631,3 +3632,58 @@ The shell, the colours, the type and the icons are the app's own; nothing in the
 **Open questions** — none.
 
 **Verification** — `npx vitest run --project integration tests/integration/store-public.test.ts` → 13 passed (14 pages on sale give 12, then 2, then none); `npx tsc --noEmit -p .` clean.
+
+### 2026-12-27 · M21, the mock-ups, second version · Claude Code
+
+The owner on the first round: "keep 12 and continue with the second round of mock-ups try to make it more professional". The whole set was drawn again to the standard of the console he approved, and the pages left for the second round were added.
+
+**Created** — the same canvas, now the second version: https://claude.ai/artifact/L1JhuXjrZBNa3XkyVfaVN6 (private to the owner's account). 34 screens, 71 boards at 1440, 834 and 390, on three pages of the canvas: **1 · Learners**, **2 · Teachers**, **3 · Your console**. A grey note on each page says what changed; an orange note at the end of each row names the designs it follows.
+Changed: `docs/milestones/M21-store.md` (§19 Q37), this file. The files that draw the boards are in `.mockups/m21/v2/` (not in git); the first round's stay in `.mockups/m21/`.
+
+What changed in the look:
+- Covers are the app's own three tones (`components/course-cover.tsx`: ink lit by saffron, saffron, peach), with the dot grid and the faint initials. The first round's pastel covers were invented.
+- The marketplace, a workspace's page, Contact us and Selling settings open with the peach block and the school drawings, as the console does. A course and a series open with a dark banner; reviews show the rating large.
+- Earnings leads with its three figures, each with a small trend, then a chart of the share week by week and "Where sales came from". The console's Orders leads with four figures and a chart.
+- In the console a row opens a window in two halves (what it is and what can be done on the peach side, the facts on the other), not a side panel.
+- People and workspaces carry their initials or their tile; figures are set in even-width digits; a button is 40 px, 44 on a phone.
+
+New in this version (the first round's "Not done"):
+- Learners: C a test series' page · H Rate this course, and the purchases list on a phone · J a policy page, Report this page.
+- Teachers: K Earnings, Payouts, with **Change bank account** · L Earnings, Coupons, with **New coupon**.
+- Console: M Orders, and an order opened · N Payouts, and **Mark paid** · O Complaints, a report opened, **Enter an order** (Q34) · P Reviews, and a reported review opened · Q Courses, and a course opened · R Selling settings.
+
+Each part follows a named design. As in the first round: A Filllo 27405685 and James Anson 26600585 · B Bagus Fikri for Fikri Studio 26451950 · C ahmed sani 26818062, Abdul Khaleque 24117892, James Anson 26600585 · D, E Anna 27887408, Dmitry Sergushkin 25146114 · F Nodus Labs 26960543, Bagus Fikri 26756175 · G Wolfpixel UI/UX 26761709, Diana Larussa 27590998 · H Ejiro Oghene Erharhire 27613355 · I Kh Rakib 26369070. New (all at dribbble.com/shots/<number>):
+- C, H, P, the rating large beside the reviews and a review's own look: Aftab Ahmad, "Ratings & Reviews - Web & Responsive E-Commerce Experience", 26964196.
+- D, the steps across the top: Jome Alawuru, "Checkout Page Web UI", 27678351.
+- J: Kirit Goti, "Privacy Policy & Terms and Conditions Page Design", 27858748; AlgoStar, "Access Management & Collaboration Share Modal UI concept", 27733305 (as on the M20b canvas).
+- L: Kirit Goti, "Shopora Coupon Management – Create, Track & Optimize Campaigns", 27579964.
+- M, Q: Ryt Brothers, "Quantro - E-commerce Order Management Dashboard", 27239406.
+- N: Phan Lâm Duy Khôi, "Payroll & Time Off Dashboard UI — Halden HR SaaS", 27894903.
+- O, P: Muhammad Wachid Muslih Muhtadi, "Ticket Datatable - Helpy Customer Support Management Dashboard", 27155315.
+- R: Nodus Labs, 26960543.
+The figure tiles, the charts, the peach block with its drawing and the window in two halves are the console's own, as built. The app's menu and header are not restyled: Earnings is the one new item in the menu, Selling the one new item in the console's bar.
+
+**Not done** — no screen is built. Not drawn, each a small piece in a pattern that is drawn:
+- On a course's page: the free preview's player, "See all reviews" in its panel, Report on a review, and the free course's "Enrol for free".
+- Step 1 of the checkout (the address's own sign-in) and its last step; the other three policy pages (the one drawn is their layout); a single test's page (the series' page with one test).
+- Purchases: the "Request refund" confirm. My learning: "Download certificate" on a card.
+- The Selling tab's Reviews section; a coupon's row opened, with **End coupon**.
+- Console: the small modals **Refund**, **Decline refund request**, **Add adjustment**, **Mark failed** and a complaint's **Reply**; the Payouts page before a batch is prepared; the five windows on a phone (drawn at 1440 only).
+- Empty states and error messages, on every page.
+
+**Assumptions**
+- The additions of Q37 are drawn as if agreed, so he can judge them; nothing in §7, §8 or §12 is changed for them until he says yes.
+- The console's Complaints keeps the milestone's three lists (Complaints, Reviews, Courses) as tabs inside the page; the four parts above them are Orders, Payouts, Complaints, Settings.
+- On a phone a table shows two or three columns, a pill drops its dot, and a course's page folds its second module and its second review, to stay within two screens.
+- The chart's colours are #EB6A12 for own link and coupon and #008C72 for the marketplace, with a legend; a third series would take #6D4BC3.
+- Words in square brackets on the boards are the owner's to give (seller, grievance officer, policy text).
+
+**Open questions** — M21 Q37 (`@owner`): the additions drawn. Still open from before: his yes, no or changes on the look itself.
+
+**Verification**
+- All 71 boards rendered on this laptop at their widths. Measured on each: no sideways scroll, nothing past the edge of a board, at most two screens tall on load (the tallest: Earnings on a phone 1.98, Explore on a phone 1.97, a course on a phone 1.94), and one filled button in sight (two only where a modal with its own button lies over a page).
+- Every table cell measured for cut text: on a phone only the grey second lines of a complaint, the words of a review (cut by design, with "…") and one long course name in Purchases end in "…"; no figure, date or status is cut.
+- Looked at, each board: the 64 of the first pass singly or on sheets, and after the last changes every phone board with a table, the two phone pages that were shortened, and the seven new boards.
+- The chart's three colours on the card's #FFFDFB: checked with the palette validator of the dataviz skill, all checks pass.
+- Faults found by looking or measuring, and put right before the canvas was filled: Explore and a course's page over two screens on a phone; a status pill and a deadline cut in phone tables (the widths are now set from what each column needs); a series' banner with its label against the top edge; course names cut in the purchases list on a phone.
+- Not checked: the boards as the canvas itself draws them (they were looked at as plain pages, which the canvas's files are made from); a real phone; a screen reader; the laptop and tablet boards were not looked at again after the last change, which touched only rules for phones and added classes with no rule on a wider screen.
