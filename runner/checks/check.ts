@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { testStatus } from '@/lib/domain/code';
-import { programReply, type RunProgram, type RunnerLanguage } from '@/lib/schemas/runner';
+import { programReply, type ProgramReply, type RunProgram, type RunnerLanguage } from '@/lib/schemas/runner';
 
 // M20d (RUN-06): what an image must pass before it is used, asked of a deployed runner as our server asks it.
 //   npx tsx runner/checks/check.ts <the runner's address>     with CODE_RUNNER_TOKEN in the environment
@@ -11,7 +11,7 @@ const [address] = process.argv.slice(2);
 const token = process.env.CODE_RUNNER_TOKEN;
 if (!address || !token) throw new Error("Give the runner's address, and CODE_RUNNER_TOKEN in the environment.");
 
-type Run = { status: string; stdout: string; stderr: string; timeMs: number; memoryKb: number };
+type Run = Extract<ProgramReply, { runs: unknown }>['runs'][number];
 type Done = { compiled: boolean; output: string; runs: Run[] };
 
 async function run(program: Omit<RunProgram, 'urgency'>): Promise<Done> {
@@ -93,7 +93,7 @@ async function languages() {
       ask(programs.broken),
     ]);
     const status = (done: Done) =>
-      done.compiled ? testStatus(done.runs[0].status as 'accepted', done.runs[0].stdout, '42') : 'compile_error';
+      done.compiled ? testStatus(done.runs[0].status, done.runs[0].stdout, '42') : 'compile_error';
     verdict(
       `${key}: right`,
       status(right) === 'accepted',
