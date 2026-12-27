@@ -30,7 +30,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
-| M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules) and T4 (the models) done 27 Dec 2026. Before the first paid sale: Q-P1, Q-P2; T5 waits for the gateway's test keys |
+| M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models) and T6 (the platform's settings, the gate, a complaint) done 27 Dec 2026. T5 (the payment adapter) has only its settings and `paymentsConfigured`: its first step needs the gateway's test account. Before the first paid sale: Q-P1, Q-P2; T5 waits for the gateway's test keys |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
 | M24 University pack | Not started | |
@@ -3484,3 +3484,31 @@ Done before T2: the rules of T2 take their types (an order's statuses, where a s
 - Broken on purpose, each restored, each failing: an order's amounts changeable; a ledger line changeable; two sale lines an order; an order number unique only in its workspace; a price of half a paisa.
 - `tests/integration/move.test.ts` → 11 passed (failed first: its seed gave an order no number); `isolation`, `tenancy`, `workspaces` → 27 passed; `lib/models` (unit) → 4 passed; `lib/tenancy.test.ts` → 6 passed (failed first: the new test file calls `acrossWorkspaces`); `lib/domain/money.test.ts`, `lib/schemas/store.test.ts` → 55 and 91 passed.
 - `npx tsc --noEmit -p .`, `npx eslint` and `npx prettier --check` on the changed files: clean. The type check was first run before the new test was written and missed 41 errors in it (the test wrote through the typed models with loose values); it writes through untyped handles now, was type-checked again and passes as before.
+
+### 2026-12-27 · M21/T6 · Claude Code
+
+Done before T5, whose first step (M21 §9.3) needs a test account at the gateway that the owner has yet to give. T6 needs one thing of T5, whether the gateway's keys are set, and that part of T5 is in this commit.
+
+**Created** — `lib/data/platform-settings.ts` (`getPlatformSetting`, `getStoreState`), `app/(platform)/platform/selling/actions.ts` (`savePlatformSetting`, `savePolicy`), `app/(public)/legal/contact/actions.ts` (`raiseComplaint`), `lib/integrations/payments.ts` (`paymentsConfigured` only), `tests/integration/store-settings.test.ts`. Changed: `lib/domain/email-templates.ts` and its test (`complaintReceivedEmail`), `lib/cache-tags.ts` (`platform`), `lib/env.ts`, `.env.example`, `tests/setup.ts` (`PAYMENTS_KEY_ID`, `PAYMENTS_KEY_SECRET`, `PAYMENTS_WEBHOOK_SECRET`), `scripts/check-bundle.ts` (the two secrets), `docs/03-ENGINEERING.md` (§4.7, §5.6, §8.2), `docs/02-ARCHITECTURE.md` (§6's table of cached reads, §14), `docs/milestones/M21-store.md` (§5.9), this file.
+
+**Not done**
+- T5: every call to the gateway (orders, the checkout's signature, refunds, webhooks), `PAYOUT_DETAILS_PASSWORD`, the browser half.
+- The pages: `/platform/selling` and `/legal/contact` come after the mock-ups (T15, T20); the two action files stand without a page until then.
+- `lib/data/platform-store.ts`, which the milestone lists here: a complaint is written by one action so far, so the write is in that action; it moves to the DAL when a report of a page (T20c) writes one too. The console's lists of complaints come with its page (T20).
+- A complaint that names an order does not yet name the order's workspace: that needs the orders' reads (T8).
+
+**Assumptions**
+- A complaint's number is `CMP-` and a random code, as §5.9's `number` and J12 show; §5.9 also listed a counter `CMP`, which is dropped from the document.
+- Over the limit (5 an hour from a connection, 3 a day from an e-mail) the message names the grievance officer's e-mail when there is one, and says "Try again tomorrow." when there is none yet.
+- `ackSentAt` is the time the acknowledgement was handed to the mail queue.
+- A policy's history keeps which policy changed and its versions, not the texts (fifty copies of four policies would not fit one document); the other sections keep the whole section before and after.
+- Saving a policy empty is a new version with no text, and shuts the store.
+- A section saved with nothing changed writes nothing.
+
+**Open questions** — for the owner, to go on: a test account at Razorpay with its key, secret and webhook secret (T5's first step).
+
+**Verification**
+- `npx vitest run --project integration tests/integration/store-settings.test.ts` → 13 passed: shut with 17 things named while nothing is set; the superadmin's alone (signed out, and an owner of a workspace, both refused; nothing written); a section kept as given with who changed it; a modal's part leaves the rest; a bad GSTIN, a fee of 75 %, the key `policies` and an unknown key refused; fifty changes kept of 52; a policy's versions; open when the last thing is given and shut again when one is taken away; the rules' numbers; a complaint saved with its number, its due day and its acknowledgement queued; five an hour from a connection; three a day from an e-mail.
+- Broken on purpose, each restored, each failing: a modal's part replacing the section (3 failed); every change kept for ever; a policy keeping its version (2); fifty complaints an hour; any number from one e-mail; the gate forgetting a policy (3).
+- `npx vitest run --project unit` → 1,596 passed (76 files). `npx tsc --noEmit -p .` clean, run after the tests were written. `npx eslint .` → 0 errors, 2 warnings, both in files this task did not touch (`.mockups/home/real.mjs`, `tests/integration/meetings.test.ts`).
+- Not run: `npm run build`, the browser suite (no page changed), `npm run check:bundle` (it needs a build).

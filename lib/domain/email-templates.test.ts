@@ -3,6 +3,7 @@ import {
   accountExistsEmail,
   addedEmail,
   announcementEmail,
+  complaintReceivedEmail,
   coursePlanEmail,
   guestCodeEmail,
   invitationEmail,
@@ -343,5 +344,23 @@ describe('testGivenEmail (M20b)', () => {
     expect(mail.text).toContain('Open the test: https://physics.lms.example.org/tests/abc');
     expect(mail.html).not.toContain('<b>');
     expect(mail.html).toContain('Unit Test 3 &#60;b&#62; is on Sunday 10 Jan, 10:00 AM to 1:00 PM.');
+  });
+
+  it('acknowledges a complaint with its number, the day it is answered by and what was written (M21, STO-13)', () => {
+    const mail = complaintReceivedEmail({
+      to: 'riya@example.org',
+      name: 'Riya <Das>',
+      number: 'CMP-7KQ2M-9HXAH',
+      by: '15 Feb 2027',
+      text: 'The video does not play.\nI paid on Monday.',
+      link: 'http://localhost:3000/legal/contact',
+    });
+    expect(mail.subject).toBe('Complaint CMP-7KQ2M-9HXAH received');
+    expect(mail.text).toContain('Its number is CMP-7KQ2M-9HXAH, and we reply by 15 Feb 2027.');
+    expect(mail.text).toContain('What you wrote:\nThe video does not play.\nI paid on Monday.');
+    expect(mail.html).toContain('The video does not play.<br>I paid on Monday.');
+    expect(mail.html).toContain('Riya &#60;Das&#62;');
+    expect(mail.html).not.toContain('<Das>');
+    expect(mail.html).toContain('href="http://localhost:3000/legal/contact"');
   });
 });

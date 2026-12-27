@@ -40,6 +40,11 @@ const Env = z
     // coding question says the runner is not set up; nothing else needs them.
     CODE_RUNNER_URL: z.url().optional(),
     CODE_RUNNER_TOKEN: z.string().min(1).optional(),
+    // M21 (STO-04): the payment gateway's key, its secret, and the secret its webhooks are signed with. Without all
+    // three the store stays closed; nothing else needs them.
+    PAYMENTS_KEY_ID: z.string().min(1).optional(),
+    PAYMENTS_KEY_SECRET: z.string().min(1).optional(),
+    PAYMENTS_WEBHOOK_SECRET: z.string().min(1).optional(),
     // M04b (TP-10): OpenAI's key and model. Without the key the AI helpers say they are not set up; nothing else
     // needs it. The default model is a small, inexpensive one.
     OPENAI_API_KEY: z.string().min(1).optional(),

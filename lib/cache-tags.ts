@@ -19,6 +19,9 @@ export const cacheTags = {
   classroom: (offeringId: string) => `classroom:${offeringId}`,
   // A catalogue course's code, title and coordinator, shown on each of its offerings.
   course: (courseId: string) => `course:${courseId}`,
+  // M21: one of the platform's own settings for selling (the seller, the tax, a policy): the store's gate and the
+  // legal pages.
+  platform: (key: string) => `platform:${key}`,
   // M20b: the questions a test asked, kept once (`papers`). A paper never changes, so nothing expires this.
   paper: (paperId: string) => `paper:${paperId}`,
   // Nothing on a server carries this one. Every Server Action expires it (`lib/action.ts`) so that the browser of the

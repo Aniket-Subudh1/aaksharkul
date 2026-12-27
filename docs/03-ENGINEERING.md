@@ -418,6 +418,8 @@ Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.
 
 ### 4.7 Settings registry — `lib/schemas/settings.ts`, `lib/data/settings.ts`
 
+The platform's own settings for selling (M21) are a registry of the same shape, `PLATFORM_SETTINGS` in `lib/schemas/store.ts`, read by `getPlatformSetting(key)` (`lib/data/platform-settings.ts`, tag `platform:<key>`) and written only by the superadmin; the seller, the grievance officer, the tax and the policies have no defaults, and `getStoreState()` keeps the store closed while one is empty.
+
 Every key has a Zod schema with defaults; `getSettings(key)` returns `Schema.parse(stored ?? {})` from a cached read tagged `settings:<workspaceId>:<key>` (`cacheTags.settings`); one document per workspace and key (`{ workspaceId, key }`). A key is a section of `/settings` (`04-UX.md` UX-11): its values as text, and Edit, a modal with a labelled field per value, its help and the recommended value, never raw JSON. What each section shows and which control changes it is the typed table `FORMS` in `app/(app)/settings/forms.tsx`; a new key needs its row there. The marking policy alone is changed on a page of its own, `/settings/marking-policy`. `saveSettings` (`app/(app)/settings/actions.ts`) parses with the key's schema, saves and audits `settings.updated` in one transaction, then expires the tag; a key of a module the workspace does not have is refused as not found (`settingsOn`). Secrets are never settings. The page reads only the section it shows (`getSettingsPage`), and `renameWorkspace` changes the workspace's name (audited `workspace.renamed`). The sections' names and help are in plain words in the registry.
 
 | Key | Fields (default; range) |
@@ -552,7 +554,7 @@ From M19: a superadmin's entry into a workspace, with its reason, and every chan
 
 - Secrets live only in server environment variables (§8.2), never in settings. There are no `NEXT_PUBLIC_` variables; `lib/env.ts` is server-only, and a client component receives only what a Server Component passes it.
 - `lib/log.ts` writes JSON lines and redacts nothing: never give it a secret, password, cookie, token or answer. Log ids, not content.
-- `npm run check:bundle` scans `.next/static` after a build. It fails on the names `SESSION_PASSWORD`, `S3_SECRET`, `PRIVATE_KEY`, `OPENAI_API_KEY`, `EDGE_TICKET_KEY`, and, when set, on the values of `SESSION_PASSWORD`, `SMTP_PASSWORD`, `MONGODB_URI`, `REDIS_URL`, `S3_SECRET_ACCESS_KEY`, `LIVEKIT_API_SECRET`, `EDGE_TICKET_KEY`, `CLOUDFLARE_API_TOKEN`.
+- `npm run check:bundle` scans `.next/static` after a build. It fails on the names `SESSION_PASSWORD`, `S3_SECRET`, `PRIVATE_KEY`, `OPENAI_API_KEY`, `EDGE_TICKET_KEY`, `PAYMENTS_KEY_SECRET`, `PAYMENTS_WEBHOOK_SECRET`, and, when set, on the values of `SESSION_PASSWORD`, `SMTP_PASSWORD`, `MONGODB_URI`, `REDIS_URL`, `S3_SECRET_ACCESS_KEY`, `LIVEKIT_API_SECRET`, `EDGE_TICKET_KEY`, `CLOUDFLARE_API_TOKEN`, `PAYMENTS_KEY_SECRET`, `PAYMENTS_WEBHOOK_SECRET`.
 - `.env*` files are git-ignored except `.env.example`, and so are `*.pem` files and Firebase admin keys. `SESSION_PASSWORD` seals sessions and tokens and keys the code and meeting-link HMACs: rotating it signs everyone out and voids every emailed link.
 
 ### 5.7 HTTP headers — `next.config.ts`
@@ -854,6 +856,7 @@ One schema, `lib/env.ts`, for the web process, the worker and scripts. A new var
 | `LIVEKIT_URL`, `LIVEKIT_API_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | yes | | The browser's URL (passed as a prop) and the room service URL; the secret has at least 32 characters; both match the engine's keys and webhook key |
 | `LIVEKIT_EGRESS` | no | `off` | `on` only where Egress runs; otherwise recording stays hidden |
 | `CODE_RUNNER_URL`, `CODE_RUNNER_TOKEN` | no | none | Our code runner's address and the key it lets our server in by (`infra/README.md`, "The code runner"). Without both, running a coding question says the runner is not set up |
+| `PAYMENTS_KEY_ID`, `PAYMENTS_KEY_SECRET`, `PAYMENTS_WEBHOOK_SECRET` | no | none | The payment gateway's key, its secret and the secret its webhooks are signed with (M21). Without all three the store stays closed (`storeMissing` names "payment gateway"); nothing else needs them |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | no | none; `gpt-5.4-mini` | Without the key AI help is off; any model with structured outputs works |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET` | no | | All six, or GitHub is "not set up"; the key may use `\n` escapes |
 | `EXPO_ACCESS_TOKEN` | no | | Push notices to the student app |

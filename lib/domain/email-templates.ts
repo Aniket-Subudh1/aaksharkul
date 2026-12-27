@@ -917,3 +917,29 @@ export function coursePlanEmail(mail: CoursePlanMail): MailSend {
 
   return { to: mail.to, subject: `Course plan: ${course}`, text: `${text}${SIGN_OFF}`, html };
 }
+
+// M21 (STO-13): a complaint about a purchase is acknowledged at once, with its number, a copy of what was written
+// and the day by which it is answered. `by` is already in words ("16 Jan 2027").
+export function complaintReceivedEmail(mail: Recipient & { number: string; by: string; text: string }): MailSend {
+  const said = `We have received your complaint. Its number is ${mail.number}, and we reply by ${mail.by}.`;
+  return {
+    to: mail.to,
+    subject: `Complaint ${mail.number} received`,
+    text: `Hello ${mail.name},\n\n${said}\n\nWhat you wrote:\n${mail.text}\n\nHow to reach us: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Complaint',
+      heading: 'We have your complaint',
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        facts([
+          ['Number', mail.number],
+          ['Reply by', mail.by],
+          ['You wrote', mail.text],
+        ]) +
+        button('How to reach us', mail.link),
+    }),
+  };
+}

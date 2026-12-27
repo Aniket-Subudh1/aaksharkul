@@ -228,6 +228,7 @@ Rules for a cached read:
 | Read (in `lib/data/`) | `cacheLife` | Tags | Expired by |
 |---|---|---|---|
 | A workspace's settings group (`getSettings`) | `'minutes'` | `settings:<workspaceId>:<key>` | the settings action |
+| One of the platform's settings for selling (`getPlatformSetting`, M21), and so the store's gate (`getStoreState`) | `'minutes'` | `platform:<key>` | `savePlatformSetting`, `savePolicy` |
 | Programme and curriculum lists for forms | `'minutes'` | `catalog:<workspaceId>` | the catalogue, programme and course-list actions |
 | Structure counts and the lists of departments, terms and batches | `'facts'` | `structure:<workspaceId>` | the school, department, batch and term actions |
 | A run's modules and lessons (`readLessonTree`) | `'facts'` | `content:<offeringId>` | every lesson and module action; `expireTags` in the media worker when a video is ready or fails |
@@ -551,7 +552,7 @@ Only the adapter imports the vendor's SDK or calls its URL (AGENTS.md law 8). If
 | Code runner | `code-runner.ts` | Our service in `runner/` over `fetch`, one request a program (until M20d: Judge0) | first build; M20d |
 | GitHub | `github.ts` | `octokit`: an App installation and OAuth for linking an account | first build |
 | AI | `ai.ts` | `openai`, structured output; suggestions only, a person always confirms | first build |
-| Payments | `payments.ts` | chosen and verified in M21 | M21 |
+| Payments | `payments.ts` | Razorpay over `fetch` (M21 §9). So far only `paymentsConfigured`: the calls are written once the gateway's test account has answered M21 §9.3 | M21 |
 | The CDN | `cdn.ts` | Cloudflare's cache API over `fetch`: clearing the edge | M19b |
 | The edge service | `edge.ts` | Our service in `edge/` and Cloudflare's queue API over `fetch`: tickets, rooms, pulling hand-ins. A sheet itself is read through `storage.ts` | M20c |
 

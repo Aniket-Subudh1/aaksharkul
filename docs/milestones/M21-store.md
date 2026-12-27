@@ -371,8 +371,8 @@ Indexes: `{ number: 1 }` unique; `{ orderId: 1, kind: 1 }` unique (one invoice a
 
 ### 5.9 `documentCounters`, `complaints`, `platformSettings` (new, platform-wide)
 
-- **`documentCounters`**: `_id` = `INV/26-27` or `CRN/26-27` or `CMP`; `seq` (Number). Incremented with `$inc` inside the same transaction that inserts the document, so a number is never skipped or repeated.
-- **`complaints`**: `number` (`CMP-` + code), `name` (≤ 120), `email`, `orderRef` (optional, ≤ 11), `text` (≤ 3,000), `receivedAt`, `ackSentAt`, `resolveBy` (§10.10), `status` (`open` · `resolved`), `replies` (≤ 20: `{ text ≤ 3,000, at, by }`), `workspaceId` (from the order, if any). Indexes: `{ number: 1 }` unique; `{ status: 1, resolveBy: 1 }`; `{ email: 1, receivedAt: -1 }`.
+- **`documentCounters`**: `_id` = `INV/26-27` or `CRN/26-27`; `seq` (Number). Incremented with `$inc` inside the same transaction that inserts the document, so a number is never skipped or repeated.
+- **`complaints`**: `number` (`CMP-` + a random code of ten characters, as an order's; no counter is kept for it), `name` (≤ 120), `email`, `orderRef` (optional, ≤ 11), `text` (≤ 3,000), `receivedAt`, `ackSentAt`, `resolveBy` (§10.10), `status` (`open` · `resolved`), `replies` (≤ 20: `{ text ≤ 3,000, at, by }`), `workspaceId` (from the order, if any). Indexes: `{ number: 1 }` unique; `{ status: 1, resolveBy: 1 }`; `{ email: 1, receivedAt: -1 }`.
 - **`platformSettings`**: `_id` = key, `value` (checked by the key's Zod schema in `lib/schemas/store.ts`), `updatedBy`, `updatedAt`. Keys: `seller`, `grievance`, `tax`, `rules`, `fees`, `payoutTax`, `policies` (§6.3). `settings` became per workspace in M19 (M19 §5), so the platform's own rules need this small collection.
 
 ### 5.10 Changed collections
