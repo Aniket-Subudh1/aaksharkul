@@ -153,7 +153,14 @@ export async function AssessmentBuilder({
   const links = b.canEdit ? await listLinks(aid) : [];
   // M20b (TST-02, TST-03, TST-06): who takes a test on its own, its helpers and the second chances of any test.
   const sharing = tab === 'share' && b.canEdit;
-  const workspace = (await requireViewer('member')).workspace?.name ?? 'this workspace';
+  const viewer = await requireViewer('member');
+  const workspace = viewer.workspace?.name ?? 'this workspace';
+  // M21 (STO-15): a test on its own is sold from its Selling page, by whoever runs it and may sell here.
+  const sells =
+    !course &&
+    b.canEdit &&
+    viewer.permissions.has('store.manage') &&
+    viewer.workspace?.modules.includes('store') === true;
   const [who, chances, groups, named] = await Promise.all([
     sharing && !course ? whoTakes(aid, 1) : null,
     sharing && a.status !== 'draft' ? listChances(aid) : [],
@@ -273,6 +280,13 @@ export async function AssessmentBuilder({
                   {b.counts.toGrade > 0 && (
                     <span className="text-warning tabular-nums">· {b.counts.toGrade} to grade</span>
                   )}
+                </Link>
+              </Button>
+            )}
+            {sells && (
+              <Button asChild variant="outline" size="sm">
+                <Link href={`${b.path}/selling`}>
+                  <PageIcon name="baskets" className="size-4" /> Selling
                 </Link>
               </Button>
             )}

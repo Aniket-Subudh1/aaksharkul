@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { Types } from 'mongoose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { refundSale } from '@/app/(app)/earnings/actions';
 import { requestRefund } from '@/app/(app)/purchases/actions';
 import { placeOrder } from '@/app/(public)/school/[workspace]/c/[slug]/buy/actions';
 import { addAdjustment, declineRefund, refundAnyOrder } from '@/app/(platform)/platform/orders/actions';
@@ -342,6 +343,39 @@ describe('a learner asks for their money back (J6)', () => {
       data: undefined,
     });
     expect(await TestGrant.exists({ userId: whole.person._id })).toBeNull();
+  });
+
+  it('sells and gives back a test where no courses are run at all (STO-15)', async () => {
+    // A workspace made for tests alone: nothing of courses is switched on.
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: ['core', 'tests', 'store'] } });
+    try {
+      const taken = await bought({ item: 'test' });
+      expect(await orderNow(taken)).toMatchObject({ item: 'test', status: 'fulfilled', offeringId: null });
+      expect(await TestGrant.exists({ userId: taken.person._id, assessmentId: taken.itemId })).not.toBeNull();
+      await Submission.collection.insertOne({
+        workspaceId: new Types.ObjectId(TEST_WORKSPACE_ID),
+        assessmentId: taken.itemId,
+        studentId: taken.person._id,
+        attemptNo: 1,
+        status: 'submitted',
+      });
+      // Once taken it is not theirs to return, but the workspace may still give the money back,
+      expect(await ask(taken)).toMatchObject({ code: 'CLOSED' });
+      const owner = await makeUser({ presets: ['owner'] });
+      await signInAs(owner);
+      const refund = (ref: string) => refundSale(form({ ref, reason: 'The paper had a wrong key.' }));
+      // until the sale has gone out in a payout.
+      const paidOut = await bought({ item: 'test' });
+      await Earning.updateOne({ orderId: paidOut._id, kind: 'sale' }, { $set: { payoutId: newId() } });
+      await signInAs(owner);
+      expect(await refund(paidOut.ref)).toMatchObject({ code: 'CONFLICT' });
+      expect(await refund(taken.ref)).toMatchObject({ ok: true });
+      expect(await orderNow(taken)).toMatchObject({ status: 'refunding', refund: { by: 'workspace' } });
+      expect(await TestGrant.exists({ userId: taken.person._id })).toBeNull();
+      expect(await TestGrant.exists({ userId: paidOut.person._id })).not.toBeNull();
+    } finally {
+      await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES } });
+    }
   });
 
   it('passes a fourth refund in 90 days to a person, who grants it or says why not', async () => {

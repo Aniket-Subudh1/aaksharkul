@@ -131,7 +131,8 @@ async function SeriesBody({
       </>
     );
   }
-  const workspace = (await requireViewer('member')).workspace?.name ?? 'this workspace';
+  const viewer = await requireViewer('member');
+  const workspace = viewer.workspace?.name ?? 'this workspace';
   const [who, places, panel, toAdd, groups, named] = await Promise.all([
     whoTakesSeries(s.id, 1),
     results ? seriesResults(s.id, { q, page }) : null,
@@ -161,6 +162,14 @@ async function SeriesBody({
                 <PlusIcon /> Add tests
               </Link>
             </Button>
+            {/* M21 (STO-15): a series is sold from its Selling page, by whoever may sell here. */}
+            {viewer.permissions.has('store.manage') && viewer.workspace?.modules.includes('store') && (
+              <Button asChild variant="outline" size="sm">
+                <Link href={`${base}/selling`}>
+                  <PageIcon name="baskets" className="size-4" /> Selling
+                </Link>
+              </Button>
+            )}
             {draft && s.tests.total > 0 && (
               <ActionForm
                 action={publishSeries}

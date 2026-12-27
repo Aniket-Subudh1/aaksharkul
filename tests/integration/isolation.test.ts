@@ -954,8 +954,8 @@ const TABLE: Record<string, Entry> = {
     b: async (c) => listings.sellableFor(await viewer(), { item: 'course', id: id(c.B.offering) }),
   },
   'listings.getSellingTab': {
-    a: (c) => listings.getSellingTab(id(c.A.offering)),
-    b: (c) => listings.getSellingTab(id(c.B.offering)),
+    a: (c) => listings.getSellingTab({ item: 'course', id: id(c.A.offering) }),
+    b: (c) => listings.getSellingTab({ item: 'course', id: id(c.B.offering) }),
   },
   'listings.setWorkspaceListings': {
     skip: 'the console’s: changes the listings of the workspace it names, and of no other (store-listings.test.ts)',

@@ -62,18 +62,19 @@ export async function sellableFor(viewer: Viewer, ref: { item: SaleItem; id: str
   return { ...none, item: 'series', itemId: ref.id, title: series.title, live: series.status === 'published' };
 }
 
-// M21 §7.3 (STO-01; J1): everything the Selling tab of a course shows, for whoever may sell it: the page as it is
-// saved (or what a new one would start from), its free previews, its link, and what stands in the way of publishing.
+// M21 §7.3 (STO-01, STO-15; J1): everything the Selling screen of a course, a test or a series shows, for whoever
+// may sell it: the page as it is saved (or what a new one would start from), a course's free previews, its link, and
+// what stands in the way of publishing.
 export type SellingTab = {
   title: string;
-  // Students can already open the course: a page goes on sale only then.
+  // Students can already open it: a page goes on sale only then.
   live: boolean;
   workspace: { slug: string; name: string };
   storeOpen: boolean;
   // Publishing asks first for the teacher terms as they stand now.
   asksTerms: boolean;
   fees: { ownPct: number; marketPct: number };
-  // The page that sells the course, once saved; `card` is how it shows in the marketplace.
+  // The page that sells it, once saved; `card` is how it shows in the marketplace.
   page: { status: ListingStatus; access: Access; card: StoreCard } | null;
   // The web address a page has, or the one a new page would be given.
   slug: string;
@@ -81,17 +82,20 @@ export type SellingTab = {
   previews: { id: string; title: string; durationSec: number | null }[];
 };
 
-export async function getSellingTab(offeringId: string): Promise<SellingTab> {
+export async function getSellingTab(ref: { item: SaleItem; id: string }): Promise<SellingTab> {
   await requireViewer('member');
   await requireModule('store');
-  const thing = await sellableFor(await requireViewer('store.manage'), { item: 'course', id: offeringId });
+  const thing = await sellableFor(await requireViewer('store.manage'), ref);
   await db();
   const [listing, previews, workspace, store, policies, fees] = await Promise.all([
     Listing.findOne({ itemId: thing.itemId }).lean(),
-    Lesson.find({ offeringId, preview: true, published: true }, { title: 1, durationSec: 1 })
-      .sort({ order: 1 })
-      .limit(50)
-      .lean(),
+    // Only a course has lessons to show before buying.
+    ref.item === 'course'
+      ? Lesson.find({ offeringId: ref.id, preview: true, published: true }, { title: 1, durationSec: 1 })
+          .sort({ order: 1 })
+          .limit(50)
+          .lean()
+      : [],
     Workspace.findById(await workspaceInScope(), { slug: 1, name: 1, teacherTerms: 1 }).lean(),
     getStoreState(),
     getPlatformSetting('policies'),

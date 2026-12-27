@@ -356,6 +356,51 @@ describe('a test and a series (STO-15)', () => {
     expect((await listingOf(series._id))?.status).toBe('published');
   });
 
+  it('have their own Selling screen, also where no courses are run, with no previews to choose', async () => {
+    await signInAs(owner);
+    const test = await makeAssessment({
+      offeringId: null,
+      mode: 'written_test',
+      createdBy: owner._id,
+      title: 'Mock 2',
+      status: 'draft',
+    });
+    const series = await TestSeries.create({ title: 'Weekly mocks', createdBy: owner._id, status: 'published' });
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: ['core', 'tests', 'store'] } });
+    try {
+      // Before a page is saved: what a new one would start from.
+      expect(await getSellingTab({ item: 'test', id: String(test._id) })).toMatchObject({
+        title: 'Mock 2',
+        live: false,
+        page: null,
+        slug: 'mock-2',
+        previews: [],
+      });
+      await saveListing(
+        form({ item: 'series', id: String(series._id), pricing: 'paid', price: '799', slug: 'weekly' }),
+      );
+      await publishListing(form({ item: 'series', id: String(series._id) }));
+      const selling = await getSellingTab({ item: 'series', id: String(series._id) });
+      expect(selling).toMatchObject({
+        title: 'Weekly mocks',
+        live: true,
+        slug: 'weekly',
+        previews: [],
+        page: { status: 'published', card: { item: 'series', price: 79_900, pricing: 'paid' } },
+      });
+      expect(selling.link.endsWith('/c/weekly')).toBe(true);
+      // A quiz of a course has none, nor has a test nobody made.
+      const quiz = await makeAssessment({ offeringId: (await course()).id, createdBy: owner._id });
+      await expect(getSellingTab({ item: 'test', id: String(quiz._id) })).rejects.toMatchObject(NOT_FOUND);
+      await expect(getSellingTab({ item: 'series', id: String(newId()) })).rejects.toMatchObject(NOT_FOUND);
+      // Someone who runs tests but may not sell is sent away.
+      await signInAs(await makeUser({ presets: ['teacher'] }));
+      await expect(getSellingTab({ item: 'series', id: String(series._id) })).rejects.toThrow('NEXT_REDIRECT');
+    } finally {
+      await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES } });
+    }
+  });
+
   it('do not include a quiz of a course, which is sold with its course', async () => {
     await signInAs(owner);
     const c = await course();
@@ -416,7 +461,7 @@ describe('the Selling tab', () => {
     await signInAs(owner);
     await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $unset: { teacherTerms: '' } });
     const c = await course({ status: 'draft' });
-    const tab = await getSellingTab(c.id);
+    const tab = await getSellingTab({ item: 'course', id: c.id });
     const address = (await Workspace.findById(TEST_WORKSPACE_ID, { slug: 1 }).lean())?.slug;
     expect(tab).toMatchObject({
       title: c.title,
@@ -453,7 +498,7 @@ describe('the Selling tab', () => {
     const [second, first] = [await lesson(2), await lesson(1)];
     await lesson(3, { preview: false });
     await lesson(4, { published: false });
-    const draft = await getSellingTab(c.id);
+    const draft = await getSellingTab({ item: 'course', id: c.id });
     expect(draft.page).toMatchObject({
       status: 'draft',
       access: { kind: 'days', days: 90 },
@@ -475,7 +520,7 @@ describe('the Selling tab', () => {
       { id: String(second._id), title: 'Lecture 2', durationSec: 602 },
     ]);
     await publishListing(form({ item: 'course', id: c.id, acceptTerms: 'true' }));
-    const live = await getSellingTab(c.id);
+    const live = await getSellingTab({ item: 'course', id: c.id });
     expect(live).toMatchObject({ live: true, asksTerms: false, page: { status: 'published' } });
   });
 
@@ -484,12 +529,12 @@ describe('the Selling tab', () => {
     const c = await course({ teacher });
     // Its teacher, without the permission: sent home. Another workspace's course: not found.
     await signInAs(teacher);
-    await expect(getSellingTab(c.id)).rejects.toThrow('NEXT_REDIRECT');
+    await expect(getSellingTab({ item: 'course', id: c.id })).rejects.toThrow('NEXT_REDIRECT');
     await signInAs(owner);
-    await expect(getSellingTab(String(newId()))).rejects.toMatchObject(NOT_FOUND);
+    await expect(getSellingTab({ item: 'course', id: String(newId()) })).rejects.toMatchObject(NOT_FOUND);
     await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $pull: { modules: 'store' } });
     await signInAs(owner);
-    await expect(getSellingTab(c.id)).rejects.toMatchObject(NOT_FOUND);
+    await expect(getSellingTab({ item: 'course', id: c.id })).rejects.toMatchObject(NOT_FOUND);
     await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES } });
   });
 });
