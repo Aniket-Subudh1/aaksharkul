@@ -158,7 +158,7 @@ Unique indexes start with `workspaceId`, or with a reference to a record whose i
 
 From M19: permissions are `area.verb` (`members.manage`), listed in `lib/schemas/permissions.ts` (`01-PRODUCT.md` §7.2).
 
-**Where code goes:** `02-ARCHITECTURE.md` §4. Two kinds of file step outside its import table on purpose: route handlers in `app/api/**` read models and call adapters directly, as entry points for outside callers; `lib/domain/csv.ts` imports papaparse and `lib/domain/rich-text.ts` imports Tiptap and `server-only`, and both stay pure. Server modules start with `import 'server-only'`: all of `lib/auth`, `lib/integrations`, `lib/mobile` and `lib/data` (but `papers.ts` and `questions.ts`), and `lib/env.ts`, `lib/db.ts`, `lib/queue.ts`, `lib/action.ts`, `lib/audit.ts`, `lib/rate-limit.ts`, `lib/cache-tags.ts`. Models, schemas and domain files do not.
+**Where code goes:** `02-ARCHITECTURE.md` §4. Two kinds of file step outside its import table on purpose: route handlers in `app/api/**` read models and call adapters directly, as entry points for outside callers; `lib/domain/csv.ts` imports papaparse and `lib/domain/rich-text.ts` imports Tiptap and `server-only`, and both stay pure. Server modules start with `import 'server-only'`: all of `lib/auth`, `lib/integrations` (but `payments-browser.ts`, the browser's half of the payment gateway: it opens the gateway's window and holds no secret; `components/pay-button.tsx` is its one importer, the one place the UI imports an adapter, M21 §9.2), `lib/mobile` and `lib/data` (but `papers.ts` and `questions.ts`), and `lib/env.ts`, `lib/db.ts`, `lib/queue.ts`, `lib/action.ts`, `lib/audit.ts`, `lib/rate-limit.ts`, `lib/cache-tags.ts`. Models, schemas and domain files do not.
 
 ### 2.6 Error handling
 
@@ -562,7 +562,7 @@ From M19: a superadmin's entry into a workspace, with its reason, and every chan
 
 ### 5.7 HTTP headers — `next.config.ts`
 
-On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'` · `X-Content-Type-Options: nosniff` · `Referrer-Policy: strict-origin-when-cross-origin` · `Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()` · `Strict-Transport-Security: max-age=31536000; includeSubDomains`. The CSP leaves scripts alone on purpose: a nonce policy would force every page to render dynamically.
+On every path: `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'` · `X-Content-Type-Options: nosniff` · `Referrer-Policy: strict-origin-when-cross-origin` · `Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()` · `Strict-Transport-Security: max-age=31536000; includeSubDomains`. The CSP leaves scripts alone on purpose: a nonce policy would force every page to render dynamically. The payment gateway's window opens and takes a payment under these headers, `payment=()` included (M21 §9.3, tried on 27 Dec 2026 in a desktop browser).
 
 ### 5.8 Authentication
 

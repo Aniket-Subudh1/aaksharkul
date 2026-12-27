@@ -94,7 +94,7 @@ This codebase is handed over to other teams. Every file must earn its place.
 | Integrations | `lib/integrations/<name>.ts` | its vendor SDK, `lib/env`, `lib/log` | models, DAL |
 | DAL | `lib/data/` | models, domain, integrations, auth, tenancy | `next/navigation` redirects other than `notFound`/`redirect('/login')` |
 | Actions | `app/**/actions.ts` | `lib/action`, DAL, models, domain, queue | rendering |
-| Routes/UI | `app/**`, `components/**` | DAL, actions, components | models, integrations, vendor SDKs |
+| Routes/UI | `app/**`, `components/**` | DAL, actions, components | models, integrations (but `lib/integrations/payments-browser.ts`, from `components/pay-button.tsx` alone), vendor SDKs |
 | Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens`, `lib/auth/address`, `lib/auth/meeting-link` | `app/`, `components/`, `next/*` |
 | Edge (M20c) | `edge/` | `lib/schemas`, `lib/domain`, Cloudflare's Workers runtime | everything else of ours, Node-only modules, an answer key |
 | Runner (M20d) | `runner/` | `lib/schemas`, `lib/domain`, Cloudflare's Workers runtime | everything else of ours, Node-only modules, an expected output |

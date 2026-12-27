@@ -137,7 +137,7 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 | Integrations | `lib/integrations/<name>.ts` | its vendor SDK, `lib/env`, `lib/log` | models, DAL |
 | DAL | `lib/data/` | models, domain, integrations, auth, tenancy | redirects other than `notFound()` and `redirect('/login')` |
 | Actions | `app/**/actions.ts` | `lib/action`, DAL, models, domain, queue | rendering |
-| Routes and UI | `app/**`, `components/**` | DAL, actions, components | models, integrations, vendor SDKs |
+| Routes and UI | `app/**`, `components/**` | DAL, actions, components | models, integrations (but `lib/integrations/payments-browser.ts`, from `components/pay-button.tsx` alone: M21), vendor SDKs |
 | Worker | `worker/` | models, domain, integrations, DAL internals, tenancy, `lib/queue`, `lib/auth/tokens`, `lib/auth/address`, `lib/auth/meeting-link` | `app/`, `components/`, `next/*` |
 | Edge (M20c) | `edge/` | `lib/schemas`, `lib/domain`, Cloudflare's Workers runtime | everything else of ours; Node-only modules; an answer key |
 | Runner (M20d) | `runner/` | `lib/schemas`, `lib/domain`, Cloudflare's Workers runtime | everything else of ours; Node-only modules; an expected output |
@@ -555,7 +555,7 @@ Only the adapter imports the vendor's SDK or calls its URL (AGENTS.md law 8). If
 | Code runner | `code-runner.ts` | Our service in `runner/` over `fetch`, one request a program (until M20d: Judge0) | first build; M20d |
 | GitHub | `github.ts` | `octokit`: an App installation and OAuth for linking an account | first build |
 | AI | `ai.ts` | `openai`, structured output; suggestions only, a person always confirms | first build |
-| Payments | `payments.ts` | Razorpay over `fetch` (M21 §9). So far only `paymentsConfigured`: the calls are written once the gateway's test account has answered M21 §9.3 | M21 |
+| Payments | `payments.ts`, `payments-browser.ts` | Razorpay over plain `fetch`, Standard Checkout (M21 §9): an order, the options for its window, the check of what the window hands back, payments, refunds and webhooks. The browser's half loads the gateway's script and opens the window | M21 |
 | The CDN | `cdn.ts` | Cloudflare's cache API over `fetch`: clearing the edge | M19b |
 | The edge service | `edge.ts` | Our service in `edge/` and Cloudflare's queue API over `fetch`: tickets, rooms, pulling hand-ins. A sheet itself is read through `storage.ts` | M20c |
 

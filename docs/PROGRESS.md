@@ -30,7 +30,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
-| M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models), T6 (the platform's settings, the gate, a complaint) and T7 (a page saved, put on sale and taken off, free previews; the public reads and the routes for covers and previews) done 27 Dec 2026. The mock-ups of the new pages come before any screen: their first round is with the owner since 27 Dec 2026 (https://claude.ai/artifact/L1JhuXjrZBNa3XkyVfaVN6). T5 (the payment adapter) has only its settings and `paymentsConfigured`: its first step needs the gateway's test account. Before the first paid sale: Q-P1, Q-P2; T5 waits for the gateway's test keys |
+| M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models), T6 (the platform's settings, the gate, a complaint) and T7 (a page saved, put on sale and taken off, free previews; the public reads and the routes for covers and previews) done 27 Dec 2026. The mock-ups of the new pages came before any screen: their second version was approved by the owner on 27 Dec 2026 (https://claude.ai/artifact/L1JhuXjrZBNa3XkyVfaVN6). T5 (the payment adapter) done 27 Dec 2026, checked in test mode with the keys of a test account the owner lent for now. Before the first paid sale: Q-P1, Q-P2, and Aaksharkul's own gateway account with its webhook (M21 Q38) |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
 | M24 University pack | Not started | |
@@ -103,6 +103,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | Q12 (7 days), Q16's window (7 days) and Q17's schedule (weekly) settled 27 Dec 2026 with Q-P3. Still his, built as recommended until he says otherwise: any coupon counts (Q13); 72 h (Q14); a third refund in 90 days goes to a person (Q16); Monday (Q17); Rs 50,000 (Q18). Q15: the bank's format, to supply | Q15: the bank file's final format |
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
+| M21 Q38 | The payment adapter was checked with a lent test account: no webhook could be recorded, and a live sale needs an account in the seller's name | @owner | Open Aaksharkul's own Razorpay account; in its test mode add the webhook of M21 §19 Q38 and give its secret with the test keys | the first real sale; the proof of the webhook |
 | M21 Q37 | The second mock-ups draw things §7 of the milestone does not name: on Earnings, a chart of the share week by week and "Where sales came from"; on the console's Orders, four figures, a chart of sales day by day and "Where sales came from"; on its Complaints, four figures; a console row opens a window in two halves where §7.4 says a side panel; the console's bar gains one item, Selling, with Orders, Payouts, Complaints and Settings under it; on a course's Selling tab, the card as learners will see it | @owner | Settled 27 Dec 2026 ("Yes continue and do whatever is the best"): yes to the look and to each addition; M21 §7.3, §7.4 and UX-12 changed to match; the sums come with T18 and T20 | — |
 | M21 Q36 | The marketplace's cards a page | @owner | Settled 27 Dec 2026: 12 a page on every device ("keep 12") | — |
 | M21 Q35 | A student moved to another e-mail (WSP-17) who bought something there | @owner | What they learn and their reviews go with them; the receipt and the right to a refund stay with the account that paid. Built so (M21 T4) | — |
@@ -3701,3 +3702,53 @@ Shown the second version and asked for his yes, no or changes on the look, and o
 **Open questions** — none new.
 
 **Verification** — `npx prettier --check` on the three documents.
+
+### 2026-12-27 · M21/T5 · Claude Code
+
+The payment adapter. The owner said that, for now, the test-mode keys of a Razorpay account he already has may be used. They are kept outside the repository; a live key was beside them and was not touched.
+
+**Step 1 (M21 §9.3), before any code: what the gateway answered in test mode, 27 Dec 2026**
+
+| Asked | Answer |
+|---|---|
+| `POST /v1/orders`, 100 paise, our receipt, `notes.workspace` | `200`; an `order` with `id`, `status: created`, `amount_due: 100`, `attempts: 0` |
+| The same receipt again | `200` and a second order with another id: a receipt is not unique |
+| An order of 0 paise | `400`, `error.code: BAD_REQUEST_ERROR`, "Order amount less than minimum amount allowed" |
+| A wrong key | `401`, "Authentication failed" |
+| The window (Standard Checkout) from a page with our security headers, `Permissions-Policy … payment=()` among them | It opens and lists UPI (a QR), Cards, EMI, Netbanking, Wallet, Pay Later. Nothing of the page's policy is reported as blocking it. It shows the lending account's logo beside the name we send |
+| A net-banking payment of 100 paise, "Success" on the test bank's page | The handler gets `razorpay_payment_id`, `razorpay_order_id`, `razorpay_signature`. The signature is the lower-case hex of HMAC-SHA256 over `order_id\|payment_id` with the key's secret (worked out here and equal); with another order id it is not |
+| `GET /v1/payments/{id}` then | `status: captured`, `captured: true`, `method: netbanking`, `fee: 2`, `tax: 0`, `order_id` ours; the order reads `status: paid`, `amount_paid: 100` |
+| The same on 1,00,000 paise | `fee: 2360`, `tax: 360`: both are paise, and the fee holds its GST (2 % and 18 % of that) |
+| `GET /v1/orders/{id}/payments` | A `collection` of every try: one left at the bank's page stays `created`, the one that went through is `captured` |
+| "Failure" on the test bank's page | The window stays open for another try; the browser's `payment.failed` carries `code`, `description`, `source: bank`, `step: payment_authorization`, `reason: payment_failed`. The payment reads `failed` with `fee: null`; the order reads `attempted` |
+| `POST /v1/payments/{id}/refund`, the whole amount, `X-Refund-Idempotency` | `200`; a `refund`, `status: pending`; `processed` some minutes later. The payment reads `refunded`, `refund_status: full`; its `fee` is unchanged |
+| The same refund with the same key | The same refund, once |
+| Another refund of a payment refunded in full | `400`, "The payment has been fully refunded already" |
+| A refund in two parts (40,000 then 60,000 of 1,00,000) | After the first the payment stays `captured`, `refund_status: partial`; after the second `refunded`, `full` |
+| `GET /v1/payments/{id}/refunds/{refundId}` and `GET /v1/refunds/{id}` | Both answer the refund |
+
+Not checked, and why: a webhook's body and headers, a refund's events and the dispute events (a webhook is set in the account's dashboard, which is not ours: Q38); whether UPI is charged (the window offers UPI as a QR to scan only, and the price is the account's plan); whether live mode accepts a window opened from a sub-domain (needs a live account: M21 Q32); cards, UPI and a phone in the window.
+
+**Created** — `lib/integrations/payments.ts` (now also `createGatewayOrder`, `checkoutOptions`, `verifyCheckout`, `getPayment`, `listOrderPayments`, `createRefund`, `getRefund`, `parseWebhook`, the types `GatewayPayment` and `PaymentEvent`), `lib/integrations/payments-browser.ts` (`openCheckout`, the types `CheckoutOptions` and `CheckoutReturn`), `lib/integrations/payments.test.ts`.
+Changed: `docs/milestones/M21-store.md` (§9.1 `getRefund` answered; §9.3 "Checked on 27 Dec 2026"; §19 Q27, Q32, and the new Q38), `docs/03-ENGINEERING.md` (§2.5: the one adapter file that is not server-only and its one importer; §5.7: the window under our headers), `docs/02-ARCHITECTURE.md` (§4's table, §14's Payments row), `AGENTS.md` (the layer table's Routes/UI row), this file. `lib/env.ts`, `.env.example`, `tests/setup.ts` and `scripts/check-bundle.ts` already carried the three settings (T4, T6).
+
+**Not done**
+- No webhook was recorded, so `parseWebhook`'s tests put the recorded payment and refund inside the envelope the gateway publishes, not a delivery of its own (Q38). The signature rule there is the published one too.
+- `components/pay-button.tsx`, the browser half's one importer, comes with T16; until then nothing imports `payments-browser.ts`, and it is proved only by the type check. Its test is the browser test of T16.
+- The fourth setting of the milestone, `PAYOUT_DETAILS_PASSWORD`, belongs to the bank details and comes with T12.
+- The test keys are not in `.env.local`: that file reads the production database, and a checkout run from it would write test orders there. They go where a local checkout is run from when T16 needs them.
+
+**Assumptions**
+- §9.1's interface is kept as written; step 1 changed only what is known about it (a receipt is not unique; the fee holds its tax; a payment is captured at once in that account).
+- A signature is accepted only as 64 lower-case hex characters, which is what the gateway sent.
+- A signed webhook we act on but cannot read is logged and ignored, not refused: the payment is also confirmed by the buyer's return and by the sweep (J5), and a refusal would only make the gateway send it again.
+- `markPaid` (T9) will accept `captured` only; an account set to capture by hand must be changed, not worked around.
+
+**Open questions** — M21 Q38 (`@owner`): Aaksharkul's own gateway account, and a webhook in its test mode.
+
+**Verification**
+- The table above: each row was asked of the gateway on 27 Dec 2026 from this laptop, the window through a headless browser.
+- `npx vitest run --project unit lib/integrations/payments.test.ts` → 33 passed. The bodies in it are the recorded ones, ids renamed; two signatures were worked out by hand with `openssl dgst -sha256 -hmac`.
+- Twelve breaks, each failing a test and then put back: the order and the payment swapped in the signature; capitals accepted in a signature; a webhook checked with the key's secret; a webhook's signature not checked; a refund sent without its key; fee and tax swapped; an id not encoded in a path; an error's status read as an answer; `refund.failed` read as processed; a paid order's id not taken from the order; no time limit; an event we do not act on logged as a fault.
+- `npx tsc --noEmit -p .` clean; `npx eslint` on the three files clean.
+- Not run: `npm run build`, `npm run check:bundle`, the browser suite. My own slip: one line of a check's output showed the test key's id, the public half that every buyer's browser is given; the secret was never printed.
