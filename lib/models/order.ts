@@ -134,9 +134,10 @@ orderSchema.index(
   { 'gateway.orderId': 1 },
   { unique: true, partialFilterExpression: { 'gateway.orderId': { $gt: '' } }, name: 'gateway.orderId_1_set' },
 );
-// The Sales tab, and its filter by status.
+// The Sales tab, and its filters by status and by where a sale came from.
 orderSchema.index({ workspaceId: 1, _id: -1 });
 orderSchema.index({ workspaceId: 1, status: 1, _id: -1 });
+orderSchema.index({ workspaceId: 1, source: 1, _id: -1 });
 // Purchases, in every workspace.
 orderSchema.index({ buyerId: 1, _id: -1 });
 // Already bought? May they review?

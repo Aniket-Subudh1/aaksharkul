@@ -288,7 +288,7 @@ Indexes: `{ workspaceId, itemId }` unique (one listing for each thing sold); `{ 
 | `paidAt`, `fulfilledAt`, `failedAt` | Date | no | | |
 | `refund` | `{ requestedAt, by, reason?, gatewayId?, status?, processedAt?, error? }` | no | | `by` is `buyer`, `workspace` (STO-18), `superadmin` or `system` |
 
-Indexes: `{ ref: 1 }` unique, platform-wide (a random code looked up before the workspace is known, 02 §7.4); `{ 'gateway.orderId': 1 }` unique partial, platform-wide (the webhook); `{ workspaceId, _id: -1 }` (Sales tab); `{ workspaceId, status, _id: -1 }` (Sales filter); `{ buyerId: 1, _id: -1 }` (Purchases, across workspaces); `{ workspaceId, buyerId, listingId, status }` (already bought? review allowed?); `{ status: 1, createdAt: 1 }` (the sweep, across workspaces, reading workspace ids only). Invariants: amounts are written once at creation and never updated; only `status`, `gateway`, timestamps, `problem` and `refund` change, each forward only (§10.4).
+Indexes: `{ ref: 1 }` unique, platform-wide (a random code looked up before the workspace is known, 02 §7.4); `{ 'gateway.orderId': 1 }` unique partial, platform-wide (the webhook); `{ workspaceId, _id: -1 }` (Sales tab); `{ workspaceId, status, _id: -1 }` and `{ workspaceId, source, _id: -1 }` (the Sales filters: status, and where a sale came from, §12.1); `{ buyerId: 1, _id: -1 }` (Purchases, across workspaces); `{ workspaceId, buyerId, listingId, status }` (already bought? review allowed?); `{ status: 1, createdAt: 1 }` (the sweep, across workspaces, reading workspace ids only). Invariants: amounts are written once at creation and never updated; only `status`, `gateway`, timestamps, `problem` and `refund` change, each forward only (§10.4).
 
 ### 5.3 `coupons` (new, plugin)
 

@@ -3512,3 +3512,15 @@ Done before T5, whose first step (M21 §9.3) needs a test account at the gateway
 - Broken on purpose, each restored, each failing: a modal's part replacing the section (3 failed); every change kept for ever; a policy keeping its version (2); fifty complaints an hour; any number from one e-mail; the gate forgetting a policy (3).
 - `npx vitest run --project unit` → 1,596 passed (76 files). `npx tsc --noEmit -p .` clean, run after the tests were written. `npx eslint .` → 0 errors, 2 warnings, both in files this task did not touch (`.mockups/home/real.mjs`, `tests/integration/meetings.test.ts`).
 - Not run: `npm run build`, the browser suite (no page changed), `npm run check:bundle` (it needs a build).
+
+### 2026-12-27 · M21/T4, one index more · Claude Code
+
+**Created** — changed: `lib/models/order.ts` (`{ workspaceId, source, _id: -1 }`, which M21 §12.1 asks of T4 for the Sales list's "Came from" filter and §5.2 did not list; left out of T4's commit), `tests/integration/store-models.test.ts`, `docs/milestones/M21-store.md` (§5.2).
+
+**Not done** — nothing else.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification** — `npx vitest run --project integration tests/integration/store-models.test.ts` → 35 passed, the index among the orders' by name; `npx tsc --noEmit -p .` clean.

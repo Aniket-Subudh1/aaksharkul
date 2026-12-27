@@ -125,6 +125,7 @@ describe('the indexes of M21 §5', () => {
         'status_1_createdAt_1',
         'workspaceId_1__id_-1',
         'workspaceId_1_buyerId_1_listingId_1_status_1',
+        'workspaceId_1_source_1__id_-1',
         'workspaceId_1_status_1__id_-1',
       ],
     ],
