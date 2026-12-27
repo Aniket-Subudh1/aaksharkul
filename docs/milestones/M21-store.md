@@ -286,7 +286,7 @@ Indexes: `{ workspaceId, itemId }` unique (one listing for each thing sold); `{ 
 | `consent` | `{ terms, refunds, privacy, at }` | yes | | the policy versions ticked (rule 4) |
 | `problem` | String | no | | `amount` · `full` · `refund` |
 | `paidAt`, `fulfilledAt`, `failedAt` | Date | no | | |
-| `refund` | `{ requestedAt, by, reason?, gatewayId?, status?, processedAt?, error? }` | no | | `by` is `buyer`, `superadmin` or `system` |
+| `refund` | `{ requestedAt, by, reason?, gatewayId?, status?, processedAt?, error? }` | no | | `by` is `buyer`, `workspace` (STO-18), `superadmin` or `system` |
 
 Indexes: `{ ref: 1 }` unique, platform-wide (a random code looked up before the workspace is known, 02 §7.4); `{ 'gateway.orderId': 1 }` unique partial, platform-wide (the webhook); `{ workspaceId, _id: -1 }` (Sales tab); `{ workspaceId, status, _id: -1 }` (Sales filter); `{ buyerId: 1, _id: -1 }` (Purchases, across workspaces); `{ workspaceId, buyerId, listingId, status }` (already bought? review allowed?); `{ status: 1, createdAt: 1 }` (the sweep, across workspaces, reading workspace ids only). Invariants: amounts are written once at creation and never updated; only `status`, `gateway`, timestamps, `problem` and `refund` change, each forward only (§10.4).
 
@@ -383,7 +383,7 @@ Indexes: `{ number: 1 }` unique; `{ orderId: 1, kind: 1 }` unique (one invoice a
 - **`memberships`**: `phoneShared: Boolean` (default `false`, D23).
 - **`workspaces`**: `handLimit: Number` (default 100; null for a University; only the superadmin changes it); `studentsKeep: Boolean` (default `false`; while suspended, §8.7).
 - **`lessons`**: also `hiddenByPlatform: { reason, at }` (optional): shown to nobody, its teacher sees why.
-- **`complaints`**: also `kind` (`sale` · `copied` · `private` · `pretends` · `unlawful` · `other`), `page` (the address reported), `resolveBy` by kind (§10.10), `done` (`hidden` · `nothing` and the reason).
+- **`complaints`**: also `kind` (`sale` · `copied` · `private` · `pretends` · `unlawful` · `other` · `order`, an order of a court or the government, which only the superadmin enters: §19 Q34), `page` (the address reported), `resolveBy` by kind (§10.10), `done` (`hidden` · `nothing` and the reason).
 - **`users`**: `state: String` (optional, one of `INDIAN_STATES`; asked at checkout, prefilled next time) and `phone: String` (optional; digits with country code).
 - **`settings`** (per workspace, M19): key `store` = `{ teacherTerms: { version, acceptedAt, acceptedBy } }`.
 - **`auditlogs`**: the actions of §8.6.
@@ -1109,3 +1109,4 @@ The legal and tax items come from `payments-tax-and-law-india.md` §9 and the re
 | Q31 | No refund by the learner's own request once a test of a paid test or series was started: lawful, and said clearly enough at checkout? | @owner (counsel) | Yes, as written in J2 step 4; the teacher may still give one | The refund policy's text |
 | Q32 | May the gateway's window open from a sub-domain of our registered site? If so, should payment stay on the teacher's address? | @dev | Check in T5 step 1; keep `/pay` in any case: own domains (M25) need it | Nothing |
 | Q33 | The free limit for a University, and what "Write to us" offers above 100 (Q-P5) | @owner | No limit by hand for a University until its price is set | Nothing |
+| Q34 | §10.10 gives 3 hours for an order of a court or the government "entered by the superadmin" (`05-CASES.md` G1), and §7.4 names no button that enters one | @owner | **Enter an order** on `/platform/complaints`, a small modal (the page, what is ordered), shown with the mock-ups before it is built. The kind `order` and its 3 hours are in the rules since T2 | The 3-hour clock of an order (T20c) |

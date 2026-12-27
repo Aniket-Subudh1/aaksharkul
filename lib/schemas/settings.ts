@@ -24,7 +24,7 @@ const levelPct = (fallback: number) =>
     .min(0, 'Use a percentage from 0 to 100.')
     .max(100, 'Use a percentage from 0 to 100.')
     .default(fallback);
-const whole = (fallback: number, min: number, max: number, unit: string) =>
+export const whole = (fallback: number, min: number, max: number, unit: string) =>
   z.coerce
     .number({ error: `Enter a number of ${unit}.` })
     .int(`Use whole ${unit}.`)
