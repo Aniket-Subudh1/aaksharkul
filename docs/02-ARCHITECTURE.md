@@ -218,7 +218,7 @@ The session read (`readViewer` in `lib/auth/session.ts`) is `'use cache: private
 
 ### 6.3 Server-side cached reads
 
-A `'use cache'` entry lives in the memory of the web process that made it. Expiring a tag reaches every web process at once through Redis: `cache-handler.mjs` publishes each `updateTag` on a channel every process listens to, and writes it as a key that lives two hours, which a process reads when it reconnects. The worker and route handlers, which cannot call `updateTag`, call `expireTags` (`lib/cache-tags.ts`). Redis holds only those small keys; nothing reads Redis on a request.
+A `'use cache'` entry lives in the memory of the web process that made it. Expiring a tag reaches every web process at once through Redis: `cache-handler.mjs` publishes each `updateTag` on a channel every process listens to, and writes it as a key that lives two hours, which a process reads when it reconnects. The worker and route handlers, which cannot call `updateTag`, call `expireTags` (`lib/cache-tags.ts`). Redis holds only those small keys; nothing reads Redis on a request. The finished pages Next keeps itself (a route with `s-maxage`, such as M21's public pages) are checked against Next's own list of expired tags, so the handler records what it hears in that list and keeps none of its own: a page taken off sale is gone at the next request, in every process.
 
 Rules for a cached read:
 

@@ -1,5 +1,6 @@
 // @ts-check
 import { Redis } from 'ioredis';
+import { tagsManifest } from 'next/dist/server/lib/incremental-cache/tags-manifest.external.js';
 
 // M18 T2 (ADR-24): the store behind `'use cache'` (`cacheHandlers.default` in next.config.ts).
 //
@@ -25,7 +26,6 @@ export const BROWSER_ONLY = 'screens:';
 
 /**
  * @typedef {{ value: Uint8Array, tags: string[], stale: number, timestamp: number, expire: number, revalidate: number }} Stored
- * @typedef {{ stale?: number, expired?: number }} TagTimes
  * @typedef {{ tags: string[], at: number, expire?: number, serveStale?: boolean }} Expiry
  */
 
@@ -34,8 +34,10 @@ const entries = new Map();
 let bytes = 0;
 /** @type {Map<string, Promise<void>>} */
 const pendingSets = new Map();
-/** @type {Map<string, TagTimes>} */
-const tagTimes = new Map();
+// Next's own list, as its built-in handler uses it: the finished pages Next keeps (a route with `s-maxage`) are checked
+// against it. With a list of our own, a tag expired by another process, the worker or `expireTags` would leave such a
+// page as it was for its `revalidate` seconds, and once more for whoever opens it next: a page taken off sale included.
+const tagTimes = tagsManifest;
 
 /** @param {Expiry} expiry */
 function mark({ tags, at, expire, serveStale }) {
