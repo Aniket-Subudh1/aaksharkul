@@ -105,7 +105,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
-| UX Q1 | A teacher's Home on a phone is 1.9 screens with one thing waiting, 2.0 with two and about 2.3 with five (UX-22), and the check of 04-UX §5 fails on it. Every other card is folded there already; the two that are open lead the page | @owner | **Waiting for you** shows two and folds the rest on a phone, and **Your week** shows five hours there, not seven; shown as a mock-up first | The browser suite on GitHub (its teacher's walk) |
+| UX Q1 | A teacher's Home on a phone was 1.9 screens with one thing waiting and about 2.3 with five (UX-22) | @owner | Settled 27 Dec 2026 ("This too complete"): built that day, see the log. On a phone **Waiting for you** shows one and folds the rest, and **Your week** lists the day's next event with the rest one tap further; a wider screen is as it was | — |
 
 ## 4. Assumptions
 
@@ -3116,3 +3116,28 @@ Asked by Aniket: "plan fix it and deploy everything". The push was allowed at 04
 - After it: both web processes and the worker active, each started once, no error in their logs; `/api/health` → ok, `redis` 15 ms, `nearRedis` 2 ms; the sign-in page of the main site and of a school → 200, their 19 and 20 files all answered by the page's own host; `/take` → 200; the test service refuses a stranger (403); live classes answer.
 - From the owner's laptop: the sign-in page in 0.30 s on a new connection, then 0.13 and 0.10 s; `/take` in 0.08 s.
 - Not checked: a signed-in click on the live site, since nothing is run against live data.
+
+### 2026-12-27 · A teacher's Home fits a phone · Claude Code
+
+Asked by Aniket on 27 Dec, with the yes to the code runner: "Teacher's Home on a phone … This too complete" (UX Q1).
+
+**Found** — what I had proposed (two things waiting, five hours of the day) does not hold. With a class live the banner is 78 px taller, and a day of classes from nine to five is ten hours of the timeline, 324 px on a phone, whatever is folded round it: Home was 1.98 screens with one thing waiting and would have been 2.1 with two. An hour cannot be drawn lower than it is without two classes of an hour each overlapping.
+
+**Created**
+- Changed: `app/(app)/home/page.tsx`. On a phone (under 640 px) **Your week** shows the day as the student's Home already does: the next event as a row with **Open** or **Join**, and "2 more on this day" one tap further; the day against its hours stays on every wider screen. **Waiting for you** shows the first thing and "2 more waiting" on a phone, and all five on a wider screen, as before. The rows and the fold are one piece of the page now (`DayList`), used by the student's day and the teacher's; where an event's link goes is one rule (`eventLink`) for the list and the timeline.
+
+**Not done**
+- No new look was drawn: both lists reuse the student's rows and "more" line. If the owner wants the hours on a phone too, that is a mock-up first.
+- The same run found two things on pages this change does not touch, in a database I had changed by hand to make things wait: Settings → Coding → **Edit** scrolls (UX-05; that form is rebuilt in M20d), and a course's page on a phone has **Write plan** below the first screen while a class is live (UX-21). Neither showed in the whole suite of the morning. The whole suite is run again before the next push.
+
+**Assumptions**
+- A teacher on a phone is better served by the next class and the first thing waiting than by a day that needs a third screen; the rest is one tap away. Mine, since the proposal approved could not meet the rule.
+- An empty day reads "Nothing more today." on a phone, as on the student's Home, and "Nothing on this day." on the timeline.
+
+**Open questions** — none; UX Q1 is closed.
+
+**Verification**
+- Measured in Chromium at the suite's sizes (360×800 with touch, 1366×768) on a local database with a class live, three events left in the day and three things waiting: phone 1.93 screens (1,546 px; before the change 1.98 with one thing waiting), laptop 1.82. On a fresh seed: 1.69 and 1.33, as before.
+- `tests/e2e/home.spec.ts` and `tests/e2e/ux.spec.ts` on that database → 7 passed, 2 failed; no finding names `/home` (the two are the ones above).
+- `npx tsc --noEmit`, `npx prettier --check` on the page: clean.
+- Not checked: a real phone; browsers other than Chromium.

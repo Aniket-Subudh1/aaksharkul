@@ -121,8 +121,11 @@ const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numer
 const dayOf = (day: string) => new Date(`${day}T00:00:00Z`);
 const plural = (n: number, one: string, many = `${one}s`) => `${count.format(n)} ${n === 1 ? one : many}`;
 const SHOWN = 5;
-// A student's day on Home: the next few, the rest one tap further, so a busy day keeps Home within two screens.
+// A short list on Home shows its first rows and keeps the rest one tap further, so a busy day keeps Home within two
+// screens: two of a student's day; one of a teacher's day and one thing waiting on a teacher's phone, where the
+// banner is at its tallest while a class is live.
 const DAY_SHOWN = 2;
+const PHONE_SHOWN = 1;
 
 // FleetYo's outlined pill (as in the top bar): the quick actions, and a card's link in its smaller size.
 const PILL =
@@ -598,6 +601,20 @@ function TeacherBoard({
         href: lowBand(course.id),
       })),
   ];
+  const wait = (w: (typeof waiting)[number]) => (
+    <li key={w.key}>
+      <Link href={w.href} className={cn(ROW, 'items-center gap-3.5 border-0 px-3 py-2.5')}>
+        <b className="bg-card grid size-9.5 shrink-0 place-items-center rounded-xl text-[1.0625rem] font-semibold tabular-nums">
+          {count.format(w.n)}
+        </b>
+        <span className="grid min-w-0 flex-1">
+          <span className="text-[0.9375rem] font-semibold">{w.what}</span>
+          <span className="text-muted-foreground truncate text-[0.8125rem]">{w.detail}</span>
+        </span>
+        <CaretRightIcon className="size-4 shrink-0" />
+      </Link>
+    </li>
+  );
   const most = Math.max(1, ...board.learners.counts);
   const todayIndex = board.week.days.indexOf(board.week.today);
   return (
@@ -605,7 +622,16 @@ function TeacherBoard({
       <div className="grid min-w-0 gap-4">
         <Card title="Your week" aside={<KindKey kinds={recent ? ['class', 'test', 'meeting'] : ['test']} />}>
           <DayStrip week={board.week} shown={shown} />
-          <DayTimeline events={eventsOn(board.week, shown)} now={shown === board.week.today ? now : null} />
+          <div className="max-sm:hidden">
+            <DayTimeline events={eventsOn(board.week, shown)} now={shown === board.week.today ? now : null} />
+          </div>
+          <div className="flex flex-col gap-4 sm:hidden">
+            <DayList
+              events={eventsOn(board.week, shown).filter((e) => shown !== board.week.today || e.end > now)}
+              today={shown === board.week.today}
+              first={PHONE_SHOWN}
+            />
+          </div>
         </Card>
         <Card
           fold
@@ -659,22 +685,23 @@ function TeacherBoard({
           {waiting.length === 0 ? (
             <CaughtUp text="Nothing is waiting for you." />
           ) : (
-            <ul className="grid gap-2">
-              {waiting.slice(0, SHOWN).map((w) => (
-                <li key={w.key}>
-                  <Link href={w.href} className={cn(ROW, 'items-center gap-3.5 border-0 px-3 py-2.5')}>
-                    <b className="bg-card grid size-9.5 shrink-0 place-items-center rounded-xl text-[1.0625rem] font-semibold tabular-nums">
-                      {count.format(w.n)}
-                    </b>
-                    <span className="grid min-w-0 flex-1">
-                      <span className="text-[0.9375rem] font-semibold">{w.what}</span>
-                      <span className="text-muted-foreground truncate text-[0.8125rem]">{w.detail}</span>
+            <div className="grid gap-2">
+              <ul className="grid gap-2">{waiting.slice(0, PHONE_SHOWN).map(wait)}</ul>
+              {waiting.length > PHONE_SHOWN && (
+                <details data-slot="fold" className="group/more">
+                  <summary className="list-none sm:hidden [&::-webkit-details-marker]:hidden">
+                    <span className="more-link">
+                      {count.format(Math.min(waiting.length, SHOWN) - PHONE_SHOWN)} more waiting
+                      <CaretDownIcon
+                        aria-hidden="true"
+                        className="size-4 transition-transform group-open/more:rotate-180"
+                      />
                     </span>
-                    <CaretRightIcon className="size-4 shrink-0" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                  </summary>
+                  <ul className="grid gap-2 max-sm:pt-2">{waiting.slice(PHONE_SHOWN, SHOWN).map(wait)}</ul>
+                </details>
+              )}
+            </div>
           )}
         </Card>
         <Card fold title="Hand-ins" aside={<span className="text-muted-foreground text-xs">This week</span>}>
@@ -740,27 +767,6 @@ function StudentBoard({
 }) {
   const ahead = eventsOn(board.week, shown).filter((e) => shown !== board.week.today || e.end > now);
   const learnedToday = board.dots.some((d) => d.today && d.done);
-  const event = (e: WeekEvent) => (
-    <li key={e.id} className="bg-muted/70 flex items-center gap-3 rounded-2xl px-3 py-2.5">
-      <i className={cn('h-8.5 w-1 shrink-0 rounded-full', KIND_DOT[e.kind])} />
-      <span className="grid min-w-0 flex-1">
-        <span className="truncate text-[0.9375rem] font-semibold">{e.title}</span>
-        <span className="text-muted-foreground truncate text-[0.8125rem]">
-          {formatTime(e.start)} · {e.detail}
-        </span>
-      </span>
-      <Button
-        asChild
-        size="sm"
-        variant={e.live ? 'default' : 'outline'}
-        className="h-9 rounded-full px-4 pointer-coarse:h-11"
-      >
-        <Link href={e.live ? `${e.href}/room` : e.href} target={e.live ? '_blank' : undefined}>
-          {e.live ? 'Join' : 'Open'}
-        </Link>
-      </Button>
-    </li>
-  );
   const attendance = student?.attendance.filter((c) => c.held > 0) ?? [];
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
@@ -772,20 +778,7 @@ function StudentBoard({
           className="max-lg:order-2"
         >
           <DayStrip week={board.week} shown={shown} />
-          {ahead.length === 0 ? (
-            <Empty text={shown === board.week.today ? 'Nothing more today.' : 'Nothing on this day.'} />
-          ) : (
-            <ul className="grid gap-2">{ahead.slice(0, DAY_SHOWN).map(event)}</ul>
-          )}
-          {ahead.length > DAY_SHOWN && (
-            <details className="group/more">
-              <summary className="more-link list-none [&::-webkit-details-marker]:hidden">
-                {count.format(ahead.length - DAY_SHOWN)} more on this day
-                <CaretDownIcon aria-hidden="true" className="size-4 transition-transform group-open/more:rotate-180" />
-              </summary>
-              <ul className="grid gap-2 pt-2">{ahead.slice(DAY_SHOWN).map(event)}</ul>
-            </details>
-          )}
+          <DayList events={ahead} today={shown === board.week.today} first={DAY_SHOWN} />
         </Card>
         <Card
           fold
@@ -1061,6 +1054,53 @@ function DayStrip({ week, shown }: { week: Week; shown: string }) {
   );
 }
 
+// A live class opens its room; everything else opens its own page.
+const eventLink = (e: WeekEvent) => (e.live && e.kind === 'class' ? `${e.href}/room` : e.href);
+
+// A day's events as a short list: a student's day, and a teacher's on a phone, where the day against its hours
+// would be taller than the page allows.
+function DayList({ events, today, first }: { events: WeekEvent[]; today: boolean; first: number }) {
+  const row = (e: WeekEvent) => (
+    <li key={e.id} className="bg-muted/70 flex items-center gap-3 rounded-2xl px-3 py-2.5">
+      <i className={cn('h-8.5 w-1 shrink-0 rounded-full', KIND_DOT[e.kind])} />
+      <span className="grid min-w-0 flex-1">
+        <span className="truncate text-[0.9375rem] font-semibold">{e.title}</span>
+        <span className="text-muted-foreground truncate text-[0.8125rem]">
+          {formatTime(e.start)} · {e.detail}
+        </span>
+      </span>
+      <Button
+        asChild
+        size="sm"
+        variant={e.live ? 'default' : 'outline'}
+        className="h-9 rounded-full px-4 pointer-coarse:h-11"
+      >
+        <Link href={eventLink(e)} target={e.live ? '_blank' : undefined}>
+          {e.live ? 'Join' : 'Open'}
+        </Link>
+      </Button>
+    </li>
+  );
+  return (
+    <>
+      {events.length === 0 ? (
+        <Empty text={today ? 'Nothing more today.' : 'Nothing on this day.'} />
+      ) : (
+        <ul className="grid gap-2">{events.slice(0, first).map(row)}</ul>
+      )}
+      {events.length > first && (
+        <details className="group/more">
+          <summary className="more-link list-none [&::-webkit-details-marker]:hidden">
+            {count.format(events.length - first)} more on this day
+            <CaretDownIcon aria-hidden="true" className="size-4 transition-transform group-open/more:rotate-180" />
+          </summary>
+          <ul className="grid gap-2 pt-2">{events.slice(first).map(row)}</ul>
+        </details>
+      )}
+    </>
+  );
+}
+
 const HOUR_PX = 44;
 const hoursOf = (at: Date) => {
   const [h = 0, m = 0] = clock.format(at).split(':').map(Number);
@@ -1109,7 +1149,7 @@ function DayTimeline({ events, now }: { events: WeekEvent[]; now: Date | null })
       {placed.map(({ e, from: start, to, lane, shared }) => (
         <Link
           key={e.id}
-          href={e.live && e.kind !== 'test' ? `${e.href}${e.kind === 'class' ? '/room' : ''}` : e.href}
+          href={eventLink(e)}
           target={e.live ? '_blank' : undefined}
           className={cn(
             'absolute flex flex-col justify-center overflow-hidden rounded-xl py-1.5 pr-3 pl-4.5 hover:brightness-95',
