@@ -238,11 +238,14 @@ describe('the certificate is made once', () => {
 
     const notices = await noticesOf(riya._id);
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({ title: 'Your certificate for Physics Basics is ready', href: '/learning' });
+    expect(notices[0]).toMatchObject({
+      title: 'Your certificate for Physics Basics is ready',
+      href: `/courses/${c.offeringId}`,
+    });
     const mail = await mailQueue().getJob(`mail-cert-${id}`);
     expect(mail?.data).toMatchObject({ to: riya.email, subject: 'Your certificate for Physics Basics is ready' });
     expect(JSON.stringify(mail?.data)).toContain(`${slug}.`);
-    expect(JSON.stringify(mail?.data)).toContain('/learning');
+    expect(JSON.stringify(mail?.data)).toContain(`/courses/${c.offeringId}`);
   });
 
   it('makes nothing new when it runs again', async () => {

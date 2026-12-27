@@ -947,7 +947,7 @@ export function receiptEmail(
 }
 
 // M21 (STO-12): a learner finished a course where the workspace sells, and its certificate is made. The link opens
-// My learning there, where it is downloaded.
+// the course there, where it is downloaded.
 export function certificateEmail(mail: Recipient & { title: string; school: string; on: string }): MailSend {
   const said = `You finished ${mail.title}, from ${mail.school}, on ${mail.on}. Well done. Your certificate is ready to download.`;
   return {

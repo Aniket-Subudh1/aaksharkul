@@ -536,7 +536,7 @@ export async function courseCertificate({ enrollmentId }: CourseCertificateJob, 
         await notify([String(enrolment.studentId)], {
           kind: 'certificate.issued',
           title: `Your certificate for ${course.title} is ready`,
-          href: '/learning',
+          href: `/courses/${String(enrolment.offeringId)}`,
         });
       }
     } finally {
@@ -553,7 +553,7 @@ export async function courseCertificate({ enrollmentId }: CourseCertificateJob, 
         title: course.title,
         school: workspace.name,
         on,
-        link: workspaceUrl(workspace.slug, '/learning'),
+        link: workspaceUrl(workspace.slug, `/courses/${String(enrolment.offeringId)}`),
       }),
       { jobId: `mail-cert-${enrollmentId}` },
     );

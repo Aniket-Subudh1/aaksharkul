@@ -57,13 +57,3 @@ export async function listReviewsForSelling(
     })),
   };
 }
-
-export type MyReview = { rating: number; text: string; status: ReviewStatus };
-
-// This account's own review of a page, however it stands, for the page that offers to write or change it. Read inside
-// the page's workspace, for an account its caller has already found to be the viewer's.
-export async function getMyReview(userId: string, listingId: string): Promise<MyReview | null> {
-  await db();
-  const review = await Review.findOne({ listingId, userId }, { rating: 1, text: 1, status: 1 }).lean();
-  return review && { rating: review.rating, text: review.text, status: review.status };
-}

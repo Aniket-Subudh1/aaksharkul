@@ -883,6 +883,9 @@ const TABLE: Record<string, Entry> = {
         new Date(),
       ),
   },
+  'orders.refundStanding': {
+    skip: 'says when the window of an order already read in scope ends, and whether its test was started (store-purchases.test.ts)',
+  },
   'orders.askRefund': {
     b: async (c) => orders.askRefund(id(c.B.order), { id: (await viewer()).id, refundsLately: 0 }, new Date()),
   },
@@ -1029,6 +1032,15 @@ const TABLE: Record<string, Entry> = {
     a: async (c) => purchases.findMyOrder((await viewer()).id, c.A.order.ref),
     b: async (c) => purchases.findMyOrder((await viewer()).id, c.B.order.ref),
   },
+  'purchases.listMyPurchases': { a: async () => purchases.listMyPurchases((await viewer()).id, 1) },
+  'purchases.getMyPurchase': {
+    a: async (c) => purchases.getMyPurchase((await viewer()).id, c.A.order.ref, new Date()),
+    b: async (c) => purchases.getMyPurchase((await viewer()).id, c.B.order.ref, new Date()),
+  },
+  'purchases.getMyCourseExtras': {
+    a: async (c) => purchases.getMyCourseExtras((await viewer()).id, id(c.A.offering)),
+    b: async (c) => purchases.getMyCourseExtras(id(c.B.student), id(c.B.offering)),
+  },
   'purchases.findOrderLearntBy': {
     a: async (c) => purchases.findOrderLearntBy((await viewer()).id, c.A.order.ref),
     b: async (c) => purchases.findOrderLearntBy((await viewer()).id, c.B.order.ref),
@@ -1058,10 +1070,6 @@ const TABLE: Record<string, Entry> = {
   'reviews.listReviewsForSelling': {
     a: (c) => reviews.listReviewsForSelling({ item: 'course', id: id(c.A.offering) }, 1),
     b: (c) => reviews.listReviewsForSelling({ item: 'course', id: id(c.B.offering) }, 1),
-  },
-  'reviews.getMyReview': {
-    a: (c) => reviews.getMyReview(id(c.A.student), id(c.A.listing)),
-    b: (c) => reviews.getMyReview(id(c.B.student), id(c.B.listing)),
   },
   'platform-store.findAnyReview': { b: (c) => platformStore.findAnyReview(id(c.B.review)) },
   'platform-store.listReviewsToModerate': { a: () => platformStore.listReviewsToModerate(1) },

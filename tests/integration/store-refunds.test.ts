@@ -201,7 +201,13 @@ beforeEach(() => {
 describe('a learner asks for their money back (J6)', () => {
   it('starts the refund at once inside the window: out of the course, the sale reversed to the paisa', async () => {
     const order = await bought({ ago: 3 * DAY });
-    expect(await ask(order)).toEqual({ ok: true, data: { state: 'started' } });
+    expect(await ask(order)).toEqual({
+      ok: true,
+      data: {
+        state: 'started',
+        message: 'Refund started. The money goes back to how you paid, in 5 to 7 working days.',
+      },
+    });
     const now = await orderNow(order);
     expect(now).toMatchObject({ status: 'refunding', refund: { by: 'buyer' } });
     expect(now?.refund?.requestedAt).toBeInstanceOf(Date);
@@ -353,7 +359,10 @@ describe('a learner asks for their money back (J6)', () => {
       },
       { strict: false, overwriteImmutable: true },
     );
-    expect(await ask(person)).toEqual({ ok: true, data: { state: 'review' } });
+    expect(await ask(person)).toEqual({
+      ok: true,
+      data: { state: 'review', message: 'We have passed this request to our team. They reply within 48 hours.' },
+    });
     const waiting = await orderNow(person);
     expect(waiting).toMatchObject({ status: 'fulfilled', refund: { by: 'buyer' } });
     expect(await Enrollment.exists({ studentId: person.person._id, status: 'active' })).not.toBeNull();
@@ -379,7 +388,10 @@ describe('a learner asks for their money back (J6)', () => {
     expect(await declineRefund(form({ ref: person.ref, reason: 'Again.' }))).toMatchObject({ code: 'CONFLICT' });
 
     // Asked again and granted: the refund starts, dated from the request.
-    expect(await ask(person)).toEqual({ ok: true, data: { state: 'review' } });
+    expect(await ask(person)).toEqual({
+      ok: true,
+      data: { state: 'review', message: 'We have passed this request to our team. They reply within 48 hours.' },
+    });
     const asked = (await orderNow(person))?.refund?.requestedAt;
     await signInAs(superadmin);
     expect(await refundAnyOrder(form({ ref: person.ref, reason: 'Granted after a call.' }))).toMatchObject({
@@ -417,7 +429,13 @@ describe('a learner asks for their money back (J6)', () => {
       7 * DAY,
       'superadmin',
     );
-    expect(await ask(person)).toEqual({ ok: true, data: { state: 'started' } });
+    expect(await ask(person)).toEqual({
+      ok: true,
+      data: {
+        state: 'started',
+        message: 'Refund started. The money goes back to how you paid, in 5 to 7 working days.',
+      },
+    });
   });
 
   it('starts once when two requests arrive at the same moment', async () => {

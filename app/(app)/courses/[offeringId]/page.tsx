@@ -1,7 +1,14 @@
 import { connection } from 'next/server';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowRightIcon, PlayIcon, PlusIcon, TrashIcon, VideoCameraIcon } from '@phosphor-icons/react/ssr';
+import {
+  ArrowRightIcon,
+  DownloadSimpleIcon,
+  PlayIcon,
+  PlusIcon,
+  TrashIcon,
+  VideoCameraIcon,
+} from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { renameCourse } from '../actions';
 import { deleteAnnouncement, postAnnouncement, restoreAnnouncement } from './actions';
@@ -24,6 +31,8 @@ import { RowMenu } from '@/components/row-menu';
 import { Section } from '@/components/section';
 import { SidePanel } from '@/components/side-panel';
 import { Badge } from '@/components/ui/badge';
+import { RateCourse } from '@/components/rate-course';
+import { Stars } from '@/components/review';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -33,6 +42,7 @@ import { requireViewer } from '@/lib/auth/session';
 import { cn } from '@/lib/cn';
 import { listAnnouncements, type AnnouncementRow } from '@/lib/data/announcements';
 import { getContent, getMyProgress, type ContentModule, type LearnerProgress } from '@/lib/data/content';
+import { getMyCourseExtras } from '@/lib/data/purchases';
 import { getOfferingCourse, type OfferingCourse } from '@/lib/data/courses';
 import {
   getClassProgress,
@@ -96,7 +106,7 @@ async function Overview({
   const build = access === 'build';
   const panel = Boolean(announcements || announcement) && !build;
   const answers = (canTeach || access === 'assist') && !build && !draft;
-  const [course, setup, progress, nextUp, cls, checklist, numbers, content, link, posts, all, waiting] =
+  const [course, setup, progress, nextUp, cls, checklist, numbers, content, link, posts, all, waiting, extras] =
     await Promise.all([
       structure ? getOfferingCourse(offeringId) : null,
       structure ? getCourseSetup(offeringId) : null,
@@ -110,6 +120,8 @@ async function Overview({
       build || draft ? null : listAnnouncements(offeringId, { page: 1, size: SHOWN }),
       panel ? listAnnouncements(offeringId, { page, size: pageSize }) : null,
       answers ? listWaitingQuestions(offeringId, questions ? page : 1) : null,
+      // M21: a learner's certificate and rating, where the workspace sells.
+      learner && viewerHas(viewer, 'store') ? getMyCourseExtras(viewer.id, offeringId) : null,
     ]);
   const base = `/courses/${offeringId}`;
   return (
@@ -117,9 +129,10 @@ async function Overview({
       {numbers && <Numbers numbers={numbers} />}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <div className="grid min-w-0 gap-4">
-          {progress?.finishedAt && <Finished at={progress.finishedAt} />}
+          {progress?.finishedAt && <Finished at={progress.finishedAt} certificate={extras?.certificate ?? null} />}
           {learner && progress && <Resume progress={progress} base={base} />}
           {learner && progress && progress.published > 0 && <MyProgress progress={progress} structure={structure} />}
+          {extras?.rating && <MyRating rating={extras.rating} title={classroom.courseTitle} />}
           {checklist && <Ready checklist={checklist} classroom={classroom} base={base} />}
           {setup && course && <Setup setup={setup} base={base} canTeach={canTeach} course={course} />}
           {posts && (
@@ -522,11 +535,61 @@ function Announcements({
   );
 }
 
-function Finished({ at }: { at: Date }) {
+// M21 (STO-12, J11): where the workspace sells, the certificate of a finished course is downloaded here once made.
+function Finished({ at, certificate }: { at: Date; certificate: string | null }) {
   return (
-    <section className="bg-brand-soft flex items-center gap-3.5 rounded-2xl px-5 py-4">
+    <section className="bg-brand-soft flex flex-wrap items-center gap-x-3.5 gap-y-3 rounded-2xl px-5 py-4">
       <PageIcon name="trophy" className="size-9" />
-      <p className="text-[0.9375rem] font-semibold">You finished this course on {formatDate(at)}.</p>
+      <p className="min-w-0 flex-1 basis-56 text-[0.9375rem] font-semibold">
+        You finished this course on {formatDate(at)}.
+      </p>
+      {certificate && (
+        <Button asChild>
+          <a href={`/api/files/${certificate}`}>
+            <DownloadSimpleIcon aria-hidden="true" />
+            Download certificate
+          </a>
+        </Button>
+      )}
+    </section>
+  );
+}
+
+// M21 (STO-11, J10): whoever bought the course rates it from its own page, once, and changes it here.
+function MyRating({
+  rating,
+  title,
+}: {
+  rating: { ref: string; review: { rating: number; text: string; status: string } | null };
+  title: string;
+}) {
+  const { review } = rating;
+  return (
+    <section className="surface flex flex-wrap items-center gap-x-3.5 gap-y-3 px-5 py-4">
+      <p className="min-w-0 flex-1 basis-56 text-[0.9375rem]">
+        {review ? (
+          <>
+            <span className="font-semibold">Your rating</span>{' '}
+            <span className="inline-block align-[-0.125em]">
+              <Stars rating={review.rating} className="size-4" />
+            </span>
+            {review.status === 'held' && <span className="text-muted-foreground"> · shown after a quick check</span>}
+            {review.status === 'hidden' && (
+              <span className="text-muted-foreground"> · not shown on the course’s page</span>
+            )}
+          </>
+        ) : (
+          'How is this course? Your rating helps other learners choose.'
+        )}
+      </p>
+      {review?.status !== 'hidden' && (
+        <RateCourse
+          orderRef={rating.ref}
+          title={title}
+          review={review}
+          trigger={<Button variant={review ? 'outline' : 'default'}>{review ? 'Edit' : 'Rate this course'}</Button>}
+        />
+      )}
     </section>
   );
 }

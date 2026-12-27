@@ -30,7 +30,13 @@ export const requestRefund = action({ input: OrderRef, can: 'account' }, async (
     askRefund(order.id, { id: viewer.id, refundsLately: lately }, now),
   );
   refresh();
-  return { state };
+  return {
+    state,
+    message:
+      state === 'started'
+        ? 'Refund started. The money goes back to how you paid, in 5 to 7 working days.'
+        : 'We have passed this request to our team. They reply within 48 hours.',
+  };
 });
 
 // Rates what the order gave them to learn from, with a few words or none (J10). Written again, it replaces the first.
@@ -43,5 +49,11 @@ export const postReview = action({ input: PostReview, can: 'account' }, async ({
     saveReview(order, { id: viewer.id, name: viewer.name }, { rating, text }, new Date()),
   );
   refresh();
-  return saved;
+  return {
+    ...saved,
+    message:
+      saved.status === 'held'
+        ? 'Thanks. Your review will appear after a quick check.'
+        : 'Thanks. Your review is posted.',
+  };
 });

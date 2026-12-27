@@ -19,6 +19,7 @@ import {
   refundBy,
   refundLine,
   saleSource,
+  type RefundRefusal,
 } from '@/lib/domain/store';
 import { codeFromBytes } from '@/lib/domain/test-files';
 import { AppError } from '@/lib/errors';
@@ -433,6 +434,21 @@ async function testStarted(order: {
       ? ((await TestSeries.findById(order.itemId, { testIds: 1 }).lean())?.testIds ?? [])
       : [order.itemId];
   return (await Submission.exists({ assessmentId: { $in: tests }, studentId: order.learnerId })) !== null;
+}
+
+// What the learner's own request for a refund would be answered now, for the page that offers it: when the window
+// ends, and why it cannot be asked for (null when it can). The request itself asks again.
+export async function refundStanding(
+  order: { paidAt: Date; item: SaleItem; itemId: mongoose.Types.ObjectId; learnerId: mongoose.Types.ObjectId },
+  now: Date,
+): Promise<{ until: Date; days: number; refusal: RefundRefusal | null }> {
+  const { refundDays: days } = await readPlatformSetting('rules');
+  const started = await testStarted(order);
+  return {
+    until: refundableUntil(order.paidAt, days),
+    days,
+    refusal: refundBy('buyer', { now, paidAt: order.paidAt, days, item: order.item, started, inPayout: false }),
+  };
 }
 
 // STO-09, STO-18: gives an order's money back. Who may, and until when, is `refundBy`'s to say; a refusal is thrown.

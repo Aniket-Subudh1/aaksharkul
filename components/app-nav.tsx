@@ -58,6 +58,8 @@ const NAV: Group[] = [
       { href: '/home', label: 'Dashboard', icon: 'dashboard' },
       // M19 (WSP-11): the courses someone takes in every workspace, for anyone enrolled anywhere.
       { href: '/learning', label: 'My learning', icon: 'lessons' },
+      // M21 (STO-09): what a learner bought, with its invoices, where the workspace sells.
+      { href: '/purchases', label: 'Purchases', icon: 'baskets' },
     ],
   },
   {

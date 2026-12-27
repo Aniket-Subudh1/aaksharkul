@@ -185,6 +185,7 @@ async function menuOf(viewer: Viewer | null): Promise<Menu> {
     ['/catalog', has('courses.create') || has('courses.manage')],
     ['/tests', has('tests.create') || facts.takesTests],
     ['/results', facts.learns],
+    ['/purchases', facts.learns || viewer.permissions.size === 0],
     ['/reports', has('reports.view')],
     ['/admin', has('structure.manage')],
     ['/admin/departments', has('structure.manage')],

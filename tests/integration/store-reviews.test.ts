@@ -6,7 +6,7 @@ import { moreReviews, reportReview } from '@/app/(public)/school/[workspace]/c/[
 import { hideReview, publishReview, restoreReview } from '@/app/(platform)/platform/complaints/actions';
 import { refundOrder } from '@/lib/data/orders';
 import { listReviewsToModerate, MODERATION_PAGE } from '@/lib/data/platform-store';
-import { getMyReview, listReviewsForSelling, SELLING_REVIEWS_PAGE } from '@/lib/data/reviews';
+import { listReviewsForSelling, SELLING_REVIEWS_PAGE } from '@/lib/data/reviews';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { codeFromBytes } from '@/lib/domain/test-files';
@@ -140,7 +140,7 @@ describe('a buyer rates what they bought (J10)', () => {
     // M21 §10.9: 5; then 3; the 3 changed to 4; the 4 hidden; the 5 hidden.
     expect(await rate(riya, riya.ref, 5, ' The friction lesson finally made sense. ')).toEqual({
       ok: true,
-      data: { status: 'published' },
+      data: { status: 'published', message: 'Thanks. Your review is posted.' },
     });
     expect(await ratingOf(listing)).toEqual([5, 1, 5]);
     await rate(imran, imran.ref, 3);
@@ -191,7 +191,10 @@ describe('a buyer rates what they bought (J10)', () => {
     for (const text of held) {
       const writer = await buyerOf(listing);
       writers.push(writer);
-      expect(await rate(writer, writer.ref, 5, text), text).toEqual({ ok: true, data: { status: 'held' } });
+      expect(await rate(writer, writer.ref, 5, text), text).toEqual({
+        ok: true,
+        data: { status: 'held', message: 'Thanks. Your review will appear after a quick check.' },
+      });
     }
     expect(await ratingOf(listing)).toEqual([0, 0, 0]);
     // A number that is not a phone is not a reason.
@@ -244,7 +247,10 @@ describe('a buyer rates what they bought (J10)', () => {
     const son = await makeUser();
     const meera = await buyerOf(listing, { learner: son });
     expect(await rate(meera, meera.ref, 5, 'He liked it.')).toMatchObject({ code: 'FORBIDDEN' });
-    expect(await rate(son, meera.ref, 4, 'I liked it.')).toEqual({ ok: true, data: { status: 'published' } });
+    expect(await rate(son, meera.ref, 4, 'I liked it.')).toEqual({
+      ok: true,
+      data: { status: 'published', message: 'Thanks. Your review is posted.' },
+    });
     expect(await reviewOf(listing, son)).toMatchObject({ name: son.name, rating: 4 });
     expect(await Review.countDocuments({ listingId: listing._id })).toBe(1);
     expect(await ratingOf(listing)).toEqual([4, 1, 4]);
@@ -259,7 +265,10 @@ describe('a buyer rates what they bought (J10)', () => {
     await Order.updateOne({ _id: riya.orderId }, { $set: { learnerId: moved._id } });
     await Review.updateOne({ listingId: listing._id, userId: riya._id }, { $set: { userId: moved._id } });
     expect(await rate(riya, riya.ref, 1, 'Mine still?')).toMatchObject({ code: 'FORBIDDEN' });
-    expect(await rate(moved, riya.ref, 5, 'Better now.')).toEqual({ ok: true, data: { status: 'published' } });
+    expect(await rate(moved, riya.ref, 5, 'Better now.')).toEqual({
+      ok: true,
+      data: { status: 'published', message: 'Thanks. Your review is posted.' },
+    });
     expect(await Review.countDocuments({ listingId: listing._id })).toBe(1);
     const review = await reviewOf(listing, moved);
     expect(review).toMatchObject({ rating: 5, text: 'Better now.', name: riya.name });
@@ -506,7 +515,7 @@ describe('a review is reported, hidden and put back', () => {
     const again = await buyerOf(listing, { person: imran });
     expect(await rate(imran, again.ref, 5, 'It is for me after all.')).toEqual({
       ok: true,
-      data: { status: 'published' },
+      data: { status: 'published', message: 'Thanks. Your review is posted.' },
     });
     const second = await reviewOf(listing, imran);
     expect(await Review.countDocuments({ listingId: listing._id })).toBe(1);
@@ -648,18 +657,5 @@ describe('what is read of reviews', () => {
     }
     expect(asked.slice(0, 100)).not.toContain('RATE_LIMITED');
     expect(asked.at(-1)).toBe('RATE_LIMITED');
-  });
-
-  it('gives a learner their own review of a page, however it stands, and nobody else’s', async () => {
-    const listing = await page();
-    const [riya, imran] = [await buyerOf(listing), await buyerOf(listing)];
-    await rate(riya, riya.ref, 4, 'Mail riya@example.com');
-    expect(await getMyReview(String(riya._id), listing.id)).toEqual({
-      rating: 4,
-      text: 'Mail riya@example.com',
-      status: 'held',
-    });
-    expect(await getMyReview(String(imran._id), listing.id)).toBeNull();
-    expect(await getMyReview(String(riya._id), String(newId()))).toBeNull();
   });
 });
