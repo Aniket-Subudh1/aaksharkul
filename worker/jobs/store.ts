@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import mongoose from 'mongoose';
 import { workspaceUrl } from '@/lib/auth/address';
-import { fulfilOrder, settleFromGateway } from '@/lib/data/orders';
+import { checkRefund, fulfilOrder, sendRefund, settleFromGateway } from '@/lib/data/orders';
 import { readPlatformSetting } from '@/lib/data/platform-rules';
 import { isDuplicateKey } from '@/lib/db';
 import { receiptEmail, refundEmail } from '@/lib/domain/email-templates';
@@ -18,8 +18,8 @@ import { Invoice, type InvoiceDoc } from '@/lib/models/invoice';
 import { Order } from '@/lib/models/order';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
-import { computeQueue, mailQueue, queueInvoice } from '@/lib/queue';
-import type { StoreFulfilJob, StoreInvoiceJob } from '@/lib/schemas/jobs';
+import { computeQueue, mailQueue, queueInvoice, queueRefund } from '@/lib/queue';
+import type { StoreFulfilJob, StoreInvoiceJob, StoreRefundJob } from '@/lib/schemas/jobs';
 import { INDIAN_STATES, type InvoiceKind } from '@/lib/schemas/store';
 import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { contentWidth, facts, footer, INK, LOGO, MARGIN, MUTED, RULE, table, writePdf } from '@/worker/pdf';
@@ -38,6 +38,8 @@ const UNGIVEN_MS = 2 * MINUTE;
 // A sale given an hour ago should have its invoice; one of over a day ago is past the sweep's care.
 const NO_INVOICE_MS = HOUR;
 const NO_INVOICE_UNTIL_MS = 25 * HOUR;
+// A refund the gateway has not confirmed an hour on is asked about; one never sent is sent again.
+const SLOW_REFUND_MS = HOUR;
 // In one run, of one workspace.
 const MOST = 200;
 
@@ -46,6 +48,12 @@ const madeAt = (ms: number) => mongoose.Types.ObjectId.createFromTime(Math.floor
 
 export async function storeFulfil({ orderId }: StoreFulfilJob, now: Date): Promise<void> {
   log.info('order given', { orderId, result: await fulfilOrder(orderId, now) });
+}
+
+// `compute/storeRefund` (STO-09): the gateway's side of a refund. On its last try a failure keeps the order for a
+// person (`problem: 'refund'`).
+export async function storeRefund({ orderId }: StoreRefundJob, now: Date, lastTry: boolean): Promise<void> {
+  await sendRefund(orderId, now, lastTry);
 }
 
 // One workspace's orders that a confirmation never reached. Each order is on its own: a gateway that does not
@@ -108,6 +116,17 @@ export async function storeSweep(now: Date): Promise<void> {
       if ((await fulfilOrder(String(order._id), now)) === 'fulfilled') given += 1;
     });
   }
+  // A refund the gateway did not confirm, or was never asked for.
+  const slow = await Order.find(
+    { status: 'refunding', problem: { $exists: false }, 'refund.requestedAt': { $lte: new Date(at - SLOW_REFUND_MS) } },
+    { refund: 1 },
+  )
+    .limit(MOST)
+    .lean();
+  for (const order of slow) {
+    const id = String(order._id);
+    await each(() => (order.refund?.gatewayId ? checkRefund(id, now) : queueRefund(id)));
+  }
   // A sale whose invoice a job never made is asked for again.
   const sold = await Order.find(
     {
@@ -134,7 +153,7 @@ export async function storeSweep(now: Date): Promise<void> {
 }
 
 // The scheduler's run, in no workspace: one sweep for each workspace that has an order waiting, paid and not given,
-// or given in the last day (its invoice may be missing), and for no other. Read across workspaces, it names their ids
+// being refunded, or given in the last day (its invoice may be missing), and for no other. Read across workspaces, it names their ids
 // alone.
 export async function storeSweepAll(now: Date): Promise<void> {
   const workspaces = await acrossWorkspaces(() =>
@@ -142,6 +161,7 @@ export async function storeSweepAll(now: Date): Promise<void> {
       $or: [
         { status: 'created' },
         { status: 'paid', problem: { $exists: false } },
+        { status: 'refunding', problem: { $exists: false } },
         { status: 'fulfilled', fulfilledAt: { $gt: new Date(now.getTime() - NO_INVOICE_UNTIL_MS) } },
       ],
     }),

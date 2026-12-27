@@ -439,7 +439,9 @@ describe('what is wrong with a payment is kept for a person (J5)', () => {
     gateway.payment.mockResolvedValue(paid);
     switchBrowser(new Map());
     expect(await confirmPayment(returned(order, paid))).toEqual({ ok: true, data: { state: 'full' } });
-    expect(await orderNow(order)).toMatchObject({ status: 'paid', problem: 'full' });
+    // The money starts back at once, and the buyer hears the same when they look again.
+    expect(await orderNow(order)).toMatchObject({ status: 'refunding', problem: 'full', refund: { by: 'system' } });
+    expect(await confirmPayment(returned(order, paid))).toEqual({ ok: true, data: { state: 'full' } });
     expect(await enrolled(order)).toBeNull();
   });
 });

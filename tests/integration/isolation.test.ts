@@ -49,8 +49,10 @@ import * as papers from '@/lib/data/papers';
 import * as people from '@/lib/data/people';
 import * as platform from '@/lib/data/platform';
 import * as platformRules from '@/lib/data/platform-rules';
+import * as platformStore from '@/lib/data/platform-store';
 import * as platformSettings from '@/lib/data/platform-settings';
 import * as projects from '@/lib/data/projects';
+import * as purchases from '@/lib/data/purchases';
 import * as questions from '@/lib/data/questions';
 import * as recordings from '@/lib/data/recordings';
 import * as results from '@/lib/data/results';
@@ -821,6 +823,29 @@ const TABLE: Record<string, Entry> = {
         new Date(),
       ),
   },
+  'orders.refundOrder': {
+    b: async (c) =>
+      orders.refundOrder(
+        id(c.B.order),
+        { by: 'superadmin', actorId: (await viewer()).id, reason: 'Not theirs.' },
+        new Date(),
+      ),
+  },
+  'orders.askRefund': {
+    b: async (c) => orders.askRefund(id(c.B.order), { id: (await viewer()).id, refundsLately: 0 }, new Date()),
+  },
+  'orders.declineRefundRequest': {
+    b: async (c) => orders.declineRefundRequest(id(c.B.order), { actorId: (await viewer()).id, reason: 'Not theirs.' }),
+  },
+  'orders.settleRefund': { b: (c) => orders.settleRefund(id(c.B.order), 'processed', new Date()) },
+  'orders.sendRefund': { b: (c) => orders.sendRefund(id(c.B.order), new Date(), true) },
+  'orders.checkRefund': { b: (c) => orders.checkRefund(id(c.B.order), new Date()) },
+  'orders.refundFromWebhook': {
+    skip: 'the webhook’s: settles the refund the gateway names, on the order that holds it, in its own workspace (store-refunds.test.ts)',
+  },
+  'orders.addLedgerLine': {
+    skip: 'writes one line in the workspace in scope, which only the console’s action names (store-refunds.test.ts)',
+  },
   'orders.settleFromGateway': {
     skip: 'asks the gateway about an order already read in scope, then markPaid and fulfilOrder (store-orders.test.ts)',
   },
@@ -906,6 +931,12 @@ const TABLE: Record<string, Entry> = {
   'platform-rules.readPlatformSetting': {
     skip: 'the platform’s own settings for selling: no workspace’s record is read (store-settings.test.ts)',
   },
+  'platform-store.findAnyOrder': { b: (c) => platformStore.findAnyOrder(c.B.order.ref) },
+  'purchases.findMyOrder': {
+    a: async (c) => purchases.findMyOrder((await viewer()).id, c.A.order.ref),
+    b: async (c) => purchases.findMyOrder((await viewer()).id, c.B.order.ref),
+  },
+  'purchases.refundsLately': { a: async () => purchases.refundsLately((await viewer()).id, new Date()) },
   'platform-settings.getPlatformSetting': {
     skip: 'the platform’s own settings for selling: no workspace’s record is read (store-settings.test.ts)',
   },
@@ -1104,8 +1135,10 @@ const MODULES: Record<string, Record<string, unknown>> = {
   people,
   platform,
   'platform-rules': platformRules,
+  'platform-store': platformStore,
   'platform-settings': platformSettings,
   projects,
+  purchases,
   questions,
   recordings,
   results,

@@ -9,6 +9,7 @@ import {
   invitationEmail,
   meetingEmail,
   receiptEmail,
+  refundDeclinedEmail,
   refundEmail,
   resetEmail,
   learnerCodeEmail,
@@ -383,12 +384,28 @@ describe('testGivenEmail (M20b)', () => {
       on: '2 Jan 2027',
       link: 'http://asha.localhost:3000/purchases?order=7KQ2M-9HXAH',
     });
-    expect(mail.subject).toBe('Your refund for Physics Basics');
+    expect(mail.subject).toBe('Your refund of ₹499 is done');
     expect(mail.text).toContain(
-      '₹499 for Physics Basics, from Asha’s Physics Classes, is being paid back to you. It reaches you in 5 to 7 working days, the way you paid.',
+      '₹499 for Physics Basics, from Asha’s Physics Classes, has been paid back to you. It reaches you in 5 to 7 working days, the way you paid.',
     );
     expect(mail.text).toContain('Credit note: CRN/26-27/000007, 2 Jan 2027');
-    expect(mail.html).toContain('₹499 is on its way back');
+    expect(mail.html).toContain('₹499 is on its way back to you');
+  });
+
+  it('tells a learner their refund request was not granted, and why (M21, STO-09)', () => {
+    const mail = refundDeclinedEmail({
+      to: 'riya@example.org',
+      name: 'Riya Das',
+      title: 'Physics Basics',
+      school: 'Asha’s Physics Classes',
+      ref: '7KQ2M-9HXAH',
+      reason: 'Every lesson was watched <twice> before the request.',
+      link: 'http://localhost:3000/legal/contact',
+    });
+    expect(mail.subject).toBe('About your refund request for Physics Basics');
+    expect(mail.text).toContain('Why: Every lesson was watched <twice> before the request.');
+    expect(mail.text).toContain('Order: 7KQ2M-9HXAH');
+    expect(mail.html).toContain('watched &#60;twice&#62; before');
   });
 
   it('acknowledges a complaint with its number, the day it is answered by and what was written (M21, STO-13)', () => {

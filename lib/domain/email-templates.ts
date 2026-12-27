@@ -946,20 +946,21 @@ export function receiptEmail(
   };
 }
 
-// M21 (STO-09): a refund's credit note is ready. The money takes the gateway some working days to arrive.
+// M21 (STO-09): the gateway has sent a refund, and its credit note is ready. The money takes some working days to
+// arrive.
 export function refundEmail(
   mail: Recipient & { title: string; school: string; amount: string; ref: string; note: string; on: string },
 ): MailSend {
-  const said = `${mail.amount} for ${mail.title}, from ${mail.school}, is being paid back to you. It reaches you in 5 to 7 working days, the way you paid.`;
+  const said = `${mail.amount} for ${mail.title}, from ${mail.school}, has been paid back to you. It reaches you in 5 to 7 working days, the way you paid.`;
   return {
     to: mail.to,
-    subject: `Your refund for ${mail.title}`,
+    subject: `Your refund of ${mail.amount} is done`,
     text: `Hello ${mail.name},\n\n${said}\n\nOrder: ${mail.ref}\nCredit note: ${mail.note}, ${mail.on}\n\nYour purchase and its credit note: ${mail.link}${SIGN_OFF}`,
     html: layout({
       origin: origin(mail.link),
       preview: said,
       label: 'Refund',
-      heading: `${mail.amount} is on its way back`,
+      heading: `${mail.amount} is on its way back to you`,
       body:
         paragraph(`Hello ${mail.name},`) +
         paragraph(said) +
@@ -968,6 +969,32 @@ export function refundEmail(
           ['Credit note', `${mail.note}, ${mail.on}`],
         ]) +
         button('Open your purchase', mail.link),
+    }),
+  };
+}
+
+// M21 (STO-09): a request for a refund that a person looked at and did not grant, with their reason.
+export function refundDeclinedEmail(
+  mail: Recipient & { title: string; school: string; ref: string; reason: string },
+): MailSend {
+  const said = `We looked at your request for a refund of ${mail.title}, from ${mail.school}, and could not give it.`;
+  return {
+    to: mail.to,
+    subject: `About your refund request for ${mail.title}`,
+    text: `Hello ${mail.name},\n\n${said}\n\nWhy: ${mail.reason}\n\nOrder: ${mail.ref}\n\nIf this is not right, write to us: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Refund request',
+      heading: 'We could not give this refund',
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        facts([
+          ['Why', mail.reason],
+          ['Order', mail.ref],
+        ]) +
+        button('Write to us', mail.link),
     }),
   };
 }

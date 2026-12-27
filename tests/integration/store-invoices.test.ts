@@ -369,7 +369,7 @@ describe('the credit note of a refund', () => {
     }
     expect(printed).not.toContain('ORIGINAL FOR RECIPIENT');
     const mail = await mailQueue().getJob(`mail-refund-${order.id}`);
-    expect(mail?.data).toMatchObject({ to: order.buyer.email, subject: `Your refund for ${order.title}` });
+    expect(mail?.data).toMatchObject({ to: order.buyer.email, subject: 'Your refund of ₹499 is done' });
     // The invoice stays as it was.
     expect(await invoiceOf(order)).toEqual(invoice);
   });

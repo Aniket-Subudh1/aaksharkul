@@ -1001,7 +1001,7 @@ describe('fulfilling a paid order (§10.4)', () => {
     }
   });
 
-  it('marks a course with no seat left for a person, and gives nothing', async () => {
+  it('gives nothing of a course with no seat left, marks why, and starts the money back', async () => {
     const page = await onSale();
     const { person, id } = await paid(page);
     await Enrollment.collection.insertMany(
@@ -1013,7 +1013,12 @@ describe('fulfilling a paid order (§10.4)', () => {
       })),
     );
     expect(await fulfilOrder(id, new Date())).toBe('full');
-    expect(await Order.findById(id).lean()).toMatchObject({ status: 'paid', problem: 'full' });
+    // Nothing was given and nothing earned; what was paid goes back without anyone looking first (T11).
+    expect(await Order.findById(id).lean()).toMatchObject({
+      status: 'refunding',
+      problem: 'full',
+      refund: { by: 'system', reason: 'The course is full.' },
+    });
     expect(await Enrollment.exists({ offeringId: page.offeringId, studentId: person._id })).toBeNull();
     expect(await Earning.countDocuments({ orderId: id })).toBe(0);
     expect(await fulfilOrder(id, new Date())).toBe('unchanged');

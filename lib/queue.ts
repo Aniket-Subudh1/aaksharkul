@@ -38,6 +38,7 @@ import type {
   SeriesSummaryJob,
   StoreFulfilJob,
   StoreInvoiceJob,
+  StoreRefundJob,
   StoreSweepJob,
   TakenOutJob,
   TestStatsJob,
@@ -110,7 +111,8 @@ type ComputeData =
   | CourseCompletionJob
   | StoreFulfilJob
   | StoreSweepJob
-  | StoreInvoiceJob;
+  | StoreInvoiceJob
+  | StoreRefundJob;
 export type ComputeName = (typeof JOB_NAMES.compute)[number];
 type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {
@@ -312,6 +314,18 @@ export async function queueInvoice(orderId: string, kind: StoreInvoiceJob['kind'
     return;
   }
   await computeQueue().add('storeInvoice', { orderId, kind }, { jobId });
+}
+
+// M21 (STO-09): the gateway's side of a refund. A job that failed for good is tried again when it is asked for again.
+export async function queueRefund(orderId: string): Promise<void> {
+  const jobId = `refund-${await workspaceInScope()}-${orderId}`;
+  const existing = await computeQueue().getJob(jobId);
+  if (existing && (await existing.isFailed())) {
+    await existing.retry('failed');
+    return;
+  }
+  const data: StoreRefundJob = { orderId };
+  await computeQueue().add('storeRefund', data, { jobId });
 }
 
 // M10: an offering's engagement snapshot, `eng-<offeringId>-<IST day>`. The nightly run adds it once a day;

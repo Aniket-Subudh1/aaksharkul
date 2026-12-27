@@ -1,4 +1,4 @@
-import { noteFailedPayment, payFromWebhook } from '@/lib/data/orders';
+import { noteFailedPayment, payFromWebhook, refundFromWebhook } from '@/lib/data/orders';
 import { AppError } from '@/lib/errors';
 import { parseWebhook, paymentsConfigured, type PaymentEvent } from '@/lib/integrations/payments';
 
@@ -17,5 +17,6 @@ export async function POST(request: Request): Promise<Response> {
   }
   if (event.type === 'paid') await payFromWebhook(event.gatewayOrderId, event.payment, new Date());
   if (event.type === 'failed') await noteFailedPayment(event.gatewayOrderId, event.error);
+  if (event.type === 'refund') await refundFromWebhook(event.paymentId, event.refundId, event.status, new Date());
   return new Response(null, { status: 200 });
 }

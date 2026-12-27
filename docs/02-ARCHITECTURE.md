@@ -320,10 +320,10 @@ With no workspace in scope, a query on a tenant-owned collection **throws**. Not
 `acrossWorkspaces(fn)` runs `fn` with tenant filtering off. It is allowed only in:
 
 - the superadmin console (`app/(platform)/**` and its DAL), where every entry into a workspace is written to that workspace's audit log;
-- "My learning" (`lib/data/learning.ts`), the notification list (`lib/data/notifications.ts`) and the workspace switcher (`lib/data/workspaces.ts`), which read the signed-in person's own memberships, enrolments and notices in every workspace, always filtered by their account id;
+- "My learning" (`lib/data/learning.ts`), the notification list (`lib/data/notifications.ts`), the workspace switcher (`lib/data/workspaces.ts`) and a learner's purchases (`lib/data/purchases.ts`, M21), which read the signed-in person's own memberships, enrolments, notices and orders in every workspace, always filtered by their account id;
 - the marketplace and public pages (M21), which read only published listings of active workspaces;
 - the session, which finds the signed-in person's own memberships to know their workspace (`lib/auth/session.ts`), and accepting an invitation, which writes the name the person chose on their own memberships, as changing their e-mail writes that (`lib/auth/sign-in.ts`);
-- the platform's daily summary (`lib/data/activity.ts`), which adds up every workspace's day, and the superadmin console's reads (`lib/data/platform.ts`);
+- the platform's daily summary (`lib/data/activity.ts`), which adds up every workspace's day, and the superadmin console's reads (`lib/data/platform.ts`; of selling, `lib/data/platform-store.ts`, M21);
 - moving a student to another e-mail, which counts the account's memberships, and no more, to know whether the account itself may change (`lib/auth/move.ts`);
 - the job that brings in tests taken at the edge (`worker/jobs/ingest-sittings.ts`, M20c): one queue holds every workspace's hand-ins, so it asks whether any test awaits some, and writes each in the workspace it names;
 - the payment gateway's webhook, which finds an order's workspace by the gateway's own id for it (`findOrderByGateway` in `lib/data/orders.ts`, M21), and the store's sweep, which reads the ids of the workspaces that have an order waiting, and no more (`worker/jobs/store.ts`);
@@ -476,7 +476,7 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 | Queue | Jobs | Concurrency per process | Producers |
 |---|---|---|---|
 | `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-in and sign-up codes, invitations, notices, announcements (M20), receipts (M21) |
-| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep`, `storeInvoice` (M21) | 4 | actions, schedulers, webhooks |
+| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep`, `storeInvoice`, `storeRefund` (M21) | 4 | actions, schedulers, webhooks |
 | `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
 | `media` | `transcodeLesson` (packaging for streaming in M22) | 1, CPU-bound; scale by adding processes | lesson upload |
 
@@ -490,7 +490,7 @@ Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/K
 | `internalMarksNightly` | `0 2 * * *` | recomputes internal marks as a safety net | `evaluation` |
 | `engagementNightly` | `30 2 * * *` | snapshots engagement for every active run | `engagement` |
 | `githubNightly` | `30 1 * * *` | syncs every active GitHub project | `projects` |
-| `storeSweep` (M21) | `*/15 * * * *` | the orders a payment's confirmation never reached: asks the gateway about one that waits (at a quarter hour, 1, 6, 24 and 48 hours, and once more before giving it up at 72), and gives one that was paid and not given; a sale given over an hour ago that still has no invoice is queued for one. Its own run reads only the ids of the workspaces that have such an order, and queues a job for each | `core`: a learner who paid is given what they bought whatever the workspace sells by then |
+| `storeSweep` (M21) | `*/15 * * * *` | the orders a payment's confirmation never reached: asks the gateway about one that waits (at a quarter hour, 1, 6, 24 and 48 hours, and once more before giving it up at 72), and gives one that was paid and not given; a sale given over an hour ago that still has no invoice is queued for one, and a refund the gateway has not confirmed in an hour is asked about, or sent again if it never was. Its own run reads only the ids of the workspaces that have such an order, and queues a job for each | `core`: a learner who paid is given what they bought whatever the workspace sells by then |
 | `ingestSittings` (M20c) | every 5 s, only where the edge service is set up | brings in the tests handed in at the edge; one run for all workspaces, which asks Cloudflare's queue only while a packed test has opened and is not settled | `core` |
 
 Rules:

@@ -11,16 +11,22 @@ import {
   accessFrom,
   accessUntil,
   feeBpsOf,
+  needsReview,
   ORDER_MOVES,
   placedAs,
   refundableUntil,
+  refundBy,
+  refundLine,
   saleSource,
 } from '@/lib/domain/store';
 import { codeFromBytes } from '@/lib/domain/test-files';
 import { AppError } from '@/lib/errors';
+import { formatDate } from '@/lib/format';
 import {
   createGatewayOrder,
+  createRefund,
   getPayment,
+  getRefund,
   listOrderPayments,
   verifyCheckout,
   type GatewayPayment,
@@ -31,10 +37,12 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { Order } from '@/lib/models/order';
 import { Role } from '@/lib/models/role';
+import { Submission } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
+import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
-import { queueFulfil, queueInvoice } from '@/lib/queue';
-import type { StateCode } from '@/lib/schemas/store';
+import { queueFulfil, queueInvoice, queueRefund } from '@/lib/queue';
+import type { Refunder, SaleItem, StateCode } from '@/lib/schemas/store';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
@@ -191,7 +199,15 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<'fulfille
       Enrollment.exists({ offeringId, studentId: learnerId }),
     ]);
     if (seats >= MAX_ENROLLMENTS && !seated) {
-      await Order.updateOne(ready, { $set: { problem: 'full' } });
+      const marked = await Order.updateOne(ready, { $set: { problem: 'full' } });
+      // What was paid goes back by itself: nobody has to look at it first.
+      if (marked.modifiedCount === 1 && order.amount > 0) {
+        await refundOrder(
+          orderId,
+          { by: 'system', actorId: String(order.buyerId), reason: 'The course is full.' },
+          now,
+        );
+      }
       return 'full';
     }
   }
@@ -392,4 +408,319 @@ export async function settleFromGateway(order: { id: string; gatewayOrderId: str
   if (!captured) return false;
   if ((await markPaid(order.id, captured, now)) === 'paid') await fulfilOrder(order.id, now);
   return true;
+}
+
+// --- Refunds (STO-09) ---
+
+const REFUND_AUDIT: Record<Refunder, string> = {
+  buyer: 'order.refund_requested',
+  workspace: 'order.refunded_by_workspace',
+  superadmin: 'order.refunded_by_platform',
+  system: 'order.refunded_by_platform',
+};
+
+// Whether a test of what the order bought was started by its learner: such a purchase is no longer returned by the
+// learner's own request.
+async function testStarted(order: {
+  item: SaleItem;
+  itemId: mongoose.Types.ObjectId;
+  learnerId: mongoose.Types.ObjectId;
+}): Promise<boolean> {
+  if (order.item === 'course') return false;
+  const tests =
+    order.item === 'series'
+      ? ((await TestSeries.findById(order.itemId, { testIds: 1 }).lean())?.testIds ?? [])
+      : [order.itemId];
+  return (await Submission.exists({ assessmentId: { $in: tests }, studentId: order.learnerId })) !== null;
+}
+
+// STO-09, STO-18: gives an order's money back. Who may, and until when, is `refundBy`'s to say; a refusal is thrown.
+// One transaction takes back what was given: the order starts its refund, its learner leaves the course or loses the
+// test's grant (what they did there stays), and the ledger gets the sale's line again, below zero. The gateway is
+// asked by a job. An order kept for a person (an amount that differed, a full course) is refunded the same way.
+export async function refundOrder(
+  orderId: string,
+  by: { by: Refunder; actorId: string; reason?: string },
+  now: Date,
+): Promise<void> {
+  await db();
+  const order = await Order.findById(orderId).lean();
+  if (!order) throw new AppError('NOT_FOUND', 'There is no such order.');
+  if (order.status === 'refunding' || order.status === 'refunded') {
+    throw new AppError('CONFLICT', 'A refund of this order has already started.');
+  }
+  if (!ORDER_MOVES.refund.from.some((status) => status === order.status) || order.amount === 0 || !order.paidAt) {
+    throw new AppError('CONFLICT', 'Nothing was paid for this order, so there is nothing to give back.');
+  }
+  const [rules, sale] = await Promise.all([
+    readPlatformSetting('rules'),
+    Earning.findOne({ orderId: order._id, kind: 'sale' }).lean(),
+  ]);
+  const refusal = refundBy(by.by, {
+    now,
+    paidAt: order.paidAt,
+    days: rules.refundDays,
+    item: order.item,
+    started: by.by === 'buyer' && (await testStarted(order)),
+    inPayout: Boolean(sale?.payoutId),
+  });
+  if (refusal === 'window') {
+    const ended = formatDate(refundableUntil(order.paidAt, rules.refundDays));
+    throw new AppError(
+      'CLOSED',
+      `The ${rules.refundDays}-day refund window ended on ${ended}. For a problem with it, raise a complaint.`,
+    );
+  }
+  if (refusal === 'started') {
+    throw new AppError('CLOSED', 'You have started a test of this, so it can no longer be returned here.');
+  }
+  if (refusal === 'paid_out') {
+    throw new AppError('CONFLICT', 'This sale has already been paid out to you. Write to us to refund it.');
+  }
+  if (refusal === 'old') {
+    throw new AppError('CLOSED', 'This payment is over 6 months old. Refund it from the bank and add an adjustment.');
+  }
+  let started = false;
+  await mongoose.connection.transaction(async (session) => {
+    const moved = await Order.updateOne(
+      { _id: orderId, status: { $in: ORDER_MOVES.refund.from } },
+      {
+        $set: {
+          status: ORDER_MOVES.refund.to,
+          refund: { requestedAt: order.refund?.requestedAt ?? now, by: by.by, ...(by.reason && { reason: by.reason }) },
+        },
+      },
+      { session },
+    );
+    started = moved.modifiedCount === 1;
+    if (!started) return;
+    if (order.item === 'course') {
+      await Enrollment.updateOne(
+        { offeringId: order.offeringId, studentId: order.learnerId, orderId: order._id },
+        { $set: { status: 'dropped' } },
+        { session },
+      );
+    } else {
+      await TestGrant.deleteOne({ userId: order.learnerId, orderId: order._id }, { session });
+    }
+    if (sale) {
+      await Earning.create(
+        [{ kind: 'refund', orderId: order._id, ...refundLine(sale), source: sale.source, payableAt: now, at: now }],
+        { session },
+      );
+    }
+    await writeAudit(
+      {
+        actorId: by.actorId,
+        action: REFUND_AUDIT[by.by],
+        entity: 'order',
+        entityId: orderId,
+        ...(order.offeringId && { offeringId: String(order.offeringId) }),
+        ...(by.reason && { reason: by.reason }),
+        after: { ref: order.ref, amount: order.amount, by: by.by },
+      },
+      session,
+    );
+  });
+  if (!started) throw new AppError('CONFLICT', 'A refund of this order has already started.');
+  await queueRefund(orderId);
+  if (order.offeringId) await expireTags([cacheTags.classroom(String(order.offeringId))]);
+}
+
+// The learner's own request (J6). It is granted at once inside the window; someone who was already refunded three
+// times in 90 days is not refused, but a person looks first: the request is kept on the order.
+export async function askRefund(
+  orderId: string,
+  buyer: { id: string; refundsLately: number },
+  now: Date,
+): Promise<'started' | 'review'> {
+  if (!needsReview(buyer.refundsLately)) {
+    await refundOrder(orderId, { by: 'buyer', actorId: buyer.id }, now);
+    return 'started';
+  }
+  await db();
+  const order = await Order.findOne(
+    { _id: orderId, buyerId: buyer.id },
+    { paidAt: 1, item: 1, itemId: 1, learnerId: 1, status: 1, ref: 1 },
+  ).lean();
+  if (!order?.paidAt || order.status !== 'fulfilled') {
+    throw new AppError('CONFLICT', 'A refund of this order has already started.');
+  }
+  const { refundDays } = await readPlatformSetting('rules');
+  const refusal = refundBy('buyer', {
+    now,
+    paidAt: order.paidAt,
+    days: refundDays,
+    item: order.item,
+    started: await testStarted(order),
+    inPayout: false,
+  });
+  if (refusal) {
+    throw new AppError(
+      'CLOSED',
+      refusal === 'started'
+        ? 'You have started a test of this, so it can no longer be returned here.'
+        : `The ${refundDays}-day refund window ended on ${formatDate(refundableUntil(order.paidAt, refundDays))}. For a problem with it, raise a complaint.`,
+    );
+  }
+  await mongoose.connection.transaction(async (session) => {
+    const asked = await Order.updateOne(
+      { _id: orderId, status: 'fulfilled', refund: { $exists: false } },
+      { $set: { refund: { requestedAt: now, by: 'buyer' } } },
+      { session },
+    );
+    if (asked.modifiedCount === 0) return;
+    await writeAudit(
+      {
+        actorId: buyer.id,
+        action: 'order.refund_requested',
+        entity: 'order',
+        entityId: orderId,
+        after: { ref: order.ref, waits: 'for a person' },
+      },
+      session,
+    );
+  });
+  return 'review';
+}
+
+// The superadmin looked at a request that waited and does not grant it: the request is taken off the order, with why.
+export async function declineRefundRequest(
+  orderId: string,
+  by: { actorId: string; reason: string },
+): Promise<{ ref: string; title: string; buyer: { name: string; email: string } }> {
+  await db();
+  let declined: { ref: string; title: string; buyer: { name: string; email: string } } | null = null;
+  await mongoose.connection.transaction(async (session) => {
+    const order = await Order.findOneAndUpdate(
+      { _id: orderId, status: 'fulfilled', 'refund.by': 'buyer' },
+      { $unset: { refund: '' } },
+      { session, projection: { ref: 1, title: 1, buyer: 1 } },
+    ).lean();
+    if (!order) return;
+    declined = { ref: order.ref, title: order.title, buyer: { name: order.buyer.name, email: order.buyer.email } };
+    await writeAudit(
+      {
+        actorId: by.actorId,
+        action: 'order.refund_declined',
+        entity: 'order',
+        entityId: orderId,
+        reason: by.reason,
+        after: { ref: order.ref },
+      },
+      session,
+    );
+  });
+  if (!declined) throw new AppError('CONFLICT', 'This order has no refund request waiting.');
+  return declined;
+}
+
+// The gateway's answer to a refund settles the order: sent, the order is refunded and its credit note is issued;
+// failed, the order is kept for a person.
+export async function settleRefund(orderId: string, status: 'processed' | 'failed', now: Date): Promise<void> {
+  await db();
+  if (status === 'failed') {
+    await Order.updateOne(
+      { _id: orderId, status: 'refunding' },
+      { $set: { 'refund.status': 'failed', problem: 'refund' } },
+    );
+    return;
+  }
+  let refunded = false;
+  await mongoose.connection.transaction(async (session) => {
+    const order = await Order.findOneAndUpdate(
+      { _id: orderId, status: { $in: ORDER_MOVES.refunded.from } },
+      { $set: { status: ORDER_MOVES.refunded.to, 'refund.status': 'processed', 'refund.processedAt': now } },
+      { session, projection: { ref: 1, buyerId: 1, amount: 1 } },
+    ).lean();
+    refunded = order !== null;
+    if (!order) return;
+    await writeAudit(
+      {
+        actorId: String(order.buyerId),
+        action: 'order.refunded',
+        entity: 'order',
+        entityId: orderId,
+        after: { ref: order.ref, amount: order.amount },
+      },
+      session,
+    );
+  });
+  if (refunded) await queueInvoice(orderId, 'credit_note');
+}
+
+// Asks the gateway to send back what the order's payment took: the payment's own amount, under the order's number,
+// which the gateway knows again if it is asked twice. An order nothing was paid through the gateway for is settled
+// here. On the job's last try a failure keeps the order for a person.
+export async function sendRefund(orderId: string, now: Date, lastTry: boolean): Promise<void> {
+  await db();
+  const order = await Order.findOne({ _id: orderId, status: 'refunding' }, { ref: 1, gateway: 1, refund: 1 }).lean();
+  if (!order || order.refund?.gatewayId) return;
+  const paymentId = order.gateway?.paymentId;
+  if (!paymentId) return settleRefund(orderId, 'processed', now);
+  try {
+    const payment = await getPayment(paymentId);
+    const refund = await createRefund({ paymentId, amount: payment.amount, key: order.ref });
+    await Order.updateOne(
+      { _id: orderId, status: 'refunding' },
+      { $set: { 'refund.gatewayId': refund.id, 'refund.status': refund.status }, $unset: { 'refund.error': '' } },
+    );
+    if (refund.status !== 'pending') await settleRefund(orderId, refund.status, now);
+  } catch (error) {
+    if (lastTry) {
+      const message = error instanceof Error ? error.message.slice(0, 300) : 'The refund could not be sent.';
+      await Order.updateOne(
+        { _id: orderId, status: 'refunding' },
+        { $set: { problem: 'refund', 'refund.error': message } },
+      );
+    }
+    throw error;
+  }
+}
+
+// A refund the gateway was slow to confirm, asked about again (the sweep).
+export async function checkRefund(orderId: string, now: Date): Promise<void> {
+  await db();
+  const order = await Order.findOne({ _id: orderId, status: 'refunding' }, { gateway: 1, refund: 1 }).lean();
+  if (!order?.gateway?.paymentId || !order.refund?.gatewayId) return;
+  const { status } = await getRefund(order.gateway.paymentId, order.refund.gatewayId);
+  if (status !== 'pending') await settleRefund(orderId, status, now);
+}
+
+// The gateway's webhook says a refund was sent, or failed. It names the payment; the payment's gateway order finds
+// our order, which must hold this very refund.
+export async function refundFromWebhook(
+  paymentId: string,
+  refundId: string,
+  status: 'processed' | 'failed',
+  now: Date,
+): Promise<void> {
+  const order = await findOrderByGateway((await getPayment(paymentId)).orderId);
+  if (!order) return;
+  await withWorkspace(order.workspaceId, async () => {
+    const holds = await Order.exists({ _id: order.id, 'refund.gatewayId': refundId });
+    if (holds) await settleRefund(order.id, status, now);
+  });
+}
+
+// STO-10: a line the superadmin adds to a workspace's ledger by hand, to pay it more or take from it, with the reason.
+export async function addLedgerLine(by: { actorId: string; note: string }, share: number, now: Date): Promise<void> {
+  await db();
+  await mongoose.connection.transaction(async (session) => {
+    const [line] = await Earning.create(
+      [{ kind: 'adjustment', amount: 0, gst: 0, taxable: 0, fee: 0, share, payableAt: now, note: by.note, at: now }],
+      { session },
+    );
+    await writeAudit(
+      {
+        actorId: by.actorId,
+        action: 'earning.adjusted',
+        entity: 'earning',
+        entityId: String(line?._id),
+        reason: by.note,
+        after: { share },
+      },
+      session,
+    );
+  });
 }

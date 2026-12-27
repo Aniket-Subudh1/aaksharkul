@@ -37,6 +37,7 @@ export const JOB_NAMES = {
     'storeFulfil',
     'storeSweep',
     'storeInvoice',
+    'storeRefund',
   ],
 } as const;
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES][number];
@@ -197,6 +198,9 @@ export type StoreSweepJob = z.infer<typeof StoreSweepJob>;
 // and sends the buyer its e-mail.
 export const StoreInvoiceJob = z.object({ orderId: objectId, kind: z.enum(INVOICE_KINDS) });
 export type StoreInvoiceJob = z.infer<typeof StoreInvoiceJob>;
+// `compute/storeRefund` (M21, STO-09): asks the gateway to send back what an order's payment took.
+export const StoreRefundJob = z.object({ orderId: objectId });
+export type StoreRefundJob = z.infer<typeof StoreRefundJob>;
 // `compute/attainment` (M09): one credit offering's attainment worked out again; `actorId` when someone
 // pressed "Work it out again".
 export const AttainmentJob = z.object({ offeringId: objectId, actorId: objectId.optional() });
