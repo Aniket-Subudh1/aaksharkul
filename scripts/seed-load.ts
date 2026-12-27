@@ -18,6 +18,9 @@ import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Group } from '@/lib/models/group';
 import { Lesson } from '@/lib/models/lesson';
+import { Listing } from '@/lib/models/listing';
+import { PlatformSetting } from '@/lib/models/platform-setting';
+import { Review } from '@/lib/models/review';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LiveSession } from '@/lib/models/live-session';
 import { Membership } from '@/lib/models/membership';
@@ -28,6 +31,7 @@ import { Role } from '@/lib/models/role';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
+import { BRAND } from '@/lib/schemas/common';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 import { withWorkspace } from '@/lib/tenancy';
 import { packPaper } from '@/worker/jobs/pack-paper';
@@ -44,11 +48,21 @@ import { packPaper } from '@/worker/jobs/pack-paper';
 // for the edge, and writes to tests/load/.exam.json what tests/load/exam-start.js needs: the test, its questions, and the
 // students with their student-app tokens. It opens in `--opens` minutes (3), by when every student has their ticket, and
 // gives each 10 minutes. Each run makes a test of its own, so no run meets the attempts of the one before.
+//
+// M21 T21 (§12.6): `--store` puts ten courses on sale in each of the 200 teachers' workspaces, each with eight lessons
+// and three reviews, opens the store (the platform's settings; the gateway's keys are the server's), and writes their
+// addresses to tests/load/.store.json for tests/load/store.js.
 const { values } = parseArgs({
-  options: { sessions: { type: 'string' }, exam: { type: 'string' }, opens: { type: 'string' } },
+  options: {
+    sessions: { type: 'string' },
+    exam: { type: 'string' },
+    opens: { type: 'string' },
+    store: { type: 'boolean' },
+  },
 });
 const SESSIONS = Number(values.sessions ?? 0);
 const EXAM = Number(values.exam ?? 0);
+const STORE = values.store === true;
 const EXAM_OPENS_MIN = Number(values.opens ?? 3);
 const EXAM_MIN = 10;
 const EXAM_QUESTIONS = 200;
@@ -64,6 +78,8 @@ const CLASSES_HELD = 4;
 const ENGAGED_DAYS = 14;
 const AUDIT_PER_STUDENT = 6;
 const CHUNK = 5_000;
+const ON_SALE = 10;
+const REVIEWS = 3;
 
 const target = new URL(env().MONGODB_URI);
 const name = target.pathname.replace(/^\//, '');
@@ -164,6 +180,7 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
         kind: 'video',
         title: `Lesson ${(i % LESSONS) + 1}`,
         published: true,
+        preview: false,
         durationSec: 600,
         createdAt: now,
         updatedAt: now,
@@ -187,6 +204,7 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
       email: `load-${kind}-${n}-${i}@load.test`,
       roleIds: [studentRole._id],
       candidate: false,
+      phoneShared: false,
       status: 'active',
       rollNo: `L${String(i).padStart(6, '0')}`,
       scope: { schoolIds: [], departmentIds: [], batchIds: [] },
@@ -302,8 +320,8 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
 
 await db();
 const seeded = Boolean(await User.exists({ email: /^load-owner-/ }));
-if (seeded && SESSIONS === 0 && EXAM === 0) {
-  console.error('This database already has the load data. Pass --sessions <n> or --exam <n>.');
+if (seeded && SESSIONS === 0 && EXAM === 0 && !STORE) {
+  console.error('This database already has the load data. Pass --sessions <n>, --exam <n> or --store.');
   process.exit(1);
 }
 if (!seeded) {
@@ -431,5 +449,113 @@ if (EXAM > 0) {
   console.log(
     `tests/load/.exam.json: test ${assessmentId}, ${questions.length} questions, ${students.length} students`,
   );
+}
+if (STORE) {
+  const text = (words: string) => ({
+    doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: words }] }] },
+    version: 1,
+    updatedAt: now,
+  });
+  const office = { email: 'help@load.test', phone: '+91 674 000 0000', address: 'Bhubaneswar 751024' };
+  const by = new Types.ObjectId();
+  for (const [key, value] of [
+    ['seller', { ...office, legalName: BRAND.legal, state: 'OD', gstin: '21ABCDE1234F1Z5' }],
+    ['grievance', { ...office, name: 'A Person', designation: 'Grievance officer' }],
+    ['tax', { sac: '999293', confirmed: true, confirmedOn: '2026-12-01' }],
+    ['policies', { terms: text('a'), teachers: text('b'), refunds: text('c'), privacy: text('d') }],
+  ] as const) {
+    await PlatformSetting.updateOne({ _id: key }, { $set: { value, updatedBy: by, updatedAt: now } }, { upsert: true });
+  }
+  const SUBJECTS = ['Physics', 'Organic chemistry', 'Biology', 'Maths', 'English', 'Economics', 'Python', 'History'];
+  const pages: { host: string; slug: string }[] = [];
+  const places = await Workspace.find({ kind: 'individual', name: /^Load / }, { slug: 1, ownerId: 1 })
+    .sort({ _id: 1 })
+    .lean();
+  for (const [w, place] of places.entries()) {
+    const id = String(place._id);
+    await Workspace.updateOne({ _id: id }, { $addToSet: { modules: 'store' } });
+    await withWorkspace(id, async () => {
+      const slugs = Array.from({ length: ON_SALE }, (_, i) => `course-${i + 1}`);
+      if (!(await Listing.exists({}))) {
+        const [courses, runs, modules, listings] = [ids(ON_SALE), ids(ON_SALE), ids(ON_SALE), ids(ON_SALE)];
+        const at = <T>(list: T[], i: number): T => {
+          const one = list[i];
+          if (one === undefined) throw new Error('seed: a row has no parent');
+          return one;
+        };
+        const title = (i: number) =>
+          `${at(SUBJECTS, (w + i) % SUBJECTS.length)} for class ${9 + (i % 4)}, set ${w + 1}`;
+        await insert(Course, place._id, ON_SALE, (i) => ({
+          _id: at(courses, i),
+          title: title(i),
+          credits: { theory: 0, practice: 0, project: 0 },
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+        }));
+        await insert(Offering, place._id, ON_SALE, (i) => ({
+          _id: at(runs, i),
+          courseId: at(courses, i),
+          title: title(i),
+          category: 'skill',
+          facultyIds: [place.ownerId],
+          credits: { theory: 0, practice: 0, project: 0 },
+          modules: [{ _id: at(modules, i), title: 'Module 1', order: 0 }],
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+        }));
+        await insert(Lesson, place._id, ON_SALE * LESSONS, (n) => ({
+          offeringId: at(runs, Math.floor(n / LESSONS)),
+          moduleId: at(modules, Math.floor(n / LESSONS)),
+          order: n % LESSONS,
+          kind: 'link',
+          title: `Lesson ${(n % LESSONS) + 1}`,
+          url: 'https://example.org/lesson',
+          published: true,
+          preview: false,
+          createdAt: now,
+          updatedAt: now,
+        }));
+        await insert(Listing, place._id, ON_SALE, (i) => ({
+          _id: at(listings, i),
+          item: 'course',
+          itemId: at(courses, i),
+          courseId: at(courses, i),
+          offeringId: at(runs, i),
+          slug: at(slugs, i),
+          title: title(i),
+          summary: 'Short lessons with solved problems, one idea at a time.',
+          pricing: i === 0 ? 'free' : 'paid',
+          price: i === 0 ? 0 : 19_900 + i * 10_000,
+          access: { kind: 'always' },
+          status: 'published',
+          publishedAt: daysAgo((w * ON_SALE + i) % 300),
+          workspaceActive: true,
+          ratingCount: REVIEWS,
+          ratingSum: REVIEWS * 4,
+          ratingAvg: 4,
+          createdAt: now,
+          updatedAt: now,
+        }));
+        await insert(Review, place._id, ON_SALE * REVIEWS, (n) => ({
+          listingId: at(listings, Math.floor(n / REVIEWS)),
+          userId: new Types.ObjectId(),
+          orderId: new Types.ObjectId(),
+          name: `Load learner ${n + 1}`,
+          rating: 4,
+          text: 'Clear lessons, and the solved problems helped.',
+          status: 'published',
+          reports: 0,
+          postedAt: daysAgo(n % 60),
+          createdAt: now,
+          updatedAt: now,
+        }));
+      }
+      for (const slug of slugs) pages.push({ host: `${place.slug}.${new URL(env().APP_URL).hostname}`, slug });
+    });
+  }
+  writeFileSync('tests/load/.store.json', JSON.stringify(pages));
+  console.log(`tests/load/.store.json: ${pages.length} pages on sale over ${places.length} workspaces`);
 }
 await mongoose.disconnect();

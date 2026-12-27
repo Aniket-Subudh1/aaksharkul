@@ -2,6 +2,7 @@ import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
 import { ArrowLeftIcon, CheckIcon } from '@phosphor-icons/react/ssr';
 import { logout } from '@/app/(auth)/actions';
 import { AutoRefresh } from '@/components/auto-refresh';
@@ -43,6 +44,7 @@ function Message({ title, children, action }: { title: string; children: ReactNo
 }
 
 async function Checkout({ params, searchParams }: PageProps<'/school/[workspace]/c/[slug]/buy'>) {
+  await connection();
   const [{ workspace, slug }, { paid }] = await Promise.all([params, searchParams]);
   const checkout = await getCheckout(workspace, slug);
   const { page, buyer, order } = checkout;

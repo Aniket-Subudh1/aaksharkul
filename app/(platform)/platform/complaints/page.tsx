@@ -285,7 +285,11 @@ export default async function ComplaintsPage({ searchParams }: PageProps<'/platf
                   header: 'About',
                   cell: (row) => (
                     <span className="grid">
-                      <Link href={at({ complaint: row.number })} scroll={false} className="font-semibold">
+                      <Link
+                        href={at({ complaint: row.number })}
+                        scroll={false}
+                        className="flex min-h-6 items-center font-semibold"
+                      >
                         {KIND[row.kind]}
                       </Link>
                       <span className="text-muted-foreground text-xs wrap-anywhere">{aboutOf(row)}</span>
@@ -341,7 +345,11 @@ export default async function ComplaintsPage({ searchParams }: PageProps<'/platf
                 header: 'Page',
                 cell: (row) => (
                   <span className="grid">
-                    <Link href={at({ listing: row.id })} scroll={false} className="font-semibold">
+                    <Link
+                      href={at({ listing: row.id })}
+                      scroll={false}
+                      className="flex min-h-6 items-center font-semibold"
+                    >
                       {row.title}
                     </Link>
                     <span className="text-muted-foreground text-xs wrap-anywhere">/c/{row.slug}</span>
@@ -402,7 +410,7 @@ export default async function ComplaintsPage({ searchParams }: PageProps<'/platf
                       <Stars rating={row.rating} />
                       <span className="text-muted-foreground text-xs">{formatShortDate(row.postedAt)}</span>
                     </span>
-                    <Link href={at({ review: row.id })} scroll={false} className="line-clamp-1 font-medium">
+                    <Link href={at({ review: row.id })} scroll={false} className="line-clamp-1 leading-6 font-medium">
                       {row.text || 'No words, the rating alone'}
                     </Link>
                   </span>

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
 import { z } from 'zod';
 import { Field } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
@@ -25,6 +26,7 @@ const TONE = { prepared: 'secondary', paid: 'success', failed: 'destructive' } a
 // M21 §7.3 (STO-10, STO-14; J7): where payouts go, read-only with the last four digits alone (UX-01), and every payout
 // made. The account changes in one modal, for whoever holds `store.payouts`, with their password.
 export default async function PayoutsPage({ searchParams }: PageProps<'/earnings/payouts'>) {
+  await connection();
   const { page } = Search.parse(await searchParams);
   const [viewer, account, payouts] = await Promise.all([
     requireViewer('member'),

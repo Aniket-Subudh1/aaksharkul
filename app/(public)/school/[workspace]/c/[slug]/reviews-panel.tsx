@@ -42,9 +42,9 @@ export function ReviewsPanel({
     <>
       <NewLink
         href="?reviews=1"
-        className="text-brand-ink text-sm font-semibold whitespace-nowrap underline underline-offset-2"
+        className="text-brand-ink inline-flex min-h-6 items-center text-sm font-semibold whitespace-nowrap underline underline-offset-2"
       >
-        See all {total} reviews
+        {total === 1 ? 'See the review' : `See all ${total} reviews`}
       </NewLink>
       {open && (
         <SidePanel title="Reviews" description={summary} closeHref={pathname}>

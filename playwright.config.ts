@@ -16,6 +16,14 @@ Object.assign(process.env, {
   CLOUDFLARE_API_TOKEN: 'browser-tests',
 });
 
+// M21: payments go to tests/e2e/fake-gateway.ts. Its key and secrets are made up here and open nothing anywhere.
+Object.assign(process.env, {
+  PAYMENTS_API: 'http://localhost:2362/v1',
+  PAYMENTS_KEY_ID: 'key_of_the_browser_tests',
+  PAYMENTS_KEY_SECRET: 'a-secret-of-the-browser-tests-and-nothing-else',
+  PAYMENTS_WEBHOOK_SECRET: 'a-webhook-secret-of-the-browser-tests',
+});
+
 // Sandboxes with a preinstalled Chromium of another revision set PW_CHROMIUM_PATH.
 const executablePath = process.env.PW_CHROMIUM_PATH;
 // Each run gets its own client IP (clientIp() reads X-Forwarded-For), so repeated runs never share rate-limit counters.
@@ -45,6 +53,7 @@ export default defineConfig({
       url: 'http://localhost:2360/ready',
       timeout: 60_000,
     },
+    { command: 'npx tsx tests/e2e/fake-gateway.ts', url: 'http://localhost:2362/ready', timeout: 30_000 },
     {
       command: 'npm run start:e2e',
       url: 'http://localhost:3100/login',

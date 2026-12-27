@@ -9,7 +9,7 @@ export function ReportLink() {
   return (
     <a
       href={`/report?page=${encodeURIComponent(pathname)}`}
-      className="text-brand-ink font-medium whitespace-nowrap underline underline-offset-2"
+      className="text-brand-ink inline-flex min-h-6 items-center font-medium whitespace-nowrap underline underline-offset-2"
     >
       Report this page
     </a>

@@ -19,9 +19,16 @@ const ALLOWED: { rule: string; at: RegExp }[] = [
   // lesson, which is what the page is for. On a phone they are folded.
   { rule: 'UX-01', at: /^\/courses\/:id\/content\/:id$/ },
   { rule: 'UX-21', at: /^\/courses\/:id\/content\/:id$/ },
+  // Answering a test (a teacher's preview shows it as a student has it), signing in, signing up, setting a password and a
+  // checkout are typing work (04-UX §1), and the report of a page is a form by nature (M21 §7.1): each of these is one,
+  // or is the sign-in until someone signs in.
+  { rule: 'UX-01', at: /^\/courses\/:id\/assessments\/:id\/preview( |$)/ },
+  { rule: 'UX-01', at: /^\/(login|signup|forgot-password|learning|report|c\/[\w-]+\/buy)(\?|$| )/ },
 ];
 const SKIP = /^\/(api|switch|hop|logout)|\.(xlsx|csv|pdf|png)$|\/(room|print|sheet)$/;
 const MOCKS = 'http://sunday-mock-tests.localhost:3100';
+// M21: the seed's workspace that sells.
+const SHOP = 'http://asha-physics-classes.localhost:3100';
 // AC-M20b-01: in a workspace made for tests alone, no page or modal says "course".
 const COURSE = /\bcourses?\b/i;
 
@@ -31,7 +38,7 @@ type Finding = { at: string; rule: string; what: string };
 const shape = (href: string) => {
   const url = new URL(href);
   const keys = [...url.searchParams.keys()].filter((k) => k !== 'page' && k !== 'cpage').sort();
-  const path = url.pathname.replace(/[0-9a-f]{24}/g, ':id').replace(/\/(j|t|v)\/[\w-]+/, '/$1/:token');
+  const path = url.pathname.replace(/[0-9a-f]{24}/g, ':id').replace(/\/(j|t|v|pay)\/[^/?]+/, '/$1/:token');
   const query = keys.map((k) => (k === 'section' || k === 'new' ? `${k}=${url.searchParams.get(k)}` : k)).join('&');
   return query ? `${path}?${query}` : path;
 };
@@ -93,7 +100,7 @@ const look = (phone: boolean): [string, string][] => {
     for (const el of fields)
       if (
         !editing &&
-        !el.closest('form[data-ux=filters],form[role=search]') &&
+        !el.closest('[data-ux=filters],form[role=search]') &&
         !(el.closest('form')?.getAttribute('action') ?? '').startsWith('/')
       )
         out.push(['UX-01', `a field stands open: ${name(el) || el.getAttribute('name')}`]);
@@ -129,6 +136,20 @@ async function settle(page: Page) {
   await page.waitForLoadState('load', { timeout: 8_000 }).catch(() => null);
   await page
     .waitForFunction(() => document.querySelectorAll('[data-slot=skeleton]').length === 0, null, { timeout: 3_000 })
+    .catch(() => null);
+  // A page arrives in parts, and a part already here is put on screen up to 0.3 s after the one before it, also once the
+  // page counts as loaded. So it is measured when nothing on it has changed for half a second.
+  await page
+    .waitForFunction(
+      () => {
+        const now = `${document.body.innerText.length} ${document.body.scrollHeight}`;
+        const last = document.body.dataset.uxSeen?.split('|');
+        if (last?.[0] !== now) document.body.dataset.uxSeen = `${now}|${Date.now()}`;
+        return last?.[0] === now && Date.now() - Number(last[1]) > 500;
+      },
+      null,
+      { timeout: 5_000, polling: 100 },
+    )
     .catch(() => null);
   await page
     .evaluate(() =>
@@ -317,6 +338,35 @@ const ROLES: [string, (page: Page) => Promise<string>, RegExp | null, string?][]
       return `${MOCKS}/home`;
     },
     COURSE,
+  ],
+  // M21 §7: everything a workspace that sells shows, to its owner, to someone who bought there, to anyone signed out
+  // at its address and in the marketplace, and to a buyer at the payment page.
+  ['someone who sells', byPassword('seller@seed.example.test', /home/, '/home'), null],
+  [
+    'someone who bought',
+    async (page) => {
+      await signInWithCode(page, 'buyer1@seed.example.test', SHOP, 'Asha Physics Classes');
+      return `${SHOP}/home`;
+    },
+    null,
+  ],
+  ['a visitor at an address that sells', async () => `${SHOP}/`, null],
+  ['a visitor of the marketplace', async () => '/explore', null],
+  [
+    'a buyer about to pay',
+    async (page) => {
+      await signInWithCode(page, 'buyer2@seed.example.test', SHOP, 'Asha Physics Classes');
+      // They have the course already, so it is bought for someone else.
+      await page.goto(`${SHOP}/c/waves-and-optics/buy`);
+      await page.getByLabel('Their e-mail, or their ID').fill('someone.else@buyers.example.test');
+      await page.getByLabel('Phone number').fill('9876543210');
+      await page.getByLabel('State').selectOption('OD');
+      await page.getByRole('checkbox', { name: /I agree/ }).check();
+      await page.getByRole('button', { name: /^Pay ₹/ }).click();
+      await page.waitForURL(/\/pay\//);
+      return page.url();
+    },
+    null,
   ],
 ];
 

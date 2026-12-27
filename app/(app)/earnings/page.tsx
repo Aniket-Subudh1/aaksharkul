@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
 import { z } from 'zod';
 import { StackedColumns, StatTile } from '@/components/charts';
 import { Field } from '@/components/action-form';
@@ -51,7 +52,10 @@ const thousands = (paise: number) =>
 // the share week by week and where this month's sales came from, then every sale, newest first; a row opens its sale
 // in a side panel (UX-12). Live: orders and earnings are records.
 export default async function SalesPage({ searchParams }: PageProps<'/earnings'>) {
+  await connection();
   const viewer = await requireViewer('member');
+  // AC-M21-24: where there are only tests, nothing speaks of courses.
+  const word = viewer.workspace?.modules.includes('courses') ? 'course' : 'test';
   // Whoever only keeps the coupons has no sales to read: their part of Earnings opens instead.
   if (!viewer.permissions.has('store.sales') && viewer.permissions.has('store.manage')) redirect('/earnings/coupons');
   const { page, status, source, order } = Search.parse(await searchParams);
@@ -202,7 +206,7 @@ export default async function SalesPage({ searchParams }: PageProps<'/earnings'>
           empty={
             status || source
               ? 'No sale matches. Choose another status, or where it came from.'
-              : 'Your sales will appear here. Put a course on sale from its Selling tab and share its link.'
+              : `Your sales will appear here. Put a ${word} on sale from its Selling ${word === 'course' ? 'tab' : 'page'} and share its link.`
           }
           columns={[
             {
@@ -224,7 +228,7 @@ export default async function SalesPage({ searchParams }: PageProps<'/earnings'>
             {
               header: 'Learner',
               cell: (row) => (
-                <Link href={here(row.ref)} scroll={false} className="flex items-center gap-2.5 font-semibold">
+                <Link href={here(row.ref)} scroll={false} className="flex min-h-6 items-center gap-2.5 font-semibold">
                   <Avatar className="size-7 max-sm:hidden">
                     <AvatarFallback className="bg-brand-soft text-brand-ink text-[0.625rem] font-semibold">
                       {initials(row.learner)}
@@ -234,7 +238,7 @@ export default async function SalesPage({ searchParams }: PageProps<'/earnings'>
                 </Link>
               ),
             },
-            { header: 'Course', cell: (row) => row.title },
+            { header: word === 'course' ? 'Course' : 'Test', cell: (row) => row.title },
             { header: 'Came from', cell: (row) => SOURCE[row.source], className: 'max-sm:hidden' },
             {
               header: 'Your share',

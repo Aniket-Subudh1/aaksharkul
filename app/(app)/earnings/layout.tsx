@@ -1,3 +1,4 @@
+import { connection } from 'next/server';
 import { PageHeader } from '@/components/page-header';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
 import { TabNav } from '@/components/tab-nav';
@@ -20,6 +21,7 @@ export default function EarningsLayout({ children }: LayoutProps<'/earnings'>) {
 }
 
 async function Head() {
+  await connection();
   await requireViewer('member');
   await requireModule('store');
   const viewer = await requireViewer('member');

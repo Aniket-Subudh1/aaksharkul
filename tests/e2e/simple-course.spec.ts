@@ -77,7 +77,14 @@ test('a teacher on their own: from signing up to a published course and its firs
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Spoken English in 30 days');
 
   // Nothing academic in its tabs either, and Publish waits for a lesson.
-  await expect(page.getByRole('tab')).toHaveText([/Overview/, /Lessons/, /Assessments/, /Question bank/, /Students/]);
+  await expect(page.getByRole('tab')).toHaveText([
+    /Overview/,
+    /Lessons/,
+    /Assessments/,
+    /Question bank/,
+    /Students/,
+    /Selling/,
+  ]);
   await expect(page.getByText('1 of 2 · add a lesson')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publish course' })).toBeDisabled();
 

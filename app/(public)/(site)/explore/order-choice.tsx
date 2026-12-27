@@ -16,7 +16,7 @@ export function OrderChoice({ order }: { order: 'newest' | 'rated' }) {
   const search = useSearchParams();
   const id = useId();
   return (
-    <fieldset className="flex items-center gap-x-4 gap-y-1">
+    <fieldset data-ux="filters" className="flex items-center gap-x-4 gap-y-1">
       <legend className="text-muted-foreground float-left mr-3.5 text-sm max-sm:sr-only">Order</legend>
       <RadioGroup
         value={order}

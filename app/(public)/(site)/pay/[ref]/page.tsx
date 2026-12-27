@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
 import { ListingCover } from '@/components/listing-card';
 import { PayButton } from '@/components/pay-button';
 import { getPayPage } from '@/lib/data/checkout';
@@ -21,6 +22,7 @@ export default function PayPage({ params }: PageProps<'/pay/[ref]'>) {
 }
 
 async function Pay({ params }: Pick<PageProps<'/pay/[ref]'>, 'params'>) {
+  await connection();
   const seal = decodeURIComponent((await params).ref);
   const page = await getPayPage(seal);
   if (page.state === 'done') redirect(page.back);

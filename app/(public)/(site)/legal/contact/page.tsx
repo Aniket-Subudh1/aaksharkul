@@ -81,7 +81,7 @@ async function Details() {
               <Icon aria-hidden="true" className="size-4.5" />
             </span>
             <dt className="text-muted-foreground text-[0.8125rem]">{label}</dt>
-            <dd className="text-[0.9375rem] font-semibold break-words sm:text-base">
+            <dd className="text-[0.9375rem] font-semibold wrap-anywhere sm:text-base">
               {value || <span className="text-muted-foreground font-normal">Being added</span>}
             </dd>
           </div>

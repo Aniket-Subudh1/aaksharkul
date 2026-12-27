@@ -34,7 +34,10 @@ export default function ForgotPasswordPage() {
         </Field>
       </ActionForm>
       <p className="text-center text-sm">
-        <Link href="/login" className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline">
+        <Link
+          href="/login"
+          className="inline-flex min-h-6 items-center gap-1.5 font-medium underline-offset-4 hover:underline"
+        >
           <ArrowLeftIcon className="size-4" /> Back to sign in
         </Link>
       </p>

@@ -27,7 +27,7 @@ export async function PublicFoot({
   const seller = await getPlatformSetting('seller');
   const name = seller.legalName || BRAND.legal;
   return (
-    <footer className="text-muted-foreground flex flex-wrap items-center gap-x-4.5 gap-y-1.5 px-1 pt-1.5 text-[0.8125rem]">
+    <footer className="text-muted-foreground flex flex-wrap items-center gap-x-4.5 gap-y-0.5 px-1 pt-1.5 text-[0.8125rem]">
       {before}
       <span className="mr-auto max-sm:basis-full">
         Sold by {name}
@@ -41,7 +41,7 @@ export async function PublicFoot({
         <a
           key={path}
           href={`${origin}${path}`}
-          className="text-brand-ink font-medium whitespace-nowrap underline underline-offset-2"
+          className="text-brand-ink inline-flex min-h-6 items-center font-medium whitespace-nowrap underline underline-offset-2"
         >
           {label}
         </a>

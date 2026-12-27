@@ -34,6 +34,7 @@ export function ReportForm() {
         };
       }}
       submitLabel="Send report"
+      stickyFooter
       replaceOnSuccess
     >
       <input type="hidden" name="page" value={page.slice(0, 300)} />

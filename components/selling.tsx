@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { PencilSimpleIcon, PlayCircleIcon } from '@phosphor-icons/react/ssr';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { Choice } from '@/components/choice';
@@ -54,6 +55,7 @@ export async function Selling({
   base: string;
   asked: string | string[] | undefined;
 }) {
+  await connection();
   const reviewsPage = typeof asked === 'string' && /^[1-9]\d{0,3}$/.test(asked) ? Number(asked) : 1;
   const ref = { item, id };
   const [tab, reviews] = await Promise.all([getSellingTab(ref), listReviewsForSelling(ref, reviewsPage)]);

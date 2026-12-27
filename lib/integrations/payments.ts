@@ -11,7 +11,6 @@ import type { CheckoutOptions } from './payments-browser';
 // gateway it is. Every amount is paise. What the gateway answered in test mode on 27 Dec 2026 is in the tests beside
 // this file; the webhook bodies there are the gateway's published ones, as no delivery could be recorded yet.
 
-const API = 'https://api.razorpay.com/v1';
 const ANSWER_MS = 10_000;
 
 const unavailable = () => new AppError('INTEGRATION', 'Payments are unavailable. Try again in a minute.');
@@ -77,7 +76,7 @@ async function ask<T>(
   if (!key || !secret) throw new AppError('INTEGRATION', 'Payments are not set up.');
   let response: Response;
   try {
-    response = await fetch(`${API}${path}`, {
+    response = await fetch(`${env().PAYMENTS_API}${path}`, {
       method,
       headers: {
         Authorization: `Basic ${Buffer.from(`${key}:${secret}`).toString('base64')}`,

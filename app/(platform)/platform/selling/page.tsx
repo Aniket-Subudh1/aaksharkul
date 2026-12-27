@@ -452,7 +452,6 @@ function Policies({ policies }: { policies: PlatformSettings['policies'] }) {
               action={savePolicy}
               submitLabel="Save policy"
               successMessage="Saved as a new version."
-              unsaved
             >
               <input type="hidden" name="policy" value={policy} />
               <div className="grid gap-2">

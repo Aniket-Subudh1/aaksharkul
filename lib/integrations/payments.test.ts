@@ -6,6 +6,7 @@ const settings = vi.hoisted(() => ({
   PAYMENTS_KEY_ID: 'rzp_test_key' as string | undefined,
   PAYMENTS_KEY_SECRET: 'a-secret-for-the-gateway' as string | undefined,
   PAYMENTS_WEBHOOK_SECRET: 'a-secret-for-its-webhooks' as string | undefined,
+  PAYMENTS_API: 'https://api.razorpay.com/v1',
 }));
 vi.mock('@/lib/env', () => ({ env: () => settings }));
 const logged = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), warn: vi.fn(), debug: vi.fn() }));

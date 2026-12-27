@@ -225,7 +225,7 @@ function Editor({
       <nav aria-label="Breadcrumb" className="text-muted-foreground flex min-w-0 items-center gap-2 text-sm">
         <Link
           href={`/courses/${offeringId}/content${unit ? `?module=${unit.id}` : ''}`}
-          className="hover:text-foreground flex shrink-0 items-center gap-1.5 transition-colors"
+          className="hover:text-foreground flex min-h-6 shrink-0 items-center gap-1.5 transition-colors"
         >
           <ArrowLeftIcon /> {unit?.title ?? 'Content'}
         </Link>

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { DownloadSimpleIcon, StarIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { DataTable } from '@/components/data-table';
@@ -46,9 +47,13 @@ const METHOD: Record<string, string> = { upi: 'UPI', card: 'card', netbanking: '
 // invoice, the refund the learner may still ask for, and their rating. Found by the account that paid: an order
 // number of someone else's opens nothing.
 export default async function PurchasesPage({ searchParams }: PageProps<'/purchases'>) {
+  await connection();
   const viewer = await requireViewer('account');
   const { page, order: open } = Search.parse(await searchParams);
   const within = viewer.learner ? viewer.workspace?.id : undefined;
+  // AC-M21-24: at the address of a workspace that has only tests, nothing speaks of courses.
+  const tests = within !== undefined && !viewer.workspace?.modules.includes('courses');
+  const empty = `${tests ? 'Tests' : 'Courses'} you buy will appear here.`;
   const [purchases, shown] = await Promise.all([
     listMyPurchases(viewer.id, page, within),
     open ? getMyPurchase(viewer.id, open, new Date(), within) : null,
@@ -66,9 +71,9 @@ export default async function PurchasesPage({ searchParams }: PageProps<'/purcha
       />
       {purchases.total === 0 ? (
         <section className="surface grid justify-items-center gap-2 px-6 py-10 text-center">
-          <p className="text-muted-foreground text-[0.9375rem]">Courses you buy will appear here.</p>
+          <p className="text-muted-foreground text-[0.9375rem]">{empty}</p>
           <Button asChild variant="outline">
-            <a href={`${env().APP_URL}/explore`}>Explore courses</a>
+            <a href={`${env().APP_URL}/explore`}>{tests ? 'Explore' : 'Explore courses'}</a>
           </Button>
         </section>
       ) : (
@@ -77,10 +82,10 @@ export default async function PurchasesPage({ searchParams }: PageProps<'/purcha
           rows={purchases.rows}
           rowKey={(row) => row.ref}
           current={open}
-          empty="Courses you buy will appear here."
+          empty={empty}
           columns={[
             {
-              header: 'Course',
+              header: tests ? 'Test' : 'Course',
               cell: (row) => (
                 <Link href={here(row.ref)} scroll={false} className="font-semibold">
                   {row.title}

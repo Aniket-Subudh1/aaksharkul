@@ -10,7 +10,8 @@ test('a new student signs in at a school with a code, gives a name once, and is 
 }) => {
   const email = `new.student.${Date.now()}@example.local`;
   await page.goto(`${CLUB}/`);
-  await expect(page).toHaveURL(`${CLUB}/login?next=%2Fhome`);
+  // Nothing is on sale here, so the address's own page is its sign-in (M21 §7.1).
+  await expect(page).toHaveURL(`${CLUB}/login`);
   await expect(page.getByRole('heading', { name: 'Sign in to Evening Coding Club' })).toBeVisible();
   await expect(page.getByRole('main').getByText('Powered by Aaksharkul')).toBeVisible();
   await page.getByLabel('E-mail', { exact: true }).fill(email);

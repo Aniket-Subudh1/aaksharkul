@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { connection } from 'next/server';
 import { z } from 'zod';
 import { ActionForm, Field } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
@@ -10,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { requireViewer } from '@/lib/auth/session';
 import { COUPONS_PAGE, listCouponPages, listCoupons, type CouponRow } from '@/lib/data/coupons';
 import { getPlatformSetting } from '@/lib/data/platform-settings';
 import { formatDate } from '@/lib/format';
@@ -30,8 +32,16 @@ const used = (coupon: CouponRow) =>
 // M21 §7.3 (STO-07): the workspace's coupons. A row opens its coupon in a side panel, where it is ended or started
 // again; a new one is made in a modal (UX-04, UX-12).
 export default async function CouponsPage({ searchParams }: PageProps<'/earnings/coupons'>) {
+  await connection();
   const { page, coupon: open } = Search.parse(await searchParams);
-  const [coupons, pages, fees] = await Promise.all([listCoupons(page), listCouponPages(), getPlatformSetting('fees')]);
+  const [viewer, coupons, pages, fees] = await Promise.all([
+    requireViewer('member'),
+    listCoupons(page),
+    listCouponPages(),
+    getPlatformSetting('fees'),
+  ]);
+  // AC-M21-24: where there are only tests, nothing speaks of courses.
+  const thing = viewer.workspace?.modules.includes('courses') ? 'Course' : 'Test';
   const shown = coupons.rows.find((row) => row.id === open);
   const here = (id?: string) => {
     const params = new URLSearchParams({ ...(page > 1 && { page: String(page) }), ...(id && { coupon: id }) });
@@ -63,7 +73,7 @@ export default async function CouponsPage({ searchParams }: PageProps<'/earnings
             ),
           },
           { header: 'Discount', cell: (row) => `${row.percent} %` },
-          { header: 'Course', cell: (row) => row.listing?.title ?? 'Everything on sale', className: 'max-sm:hidden' },
+          { header: thing, cell: (row) => row.listing?.title ?? 'Everything on sale', className: 'max-sm:hidden' },
           { header: 'Used', cell: (row) => <span className="tabular-nums">{used(row)}</span> },
           {
             header: 'Ends',
@@ -155,7 +165,7 @@ export default async function CouponsPage({ searchParams }: PageProps<'/earnings
             </span>
           </span>
         </Field>
-        <Field name="listingId" label="Course">
+        <Field name="listingId" label={thing}>
           <NativeSelect name="listingId" defaultValue="">
             <NativeSelectOption value="">Everything on sale</NativeSelectOption>
             {pages.map((page) => (

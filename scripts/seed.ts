@@ -1,13 +1,16 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import mongoose, { Types } from 'mongoose';
 import { hashPassword } from '@/lib/auth/password';
 import { giveIds } from '@/lib/data/student-ids';
+import { createOrder, fulfilOrder, markPaid } from '@/lib/data/orders';
+import { savePayoutAccount } from '@/lib/data/payouts';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { addEngagement, snapshotEngagement } from '@/lib/data/engagement';
 import { recomputeInternalMarks } from '@/lib/data/internal-marks';
 import { db } from '@/lib/db';
 import { DEFAULT_OUTCOME_TITLES } from '@/lib/domain/catalog';
+import { accessFrom } from '@/lib/domain/store';
 import { Assessment } from '@/lib/models/assessment';
 import { Attainment } from '@/lib/models/attainment';
 import { Batch } from '@/lib/models/batch';
@@ -18,6 +21,11 @@ import { EndSemMark } from '@/lib/models/end-sem-mark';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Group } from '@/lib/models/group';
+import { Lesson } from '@/lib/models/lesson';
+import { Listing } from '@/lib/models/listing';
+import { Order } from '@/lib/models/order';
+import { PayoutAccount } from '@/lib/models/payout-account';
+import { PlatformSetting } from '@/lib/models/platform-setting';
 import { GradeSheet } from '@/lib/models/grade-sheet';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
@@ -34,10 +42,12 @@ import { Role } from '@/lib/models/role';
 import { Workspace } from '@/lib/models/workspace';
 import { presetsOf } from '@/lib/domain/permissions';
 import { Password } from '@/lib/schemas/auth';
+import { BRAND } from '@/lib/schemas/common';
 import { KIND_MODULES } from '@/lib/schemas/modules';
 import { PRESETS, type PresetKey } from '@/lib/schemas/permissions';
 import { SETTINGS } from '@/lib/schemas/settings';
 import { withWorkspace } from '@/lib/tenancy';
+import { computeQueue, mailQueue, nearRedis, redis } from '@/lib/queue';
 import { seriesSummary } from '@/worker/jobs/series-summary';
 
 // Development data. Safe to run again: every record is inserted only if it is missing.
@@ -1108,4 +1118,202 @@ await withWorkspace(String(mocks._id), async () => {
     'Seeded Sunday Mock Tests: a workspace with only tests, 2 groups, 3 mock tests in a series, 1 question put right.',
   );
 });
+// M21 (T21; tests/e2e/store.spec.ts, ux.spec.ts): what selling needs before anything is sold (the seller, the
+// grievance officer, the tax confirmed, the four policies), and a teacher's own workspace that sells. Asha Verma owns
+// Asha Physics Classes: Physics Basics is published and has no page yet (J1 makes it); Motion in one dimension is free
+// and on sale (J4); Waves and optics was bought twice three weeks ago, so two sales are due, and her bank account
+// was saved long enough ago for a payout to go to it (J8). Kiran Rao teaches there and may not sell.
+const SHOP = 'asha-physics-classes';
+const DAY_MS = 86_400_000;
+const shopPeople = [
+  ['seller@seed.example.test', 'Asha Verma'],
+  ['helper@seed.example.test', 'Kiran Rao'],
+  ['buyer1@seed.example.test', 'Riya Das'],
+  ['buyer2@seed.example.test', 'Imran Sheikh'],
+] as const;
+for (const [email, name] of shopPeople) {
+  await User.updateOne(
+    { email },
+    { $setOnInsert: { name, email }, $set: passwordHash ? { passwordHash, status: 'active' } : { status: 'invited' } },
+    { upsert: true },
+  );
+}
+const shopPerson = async (email: (typeof shopPeople)[number][0]) =>
+  found(await User.findOne({ email }, { name: 1, email: 1 }).lean(), `account ${email}`);
+const asha = await shopPerson('seller@seed.example.test');
+const policy = (title: string) => ({
+  doc: {
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'text', text: `[The ${title}, as the tests have it.]` }] }],
+  },
+  version: 1,
+  updatedAt: new Date('2026-12-01T00:00:00+05:30'),
+});
+const office = { email: 'help@seed.example.test', phone: '+91 674 000 0000', address: 'Bhubaneswar 751024' };
+for (const [key, value] of [
+  ['seller', { ...office, legalName: BRAND.legal, state: 'OD', gstin: '21ABCDE1234F1Z5' }],
+  ['grievance', { ...office, name: 'Anita Rao', designation: 'Grievance officer' }],
+  ['tax', { sac: '999293', confirmed: true, confirmedOn: '2026-12-01' }],
+  ['payoutTax', { confirmed: true, ratePct: 0 }],
+  [
+    'policies',
+    {
+      terms: policy('terms of use'),
+      teachers: policy('teacher terms'),
+      refunds: policy('refund policy'),
+      privacy: policy('privacy policy'),
+    },
+  ],
+] as const) {
+  await upsert(PlatformSetting, { _id: key }, { _id: key, value, updatedBy: asha._id, updatedAt: new Date() });
+}
+if (!(await Workspace.exists({ slug: SHOP }))) {
+  await createWorkspaceFor(
+    { id: String(asha._id), name: asha.name, email: 'seller@seed.example.test' },
+    'Asha Physics Classes',
+  );
+}
+const shop = found(await Workspace.findOne({ slug: SHOP }, { _id: 1 }).lean(), `workspace ${SHOP}`);
+await withWorkspace(String(shop._id), async () => {
+  const helper = await shopPerson('helper@seed.example.test');
+  const teacherRole = found(await Role.findOne({ preset: 'teacher' }, { _id: 1 }).lean(), 'role teacher');
+  await upsert(
+    Membership,
+    { userId: helper._id },
+    { userId: helper._id, name: helper.name, email: helper.email, roleIds: [teacherRole._id], addedBy: asha._id },
+  );
+  // A course as its teacher makes one here (M20): no catalogue behind it, one module, two short lessons.
+  const course = async (title: string, lessons: string[]) => {
+    const made = found(await upsert(Course, { title }, { title, status: 'active' }), `course ${title}`);
+    const run = found(
+      await upsert(
+        Offering,
+        { courseId: made._id },
+        {
+          courseId: made._id,
+          title,
+          category: 'skill',
+          facultyIds: [asha._id],
+          credits: { theory: 0, practice: 0, project: 0 },
+          modules: [{ _id: new Types.ObjectId(), title: 'Module 1', order: 0 }],
+          status: 'active',
+          joinToken: randomBytes(18).toString('base64url'),
+          joinOpen: true,
+        },
+      ),
+      `run ${title}`,
+    );
+    const moduleId = found(run.modules[0], `module of ${title}`)._id;
+    for (const [order, lesson] of lessons.entries()) {
+      await upsert(
+        Lesson,
+        { offeringId: run._id, title: lesson },
+        {
+          offeringId: run._id,
+          moduleId,
+          order,
+          kind: 'link',
+          title: lesson,
+          url: `https://example.org/${order + 1}`,
+          published: true,
+        },
+      );
+    }
+    return { courseId: made._id, offeringId: run._id, title };
+  };
+  const onSale = (of: Awaited<ReturnType<typeof course>>, slug: string, price: number, summary: string) =>
+    upsert(
+      Listing,
+      { itemId: of.courseId },
+      {
+        item: 'course',
+        itemId: of.courseId,
+        courseId: of.courseId,
+        offeringId: of.offeringId,
+        slug,
+        title: of.title,
+        summary,
+        pricing: price === 0 ? 'free' : 'paid',
+        price,
+        status: 'published',
+        publishedAt: new Date(Date.now() - 30 * DAY_MS),
+        workspaceActive: true,
+      },
+    );
+  await course('Physics Basics', ['What is motion?', 'Speed and velocity']);
+  await onSale(
+    await course('Motion in one dimension', ['A car on a straight road']),
+    'motion-in-one-dimension',
+    0,
+    'Distance, time and speed, from the first idea.',
+  );
+  await onSale(
+    await course('Waves and optics', ['What a wave carries']),
+    'waves-and-optics',
+    59_900,
+    'Waves, light and lenses, with solved problems.',
+  );
+  // The page as the checkout reads it (lib/data/checkout.ts, which only the app can load).
+  const sold = found(await Listing.findOne({ slug: 'waves-and-optics' }).lean(), 'page waves-and-optics');
+  const page = {
+    id: String(sold._id),
+    item: sold.item,
+    itemId: String(sold.itemId),
+    offeringId: sold.offeringId ? String(sold.offeringId) : null,
+    slug: sold.slug,
+    title: sold.title,
+    pricing: sold.pricing,
+    price: sold.price,
+    access: accessFrom(sold.access),
+  };
+  for (const [i, email] of (['buyer1@seed.example.test', 'buyer2@seed.example.test'] as const).entries()) {
+    const buyer = await shopPerson(email);
+    if (await Order.exists({ buyerId: buyer._id })) continue;
+    const at = new Date(Date.now() - (21 - i) * DAY_MS);
+    const order = await createOrder({
+      page,
+      buyer: { id: String(buyer._id), name: buyer.name, email, state: 'OD' },
+      learnerId: String(buyer._id),
+      coupon: null,
+      consent: { terms: 1, refunds: 1, privacy: 1 },
+      broughtAt: null,
+      studentSince: null,
+      now: at,
+    });
+    // As the gateway would have answered: its order, then the payment captured for it.
+    const gatewayOrderId = `order_Seeded${i + 1}`;
+    await Order.updateOne({ _id: order.id }, { $set: { 'gateway.orderId': gatewayOrderId } });
+    await markPaid(
+      order.id,
+      {
+        id: `pay_Seeded${i + 1}`,
+        orderId: gatewayOrderId,
+        amount: order.amount,
+        currency: 'INR',
+        status: 'captured',
+        method: 'upi',
+        fee: 1_414,
+        tax: 216,
+        error: null,
+      },
+      at,
+    );
+    await fulfilOrder(order.id, at);
+  }
+  // Sealed under PAYOUT_DETAILS_PASSWORD, which the app that reads it must share: without it there is no account,
+  // and no payout to prepare.
+  if (process.env.PAYOUT_DETAILS_PASSWORD && !(await PayoutAccount.exists({}))) {
+    await savePayoutAccount(
+      { holder: 'Asha Verma', ifsc: 'HDFC0001234', number: '50100123456789', pan: 'ABCPV1234F' },
+      String(asha._id),
+      new Date(Date.now() - 10 * DAY_MS),
+    );
+  }
+  await Membership.updateMany({}, { $set: { lastUsedAt: new Date('2026-07-01T00:00:00+05:30') } });
+  console.log('Seeded Asha Physics Classes: 3 courses, 2 of them on sale, 2 sales due for a payout.');
+});
+// Giving the two orders queued their invoices and marked screens as changed: both connections are let go, or this
+// script would never end.
+await Promise.all([computeQueue().close(), mailQueue().close()]);
+await Promise.all([redis().quit(), nearRedis().quit()]);
 await mongoose.disconnect();

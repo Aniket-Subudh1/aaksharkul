@@ -45,6 +45,8 @@ const Env = z
     PAYMENTS_KEY_ID: z.string().min(1).optional(),
     PAYMENTS_KEY_SECRET: z.string().min(1).optional(),
     PAYMENTS_WEBHOOK_SECRET: z.string().min(1).optional(),
+    // Where the gateway's API is. Only the browser tests set it, to a stand-in of their own.
+    PAYMENTS_API: z.url().default('https://api.razorpay.com/v1'),
     // M21 (STO-14): seals the bank account numbers and PANs payouts go to. Not `SESSION_PASSWORD`: sessions are rotated,
     // and these must still open.
     PAYOUT_DETAILS_PASSWORD: z.string().min(32).optional(),

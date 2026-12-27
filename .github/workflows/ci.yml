@@ -121,6 +121,7 @@ jobs:
           LIVEKIT_API_URL=http://localhost:7880
           LIVEKIT_API_KEY=lmsdevkey
           LIVEKIT_API_SECRET=lms-dev-livekit-secret-at-least-32-chars
+          PAYOUT_DETAILS_PASSWORD=$(openssl rand -hex 24)
           ENV
       - run: npm run build:e2e
       - run: npm run db:indexes:e2e
