@@ -1,0 +1,59 @@
+// M21: money is whole paise, and nothing here touches a fraction, so no rounding of floating point is needed.
+
+// n ÷ d to the nearest whole number, a half going up.
+function divideHalfUp(n: number, d: number): number {
+  return Math.floor((2 * n + d) / (2 * d));
+}
+
+export const GST_BPS = 1800;
+
+// STO-08, D13: the price holds the GST. The tax is what is left of the price after its taxable value, and the
+// workspace's share what is left of that value after our fee, so the three parts always add up to the price.
+export function splitSale({ amount, feeBps, gstBps = GST_BPS }: { amount: number; feeBps: number; gstBps?: number }): {
+  taxable: number;
+  gst: number;
+  fee: number;
+  share: number;
+} {
+  const taxable = divideHalfUp(amount * 10_000, 10_000 + gstBps);
+  const fee = divideHalfUp(taxable * feeBps, 10_000);
+  return { taxable, gst: amount - taxable, fee, share: taxable - fee };
+}
+
+// The gateway charges nothing under Rs 1; Rs 50,000 keeps a sale's taxable value under the amount from which an
+// invoice must carry the buyer's address (CGST rule 46(e)).
+export const PRICE_MIN = 100;
+export const PRICE_MAX = 5_000_000;
+
+export function validPrice(pricing: 'free' | 'paid', price: number): boolean {
+  if (pricing === 'free') return price === 0;
+  return Number.isInteger(price) && price >= PRICE_MIN && price <= PRICE_MAX;
+}
+
+export function couponDiscount(price: number, percent: number): number {
+  return divideHalfUp(price * percent, 100);
+}
+
+// A coupon may make a thing free, but not leave less than the gateway can charge.
+export function chargeable(amount: number): boolean {
+  return amount === 0 || amount >= PRICE_MIN;
+}
+
+// STO-10: the tax held back from a payout, at the rate the accountant confirmed.
+export function payoutTds(gross: number, rateBps: number): number {
+  return divideHalfUp(gross * rateBps, 10_000);
+}
+
+// What a person typed as rupees, in paise; null when it is not an amount.
+export function toPaise(text: string): number | null {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text.replaceAll(',', ''));
+  if (!match) return null;
+  const paise = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+  return Number.isSafeInteger(paise) ? paise : null;
+}
+
+// Paise as plain rupees for a file a bank or an accountant reads; screens print through `formatRupees`.
+export function rupees(paise: number): string {
+  const whole = Math.abs(paise);
+  return `${paise < 0 ? '-' : ''}${Math.floor(whole / 100)}.${String(whole % 100).padStart(2, '0')}`;
+}

@@ -30,7 +30,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
-| M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
+| M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule) done 27 Dec 2026. Before the first paid sale: Q-P1, Q-P2; T5 waits for the gateway's test keys |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
 | M24 University pack | Not started | |
@@ -45,7 +45,7 @@ Write it to help the person who walks the checklist, not to look complete.
 |---|---|---|---|---|
 | Q-P1 | A chartered accountant confirms before the first paid sale: GST registration and invoicing as seller, the place of supply, the tax deducted on payouts to workspaces, learners abroad, and whether the Rs 40 lakh rule applies the same at every gateway (`research/2026-12-notes/payments-tax-and-law-india.md` §9) | @owner | Book the review during M21 | the first paid sale |
 | Q-P2 | The seller's details for the public pages: legal name and address, GSTIN, a grievance officer (01 §8) | @owner | Supply them before M21's legal pages go live | M21 STO-13 |
-| Q-P3 | The platform's selling numbers: refund window, payout schedule, how long an arrival by a workspace's own link counts as own-link | @owner | 7 days; weekly after the refund window; 7 days | M21 |
+| Q-P3 | The platform's selling numbers: refund window, payout schedule, how long an arrival by a workspace's own link counts as own-link | @owner | Settled 27 Dec 2026, as recommended: 7 days; weekly after the refund window; 7 days. Each stays a setting of the superadmin | — |
 | Q-P4 | The platform's own domain, for links, e-mail and every workspace's address (`<name>.<domain>`, free since D18) | @owner | Buy it now: it is the one cost of free addresses, and Cloudflare's free certificate covers its first level only. `lms.devsomeware.com` would put addresses one level too deep (M19 Q12) | Students signing in anywhere but a development machine (M19 T7b); M21 |
 | Q-P5 | How a workspace that sells nothing pays, and the monthly price per student above the 100 added by hand that are free (D22) | @owner | Decide before M23; until then nobody pays, and the limit of 100 applies from M21 | M21's "Write to us", M23, M24 pricing |
 | Q-P6 | Does a university or institute that sells through the platform lose a GST exemption it would have as the seller? (research report, left open) | @owner | Ask the accountant with Q-P1 | selling by universities |
@@ -101,7 +101,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20c Q10–Q13 | A line in the activity log for each hand-in; what the student app does with a test at the edge until it is updated; a message to those writing; the size of the proof | @owner | Settled 25 Dec 2026: none; it sends the student to the browser; to everyone, with no list of single students; 5,000 first, then 50,000, asked for again | — |
 | M20d Q1–Q5 | The Workers Paid plan and a deploy token; a Docker-compatible engine on the laptop; Python and JavaScript beside C, C++ and Java; stopping a program's remaining tests after two ran out of time; "memory limit" as a result of its own | @owner | Settled 27 Dec 2026: the plan is on and the laptop's token deploys containers; Colima installed; six languages, with SQL ("Add python and other all languages aswell"); no, every test runs. Q5 stays open: later, with the wording on the three screens that show a status | — |
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
-| M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | 7 days; yes; 72 h; to supply; 7 days; Monday; Rs 50,000 | M21 |
+| M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | Q12 (7 days), Q16's window (7 days) and Q17's schedule (weekly) settled 27 Dec 2026 with Q-P3. Still his, built as recommended until he says otherwise: any coupon counts (Q13); 72 h (Q14); a third refund in 90 days goes to a person (Q16); Monday (Q17); Rs 50,000 (Q18). Q15: the bank's format, to supply | Q15: the bank file's final format |
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
@@ -3388,3 +3388,21 @@ Aniket on 27 Dec, to "Shall I put the runner's address and key into the main ser
 **Open questions** — none new.
 
 **Verification** — the five rows read beside rows M19 to M20c of the table above; `npx prettier --check docs/00-START-HERE.md docs/PROGRESS.md`.
+
+### 2026-12-27 · M21/T1 · Claude Code
+
+**Created** — `lib/domain/money.ts` (`splitSale`, `GST_BPS`, `PRICE_MIN`, `PRICE_MAX`, `validPrice`, `couponDiscount`, `chargeable`, `payoutTds`, `toPaise`, `rupees`), `lib/domain/money.test.ts`. Changed: this file (M21 in progress; Q-P3 and M21 Q12, Q16, Q17), `docs/milestones/M21-store.md` §19 (the same three), `docs/00-START-HERE.md` (M21's row).
+
+**Not done** — `formatRupees` (§10.8) is written with the first screen that prints an amount: nothing calls it yet.
+
+**Assumptions**
+- The owner's "as recommended" (27 Dec 2026) answered what he was asked: the refund window, payouts weekly after it, and how long an arrival by a workspace's own link counts. The other numbers of M21 Q13 to Q18 were not put to him; they are built as recommended and stay his.
+- `toPaise` gives `null` for what is not an amount, and takes no sign, no symbol and no space; a form trims before it asks.
+- `rupees` prints a minus for an amount below zero (a refund's line), which §10.8 gives no vector for.
+
+**Open questions** — none new.
+
+**Verification**
+- `npx vitest run lib/domain/money.test.ts` → 55 passed: the ten rows of §10.1, the vectors of §10.2, §10.7 (tax on a payout) and §10.8, and the sum of the three parts for every price from 0 to 1,000,000 paise at both rates.
+- Broken on purpose, each restored: a plain floor in place of half up (8 failed); the fee taken on the price (10 failed); 99 paise let through (1 failed); three decimals read as rupees (1 failed).
+- `npx eslint` and `npx prettier --check` on the two files: clean.

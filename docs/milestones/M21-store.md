@@ -1087,12 +1087,12 @@ The legal and tax items come from `payments-tax-and-law-india.md` §9 and the re
 | Q9 | Reverse charge on content supplied by teachers, and GST on a registered workspace's share | @owner (CA) | Ask before the first payout to a GST-registered workspace | Payouts to registered workspaces |
 | Q10 | Can the platform claim back the GST on the gateway's fee (01 §8) | @owner (CA) | — | Nothing in code |
 | Q11 | Is Aaksharkul also a marketplace under rule 5; what the teacher terms and seller undertaking must say | @owner (counsel) | Meet both rule 5 and rule 6 duties, as built | The policies, so the store gate |
-| Q12 | How long an arrival by the workspace's link counts for 5 % | @owner | 7 days, a setting | Nothing (default in place) |
+| Q12 | How long an arrival by the workspace's link counts for 5 % | @owner | Settled 27 Dec 2026 (Q-P3): 7 days, a setting | — |
 | Q13 | Does any coupon make a sale 5 %, even one advertised on the marketplace page; a minimum discount? | @owner | Any coupon counts (D13's words); revisit with data | Nothing |
 | Q14 | Hold on payouts after a bank account change | @owner | 72 hours, a setting | Nothing |
 | Q15 | The company's bank and its bulk-payment upload format | @owner | Tell us the bank; T12 maps the CSV to its template | The bank file's final format (a generic CSV until then) |
-| Q16 | Refund window, and a third refund in 90 days going to a person; any limit on how much was watched | @owner | 7 days; the 3-in-90 rule; no watch limit at launch | Nothing |
-| Q17 | Payout day and a minimum payout | @owner | Monday; no minimum | Nothing |
+| Q16 | Refund window, and a third refund in 90 days going to a person; any limit on how much was watched | @owner | The window settled 27 Dec 2026 (Q-P3): 7 days, a setting. Still his: the 3-in-90 rule; no watch limit at launch | Nothing |
+| Q17 | Payout day and a minimum payout | @owner | Weekly, after the refund window, settled 27 Dec 2026 (Q-P3). Still his: Monday; no minimum | Nothing |
 | Q18 | Price ceiling Rs 50,000 (keeps invoices under rule 46(e)'s address requirement) | @owner | Accept | Nothing |
 | Q19 | Should a course be sellable by its own link without appearing in the marketplace | @owner | Not now; STO-03 lists every published course | Nothing (out of scope) |
 | Q20 | Per-workspace fee rates (the approved plan's `Workspace` had "fee rates") | @owner | One platform rate pair, stored on each order | Nothing |
