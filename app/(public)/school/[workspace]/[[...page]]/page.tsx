@@ -1,16 +1,15 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
 import { EnvelopeSimpleIcon, WhatsappLogoIcon } from '@phosphor-icons/react/ssr';
 import { PageNav } from '@/components/data-table';
 import { ListingCard } from '@/components/listing-card';
 import { Welcome } from '@/components/welcome';
 import { getWorkspaceStore, MARKET_PAGE } from '@/lib/data/store-public';
 
-export const generateStaticParams = () => [{ workspace: '_', page: [] }];
-
 // M21 §7.1 (STO-02; the look approved on 27 Dec 2026): what a workspace sells, at its own address, for someone who is
 // not signed in. A workspace with nothing on sale opens on its sign-in, as before. The page number is part of the
-// path (`proxy.ts` puts `?page=` there), so each page is kept once for everyone.
+// path (`proxy.ts` puts `?page=` there): nothing here depends on who asks.
 export default function SchoolPage({ params }: PageProps<'/school/[workspace]/[[...page]]'>) {
   return (
     <Suspense>
@@ -20,6 +19,7 @@ export default function SchoolPage({ params }: PageProps<'/school/[workspace]/[[
 }
 
 async function OnSale({ params }: Pick<PageProps<'/school/[workspace]/[[...page]]'>, 'params'>) {
+  await connection();
   const { workspace: slug, page: [given, ...more] = [] } = await params;
   const page = given === undefined ? 1 : /^[1-9]\d{0,3}$/.test(given) && more.length === 0 ? Number(given) : null;
   const found = page === null ? null : await getWorkspaceStore(slug, page);

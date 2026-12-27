@@ -4328,3 +4328,19 @@ A public page (a workspace's own page, a page on sale, `/report`) kept its old c
 - `npx vitest run --project integration tests/integration/cache-handler.test.ts` → 1 passed over the local Redis; with the private list put back it fails.
 - `npx vitest run --project unit lib/cache-tags.test.ts lib/outside-next.test.ts` → 15 passed. `npx tsc --noEmit -p .` clean; eslint clean on the two files; `npm run build` passes and the standalone build carries Next's file.
 
+### 2026-12-28 · M21/T15 · Claude Code · the public pages, built for each visit
+
+The load test of T21 failed at first, and the cause was how T15 built a workspace's own page and a page that sells.
+
+**Cause** — T15 had Next keep each finished page. The installed Next (16.4.6) keeps such pages in 50 MB of memory a process, about a hundred of these, and writes them to disk without one file (`.rsc`) that it then needs to read them back, so a page out of memory is made again. Making a kept page takes several passes: about 13 ms of a process, where putting it together for a visitor takes about 2.5. With 2,000 pages on sale asked for evenly, nearly every request was such a miss.
+
+**Changed** — `app/(public)/school/[workspace]/layout.tsx`, `[[...page]]/page.tsx`, `c/[slug]/page.tsx` (put together for each visit from the reads kept by the `public` profile; no `generateStaticParams`), `report/page.tsx` (its comment), `proxy.ts` (sends `s-maxage=60` with these two pages to someone signed out, so a CDN in front may still keep them, D29 and EDG-03; never with the checkout or the report), `tests/integration/proxy.test.ts`, `next.config.ts` (a comment), `docs/02-ARCHITECTURE.md` (§6.1, §6.3, §6.5), `docs/milestones/M21-store.md` (§7.1, §8.1, §12.5, §12.6), this file.
+
+**Assumptions**
+- What T15 gained is kept where it counts: the pages read nothing of the visitor, answer with `s-maxage` (AC-M21-03) and set no cookie. A single very popular page is served more slowly than a kept copy (about 370 a second a process instead of 1,170), which no visitor would notice.
+- A page that does not exist, or was taken off sale, now always answers 200 with "Page not found" in it, since the answer has begun before the page is looked up; T15's kept copy answered 404 from the second visit on.
+
+**Verification**
+- One process, 2,000 pages on sale, 4 requests at once: 81 a second before, 389 after; 100 at once: 68 before, 415 after.
+- `curl` on the built app, signed out: `/` and `/c/<slug>` carry `s-maxage=60, stale-while-revalidate=3540`; `/c/<slug>/buy`, `/report` and `/login` are `private, no-store`; no `Set-Cookie` on any. A page changed from a third process is new in both web processes at the next request.
+- `npx vitest run --project integration tests/integration/proxy.test.ts` → 17 passed, with the header's cases. The load test itself is in the next entry.

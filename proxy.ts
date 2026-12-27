@@ -13,11 +13,15 @@ const OPEN =
 // The main site's alone: someone at a workspace's address who opens one goes to the main site.
 const MAIN_ONLY =
   /^\/(?:signup|forgot-password|reset-password|switch|platform|keep|explore|legal|pay|login\/code)(?:\/|$)/;
-// M21: a workspace's public pages are kept once for everyone, so they cannot ask the request whose address it is:
-// each is a route under `/school/<workspace>`, shown here for the address's own `/`, `/c/…` and `/report`. Nobody opens that
+// M21: a workspace's public pages are the same for everyone, so they do not ask the request whose address it is: each is
+// a route under `/school/<workspace>`, shown here for the address's own `/`, `/c/…` and `/report`. Nobody opens that
 // route by its own name.
 const SCHOOL = /^\/school(?:\/([^/]+)(\/.*)?)?$/;
 const SELLS = /^\/(?:c\/.|report$)/;
+// What it sells and a page that sells, for someone signed out: a CDN in front may keep the answer for a minute (D29).
+// Never the checkout, which is under `/c/<page>/buy`.
+const ALIKE = /^\/(?:c\/[^/]+)?$/;
+const FOR_A_MINUTE = 's-maxage=60, stale-while-revalidate=3540';
 // The tab's icons, which at an address are the workspace's building.
 const ICONS = new Set(['/icon.png', '/favicon.ico']);
 // They read `w` themselves.
@@ -99,14 +103,13 @@ async function atAddress(request: NextRequest, slug: string) {
   const signedIn = request.cookies.has(sessionCookie(env().APP_URL));
   if (SCHOOL.test(pathname)) return here('/');
   // M21: signed out, the address opens on what the workspace sells; a page that sells is the same for everyone.
-  if (pathname === '/' && !signedIn) {
-    // A later page of what it sells is a path of its own, so each page is kept once: `/?page=2` shows `/school/<ws>/2`.
+  if (SELLS.test(pathname) || (pathname === '/' && !signedIn)) {
+    // A later page of what it sells is a path of its own: `/?page=2` shows `/school/<ws>/2`.
     const page = searchParams.get('page') ?? '';
-    return NextResponse.rewrite(
-      new URL(`/school/${slug}${/^[1-9]\d{0,3}$/.test(page) ? `/${page}` : ''}`, request.url),
-    );
+    const shown = pathname === '/' ? (/^[1-9]\d{0,3}$/.test(page) ? `/${page}` : '') : `${pathname}${search}`;
+    const headers = !signedIn && ALIKE.test(pathname) ? { 'Cache-Control': FOR_A_MINUTE } : undefined;
+    return NextResponse.rewrite(new URL(`/school/${slug}${shown}`, request.url), { headers });
   }
-  if (SELLS.test(pathname)) return NextResponse.rewrite(new URL(`/school/${slug}${pathname}${search}`, request.url));
   if (pathname === '/' || pathname === '/learning') return here('/home');
   // The address already names its workspace: `?w=` is dropped.
   if (searchParams.has('w') && request.method === 'GET') {

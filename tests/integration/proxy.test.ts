@@ -32,7 +32,7 @@ describe('at a workspace’s address', () => {
     expect(await redirectTo(call(ADDRESS, '/learning', true))).toBe(`http://${ADDRESS}/home`);
   });
 
-  // M21: a workspace's public pages are routes under /school/<workspace>, kept once for everyone.
+  // M21: a workspace's public pages are routes under /school/<workspace>, the same for everyone.
   it('opens on what the workspace sells for someone signed out, and shows a page that sells to anyone', async () => {
     expect(await rewriteTo(call(ADDRESS, '/'))).toBe('/school/asha');
     expect(await rewriteTo(call(ADDRESS, '/?page=2'))).toBe('/school/asha/2');
@@ -45,6 +45,14 @@ describe('at a workspace’s address', () => {
     expect(await rewriteTo(call(ADDRESS, '/c/physics-basics/buy', true))).toBe('/school/asha/c/physics-basics/buy');
     // Nobody opens such a route by its own name, least of all another workspace's.
     expect(await redirectTo(call(ADDRESS, '/school/other/c/physics-basics'))).toBe(`http://${ADDRESS}/`);
+    // A CDN in front may keep what it sells and a page that sells, for someone signed out, and nothing else: not what a
+    // signed-in browser is sent, nor the checkout or the report.
+    const kept = async (path: string, signedIn = false) =>
+      (await call(ADDRESS, path, signedIn)).headers.get('cache-control');
+    for (const path of ['/', '/?page=2', '/c/physics-basics', '/c/physics-basics?reviews=1'])
+      expect(await kept(path)).toMatch(/^s-maxage=60, /);
+    expect(await kept('/c/physics-basics', true)).toBeNull();
+    for (const path of ['/c/physics-basics/buy', '/report', '/login', '/home']) expect(await kept(path)).toBeNull();
     expect(await redirectTo(call(ADDRESS, '/school'))).toBe(`http://${ADDRESS}/`);
     // Bare, it is no page: not found, as any other.
     expect(await passes(call(ADDRESS, '/c'))).toBe(true);

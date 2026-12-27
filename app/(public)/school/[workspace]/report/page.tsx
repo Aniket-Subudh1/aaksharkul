@@ -5,7 +5,7 @@ import { ReportForm } from './report-form';
 export const metadata: Metadata = { title: 'Report a page', robots: { index: false } };
 
 // M21 §7.1 (STO-21, J13): **Report this page**, at the foot of every page of a workspace's address, opens this. No
-// sign-in is needed. The page itself reads nothing of the request, so it is kept once like the workspace's others;
+// sign-in is needed. The page itself reads nothing of the request;
 // the form reads which page was reported from its own address.
 export default function ReportPage() {
   return (

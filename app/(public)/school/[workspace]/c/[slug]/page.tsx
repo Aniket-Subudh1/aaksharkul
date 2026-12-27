@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { connection } from 'next/server';
 import {
   CalendarBlankIcon,
   CaretDownIcon,
@@ -28,9 +29,6 @@ import type { LessonKind } from '@/lib/schemas/content';
 import { PreviewPlayer } from './preview-player';
 import { ReviewsPanel } from './reviews-panel';
 
-// A sample for the build (see the layout): no workspace has this address, so nothing is read.
-export const generateStaticParams = () => [{ workspace: '_', slug: '_' }];
-
 const STEP_ICON: Record<LessonKind, typeof PlayCircleIcon> = {
   video: PlayCircleIcon,
   document: FileTextIcon,
@@ -41,7 +39,7 @@ const ABOUT = { course: 'About this course', test: 'About this test', series: 'A
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // M21 §7.1 (STO-02, J2; the look approved on 27 Dec 2026): the page that sells one course, test or series, at its
-// workspace's address. It is the same for everyone and kept once: what depends on the address bar (a preview playing,
+// workspace's address. It is the same for everyone: what depends on the address bar (a preview playing,
 // the panel of every review) is worked out in the browser.
 export default function SalePage({ params }: PageProps<'/school/[workspace]/c/[slug]'>) {
   return (
@@ -52,6 +50,7 @@ export default function SalePage({ params }: PageProps<'/school/[workspace]/c/[s
 }
 
 async function OnSale({ params }: Pick<PageProps<'/school/[workspace]/c/[slug]'>, 'params'>) {
+  await connection();
   const { workspace, slug } = await params;
   const found = await getCoursePage(workspace, slug);
   if (!found) notFound();
