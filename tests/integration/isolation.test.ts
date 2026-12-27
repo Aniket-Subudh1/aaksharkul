@@ -826,6 +826,9 @@ const TABLE: Record<string, Entry> = {
   'offerings.listOfferings': { a: () => offerings.listOfferings(1, {}) },
   'offerings.assertUnlocked': { b: (c) => offerings.assertUnlocked(id(c.B.offering)) },
   'checkout.pageOnSale': { a: () => checkout.pageOnSale('same-page') },
+  'checkout.getPayPage': {
+    skip: 'the payment page’s: by a sealed link that names one order of one workspace, and shows that order alone (store-orders.test.ts)',
+  },
   'checkout.opensAt': { skip: pure },
   'checkout.refusalFor': {
     skip: 'answers why a page already read in scope cannot be bought by one person (store-checkout.test.ts)',

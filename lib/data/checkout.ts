@@ -1,17 +1,24 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
+import { workspaceUrl } from '@/lib/auth/address';
 import { activeWorkspaceAt } from '@/lib/auth/host';
+import { openPayLink } from '@/lib/auth/pay-link';
 import { getViewer } from '@/lib/auth/session';
 import { getStoreState } from '@/lib/data/platform-settings';
+import { db } from '@/lib/db';
 import { splitSale } from '@/lib/domain/money';
 import { accessFrom } from '@/lib/domain/store';
 import { istDayKey } from '@/lib/domain/time';
+import { checkoutOptions } from '@/lib/integrations/payments';
+import type { CheckoutOptions } from '@/lib/integrations/payments-browser';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Listing } from '@/lib/models/listing';
 import { Membership } from '@/lib/models/membership';
+import { Order } from '@/lib/models/order';
 import { TestGrant } from '@/lib/models/test-grant';
 import { User } from '@/lib/models/user';
-import type { Access, Pricing, SaleItem, StateCode } from '@/lib/schemas/store';
+import { Workspace } from '@/lib/models/workspace';
+import type { Access, OrderStatus, Pricing, SaleItem, StateCode } from '@/lib/schemas/store';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
 import { withWorkspace } from '@/lib/tenancy';
@@ -94,6 +101,8 @@ export type Checkout = {
     state: StateCode | null;
     phoneShared: boolean;
   } | null;
+  // Their newest order of this page, if any: a return from paying reads how it stands (J2 step 7).
+  order: { ref: string; status: OrderStatus; problem: string | null } | null;
   opens: string;
 };
 
@@ -108,10 +117,14 @@ export async function getCheckout(workspaceSlug: string, pageSlug: string): Prom
   return withWorkspace(id, async () => {
     const page = await pageOnSale(pageSlug);
     if (!page) notFound();
-    const [account, membership, refusal] = await Promise.all([
+    const [account, membership, refusal, order] = await Promise.all([
       here && User.findById(here.id, { phone: 1, state: 1 }).lean(),
       here && Membership.findOne({ userId: here.id }, { phoneShared: 1 }).lean(),
       here && refusalFor(page, here.id, new Date()),
+      here &&
+        Order.findOne({ buyerId: here.id, listingId: page.id }, { ref: 1, status: 1, problem: 1 })
+          .sort({ _id: -1 })
+          .lean(),
     ]);
     return {
       state: !store.open ? 'closed' : (refusal ?? 'open'),
@@ -125,7 +138,71 @@ export async function getCheckout(workspaceSlug: string, pageSlug: string): Prom
         state: account?.state ?? null,
         phoneShared: membership?.phoneShared ?? false,
       },
+      order: order && { ref: order.ref, status: order.status, problem: order.problem ?? null },
       opens: opensAt(page),
+    };
+  });
+}
+
+// The payment page of one order (J2 step 6). `pay`: what is bought, from whom, for how much, and what the gateway's
+// window needs; `done`: the order is no longer waiting to be paid, and `back` is where its buyer sees how it stands;
+// `ended`: the link is altered or over half an hour old.
+export type PayPage =
+  | { state: 'ended' }
+  | { state: 'done'; back: string }
+  | {
+      state: 'pay';
+      listing: { id: string; title: string; cover: boolean };
+      school: string;
+      amount: number;
+      gst: number;
+      options: CheckoutOptions;
+      back: string;
+      // The workspace's own page, for someone who decides not to pay.
+      home: string;
+    };
+
+// Nobody is signed in on the payment page: the sealed link names the one order it may show.
+export async function getPayPage(seal: string): Promise<PayPage> {
+  const link = await openPayLink(seal);
+  if (!link) return { state: 'ended' };
+  await db();
+  return withWorkspace(link.workspaceId, async () => {
+    const order = await Order.findById(link.orderId, {
+      title: 1,
+      amount: 1,
+      gst: 1,
+      status: 1,
+      listingId: 1,
+      buyerId: 1,
+      'buyer.name': 1,
+      'buyer.email': 1,
+      'gateway.orderId': 1,
+    }).lean();
+    if (!order) return { state: 'ended' };
+    const [workspace, listing, account] = await Promise.all([
+      Workspace.findById(link.workspaceId, { name: 1, slug: 1 }).lean(),
+      Listing.findById(order.listingId, { slug: 1, coverKey: 1 }).lean(),
+      User.findById(order.buyerId, { phone: 1 }).lean(),
+    ]);
+    if (!workspace || !listing) return { state: 'ended' };
+    const back = workspaceUrl(workspace.slug, `/c/${listing.slug}/buy?paid=1`);
+    if (order.status !== 'created') return { state: 'done', back };
+    if (!order.gateway?.orderId) return { state: 'ended' };
+    return {
+      state: 'pay',
+      listing: { id: String(listing._id), title: order.title, cover: Boolean(listing.coverKey) },
+      school: workspace.name,
+      amount: order.amount,
+      gst: order.gst,
+      options: checkoutOptions({
+        gatewayOrderId: order.gateway.orderId,
+        amount: order.amount,
+        title: order.title,
+        prefill: { name: order.buyer.name, email: order.buyer.email, phone: account?.phone ? `+${account.phone}` : '' },
+      }),
+      back,
+      home: workspaceUrl(workspace.slug, `/c/${listing.slug}`),
     };
   });
 }

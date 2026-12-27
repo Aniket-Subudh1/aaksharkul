@@ -17,12 +17,17 @@ export const generateStaticParams = () => [{ workspace: '_' }];
 // the workspace comes from the path and the page is kept once for everyone.
 export default function SchoolLayout({ children, params }: LayoutProps<'/school/[workspace]'>) {
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[80rem] flex-col gap-2.5 px-3 pt-3 pb-5 sm:gap-3.5 sm:px-6 sm:pt-4.5 sm:pb-7 lg:gap-4.5">
+    <div className="group/school mx-auto flex min-h-dvh w-full max-w-[80rem] flex-col gap-2.5 px-3 pt-3 pb-5 sm:gap-3.5 sm:px-6 sm:pt-4.5 sm:pb-7 lg:gap-4.5">
       <header className="surface flex h-16 items-center gap-2.5 rounded-3xl pr-3 pl-4">
         <Suspense>
           <Whose params={params} />
         </Suspense>
-        <Button asChild variant="outline" className="ml-auto h-10 rounded-full px-4.5 text-[0.9375rem]">
+        <Button
+          asChild
+          variant="outline"
+          // The checkout is for someone already signed in.
+          className="ml-auto h-10 rounded-full px-4.5 text-[0.9375rem] group-has-data-checkout/school:hidden"
+        >
           <Link href="/login" prefetch={false}>
             Sign in
           </Link>

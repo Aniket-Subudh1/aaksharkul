@@ -162,6 +162,9 @@ describe('an arrival from the marketplace', () => {
     expect(await passes(call(MAIN, '/legal/refunds'))).toBe(true);
     expect(await passes(call(MAIN, '/legal/contact'))).toBe(true);
     expect(await redirectTo(call(ADDRESS, '/legal/terms'))).toBe(`http://${MAIN}/legal/terms`);
+    // The page that takes a payment asks for no sign-in: its address is the sealed link.
+    expect(await passes(call(MAIN, '/pay/Fe26.2*1*abc'))).toBe(true);
+    expect(await redirectTo(call(ADDRESS, '/pay/Fe26.2*1*abc'))).toBe(`http://${MAIN}/pay/Fe26.2*1*abc`);
   });
 
   it('sends a workspace’s public page named on the main site to that workspace’s address', async () => {

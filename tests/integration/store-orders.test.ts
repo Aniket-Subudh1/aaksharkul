@@ -6,6 +6,7 @@ import { confirmPayment } from '@/app/(public)/(site)/pay/[ref]/actions';
 import { POST as webhook } from '@/app/api/webhooks/payments/route';
 import { sealPayLink } from '@/lib/auth/pay-link';
 import { getViewer } from '@/lib/auth/session';
+import { getCheckout, getPayPage } from '@/lib/data/checkout';
 import { findOrderByGateway, markPaid } from '@/lib/data/orders';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
@@ -577,6 +578,75 @@ describe('the sweep, when no confirmation arrived (J5)', () => {
     expect((await job(busy.id))?.data).toEqual({ workspaceId: busy.id });
     expect((await job(sold.id))?.data).toEqual({ workspaceId: sold.id });
     for (const quiet of [empty, done, marked]) expect(await job(quiet.id), quiet.slug).toBeUndefined();
+  });
+});
+
+// M21 T16 (J2 steps 6 and 7): what the payment page and the return from it read.
+describe('the payment page reads its one order from the sealed link', () => {
+  it('says what is bought, from whom and for how much, with what the gateway’s window needs', async () => {
+    const order = await waiting();
+    const title = (await Order.findById(order._id, { title: 1 }).lean())?.title;
+    // Nobody is signed in there.
+    switchBrowser(new Map());
+    const page = await getPayPage(order.seal);
+    expect(page).toMatchObject({
+      state: 'pay',
+      listing: { title, cover: false },
+      school: 'Test workspace',
+      amount: 49_900,
+      gst: 7_612,
+      options: {
+        order_id: order.gatewayOrderId,
+        amount: 49_900,
+        currency: 'INR',
+        description: title,
+        prefill: { name: order.person.name, email: order.person.email, contact: '+919876543210' },
+      },
+    });
+    expect(page.state === 'pay' && page.back).toMatch(
+      new RegExp(`^http://${slug}\\.[^/]+/c/chemistry-\\d+/buy\\?paid=1$`),
+    );
+    expect(JSON.stringify(page)).not.toContain(order.id);
+  });
+
+  it('shows nothing to pay once the order is paid, and nothing at all for a link that is altered or of another kind', async () => {
+    const order = await waiting();
+    const middle = Math.floor(order.seal.length / 2);
+    const altered = `${order.seal.slice(0, middle)}${order.seal[middle] === 'a' ? 'b' : 'a'}${order.seal.slice(middle + 1)}`;
+    expect(await getPayPage(altered)).toEqual({ state: 'ended' });
+    expect(await getPayPage('not-a-seal')).toEqual({ state: 'ended' });
+    await Order.updateOne({ _id: order._id }, { $set: { status: 'paid' } });
+    const paid = await getPayPage(order.seal);
+    expect(paid).toMatchObject({ state: 'done' });
+    expect(Object.keys(paid).sort()).toEqual(['back', 'state']);
+    // An order without a gateway order (nothing was to be paid) has no window to open.
+    const other = await waiting();
+    await Order.updateOne({ _id: other._id }, { $unset: { 'gateway.orderId': '' } });
+    expect(await getPayPage(other.seal)).toEqual({ state: 'ended' });
+  });
+
+  it('lets the checkout tell the buyer how their newest order of the page stands, and nobody else', async () => {
+    const order = await waiting();
+    const listing = await Listing.findById((await Order.findById(order._id).lean())?.listingId).lean();
+    const read = () => withWorkspace(TEST_WORKSPACE_ID, () => getCheckout(slug, listing?.slug ?? ''));
+    expect((await read()).order).toMatchObject({ status: 'created', problem: null });
+    expect((await read()).order?.ref).toMatch(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
+    await Order.updateOne({ _id: order._id }, { $set: { status: 'paid', problem: 'amount' } });
+    expect((await read()).order).toMatchObject({ status: 'paid', problem: 'amount' });
+    // A later try of theirs is the one that counts.
+    const first = await Order.findById(order._id).lean();
+    if (!first) throw new Error('the order is gone');
+    await Order.create({
+      ...first,
+      _id: new Types.ObjectId(),
+      gateway: undefined,
+      ref: 'ZZZZZ-22222',
+      status: 'failed',
+      problem: undefined,
+    });
+    expect((await read()).order).toMatchObject({ ref: 'ZZZZZ-22222', status: 'failed' });
+    await signInAtAddress(await makeUser(), slug);
+    expect((await read()).order).toBeNull();
   });
 });
 

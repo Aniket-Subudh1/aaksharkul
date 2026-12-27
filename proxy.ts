@@ -6,11 +6,13 @@ import { env } from '@/lib/env';
 // Pages anyone opens signed out: signing in and up, the hop (M19 T7b), a test's share link (TP-01), a course's join link
 // (M20), a certificate check (TP-12), a meeting's personal link (M03c T4), a student's move to another e-mail (M19 T8),
 // an owner keeping their workspace (T9), the page a test at the edge is taken on (M20c), and, of M21, the marketplace,
-// the legal pages and a workspace's pages that sell (`c/`).
+// the legal pages, the page that takes a payment (its address is a sealed link) and a workspace's pages that sell
+// (`c/`).
 const OPEN =
-  /^\/(?:take|login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|explore|legal|c|t|j|v|m)(?:\/|$)/;
+  /^\/(?:take|login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|explore|legal|pay|c|t|j|v|m)(?:\/|$)/;
 // The main site's alone: someone at a workspace's address who opens one goes to the main site.
-const MAIN_ONLY = /^\/(?:signup|forgot-password|reset-password|switch|platform|keep|explore|legal|login\/code)(?:\/|$)/;
+const MAIN_ONLY =
+  /^\/(?:signup|forgot-password|reset-password|switch|platform|keep|explore|legal|pay|login\/code)(?:\/|$)/;
 // M21: a workspace's public pages are kept once for everyone, so they cannot ask the request whose address it is:
 // each is a route under `/school/<workspace>`, shown here for the address's own `/` and `/c/…`. Nobody opens that
 // route by its own name.

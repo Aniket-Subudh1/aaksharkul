@@ -15,7 +15,10 @@ export default function SiteLayout({ children }: LayoutProps<'/'>) {
         <Link href="/explore" className="mr-5 inline-flex items-center gap-2.5">
           <Lockup school={null} markClassName="size-8" nameClassName="text-[1.3125rem]" />
         </Link>
-        <SiteNav />
+        {/* It reads the address to mark the current place, which a page with a parameter knows only when asked for. */}
+        <Suspense>
+          <SiteNav />
+        </Suspense>
       </header>
       <main className="flex flex-1 flex-col gap-2.5 sm:gap-3.5 lg:gap-4.5">{children}</main>
       <Suspense>
