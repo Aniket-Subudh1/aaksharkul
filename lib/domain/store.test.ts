@@ -1,0 +1,337 @@
+import { describe, expect, it } from 'vitest';
+import { ORDER_STATUSES, PLATFORM_SETTINGS, type PlatformSettings } from '@/lib/schemas/store';
+import {
+  accessUntil,
+  canRefund,
+  documentNumber,
+  feeBpsOf,
+  financialYear,
+  needsCheck,
+  needsReview,
+  nextStatus,
+  ORDER_MOVES,
+  placedAs,
+  refundableUntil,
+  refundBy,
+  refundLine,
+  resolveBy,
+  saleSource,
+  storeMissing,
+  taxSplit,
+  type OrderEvent,
+} from './store';
+
+const ist = (local: string) => new Date(`${local}+05:30`);
+const DAY = 86_400_000;
+
+describe('saleSource (STO-07, D13)', () => {
+  const now = ist('2026-12-27T10:00:00');
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  // couponUsed, brought by the marketplace, a student there since → where the sale came from.
+  it.each([
+    ['never brought', false, null, null, 'link'],
+    ['brought 6 days ago', false, ago(6 * DAY), null, 'marketplace'],
+    ['brought exactly 7 days ago', false, ago(7 * DAY), null, 'marketplace'],
+    ['brought 7 days and 1 ms ago', false, ago(7 * DAY + 1), null, 'link'],
+    ['brought a day ago, a student for a month', false, ago(DAY), ago(30 * DAY), 'link'],
+    ['brought 2 days ago, a student since yesterday', false, ago(2 * DAY), ago(DAY), 'marketplace'],
+    ['a coupon, brought a day ago', true, ago(DAY), null, 'coupon'],
+    ['a coupon, never brought', true, null, null, 'coupon'],
+  ] as const)('%s → %s', (_case, couponUsed, broughtAt, studentSince, source) => {
+    expect(saleSource({ couponUsed, broughtAt, studentSince, now, days: 7 })).toBe(source);
+  });
+
+  it.each([
+    ['link', 500],
+    ['coupon', 500],
+    ['marketplace', 2000],
+  ] as const)('a sale by %s costs %d basis points', (source, bps) => {
+    expect(feeBpsOf(source, { ownPct: 5, marketPct: 20 })).toBe(bps);
+  });
+
+  it('reads a fee typed with decimals as whole basis points', () => {
+    expect(feeBpsOf('link', { ownPct: 7.25, marketPct: 18.5 })).toBe(725);
+    expect(feeBpsOf('marketplace', { ownPct: 7.25, marketPct: 18.5 })).toBe(1850);
+    expect(feeBpsOf('link', { ownPct: 0.07, marketPct: 0.57 })).toBe(7);
+    expect(feeBpsOf('marketplace', { ownPct: 0.07, marketPct: 0.57 })).toBe(57);
+  });
+});
+
+describe('nextStatus (STO-05)', () => {
+  // Every arrow of M21 §10.4, then the refusals.
+  it.each([
+    ['created', 'captured', 'paid'],
+    ['failed', 'captured', 'paid'],
+    ['created', 'expired', 'failed'],
+    ['paid', 'fulfil', 'fulfilled'],
+    ['paid', 'full', 'paid'],
+    ['paid', 'refund', 'refunding'],
+    ['fulfilled', 'refund', 'refunding'],
+    ['refunding', 'refunded', 'refunded'],
+    ['refunding', 'refundFailed', 'refunding'],
+    ['paid', 'captured', null],
+    ['fulfilled', 'captured', null],
+    ['refunding', 'captured', null],
+    ['refunded', 'captured', null],
+    ['fulfilled', 'fulfil', null],
+    ['refunded', 'fulfil', null],
+    ['created', 'fulfil', null],
+    ['created', 'refund', null],
+    ['failed', 'refund', null],
+    ['refunding', 'refund', null],
+    ['refunded', 'refund', null],
+    ['paid', 'expired', null],
+    ['fulfilled', 'expired', null],
+    ['failed', 'expired', null],
+    ['fulfilled', 'full', null],
+    ['paid', 'refunded', null],
+    ['refunded', 'refunded', null],
+    ['refunded', 'refundFailed', null],
+  ] as const)('%s + %s → %s', (from, event, to) => {
+    expect(nextStatus(from, event)).toBe(to);
+  });
+
+  it('never moves an order back, and a refunded one nowhere', () => {
+    const rank = ['failed', 'created', 'paid', 'fulfilled', 'refunding', 'refunded'];
+    const events: OrderEvent[] = ['captured', 'expired', 'fulfil', 'full', 'refund', 'refunded', 'refundFailed'];
+    expect(Object.keys(ORDER_MOVES).sort()).toEqual([...events].sort());
+    for (const from of ORDER_STATUSES) {
+      for (const event of events) {
+        const to = nextStatus(from, event);
+        if (to === null) continue;
+        expect(from).not.toBe('refunded');
+        if (event !== 'expired') expect(rank.indexOf(to)).toBeGreaterThanOrEqual(rank.indexOf(from));
+      }
+    }
+  });
+
+  it('places a paid order as created and a free one as paid', () => {
+    expect(placedAs(49_900)).toBe('created');
+    expect(placedAs(100)).toBe('created');
+    expect(placedAs(0)).toBe('paid');
+    expect(nextStatus(placedAs(0), 'fulfil')).toBe('fulfilled');
+  });
+});
+
+describe('invoices and credit notes (STO-06)', () => {
+  it.each([
+    ['2027-03-31T18:29:59Z', '26-27'],
+    ['2027-03-31T18:30:00Z', '27-28'],
+    ['2026-12-16T05:00:00Z', '26-27'],
+    ['2026-03-31T18:29:59Z', '25-26'],
+    ['2099-12-31T00:00:00Z', '99-00'],
+    ['2100-01-01T00:00:00Z', '99-00'],
+  ])('the financial year of %s is %s', (at, year) => {
+    expect(financialYear(new Date(at))).toBe(year);
+  });
+
+  it.each([
+    ['invoice', '26-27', 1, 'INV/26-27/000001'],
+    ['credit_note', '26-27', 42, 'CRN/26-27/000042'],
+    ['credit_note', '26-27', 999_999, 'CRN/26-27/999999'],
+  ] as const)('%s %s number %d is %s', (kind, year, seq, number) => {
+    expect(documentNumber(kind, year, seq)).toBe(number);
+    expect(number).toMatch(/^[A-Z0-9/-]{16}$/);
+  });
+
+  it.each([1_000_000, 0, -1, 1.5])('has no number %d', (seq) => {
+    expect(() => documentNumber('invoice', '26-27', seq)).toThrow(RangeError);
+  });
+
+  // gst, the seller's State, the buyer's → CGST, SGST, IGST.
+  it.each([
+    [7_612, 'OD', 'OD', 3_806, 3_806, 0],
+    [747, 'OD', 'OD', 374, 373, 0],
+    [15, 'OD', 'OD', 8, 7, 0],
+    [6_089, 'OD', 'OD', 3_045, 3_044, 0],
+    [7_612, 'OD', 'KA', 0, 0, 7_612],
+    [0, 'OD', 'OD', 0, 0, 0],
+    [1, 'OD', 'OD', 1, 0, 0],
+  ] as const)('%d paise of GST from %s to %s → %d / %d / %d', (gst, seller, buyer, cgst, sgst, igst) => {
+    expect(taxSplit(gst, seller, buyer)).toEqual({ cgst, sgst, igst });
+    expect(cgst + sgst + igst).toBe(gst);
+  });
+});
+
+describe('refunds (STO-09, STO-18)', () => {
+  const paidAt = ist('2026-12-16T10:30:00');
+
+  it('gives the learner seven days to the second', () => {
+    expect(refundableUntil(paidAt, 7)).toEqual(ist('2026-12-23T10:30:00'));
+    expect(canRefund(ist('2026-12-23T10:29:59'), paidAt, 7)).toBe(true);
+    expect(canRefund(ist('2026-12-23T10:30:00'), paidAt, 7)).toBe(false);
+  });
+
+  const sale = { paidAt, days: 7, item: 'series', started: false, inPayout: false } as const;
+  const day = (n: number) => new Date(paidAt.getTime() + n * DAY);
+  it.each([
+    ['the learner, day 3, no test started', 'buyer', { now: day(3) }, null],
+    ['the learner, day 3, a test started', 'buyer', { now: day(3), started: true }, 'started'],
+    [
+      'the learner of a course, day 3, whatever was started',
+      'buyer',
+      { now: day(3), item: 'course', started: true },
+      null,
+    ],
+    ['the learner, day 8', 'buyer', { now: day(8) }, 'window'],
+    ['the learner, day 8, a test started', 'buyer', { now: day(8), started: true }, 'window'],
+    ['the workspace, day 12, in no payout', 'workspace', { now: day(12) }, null],
+    ['the workspace, in a payout', 'workspace', { now: day(12), inPayout: true }, 'paid_out'],
+    ['the workspace, a test started', 'workspace', { now: day(3), started: true }, null],
+    ['the superadmin, month 5', 'superadmin', { now: day(150), inPayout: true, started: true }, null],
+    ['the superadmin, day 180', 'superadmin', { now: day(180) }, null],
+    ['the superadmin, month 7', 'superadmin', { now: day(210) }, 'old'],
+    ['the workspace, month 7', 'workspace', { now: day(210) }, 'old'],
+    ['the system, the minute it was paid', 'system', { now: day(0) }, null],
+  ] as const)('%s → %s', (_case, who, facts, refusal) => {
+    expect(refundBy(who, { ...sale, ...facts })).toBe(refusal);
+  });
+
+  it('sends a third refund in 90 days to a person', () => {
+    expect(needsReview(2)).toBe(false);
+    expect(needsReview(3)).toBe(true);
+  });
+
+  it('writes a refund as the sale below zero, so the two lines sum to nothing', () => {
+    const line = { amount: 49_900, gst: 7_612, taxable: 42_288, fee: 2_114, share: 40_174 };
+    const back = refundLine(line);
+    expect(back).toEqual({ amount: -49_900, gst: -7_612, taxable: -42_288, fee: -2_114, share: -40_174 });
+    expect(line.amount + back.amount).toBe(0);
+    expect(line.share + back.share).toBe(0);
+    expect(refundLine({ amount: 0, gst: 0, taxable: 0, fee: 0, share: 0 })).toEqual({
+      amount: 0,
+      gst: 0,
+      taxable: 0,
+      fee: 0,
+      share: 0,
+    });
+  });
+});
+
+describe('needsCheck (STO-11)', () => {
+  it.each([
+    ['Great course', false],
+    ['see www.example.com', true],
+    ['mail me at a@b.co', true],
+    ['call 98765 43210', true],
+    ['Chapter 10 of 12', false],
+    ['join https://t.me/group', true],
+    ['more on example.in today', true],
+    ['call 98765-43210 now', true],
+    ['I scored 95.5 in 2026', false],
+    ['Learnt a lot. Worth it.', false],
+    ['', false],
+  ])('"%s" → %s', (text, held) => {
+    expect(needsCheck(text)).toBe(held);
+  });
+});
+
+describe('resolveBy (STO-13, STO-21)', () => {
+  it.each([
+    ['private', '2026-12-24T23:30:00', '2026-12-25T01:30:00'],
+    ['order', '2026-12-24T10:00:00', '2026-12-24T13:00:00'],
+    ['unlawful', '2026-12-24T10:00:00', '2026-12-25T22:00:00'],
+    ['pretends', '2026-12-24T10:00:00', '2026-12-25T22:00:00'],
+    ['copied', '2026-12-24T10:00:00', '2026-12-31T10:00:00'],
+    ['other', '2026-12-24T10:00:00', '2026-12-31T10:00:00'],
+    ['sale', '2027-01-15T09:10:00', '2027-02-15T23:59:00'],
+    ['sale', '2027-01-31T09:10:00', '2027-02-28T23:59:00'],
+    ['sale', '2027-03-31T09:10:00', '2027-04-30T23:59:00'],
+    ['sale', '2026-12-31T09:10:00', '2027-01-31T23:59:00'],
+    ['sale', '2028-01-31T09:10:00', '2028-02-29T23:59:00'],
+    ['sale', '2027-01-15T00:10:00', '2027-02-15T23:59:00'],
+    ['sale', '2027-01-15T23:50:00', '2027-02-15T23:59:00'],
+  ] as const)('%s received %s IST → by %s IST', (kind, received, by) => {
+    expect(resolveBy(kind, ist(received))).toEqual(ist(by));
+  });
+});
+
+describe('storeMissing (STO-13, D12)', () => {
+  const doc = { type: 'doc' as const, content: [{ type: 'paragraph' as const }] };
+  const written = { doc, version: 1, updatedAt: new Date('2026-12-27T00:00:00Z') };
+  const full: PlatformSettings = {
+    seller: {
+      legalName: 'Devsomeware Private Limited',
+      address: 'Bhubaneswar',
+      state: 'OD',
+      gstin: '21ABCDE1234F1Z5',
+      email: 'help@example.com',
+      phone: '+91 674 123 4567',
+    },
+    grievance: {
+      name: 'A Person',
+      designation: 'Grievance officer',
+      email: 'grievance@example.com',
+      phone: '+91 674 123 4567',
+      address: 'Bhubaneswar',
+    },
+    tax: { sac: '999293', confirmed: true, confirmedOn: '2027-01-10' },
+    rules: PLATFORM_SETTINGS.rules.parse({}),
+    fees: PLATFORM_SETTINGS.fees.parse({}),
+    payoutTax: PLATFORM_SETTINGS.payoutTax.parse({}),
+    policies: { terms: written, teachers: written, refunds: written, privacy: written },
+  };
+  const nothing: PlatformSettings = {
+    seller: PLATFORM_SETTINGS.seller.parse({}),
+    grievance: PLATFORM_SETTINGS.grievance.parse({}),
+    tax: PLATFORM_SETTINGS.tax.parse({}),
+    rules: PLATFORM_SETTINGS.rules.parse({}),
+    fees: PLATFORM_SETTINGS.fees.parse({}),
+    payoutTax: PLATFORM_SETTINGS.payoutTax.parse({}),
+    policies: PLATFORM_SETTINGS.policies.parse({}),
+  };
+
+  it('is open when everything is there, without a rate of tax on payouts', () => {
+    expect(storeMissing(full, true)).toEqual([]);
+  });
+
+  it('names the one thing missing', () => {
+    expect(storeMissing({ ...full, seller: { ...full.seller, gstin: '' } }, true)).toEqual(['GSTIN']);
+    expect(storeMissing({ ...full, tax: { ...full.tax, confirmedOn: '' } }, true)).toEqual([
+      'accountant’s confirmation date',
+    ]);
+    expect(storeMissing({ ...full, tax: { ...full.tax, confirmed: false } }, true)).toEqual([
+      'accountant’s confirmation',
+    ]);
+    expect(storeMissing({ ...full, policies: { ...full.policies, refunds: { ...written, doc: null } } }, true)).toEqual(
+      ['refund policy'],
+    );
+    expect(storeMissing(full, false)).toEqual(['payment gateway']);
+  });
+
+  it('names everything, in the order of the settings page, when nothing is set', () => {
+    expect(storeMissing(nothing, false)).toEqual([
+      'seller’s legal name',
+      'seller’s address',
+      'seller’s State',
+      'GSTIN',
+      'support e-mail',
+      'support phone',
+      'grievance officer’s name',
+      'grievance officer’s designation',
+      'grievance officer’s e-mail',
+      'grievance officer’s phone',
+      'grievance officer’s address',
+      'service code',
+      'accountant’s confirmation',
+      'terms of use',
+      'teacher terms',
+      'refund policy',
+      'privacy notice',
+      'payment gateway',
+    ]);
+  });
+});
+
+describe('accessUntil (STO-16)', () => {
+  it.each([
+    [{ kind: 'always' }, '2026-12-16T10:30:00', null],
+    [{ kind: 'days', days: 1 }, '2026-12-16T10:30:00', '2026-12-17T23:59:59.999'],
+    [{ kind: 'days', days: 365 }, '2026-12-16T23:50:00', '2027-12-16T23:59:59.999'],
+    [{ kind: 'days', days: 1 }, '2026-12-16T00:00:00', '2026-12-17T23:59:59.999'],
+    [{ kind: 'days', days: 3_650 }, '2026-12-16T10:30:00', '2036-12-13T23:59:59.999'],
+    [{ kind: 'until', until: '2027-05-03' }, '2026-12-16T10:30:00', '2027-05-03T23:59:59.999'],
+  ] as const)('%o bought %s IST → %s', (access, bought, until) => {
+    expect(accessUntil(access, ist(bought))).toEqual(until === null ? null : ist(until));
+  });
+});

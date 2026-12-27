@@ -1,0 +1,205 @@
+import { istDateToDate, istDayKey, parseIstLocal } from '@/lib/domain/time';
+import type {
+  Access,
+  ComplaintKind,
+  InvoiceKind,
+  OrderStatus,
+  PlatformSettings,
+  Refunder,
+  SaleItem,
+  SaleSource,
+  StateCode,
+} from '@/lib/schemas/store';
+
+// M21: the rules of selling that are not arithmetic on money (`lib/domain/money.ts`). Time is always an argument.
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+// STO-07, D13: every sale happens on the workspace's own address, so it is the workspace's own unless the marketplace
+// sent this browser there within the window and the person was not already a student there.
+export function saleSource(sale: {
+  couponUsed: boolean;
+  broughtAt: Date | null;
+  studentSince: Date | null;
+  now: Date;
+  days: number;
+}): SaleSource {
+  if (sale.couponUsed) return 'coupon';
+  if (!sale.broughtAt || sale.now.getTime() - sale.broughtAt.getTime() > sale.days * DAY_MS) return 'link';
+  return sale.studentSince && sale.studentSince < sale.broughtAt ? 'link' : 'marketplace';
+}
+
+// The fee of a sale in basis points, from the percentages the superadmin keeps.
+export function feeBpsOf(source: SaleSource, fees: { ownPct: number; marketPct: number }): number {
+  return Math.round((source === 'marketplace' ? fees.marketPct : fees.ownPct) * 100);
+}
+
+// STO-05: an order only moves forward. Each move is one conditional update from the statuses on its left, so a
+// payment confirmed twice, or by the browser, the webhook and the sweep at once, changes the order once.
+// `full` and `refundFailed` leave the status as it is and mark the order for a person.
+export const ORDER_MOVES = {
+  captured: { from: ['created', 'failed'], to: 'paid' },
+  expired: { from: ['created'], to: 'failed' },
+  fulfil: { from: ['paid'], to: 'fulfilled' },
+  full: { from: ['paid'], to: 'paid' },
+  refund: { from: ['paid', 'fulfilled'], to: 'refunding' },
+  refunded: { from: ['refunding'], to: 'refunded' },
+  refundFailed: { from: ['refunding'], to: 'refunding' },
+} as const satisfies Record<string, { from: readonly OrderStatus[]; to: OrderStatus }>;
+export type OrderEvent = keyof typeof ORDER_MOVES;
+
+export function nextStatus(from: OrderStatus, event: OrderEvent): OrderStatus | null {
+  const move: { from: readonly OrderStatus[]; to: OrderStatus } = ORDER_MOVES[event];
+  return move.from.includes(from) ? move.to : null;
+}
+
+// An order of nothing to pay has no gateway to wait for.
+export function placedAs(amount: number): OrderStatus {
+  return amount > 0 ? 'created' : 'paid';
+}
+
+// STO-06: India's financial year, April to March, of the day in India: `26-27`.
+export function financialYear(at: Date): string {
+  const [year, month] = istDayKey(at).split('-').map(Number);
+  const first = month >= 4 ? year : year - 1;
+  return `${String(first % 100).padStart(2, '0')}-${String((first + 1) % 100).padStart(2, '0')}`;
+}
+
+const SERIES: Record<InvoiceKind, string> = { invoice: 'INV', credit_note: 'CRN' };
+
+// CGST rule 46(b): at most 16 characters, consecutive, unique for a financial year.
+export function documentNumber(kind: InvoiceKind, year: string, seq: number): string {
+  if (!Number.isInteger(seq) || seq < 1 || seq > 999_999) {
+    throw new RangeError(`No number ${seq} in a series of six digits.`);
+  }
+  return `${SERIES[kind]}/${year}/${String(seq).padStart(6, '0')}`;
+}
+
+// Within the seller's State the tax is halved between the Centre and the State, an odd paisa to the Centre; to
+// another State it is all integrated tax.
+export function taxSplit(
+  gst: number,
+  sellerState: StateCode,
+  buyerState: StateCode,
+): { cgst: number; sgst: number; igst: number } {
+  if (sellerState !== buyerState) return { cgst: 0, sgst: 0, igst: gst };
+  const cgst = Math.floor((gst + 1) / 2);
+  return { cgst, sgst: gst - cgst, igst: 0 };
+}
+
+// STO-09: the learner's window. A sale's share is due to the workspace from the same moment.
+export function refundableUntil(paidAt: Date, days: number): Date {
+  return new Date(paidAt.getTime() + days * DAY_MS);
+}
+
+export function canRefund(now: Date, paidAt: Date, days: number): boolean {
+  return now < refundableUntil(paidAt, days);
+}
+
+// The gateway refunds no payment over six months old; 180 days is inside the shortest six months.
+const GATEWAY_REFUND_MS = 180 * DAY_MS;
+
+export type RefundRefusal = 'window' | 'started' | 'paid_out' | 'old';
+
+// STO-09, STO-18: why this person cannot give the money back now, or null when they can. The learner has the window,
+// and for a test or a series only until one of its tests was started; the workspace has until a payout took the
+// sale; the superadmin and the system have as long as the gateway refunds.
+export function refundBy(
+  who: Refunder,
+  sale: { now: Date; paidAt: Date; days: number; item: SaleItem; started: boolean; inPayout: boolean },
+): RefundRefusal | null {
+  if (sale.now.getTime() - sale.paidAt.getTime() > GATEWAY_REFUND_MS) return 'old';
+  if (who === 'buyer') {
+    if (!canRefund(sale.now, sale.paidAt, sale.days)) return 'window';
+    return sale.item !== 'course' && sale.started ? 'started' : null;
+  }
+  return who === 'workspace' && sale.inPayout ? 'paid_out' : null;
+}
+
+// A third refund in 90 days is not given by the machine: a person looks at it.
+export function needsReview(refundsInLast90Days: number): boolean {
+  return refundsInLast90Days >= 3;
+}
+
+type Amounts = { amount: number; gst: number; taxable: number; fee: number; share: number };
+
+// The ledger is only added to: a refund is the sale's line again with every amount below zero.
+export function refundLine(sale: Amounts): Amounts {
+  return {
+    amount: 0 - sale.amount,
+    gst: 0 - sale.gst,
+    taxable: 0 - sale.taxable,
+    fee: 0 - sale.fee,
+    share: 0 - sale.share,
+  };
+}
+
+const WEB_ADDRESS = /https?:|www\.|\b[\w-]+\.(?:com|in|org|net|co|io|me|app|info|edu|xyz|link|ly|gg|tv)\b/i;
+const EMAIL = /\S+@\S+\.\S+/;
+const PHONE = /(?:\d[\s-]?){10,}/;
+
+// STO-11: a review that carries a web address, an e-mail address or a phone number waits for a person.
+export function needsCheck(text: string): boolean {
+  return WEB_ADDRESS.test(text) || EMAIL.test(text) || PHONE.test(text);
+}
+
+// STO-21: the IT Rules' times for a report, by what it is about.
+const REPORT_HOURS: Record<Exclude<ComplaintKind, 'sale'>, number> = {
+  private: 2,
+  order: 3,
+  unlawful: 36,
+  pretends: 36,
+  copied: 7 * 24,
+  other: 7 * 24,
+};
+
+// A complaint about a purchase is settled within a month (E-Commerce Rules, rule 4): the same day of the next month
+// in India, or that month's last day, to the end of it.
+export function resolveBy(kind: ComplaintKind, receivedAt: Date): Date {
+  if (kind !== 'sale') return new Date(receivedAt.getTime() + REPORT_HOURS[kind] * HOUR_MS);
+  const [year, month, day] = istDayKey(receivedAt).split('-').map(Number);
+  const next = new Date(Date.UTC(year, month, 1));
+  const last = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
+  const date = `${next.toISOString().slice(0, 8)}${String(Math.min(day, last)).padStart(2, '0')}`;
+  return parseIstLocal(`${date}T23:59`);
+}
+
+// STO-13, D12: what the store still needs before it opens, in the superadmin's words and in the order of the
+// settings page. Open when the list is empty; nothing is ever filled in for the owner.
+export function storeMissing(settings: PlatformSettings, paymentsConfigured: boolean): string[] {
+  const { seller, grievance, tax, policies } = settings;
+  const needed: [string, boolean][] = [
+    ['seller’s legal name', seller.legalName !== ''],
+    ['seller’s address', seller.address !== ''],
+    ['seller’s State', seller.state !== ''],
+    ['GSTIN', seller.gstin !== ''],
+    ['support e-mail', seller.email !== ''],
+    ['support phone', seller.phone !== ''],
+    ['grievance officer’s name', grievance.name !== ''],
+    ['grievance officer’s designation', grievance.designation !== ''],
+    ['grievance officer’s e-mail', grievance.email !== ''],
+    ['grievance officer’s phone', grievance.phone !== ''],
+    ['grievance officer’s address', grievance.address !== ''],
+    ['service code', tax.sac !== ''],
+    ['accountant’s confirmation', tax.confirmed],
+    ['accountant’s confirmation date', !tax.confirmed || tax.confirmedOn !== ''],
+    ['terms of use', policies.terms.doc !== null],
+    ['teacher terms', policies.teachers.doc !== null],
+    ['refund policy', policies.refunds.doc !== null],
+    ['privacy notice', policies.privacy.doc !== null],
+    ['payment gateway', paymentsConfigured],
+  ];
+  return needed.flatMap(([name, present]) => (present ? [] : [name]));
+}
+
+// STO-16: the last moment what was bought is open, or null for always. A number of days runs to the end of that
+// day in India, counted from the day of buying; `until` to the end of the day named.
+export function accessUntil(access: Access, paidAt: Date): Date | null {
+  if (access.kind === 'always') return null;
+  const day =
+    access.kind === 'until'
+      ? istDateToDate(access.until).getTime()
+      : istDateToDate(istDayKey(paidAt)).getTime() + access.days * DAY_MS;
+  return new Date(day + DAY_MS - 1);
+}

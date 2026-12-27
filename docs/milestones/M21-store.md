@@ -703,7 +703,7 @@ The arrival is remembered only in the learner's browser, for that address (`aak_
 | `refunding` | gateway `processed` | `refunded` | credit note job |
 | `refunding` | gateway `failed` | stays, `refund.error`, `problem: 'refund'` | shown under Needs attention |
 
-Every arrow is one conditional update (`findOneAndUpdate({ _id, status: from }, …)`); a second arrival finds the status already moved and does nothing. Vectors for `nextStatus`: every row above, plus the refusals (`fulfilled` + captured → no change; `refunded` + fulfil → no change; `created` + refund → refused).
+The arrows are the table `ORDER_MOVES` (`captured`, `expired`, `fulfil`, `full`, `refund`, `refunded`, `refundFailed`), each with the statuses it leaves and the one it reaches; `placedAs(amount)` is the first row. Every arrow is one conditional update (`findOneAndUpdate({ _id, status: from }, …)`); a second arrival finds the status already moved and does nothing. Vectors for `nextStatus`: every row above, plus the refusals (`fulfilled` + captured → no change; `refunded` + fulfil → no change; `created` + refund → refused).
 
 ### 10.5 Invoices and credit notes (STO-06)
 
@@ -716,7 +716,7 @@ Every arrow is one conditional update (`findOneAndUpdate({ _id, status: from }, 
 ### 10.6 Refunds (STO-09)
 
 - `refundableUntil(paidAt, days) = paidAt + days × 86,400,000`; `canRefund(now, paidAt, days) = now < refundableUntil`. Vectors with 7 days, paid 16 Dec 2026 10:30 IST: 23 Dec 10:29:59 → true; 23 Dec 10:30:00 → false.
-- `refundBy(who, order)`: the learner while `canRefund` and, for a test or a series, while no attempt was started under it; someone with `store.refund` while the sale line has no `payoutId`; the superadmin at any time up to 6 months. Vectors: learner, day 3, no attempt → yes; learner, day 3, one attempt started → no; workspace, day 12, unpaid line → yes; workspace, line in a payout → no; superadmin, month 5 → yes; month 7 → no.
+- `refundBy(who, order)`: the learner while `canRefund` and, for a test or a series, while no attempt was started under it; someone with `store.refund` while the sale line has no `payoutId`; the superadmin at any time up to 6 months, counted as 180 days (inside the shortest six months, so the gateway is never asked for a refund it would refuse); the same limit holds for the workspace and the system. It answers why not (`window`, `started`, `paid_out`, `old`) or null. Vectors: learner, day 3, no attempt → yes; learner, day 3, one attempt started → no; workspace, day 12, unpaid line → yes; workspace, line in a payout → no; superadmin, month 5 → yes; month 7 → no.
 - `needsReview(refundsInLast90Days) = refundsInLast90Days ≥ 3`: such a request is not refunded automatically; it waits under Refund requests (abuse, §11.5). Vectors: 2 → false; 3 → true.
 - `refundLine(sale)`: the sale line with every amount negated and `payableAt` now. Vector: the Rs 499 own-link line (49,900 / 7,612 / 42,288 / 2,114 / 40,174) → (−49,900 / −7,612 / −42,288 / −2,114 / −40,174); the order's lines then sum to 0.
 - `refundOrder`, one transaction: order to `refunding`; enrolment `dropped`, or the grant removed (attempts stay); the `refund` line; the buyer's review `hidden` with reason "Refunded"; audit. After commit, `storeRefund`. The gateway cannot do a normal refund on a payment over 6 months old (Razorpay refunds API): the superadmin's Refund is refused then with "This payment is over 6 months old. Refund it from the bank and add an adjustment."

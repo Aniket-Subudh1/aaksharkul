@@ -30,7 +30,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
-| M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule) and T3 (the inputs) done 27 Dec 2026. Before the first paid sale: Q-P1, Q-P2; T5 waits for the gateway's test keys |
+| M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs) and T2 (the rules) done 27 Dec 2026. Before the first paid sale: Q-P1, Q-P2; T5 waits for the gateway's test keys |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
 | M24 University pack | Not started | |
@@ -3434,3 +3434,28 @@ Done before T2: the rules of T2 take their types (an order's statuses, where a s
 - `npx vitest run lib/schemas/store.test.ts` → 91 passed; `lib/schemas/settings.test.ts` → 27 passed (the export changes nothing).
 - Broken on purpose, each restored, each failing one test: account numbers that need not match; an order placed without the tick; a fee of 100 %; a refund window that starts at 14 days; a report that may be of a sale.
 - `npx tsc --noEmit -p .`, `npx eslint` and `npx prettier --check` on the changed files: clean.
+
+### 2026-12-27 · M21/T2 · Claude Code
+
+**Created** — `lib/domain/store.ts` (`saleSource`, `feeBpsOf`, `ORDER_MOVES`, `OrderEvent`, `nextStatus`, `placedAs`, `financialYear`, `documentNumber`, `taxSplit`, `refundableUntil`, `canRefund`, `refundBy`, `RefundRefusal`, `needsReview`, `refundLine`, `needsCheck`, `resolveBy`, `storeMissing`, `accessUntil`), `lib/domain/store.test.ts`. Changed: `docs/milestones/M21-store.md` (§10.4: the arrows as `ORDER_MOVES`; §10.6: six months as 180 days, and what `refundBy` answers), this file.
+
+**Not done** — three rules of §10 that T2 names are written where they are first used, because alone they would be called by nothing but a test:
+- §10.9's rating sums are one update pipeline of the database: T13 runs its five vectors against MongoDB.
+- §10.12 (`learnerOf`) reads accounts and members: T20d (STO-22, Should).
+- §10.14 (`handAdded`) is a count of the database, not of a list in memory (a workspace may have a lakh of students): T20b runs its six rows against MongoDB and adds the pure part, how many more may be added.
+- From §10.7, `payableAt` is `refundableUntil` under another name, so there is one function; `bankFileRows` comes with the bank file (T12).
+
+**Assumptions**
+- `refundBy` answers why not rather than yes or no: each refusal has its own words on a screen (J6 steps 4 and 5, J7).
+- The system's refund (a course that filled up) has no limit but the gateway's.
+- A review is held for a web address by the endings `com`, `in`, `org`, `net`, `co`, `io`, `me`, `app`, `info`, `edu`, `xyz`, `link`, `ly`, `gg`, `tv`; §10.9 says "a known ending" and lists none.
+- What is missing is named in the superadmin's words, with the seller's and the grievance officer's fields told apart ("seller’s address", "grievance officer’s address"); §10.11 gives four of the names only.
+- The last moment of access is 23:59:59.999 in India; §10.13 prints it to the second.
+- A complaint about a sale is due at 23:59:00 in India.
+
+**Open questions** — none new.
+
+**Verification**
+- `npx vitest run lib/domain/store.test.ts` → 110 passed: every row of §10.3, §10.4 with its refusals, §10.5, §10.6, §10.9 (`needsCheck`), §10.10, §10.11 and §10.13.
+- Broken on purpose, each restored, each failing at least one test: the edge of the own-link window; a student of old counted for the marketplace; a fulfilled order paid again; a financial year that turns in January; the odd paisa to the State; a refund at the window's last instant; a started test returned; a refund by the workspace after the payout; a month of 30 days; the confirmation's date not asked; days counted from the hour of buying.
+- `npx tsc --noEmit -p .`, `npx eslint` and `npx prettier --check` on the two files: clean.
