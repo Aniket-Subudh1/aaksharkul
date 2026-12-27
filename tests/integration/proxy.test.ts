@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
+import { arrivalCookie, readArrival, sealArrival } from '@/lib/auth/arrival';
 import { proxy } from '@/proxy';
 
 // M19 T7b (§8.8): what the proxy does with each host. It reads no database.
@@ -7,31 +8,31 @@ import { proxy } from '@/proxy';
 const ADDRESS = 'asha.localhost:3000';
 const MAIN = 'localhost:3000';
 
-function call(host: string, path: string, signedIn = false) {
+async function call(host: string, path: string, signedIn = false) {
   return proxy(
     new NextRequest(`http://${host}${path}`, {
       headers: { host, ...(signedIn ? { cookie: 'lms_session=sealed' } : {}) },
     }),
   );
 }
-const redirectTo = (res: Response) => res.headers.get('location');
-const rewriteTo = (res: Response) => {
-  const to = res.headers.get('x-middleware-rewrite');
+const redirectTo = async (res: Promise<Response>) => (await res).headers.get('location');
+const rewriteTo = async (res: Promise<Response>) => {
+  const to = (await res).headers.get('x-middleware-rewrite');
   return to && `${new URL(to).pathname}${new URL(to).search}`;
 };
-const passes = (res: Response) => res.headers.get('x-middleware-next') === '1';
+const passes = async (res: Promise<Response>) => (await res).headers.get('x-middleware-next') === '1';
 
 describe('at a workspace’s address', () => {
-  it('shows its own sign-in for /login, keeping the step', () => {
-    expect(rewriteTo(call(ADDRESS, '/login?otp=abc&next=%2Ftests'))).toBe('/sign-in?otp=abc&next=%2Ftests');
+  it('shows its own sign-in for /login, keeping the step', async () => {
+    expect(await rewriteTo(call(ADDRESS, '/login?otp=abc&next=%2Ftests'))).toBe('/sign-in?otp=abc&next=%2Ftests');
   });
 
-  it('opens Home for / and for /learning', () => {
-    expect(redirectTo(call(ADDRESS, '/', true))).toBe(`http://${ADDRESS}/home`);
-    expect(redirectTo(call(ADDRESS, '/learning', true))).toBe(`http://${ADDRESS}/home`);
+  it('opens Home for / and for /learning', async () => {
+    expect(await redirectTo(call(ADDRESS, '/', true))).toBe(`http://${ADDRESS}/home`);
+    expect(await redirectTo(call(ADDRESS, '/learning', true))).toBe(`http://${ADDRESS}/home`);
   });
 
-  it('sends the main site’s own pages to the main site', () => {
+  it('sends the main site’s own pages to the main site', async () => {
     for (const path of [
       '/signup?next=%2Fx',
       '/forgot-password',
@@ -39,55 +40,103 @@ describe('at a workspace’s address', () => {
       '/switch?w=b',
       '/platform',
     ]) {
-      expect(redirectTo(call(ADDRESS, path))).toBe(`http://${MAIN}${path}`);
+      expect(await redirectTo(call(ADDRESS, path))).toBe(`http://${MAIN}${path}`);
     }
   });
 
-  it('drops ?w=, as the address names its workspace', () => {
-    expect(redirectTo(call(ADDRESS, '/courses?w=other&tab=2', true))).toBe(`http://${ADDRESS}/courses?tab=2`);
+  it('drops ?w=, as the address names its workspace', async () => {
+    expect(await redirectTo(call(ADDRESS, '/courses?w=other&tab=2', true))).toBe(`http://${ADDRESS}/courses?tab=2`);
   });
 
-  it('asks someone signed out to sign in here, coming back to the page', () => {
-    expect(redirectTo(call(ADDRESS, '/courses/1?tab=2'))).toBe(
+  it('asks someone signed out to sign in here, coming back to the page', async () => {
+    expect(await redirectTo(call(ADDRESS, '/courses/1?tab=2'))).toBe(
       `http://${ADDRESS}/login?next=${encodeURIComponent('/courses/1?tab=2')}`,
     );
-    expect(passes(call(ADDRESS, '/courses/1', true))).toBe(true);
+    expect(await passes(call(ADDRESS, '/courses/1', true))).toBe(true);
     for (const path of ['/t/abc', '/m/abc', '/v/abc', '/hop?next=%2Fhome', '/hop/finish?token=x', '/not-a-member']) {
-      expect(passes(call(ADDRESS, path))).toBe(true);
+      expect(await passes(call(ADDRESS, path))).toBe(true);
     }
     // The page a test is taken on is everyone's (M20c).
-    expect(passes(call(ADDRESS, '/take'))).toBe(true);
-    expect(passes(call(MAIN, '/take'))).toBe(true);
+    expect(await passes(call(ADDRESS, '/take'))).toBe(true);
+    expect(await passes(call(MAIN, '/take'))).toBe(true);
   });
 
-  it('shows the workspace’s building as the tab’s icon', () => {
-    expect(rewriteTo(call(ADDRESS, '/icon.png?abc'))).toBe('/api/address/icon');
-    expect(rewriteTo(call(ADDRESS, '/favicon.ico'))).toBe('/api/address/icon');
-    expect(passes(call(ADDRESS, '/art/tile-individual.webp'))).toBe(true);
-    expect(passes(call(ADDRESS, '/api/files/x'))).toBe(true);
+  it('shows the workspace’s building as the tab’s icon', async () => {
+    expect(await rewriteTo(call(ADDRESS, '/icon.png?abc'))).toBe('/api/address/icon');
+    expect(await rewriteTo(call(ADDRESS, '/favicon.ico'))).toBe('/api/address/icon');
+    expect(await passes(call(ADDRESS, '/art/tile-individual.webp'))).toBe(true);
+    expect(await passes(call(ADDRESS, '/api/files/x'))).toBe(true);
   });
 });
 
 describe('on the main site', () => {
-  it('has no address sign-in and no hop’s last steps', () => {
+  it('has no address sign-in and no hop’s last steps', async () => {
     for (const path of ['/sign-in', '/hop', '/hop/finish?token=x']) {
-      expect(redirectTo(call(MAIN, path))).toBe(`http://${MAIN}/login`);
+      expect(await redirectTo(call(MAIN, path))).toBe(`http://${MAIN}/login`);
     }
-    expect(passes(call(MAIN, '/hop/issue?to=asha', true))).toBe(true);
+    expect(await passes(call(MAIN, '/hop/issue?to=asha', true))).toBe(true);
   });
 
-  it('works as before: sign-in first, and ?w= through the switch', () => {
-    expect(redirectTo(call(MAIN, '/courses'))).toBe(`http://${MAIN}/login?next=%2Fcourses`);
-    expect(passes(call(MAIN, '/login'))).toBe(true);
-    expect(redirectTo(call(MAIN, '/courses?w=asha', true))).toBe(`http://${MAIN}/switch?w=asha&next=%2Fcourses`);
-    expect(rewriteTo(call(MAIN, '/icon.png'))).toBeNull();
+  it('works as before: sign-in first, and ?w= through the switch', async () => {
+    expect(await redirectTo(call(MAIN, '/courses'))).toBe(`http://${MAIN}/login?next=%2Fcourses`);
+    expect(await passes(call(MAIN, '/login'))).toBe(true);
+    expect(await redirectTo(call(MAIN, '/courses?w=asha', true))).toBe(`http://${MAIN}/switch?w=asha&next=%2Fcourses`);
+    expect(await rewriteTo(call(MAIN, '/icon.png'))).toBeNull();
   });
 });
 
 describe('on any other host', () => {
-  it('shows "This address is not in use" for its pages, and lets its files and API through', () => {
-    expect(rewriteTo(call('a.b.localhost:3000', '/home'))).toBe('/sign-in');
-    expect(rewriteTo(call('example.org', '/login'))).toBe('/sign-in');
-    expect(passes(call('127.0.0.1:3000', '/api/health'))).toBe(true);
+  it('shows "This address is not in use" for its pages, and lets its files and API through', async () => {
+    expect(await rewriteTo(call('a.b.localhost:3000', '/home'))).toBe('/sign-in');
+    expect(await rewriteTo(call('example.org', '/login'))).toBe('/sign-in');
+    expect(await passes(call('127.0.0.1:3000', '/api/health'))).toBe(true);
+  });
+});
+
+// M21 (STO-07): a marketplace card's link carries a sealed note of which workspace and when.
+describe('an arrival from the marketplace', () => {
+  const WS = 'a'.repeat(24);
+  const kept = (res: Awaited<ReturnType<typeof proxy>>) => res.cookies.get(arrivalCookie().name);
+
+  it('is kept in a cookie of the address and dropped from the page’s address', async () => {
+    const at = Date.now() - 5_000;
+    const note = await sealArrival(WS, at);
+    const res = await call(ADDRESS, `/c/physics-basics?m=${encodeURIComponent(note)}&x=1`);
+    expect(res.headers.get('location')).toBe(`http://${ADDRESS}/c/physics-basics?x=1`);
+    const cookie = kept(res);
+    expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'lax', path: '/', maxAge: 90 * 24 * 60 * 60 });
+    // The cookie is sealed anew, and reads back as that workspace at that time.
+    expect(cookie?.value).not.toBe(note);
+    expect(await readArrival(cookie?.value, WS)).toEqual(new Date(at));
+    expect(await readArrival(cookie?.value, 'b'.repeat(24))).toBeNull();
+  });
+
+  it('keeps nothing for a note that is forged, and still drops it', async () => {
+    const real = await sealArrival(WS, Date.now());
+    // One letter of the sealed part changed.
+    const altered = `${real.slice(0, 120)}${real[120] === 'A' ? 'B' : 'A'}${real.slice(121)}`;
+    for (const note of ['nonsense', '', altered]) {
+      const res = await call(ADDRESS, `/c/physics-basics?m=${encodeURIComponent(note)}`);
+      expect(res.headers.get('location')).toBe(`http://${ADDRESS}/c/physics-basics`);
+      expect(kept(res)).toBeUndefined();
+    }
+  });
+
+  it('reads nothing from a cookie that is missing, altered, or a link’s own note', async () => {
+    expect(await readArrival(undefined, WS)).toBeNull();
+    expect(await readArrival('nonsense', WS)).toBeNull();
+    // A note made for the link is good for an hour, as a link; it is not refused as a cookie within that hour.
+    expect(await readArrival(await sealArrival(WS, 1_700_000_000_000), WS)).toEqual(new Date(1_700_000_000_000));
+  });
+
+  it('fits a page’s address in what a sign-in may come back to', async () => {
+    const page = `/c/${'p'.repeat(60)}?m=${encodeURIComponent(await sealArrival(WS, Date.now()))}`;
+    expect(page.length).toBeLessThanOrEqual(500);
+  });
+
+  it('opens the marketplace signed out on the main site, and sends it there from an address', async () => {
+    expect(await passes(call(MAIN, '/explore'))).toBe(true);
+    expect(await passes(call(MAIN, '/explore/go/abc'))).toBe(true);
+    expect(await redirectTo(call(ADDRESS, '/explore?q=physics'))).toBe(`http://${MAIN}/explore?q=physics`);
   });
 });

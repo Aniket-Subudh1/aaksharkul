@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ORDER_STATUSES, PLATFORM_SETTINGS, type PlatformSettings } from '@/lib/schemas/store';
 import {
+  accessFrom,
   accessUntil,
+  couponEnd,
+  couponState,
   canRefund,
   documentNumber,
   feeBpsOf,
@@ -333,5 +336,61 @@ describe('accessUntil (STO-16)', () => {
     [{ kind: 'until', until: '2027-05-03' }, '2026-12-16T10:30:00', '2027-05-03T23:59:59.999'],
   ] as const)('%o bought %s IST → %s', (access, bought, until) => {
     expect(accessUntil(access, ist(bought))).toEqual(until === null ? null : ist(until));
+  });
+});
+
+describe('couponEnd and couponState (STO-07)', () => {
+  it('ends a coupon with the last millisecond of its day in India', () => {
+    // 31 Dec 2026 23:59:59.999 IST is 18:29:59.999 UTC.
+    expect(couponEnd('2026-12-31').toISOString()).toBe('2026-12-31T18:29:59.999Z');
+    expect(couponEnd('2027-02-28')).toEqual(ist('2027-02-28T23:59:59.999'));
+  });
+
+  const now = ist('2026-12-27T12:00:00');
+  const end = couponEnd('2026-12-27');
+  it.each([
+    ['no end and no limit', { active: true, uses: 0 }, 'running'],
+    ['no end and no limit, as stored', { active: true, uses: 4_000, endsAt: null, maxUses: null }, 'running'],
+    ['ended by hand', { active: false, uses: 0 }, 'ended'],
+    [
+      'ended by hand, though past its day and used up',
+      { active: false, uses: 9, maxUses: 9, endsAt: ist('2026-12-01T00:00:00') },
+      'ended',
+    ],
+    ['its last day is today', { active: true, uses: 0, endsAt: end }, 'running'],
+    ['its last moment is now', { active: true, uses: 0, endsAt: now }, 'running'],
+    [
+      'its last moment was a millisecond ago',
+      { active: true, uses: 0, endsAt: new Date(now.getTime() - 1) },
+      'expired',
+    ],
+    ['its last day was yesterday', { active: true, uses: 0, endsAt: couponEnd('2026-12-26') }, 'expired'],
+    ['99 of 100 used', { active: true, uses: 99, maxUses: 100 }, 'running'],
+    ['100 of 100 used', { active: true, uses: 100, maxUses: 100 }, 'used_up'],
+    ['101 of 100 used, two orders having been paid at once', { active: true, uses: 101, maxUses: 100 }, 'used_up'],
+    ['past its day and used up', { active: true, uses: 5, maxUses: 5, endsAt: couponEnd('2026-12-26') }, 'expired'],
+  ] as const)('%s → %s', (_name, coupon, state) => {
+    expect(couponState(coupon, now)).toBe(state);
+  });
+});
+
+describe('accessFrom', () => {
+  it.each([
+    [{ kind: 'always' }, { kind: 'always' }],
+    [{ kind: 'always', days: null, until: null }, { kind: 'always' }],
+    [
+      { kind: 'days', days: 365 },
+      { kind: 'days', days: 365 },
+    ],
+    [
+      { kind: 'days', days: 30, until: '2027-05-03' },
+      { kind: 'days', days: 30 },
+    ],
+    [
+      { kind: 'until', until: '2027-05-03' },
+      { kind: 'until', until: '2027-05-03' },
+    ],
+  ])('%o → %o', (stored, access) => {
+    expect(accessFrom(stored)).toEqual(access);
   });
 });

@@ -7,6 +7,7 @@ import { readLessonTree } from '@/lib/data/content';
 import { getStoreState } from '@/lib/data/platform-settings';
 import { db } from '@/lib/db';
 import { brandOf, type Brand } from '@/lib/domain/brand';
+import { accessFrom } from '@/lib/domain/store';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
 import { Membership } from '@/lib/models/membership';
@@ -219,15 +220,9 @@ async function readCoursePage(workspaceId: string, slug: string): Promise<Course
           .limit(20)
           .lean()
       : [];
-    const access: Access =
-      listing.access.kind === 'days'
-        ? { kind: 'days', days: listing.access.days ?? 1 }
-        : listing.access.kind === 'until'
-          ? { kind: 'until', until: listing.access.until ?? '' }
-          : { kind: 'always' };
     return {
       ...card(listing),
-      access,
+      access: accessFrom(listing.access),
       outline: (tree?.modules ?? []).flatMap((module) => {
         const lessons = tree?.lessons
           .filter((lesson) => lesson.moduleId === module.id && lesson.published && !lesson.hidden)
@@ -255,7 +250,7 @@ async function onSale(listingId: string) {
   if (!isValidObjectId(listingId)) return null;
   await db();
   return acrossWorkspaces(() =>
-    Listing.findOne({ _id: listingId, ...ON_SALE }, { workspaceId: 1, coverKey: 1 }).lean(),
+    Listing.findOne({ _id: listingId, ...ON_SALE }, { workspaceId: 1, coverKey: 1, slug: 1 }).lean(),
   );
 }
 
@@ -276,6 +271,17 @@ export async function listCourseReviews(
     ]);
     return { rows: reviews.map(review), total };
   });
+}
+
+// Where a marketplace card leads: the page on its workspace's own address. The address is the workspace's stored one,
+// never anything the request named.
+export async function marketLink(
+  listingId: string,
+): Promise<{ workspaceId: string; workspace: string; page: string } | null> {
+  const listing = await onSale(listingId);
+  if (!listing) return null;
+  const workspace = await Workspace.findOne({ _id: listing.workspaceId, status: 'active' }, { slug: 1 }).lean();
+  return workspace && { workspaceId: String(workspace._id), workspace: workspace.slug, page: listing.slug };
 }
 
 // The file behind a card's picture: the cover of a page on sale.

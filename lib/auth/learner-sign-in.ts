@@ -14,6 +14,7 @@ import { maskEmail } from '@/lib/domain/test-links';
 import { cleanLoginId } from '@/lib/domain/student-id';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
+import { Listing } from '@/lib/models/listing';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Otp } from '@/lib/models/otp';
@@ -147,8 +148,28 @@ async function opensJoinLink(workspaceId: string, next: string | undefined): Pro
   return Boolean(open) && Boolean(workspace) && moduleOn(effectiveModules(workspace?.modules ?? []), 'courses');
 }
 
+// M21 (STO-04, J2): a page on sale, of this workspace, as the page someone signs in to reach. Buying is how one joins,
+// so such a page lets a new person in also where only added people may join.
+export async function opensSalePage(workspaceId: string, next: string | undefined): Promise<boolean> {
+  const slug = /^\/c\/([a-z0-9]+(?:-[a-z0-9]+)*)(?:\/buy)?(?:\?.*)?$/.exec(next ?? '')?.[1];
+  if (!slug) return false;
+  const onSale = await withWorkspace(workspaceId, () =>
+    Listing.exists({ slug, status: 'published', workspaceActive: true }),
+  );
+  return onSale !== null;
+}
+
+// The hop's way in (J3): someone signed in on the main site who came for a page on sale, and is not of this workspace
+// yet, becomes one of its students. Someone paused or taken out there stays so.
+export async function joinForSale(workspaceId: string, userId: string, next: string): Promise<void> {
+  if (!(await opensSalePage(workspaceId, next))) return;
+  await withWorkspace(workspaceId, async () => {
+    if (!(await Membership.exists({ userId }))) await join(userId);
+  });
+}
+
 // The right code, then, in order (§8.9): a turned-off account is refused; someone suspended, or not added where only
-// added people may join (M20: unless they came by an open join link), is told so; someone new gives their name with the code (the try is given back meanwhile);
+// added people may join (M20: unless they came by an open join link; M21: or for a page on sale), is told so; someone new gives their name with the code (the try is given back meanwhile);
 // then the account is made or finished without a password, a student's membership is made where anyone may join, and
 // the caller signs the person in.
 export async function confirmCode(
@@ -190,7 +211,12 @@ export async function confirmCode(
   if (membership && accessOf(membership, new Date()) !== 'active') {
     throw await refuse(`${school.name} has paused your access. Ask them about it.`);
   }
-  if (!membership && school.joining === 'added' && !(await opensJoinLink(school.id, input.next))) {
+  if (
+    !membership &&
+    school.joining === 'added' &&
+    !(await opensJoinLink(school.id, input.next)) &&
+    !(await opensSalePage(school.id, input.next))
+  ) {
     throw await refuse(`You have not been added to ${school.name} yet. Ask them to add ${otp.email}.`);
   }
   if (account?.status !== 'active' && !input.name) {

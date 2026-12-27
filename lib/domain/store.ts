@@ -193,6 +193,13 @@ export function storeMissing(settings: PlatformSettings, paymentsConfigured: boo
   return needed.flatMap(([name, present]) => (present ? [] : [name]));
 }
 
+// An access as it is stored, read back as one of its three kinds.
+export function accessFrom(stored: { kind: string; days?: number | null; until?: string | null }): Access {
+  if (stored.kind === 'days') return { kind: 'days', days: stored.days ?? 1 };
+  if (stored.kind === 'until') return { kind: 'until', until: stored.until ?? '' };
+  return { kind: 'always' };
+}
+
 // STO-16: the last moment what was bought is open, or null for always. A number of days runs to the end of that
 // day in India, counted from the day of buying; `until` to the end of the day named.
 export function accessUntil(access: Access, paidAt: Date): Date | null {
@@ -202,4 +209,22 @@ export function accessUntil(access: Access, paidAt: Date): Date | null {
       ? istDateToDate(access.until).getTime()
       : istDateToDate(istDayKey(paidAt)).getTime() + access.days * DAY_MS;
   return new Date(day + DAY_MS - 1);
+}
+
+// STO-07: a coupon's last day runs to the end of that day in India.
+export function couponEnd(day: string): Date {
+  return new Date(istDateToDate(day).getTime() + DAY_MS - 1);
+}
+
+export type CouponState = 'running' | 'ended' | 'expired' | 'used_up';
+
+// A coupon gives its discount while it runs: not ended by hand, not past its last moment, and with a use left.
+export function couponState(
+  coupon: { active: boolean; endsAt?: Date | null; uses: number; maxUses?: number | null },
+  now: Date,
+): CouponState {
+  if (!coupon.active) return 'ended';
+  if (coupon.endsAt && coupon.endsAt.getTime() < now.getTime()) return 'expired';
+  if (typeof coupon.maxUses === 'number' && coupon.uses >= coupon.maxUses) return 'used_up';
+  return 'running';
 }

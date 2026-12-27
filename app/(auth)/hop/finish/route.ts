@@ -1,7 +1,8 @@
 import { cookies } from 'next/headers';
 import { workspaceUrl } from '@/lib/auth/address';
 import { hopCookie, openHop, spendHop } from '@/lib/auth/hop';
-import { requestHost } from '@/lib/auth/host';
+import { requestHost, schoolOf } from '@/lib/auth/host';
+import { joinForSale } from '@/lib/auth/learner-sign-in';
 import { sameSecret } from '@/lib/auth/otp';
 import { loadViewer, signInAt } from '@/lib/auth/session';
 import { env } from '@/lib/env';
@@ -18,13 +19,11 @@ export async function GET(request: Request): Promise<Response> {
   const held = jar.get(cookie.name)?.value;
   jar.set(cookie.name, '', { ...cookie.options, maxAge: 0 });
   const hop = await openHop(new URL(request.url).searchParams.get('token') ?? '');
-  const ok =
-    hop !== null &&
-    hop.slug === slug &&
-    held !== undefined &&
-    sameSecret(hop.state, held) &&
-    (await loadViewer(hop.uid, hop.sv, { slug })) !== null &&
-    (await spendHop(hop.jti));
+  const mine = hop !== null && hop.slug === slug && held !== undefined && sameSecret(hop.state, held);
+  // M21 (J3): whoever comes for a page on sale and is not of this workspace yet becomes one of its students.
+  const school = mine ? await schoolOf(slug) : null;
+  if (mine && school) await joinForSale(school.id, hop.uid, hop.next);
+  const ok = mine && (await loadViewer(hop.uid, hop.sv, { slug })) !== null && (await spendHop(hop.jti));
   if (!ok) return Response.redirect(workspaceUrl(slug, '/login'), 303);
   await signInAt({ id: hop.uid, sessionVersion: hop.sv }, { host: place.host, shared: false });
   return Response.redirect(workspaceUrl(slug, hop.next), 303);

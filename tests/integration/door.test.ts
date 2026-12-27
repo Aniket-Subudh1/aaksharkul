@@ -13,6 +13,7 @@ import { db } from '@/lib/db';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Listing } from '@/lib/models/listing';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Otp } from '@/lib/models/otp';
@@ -27,6 +28,7 @@ import {
   makeAssessment,
   makeOffering,
   makeUser,
+  newId,
   signInAs,
   signInAtAddress,
   TEST_WORKSPACE_ID,
@@ -322,6 +324,60 @@ describe('a student signs in with a code (J9)', () => {
     expect(
       await withWorkspace(closed.id, () => Membership.findOne({ userId: user?._id }, { roleIds: 1 }).lean()),
     ).toMatchObject({ roleIds: [student?._id] });
+  });
+
+  // M21 T8 (STO-04, J2): buying is how one joins. A page on sale brings a stranger in as a student; no other page does.
+  it('lets in a stranger who came for a page on sale where only people added may join', async () => {
+    const closed = await newSchool('Closed but selling');
+    await Workspace.updateOne({ _id: closed.id }, { $set: { joining: 'added' } });
+    const page = (slug: string, status: 'published' | 'draft' | 'removed' = 'published', workspaceActive = true) => ({
+      item: 'course' as const,
+      itemId: newId(),
+      slug,
+      title: slug,
+      pricing: 'paid' as const,
+      price: 49_900,
+      status,
+      workspaceActive,
+    });
+    await withWorkspace(closed.id, () =>
+      Listing.create([
+        page('on-sale'),
+        page('a-draft', 'draft'),
+        page('taken-off', 'removed'),
+        page('out-of-sight', 'published', false),
+      ]),
+    );
+    const comingFor = async (next: string) => {
+      const email = nextEmail();
+      atAddress(closed.slug);
+      const otpId = await ask(email, { next });
+      const answer = await confirmLearnerCode(form({ otpId, code: await codeOf(email), name: 'Riya', next }));
+      return { answer, email };
+    };
+    for (const next of [
+      '/c/a-draft/buy',
+      '/c/taken-off',
+      '/c/out-of-sight/buy',
+      '/c/nothing-here',
+      '/c/on-sale/reviews',
+      '/c/on-sale/buy/more',
+      '/x/c/on-sale',
+      '/courses',
+    ]) {
+      const { answer, email } = await comingFor(next);
+      expect(answer, next).toMatchObject({ code: 'FORBIDDEN' });
+      expect(await User.exists({ email }), next).toBeNull();
+    }
+    const student = await withWorkspace(closed.id, () => Role.findOne({ preset: 'student' }, { _id: 1 }).lean());
+    for (const next of ['/c/on-sale', '/c/on-sale/buy', '/c/on-sale/buy?coupon=LAUNCH20']) {
+      const { answer, email } = await comingFor(next);
+      expect(answer, next).toEqual({ ok: true, data: { next } });
+      const user = await User.findOne({ email }, { _id: 1 }).lean();
+      expect(
+        await withWorkspace(closed.id, () => Membership.findOne({ userId: user?._id }, { roleIds: 1 }).lean()),
+      ).toMatchObject({ roleIds: [student?._id] });
+    }
   });
 
   it('finishes an invited account without a password, under the name the person types', async () => {

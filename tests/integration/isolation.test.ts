@@ -12,11 +12,13 @@ import * as attainmentViews from '@/lib/data/attainment-views';
 import * as attempts from '@/lib/data/attempts';
 import * as audit from '@/lib/data/audit';
 import * as bank from '@/lib/data/bank';
+import * as checkout from '@/lib/data/checkout';
 import * as brand from '@/lib/data/brand';
 import * as classroom from '@/lib/data/classroom';
 import * as code from '@/lib/data/code';
 import * as completion from '@/lib/data/completion';
 import * as content from '@/lib/data/content';
+import * as coupons from '@/lib/data/coupons';
 import * as corrections from '@/lib/data/corrections';
 import * as courses from '@/lib/data/courses';
 import * as engagement from '@/lib/data/engagement';
@@ -41,6 +43,7 @@ import * as members from '@/lib/data/members';
 import * as notifications from '@/lib/data/notifications';
 import * as notifyModule from '@/lib/data/notify';
 import * as offerings from '@/lib/data/offerings';
+import * as orders from '@/lib/data/orders';
 import * as ownership from '@/lib/data/ownership';
 import * as papers from '@/lib/data/papers';
 import * as people from '@/lib/data/people';
@@ -66,13 +69,16 @@ import { db } from '@/lib/db';
 import { istDayKey } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
 import { Batch } from '@/lib/models/batch';
+import { Coupon } from '@/lib/models/coupon';
 import { Department } from '@/lib/models/department';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
+import { Listing } from '@/lib/models/listing';
 import { LiveSession } from '@/lib/models/live-session';
 import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
+import { Order } from '@/lib/models/order';
 import { Paper, type PaperDoc } from '@/lib/models/paper';
 import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
@@ -280,8 +286,50 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       computedAt: new Date(),
     });
     const sharedEnrollment = await Enrollment.findOne({ studentId: shared._id }, { _id: 1 }).lean();
+    // M21: each sells its course on a page of the same address, with a coupon of the same code, and has one paid order.
+    const listing = await Listing.create({
+      item: 'course',
+      itemId: course._id,
+      courseId: course._id,
+      offeringId: offering._id,
+      slug: 'same-page',
+      title: 'Same page',
+      pricing: 'paid',
+      price: 49_900,
+      status: 'published',
+      publishedAt: new Date(),
+    });
+    const coupon = await Coupon.create({ code: 'SAME20', percent: 20, createdBy: owner._id });
+    const order = await Order.create({
+      ref: `${name.toUpperCase().slice(0, 5)}-${String(run).slice(-5)}`,
+      listingId: listing._id,
+      item: 'course',
+      itemId: course._id,
+      offeringId: offering._id,
+      access: { kind: 'always' },
+      title: 'Same page',
+      buyerId: student._id,
+      learnerId: student._id,
+      buyer: { name: student.name, email: `buyer.${name}.${run}@example.test`, state: 'OD' },
+      source: 'link',
+      price: 49_900,
+      discount: 0,
+      amount: 49_900,
+      gstBps: 1_800,
+      feeBps: 500,
+      taxable: 42_288,
+      gst: 7_612,
+      fee: 2_114,
+      share: 40_174,
+      status: 'paid',
+      paidAt: new Date(),
+      consent: { terms: 1, refunds: 1, privacy: 1, at: new Date() },
+    });
     return {
       ...made,
+      listing,
+      coupon,
+      order,
       owner,
       teacher,
       student,
@@ -725,6 +773,26 @@ const TABLE: Record<string, Entry> = {
   'offerings.getOfferingStats': { a: () => offerings.getOfferingStats() },
   'offerings.listOfferings': { a: () => offerings.listOfferings(1, {}) },
   'offerings.assertUnlocked': { b: (c) => offerings.assertUnlocked(id(c.B.offering)) },
+  'checkout.pageOnSale': { a: () => checkout.pageOnSale('same-page') },
+  'checkout.opensAt': { skip: pure },
+  'checkout.refusalFor': {
+    skip: 'answers why a page already read in scope cannot be bought by one person (store-checkout.test.ts)',
+  },
+  'checkout.getCheckout': {
+    skip: 'public: the checkout of the page its address names, and only one on sale (store-checkout.test.ts)',
+  },
+  'coupons.listCoupons': { a: () => coupons.listCoupons(1) },
+  'coupons.findCoupon': {
+    a: (c) => coupons.findCoupon('SAME20', id(c.A.listing), new Date()),
+    b: (c) => coupons.findCoupon('SAME20', id(c.B.listing), new Date()),
+  },
+  'orders.createOrder': {
+    skip: 'places an order for a page and a buyer already read in scope (store-checkout.test.ts)',
+  },
+  'orders.gatewayOrderFor': {
+    b: (c) => orders.gatewayOrderFor({ id: id(c.B.order), ref: c.B.order.ref, amount: 49_900 }),
+  },
+  'orders.fulfilOrder': { b: (c) => orders.fulfilOrder(id(c.B.order), new Date()) },
   'listings.sellableFor': {
     a: async (c) => listings.sellableFor(await viewer(), { item: 'course', id: id(c.A.offering) }),
     b: async (c) => listings.sellableFor(await viewer(), { item: 'course', id: id(c.B.offering) }),
@@ -784,6 +852,9 @@ const TABLE: Record<string, Entry> = {
   },
   'store-public.listCourseReviews': {
     skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
+  },
+  'store-public.marketLink': {
+    skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-checkout.test.ts)',
   },
   'store-public.coverFor': {
     skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
@@ -953,11 +1024,13 @@ const MODULES: Record<string, Record<string, unknown>> = {
   audit,
   bank,
   brand,
+  checkout,
   classroom,
   code,
   completion,
   corrections,
   content,
+  coupons,
   courses,
   engagement,
   'engagement-views': engagementViews,
@@ -981,6 +1054,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   notifications,
   notify: notifyModule,
   offerings,
+  orders,
   ownership,
   papers,
   people,

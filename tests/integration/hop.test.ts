@@ -1,3 +1,4 @@
+import type { Types } from 'mongoose';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startAttempt, submitAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { GET as hopStart } from '@/app/(auth)/hop/route';
@@ -9,6 +10,7 @@ import { getViewer, requireViewer, session, setWorkspace, signIn } from '@/lib/a
 import { createToken } from '@/lib/auth/tokens';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
+import { Listing } from '@/lib/models/listing';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
 import { Submission } from '@/lib/models/submission';
@@ -90,6 +92,55 @@ async function hop(at: (host: string) => void, to: string, next = '/courses') {
 }
 
 describe('the hop (§8.10)', () => {
+  // M21 T8 (J3): signed in on the main site, a buyer reaches a page on sale signed in, as a new student of its
+  // workspace. Any other page there is still for its members only.
+  it('takes someone who is not a member to a page on sale, and to no other page', async () => {
+    const owner = await makeUser({ presets: ['owner'] });
+    const shop = await createWorkspaceFor({ id: String(owner._id), name: owner.name, email: owner.email }, 'Hop shop');
+    await withWorkspace(shop.id, () =>
+      Listing.create([
+        { itemId: newId(), slug: 'on-sale', title: 'On sale', price: 49_900, status: 'published' },
+        { itemId: newId(), slug: 'a-draft', title: 'A draft', price: 49_900 },
+      ]),
+    );
+    const mine = (userId: Types.ObjectId) =>
+      withWorkspace(shop.id, () => Membership.findOne({ userId }, { roleIds: 1, status: 1 }).lean());
+    const buyer = await makeUser({ presets: ['teacher'] });
+    const at = person();
+    await onMainSite(buyer, at);
+    for (const next of ['/courses', '/c/a-draft/buy', '/c/nothing-here']) {
+      const { issued } = await hop(at, shop.slug, next);
+      expect(pathOf(target(issued)), next).toBe(`/not-a-member?w=${shop.slug}`);
+      expect(await getViewer()).toBeNull();
+      expect(await mine(buyer._id)).toBeNull();
+      at(MAIN_HOST);
+    }
+    const { finished } = await hop(at, shop.slug, '/c/on-sale/buy');
+    expect(target(finished).href).toBe(`http://${addressHost(shop.slug)}/c/on-sale/buy`);
+    expect(await getViewer()).toMatchObject({ id: String(buyer._id), learner: true, workspace: { slug: shop.slug } });
+    const student = await withWorkspace(shop.id, () => Role.findOne({ preset: 'student' }, { _id: 1 }).lean());
+    expect(await mine(buyer._id)).toMatchObject({ roleIds: [student?._id], status: 'active' });
+
+    // Someone paused there is not let back in by a page on sale.
+    const paused = await makeUser({ presets: ['teacher'] });
+    await withWorkspace(shop.id, () =>
+      Membership.create({
+        userId: paused._id,
+        name: paused.name,
+        email: paused.email,
+        roleIds: student ? [student._id] : [],
+        addedBy: owner._id,
+        status: 'suspended',
+      }),
+    );
+    const theirs = person();
+    await onMainSite(paused, theirs);
+    const back = await hop(theirs, shop.slug, '/c/on-sale/buy');
+    expect(target(back.finished).href).toBe(`http://${addressHost(shop.slug)}/login`);
+    expect(await getViewer()).toBeNull();
+    expect(await mine(paused._id)).toMatchObject({ status: 'suspended' });
+  });
+
   it('signs someone of the main site in at the address, as a learner, with nothing typed', async () => {
     const teacher = await makeUser({ presets: ['teacher'] });
     const at = person();

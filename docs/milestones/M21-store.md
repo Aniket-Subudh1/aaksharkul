@@ -472,7 +472,7 @@ The ux check of M20 (`tests/e2e/ux.spec.ts`) gets every route above at 1366×768
 
 | Route | Caller | Auth | Answers |
 |---|---|---|---|
-| `GET /explore/go/[listingId]` | A card of the marketplace | none | Seals `{ ws, at }` for an hour and answers `302` to the page on the workspace's address with `?m=<seal>`, through the hop when the visitor is signed in. There `proxy.ts` keeps the seal in the cookie `aak_market` for the window of §10.3 and drops `m` from the address. Unknown or unpublished → `302` to `/explore` |
+| `GET /explore/go/[listingId]` | A card of the marketplace | none | Seals `{ ws, at }` for an hour and answers `302` to the page on the workspace's address with `?m=<seal>`, through the hop when the visitor is signed in. There `proxy.ts` opens the seal, keeps `{ ws, at }` sealed anew in the cookie `aak_market` (httpOnly, up to 90 days, the longest the window of §10.3 may be set to; the rule counts the days) and drops `m` from the address. Unknown or unpublished → `302` to `/explore` |
 | `POST /api/webhooks/payments` | The gateway | `X-Razorpay-Signature` | `200` for every verified event, handled or ignored; `401` for a bad signature; `500` only when the database write fails (the gateway retries) |
 | `GET /api/covers/[listingId]` | `<img>` on public pages | none | `302` to a presigned GET (600 s) with `Cache-Control: public, max-age=300` when the listing is published and its workspace active; else `404` |
 | `GET /api/previews/[lessonId]` | The preview player | none | `302` to a presigned GET of the lesson's 480p copy (or its file) when the lesson is published, marked `preview`, and its run is the run of a published listing of an active workspace; else `404`. M22 replaces it with its expiring HLS links |
@@ -510,10 +510,13 @@ The `public` cache profile is added to `next.config.ts`: `{ stale: 300, revalida
 | `sellableFor(viewer, { item, id })` | `lib/data/listings.ts` | record: a course by its run (`requireTeach`, which whoever runs courses also passes), a test on its own (`requireManage`), a series (`requireSeries`) | what a page is of: its ids, title, cover, and whether students can open it yet. Every selling action starts here |
 | `getSellingTab(offeringId)` | `lib/data/listings.ts` | `store.manage` + record (`requireTeach` or `courses.manage`) | listing, previews, link, 10 newest reviews (with its tab, T17) |
 | `setWorkspaceListings(workspaceId, active)` | same | called by M19's `platformSuspend`, `platformRestore`, `platformSetModules` and `platformSetKind` (a kind brings its own modules) | `updateMany` + the workspace's tag and the marketplace's; every page of a workspace carries its tag |
-| `getCheckout(workspaceSlug, courseSlug)` | `lib/data/checkout.ts` | public, live | live price, store state, the viewer's name, e-mail, phone and State to prefill, "already bought", run full |
-| `createOrder(input)` | `lib/data/orders.ts` | internal | computes every amount (§10.1–§10.3); inserts `created` (or, for an amount of 0, `paid` and then fulfils) |
+| `getCheckout(workspaceSlug, courseSlug)` | `lib/data/checkout.ts` | public, live | `{ state, workspace, page, gst, buyer, opens }`: the live price and the GST inside it, the viewer's name, e-mail, phone and State to prefill, and one state: `open`, `closed` (the store), `owned`, `ended` (its last day past), `full`. Not found unless the page is on sale |
+| `pageOnSale(slug)`, `refusalFor(page, learnerId, now)`, `opensAt(page)` | same | internal, inside the page's workspace | the page as the checkout and `placeOrder` read it; why this person cannot buy it now (`ended`, `owned` while it is still open to them, `full`); where the thing opens once theirs |
+| `marketLink(listingId)` | `lib/data/store-public.ts` | public | where a marketplace card leads: the workspace's own address and the page's, for a page on sale of an active workspace |
+| `createOrder(input)` | `lib/data/orders.ts` | internal | computes every amount (§10.1–§10.3); inserts `created` (or, for an amount of 0, `paid` and then fulfils). An order of the same buyer, learner, page, price and coupon that is still `created` and under 30 minutes old is answered instead of a second one |
+| `gatewayOrderFor(order)` | same | internal | the gateway's order for a `created` order, asked for once and kept (`gateway.orderId`): the gateway makes a second for a receipt it has seen (§9.3). A failure leaves the order waiting, and the next press of Pay asks again |
 | `markPaid(orderId, payment)` | same | internal | §10.4; conditional update from `created` or `failed` |
-| `fulfilOrder(orderId)` | same | internal | one transaction (§10.4); then the invoice job, the receipt and tags |
+| `fulfilOrder(orderId, now)` | same | internal | one transaction (§10.4); then the invoice job, the receipt and tags. Answers `fulfilled`, `full` (a course with no seat left: `problem: 'full'`, nothing given) or `unchanged` (not paid, already given, or marked for a person) |
 | `refundOrder(orderId, { by, reason })` | same | internal | §10.6; transaction, then the refund job |
 | `findOrderByGateway(gatewayOrderId)` | same | webhook | `acrossWorkspaces`, returns only `{ _id, workspaceId }` |
 | `listSales({ page, status, source })`, `getSale(ref)`, `getEarningsSummary()` | same | `store.sales` | live |
@@ -542,7 +545,7 @@ The `public` cache profile is added to `next.config.ts`: `{ stale: 300, revalida
 | (signing in) | M19's `sendLearnerCode`, `confirmLearnerCode`, `pinSignIn` | public, on the address | — | the checkout's first step is the address's own sign-in, with `next` the checkout page; for a page on sale it lets a new person in whatever `joining` says | as M19 §8.9 | — |
 | `saveBuyer` | `app/(public)/c/[slug]/buy/actions.ts` | `'account'` | `{ name, phone, state, sharePhone }` | writes them on the account, and `phoneShared` on the membership once there is one | VALIDATION | — |
 | `findLearner` | same | `'account'` | `{ listing, typed }` | STO-22, §10.12 | VALIDATION; RATE_LIMITED | — |
-| `checkCoupon` | same | public | `{ workspace, course, coupon }` | returns the new total | VALIDATION "This coupon is not valid for this course."; RATE_LIMITED | — |
+| `checkCoupon` | same | public | `{ workspace, course, coupon }` | returns `{ code, percent, discount, amount, gst }` | VALIDATION "This coupon is not valid for this course."; RATE_LIMITED | — |
 | `placeOrder` | same | `'account'`, on the address | `{ slug, coupon?, consent, learner? }` | refuses a suspended membership; `createOrder`; a paid order gets a gateway order and answers `{ next: '<main site>/pay/<seal>' }`, opened as a page load; an amount of 0 fulfils and answers the thing itself | CLOSED (store closed, run full, listing gone, its last day past); CONFLICT (already theirs; membership suspended); INTEGRATION | `order.created` |
 | `confirmPayment` | `app/(public)/pay/[ref]/actions.ts` | public: the sealed link names the order | `{ seal, paymentId, gatewayOrderId, signature }` | `verifyCheckout`; `getPayment`; `markPaid`; `fulfilOrder` inline | FORBIDDEN (signature); returns `{ state: 'fulfilled' \| 'confirming' }` | via `markPaid`, `fulfilOrder` |
 | `requestRefund` | `app/(app)/purchases/actions.ts` | `'account'` | `{ ref }` | §10.6 | CLOSED "The refund window ended on …" | `order.refund_requested` |
@@ -709,7 +712,7 @@ The arrival is remembered only in the learner's browser, for that address (`aak_
 | From | Event | To | Side effects |
 |---|---|---|---|
 | — | placed, amount > 0 | `created` | gateway order created after the insert; a failure there leaves `created` with no `gateway.orderId` and returns INTEGRATION |
-| — | placed, amount 0 | `paid` then `fulfilled` | no gateway, no invoice |
+| — | placed, amount 0 | `paid` then `fulfilled` | no gateway, no invoice, no line in the ledger (nothing was paid) |
 | `created`, `failed` | payment captured, amount and currency match | `paid` | `paidAt`, gateway payment id, method, fee, tax |
 | `created`, `failed` | payment captured, amount differs | `paid` with `problem: 'amount'` | not fulfilled; the superadmin refunds |
 | `created` | 3 days with no capture | `failed` | — |

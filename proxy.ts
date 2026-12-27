@@ -1,14 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { arrivalCookie, keepArrival } from '@/lib/auth/arrival';
 import { classifyHost, normalizeHost, sessionCookie } from '@/lib/domain/hosts';
 import { env } from '@/lib/env';
 
 // Pages anyone opens signed out: signing in and up, the hop (M19 T7b), a test's share link (TP-01), a course's join link
 // (M20), a certificate check (TP-12), a meeting's personal link (M03c T4), a student's move to another e-mail (M19 T8),
-// an owner keeping their workspace (T9), and the page a test at the edge is taken on (M20c).
+// an owner keeping their workspace (T9), the page a test at the edge is taken on (M20c), and the marketplace (M21).
 const OPEN =
-  /^\/(?:take|login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|t|j|v|m)(?:\/|$)/;
+  /^\/(?:take|login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|explore|t|j|v|m)(?:\/|$)/;
 // The main site's alone: someone at a workspace's address who opens one goes to the main site.
-const MAIN_ONLY = /^\/(?:signup|forgot-password|reset-password|switch|platform|keep|login\/code)(?:\/|$)/;
+const MAIN_ONLY = /^\/(?:signup|forgot-password|reset-password|switch|platform|keep|explore|login\/code)(?:\/|$)/;
 // The tab's icons, which at an address are the workspace's building.
 const ICONS = new Set(['/icon.png', '/favicon.ico']);
 // They read `w` themselves.
@@ -18,7 +19,7 @@ const OWN_W = new Set(['/switch', '/not-a-member']);
 // and sends what belongs to the main site there; any other host shows "This address is not in use" (J14) for its pages,
 // while its files and API pass (a health check may use an internal name; no session counts there). No database here:
 // whether an address's workspace exists is for the pages.
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { APP_URL, SITE_DOMAIN } = env();
   const host = normalizeHost(request.headers.get('x-forwarded-host')?.split(',')[0] ?? request.headers.get('host'));
   const kind = host && classifyHost(host, new URL(APP_URL).hostname, SITE_DOMAIN);
@@ -54,7 +55,7 @@ function onMainSite(request: NextRequest) {
   return NextResponse.next();
 }
 
-function atAddress(request: NextRequest) {
+async function atAddress(request: NextRequest) {
   const { pathname, search, searchParams } = request.nextUrl;
   if (ICONS.has(pathname)) return NextResponse.rewrite(new URL('/api/address/icon', request.url));
   if (/\.[a-z0-9]+$/i.test(pathname) || pathname.startsWith('/api/')) return NextResponse.next();
@@ -66,6 +67,18 @@ function atAddress(request: NextRequest) {
     return NextResponse.redirect(to);
   };
   if (MAIN_ONLY.test(pathname)) return NextResponse.redirect(new URL(`${pathname}${search}`, env().APP_URL));
+  // M21 (STO-07): a marketplace card's link says, sealed, that the marketplace brought this browser here. The address
+  // keeps that in a cookie of its own and drops it from the page's address.
+  const arrival = searchParams.get('m');
+  if (arrival !== null && request.method === 'GET') {
+    const rest = new URLSearchParams(searchParams);
+    rest.delete('m');
+    const on = here(rest.size ? `${pathname}?${rest}` : pathname);
+    const kept = await keepArrival(arrival);
+    const cookie = arrivalCookie();
+    if (kept) on.cookies.set(cookie.name, kept, cookie.options);
+    return on;
+  }
   if (pathname === '/' || pathname === '/learning') return here('/home');
   // The address already names its workspace: `?w=` is dropped.
   if (searchParams.has('w') && request.method === 'GET') {
