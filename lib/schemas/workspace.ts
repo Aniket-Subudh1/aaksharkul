@@ -159,6 +159,13 @@ export const SetModulesInput = z.object({
   'modules[]': z.preprocess(noneTicked, z.array(z.enum(MODULE_KEYS))),
 });
 export const WithReasonInput = z.object({ workspaceId: objectId, reason });
+// M21 (STO-17): suspending says what happens to the students who paid; from a report's window it settles that report.
+export const SuspendInput = z.object({
+  workspaceId: objectId,
+  reason,
+  students: z.enum(['keep', 'refund'], 'Choose what happens to its students.'),
+  complaintId: optionalId,
+});
 export const AskTransferInput = z.object({ workspaceId: objectId, email: Email, reason });
 export const KeepWorkspaceInput = z.object({ token: z.string().min(1).max(2_000) });
 export const TransferOwnershipInput = z.object({

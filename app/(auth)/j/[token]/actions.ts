@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { cacheTags } from '@/lib/cache-tags';
+import { hostSchool } from '@/lib/auth/host';
 import { byHand, handRoomFor } from '@/lib/data/hand-limit';
 import { getJoinLanding, JOIN_CLOSED } from '@/lib/data/join';
 import { db } from '@/lib/db';
@@ -34,6 +35,9 @@ export const joinCourse = action({ input: JoinCourse, can: 'account' }, async ({
   if (await Enrollment.exists({ offeringId, studentId: viewer.id, status: 'dropped' })) {
     throw new AppError('CLOSED', 'Your teacher took you out of this course. Ask them to add you again.');
   }
+  // M21 (STO-17): a suspended workspace whose students keep what they have gives nobody a new course.
+  const place = await hostSchool();
+  if (place?.school.studentsOnly) throw new AppError('CLOSED', `${place.school.name} is not taking new students now.`);
   // M21 (STO-19): someone who joins by the link counts as added by hand, and is told so in a learner's words.
   if (!(await handRoomFor([viewer.id])).fits) {
     throw new AppError('CLOSED', 'This course cannot take more students for now. Ask your teacher.');

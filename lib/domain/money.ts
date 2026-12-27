@@ -54,3 +54,8 @@ export function rupees(paise: number): string {
   const whole = Math.abs(paise);
   return `${paise < 0 ? '-' : ''}${Math.floor(whole / 100)}.${String(whole % 100).padStart(2, '0')}`;
 }
+
+// Several amounts of paise in one: what a list of orders or lines comes to.
+export function sumPaise(amounts: readonly number[]): number {
+  return amounts.reduce((total, amount) => total + amount, 0);
+}

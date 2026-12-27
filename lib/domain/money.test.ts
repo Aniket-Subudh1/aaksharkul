@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chargeable, couponDiscount, payoutTds, rupees, splitSale, toPaise, validPrice } from './money';
+import { sumPaise, chargeable, couponDiscount, payoutTds, rupees, splitSale, toPaise, validPrice } from './money';
 
 describe('splitSale (STO-08, D13)', () => {
   // amount, feeBps → taxable, gst, fee, share. Worked by hand in M21 §10.1.
@@ -123,5 +123,14 @@ describe('rupees', () => {
     [-5, '-0.05'],
   ])('%d paise → %s', (paise, expected) => {
     expect(rupees(paise)).toBe(expected);
+  });
+});
+
+describe('sumPaise', () => {
+  it('adds amounts of paise, a refund among them, and nothing to nothing', () => {
+    // 49,900 + 39,920 + 49,900 = 139,720; less a refund of 49,900: 89,820.
+    expect(sumPaise([49_900, 39_920, 49_900])).toBe(139_720);
+    expect(sumPaise([49_900, 39_920, 49_900, -49_900])).toBe(89_820);
+    expect(sumPaise([])).toBe(0);
   });
 });

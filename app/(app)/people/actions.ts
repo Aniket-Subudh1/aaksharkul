@@ -13,6 +13,7 @@ import { queueResetLink } from '@/lib/auth/tokens';
 import { addBeside, putInPlace, takeOut, whatTheyHold } from '@/lib/data/handover';
 import { addMembersByEmail, countNew, enqueueInvitations } from '@/lib/data/invitations';
 import { canTeach, presetRoles } from '@/lib/data/members';
+import { standingPurchase } from '@/lib/data/orders';
 import { passOwnership } from '@/lib/data/ownership';
 import { holdingOf, holdingOfViewer, mayActOn, roleOptions, schoolsOfDepartments } from '@/lib/data/people';
 import { giveIds, makeStudents, type GivenId } from '@/lib/data/student-ids';
@@ -23,7 +24,7 @@ import { covers, grantsOf, type Holding } from '@/lib/domain/permissions';
 import { parseIdLines } from '@/lib/domain/student-id';
 import { istDayKey } from '@/lib/domain/time';
 import { AppError, csvRejected } from '@/lib/errors';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatRupees } from '@/lib/format';
 import { Batch } from '@/lib/models/batch';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -426,6 +427,14 @@ export const removeMember = action({ input: RemoveMemberInput, can: 'members.man
   const { memberId } = input;
   await db();
   const member = await changeable(viewer, memberId);
+  // M21 (STO-17): a student who paid is refunded first; the refund takes them out of what they bought.
+  const paid = await standingPurchase([memberId]);
+  if (paid) {
+    throw new AppError(
+      'CONFLICT',
+      `${member.name} paid ${formatRupees(paid.amount)} for ${paid.title}. Refund it first.`,
+    );
+  }
   const heir = await heirFor(member, input, 'removed');
   await mongoose.connection.transaction(async (session) => {
     await Membership.deleteOne({ _id: member._id }, { session });

@@ -211,6 +211,10 @@ export async function confirmCode(
   if (membership && accessOf(membership, new Date()) !== 'active') {
     throw await refuse(`${school.name} has paused your access. Ask them about it.`);
   }
+  // M21 (STO-17): a suspended workspace whose students keep what they have takes nobody new, by any door.
+  if (!membership && school.studentsOnly) {
+    throw await refuse(`${school.name} is not taking new students now.`);
+  }
   if (
     !membership &&
     school.joining === 'added' &&

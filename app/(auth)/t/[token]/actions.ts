@@ -56,9 +56,12 @@ async function inLinkWorkspace<T>(token: string, work: (link: LinkRead) => Promi
   await db();
   const found = await acrossWorkspaces(() => TestLink.findOne({ token }, { workspaceId: 1 }).lean());
   if (!found) throw new AppError('NOT_FOUND', 'This link is not valid.');
-  if (!fromMobileApi.getStore() && (await hostSchool())?.school.id !== String(found.workspaceId)) {
+  const place = fromMobileApi.getStore() ? null : await hostSchool();
+  if (!fromMobileApi.getStore() && place?.school.id !== String(found.workspaceId)) {
     throw new AppError('NOT_FOUND', 'This link is not valid.');
   }
+  // M21 (STO-17): a suspended workspace whose students keep what they have lets nobody new in by a test's link.
+  if (place?.school.studentsOnly) throw new AppError('CLOSED', `${place.school.name} is not taking new students now.`);
   const modules = await modulesOf(String(found.workspaceId));
   return withWorkspace(String(found.workspaceId), async () => {
     const link = await findLink(token);

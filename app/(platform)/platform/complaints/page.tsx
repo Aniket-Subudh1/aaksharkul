@@ -1,36 +1,53 @@
+import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { connection } from 'next/server';
-import { ClockIcon } from '@phosphor-icons/react/ssr';
+import { ClockIcon, GavelIcon } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
-import { hideReview, publishReview, replyToComplaint, restoreReview } from './actions';
+import {
+  enterOrder,
+  hideLesson,
+  hideReview,
+  publishReview,
+  removeListing,
+  replyToComplaint,
+  restoreListing,
+  restoreReview,
+  settleReport,
+} from './actions';
 import { ActionForm, Field } from '@/components/action-form';
 import { StatTile } from '@/components/charts';
 import { Choice, FilterChoice } from '@/components/choice';
 import { ConsoleWindow, WindowForm } from '@/components/console-window';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
+import { FormDialog } from '@/components/form-dialog';
 import { Stars } from '@/components/review';
 import { TabNav } from '@/components/tab-nav';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   COMPLAINTS_PAGE,
   getComplaint,
   getComplaintFigures,
+  getReportTargets,
   listComplaints,
+  LISTINGS_PAGE,
   listReviewsToModerate,
   MODERATION_PAGE,
+  searchAllListings,
+  type AnyListing,
   type ComplaintDetail,
   type ComplaintRow,
   type ReviewToModerate,
 } from '@/lib/data/platform-store';
 import { actBy } from '@/lib/domain/store';
 import { cn } from '@/lib/cn';
-import { formatDate, formatDateTime, formatShortDate, initials } from '@/lib/format';
+import { formatDate, formatDateTime, formatRupees, formatShortDate, initials } from '@/lib/format';
 import { objectId, page as pageParam } from '@/lib/schemas/common';
 import {
   COMPLAINT_KINDS,
@@ -43,7 +60,9 @@ import {
 export const metadata: Metadata = { title: 'Complaints' };
 
 const Search = z.object({
-  tab: z.enum(['complaints', 'reviews']).catch('complaints'),
+  tab: z.enum(['complaints', 'reviews', 'courses']).catch('complaints'),
+  q: z.string().trim().max(80).optional().catch(undefined),
+  listing: objectId.optional().catch(undefined),
   page: pageParam.catch(1),
   show: z.enum(COMPLAINT_STATUSES).catch('open'),
   about: z.enum(COMPLAINT_KINDS).optional().catch(undefined),
@@ -54,7 +73,7 @@ const Search = z.object({
     .optional()
     .catch(undefined),
   review: objectId.optional().catch(undefined),
-  do: z.enum(['reply', 'hide']).optional().catch(undefined),
+  do: z.enum(['reply', 'hide', 'lesson', 'page', 'nothing', 'remove']).optional().catch(undefined),
 });
 
 const KIND: Record<ComplaintKind, string> = {
@@ -72,6 +91,7 @@ const REPORTED: Record<ReviewReport, string> = {
   off_topic: 'Not about the course',
   other: 'Something else',
 };
+const WORD = { course: 'course', test: 'test', series: 'test series' } as const;
 const count = new Intl.NumberFormat('en-IN');
 const plural = (n: number, one: string) => `${count.format(n)} ${one}${n === 1 ? '' : 's'}`;
 const left = (minutes: number) =>
@@ -110,31 +130,61 @@ export default async function ComplaintsPage({ searchParams }: PageProps<'/platf
   const { tab, page, show, about } = search;
   const hidden = search.hidden === '1';
   const now = new Date();
-  const [figures, complaints, reviews, open] = await Promise.all([
+  const [figures, complaints, reviews, open, listings] = await Promise.all([
     getComplaintFigures(now),
     tab === 'complaints' ? listComplaints({ show, kind: about, page }) : null,
     listReviewsToModerate(tab === 'reviews' ? page : 1, tab === 'reviews' && hidden),
     search.complaint ? getComplaint(search.complaint) : null,
+    tab === 'courses' ? searchAllListings(search.q, page) : null,
   ]);
   const review = tab === 'reviews' ? reviews.rows.find((row) => row.id === search.review) : undefined;
+  const listing = listings?.rows.find((row) => row.id === search.listing);
+  // A report that is still open can be acted on: the page it names, and that course's lessons.
+  const report = open && open.kind !== 'sale' && open.status === 'open' ? open : null;
+  const targets = report ? await getReportTargets(report.number) : null;
   const query: Record<string, string> =
     tab === 'reviews'
       ? { tab, ...(hidden && { hidden: '1' }) }
-      : { ...(show !== 'open' && { show }), ...(about && { about }) };
+      : tab === 'courses'
+        ? { tab, ...(search.q && { q: search.q }) }
+        : { ...(show !== 'open' && { show }), ...(about && { about }) };
   const at = (more: Record<string, string> = {}) => {
     const params = new URLSearchParams({ ...query, ...(page > 1 && { page: String(page) }), ...more });
     return params.size ? `/platform/complaints?${params}` : '/platform/complaints';
   };
   return (
     <>
-      <header className="px-1">
-        <h1 className="text-2xl font-semibold tracking-[-0.03em]">Complaints and reviews</h1>
-        <p className="text-muted-foreground text-sm max-sm:hidden">
-          The nearest deadline first. The law gives each kind of complaint its own time.
-        </p>
+      <header className="flex items-center justify-between gap-3 px-1">
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold tracking-[-0.03em] sm:text-2xl">Complaints and reports</h1>
+          <p className="text-muted-foreground text-sm max-sm:hidden">
+            The nearest deadline first. The law gives each kind its own time.
+          </p>
+        </div>
+        <FormDialog
+          trigger={
+            <Button className="shrink-0">
+              <GavelIcon aria-hidden="true" />
+              {/* On a phone the button is its picture, so the list under it stays within two screens (UX-22). */}
+              <span className="max-sm:sr-only">Enter an order</span>
+            </Button>
+          }
+          title="Enter an order"
+          description="An order of a court or the government. The law gives three hours from the moment you enter it."
+          action={enterOrder}
+          submitLabel="Enter order"
+          successMessage="Entered."
+        >
+          <Field name="page" label="The address it names" hint="A page, or a workspace’s whole address.">
+            <Input name="page" required maxLength={300} autoComplete="off" spellCheck={false} />
+          </Field>
+          <Field name="text" label="What it orders">
+            <Textarea name="text" required rows={4} maxLength={STORE_LIMITS.complaint} />
+          </Field>
+        </FormDialog>
       </header>
       <TabNav
-        open={tab === 'reviews' ? '/platform/complaints?tab=reviews' : '/platform/complaints'}
+        open={tab === 'complaints' ? '/platform/complaints' : `/platform/complaints?tab=${tab}`}
         tabs={[
           { href: '/platform/complaints', label: 'Complaints', count: figures.open },
           {
@@ -142,6 +192,7 @@ export default async function ComplaintsPage({ searchParams }: PageProps<'/platf
             label: 'Reviews',
             ...(!hidden && { count: reviews.total }),
           },
+          { href: '/platform/complaints?tab=courses', label: 'Courses' },
         ]}
       />
       {complaints ? (
@@ -264,6 +315,57 @@ export default async function ComplaintsPage({ searchParams }: PageProps<'/platf
             />
           </section>
         </>
+      ) : listings ? (
+        <section className="surface grid gap-3 p-3 sm:p-4">
+          <FilterForm
+            action="/platform/complaints"
+            submitLabel="Search"
+            search={{
+              name: 'q',
+              label: 'Search every page that sells',
+              placeholder: 'A course, a test or a series by its name',
+              defaultValue: search.q,
+            }}
+          >
+            <input type="hidden" name="tab" value="courses" />
+          </FilterForm>
+          <DataTable<AnyListing>
+            bare
+            cards
+            rows={listings.rows}
+            rowKey={(row) => row.id}
+            current={listing?.id}
+            empty={search.q ? 'No page that sells has those words in its name.' : 'Nothing is on sale yet.'}
+            columns={[
+              {
+                header: 'Page',
+                cell: (row) => (
+                  <span className="grid">
+                    <Link href={at({ listing: row.id })} scroll={false} className="font-semibold">
+                      {row.title}
+                    </Link>
+                    <span className="text-muted-foreground text-xs wrap-anywhere">/c/{row.slug}</span>
+                  </span>
+                ),
+                className: 'max-sm:col-span-2',
+              },
+              { header: 'Workspace', cell: (row) => row.workspace.name, className: 'max-sm:hidden' },
+              {
+                header: 'Price',
+                cell: (row) => (
+                  <span className="tabular-nums">{row.price === 0 ? 'Free' : formatRupees(row.price, true)}</span>
+                ),
+                className: 'text-right max-sm:text-left',
+              },
+              { header: 'Status', cell: (row) => <ListingBadge status={row.status} />, className: 'text-right' },
+            ]}
+            total={listings.total}
+            page={page}
+            pageSize={LISTINGS_PAGE}
+            query={query}
+            path="/platform/complaints"
+          />
+        </section>
       ) : (
         <section className="surface grid gap-3 p-3 sm:p-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -343,8 +445,89 @@ export default async function ComplaintsPage({ searchParams }: PageProps<'/platf
         </section>
       )}
       {open && (
-        <ConsoleWindow key={open.number} closeHref={at()} aside={<ComplaintAside complaint={open} now={now} />}>
-          {search.do === 'reply' ? (
+        <ConsoleWindow
+          key={open.number}
+          closeHref={at()}
+          aside={
+            <ComplaintAside complaint={open} now={now}>
+              {report && !search.do && (
+                <div className="mt-auto grid gap-2 [&_a]:h-10.5 pointer-coarse:[&_a]:h-11">
+                  {targets && targets.lessons.length > 0 && (
+                    <Button asChild className="bg-foreground text-background hover:bg-foreground/90 w-full">
+                      <Link href={at({ complaint: open.number, do: 'lesson' })} replace scroll={false}>
+                        Hide a lesson
+                      </Link>
+                    </Button>
+                  )}
+                  {targets && !targets.listing.removed && (
+                    <Button asChild variant="outline" className="bg-card w-full">
+                      <Link href={at({ complaint: open.number, do: 'page' })} replace scroll={false}>
+                        Take this page off sale
+                      </Link>
+                    </Button>
+                  )}
+                  {open.workspaceId && (
+                    <Button asChild variant="outline" className="bg-card w-full">
+                      <Link href={`/platform/workspaces?workspace=${open.workspaceId}&do=suspend&report=${open.id}`}>
+                        Close this workspace
+                      </Link>
+                    </Button>
+                  )}
+                  <Button asChild variant="outline" className="bg-card w-full">
+                    <Link href={at({ complaint: open.number, do: 'nothing' })} replace scroll={false}>
+                      Nothing is wrong
+                    </Link>
+                  </Button>
+                </div>
+              )}
+            </ComplaintAside>
+          }
+        >
+          {report && search.do === 'lesson' && targets ? (
+            <WindowForm
+              action={hideLesson}
+              back={at({ complaint: open.number })}
+              submitLabel="Hide this lesson"
+              submitVariant="destructive"
+            >
+              <StepHead
+                title="Hide a lesson"
+                line={`Of ${targets.listing.title}. Nobody is shown it, and its teacher cannot publish it again. The workspace’s owner is told why, and the report is settled.`}
+              />
+              <input type="hidden" name="complaintId" value={open.id} />
+              <Choice
+                name="lessonId"
+                label="Lesson"
+                options={targets.lessons.map((lesson) => ({ value: lesson.id, label: lesson.title }))}
+              />
+              <ReasonField />
+            </WindowForm>
+          ) : report && search.do === 'page' && targets ? (
+            <WindowForm
+              action={removeListing}
+              back={at({ complaint: open.number })}
+              submitLabel="Take off sale"
+              submitVariant="destructive"
+            >
+              <StepHead
+                title={`Take ${targets.listing.title} off sale`}
+                line="Whoever bought it keeps it. Nobody can buy it, and its workspace cannot put it back. The owner is told why, and the report is settled."
+              />
+              <input type="hidden" name="complaintId" value={open.id} />
+              <input type="hidden" name="listingId" value={targets.listing.id} />
+              <ReasonField />
+            </WindowForm>
+          ) : report && search.do === 'nothing' ? (
+            <WindowForm action={settleReport} back={at({ complaint: open.number })} submitLabel="Settle report">
+              <StepHead
+                title="Nothing is wrong"
+                line="The page stays as it is, and the report is settled with your reason."
+              />
+              <input type="hidden" name="complaintId" value={open.id} />
+              <input type="hidden" name="done" value="nothing" />
+              <ReasonField />
+            </WindowForm>
+          ) : search.do === 'reply' ? (
             <WindowForm action={replyToComplaint} back={at({ complaint: open.number })} submitLabel="Send reply">
               <header className="md:pr-11">
                 <h2 className="text-lg font-semibold tracking-[-0.02em]">Reply</h2>
@@ -391,6 +574,51 @@ export default async function ComplaintsPage({ searchParams }: PageProps<'/platf
           )}
         </ConsoleWindow>
       )}
+      {listing && (
+        <ConsoleWindow key={listing.id} closeHref={at()} aside={<ListingAside listing={listing} />}>
+          {search.do === 'remove' && listing.status !== 'removed' ? (
+            <WindowForm
+              action={removeListing}
+              back={at({ listing: listing.id })}
+              submitLabel="Remove from sale"
+              submitVariant="destructive"
+            >
+              <StepHead
+                title="Remove from sale"
+                line="Whoever bought it keeps it. Nobody can buy it, and its workspace cannot put it back. The owner is told why."
+              />
+              <input type="hidden" name="listingId" value={listing.id} />
+              <ReasonField />
+            </WindowForm>
+          ) : (
+            <>
+              <section className="grid gap-2 md:pr-11">
+                <h2 className="text-lg font-semibold tracking-[-0.02em]">How it stands</h2>
+                <p className="text-[0.9375rem]">
+                  {listing.removed
+                    ? `Taken off sale by us on ${formatDate(listing.removed.at)}: ${listing.removed.reason}`
+                    : listing.status === 'published'
+                      ? 'On sale. Anyone can open its page and buy it.'
+                      : 'Not on sale: its workspace has not published it.'}
+                </p>
+              </section>
+              <div className="mt-auto flex justify-end border-t pt-4">
+                {listing.status === 'removed' ? (
+                  <ActionForm action={restoreListing} submitLabel="Restore" successMessage="Put back as it stood.">
+                    <input type="hidden" name="listingId" value={listing.id} />
+                  </ActionForm>
+                ) : (
+                  <Button asChild variant="outline" className="text-destructive">
+                    <Link href={at({ listing: listing.id, do: 'remove' })} replace scroll={false}>
+                      Remove from sale
+                    </Link>
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+        </ConsoleWindow>
+      )}
     </>
   );
 }
@@ -409,7 +637,7 @@ function ReviewBadge({ review }: { review: ReviewToModerate }) {
   );
 }
 
-function ComplaintAside({ complaint, now }: { complaint: ComplaintDetail; now: Date }) {
+function ComplaintAside({ complaint, now, children }: { complaint: ComplaintDetail; now: Date; children?: ReactNode }) {
   const { state, minutes } = actBy(complaint.resolveBy, now);
   const settled = complaint.status === 'resolved';
   return (
@@ -452,6 +680,7 @@ function ComplaintAside({ complaint, now }: { complaint: ComplaintDetail; now: D
           )}
         </div>
       )}
+      {children}
     </aside>
   );
 }
@@ -597,5 +826,60 @@ function ReviewFacts({ review, hide }: { review: ReviewToModerate; hide: string 
         )}
       </div>
     </>
+  );
+}
+
+function StepHead({ title, line }: { title: string; line: string }) {
+  return (
+    <header className="md:pr-11">
+      <h2 className="text-lg font-semibold tracking-[-0.02em]">{title}</h2>
+      <p className="text-muted-foreground text-sm">{line}</p>
+    </header>
+  );
+}
+
+function ReasonField() {
+  return (
+    <Field name="reason" label="Your reason" hint="Kept in the workspace’s activity log, and told to its owner.">
+      <Textarea name="reason" rows={3} maxLength={STORE_LIMITS.reason} required />
+    </Field>
+  );
+}
+
+function ListingBadge({ status }: { status: AnyListing['status'] }) {
+  const [label, tone] =
+    status === 'published'
+      ? (['On sale', 'success'] as const)
+      : status === 'removed'
+        ? (['Taken off sale', 'danger'] as const)
+        : (['Not on sale', 'secondary'] as const);
+  return (
+    <Badge variant={tone} className="normal-case">
+      {label}
+    </Badge>
+  );
+}
+
+function ListingAside({ listing }: { listing: AnyListing }) {
+  return (
+    <aside className="bg-welcome flex shrink-0 flex-col gap-4 p-6 md:w-[21.5rem]">
+      <div className="grid gap-1.5">
+        <span className="[&>span]:bg-card mb-1 justify-self-start">
+          <ListingBadge status={listing.status} />
+        </span>
+        <p className="text-welcome-ink text-sm">
+          A {WORD[listing.item]} of {listing.workspace.name}
+        </p>
+        <DialogTitle className="text-[1.75rem] leading-[1.1] font-semibold tracking-[-0.04em] text-balance">
+          {listing.title}
+        </DialogTitle>
+        <p className="text-welcome-ink text-sm tabular-nums">
+          {listing.price === 0 ? 'Free' : formatRupees(listing.price, true)}
+        </p>
+      </div>
+      <p className="bg-card/60 rounded-2xl p-3 text-sm wrap-anywhere">
+        {listing.workspace.slug}/c/{listing.slug}
+      </p>
+    </aside>
   );
 }

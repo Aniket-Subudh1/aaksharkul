@@ -3,6 +3,7 @@ import { isValidObjectId, Types } from 'mongoose';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { handStanding } from '@/lib/data/hand-limit';
+import { standingPurchase } from '@/lib/data/orders';
 import { db } from '@/lib/db';
 import { accessOf, lastDayOf } from '@/lib/domain/membership';
 import { covers, grantsOf, roleLine, type Holding, type Scope } from '@/lib/domain/permissions';
@@ -182,6 +183,9 @@ export type MemberDetail = MemberRow & {
   courses: Named[];
   courseCount: number;
   self: boolean;
+  // M21 (STO-17): what they paid for here and still hold, for someone whose time here is paused: they are refunded,
+  // or let back in.
+  paidFor: string | null;
   // Whether the viewer may act on them (WSP-14).
   changeable: boolean;
 };
@@ -247,6 +251,7 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
     }),
     courseCount,
     self: userId === viewer.id,
+    paidFor: member.status === 'suspended' ? ((await standingPurchase([userId]))?.title ?? null) : null,
     changeable: changeable && !member.moved,
   };
 }

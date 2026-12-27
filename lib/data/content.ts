@@ -39,6 +39,8 @@ export type ContentLesson = {
   assessmentId: string | null;
   // M21 (STO-01): anyone may watch it on the course's page before buying.
   preview: boolean;
+  // M21 (STO-21): hidden by the platform after a report. It is a draft that cannot be published; its teacher sees so.
+  hidden: boolean;
   // Learner only: the viewer's own progress.
   progressPct: number;
   completed: boolean;
@@ -160,6 +162,7 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
         transcode: lesson.transcode,
         assessmentId: lesson.assessmentId,
         preview: lesson.preview,
+        hidden: lesson.hidden,
         progressPct: own?.progressPct ?? 0,
         completed: Boolean(own?.completedAt),
       };

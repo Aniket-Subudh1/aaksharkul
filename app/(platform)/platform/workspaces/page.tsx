@@ -20,7 +20,7 @@ import { NewWorkspace } from '../new-workspace';
 import { KIND_NAME, WorkspaceRows } from '../workspace-rows';
 import { ActionForm, Field } from '@/components/action-form';
 import { AreaChart, DayCalendar, ProgressRing } from '@/components/charts';
-import { FilterChoice } from '@/components/choice';
+import { Choice, FilterChoice } from '@/components/choice';
 import { ConsoleWindow, WindowForm } from '@/components/console-window';
 import { EmptyState, PageNav } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
@@ -39,8 +39,8 @@ import { getWorkspace, listWorkspaces, type WorkspaceDetail } from '@/lib/data/p
 import { calendarGrid, heatScaled, niceTicks } from '@/lib/domain/activity';
 import { istDayKey } from '@/lib/domain/time';
 import { cn } from '@/lib/cn';
-import { formatDate, initials } from '@/lib/format';
-import { page as pageParam, pageSize } from '@/lib/schemas/common';
+import { formatDate, formatRupees, initials } from '@/lib/format';
+import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 import { KIND_MODULES, MODULE_KEYS, MODULE_NAMES, WORKSPACE_KINDS, type ModuleKey } from '@/lib/schemas/modules';
 import { WORKSPACE_LIMITS, WORKSPACE_STATUSES } from '@/lib/schemas/workspace';
 
@@ -56,6 +56,8 @@ const Search = z.object({
   status: z.enum(WORKSPACE_STATUSES).optional().catch(undefined),
   workspace: z.string().max(40).optional().catch(undefined),
   do: z.enum(STEPS).optional().catch(undefined),
+  // M21: the report this workspace is being closed for, which suspending then settles.
+  report: objectId.optional().catch(undefined),
 });
 
 const count = new Intl.NumberFormat('en-IN');
@@ -167,7 +169,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
           aside={<Aside w={open} at={search.do ? null : (step) => at(open.id, step)} />}
         >
           {search.do ? (
-            <StepForm w={open} step={search.do} back={at(open.id)} now={now} />
+            <StepForm w={open} step={search.do} back={at(open.id)} now={now} report={search.report} />
           ) : (
             <Details w={open} at={(step) => at(open.id, step)} now={now} />
           )}
@@ -439,7 +441,19 @@ function TransferWaiting({ w, now }: { w: WorkspaceDetail; now: number }) {
   );
 }
 
-function StepForm({ w, step, back, now }: { w: WorkspaceDetail; step: Step; back: string; now: number }) {
+function StepForm({
+  w,
+  step,
+  back,
+  now,
+  report,
+}: {
+  w: WorkspaceDetail;
+  step: Step;
+  back: string;
+  now: number;
+  report?: string;
+}) {
   const ref = <input type="hidden" name="workspaceId" value={w.id} />;
   const reason = (hint: string, placeholder?: string) => (
     <Field name="reason" label="Reason" hint={hint}>
@@ -556,7 +570,31 @@ function StepForm({ w, step, back, now }: { w: WorkspaceDetail; step: Step; back
           )}
           <WindowForm action={platformSuspend} back={back} submitLabel="Suspend workspace" submitVariant="destructive">
             {ref}
+            {report && <input type="hidden" name="complaintId" value={report} />}
+            <p className="bg-brand-soft rounded-xl px-4 py-3 text-[0.9375rem]">
+              {w.paid.orders === 0
+                ? 'Nobody here holds anything they paid for in the last six months.'
+                : `Its students hold ${plural(w.paid.orders, 'order')}, ${formatRupees(w.paid.amount, true)}, paid for in the last six months and still running.`}
+              {w.paid.older > 0 && ` ${plural(w.paid.older, 'older order')} would be for you to look at.`}
+            </p>
             {reason('Kept in the activity log. Its people are not shown it.')}
+            <Choice
+              name="students"
+              label="What about its students?"
+              defaultValue="keep"
+              options={[
+                {
+                  value: 'keep',
+                  label: 'They keep what they have',
+                  detail: 'Students still sign in and learn. Nobody new joins, nothing is sold, staff cannot work.',
+                },
+                {
+                  value: 'refund',
+                  label: 'Refund them',
+                  detail: 'The address closes, and every running order of the last six months is given back.',
+                },
+              ]}
+            />
           </WindowForm>
         </>
       );

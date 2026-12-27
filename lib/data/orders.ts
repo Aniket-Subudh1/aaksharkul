@@ -7,7 +7,7 @@ import type { OnSale } from '@/lib/data/checkout';
 import { readPlatformSetting } from '@/lib/data/platform-rules';
 import { hideReviewOf } from '@/lib/data/ratings';
 import { db } from '@/lib/db';
-import { chargeable, couponDiscount, GST_BPS, splitSale } from '@/lib/domain/money';
+import { chargeable, couponDiscount, GST_BPS, splitSale, sumPaise } from '@/lib/domain/money';
 import {
   accessFrom,
   accessUntil,
@@ -437,6 +437,66 @@ async function testStarted(order: {
       ? ((await TestSeries.findById(order.itemId, { testIds: 1 }).lean())?.testIds ?? [])
       : [order.itemId];
   return (await Submission.exists({ assessmentId: { $in: tests }, studentId: order.learnerId })) !== null;
+}
+
+// STO-17 (§8.7): what one of these students paid for here and still holds, for whoever would take them out of the
+// workspace, or (with `offeringId`) of that course. Null when nothing stands in the way: nothing was paid for, it was
+// free, it was given back, or its time is over. Whoever paid is refunded first; a refund takes them out by itself.
+export async function standingPurchase(
+  learnerIds: readonly (string | mongoose.Types.ObjectId)[],
+  offeringId?: string,
+): Promise<{ learnerId: string; title: string; amount: number } | null> {
+  if (learnerIds.length === 0) return null;
+  await db();
+  const orders = await Order.find(
+    { learnerId: { $in: learnerIds }, status: 'fulfilled', amount: { $gt: 0 }, ...(offeringId && { offeringId }) },
+    { learnerId: 1, title: 1, amount: 1, access: 1, paidAt: 1, createdAt: 1 },
+  )
+    .sort({ _id: -1 })
+    .limit(200)
+    .lean();
+  const now = Date.now();
+  const held = orders.find((order) => {
+    const until = accessUntil(accessFrom(order.access), order.paidAt ?? order.createdAt);
+    return until === null || until.getTime() > now;
+  });
+  return held ? { learnerId: String(held.learnerId), title: held.title, amount: held.amount } : null;
+}
+
+const SIX_MONTHS_MS = 183 * 86_400_000;
+
+// STO-17 (§8.7): the paid orders of the workspace that still stand and whose access still runs, of the last six
+// months, which the gateway can still give back: at most `limit` of them, the oldest first, with how many older ones
+// stand beside them for a person to look at.
+export async function runningOrders(
+  now: Date,
+  limit: number,
+): Promise<{ orders: { id: string }[]; amount: number; older: number }> {
+  await db();
+  const standing = { status: 'fulfilled' as const, amount: { $gt: 0 } };
+  const since = new Date(now.getTime() - SIX_MONTHS_MS);
+  const runs = (order: {
+    access: { kind: string; days?: number | null; until?: string | null };
+    paidAt?: Date | null;
+  }) => {
+    const until = order.paidAt ? accessUntil(accessFrom(order.access), order.paidAt) : null;
+    return until === null || until.getTime() > now.getTime();
+  };
+  const [recent, old] = await Promise.all([
+    Order.find({ ...standing, paidAt: { $gte: since } }, { amount: 1, access: 1, paidAt: 1 })
+      .sort({ _id: 1 })
+      .limit(limit)
+      .lean(),
+    Order.find({ ...standing, paidAt: { $lt: since } }, { access: 1, paidAt: 1 })
+      .limit(1_000)
+      .lean(),
+  ]);
+  const running = recent.filter(runs);
+  return {
+    orders: running.map((order) => ({ id: String(order._id) })),
+    amount: sumPaise(running.map((order) => order.amount)),
+    older: old.filter(runs).length,
+  };
 }
 
 // What the learner's own request for a refund would be answered now, for the page that offers it: when the window

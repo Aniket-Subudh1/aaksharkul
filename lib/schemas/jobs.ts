@@ -41,6 +41,7 @@ export const JOB_NAMES = {
     'storePayouts',
     'courseCertificate',
     'accessNotice',
+    'refundWorkspace',
   ],
 } as const;
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES][number];
@@ -197,6 +198,10 @@ export type StoreFulfilJob = z.infer<typeof StoreFulfilJob>;
 // `compute/storeSweep` (M21, STO-05): every quarter hour, the orders a confirmation never reached.
 export const StoreSweepJob = z.object({});
 export type StoreSweepJob = z.infer<typeof StoreSweepJob>;
+// `compute/refundWorkspace` (M21, STO-17): a suspended workspace's running orders of six months, refunded fifty at a
+// time, each run asking for the next until none is left.
+export const RefundWorkspaceJob = z.object({ actorId: objectId, reason: z.string().min(1).max(500) });
+export type RefundWorkspaceJob = z.infer<typeof RefundWorkspaceJob>;
 // `compute/accessNotice` (M21, STO-16): each morning, tells whoever's paid access closes within a week, once.
 export const AccessNoticeJob = z.object({});
 export type AccessNoticeJob = z.infer<typeof AccessNoticeJob>;

@@ -599,7 +599,7 @@ function LessonRow({
     <>
       <span className="line-clamp-2 text-[0.9375rem] leading-snug font-medium">{lesson.title}</span>
       <span className="text-muted-foreground text-[0.8125rem]">
-        {!lesson.published && <span className="sm:hidden">Draft · </span>}
+        {!lesson.published && <span className="sm:hidden">{lesson.hidden ? 'Hidden by Aaksharkul' : 'Draft'} · </span>}
         {working ? 'Getting it ready for phones' : meta(lesson)}
         {seen && lesson.published && seen.opened > 0 && ` · ${seen.opened} opened, ${seen.done} finished`}
       </span>
@@ -619,8 +619,12 @@ function LessonRow({
       ) : (
         <div className="grid min-w-0 flex-1">{text}</div>
       )}
-      <Badge variant={lesson.published ? 'success' : 'secondary'} className="max-sm:hidden">
-        {lesson.published ? 'Published' : 'Draft'}
+      {/* M21 (STO-21): a lesson the platform hid after a report; publishing it says why. */}
+      <Badge
+        variant={lesson.published ? 'success' : lesson.hidden ? 'danger' : 'secondary'}
+        className="normal-case max-sm:hidden"
+      >
+        {lesson.published ? 'Published' : lesson.hidden ? 'Hidden by Aaksharkul' : 'Draft'}
       </Badge>
       {canTeach && (
         <span className="flex shrink-0 items-center gap-0.5">

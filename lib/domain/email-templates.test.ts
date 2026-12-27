@@ -13,6 +13,8 @@ import {
   meetingEmail,
   payoutPaidEmail,
   receiptEmail,
+  reportReceivedEmail,
+  takenDownEmail,
   refundDeclinedEmail,
   refundEmail,
   resetEmail,
@@ -483,6 +485,47 @@ describe('testGivenEmail (M20b)', () => {
     expect(mail.html).toContain('Riya &#60;Das&#62;');
     expect(mail.html).not.toContain('<Das>');
     expect(mail.html).toContain('href="http://localhost:3000/legal/contact"');
+  });
+
+  it('tells the superadmin of a report with its time, and the owner what was taken out of sight and why', () => {
+    const report = reportReceivedEmail({
+      to: 'owner@example.org',
+      name: 'Aniket',
+      number: 'RPT-4HXQ2-M7KDW',
+      kind: 'a private picture',
+      page: '/c/physics-basics',
+      school: 'Asha’s <Physics> Classes',
+      by: '27 Dec 2026, 11:10 AM',
+      text: 'It shows me.\nI did not agree.',
+      link: 'http://localhost:3000/platform/complaints?complaint=RPT-4HXQ2-M7KDW',
+    });
+    expect(report.subject).toBe('Report RPT-4HXQ2-M7KDW: act by 27 Dec 2026, 11:10 AM');
+    expect(report.text).toContain('was reported: a private picture. Act on it by 27 Dec 2026, 11:10 AM.');
+    expect(report.text).toContain('What was written:\nIt shows me.\nI did not agree.');
+    expect(report.html).toContain('It shows me.<br>I did not agree.');
+    expect(report.html).not.toContain('<Physics>');
+    expect(report.html).toContain('href="http://localhost:3000/platform/complaints?complaint=RPT-4HXQ2-M7KDW"');
+
+    const told = { to: 'asha@example.org', name: 'Asha', school: 'Asha’s Classes', title: 'What is <motion>?' };
+    const lesson = takenDownEmail({
+      ...told,
+      what: 'lesson',
+      reason: 'It shows a private photograph.',
+      link: 'http://localhost:3000/legal/contact',
+    });
+    expect(lesson.subject).toBe('A lesson was hidden: What is <motion>?');
+    expect(lesson.text).toContain('We have hidden the lesson “What is <motion>?” in Asha’s Classes.');
+    expect(lesson.text).toContain('Why: It shows a private photograph.');
+    expect(lesson.text).toContain('write to us and say why');
+    expect(lesson.html).not.toContain('<motion>');
+    const page = takenDownEmail({
+      ...told,
+      what: 'page',
+      reason: 'Copied.',
+      link: 'http://localhost:3000/legal/contact',
+    });
+    expect(page.subject).toBe('Taken off sale: What is <motion>?');
+    expect(page.text).toContain('off sale. Its students keep what they bought.');
   });
 
   it('sends the answer to a complaint, saying whether it is closed', () => {

@@ -1095,6 +1095,62 @@ export function complaintReceivedEmail(mail: Recipient & { number: string; by: s
   };
 }
 
+// M21 (STO-21, J13): a report of a page, to the superadmin at once, for the kinds the law counts in hours. `by` is
+// already in words.
+export function reportReceivedEmail(
+  mail: Recipient & { number: string; kind: string; page: string; school: string; by: string; text: string },
+): MailSend {
+  const said = `A page of ${mail.school} was reported: ${mail.kind}. Act on it by ${mail.by}.`;
+  return {
+    to: mail.to,
+    subject: `Report ${mail.number}: act by ${mail.by}`,
+    text: `Hello ${mail.name},\n\n${said}\n\nPage: ${mail.page}\n\nWhat was written:\n${mail.text}\n\nOpen it: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Report',
+      heading: `Act by ${mail.by}`,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        facts([
+          ['Number', mail.number],
+          ['Page', mail.page],
+          ['What was written', mail.text],
+        ]) +
+        button('Open the report', mail.link),
+    }),
+  };
+}
+
+// M21 (STO-21, §8.7): the workspace's owner is told what the platform took out of sight, why, and how to answer.
+export function takenDownEmail(
+  mail: Recipient & { school: string; what: 'lesson' | 'page'; title: string; reason: string },
+): MailSend {
+  const said =
+    mail.what === 'lesson'
+      ? `We have hidden the lesson “${mail.title}” in ${mail.school}. Nobody is shown it now. Everything else is as it was.`
+      : `We have taken “${mail.title}” of ${mail.school} off sale. Its students keep what they bought. Everything else is as it was.`;
+  const after = 'If this is not right, write to us and say why. We look at every answer.';
+  return {
+    to: mail.to,
+    subject: mail.what === 'lesson' ? `A lesson was hidden: ${mail.title}` : `Taken off sale: ${mail.title}`,
+    text: `Hello ${mail.name},\n\n${said}\n\nWhy: ${mail.reason}\n\n${after}\n${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Aaksharkul support',
+      heading: mail.what === 'lesson' ? 'A lesson was hidden' : 'A page was taken off sale',
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        facts([['Why', mail.reason]]) +
+        paragraph(after) +
+        button('Write to us', mail.link),
+    }),
+  };
+}
+
 // M21 (J12): the superadmin's answer to a complaint or a report, to whoever made it. `settled` says whether this
 // answer closes it or more follows.
 export function complaintReplyEmail(mail: Recipient & { number: string; reply: string; settled: boolean }): MailSend {

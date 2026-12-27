@@ -14,6 +14,7 @@ import { getCourseChecklist } from '@/lib/data/classroom';
 import { addMembersByEmail } from '@/lib/data/invitations';
 import { assertHandRoom, byHand } from '@/lib/data/hand-limit';
 import { presetRoles, rolesGranting } from '@/lib/data/members';
+import { standingPurchase } from '@/lib/data/orders';
 import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
 import { formatCsvErrors, parseEnrollmentCsv, type CsvError } from '@/lib/domain/csv';
@@ -21,6 +22,7 @@ import { activeOn } from '@/lib/domain/membership';
 import { parseKey } from '@/lib/domain/uploads';
 import { wordsFor } from '@/lib/domain/words';
 import { AppError, csvRejected } from '@/lib/errors';
+import { formatRupees } from '@/lib/format';
 import { deleteObjects } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -387,6 +389,17 @@ async function requireUnlocked(offeringId: string) {
 // M20 (SMP-13): a run is named for the workspace's kind: a course, a batch or a class.
 const runWord = (viewer: Viewer) => wordsFor(viewer.workspace?.kind ?? 'university').run;
 
+// M21 (STO-17, §8.7): whoever paid for a course is not taken out of it before a refund.
+async function refundFirst(studentIds: readonly Types.ObjectId[], offeringId: string): Promise<void> {
+  const paid = await standingPurchase(studentIds, offeringId);
+  if (!paid) return;
+  const member = await Membership.findOne({ userId: paid.learnerId }, { name: 1 }).lean();
+  throw new AppError(
+    'CONFLICT',
+    `${member?.name ?? 'This student'} paid ${formatRupees(paid.amount)} for ${paid.title}. Refund it first.`,
+  );
+}
+
 const full = (viewer: Viewer) =>
   new AppError(
     'CONFLICT',
@@ -457,6 +470,7 @@ export const changeEnrollments = action(
     const fresh = parsed.rows.filter((r) => r.action === 'add' && !status.has(String(studentIds.get(r.rollNo)))).length;
     if (fresh > 0 && (await Enrollment.countDocuments({ offeringId })) + fresh > MAX_ENROLLMENTS) throw full(viewer);
     await assertHandRoom(joining);
+    await refundFirst(dropped, offeringId);
 
     if (ops.length > 0) {
       await mongoose.connection.transaction(async (session) => {
@@ -539,6 +553,8 @@ export const setEnrollmentStatus = action(
     const student = await Membership.findOne({ userId: enrolment.studentId }, { rollNo: 1 }).lean();
     // M21 (STO-19): taken back by their teacher, a student is added by hand, whatever brought them the first time.
     if (status === 'active') await assertHandRoom([enrolment.studentId]);
+    // M21 (STO-17): a student who paid for this course is refunded first; the refund takes them out.
+    if (status === 'dropped') await refundFirst([enrolment.studentId], offeringId);
     await mongoose.connection.transaction(async (session) => {
       await Enrollment.updateOne(
         { _id: enrollmentId, status: enrolment.status },

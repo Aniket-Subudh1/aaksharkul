@@ -473,8 +473,18 @@ export const setLessonPublished = action(
   async ({ offeringId, lessonId, published }, viewer) => {
     await requireBuilder(viewer, offeringId);
     await db();
-    const lesson = await Lesson.findOne({ _id: lessonId, offeringId }, { kind: 1, assessmentId: 1 }).lean();
+    const lesson = await Lesson.findOne(
+      { _id: lessonId, offeringId },
+      { kind: 1, assessmentId: 1, hiddenByPlatform: 1 },
+    ).lean();
     if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
+    // M21 (STO-21): a lesson the platform hid after a report stays out of sight until the platform puts it back.
+    if (published && lesson.hiddenByPlatform) {
+      throw new AppError(
+        'CONFLICT',
+        `We hid this lesson after a report: ${lesson.hiddenByPlatform.reason} Write to us if that is not right.`,
+      );
+    }
     // M20 (SMP-07): a quiz step goes out with its quiz, checked as the Assessments tab checks it; it never comes back.
     if (lesson.kind === 'quiz') {
       const quiz = await Assessment.findById(lesson.assessmentId).lean();

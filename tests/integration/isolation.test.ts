@@ -50,6 +50,7 @@ import * as papers from '@/lib/data/papers';
 import * as payouts from '@/lib/data/payouts';
 import * as handLimit from '@/lib/data/hand-limit';
 import * as people from '@/lib/data/people';
+import * as takedowns from '@/lib/data/takedowns';
 import * as platform from '@/lib/data/platform';
 import * as platformRules from '@/lib/data/platform-rules';
 import * as platformStore from '@/lib/data/platform-store';
@@ -1089,6 +1090,23 @@ const TABLE: Record<string, Entry> = {
   'platform-store.listComplaints': { a: () => platformStore.listComplaints({ show: 'open', page: 1 }) },
   'platform-store.getComplaint': { a: () => platformStore.getComplaint('CMP-AAAAA-AAAAA') },
   'platform-store.getComplaintFigures': { a: () => platformStore.getComplaintFigures(new Date()) },
+  'platform-store.findAnyLesson': { b: (c) => platformStore.findAnyLesson(id(c.B.lesson)) },
+  'platform-store.findAnyListing': { b: (c) => platformStore.findAnyListing(id(c.B.listing)) },
+  'platform-store.getReportTargets': { a: () => platformStore.getReportTargets('RPT-AAAAA-AAAAA') },
+  'platform-store.searchAllListings': { a: () => platformStore.searchAllListings(undefined, 1) },
+  'orders.standingPurchase': { b: (c) => orders.standingPurchase([id(c.B.student)]) },
+  'orders.runningOrders': { a: () => orders.runningOrders(new Date(), 10) },
+  'takedowns.hideLesson': {
+    b: (c) => takedowns.hideLesson(id(c.B.lesson), { actorId: id(c.A.owner), reason: 'x' }, new Date()),
+  },
+  'takedowns.showLesson': { b: (c) => takedowns.showLesson(id(c.B.lesson), { actorId: id(c.A.owner) }) },
+  'takedowns.removeListing': {
+    b: (c) => takedowns.removeListing(id(c.B.listing), { actorId: id(c.A.owner), reason: 'x' }, new Date()),
+  },
+  'takedowns.restoreListing': { b: (c) => takedowns.restoreListing(id(c.B.listing), { actorId: id(c.A.owner) }) },
+  'takedowns.settleReport': {
+    skip: 'a complaint is made to the platform and belongs to no workspace (store-reports.test.ts)',
+  },
   'purchases.refundsLately': { a: async () => purchases.refundsLately((await viewer()).id, new Date()) },
   'platform-settings.getPlatformSetting': {
     skip: 'the platform’s own settings for selling: no workspace’s record is read (store-settings.test.ts)',
@@ -1292,6 +1310,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   platform,
   'platform-rules': platformRules,
   'hand-limit': handLimit,
+  takedowns,
   'platform-store': platformStore,
   'platform-settings': platformSettings,
   projects,

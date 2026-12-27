@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import mongoose from 'mongoose';
 import { workspaceUrl } from '@/lib/auth/address';
-import { checkRefund, fulfilOrder, sendRefund, settleFromGateway } from '@/lib/data/orders';
+import { checkRefund, fulfilOrder, refundOrder, runningOrders, sendRefund, settleFromGateway } from '@/lib/data/orders';
 import { notify } from '@/lib/data/notify';
 import { keepBankFile, payoutsToPay, preparePayoutBatch, workspacesDue } from '@/lib/data/payouts';
 import { readPlatformSetting } from '@/lib/data/platform-rules';
@@ -39,8 +39,9 @@ import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
-import { computeQueue, mailQueue, queueInvoice, queueRefund } from '@/lib/queue';
+import { computeQueue, mailQueue, queueInvoice, queueRefund, queueRefundWorkspace } from '@/lib/queue';
 import type {
+  RefundWorkspaceJob,
   CourseCertificateJob,
   StoreFulfilJob,
   StoreInvoiceJob,
@@ -212,6 +213,22 @@ export async function storeSweepAll(now: Date): Promise<void> {
       computeQueue().add('storeSweep', {}, { jobId: `storeSweep-${workspaceId}-${slot}` }),
     );
   }
+}
+
+// --- A suspended workspace's students are refunded (STO-17, §8.7) ---
+
+const REFUND_RUN = 50;
+
+// Gives back, fifty at a time, every paid order of the workspace that still stands, whose access still runs and
+// which the gateway can still return (the last six months): each as the superadmin's refund, with the reason the
+// workspace was suspended for. A run asks for the next while fifty were found; an order refunded already is not found
+// again, so a run repeated does nothing twice. Older orders are left for a person.
+export async function refundWorkspace(job: RefundWorkspaceJob, now: Date, run = 0): Promise<void> {
+  const { orders } = await runningOrders(now, REFUND_RUN);
+  for (const order of orders) {
+    await refundOrder(order.id, { by: 'superadmin', actorId: job.actorId, reason: job.reason }, now);
+  }
+  if (orders.length === REFUND_RUN) await queueRefundWorkspace(job, run + 1);
 }
 
 // --- Access that ends (STO-16) ---

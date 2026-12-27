@@ -40,6 +40,7 @@ import type {
   StoreFulfilJob,
   StoreInvoiceJob,
   StorePayoutsJob,
+  RefundWorkspaceJob,
   StoreRefundJob,
   StoreSweepJob,
   TakenOutJob,
@@ -116,7 +117,8 @@ type ComputeData =
   | StoreInvoiceJob
   | StoreRefundJob
   | StorePayoutsJob
-  | CourseCertificateJob;
+  | CourseCertificateJob
+  | RefundWorkspaceJob;
 export type ComputeName = (typeof JOB_NAMES.compute)[number];
 type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {
@@ -318,6 +320,14 @@ export async function queueInvoice(orderId: string, kind: StoreInvoiceJob['kind'
     return;
   }
   await computeQueue().add('storeInvoice', { orderId, kind }, { jobId });
+}
+
+// M21 (STO-17): gives back what the students of a suspended workspace paid, in runs of fifty. `run` numbers them, so
+// each asks for the next under a name of its own.
+export async function queueRefundWorkspace(job: RefundWorkspaceJob, run = 0): Promise<void> {
+  await computeQueue().add('refundWorkspace', job, {
+    jobId: `refundWorkspace-${await workspaceInScope()}-${run}-${Date.now()}`,
+  });
 }
 
 // M21 (STO-09): the gateway's side of a refund. A job that failed for good is tried again when it is asked for again.

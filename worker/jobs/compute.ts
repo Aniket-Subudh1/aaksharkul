@@ -100,6 +100,7 @@ import {
   StoreRefundJob,
   StoreSweepJob,
   AccessNoticeJob,
+  RefundWorkspaceJob,
 } from '@/lib/schemas/jobs';
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
@@ -114,6 +115,7 @@ import {
   storeRefund,
   accessNotice,
   accessNoticeAll,
+  refundWorkspace,
   storeSweep,
   storeSweepAll,
 } from '@/worker/jobs/store';
@@ -1030,6 +1032,7 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
     AccessNoticeJob.parse(job.data);
     return accessNotice(new Date());
   }
+  if (job.name === 'refundWorkspace') return refundWorkspace(RefundWorkspaceJob.parse(job.data), new Date());
   if (job.name === 'courseCompletion') {
     const finished = await recomputeCompletion(CourseCompletionJob.parse(job.data).offeringId, new Date());
     if (finished > 0) log.info('course completions settled', { finished });

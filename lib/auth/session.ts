@@ -5,7 +5,7 @@ import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { getIronSession, type SessionOptions } from 'iron-session';
 import { isValidObjectId, type Types } from 'mongoose';
-import { activeWorkspaceAt, requestHost } from '@/lib/auth/host';
+import { openWorkspaceAt, requestHost } from '@/lib/auth/host';
 import { db } from '@/lib/db';
 import { sessionCookie } from '@/lib/domain/hosts';
 import { accessOf, activeOn } from '@/lib/domain/membership';
@@ -239,19 +239,25 @@ async function readViewer(): Promise<Viewer | null> {
 export const getViewer = cache(readViewer);
 
 const MEMBER_FIELDS = { workspaceId: 1, roleIds: 1, candidate: 1, scope: 1, loginId: 1, groupIds: 1 } as const;
-const WORKSPACE_FIELDS = { slug: 1, name: 1, kind: 1, modules: 1, status: 1, brand: 1 } as const;
+const WORKSPACE_FIELDS = { slug: 1, name: 1, kind: 1, modules: 1, status: 1, brand: 1, studentsKeep: 1 } as const;
 
 const rolesOf = (workspaceId: string, roleIds: readonly Types.ObjectId[]) =>
   withWorkspace(workspaceId, () => Role.find({ _id: { $in: roleIds } }, { preset: 1, name: 1, permissions: 1 }).lean());
 
-// A membership with its workspace and roles; nothing in a suspended workspace.
-async function placeOf<M extends { workspaceId: Types.ObjectId; roleIds: Types.ObjectId[] }>(membership: M) {
+// A membership with its workspace and roles; nothing in a suspended workspace. M21 (STO-17): but whoever only learns
+// (the student app's token) keeps a suspended workspace whose students keep what they have.
+async function placeOf<M extends { workspaceId: Types.ObjectId; roleIds: Types.ObjectId[] }>(
+  membership: M,
+  learner = false,
+) {
   const id = String(membership.workspaceId);
   const [workspace, roles] = await Promise.all([
     Workspace.findById(id, WORKSPACE_FIELDS).lean(),
     rolesOf(id, membership.roleIds),
   ]);
-  return workspace?.status === 'active' ? { workspace, membership, roles } : null;
+  const open =
+    workspace?.status === 'active' || (learner && workspace?.status === 'suspended' && workspace.studentsKeep);
+  return workspace && open ? { workspace, membership, roles } : null;
 }
 
 // Does more there than study or take a test: the main site is for such a membership.
@@ -274,7 +280,7 @@ async function mainPlace(uid: string, ws: string | undefined, learner: boolean) 
   const named = ws && isValidObjectId(ws) ? await pick({ ...own, workspaceId: ws }) : null;
   const membership = named ?? (await pick(own));
   if (!membership) return null;
-  const place = await placeOf(membership);
+  const place = await placeOf(membership, learner);
   if (learner || (place && works(membership, new Map(place.roles.map((r) => [String(r._id), r.preset]))))) return place;
   // T9: the workspace they were working in was suspended, so they are told, rather than moved to another without a word.
   if (!place && named) return closedPlace(named.workspaceId);
@@ -302,7 +308,7 @@ async function closedPlace(workspaceId: Types.ObjectId) {
 
 // T7b: on a workspace's address, that workspace, and only while it is active and the person is an active member of it.
 async function addressPlace(uid: string, slug: string) {
-  const workspace = await activeWorkspaceAt(slug);
+  const workspace = await openWorkspaceAt(slug);
   if (!workspace) return null;
   const id = String(workspace._id);
   const membership = await withWorkspace(id, () =>

@@ -64,6 +64,8 @@ const listingSchema = new Schema(
           reason: { type: String, required: true, maxlength: STORE_LIMITS.reason },
           at: { type: Date, required: true },
           by: { type: Schema.Types.ObjectId, required: true },
+          // How it stood before, to put it back as it was.
+          was: { type: String, enum: ['draft', 'published'], required: true, default: 'draft' },
         },
         { _id: false },
       ),

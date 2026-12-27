@@ -59,6 +59,12 @@ export async function MemberPanel({
   const limits = [...person.schools, ...person.departments].map((x) => x.name);
   return (
     <>
+      {/* M21 (STO-17): pausing a student who paid is not a way round a refund. */}
+      {person.paidFor && (
+        <p role="status" className="bg-brand-soft rounded-xl px-4 py-3 text-[0.9375rem]">
+          {person.name} paid for {person.paidFor}. Refund it, or let them back in.
+        </p>
+      )}
       <Block title="Roles" action={places && <EditRoles person={person} roles={roles} places={places} />}>
         <Fact label="Holds">{person.roleNames.join(', ')}</Fact>
         {limits.length > 0 && <Fact label="Only in">{limits.join(', ')}</Fact>}

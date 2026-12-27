@@ -313,9 +313,17 @@ export const SettleReport = z.object({
 });
 
 // The superadmin's console.
+// Done from a report's window, each also settles that report: `complaintId` names it.
+const fromReport = { complaintId: z.preprocess((value) => (value === '' ? undefined : value), objectId.optional()) };
 export const ListingId = z.object({ listingId: objectId });
-export const ListingReason = z.object({ ...ListingId.shape, reason: reason(STORE_LIMITS.reason) });
-export const LessonReason = z.object({ lessonId: objectId, reason: reason(STORE_LIMITS.reason) });
+export const ListingReason = z.object({ ...ListingId.shape, ...fromReport, reason: reason(STORE_LIMITS.reason) });
+export const LessonId = z.object({ lessonId: objectId });
+export const LessonReason = z.object({ ...LessonId.shape, ...fromReport, reason: reason(STORE_LIMITS.reason) });
+// §19 Q34: an order of a court or the government, entered by the superadmin: the address it names, and what it says.
+export const EnterOrder = z.object({
+  page: z.string().trim().min(1, 'Enter the address it names.').max(300),
+  text: told,
+});
 export const AddAdjustment = z.object({
   workspaceId: objectId,
   direction: z.enum(['more', 'less'], 'Choose a direction.'),

@@ -530,7 +530,7 @@ describe('what the page copies and follows', () => {
     const active = async () => (await listingOf(c.courseId))?.workspaceActive;
 
     await signInAs(superadmin);
-    await platformSuspend(form({ workspaceId: TEST_WORKSPACE_ID, reason: 'A report to look at' }));
+    await platformSuspend(form({ workspaceId: TEST_WORKSPACE_ID, reason: 'A report to look at', students: 'refund' }));
     expect(await active()).toBe(false);
     await platformRestore(form({ workspaceId: TEST_WORKSPACE_ID }));
     expect(await active()).toBe(true);

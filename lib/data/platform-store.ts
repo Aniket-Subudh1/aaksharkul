@@ -7,6 +7,7 @@ import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { Complaint } from '@/lib/models/complaint';
 import { Earning } from '@/lib/models/earning';
 import { Invoice } from '@/lib/models/invoice';
+import { Lesson } from '@/lib/models/lesson';
 import { Order } from '@/lib/models/order';
 import { Listing } from '@/lib/models/listing';
 import { Payout } from '@/lib/models/payout';
@@ -456,6 +457,21 @@ export async function getAnyPayout(payoutId: string): Promise<AnyPayout | null> 
   };
 }
 
+// The lesson, and the page that sells, of this id, in whatever workspace each is.
+export async function findAnyLesson(lessonId: string): Promise<{ id: string; workspaceId: string } | null> {
+  await requirePlatform();
+  await db();
+  const lesson = await acrossWorkspaces(() => Lesson.findById(lessonId, { workspaceId: 1 }).lean());
+  return lesson && { id: String(lesson._id), workspaceId: String(lesson.workspaceId) };
+}
+
+export async function findAnyListing(listingId: string): Promise<{ id: string; workspaceId: string } | null> {
+  await requirePlatform();
+  await db();
+  const listing = await acrossWorkspaces(() => Listing.findById(listingId, { workspaceId: 1 }).lean());
+  return listing && { id: String(listing._id), workspaceId: String(listing.workspaceId) };
+}
+
 // The review of this id, in whatever workspace it is.
 export async function findAnyReview(reviewId: string): Promise<{ id: string; workspaceId: string } | null> {
   await requirePlatform();
@@ -579,6 +595,7 @@ export async function listComplaints(filter: {
 }
 
 export type ComplaintDetail = ComplaintRow & {
+  workspaceId: string | null;
   text: string;
   whose: string | null;
   ackSentAt: Date | null;
@@ -606,6 +623,7 @@ export async function getComplaint(number: string): Promise<ComplaintDetail | nu
     receivedAt: complaint.receivedAt,
     resolveBy: complaint.resolveBy,
     status: complaint.status,
+    workspaceId: complaint.workspaceId ? String(complaint.workspaceId) : null,
     text: complaint.text,
     whose: complaint.whose ?? null,
     ackSentAt: complaint.ackSentAt ?? null,
@@ -650,4 +668,91 @@ export async function getComplaintFigures(now: Date): Promise<ComplaintFigures> 
     Complaint.countDocuments({ ...settled, $expr: { $lte: ['$resolvedAt', '$resolveBy'] } }),
   ]);
   return { open: all, reports, soon, nearest: nearest?.resolveBy ?? null, late, settled: done, inTime };
+}
+
+// What a report of a page can be acted on: the page that sells at the path it names, and that course's lessons, so
+// that one can be hidden. Null where the report names no page of a workspace that sells there.
+export async function getReportTargets(number: string): Promise<{
+  listing: { id: string; title: string; removed: boolean };
+  lessons: { id: string; title: string }[];
+} | null> {
+  await requirePlatform();
+  await db();
+  const report = await Complaint.findOne({ number }, { page: 1, workspaceId: 1 }).lean();
+  const slug = /\/c\/([a-z0-9-]+)/.exec(report?.page ?? '')?.[1];
+  if (!report?.workspaceId || !slug) return null;
+  return withWorkspace(String(report.workspaceId), async () => {
+    const listing = await Listing.findOne({ slug }, { title: 1, status: 1, offeringId: 1 }).lean();
+    if (!listing) return null;
+    const lessons = listing.offeringId
+      ? await Lesson.find({ offeringId: listing.offeringId, hiddenByPlatform: null }, { title: 1 })
+          .sort({ order: 1 })
+          .limit(200)
+          .lean()
+      : [];
+    return {
+      listing: { id: String(listing._id), title: listing.title, removed: listing.status === 'removed' },
+      lessons: lessons.map((lesson) => ({ id: String(lesson._id), title: lesson.title })),
+    };
+  });
+}
+
+export const LISTINGS_PAGE = 10;
+export type AnyListing = {
+  id: string;
+  title: string;
+  workspace: { id: string; name: string; slug: string };
+  slug: string;
+  item: SaleItem;
+  status: 'draft' | 'published' | 'removed';
+  price: number;
+  // Why it was taken off sale, and when.
+  removed: { reason: string; at: Date } | null;
+};
+
+// Every page that sells, in every workspace, ten a page: those whose name or summary holds the words searched for,
+// the best match first, or all of them, the newest first.
+export async function searchAllListings(
+  q: string | undefined,
+  page: number,
+): Promise<{ rows: AnyListing[]; total: number }> {
+  await requirePlatform();
+  await db();
+  const words = q?.trim() ?? '';
+  const match = words ? { $text: { $search: words } } : {};
+  return acrossWorkspaces(async () => {
+    const [listings, total] = await Promise.all([
+      Listing.find(match, { title: 1, workspaceId: 1, slug: 1, item: 1, status: 1, price: 1, removed: 1 })
+        .sort(words ? { score: { $meta: 'textScore' }, _id: -1 } : { _id: -1 })
+        .skip((Math.max(page, 1) - 1) * LISTINGS_PAGE)
+        .limit(LISTINGS_PAGE)
+        .lean(),
+      words ? Listing.countDocuments(match) : Listing.estimatedDocumentCount(),
+    ]);
+    const workspaces = await Workspace.find(
+      { _id: { $in: listings.map((listing) => listing.workspaceId) } },
+      { name: 1, slug: 1 },
+    ).lean();
+    const of = new Map(workspaces.map((workspace) => [String(workspace._id), workspace]));
+    return {
+      total,
+      rows: listings.map((listing) => {
+        const workspace = of.get(String(listing.workspaceId));
+        return {
+          id: String(listing._id),
+          title: listing.title,
+          workspace: {
+            id: String(listing.workspaceId),
+            name: workspace?.name ?? '',
+            slug: workspace?.slug ?? '',
+          },
+          slug: listing.slug,
+          item: listing.item,
+          status: listing.status,
+          price: listing.price,
+          removed: listing.removed ? { reason: listing.removed.reason, at: listing.removed.at } : null,
+        };
+      }),
+    };
+  });
 }

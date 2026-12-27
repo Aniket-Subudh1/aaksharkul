@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { getWorkspaceStore } from '@/lib/data/store-public';
 import { env } from '@/lib/env';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
+import { ReportLink } from './report-link';
 
 // A sample, so that the build checks these pages read nothing of the request; no workspace has this address (an
 // address has no underscore), and it is refused before the database is asked.
@@ -59,5 +60,17 @@ async function Whose({ params }: Pick<LayoutProps<'/school/[workspace]'>, 'param
 // The seller's name is read for a real address only, so the build's sample reads no database.
 async function Foot({ params }: Pick<LayoutProps<'/school/[workspace]'>, 'params'>) {
   if (!SLUG_PATTERN.test((await params).workspace)) return null;
-  return <PublicFoot origin={env().APP_URL} after={<PoweredBy />} />;
+  return (
+    <PublicFoot
+      origin={env().APP_URL}
+      after={
+        <>
+          <Suspense>
+            <ReportLink />
+          </Suspense>
+          <PoweredBy />
+        </>
+      }
+    />
+  );
 }

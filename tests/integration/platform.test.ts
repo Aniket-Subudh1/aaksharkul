@@ -137,7 +137,7 @@ describe('workspaces (J8 steps 1 to 3)', () => {
     await addTo(two.id, await makeUser(), 'student');
     await withWorkspace(two.id, () => enroll(newId(), newId()));
     await signInAs(await makeSuperadmin());
-    await platformSuspend(form({ workspaceId: one.id, reason: 'unpaid' }));
+    await platformSuspend(form({ workspaceId: one.id, reason: 'unpaid', students: 'refund' }));
     const found = await listWorkspaces({ q: word, page: 1 });
     expect(found.total).toBe(2);
     expect(found.rows.map((w) => [w.name, w.kind, w.status, w.members, w.courses])).toEqual([
@@ -208,8 +208,12 @@ describe('workspaces (J8 steps 1 to 3)', () => {
     expect(await platformSuspend(form({ ...ref, reason: '' }))).toMatchObject({
       fieldErrors: { reason: ['Say why, in a few words.'] },
     });
-    expect(await platformSuspend(form({ ...ref, reason: 'Sends spam' }))).toMatchObject({ ok: true });
-    expect(await platformSuspend(form({ ...ref, reason: 'again' }))).toMatchObject({ code: 'CONFLICT' });
+    expect(await platformSuspend(form({ ...ref, reason: 'Sends spam', students: 'refund' }))).toMatchObject({
+      ok: true,
+    });
+    expect(await platformSuspend(form({ ...ref, reason: 'again', students: 'refund' }))).toMatchObject({
+      code: 'CONFLICT',
+    });
     const owner = await loadViewer(String(school.owner._id), school.owner.sessionVersion, { ws: school.id });
     expect(owner).toMatchObject({ workspace: null, suspended: { name: 'Closed For Now' } });
     expect(await loadViewer(String(school.owner._id), school.owner.sessionVersion, { slug: school.slug })).toBeNull();
@@ -278,7 +282,7 @@ describe('a visit (WSP-10)', () => {
     const [closed, open] = [await makeSchool('Shut Shop'), await makeSchool('Open Shop')];
     await addTo(open.id, closed.owner, 'teacher');
     await signInAs(await makeSuperadmin());
-    await platformSuspend(form({ workspaceId: closed.id, reason: 'unpaid' }));
+    await platformSuspend(form({ workspaceId: closed.id, reason: 'unpaid', students: 'refund' }));
     const load = (ws?: string) => loadViewer(String(closed.owner._id), closed.owner.sessionVersion, { ws });
     expect(await load(closed.id)).toMatchObject({ workspace: null, suspended: { name: 'Shut Shop' } });
     await withWorkspace(closed.id, () =>
@@ -308,7 +312,7 @@ describe('a visit (WSP-10)', () => {
   it('reaches a suspended workspace, which its members cannot', async () => {
     const school = await makeSchool();
     await signInAs(await makeSuperadmin());
-    await platformSuspend(form({ workspaceId: school.id, reason: 'Complaint' }));
+    await platformSuspend(form({ workspaceId: school.id, reason: 'Complaint', students: 'refund' }));
     await platformEnter(form({ workspaceId: school.id, reason: 'Reading the complaint' }));
     expect((await getViewer())?.workspace?.id).toBe(school.id);
     switchBrowser(new Map());

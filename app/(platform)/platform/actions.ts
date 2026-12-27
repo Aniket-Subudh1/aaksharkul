@@ -8,6 +8,7 @@ import { writeAudit } from '@/lib/audit';
 import { keepLink } from '@/lib/auth/keep';
 import { enterAsSupport, leaveAsSupport } from '@/lib/auth/session';
 import { setWorkspaceListings } from '@/lib/data/listings';
+import { settleReport } from '@/lib/data/takedowns';
 import { presetRoles } from '@/lib/data/members';
 import { passOwnership } from '@/lib/data/ownership';
 import { QUEUE_NAMES, queueOf } from '@/lib/data/platform';
@@ -22,7 +23,7 @@ import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
-import { CODE_FIRST, mailQueue } from '@/lib/queue';
+import { CODE_FIRST, mailQueue, queueRefundWorkspace } from '@/lib/queue';
 import { KIND_MODULES, MODULE_KEYS } from '@/lib/schemas/modules';
 import { PRESETS } from '@/lib/schemas/permissions';
 import {
@@ -30,6 +31,7 @@ import {
   PlatformCreateInput,
   SetKindInput,
   SetModulesInput,
+  SuspendInput,
   WithReasonInput,
   WorkspaceRef,
 } from '@/lib/schemas/workspace';
@@ -164,7 +166,7 @@ export const setHandLimit = platformAction(SetHandLimit, async ({ workspaceId, l
 async function setStatus(
   workspaceId: string,
   by: string,
-  change: { status: 'suspended'; reason: string } | { status: 'active' },
+  change: { status: 'suspended'; reason: string; keep: boolean } | { status: 'active' },
 ) {
   const workspace = await workspaceBy(workspaceId);
   if (workspace.status === change.status) throw new AppError('CONFLICT', `It is ${change.status} already.`);
@@ -172,9 +174,9 @@ async function setStatus(
   await mongoose.connection.transaction(async (session) => {
     await Workspace.updateOne(
       { _id: workspaceId },
-      reason
-        ? { $set: { status: change.status, suspendedReason: reason } }
-        : { $set: { status: change.status }, $unset: { suspendedReason: 1 } },
+      'keep' in change
+        ? { $set: { status: change.status, suspendedReason: change.reason, studentsKeep: change.keep } }
+        : { $set: { status: change.status, studentsKeep: false }, $unset: { suspendedReason: 1 } },
       { session },
     );
     await inIt(workspaceId, () =>
@@ -185,6 +187,7 @@ async function setStatus(
           entity: 'workspace',
           entityId: workspaceId,
           reason,
+          ...('keep' in change && { after: { students: change.keep ? 'keep' : 'refund' } }),
         },
         session,
       ),
@@ -193,10 +196,20 @@ async function setStatus(
   await setWorkspaceListings(workspaceId, { status: change.status, modules: workspace.modules });
 }
 
-export const platformSuspend = platformAction(WithReasonInput, async ({ workspaceId, reason }, viewer) => {
-  await setStatus(workspaceId, viewer.id, { status: 'suspended', reason });
-  refresh();
-});
+// M21 (STO-17, §8.7): suspending says what happens to the students who paid. "They keep what they have": they still
+// sign in and learn, nobody new joins, nothing is sold, staff cannot work. "Refund them": the address closes and a job
+// gives back every running order of the last six months. From a report's window, it settles that report.
+export const platformSuspend = platformAction(
+  SuspendInput,
+  async ({ workspaceId, reason, students, complaintId }, viewer) => {
+    await setStatus(workspaceId, viewer.id, { status: 'suspended', reason, keep: students === 'keep' });
+    if (students === 'refund') {
+      await inIt(workspaceId, () => queueRefundWorkspace({ actorId: viewer.id, reason }));
+    }
+    if (complaintId) await settleReport(complaintId, { outcome: 'hidden', reason }, viewer.id, new Date());
+    refresh();
+  },
+);
 
 export const platformRestore = platformAction(WorkspaceRef, async ({ workspaceId }, viewer) => {
   await setStatus(workspaceId, viewer.id, { status: 'active' });

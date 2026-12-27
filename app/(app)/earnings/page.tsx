@@ -3,15 +3,20 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { StackedColumns, StatTile } from '@/components/charts';
+import { Field } from '@/components/action-form';
 import { DataTable } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
+import { FormDialog } from '@/components/form-dialog';
 import { PageIcon } from '@/components/page-icon';
 import { Section } from '@/components/section';
 import { SidePanel } from '@/components/side-panel';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import { requireViewer } from '@/lib/auth/session';
+import { refundSale } from './actions';
 import {
   getEarningsCharts,
   getEarningsSummary,
@@ -23,7 +28,7 @@ import {
 import { getPlatformSetting } from '@/lib/data/platform-settings';
 import { istDateToDate } from '@/lib/domain/time';
 import { formatDate, formatDateTime, formatRupees, formatShortDate, initials } from '@/lib/format';
-import { orderRef, SALE_SOURCES, type SaleSource } from '@/lib/schemas/store';
+import { orderRef, SALE_SOURCES, STORE_LIMITS, type SaleSource } from '@/lib/schemas/store';
 
 export const metadata: Metadata = { title: 'Earnings' };
 
@@ -305,6 +310,32 @@ export default async function SalesPage({ searchParams }: PageProps<'/earnings'>
               </>
             )}
           </dl>
+          {/* M21 (STO-18, J7 step 2): the workspace gives the money back itself, while the sale is in no payout. */}
+          {viewer.permissions.has('store.refund') && sale.status === 'fulfilled' && !sale.paidOut && (
+            <div className="border-border/70 flex justify-end border-t pt-4">
+              <FormDialog
+                trigger={
+                  <Button variant="outline" className="text-destructive">
+                    Refund
+                  </Button>
+                }
+                title={`Refund ${formatRupees(sale.amount, true)} to ${sale.learner}?`}
+                action={refundSale}
+                submitLabel={`Refund ${formatRupees(sale.amount, true)}`}
+                submitVariant="destructive"
+                successMessage="Refund started."
+              >
+                <input type="hidden" name="ref" value={sale.ref} />
+                <p className="text-[0.9375rem] leading-relaxed">
+                  {sale.learner} gets {formatRupees(sale.amount, true)} back and loses access now. Your share of{' '}
+                  {formatRupees(sale.share, true)} is taken back. This cannot be undone.
+                </p>
+                <Field name="reason" label="Reason" hint="Kept in your activity log.">
+                  <Textarea name="reason" rows={3} maxLength={STORE_LIMITS.reason} required />
+                </Field>
+              </FormDialog>
+            </div>
+          )}
         </SidePanel>
       )}
     </div>

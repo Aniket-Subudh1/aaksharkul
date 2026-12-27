@@ -38,10 +38,15 @@ const lessonSchema = new Schema(
     assessmentId: { type: Schema.Types.ObjectId, default: null },
     // M21 (STO-01): anyone may watch it on the course page before buying; only a published lesson of a run on sale.
     preview: { type: Boolean, required: true, default: false },
-    // M21 (STO-21): hidden by the platform after a report. Nobody is shown it, and its teacher sees why.
+    // M21 (STO-21): hidden by the platform after a report. While it is, the lesson is unpublished, so nobody is shown
+    // it by any read, and cannot be published by its teacher, who sees why. `published` is what it was, to put back.
     hiddenByPlatform: {
       type: new Schema(
-        { reason: { type: String, required: true, maxlength: 500 }, at: { type: Date, required: true } },
+        {
+          reason: { type: String, required: true, maxlength: 500 },
+          at: { type: Date, required: true },
+          published: { type: Boolean, required: true, default: false },
+        },
         { _id: false },
       ),
       default: undefined,
