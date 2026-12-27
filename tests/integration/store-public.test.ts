@@ -144,17 +144,17 @@ describe('the marketplace (STO-03)', () => {
     expect((await getMarketplace({ q: 'astrophysics', order: 'newest', page: 1 })).rows).toEqual([]);
   });
 
-  it('gives 24 a page, each page once', async () => {
+  it('gives 12 a page, each page once', async () => {
     await wipe();
     const at = minutesAgo(10);
     // Published in the same instant: the order still holds from page to page.
-    for (let i = 0; i < 26; i++) await listing({ publishedAt: at });
+    for (let i = 0; i < 14; i++) await listing({ publishedAt: at });
     const [first, second, third] = await Promise.all(
       [1, 2, 3].map((page) => getMarketplace({ q: '', order: 'newest', page })),
     );
-    expect([first.rows.length, second.rows.length, third.rows.length]).toEqual([24, 2, 0]);
-    expect(first.total).toBe(26);
-    expect(new Set([...first.rows, ...second.rows].map((row) => row.id)).size).toBe(26);
+    expect([first.rows.length, second.rows.length, third.rows.length]).toEqual([12, 2, 0]);
+    expect(first.total).toBe(14);
+    expect(new Set([...first.rows, ...second.rows].map((row) => row.id)).size).toBe(14);
   });
 });
 

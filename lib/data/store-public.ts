@@ -22,7 +22,9 @@ import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 // one thing. Nothing here reads a session or a cookie, so each read is the same for everybody and is cached; only a
 // page on sale, of a workspace that is active and sells, is ever answered.
 
-export const MARKET_PAGE = 24;
+// Twelve a page (the owner, 27 Dec 2026): four across on a laptop, three on a tablet, slim rows on a phone, so the
+// page stays within two screens on each (UX-23).
+export const MARKET_PAGE = 12;
 export const REVIEWS_PAGE = 10;
 export type MarketOrder = 'newest' | 'rated';
 

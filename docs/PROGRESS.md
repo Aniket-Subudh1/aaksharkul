@@ -103,7 +103,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | Q12 (7 days), Q16's window (7 days) and Q17's schedule (weekly) settled 27 Dec 2026 with Q-P3. Still his, built as recommended until he says otherwise: any coupon counts (Q13); 72 h (Q14); a third refund in 90 days goes to a person (Q16); Monday (Q17); Rs 50,000 (Q18). Q15: the bank's format, to supply | Q15: the bank file's final format |
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
-| M21 Q36 | The marketplace's 24 cards a page are more than two screens on a tablet and a phone (UX-23) | @owner | 12 a page on every device, as the mock-ups show | M21 T15 |
+| M21 Q36 | The marketplace's cards a page | @owner | Settled 27 Dec 2026: 12 a page on every device ("keep 12") | — |
 | M21 Q35 | A student moved to another e-mail (WSP-17) who bought something there | @owner | What they learn and their reviews go with them; the receipt and the right to a refund stay with the account that paid. Built so (M21 T4) | — |
 | M21 Q34 | An order of a court or the government has 3 hours (M21 §10.10, `05-CASES.md` G1) and is "entered by the superadmin", but no screen of §7.4 enters one | @owner | **Enter an order** on `/platform/complaints`, a small modal, shown with the mock-ups first | the 3-hour clock of an order (M21 T20c) |
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
@@ -3619,3 +3619,15 @@ The shell, the colours, the type and the icons are the app's own; nothing in the
 - Heights on load: every laptop and tablet board is within two screens; the phone boards are within two screens but the course page (2.05) and Explore (2.01).
 - Faults found by looking, and put right before the canvas was filled: a field's "(optional)" on a line of its own and its help in bold; the course page's cover pushing the title off the first screen; lesson rows breaking into three lines on a phone; a cut-off table and a cut-off web-address box on a phone; two cramped tablet layouts; the footer's links on a phone.
 - Not checked: the boards as the canvas itself draws them (they were looked at as plain pages, which the canvas's files are made from); a real phone; a screen reader.
+
+### 2026-12-27 · M21, twelve a page · Claude Code
+
+**Created** — changed: `lib/data/store-public.ts` (`MARKET_PAGE` 12), `tests/integration/store-public.test.ts`, `docs/milestones/M21-store.md` (§7.1, §8.2, §12.1, §19 Q36), this file.
+
+**Not done** — nothing else. The owner also asked for the second round of mock-ups, "more professional": that is the next entry.
+
+**Assumptions** — his "keep 12" settles Q36 for the marketplace and for a workspace's own page alike: both read `MARKET_PAGE`.
+
+**Open questions** — none.
+
+**Verification** — `npx vitest run --project integration tests/integration/store-public.test.ts` → 13 passed (14 pages on sale give 12, then 2, then none); `npx tsc --noEmit -p .` clean.
