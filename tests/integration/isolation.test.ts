@@ -32,6 +32,7 @@ import * as invitations from '@/lib/data/invitations';
 import * as join from '@/lib/data/join';
 import * as learning from '@/lib/data/learning';
 import * as lessonQuestions from '@/lib/data/lesson-questions';
+import * as listings from '@/lib/data/listings';
 import * as live from '@/lib/data/live';
 import * as locks from '@/lib/data/locks';
 import * as marks from '@/lib/data/marks';
@@ -44,6 +45,7 @@ import * as ownership from '@/lib/data/ownership';
 import * as papers from '@/lib/data/papers';
 import * as people from '@/lib/data/people';
 import * as platform from '@/lib/data/platform';
+import * as platformSettings from '@/lib/data/platform-settings';
 import * as projects from '@/lib/data/projects';
 import * as questions from '@/lib/data/questions';
 import * as recordings from '@/lib/data/recordings';
@@ -719,6 +721,13 @@ const TABLE: Record<string, Entry> = {
   'offerings.getOfferingStats': { a: () => offerings.getOfferingStats() },
   'offerings.listOfferings': { a: () => offerings.listOfferings(1, {}) },
   'offerings.assertUnlocked': { b: (c) => offerings.assertUnlocked(id(c.B.offering)) },
+  'listings.sellableFor': {
+    a: async (c) => listings.sellableFor(await viewer(), { item: 'course', id: id(c.A.offering) }),
+    b: async (c) => listings.sellableFor(await viewer(), { item: 'course', id: id(c.B.offering) }),
+  },
+  'listings.setWorkspaceListings': {
+    skip: 'the console’s: changes the listings of the workspace it names, and of no other (store-listings.test.ts)',
+  },
   'ownership.passOwnership': { skip: 'inside the transfer actions’ transaction (platform.test.ts, people.test.ts)' },
   'papers.bankTopics': {
     a: (c) => papers.bankTopics({ offeringId: c.A.offering._id, ownerIds: [] }),
@@ -760,6 +769,10 @@ const TABLE: Record<string, Entry> = {
   'people.getMemberPlaces': { a: () => people.getMemberPlaces() },
   'people.getJoining': { a: () => people.getJoining() },
   'platform.queueOf': { skip: 'names one of the platform’s queues; reads no record' },
+  'platform-settings.getPlatformSetting': {
+    skip: 'the platform’s own settings for selling: no workspace’s record is read (store-settings.test.ts)',
+  },
+  'platform-settings.getStoreState': { a: () => platformSettings.getStoreState() },
   'platform.listWorkspaces': { a: () => platform.listWorkspaces({ page: 1 }) },
   'platform.getWorkspace': { b: (c) => platform.getWorkspace(c.B.id) },
   'platform.queueHealth': { a: () => platform.queueHealth() },
@@ -937,6 +950,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   join,
   learning,
   'lesson-questions': lessonQuestions,
+  listings,
   live,
   locks,
   marks,
@@ -949,6 +963,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   papers,
   people,
   platform,
+  'platform-settings': platformSettings,
   projects,
   questions,
   recordings,

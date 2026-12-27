@@ -385,7 +385,7 @@ Indexes: `{ number: 1 }` unique; `{ orderId: 1, kind: 1 }` unique (one invoice a
 - **`lessons`**: also `hiddenByPlatform: { reason, at }` (optional): shown to nobody, its teacher sees why.
 - **`complaints`**: also `kind` (`sale` · `copied` · `private` · `pretends` · `unlawful` · `other` · `order`, an order of a court or the government, which only the superadmin enters: §19 Q34), `page` (the address reported), `resolveBy` by kind (§10.10), `done` (`hidden` · `nothing` and the reason).
 - **`users`**: `state: String` (optional, one of `INDIAN_STATES`; asked at checkout, prefilled next time) and `phone: String` (optional; digits with country code).
-- **`settings`** (per workspace, M19): key `store` = `{ teacherTerms: { version, acceptedAt, acceptedBy } }`.
+- **`workspaces`**: also `teacherTerms: { version, acceptedAt, acceptedBy }`, the version of the teacher terms the workspace accepted, written only by `publishListing`. Not a key of `settings`: `saveSettings` writes any key of that registry for whoever holds `workspace.settings`, and this is not theirs to set.
 - **`auditlogs`**: the actions of §8.6.
 
 ## 6. Permissions and modules
@@ -505,8 +505,9 @@ The `public` cache profile is added to `next.config.ts`: `{ stale: 300, revalida
 | `coverFor(listingId)`, `previewFor(lessonId)` | same | public | the two public route handlers' checks |
 | `getStoreState()` | `lib/data/platform-settings.ts` | public | `{ open, missing[] }` from §10.11, cached by `platform:*` tags |
 | `getPlatformSettings()` | same | superadmin | live |
-| `getSellingTab(offeringId)` | `lib/data/listings.ts` | `store.manage` + record (`requireTeach` or `courses.manage`) | listing, previews, link, 10 newest reviews |
-| `setWorkspaceListings(workspaceId, active)` | same | called by M19's `platformSuspend`, `platformRestore`, `platformSetModules` | `updateMany` + tags |
+| `sellableFor(viewer, { item, id })` | `lib/data/listings.ts` | record: a course by its run (`requireTeach`, which whoever runs courses also passes), a test on its own (`requireManage`), a series (`requireSeries`) | what a page is of: its ids, title, cover, and whether students can open it yet. Every selling action starts here |
+| `getSellingTab(offeringId)` | `lib/data/listings.ts` | `store.manage` + record (`requireTeach` or `courses.manage`) | listing, previews, link, 10 newest reviews (with its tab, T17) |
+| `setWorkspaceListings(workspaceId, active)` | same | called by M19's `platformSuspend`, `platformRestore`, `platformSetModules` and `platformSetKind` (a kind brings its own modules) | `updateMany` + the workspace's tag and the marketplace's; every page of a workspace carries its tag |
 | `getCheckout(workspaceSlug, courseSlug)` | `lib/data/checkout.ts` | public, live | live price, store state, the viewer's name, e-mail, phone and State to prefill, "already bought", run full |
 | `createOrder(input)` | `lib/data/orders.ts` | internal | computes every amount (§10.1–§10.3); inserts `created` (or, for an amount of 0, `paid` and then fulfils) |
 | `markPaid(orderId, payment)` | same | internal | §10.4; conditional update from `created` or `failed` |
@@ -530,7 +531,7 @@ The `public` cache profile is added to `next.config.ts`: `{ stale: 300, revalida
 
 | Action | File | `can` | Input | Does | Errors | Audit |
 |---|---|---|---|---|---|---|
-| `saveListing` | `app/(app)/courses/[offeringId]/selling/actions.ts` | `store.manage` | `{ offeringId, pricing, price (rupees text), summary, slug }` | upsert the course's listing; rupees to paise (§10.8) | VALIDATION; CONFLICT (slug taken) | `listing.saved` (price, summary, slug before and after) |
+| `saveListing` | `app/(app)/courses/[offeringId]/selling/actions.ts` | `store.manage` | `{ item, id, pricing, price (rupees text), accessKind, days, until, summary, slug }`; `id` is the run of a course, or the test's or series' own | upsert the course's listing; rupees to paise (§10.8) | VALIDATION; CONFLICT (slug taken) | `listing.saved` (price, summary, slug before and after) |
 | `publishListing` | same | `store.manage` | `{ offeringId, acceptTerms? }` | §10.11 gate; a price set; the run published; teacher terms (version check, `settings.store`) | CLOSED "Selling opens soon…"; VALIDATION "Set a price or make the course free first."; CONFLICT "Publish the course first." | `listing.published`; `store.terms_accepted` |
 | `unpublishListing` | same | `store.manage` | `{ offeringId }` | to `draft`; the Undo calls `publishListing` | — | `listing.unpublished` |
 | `setLessonPreview` | same | `store.manage` | `{ offeringId, lessonId, preview }` | lesson must be published | CONFLICT "Publish the lesson first." | `lesson.preview` |

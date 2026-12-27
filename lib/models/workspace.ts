@@ -72,6 +72,19 @@ const workspaceSchema = new Schema(
     // M21 (STO-19, D22): how many students who did not buy here are free; null is no limit. Only the superadmin
     // changes it.
     handLimit: { type: Number, default: 100, min: 0 },
+    // M21 (STO-01): the version of the teacher terms the workspace accepted before it first put a thing on sale,
+    // and who accepted it. Written only by publishing a page that sells.
+    teacherTerms: {
+      type: new Schema(
+        {
+          version: { type: Number, required: true, min: 1 },
+          acceptedAt: { type: Date, required: true },
+          acceptedBy: { type: Schema.Types.ObjectId, required: true },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     // M21 (STO-17): while suspended, its students still sign in and learn what they have.
     studentsKeep: { type: Boolean, required: true, default: false },
   },

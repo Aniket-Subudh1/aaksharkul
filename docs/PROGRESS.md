@@ -30,7 +30,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
-| M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models) and T6 (the platform's settings, the gate, a complaint) done 27 Dec 2026. T5 (the payment adapter) has only its settings and `paymentsConfigured`: its first step needs the gateway's test account. Before the first paid sale: Q-P1, Q-P2; T5 waits for the gateway's test keys |
+| M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models), T6 (the platform's settings, the gate, a complaint) and the workspace's side of T7 (a page saved, put on sale and taken off, free previews) done 27 Dec 2026; T7's public reads are next. T5 (the payment adapter) has only its settings and `paymentsConfigured`: its first step needs the gateway's test account. Before the first paid sale: Q-P1, Q-P2; T5 waits for the gateway's test keys |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
 | M24 University pack | Not started | |
@@ -3524,3 +3524,33 @@ Done before T5, whose first step (M21 §9.3) needs a test account at the gateway
 **Open questions** — none.
 
 **Verification** — `npx vitest run --project integration tests/integration/store-models.test.ts` → 35 passed, the index among the orders' by name; `npx tsc --noEmit -p .` clean.
+
+### 2026-12-27 · M21/T7, the workspace's side · Claude Code
+
+T7 in two parts. This one: a page that sells is saved, put on sale and taken off, and follows its course and its workspace. The other, still to do: the public reads, the two public routes, `proxy.ts` and the `public` cache profile.
+
+**Created** — `lib/data/listings.ts` (`sellableFor`, `Sellable`, `setWorkspaceListings`), `app/(app)/courses/[offeringId]/selling/actions.ts` (`saveListing`, `publishListing`, `unpublishListing`, `setLessonPreview`), `tests/integration/store-listings.test.ts`. Changed: `lib/cache-tags.ts` (`listing`, `storeWorkspace`, `market`), `lib/models/workspace.ts` (`teacherTerms`), `app/(app)/courses/actions.ts` (a rename and a change of cover are copied to the course's page), `app/(platform)/platform/actions.ts` (suspending, restoring, and changing a workspace's modules or kind hide or show its pages), `tests/setup.ts` (the tests' workspace sells), `tests/integration/isolation.test.ts` (the two new data files), `tests/integration/people.test.ts` (turns selling off itself for its one check), `docs/03-ENGINEERING.md` (§5.5), `docs/milestones/M21-store.md` (§5.10, §8.2, §8.3), this file.
+
+**Not done**
+- The public half of T7: `lib/data/store-public.ts`, `/api/covers`, `/api/previews`, `proxy.ts`, the `public` profile, clearing the CDN by tag, the two-process test of §12.2. No page carries the three new tags yet; the actions already expire them.
+- A test's and a series' new title is not yet copied to its page: with their Selling sections (T17), in the two actions that rename them.
+- `getSellingTab`, and the tab itself (T17).
+- A workspace whose Owner turns courses off (M20b's "only tests") keeps its course pages on sale: the public read (next) must leave out a page whose kind of thing the workspace no longer has.
+
+**Assumptions**
+- The teacher terms a workspace accepted are kept on the workspace, not under a `store` key of its settings (§5.10 changed): the settings action writes any key for whoever holds `workspace.settings`.
+- Only a video can be a free preview: the page plays it in a video player (§7.1).
+- A page is saved for a thing students cannot open yet; it goes on sale only once they can (a course published, a test not a draft, a series published).
+- Saving a page on sale keeps it on sale at the new price: the checkout reads the price live.
+- A workspace accepts the teacher terms again when they change, at its next publish; pages already on sale stay.
+- A changed kind of workspace follows its modules (a University does not sell): the console's `platformSetKind` calls `setWorkspaceListings` too, which §8.2 did not list.
+- The messages for a test and a series use their own word ("Publish the series first.").
+
+**Open questions** — none new.
+
+**Verification**
+- `npx vitest run --project integration tests/integration/store-listings.test.ts` → 25 passed: a draft with its copies and its audit; free; seven wrong prices beside the box; ₹1 and ₹50,000; a last day that must be to come; one address a workspace, with another offered; a teacher without the right, a holder of `store.sales` only, and a course that is not there, all refused; no selling where the workspace has none; closed store; price, published course and terms in that order; on sale with the terms recorded once; off and on again with the first day kept; terms asked again when they change; a removed page and a past last day; a test and a series; no quiz of a course; previews; the title and the cover copied; out of sight while suspended or not selling.
+- Broken on purpose, each restored, each failing: published while the store is closed (4 failed); without the terms (2); a draft course on sale (2); a removed page put back; a paid price of nothing (3); a last day gone; an unpublished lesson as a preview; a course's quiz sold alone; a suspended workspace still selling; the title not copied.
+- Found by the lists that other tests keep, and put right here: `isolation.test.ts` wants an entry for each function of `lib/data` and had none for `platform-settings.ts`, so it failed from T6's commit until now (T6 ran only its own tests and the unit tests); `permissions.test.ts` calls every gated action, and the selling ones answered "not available" before their gate because the tests' workspace did not sell: it does now, and `people.test.ts`, which relied on that, turns selling off for its one check.
+- After those: `npx vitest run --project integration` → 843 passed, 70 files, 6 min 30 s. `npx vitest run --project unit` → 1,596 passed. `npx tsc --noEmit -p .` clean, run after the tests were written. `npx eslint` on the changed files: clean.
+- Not run: `npm run build`, the browser suite (no page changed).

@@ -22,6 +22,10 @@ export const cacheTags = {
   // M21: one of the platform's own settings for selling (the seller, the tax, a policy): the store's gate and the
   // legal pages.
   platform: (key: string) => `platform:${key}`,
+  // M21: the page that sells one thing; a workspace's own page of what it sells; the marketplace.
+  listing: (listingId: string) => `listing:${listingId}`,
+  storeWorkspace: (workspaceId: string) => `store:ws:${workspaceId}`,
+  market: () => 'store:market',
   // M20b: the questions a test asked, kept once (`papers`). A paper never changes, so nothing expires this.
   paper: (paperId: string) => `paper:${paperId}`,
   // Nothing on a server carries this one. Every Server Action expires it (`lib/action.ts`) so that the browser of the

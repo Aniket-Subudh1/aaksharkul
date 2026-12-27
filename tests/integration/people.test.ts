@@ -322,8 +322,12 @@ describe('roles (J4)', () => {
       saveRole(form({ basedOn: 'teacher', name, description: 'Looks after the sales', 'permissions[]': permissions }));
     const made = await make(`Accounts ${++seq}`, ['members.view', 'courses.create']);
     expect(made).toMatchObject({ ok: true, data: { roleId: expect.any(String) } });
-    // The store is off in this workspace.
-    expect(await make(`Sales ${++seq}`, ['store.sales'])).toMatchObject({ code: 'VALIDATION' });
+    // Where the store is off, its permissions cannot be given.
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $pull: { modules: 'store' } });
+    const sales = await make(`Sales ${++seq}`, ['store.sales']);
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $addToSet: { modules: 'store' } });
+    expect(sales).toMatchObject({ code: 'VALIDATION' });
+    expect(await make(`Sales ${++seq}`, ['store.sales'])).toMatchObject({ ok: true });
     const name = `Same ${++seq}`;
     await make(name, []);
     expect(await make(name.toUpperCase(), [])).toMatchObject({

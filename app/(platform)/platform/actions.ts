@@ -7,6 +7,7 @@ import { platformAction } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { keepLink } from '@/lib/auth/keep';
 import { enterAsSupport, leaveAsSupport } from '@/lib/auth/session';
+import { setWorkspaceListings } from '@/lib/data/listings';
 import { presetRoles } from '@/lib/data/members';
 import { passOwnership } from '@/lib/data/ownership';
 import { QUEUE_NAMES, queueOf } from '@/lib/data/platform';
@@ -38,6 +39,9 @@ import { withWorkspace } from '@/lib/tenancy';
 
 const DAY = 24 * 60 * 60_000;
 const NOTICE_MS = 7 * DAY;
+
+// M21 §6.2: a workspace's pages that sell are there while it is active and has selling on.
+const sells = (status: string, modules: readonly string[]) => status === 'active' && modules.includes('store');
 
 async function workspaceBy(id: string) {
   await db();
@@ -106,6 +110,7 @@ export const platformSetKind = platformAction(SetKindInput, async ({ workspaceId
       );
     });
   });
+  await setWorkspaceListings(workspaceId, sells(workspace.status, KIND_MODULES[kind]));
   refresh();
 });
 
@@ -130,6 +135,7 @@ export const platformSetModules = platformAction(SetModulesInput, async (input, 
       ),
     );
   });
+  await setWorkspaceListings(workspaceId, sells(before.status, modules));
   refresh();
 });
 
@@ -162,6 +168,7 @@ async function setStatus(
       ),
     );
   });
+  await setWorkspaceListings(workspaceId, sells(change.status, workspace.modules));
 }
 
 export const platformSuspend = platformAction(WithReasonInput, async ({ workspaceId, reason }, viewer) => {

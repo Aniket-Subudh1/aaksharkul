@@ -69,6 +69,7 @@ beforeAll(async () => {
       'projects',
       'engagement',
       'ai',
+      'store',
     ],
     ownerId: TEST_WORKSPACE_ID,
     createdBy: TEST_WORKSPACE_ID,

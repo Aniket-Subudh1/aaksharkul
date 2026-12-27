@@ -25,6 +25,7 @@ import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { Lesson } from '@/lib/models/lesson';
+import { Listing } from '@/lib/models/listing';
 import { Offering } from '@/lib/models/offering';
 import { User } from '@/lib/models/user';
 import { queueInternalMarks, queueTakenOut } from '@/lib/queue';
@@ -37,6 +38,7 @@ import {
   SetOfferingAssistants,
   SetOfferingCover,
 } from '@/lib/schemas/structure';
+import { workspaceInScope } from '@/lib/tenancy';
 
 // M20 (SMP-02): with the academic structure on, the catalogue makes courses and owns their titles.
 const CATALOGUE_OWNS = 'In this workspace, courses are set up from the catalogue.';
@@ -87,6 +89,18 @@ export const createCourse = action(
   },
 );
 
+// M21 (STO-01): the page that sells a course keeps a copy of its title and of its cover, for the cards and the search.
+async function copyToListing(
+  of: { itemId: Types.ObjectId } | { offeringId: string },
+  change: { $set: { title: string } | { coverKey: string } } | { $unset: { coverKey: 1 } },
+): Promise<void> {
+  const listing = await Listing.findOneAndUpdate(of, change, { projection: { _id: 1 } }).lean();
+  if (!listing) return;
+  updateTag(cacheTags.listing(String(listing._id)));
+  updateTag(cacheTags.storeWorkspace(await workspaceInScope()));
+  updateTag(cacheTags.market());
+}
+
 // M20: the course and its runs take the new title together.
 export const renameCourse = action(
   { input: RenameCourse, can: 'member', module: 'courses' },
@@ -113,6 +127,7 @@ export const renameCourse = action(
         session,
       );
     });
+    await copyToListing({ itemId: offering.courseId }, { $set: { title } });
     updateTag(cacheTags.classroom(offeringId));
     updateTag(cacheTags.course(String(offering.courseId)));
     refresh();
@@ -484,6 +499,7 @@ export const setOfferingCover = action(
       { projection: { coverKey: 1 } },
     ).lean();
     if (before?.coverKey) await deleteObjects([before.coverKey]);
+    await copyToListing({ offeringId: input.offeringId }, { $set: { coverKey: key } });
     refresh();
   },
 );
@@ -499,6 +515,7 @@ export const clearOfferingCover = action(
       { projection: { coverKey: 1 } },
     ).lean();
     if (before?.coverKey) await deleteObjects([before.coverKey]);
+    await copyToListing({ offeringId }, { $unset: { coverKey: 1 } });
     refresh();
   },
 );
