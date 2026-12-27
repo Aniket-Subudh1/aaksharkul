@@ -1,15 +1,23 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { requireManage, requireSeries, requireTeach } from '@/lib/auth/access';
-import type { Viewer } from '@/lib/auth/session';
+import { workspaceUrl } from '@/lib/auth/address';
+import { requireModule } from '@/lib/auth/modules';
+import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { cacheTags, expireTags } from '@/lib/cache-tags';
+import { getPlatformSetting, getStoreState } from '@/lib/data/platform-settings';
+import type { StoreCard } from '@/lib/data/store-public';
 import { db } from '@/lib/db';
+import { accessFrom } from '@/lib/domain/store';
+import { slugFromName } from '@/lib/domain/workspace';
 import { Assessment } from '@/lib/models/assessment';
+import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
 import { Offering } from '@/lib/models/offering';
 import { TestSeries } from '@/lib/models/test-series';
-import type { SaleItem } from '@/lib/schemas/store';
-import { withWorkspace } from '@/lib/tenancy';
+import { Workspace } from '@/lib/models/workspace';
+import type { Access, ListingStatus, SaleItem } from '@/lib/schemas/store';
+import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 // M21 (STO-01, STO-15): what a page that sells is of, for someone who may sell it. A course is named by its run, and
 // whoever teaches or runs it sells it; a test on its own and a series by whoever manages them. `live` says whether
@@ -52,6 +60,77 @@ export async function sellableFor(viewer: Viewer, ref: { item: SaleItem; id: str
   const series = await TestSeries.findById(ref.id, { title: 1, status: 1 }).lean();
   if (!series) notFound();
   return { ...none, item: 'series', itemId: ref.id, title: series.title, live: series.status === 'published' };
+}
+
+// M21 §7.3 (STO-01; J1): everything the Selling tab of a course shows, for whoever may sell it: the page as it is
+// saved (or what a new one would start from), its free previews, its link, and what stands in the way of publishing.
+export type SellingTab = {
+  title: string;
+  // Students can already open the course: a page goes on sale only then.
+  live: boolean;
+  workspace: { slug: string; name: string };
+  storeOpen: boolean;
+  // Publishing asks first for the teacher terms as they stand now.
+  asksTerms: boolean;
+  fees: { ownPct: number; marketPct: number };
+  // The page that sells the course, once saved; `card` is how it shows in the marketplace.
+  page: { status: ListingStatus; access: Access; card: StoreCard } | null;
+  // The web address a page has, or the one a new page would be given.
+  slug: string;
+  link: string;
+  previews: { id: string; title: string; durationSec: number | null }[];
+};
+
+export async function getSellingTab(offeringId: string): Promise<SellingTab> {
+  await requireViewer('member');
+  await requireModule('store');
+  const thing = await sellableFor(await requireViewer('store.manage'), { item: 'course', id: offeringId });
+  await db();
+  const [listing, previews, workspace, store, policies, fees] = await Promise.all([
+    Listing.findOne({ itemId: thing.itemId }).lean(),
+    Lesson.find({ offeringId, preview: true, published: true }, { title: 1, durationSec: 1 })
+      .sort({ order: 1 })
+      .limit(50)
+      .lean(),
+    Workspace.findById(await workspaceInScope(), { slug: 1, name: 1, teacherTerms: 1 }).lean(),
+    getStoreState(),
+    getPlatformSetting('policies'),
+    getPlatformSetting('fees'),
+  ]);
+  if (!workspace) notFound();
+  const slug = listing?.slug ?? slugFromName(thing.title) ?? '';
+  return {
+    title: thing.title,
+    live: thing.live,
+    workspace: { slug: workspace.slug, name: workspace.name },
+    storeOpen: store.open,
+    asksTerms: workspace.teacherTerms?.version !== policies.teachers.version,
+    fees,
+    page: listing
+      ? {
+          status: listing.status,
+          access: accessFrom(listing.access),
+          card: {
+            id: String(listing._id),
+            item: listing.item,
+            slug: listing.slug,
+            title: listing.title,
+            summary: listing.summary ?? '',
+            pricing: listing.pricing,
+            price: listing.price,
+            cover: Boolean(listing.coverKey),
+            rating: { avg: listing.ratingAvg, count: listing.ratingCount },
+          },
+        }
+      : null,
+    slug,
+    link: workspaceUrl(workspace.slug, `/c/${slug}`),
+    previews: previews.map((lesson) => ({
+      id: String(lesson._id),
+      title: lesson.title,
+      durationSec: lesson.durationSec ?? null,
+    })),
+  };
 }
 
 // M21 §6.2: a page that sells is there while its workspace is active, sells, and still has the kind of thing the

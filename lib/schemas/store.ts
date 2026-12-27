@@ -13,6 +13,7 @@ export type SaleItem = (typeof SALE_ITEMS)[number];
 export const PRICINGS = ['free', 'paid'] as const;
 export type Pricing = (typeof PRICINGS)[number];
 export const LISTING_STATUSES = ['draft', 'published', 'removed'] as const;
+export type ListingStatus = (typeof LISTING_STATUSES)[number];
 
 // STO-16: how long what was bought stays open. `until` is a day in India, kept as the day itself.
 export const ACCESS_KINDS = ['always', 'days', 'until'] as const;

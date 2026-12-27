@@ -9,6 +9,7 @@ import {
 } from '@/app/(app)/courses/[offeringId]/selling/actions';
 import { platformRestore, platformSetModules, platformSuspend } from '@/app/(platform)/platform/actions';
 import { savePolicy } from '@/app/(platform)/platform/selling/actions';
+import { getSellingTab } from '@/lib/data/listings';
 import { db } from '@/lib/db';
 import { istDayKey } from '@/lib/domain/time';
 import { AuditLog } from '@/lib/models/audit-log';
@@ -405,6 +406,90 @@ describe('free previews (J1 step 4)', () => {
     const elsewhere = await lesson(String(newId()));
     await expect(set(elsewhere._id, true)).rejects.toMatchObject(NOT_FOUND);
     expect(await Lesson.countDocuments({ preview: true })).toBe(0);
+  });
+});
+
+// M21 T17 (J1 steps 2, 4 and 7): what the Selling tab reads.
+describe('the Selling tab', () => {
+  it('starts from the course’s title with no page yet, and says what publishing still asks', async () => {
+    await signInAs(owner);
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $unset: { teacherTerms: '' } });
+    const c = await course({ status: 'draft' });
+    const tab = await getSellingTab(c.id);
+    const address = (await Workspace.findById(TEST_WORKSPACE_ID, { slug: 1 }).lean())?.slug;
+    expect(tab).toMatchObject({
+      title: c.title,
+      live: false,
+      storeOpen: true,
+      asksTerms: true,
+      fees: { ownPct: 5, marketPct: 20 },
+      page: null,
+      slug: c.slug,
+      previews: [],
+    });
+    expect(tab.workspace.slug).toBe(address);
+    expect(tab.link).toMatch(new RegExp(`^http://${address}\\.[^/]+/c/${c.slug}$`));
+  });
+
+  it('shows the page as saved and as on sale, with its previews in the course’s order', async () => {
+    await signInAs(owner);
+    const c = await course();
+    await saveListing(
+      page(c, { summary: 'Mechanics from the first idea.', accessKind: 'days', days: '90', slug: 'my-page' }),
+    );
+    const lesson = (order: number, over: Record<string, unknown> = {}) =>
+      Lesson.create({
+        offeringId: c.id,
+        moduleId: newId(),
+        order,
+        kind: 'video',
+        title: `Lecture ${order}`,
+        published: true,
+        durationSec: 600 + order,
+        preview: true,
+        ...over,
+      });
+    const [second, first] = [await lesson(2), await lesson(1)];
+    await lesson(3, { preview: false });
+    await lesson(4, { published: false });
+    const draft = await getSellingTab(c.id);
+    expect(draft.page).toMatchObject({
+      status: 'draft',
+      access: { kind: 'days', days: 90 },
+      card: {
+        item: 'course',
+        slug: 'my-page',
+        title: c.title,
+        summary: 'Mechanics from the first idea.',
+        pricing: 'paid',
+        price: 49_900,
+        cover: false,
+        rating: { avg: 0, count: 0 },
+      },
+    });
+    expect(draft.slug).toBe('my-page');
+    expect(draft.link.endsWith('/c/my-page')).toBe(true);
+    expect(draft.previews).toEqual([
+      { id: String(first._id), title: 'Lecture 1', durationSec: 601 },
+      { id: String(second._id), title: 'Lecture 2', durationSec: 602 },
+    ]);
+    await publishListing(form({ item: 'course', id: c.id, acceptTerms: 'true' }));
+    const live = await getSellingTab(c.id);
+    expect(live).toMatchObject({ live: true, asksTerms: false, page: { status: 'published' } });
+  });
+
+  it('is for whoever may sell that course, in a workspace that sells', async () => {
+    const teacher = await makeUser({ presets: ['teacher'] });
+    const c = await course({ teacher });
+    // Its teacher, without the permission: sent home. Another workspace's course: not found.
+    await signInAs(teacher);
+    await expect(getSellingTab(c.id)).rejects.toThrow('NEXT_REDIRECT');
+    await signInAs(owner);
+    await expect(getSellingTab(String(newId()))).rejects.toMatchObject(NOT_FOUND);
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $pull: { modules: 'store' } });
+    await signInAs(owner);
+    await expect(getSellingTab(c.id)).rejects.toMatchObject(NOT_FOUND);
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES } });
   });
 });
 

@@ -12,6 +12,7 @@ import {
   ImageIcon,
   PaperclipIcon,
   PencilSimpleIcon,
+  PlayCircleIcon,
   PlayIcon,
   PlusIcon,
   TrashIcon,
@@ -30,6 +31,7 @@ import {
   setLessonPublished,
   setModulePublished,
 } from './actions';
+import { setLessonPreview } from '../selling/actions';
 import { Field, FieldErrors } from '@/components/action-form';
 import { EmptyState } from '@/components/data-table';
 import { FileUpload } from '@/components/file-upload';
@@ -546,6 +548,25 @@ function LessonRow({
               fields: { ...ref, published: 'true' },
             },
           },
+    // M21 (STO-01, J1 step 4): a published video becomes a free preview of the course's page here.
+    ...(content.canSell && lesson.kind === 'video' && lesson.published
+      ? [
+          {
+            kind: 'action' as const,
+            label: lesson.preview ? 'Remove free preview' : 'Make free preview',
+            icon: <PlayCircleIcon />,
+            action: setLessonPreview,
+            fields: { ...ref, preview: String(!lesson.preview) },
+            undo: {
+              message: lesson.preview
+                ? `“${lesson.title}” is no longer a free preview.`
+                : `Anyone can now watch “${lesson.title}” before buying.`,
+              action: setLessonPreview,
+              fields: { ...ref, preview: String(lesson.preview) },
+            },
+          },
+        ]
+      : []),
     { kind: 'separator' },
     lesson.published
       ? { kind: 'disabled', label: 'Delete', icon: <TrashIcon />, reason: quiz ? STAYS : 'Unpublish it first.' }

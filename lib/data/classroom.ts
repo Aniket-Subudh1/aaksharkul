@@ -41,6 +41,7 @@ import { Course } from '@/lib/models/course';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
+import { Listing } from '@/lib/models/listing';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LiveSession } from '@/lib/models/live-session';
 import { Membership } from '@/lib/models/membership';
@@ -681,11 +682,23 @@ export async function getCourseChecklist(offeringId: string): Promise<CourseChec
   ]);
   if (!offering) notFound();
   const lessons = content.modules.flatMap((m) => m.lessons);
+  // M21 (J1 step 1): whoever may sell the course also sees how its page stands.
+  const page = content.canSell
+    ? await Listing.findOne({ itemId: offering.courseId }, { status: 1, summary: 1 }).lean()
+    : null;
   return courseChecklist({
     published: lessons.filter((lesson) => lesson.published).length,
     drafts: lessons.filter((lesson) => !lesson.published && lesson.kind !== 'quiz').length,
     activeStudents,
     status: offering.status,
+    selling: content.canSell
+      ? {
+          priced: page !== null,
+          summary: Boolean(page?.summary),
+          previews: lessons.filter((lesson) => lesson.preview && lesson.published).length,
+          onSale: page?.status === 'published',
+        }
+      : null,
   });
 }
 

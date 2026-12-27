@@ -16,6 +16,7 @@ import {
 } from '@phosphor-icons/react/ssr';
 import { ListingCover, SALE_WORDS } from '@/components/listing-card';
 import { NewLink } from '@/components/new-link';
+import { Review, Stars } from '@/components/review';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { getPlatformSetting, getStoreState } from '@/lib/data/platform-settings';
@@ -25,7 +26,6 @@ import { formatDate, formatDuration, formatRating, formatRupees, initials } from
 import { BRAND } from '@/lib/schemas/common';
 import type { LessonKind } from '@/lib/schemas/content';
 import { PreviewPlayer } from './preview-player';
-import { Review, Stars } from './review';
 import { ReviewsPanel } from './reviews-panel';
 
 // A sample for the build (see the layout): no workspace has this address, so nothing is read.

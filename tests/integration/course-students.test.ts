@@ -237,6 +237,45 @@ describe('joinCourse', () => {
     expect(await AuditLog.countDocuments({ action: 'enrollment.changed', offeringId, actorId: student._id })).toBe(1);
   });
 
+  // M21: a course sold for money is joined by buying it.
+  it('joins nobody for free where the course is sold for money, and leads to the page that sells it', async () => {
+    const { offeringId, offering, token } = await course();
+    await publish(offeringId);
+    const { Listing } = await import('@/lib/models/listing');
+    const listing = await Listing.create({
+      item: 'course',
+      itemId: offering.courseId,
+      courseId: offering.courseId,
+      offeringId: offering._id,
+      slug: `spoken-english-${String(offering._id).slice(-5)}`,
+      title: 'Spoken English',
+      pricing: 'paid',
+      price: 49_900,
+      status: 'draft',
+    });
+    const student = await makeUser({ presets: ['student'] });
+    await signInAtAddress(student, slug);
+    // A page not yet on sale changes nothing.
+    expect((await getJoinLanding(token)).sold).toBeNull();
+    await Listing.updateOne({ _id: listing._id }, { $set: { status: 'published', publishedAt: new Date() } });
+    expect(await getJoinLanding(token)).toMatchObject({ state: 'open', enrolled: false, sold: `/c/${listing.slug}` });
+    expect(await joinCourse(form({ token }))).toMatchObject({
+      code: 'CLOSED',
+      message: 'This course is on sale. Buy it to join.',
+    });
+    expect(await Enrollment.countDocuments({ offeringId, studentId: student._id })).toBe(0);
+    // Free, the link joins as before; and whoever has it already is not asked to buy.
+    await Listing.updateOne({ _id: listing._id }, { $set: { pricing: 'free', price: 0 } });
+    expect((await getJoinLanding(token)).sold).toBeNull();
+    await expect(joinCourse(form({ token }))).rejects.toMatchObject({
+      digest: expect.stringContaining(`;/courses/${offeringId};`),
+    });
+    await Listing.updateOne({ _id: listing._id }, { $set: { pricing: 'paid', price: 49_900 } });
+    await expect(joinCourse(form({ token }))).rejects.toMatchObject({
+      digest: expect.stringContaining(`;/courses/${offeringId};`),
+    });
+  });
+
   it('says why a course cannot be joined, and keeps out a student their teacher took out', async () => {
     const { offeringId, offering, token } = await course();
     const student = await makeUser({ presets: ['student'] });

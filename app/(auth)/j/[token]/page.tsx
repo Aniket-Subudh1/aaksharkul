@@ -37,6 +37,8 @@ async function Landing({ params }: { params: PageProps<'/j/[token]'>['params'] }
   // Students sign in at the address alone: a link opened on the main site, or at an address since changed, goes there.
   const place = await hostSchool();
   if (place?.school.id !== landing.workspaceId) redirect(workspaceUrl(landing.slug, `/j/${token}`));
+  // M21: a course sold for money opens on the page that sells it; whoever has it already goes on as before.
+  if (landing.sold && !landing.enrolled) redirect(landing.sold);
   const { title, teachers, lessons, quizzes, videoSec, first } = landing.course;
   const more = lessons + quizzes - first.length;
   return (

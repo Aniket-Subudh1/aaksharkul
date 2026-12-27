@@ -6,12 +6,13 @@ import { isValidObjectId, Types } from 'mongoose';
 import {
   activeEnrolment,
   builds,
+  leads,
   contentAccess,
   enrolledOfferingIds,
   offeringFacts,
   type ContentAccess,
 } from '@/lib/auth/access';
-import { hasModule } from '@/lib/auth/modules';
+import { hasModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { db } from '@/lib/db';
@@ -35,6 +36,8 @@ export type ContentLesson = {
   transcode: 'pending' | 'ready' | 'failed' | null;
   // M20 (SMP-07): a quiz step's quiz, which is where the step opens.
   assessmentId: string | null;
+  // M21 (STO-01): anyone may watch it on the course's page before buying.
+  preview: boolean;
   // Learner only: the viewer's own progress.
   progressPct: number;
   completed: boolean;
@@ -46,6 +49,8 @@ export type Content = {
   access: ContentAccess;
   // Admin and the offering's faculty manage modules and lessons; a head of department only looks.
   canTeach: boolean;
+  // M21: whoever teaches it and may sell chooses its free previews.
+  canSell: boolean;
   // Not published yet: its header asks for that first.
   draft: boolean;
   category: 'ugc' | 'skill';
@@ -153,6 +158,7 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
         notes: lesson.notes,
         transcode: lesson.transcode,
         assessmentId: lesson.assessmentId,
+        preview: lesson.preview,
         progressPct: own?.progressPct ?? 0,
         completed: Boolean(own?.completedAt),
       };
@@ -163,6 +169,7 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
     offeringId,
     access,
     canTeach: builds(access),
+    canSell: leads(access) && viewerHas(viewer, 'store') && viewer.permissions.has('store.manage'),
     draft: offering?.status === 'draft',
     category: tree.category,
     modules: learn ? modules.filter((m) => m.lessons.length > 0) : modules,

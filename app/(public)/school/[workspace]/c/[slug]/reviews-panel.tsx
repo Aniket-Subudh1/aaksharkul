@@ -2,24 +2,15 @@
 
 import { useState, useTransition } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Field } from '@/components/action-form';
-import { Choice } from '@/components/choice';
-import { FormDialog } from '@/components/form-dialog';
 import { NewLink } from '@/components/new-link';
 import { SidePanel } from '@/components/side-panel';
 import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
 import type { PublicReview } from '@/lib/data/store-public';
-import { moreReviews, reportReview } from './actions';
-import { Review } from './review';
+import { ReportReview } from '@/components/report-review';
+import { Review } from '@/components/review';
+import { moreReviews } from './actions';
 
 const PAGE = 10;
-const WHY = [
-  { value: 'spam', label: 'Spam' },
-  { value: 'offensive', label: 'Offensive' },
-  { value: 'off_topic', label: 'Not about this course' },
-  { value: 'other', label: 'Something else' },
-];
 
 // M21 §7.1 (STO-11; UX-12, UX-14): every review of the page, ten at a time, in a panel with its own address
 // (`?reviews=1`). The first ten are the page's own; each other page is read as it is now. Anyone signed in at this
@@ -61,29 +52,7 @@ export function ReviewsPanel({
             {shown.rows.map((review) => (
               <li key={review.id} className="grid gap-1 py-3 first:pt-0">
                 <Review review={review} />
-                <FormDialog
-                  trigger={
-                    <Button variant="ghost" size="sm" className="text-muted-foreground -ml-2 w-fit">
-                      Report
-                    </Button>
-                  }
-                  title="Report this review"
-                  description={`By ${review.name}. It stays in sight while we look at it.`}
-                  action={async (input) => {
-                    const sent = await reportReview(input);
-                    return !sent.ok && sent.code === 'UNAUTHENTICATED'
-                      ? { ...sent, message: 'Sign in to report a review.' }
-                      : sent;
-                  }}
-                  submitLabel="Send report"
-                  successMessage="Thank you. We will look at this review."
-                >
-                  <input type="hidden" name="reviewId" value={review.id} />
-                  <Choice name="reason" label="Why" options={WHY} defaultValue="spam" />
-                  <Field name="details" label="Details">
-                    <Textarea name="details" rows={3} maxLength={300} />
-                  </Field>
-                </FormDialog>
+                <ReportReview review={review} />
               </li>
             ))}
           </ul>

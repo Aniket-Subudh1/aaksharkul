@@ -10,6 +10,7 @@ import { moduleOn } from '@/lib/domain/modules';
 import { Assessment } from '@/lib/models/assessment';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
+import { Listing } from '@/lib/models/listing';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Workspace } from '@/lib/models/workspace';
@@ -55,6 +56,8 @@ export type JoinLanding = {
   // Whether someone is signed in at this workspace, and whether they learn or teach in the course already.
   signedIn: boolean;
   enrolled: boolean;
+  // M21: the course is sold for money, on this page of the address: the link leads there, and joins nobody for free.
+  sold: string | null;
   course: {
     title: string;
     teachers: string[];
@@ -88,7 +91,13 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
       { title: 1, status: 1, joinOpen: 1, facultyIds: 1, modules: 1 },
     ).lean();
     if (!offering) notFound();
-    const [teachers, steps, enrolments, enrolment] = await Promise.all([
+    const [page, teachers, steps, enrolments, enrolment] = await Promise.all([
+      moduleOn(modules, 'store')
+        ? Listing.findOne(
+            { offeringId, status: 'published', workspaceActive: true, pricing: 'paid' },
+            { slug: 1 },
+          ).lean()
+        : null,
       Membership.find({ userId: { $in: offering.facultyIds } }, { name: 1 })
         .limit(10)
         .lean(),
@@ -123,6 +132,7 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
       workspaceId,
       slug: workspace.slug,
       signedIn: here !== null,
+      sold: page ? `/c/${page.slug}` : null,
       enrolled: Boolean(enrolment) || offering.facultyIds.some((id) => String(id) === here?.id),
       course: {
         title: offering.title,

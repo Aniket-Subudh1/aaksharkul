@@ -306,6 +306,54 @@ function Ready({ checklist, classroom, base }: { checklist: CourseChecklist; cla
           action: 'Add a lesson',
           again: 'Add more',
         },
+        // M21 (J1 step 1): where the course is sold, by whoever may sell it.
+        ...checklist.steps.flatMap((step) =>
+          step.key === 'price'
+            ? [
+                {
+                  title: 'Set a price or make it free',
+                  detail: 'What a learner pays, GST included.',
+                  done: step.done,
+                  href: `${base}/selling?new=page`,
+                  action: 'Set a price',
+                  again: 'Change',
+                },
+              ]
+            : step.key === 'summary'
+              ? [
+                  {
+                    title: 'Write a short summary (optional)',
+                    detail: 'One or two sentences on the course’s page.',
+                    done: step.done,
+                    href: `${base}/selling?new=page`,
+                    action: 'Write it',
+                    again: 'Change',
+                  },
+                ]
+              : step.key === 'previews'
+                ? [
+                    {
+                      title: 'Choose free previews (optional)',
+                      detail: 'A lesson anyone can watch before buying, from its menu on the Lessons tab.',
+                      done: step.done,
+                      href: `${base}/content`,
+                      action: 'Open Lessons',
+                      again: 'Open Lessons',
+                    },
+                  ]
+                : step.key === 'sell'
+                  ? [
+                      {
+                        title: 'Publish the course page',
+                        detail: 'On the Selling tab, once the course itself is published.',
+                        done: step.done,
+                        href: `${base}/selling`,
+                        action: 'Open Selling',
+                        again: 'Open Selling',
+                      },
+                    ]
+                  : [],
+        ),
       ]}
     />
   );

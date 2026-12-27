@@ -25,6 +25,8 @@ export const joinCourse = action({ input: JoinCourse, can: 'account' }, async ({
   if (viewer.workspace?.id !== landing.workspaceId) throw new AppError('NOT_FOUND', 'This link is not valid.');
   const { offeringId } = landing;
   if (landing.enrolled) redirect(`/courses/${offeringId}`);
+  // M21: a course sold for money is joined by buying it; its link joins nobody for free.
+  if (landing.sold) throw new AppError('CLOSED', 'This course is on sale. Buy it to join.');
   if (landing.state !== 'open') throw new AppError('CLOSED', JOIN_CLOSED[landing.state]);
   await db();
   // Taken out by their teacher, a student does not come back by the link.

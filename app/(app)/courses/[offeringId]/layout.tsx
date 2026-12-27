@@ -80,6 +80,12 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
       { href: `${base}/people`, label: words.peoplePage, icon: mark('people'), count: classroom.stats.students },
       !learn && !build,
     ],
+    // M21 (STO-01): the page that sells the course, for whoever teaches it and may sell.
+    [
+      'selling',
+      { href: `${base}/selling`, label: 'Selling', icon: mark('baskets') },
+      classroom.canTeach && viewer.permissions.has('store.manage'),
+    ],
   ];
   const modules = viewer.workspace?.modules ?? [];
   const tabs = all.flatMap(([key, tab, shown]) => (shown && tabOn(key, modules) ? [tab] : []));

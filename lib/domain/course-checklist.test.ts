@@ -26,4 +26,28 @@ describe('courseChecklist', () => {
       { key: 'publish', done: true, required: true },
     ]);
   });
+
+  // M21 (J1 step 1): the selling steps follow the course's own and never stop its publishing.
+  it('adds the four selling steps where the course is sold, two of them optional', () => {
+    const none = { priced: false, summary: false, previews: 0, onSale: false };
+    const draft = courseChecklist({ published: 0, drafts: 1, activeStudents: 0, status: 'draft', selling: none });
+    expect(draft.steps.slice(4)).toEqual([
+      { key: 'price', done: false, required: true },
+      { key: 'summary', done: false, required: false },
+      { key: 'previews', done: false, required: false },
+      { key: 'sell', done: false, required: true },
+    ]);
+    expect(draft).toMatchObject({ missing: [], canPublish: true });
+    const sold = courseChecklist({
+      published: 3,
+      drafts: 0,
+      activeStudents: 2,
+      status: 'active',
+      selling: { priced: true, summary: true, previews: 2, onSale: true },
+    });
+    expect(sold.steps.slice(4).map((step) => step.done)).toEqual([true, true, true, true]);
+    expect(
+      courseChecklist({ published: 1, drafts: 0, activeStudents: 0, status: 'draft', selling: null }).steps,
+    ).toHaveLength(4);
+  });
 });

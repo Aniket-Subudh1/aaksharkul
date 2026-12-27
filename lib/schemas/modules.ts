@@ -108,6 +108,7 @@ export const COURSE_TABS = [
   'projects',
   'syllabus',
   'plan',
+  'selling',
 ] as const;
 export type CourseTab = (typeof COURSE_TABS)[number];
 
@@ -173,7 +174,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     jobs: ['assessmentSweep', 'testStats', 'makeTestFile', 'remark', 'packPaper', 'takenOut', 'seriesSummary'],
   },
   // M21 (STO-12): a finished course earns a certificate only where the workspace sells.
-  store: { ...none, jobs: ['courseCertificate'] },
+  store: { ...none, tabs: ['selling'], jobs: ['courseCertificate'] },
   batches: none,
   // Syllabus and Course plan come from a university's course records (M20 §19 Q2).
   structure: {
