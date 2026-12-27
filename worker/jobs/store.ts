@@ -4,14 +4,24 @@ import { join } from 'node:path';
 import mongoose from 'mongoose';
 import { workspaceUrl } from '@/lib/auth/address';
 import { checkRefund, fulfilOrder, sendRefund, settleFromGateway } from '@/lib/data/orders';
+import { keepBankFile, payoutsToPay, preparePayoutBatch, workspacesDue } from '@/lib/data/payouts';
 import { readPlatformSetting } from '@/lib/data/platform-rules';
 import { isDuplicateKey } from '@/lib/db';
+import { buildBankFile } from '@/lib/domain/csv';
 import { receiptEmail, refundEmail } from '@/lib/domain/email-templates';
 import { rupees } from '@/lib/domain/money';
-import { documentAmounts, documentNumber, financialYear, ORDER_MOVES, saleDescription } from '@/lib/domain/store';
-import { buildKey } from '@/lib/domain/uploads';
+import {
+  documentAmounts,
+  documentNumber,
+  financialYear,
+  ORDER_MOVES,
+  payoutReference,
+  payoutTaxBps,
+  saleDescription,
+} from '@/lib/domain/store';
+import { buildKey, PLATFORM_FILES } from '@/lib/domain/uploads';
 import { formatDate, formatRupees } from '@/lib/format';
-import { deleteObjects, uploadFromFile } from '@/lib/integrations/storage';
+import { deleteObjects, putObject, uploadFromFile } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
 import { DocumentCounter } from '@/lib/models/document-counter';
 import { Invoice, type InvoiceDoc } from '@/lib/models/invoice';
@@ -19,7 +29,7 @@ import { Order } from '@/lib/models/order';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue, queueInvoice, queueRefund } from '@/lib/queue';
-import type { StoreFulfilJob, StoreInvoiceJob, StoreRefundJob } from '@/lib/schemas/jobs';
+import type { StoreFulfilJob, StoreInvoiceJob, StorePayoutsJob, StoreRefundJob } from '@/lib/schemas/jobs';
 import { INDIAN_STATES, type InvoiceKind } from '@/lib/schemas/store';
 import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { contentWidth, facts, footer, INK, LOGO, MARGIN, MUTED, RULE, table, writePdf } from '@/worker/pdf';
@@ -375,4 +385,55 @@ export async function storeInvoice({ orderId, kind }: StoreInvoiceJob, now: Date
     { jobId: `mail-${kind === 'invoice' ? 'receipt' : 'refund'}-${orderId}` },
   );
   log.info('document issued', { orderId, kind, number: invoice.number });
+}
+
+// --- Payouts (STO-10) ---
+
+// `compute/storePayouts`: a run. Each workspace with earnings due gets its payout, inside that workspace and written
+// to its activity log as the platform's support; then one file for the bank lists every payout of the run still to
+// be paid. A second pass on the same day takes only what the first did not, and writes the file again.
+export async function storePayouts({ batch, actorId }: StorePayoutsJob, now: Date): Promise<void> {
+  const tdsBps = payoutTaxBps(await readPlatformSetting('payoutTax'));
+  if (tdsBps === null) {
+    log.warn('no payouts prepared: the tax on payouts is not confirmed', { batch });
+    return;
+  }
+  const outcome: Record<string, number> = {};
+  for (const workspaceId of await workspacesDue(now)) {
+    const result = await withWorkspace(workspaceId, () => preparePayoutBatch(batch, tdsBps, actorId, now), {
+      support: true,
+    });
+    const what = typeof result === 'string' ? result : 'prepared';
+    outcome[what] = (outcome[what] ?? 0) + 1;
+  }
+  const toPay = await payoutsToPay(batch);
+  if (toPay.length > 0) {
+    const key = buildKey(
+      PLATFORM_FILES,
+      'payout-file',
+      String(new mongoose.Types.ObjectId()),
+      actorId,
+      crypto.randomUUID(),
+      'text/csv',
+    );
+    const file = buildBankFile(
+      toPay.map((payout) => ({
+        holder: payout.holder,
+        number: payout.number,
+        ifsc: payout.ifsc,
+        amount: rupees(payout.net),
+        reference: payoutReference(batch, payout.id),
+        email: payout.email,
+      })),
+    );
+    await putObject(key, file, 'text/csv');
+    await deleteObjects(
+      await keepBankFile(
+        batch,
+        toPay.map((payout) => payout.id),
+        key,
+      ),
+    );
+  }
+  log.info('payouts prepared', { batch, ...outcome, inFile: toPay.length });
 }

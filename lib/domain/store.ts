@@ -66,6 +66,12 @@ export function financialYear(at: Date): string {
   return `${String(first % 100).padStart(2, '0')}-${String((first + 1) % 100).padStart(2, '0')}`;
 }
 
+// The first moment of the financial year a day in India falls in: 1 April there.
+export function financialYearStart(at: Date): Date {
+  const [year, month] = istDayKey(at).split('-').map(Number);
+  return istDateToDate(`${month >= 4 ? year : year - 1}-04-01`);
+}
+
 const SERIES: Record<InvoiceKind, string> = { invoice: 'INV', credit_note: 'CRN' };
 
 // CGST rule 46(b): at most 16 characters, consecutive, unique for a financial year.
@@ -108,6 +114,35 @@ const SOLD_AS: Record<SaleItem, string> = {
 // The line of an invoice that says what was sold, and whose it is.
 export function saleDescription(item: SaleItem, title: string, workspace: string): string {
   return `${SOLD_AS[item]}: ${title}, by ${workspace}`;
+}
+
+// STO-10: why a workspace gets no payout in this run, or null when it gets one: nothing is due, it has given no bank
+// account, or its account changed too lately. What is due may be below zero after a refund; it waits for later sales.
+export type PayoutBlock = 'nothing' | 'no_account' | 'held';
+export function payoutBlock(workspace: { due: number; holdUntil: Date | null; now: Date }): PayoutBlock | null {
+  if (workspace.due <= 0) return 'nothing';
+  if (!workspace.holdUntil) return 'no_account';
+  return workspace.holdUntil.getTime() > workspace.now.getTime() ? 'held' : null;
+}
+
+// STO-10: the day in India of the next run of payouts: the weekday the superadmin keeps (0 is Sunday), today if
+// today is that day.
+export function nextPayoutDay(now: Date, weekday: number): string {
+  const today = istDateToDate(istDayKey(now));
+  // The weekday in India of a moment that is midnight there: the same day's noon in UTC is the same weekday.
+  const here = new Date(today.getTime() + 12 * HOUR_MS).getUTCDay();
+  return istDayKey(new Date(today.getTime() + ((weekday - here + 7) % 7) * DAY_MS + 12 * HOUR_MS));
+}
+
+// The rate of tax held back from payouts, in basis points, once the accountant has confirmed it; null until then,
+// and then no payout is prepared.
+export function payoutTaxBps(setting: { confirmed: boolean; ratePct: number | null }): number | null {
+  return setting.confirmed && setting.ratePct !== null ? Math.round(setting.ratePct * 100) : null;
+}
+
+// What the bank's statement shows beside a payout, and we look it up by: `AKP-20261228-9F3A1C`.
+export function payoutReference(batch: string, payoutId: string): string {
+  return `AKP-${batch.replaceAll('-', '')}-${payoutId.slice(-6).toUpperCase()}`;
 }
 
 // STO-09: the learner's window. A sale's share is due to the workspace from the same moment.

@@ -38,6 +38,7 @@ import type {
   SeriesSummaryJob,
   StoreFulfilJob,
   StoreInvoiceJob,
+  StorePayoutsJob,
   StoreRefundJob,
   StoreSweepJob,
   TakenOutJob,
@@ -112,7 +113,8 @@ type ComputeData =
   | StoreFulfilJob
   | StoreSweepJob
   | StoreInvoiceJob
-  | StoreRefundJob;
+  | StoreRefundJob
+  | StorePayoutsJob;
 export type ComputeName = (typeof JOB_NAMES.compute)[number];
 type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {
@@ -326,6 +328,25 @@ export async function queueRefund(orderId: string): Promise<void> {
   }
   const data: StoreRefundJob = { orderId };
   await computeQueue().add('storeRefund', data, { jobId });
+}
+
+// M21 (STO-10): a run of payouts, one a day at most at a time. Answers false while that day's run is still waiting
+// or working; one that has finished, or failed, makes way for another pass, which takes only what the first did not.
+export async function queuePayouts(job: StorePayoutsJob): Promise<boolean> {
+  const jobId = `payouts-${job.batch}`;
+  const existing = await computeQueue().getJob(jobId);
+  if (existing) {
+    if (!(await existing.isCompleted()) && !(await existing.isFailed())) return false;
+    await existing.remove();
+  }
+  await computeQueue().add('storePayouts', job, { jobId, attempts: 1 });
+  return true;
+}
+
+// Whether a run of payouts is waiting or working now.
+export async function payoutsRunning(batch: string): Promise<boolean> {
+  const job = await computeQueue().getJob(`payouts-${batch}`);
+  return job !== undefined && !(await job.isCompleted()) && !(await job.isFailed());
 }
 
 // M10: an offering's engagement snapshot, `eng-<offeringId>-<IST day>`. The nightly run adds it once a day;

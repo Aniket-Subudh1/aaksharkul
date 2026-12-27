@@ -3,11 +3,13 @@ import {
   accountExistsEmail,
   addedEmail,
   announcementEmail,
+  bankChangedEmail,
   complaintReceivedEmail,
   coursePlanEmail,
   guestCodeEmail,
   invitationEmail,
   meetingEmail,
+  payoutPaidEmail,
   receiptEmail,
   refundDeclinedEmail,
   refundEmail,
@@ -406,6 +408,41 @@ describe('testGivenEmail (M20b)', () => {
     expect(mail.text).toContain('Why: Every lesson was watched <twice> before the request.');
     expect(mail.text).toContain('Order: 7KQ2M-9HXAH');
     expect(mail.html).toContain('watched &#60;twice&#62; before');
+  });
+
+  it('tells of a changed payout account with its last four digits only, and when payouts to it start (M21, STO-14)', () => {
+    const mail = bankChangedEmail({
+      to: 'asha@example.org',
+      name: 'Asha Verma',
+      school: 'Asha’s Physics Classes',
+      by: 'Ravi <Kumar>',
+      last4: '4821',
+      ifsc: 'HDFC0001234',
+      from: '30 Dec 2026, 10:30 am',
+      link: 'http://localhost:3000/earnings/payouts?w=asha-physics',
+    });
+    expect(mail.subject).toBe("The bank account for Asha’s Physics Classes's payouts was changed");
+    expect(mail.text).toContain('It now ends 4821 (IFSC HDFC0001234).');
+    expect(mail.text).toContain('payouts to the new account start on 30 Dec 2026, 10:30 am');
+    expect(mail.html).toContain('Ravi &#60;Kumar&#62; changed');
+  });
+
+  it('tells an owner their payout was sent, with the bank’s reference (M21, STO-10)', () => {
+    const mail = payoutPaidEmail({
+      to: 'asha@example.org',
+      name: 'Asha Verma',
+      school: 'Asha’s Physics Classes',
+      amount: '₹1,193.17',
+      bankRef: 'SBIN526361298877',
+      on: '28 Dec 2026',
+      last4: '4821',
+      link: 'http://localhost:3000/earnings/payouts?w=asha-physics',
+    });
+    expect(mail.subject).toBe('Your payout of ₹1,193.17 was sent');
+    expect(mail.text).toContain(
+      'Your payout of ₹1,193.17 for Asha’s Physics Classes was sent on 28 Dec 2026, to the account ending 4821.',
+    );
+    expect(mail.text).toContain('Bank reference: SBIN526361298877');
   });
 
   it('acknowledges a complaint with its number, the day it is answered by and what was written (M21, STO-13)', () => {

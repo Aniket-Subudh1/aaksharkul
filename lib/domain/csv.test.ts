@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  buildBankFile,
   buildCourseProgressCsv,
   buildInternalMarksCsv,
   checkEndSemRow,
@@ -319,5 +320,41 @@ describe('sample files', () => {
     ['exam-marks.csv', parseEndSemCsv],
   ] as const)('%s', (name, parse) => {
     expect(parse(readFileSync(`public/samples/${name}`, 'utf8'))).toMatchObject({ ok: true });
+  });
+});
+
+describe('buildBankFile (M21, STO-10)', () => {
+  it('writes one row a payout, with the amount in rupees to the paisa', () => {
+    const file = buildBankFile([
+      {
+        holder: 'Asha Verma',
+        number: '004821000123',
+        ifsc: 'HDFC0001234',
+        amount: '36157.00',
+        reference: 'AKP-20261228-9F3A1C',
+        email: 'asha@example.org',
+      },
+      {
+        holder: 'Meera Biology Academy, Cuttack',
+        number: '918020012345678',
+        ifsc: 'SBIN0000041',
+        amount: '21685.70',
+        reference: 'AKP-20261228-000002',
+        email: 'meera@example.org',
+      },
+    ]);
+    expect(file.split('\r\n')).toEqual([
+      'Beneficiary name,Account number,IFSC,Amount,Reference,E-mail',
+      'Asha Verma,004821000123,HDFC0001234,36157.00,AKP-20261228-9F3A1C,asha@example.org',
+      '"Meera Biology Academy, Cuttack",918020012345678,SBIN0000041,21685.70,AKP-20261228-000002,meera@example.org',
+    ]);
+  });
+
+  it('escapes a name a spreadsheet would run, and writes only the header for a run of nobody', () => {
+    const [, row] = buildBankFile([
+      { holder: '=HYPERLINK("x")', number: '1', ifsc: 'HDFC0001234', amount: '1.00', reference: 'R', email: 'a@b.co' },
+    ]).split('\r\n');
+    expect(row?.startsWith('"\'=HYPERLINK')).toBe(true);
+    expect(buildBankFile([])).toBe('Beneficiary name,Account number,IFSC,Amount,Reference,E-mail\r\n');
   });
 });

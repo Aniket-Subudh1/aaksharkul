@@ -7,6 +7,7 @@ const EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
   'image/webp': 'webp',
+  'text/csv': 'csv',
   'video/mp4': 'mp4',
   'video/webm': 'webm',
 };
@@ -14,6 +15,9 @@ const EXTENSIONS: Record<string, string> = {
 // <workspaceId>/<purpose>/<contextId>/<userId>/<file>; the file part never contains a slash. The workspace comes first
 // (M19), so a workspace's files share a prefix and the file route refuses another workspace's key.
 const KEY = /^([a-f\d]{24})\/([a-z-]+)\/([a-f\d]{24})\/([a-f\d]{24})\/[\w-]+\.[a-z\d]+$/i;
+
+// M21: where a workspace's id stands in a key, for a file that is the platform's own (a run's bank file).
+export const PLATFORM_FILES = '0'.repeat(24);
 
 // The extension comes from the content type, never from the person's file name.
 export function extFor(contentType: string): string {

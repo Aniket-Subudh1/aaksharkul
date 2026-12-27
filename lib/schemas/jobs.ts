@@ -38,6 +38,7 @@ export const JOB_NAMES = {
     'storeSweep',
     'storeInvoice',
     'storeRefund',
+    'storePayouts',
   ],
 } as const;
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES][number];
@@ -201,6 +202,10 @@ export type StoreInvoiceJob = z.infer<typeof StoreInvoiceJob>;
 // `compute/storeRefund` (M21, STO-09): asks the gateway to send back what an order's payment took.
 export const StoreRefundJob = z.object({ orderId: objectId });
 export type StoreRefundJob = z.infer<typeof StoreRefundJob>;
+// `compute/storePayouts` (M21, STO-10): a run of payouts, the platform's own job: it works in each workspace that is
+// due in turn, and writes one file for the bank.
+export const StorePayoutsJob = z.object({ batch: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), actorId: objectId });
+export type StorePayoutsJob = z.infer<typeof StorePayoutsJob>;
 // `compute/attainment` (M09): one credit offering's attainment worked out again; `actorId` when someone
 // pressed "Work it out again".
 export const AttainmentJob = z.object({ offeringId: objectId, actorId: objectId.optional() });

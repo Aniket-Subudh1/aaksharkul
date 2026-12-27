@@ -46,6 +46,7 @@ beforeAll(async () => {
     PAYMENTS_KEY_ID: 'rzp_test_key',
     PAYMENTS_KEY_SECRET: 'a-secret-for-the-gateway',
     PAYMENTS_WEBHOOK_SECRET: 'a-secret-for-its-webhooks',
+    PAYOUT_DETAILS_PASSWORD: 'a-password-that-seals-bank-details-0001',
     LOG_LEVEL: 'error',
   });
   // Redis database 1 belongs to the tests: start every file without rate-limit counters or queued jobs.

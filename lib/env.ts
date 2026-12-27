@@ -45,6 +45,9 @@ const Env = z
     PAYMENTS_KEY_ID: z.string().min(1).optional(),
     PAYMENTS_KEY_SECRET: z.string().min(1).optional(),
     PAYMENTS_WEBHOOK_SECRET: z.string().min(1).optional(),
+    // M21 (STO-14): seals the bank account numbers and PANs payouts go to. Not `SESSION_PASSWORD`: sessions are rotated,
+    // and these must still open.
+    PAYOUT_DETAILS_PASSWORD: z.string().min(32).optional(),
     // M04b (TP-10): OpenAI's key and model. Without the key the AI helpers say they are not set up; nothing else
     // needs it. The default model is a small, inexpensive one.
     OPENAI_API_KEY: z.string().min(1).optional(),

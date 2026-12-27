@@ -999,6 +999,54 @@ export function refundDeclinedEmail(
   };
 }
 
+// M21 (STO-14): the bank account payouts go to was changed. Sent to the owner, to everyone who may change it and
+// to whoever did, so a change nobody meant is seen before the hold ends. Only the last four digits are said.
+export function bankChangedEmail(
+  mail: Recipient & { school: string; by: string; last4: string; ifsc: string; from: string },
+): MailSend {
+  const said = `${mail.by} changed the bank account that ${mail.school}'s payouts go to. It now ends ${mail.last4} (IFSC ${mail.ifsc}).`;
+  const hold = `For your safety, payouts to the new account start on ${mail.from}. If you did not expect this, write to us before then.`;
+  return {
+    to: mail.to,
+    subject: `The bank account for ${mail.school}'s payouts was changed`,
+    text: `Hello ${mail.name},\n\n${said}\n\n${hold}\n\nSee it: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Bank account',
+      heading: 'The payout account was changed',
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        paragraph(hold) +
+        button('See the bank account', mail.link),
+    }),
+  };
+}
+
+// M21 (STO-10): a payout was sent. `amount` is already in words.
+export function payoutPaidEmail(
+  mail: Recipient & { school: string; amount: string; bankRef: string; on: string; last4: string },
+): MailSend {
+  const said = `Your payout of ${mail.amount} for ${mail.school} was sent on ${mail.on}, to the account ending ${mail.last4}.`;
+  return {
+    to: mail.to,
+    subject: `Your payout of ${mail.amount} was sent`,
+    text: `Hello ${mail.name},\n\n${said}\n\nBank reference: ${mail.bankRef}\n\nYour payouts: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Payout',
+      heading: `${mail.amount} was sent to you`,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        facts([['Bank reference', mail.bankRef]]) +
+        button('See your payouts', mail.link),
+    }),
+  };
+}
+
 // M21 (STO-13): a complaint about a purchase is acknowledged at once, with its number, a copy of what was written
 // and the day by which it is answered. `by` is already in words ("16 Jan 2027").
 export function complaintReceivedEmail(mail: Recipient & { number: string; by: string; text: string }): MailSend {

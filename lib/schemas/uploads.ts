@@ -13,6 +13,7 @@ export const uploadPurpose = z.enum([
   'live-recording',
   'workspace-logo',
   'invoice',
+  'payout-file',
 ]);
 export type UploadPurpose = z.infer<typeof uploadPurpose>;
 
@@ -60,6 +61,9 @@ export const UPLOAD_PURPOSES = {
   // M21 (STO-06): a tax invoice or a credit note, drawn by the worker, never uploaded by a browser. Its context is
   // the document, its owner the buyer.
   invoice: { contentTypes: ['application/pdf'], maxBytes: 5_000_000, accepts: 'PDF' },
+  // M21 (STO-10): a run's file for the bank, written by the worker and read by the superadmin alone. It holds account
+  // numbers in full. It is the platform's, not a workspace's: its key leads with the platform's own id.
+  'payout-file': { contentTypes: ['text/csv'], maxBytes: 20_000_000, accepts: 'CSV' },
 } as const satisfies Record<
   UploadPurpose,
   { contentTypes: readonly string[]; maxBytes: number; accepts: string; image?: { width: number; height: number } }

@@ -10,6 +10,35 @@ import { EnrollmentCsvRow } from '@/lib/schemas/structure';
 import { MemberCsvRow } from '@/lib/schemas/workspace';
 
 // `row` is 1-based and excludes the header; 0 means the file as a whole.
+
+// M21 (STO-10): a run's file for the bank, one row a payout: who is paid, where, how much (rupees, to the paisa),
+// and the reference its statement will show. A name a spreadsheet would read as a formula is escaped. The columns
+// are ours until the company's bank gives its own.
+export const BANK_FILE_COLUMNS = [
+  'Beneficiary name',
+  'Account number',
+  'IFSC',
+  'Amount',
+  'Reference',
+  'E-mail',
+] as const;
+export type BankFileRow = {
+  holder: string;
+  number: string;
+  ifsc: string;
+  amount: string;
+  reference: string;
+  email: string;
+};
+export function buildBankFile(rows: readonly BankFileRow[]): string {
+  return Papa.unparse(
+    {
+      fields: [...BANK_FILE_COLUMNS],
+      data: rows.map((r) => [r.holder, r.number, r.ifsc, r.amount, r.reference, r.email]),
+    },
+    { escapeFormulae: true },
+  );
+}
 export type CsvError = { row: number; message: string };
 export type CsvResult<T> = { ok: true; rows: T[] } | { ok: false; errors: CsvError[] };
 

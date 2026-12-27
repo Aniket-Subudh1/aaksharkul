@@ -4,6 +4,11 @@ import {
   accessFrom,
   accessUntil,
   documentAmounts,
+  financialYearStart,
+  nextPayoutDay,
+  payoutBlock,
+  payoutReference,
+  payoutTaxBps,
   saleDescription,
   couponEnd,
   couponState,
@@ -440,5 +445,65 @@ describe('documentAmounts and saleDescription (STO-06)', () => {
     );
     expect(saleDescription('test', 'Electrostatics', 'Asha’s')).toBe('Online test: Electrostatics, by Asha’s');
     expect(saleDescription('series', 'NEET 2027', 'Meera’s')).toBe('Online test series: NEET 2027, by Meera’s');
+  });
+});
+
+describe('payoutBlock, payoutTaxBps and payoutReference (STO-10)', () => {
+  const now = ist('2026-12-28T09:00:00');
+  it.each([
+    ['Rs 1,205.22 due, an account of long standing', { due: 120_522, holdUntil: ist('2026-11-05T10:00:00') }, null],
+    ['its hold ends this very moment', { due: 120_522, holdUntil: now }, null],
+    ['its account changed 71 hours ago', { due: 120_522, holdUntil: new Date(now.getTime() + 3_600_000) }, 'held'],
+    ['no bank account given', { due: 120_522, holdUntil: null }, 'no_account'],
+    ['nothing due', { due: 0, holdUntil: ist('2026-11-05T10:00:00') }, 'nothing'],
+    ['a refund left it owing', { due: -40_174, holdUntil: ist('2026-11-05T10:00:00') }, 'nothing'],
+    ['one paisa due', { due: 1, holdUntil: ist('2026-11-05T10:00:00') }, null],
+    ['nothing due and no account', { due: 0, holdUntil: null }, 'nothing'],
+  ] as const)('%s → %s', (_name, workspace, block) => {
+    expect(payoutBlock({ ...workspace, now })).toBe(block);
+  });
+
+  it.each([
+    [{ confirmed: true, ratePct: 1 }, 100],
+    [{ confirmed: true, ratePct: 0 }, 0],
+    [{ confirmed: true, ratePct: 0.1 }, 10],
+    [{ confirmed: true, ratePct: 10 }, 1_000],
+    [{ confirmed: false, ratePct: 1 }, null],
+    [{ confirmed: true, ratePct: null }, null],
+    [{ confirmed: false, ratePct: null }, null],
+  ])('the rate of %o is %s basis points', (setting, bps) => {
+    expect(payoutTaxBps(setting)).toBe(bps);
+  });
+
+  it('names a payout for the bank: the run’s day and the end of its id, 19 characters', () => {
+    expect(payoutReference('2026-12-28', '6770a1b2c3d4e5f6a79f3a1c')).toBe('AKP-20261228-9F3A1C');
+    expect(payoutReference('2027-01-04', '6770a1b2c3d4e5f6a7000001')).toBe('AKP-20270104-000001');
+    expect(payoutReference('2026-12-28', '6770a1b2c3d4e5f6a79f3a1c')).toHaveLength(19);
+  });
+});
+
+describe('nextPayoutDay and financialYearStart (STO-10, STO-14)', () => {
+  // 27 Dec 2026 is a Sunday, 28 Dec a Monday (payouts' day, 1).
+  it.each([
+    ['2026-12-27T10:00:00', 1, '2026-12-28'],
+    ['2026-12-28T00:00:00', 1, '2026-12-28'],
+    ['2026-12-28T23:59:59', 1, '2026-12-28'],
+    ['2026-12-29T00:00:00', 1, '2027-01-04'],
+    ['2026-12-31T12:00:00', 1, '2027-01-04'],
+    ['2026-12-27T10:00:00', 0, '2026-12-27'],
+    ['2026-12-27T10:00:00', 6, '2027-01-02'],
+    ['2027-02-26T10:00:00', 1, '2027-03-01'],
+  ])('from %s IST, weekday %i → %s', (at, weekday, day) => {
+    expect(nextPayoutDay(ist(at), weekday)).toBe(day);
+  });
+
+  it.each([
+    ['2026-12-27T10:00:00', '2026-04-01T00:00:00'],
+    ['2027-03-31T23:59:59', '2026-04-01T00:00:00'],
+    ['2027-04-01T00:00:00', '2027-04-01T00:00:00'],
+    ['2026-04-01T00:00:00', '2026-04-01T00:00:00'],
+    ['2026-01-15T09:00:00', '2025-04-01T00:00:00'],
+  ])('the financial year of %s IST began at %s IST', (at, start) => {
+    expect(financialYearStart(ist(at))).toEqual(ist(start));
   });
 });

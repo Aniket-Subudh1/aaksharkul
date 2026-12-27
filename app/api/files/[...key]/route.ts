@@ -2,6 +2,7 @@ import type { Types } from 'mongoose';
 import { enrolledOfferingIds, scopeFilter } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
+import { isPayoutFile } from '@/lib/data/platform-store';
 import { db } from '@/lib/db';
 import { assessmentModule } from '@/lib/domain/modules';
 import { parseKey, type KeyOwner } from '@/lib/domain/uploads';
@@ -73,6 +74,12 @@ export async function GET(_request: Request, context: RouteContext<'/api/files/[
     const theirs = invoice && (String(invoice.buyerId) === viewer.id || viewer.platformRoles.includes('superadmin'));
     if (!invoice || !theirs) return missing();
     return redirect(await presignDownload(key, `${invoice.number.replaceAll('/', '-')}.pdf`));
+  }
+  // M21 (STO-10): a run's file for the bank holds account numbers in full: the superadmin's alone, and only a file
+  // some payout names.
+  if (owner.purpose === 'payout-file') {
+    if (!viewer.platformRoles.includes('superadmin') || !(await isPayoutFile(key))) return missing();
+    return redirect(await presignDownload(key, 'payouts.csv'));
   }
   // M19: a key of another workspace is not found, whatever else it names.
   if (owner.workspaceId !== viewer.workspace?.id) return missing();

@@ -21,6 +21,7 @@ import * as content from '@/lib/data/content';
 import * as coupons from '@/lib/data/coupons';
 import * as corrections from '@/lib/data/corrections';
 import * as courses from '@/lib/data/courses';
+import * as earnings from '@/lib/data/earnings';
 import * as engagement from '@/lib/data/engagement';
 import * as engagementViews from '@/lib/data/engagement-views';
 import * as exams from '@/lib/data/exams';
@@ -46,6 +47,7 @@ import * as offerings from '@/lib/data/offerings';
 import * as orders from '@/lib/data/orders';
 import * as ownership from '@/lib/data/ownership';
 import * as papers from '@/lib/data/papers';
+import * as payouts from '@/lib/data/payouts';
 import * as people from '@/lib/data/people';
 import * as platform from '@/lib/data/platform';
 import * as platformRules from '@/lib/data/platform-rules';
@@ -74,6 +76,7 @@ import { AppError } from '@/lib/errors';
 import { Batch } from '@/lib/models/batch';
 import { Coupon } from '@/lib/models/coupon';
 import { Department } from '@/lib/models/department';
+import { Earning } from '@/lib/models/earning';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
@@ -83,6 +86,8 @@ import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
 import { Order } from '@/lib/models/order';
 import { Paper, type PaperDoc } from '@/lib/models/paper';
+import { Payout } from '@/lib/models/payout';
+import { PayoutAccount } from '@/lib/models/payout-account';
 import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { Submission } from '@/lib/models/submission';
@@ -329,11 +334,41 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       gateway: { orderId: `order_Of${name}000001` },
       consent: { terms: 1, refunds: 1, privacy: 1, at: new Date() },
     });
+    // Each has a bank account, a payout waiting to be paid, and a line due in its ledger.
+    const bank = { holder: `${name} Owner`, last4: '0123', ifsc: 'HDFC0001234', sealed: `sealed-of-${name}` };
+    await PayoutAccount.create({
+      ...bank,
+      panLast4: '234F',
+      changedAt: new Date(),
+      changedBy: owner._id,
+      holdUntil: new Date(),
+    });
+    const payout = await Payout.create({
+      batch: '2026-12-21',
+      gross: 40_174,
+      tdsBps: 0,
+      tds: 0,
+      net: 40_174,
+      account: bank,
+    });
+    await Earning.create({
+      kind: 'sale',
+      orderId: order._id,
+      amount: 49_900,
+      gst: 7_612,
+      taxable: 42_288,
+      fee: 2_114,
+      share: 40_174,
+      source: 'link',
+      payableAt: new Date(Date.now() - 1_000),
+      at: new Date(),
+    });
     return {
       ...made,
       listing,
       coupon,
       order,
+      payout,
       owner,
       teacher,
       student,
@@ -858,6 +893,37 @@ const TABLE: Record<string, Entry> = {
   'orders.noteFailedPayment': {
     skip: 'the webhook’s: notes a failed try on the order the gateway’s id names, in its own workspace (store-orders.test.ts)',
   },
+  'earnings.getEarningsSummary': { a: () => earnings.getEarningsSummary() },
+  'earnings.listSales': { a: () => earnings.listSales({ page: 1 }) },
+  'earnings.getSale': {
+    a: (c) => earnings.getSale(c.A.order.ref),
+    b: (c) => earnings.getSale(c.B.order.ref),
+  },
+  'earnings.getPayoutAccount': { a: () => earnings.getPayoutAccount() },
+  'earnings.listPayouts': { a: () => earnings.listPayouts(1) },
+  'payouts.openPayoutAccount': {
+    skip: 'opens the seal it is given, for the payouts job alone (store-payouts.test.ts)',
+  },
+  'payouts.savePayoutAccount': {
+    skip: 'writes the account of the workspace in scope, behind changePayoutAccount’s gate (store-payouts.test.ts)',
+  },
+  'payouts.workspacesDue': {
+    skip: 'the payouts job’s: across workspaces by design, the ids of those with a line due and no more (store-payouts.test.ts)',
+  },
+  'payouts.payoutStanding': { a: () => payouts.payoutStanding(new Date()) },
+  'payouts.preparePayoutBatch': {
+    skip: 'the payouts job’s: prepares the payout of the workspace in scope (store-payouts.test.ts)',
+  },
+  'payouts.markPaid': {
+    b: async (c) => payouts.markPaid(id(c.B.payout), { bankRef: 'X', paidOn: new Date() }, (await viewer()).id),
+  },
+  'payouts.markFailed': { b: async (c) => payouts.markFailed(id(c.B.payout), 'Not theirs.', (await viewer()).id) },
+  'payouts.payoutsToPay': {
+    skip: 'the payouts job’s: across workspaces by design, what the bank’s file is written from (store-payouts.test.ts)',
+  },
+  'payouts.keepBankFile': {
+    skip: 'the payouts job’s: notes a run’s file on the payouts it lists (store-payouts.test.ts)',
+  },
   'listings.sellableFor': {
     a: async (c) => listings.sellableFor(await viewer(), { item: 'course', id: id(c.A.offering) }),
     b: async (c) => listings.sellableFor(await viewer(), { item: 'course', id: id(c.B.offering) }),
@@ -932,6 +998,11 @@ const TABLE: Record<string, Entry> = {
     skip: 'the platform’s own settings for selling: no workspace’s record is read (store-settings.test.ts)',
   },
   'platform-store.findAnyOrder': { b: (c) => platformStore.findAnyOrder(c.B.order.ref) },
+  'platform-store.findAnyPayout': { b: (c) => platformStore.findAnyPayout(id(c.B.payout)) },
+  'platform-store.isPayoutFile': { b: () => platformStore.isPayoutFile('a/key') },
+  'platform-store.payoutReadiness': { a: () => platformStore.payoutReadiness(new Date()) },
+  'platform-store.listBatches': { a: () => platformStore.listBatches() },
+  'platform-store.listBatch': { b: (c) => platformStore.listBatch(c.B.payout.batch, 1) },
   'purchases.findMyOrder': {
     a: async (c) => purchases.findMyOrder((await viewer()).id, c.A.order.ref),
     b: async (c) => purchases.findMyOrder((await viewer()).id, c.B.order.ref),
@@ -1107,6 +1178,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   content,
   coupons,
   courses,
+  earnings,
   engagement,
   'engagement-views': engagementViews,
   exams,
@@ -1132,6 +1204,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   orders,
   ownership,
   papers,
+  payouts,
   people,
   platform,
   'platform-rules': platformRules,

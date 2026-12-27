@@ -95,6 +95,7 @@ import {
   CourseCompletionJob,
   StoreFulfilJob,
   StoreInvoiceJob,
+  StorePayoutsJob,
   StoreRefundJob,
   StoreSweepJob,
 } from '@/lib/schemas/jobs';
@@ -103,7 +104,7 @@ import { SETTINGS } from '@/lib/schemas/settings';
 import { jobWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
 import { ingestSittings } from '@/worker/jobs/ingest-sittings';
-import { storeFulfil, storeInvoice, storeRefund, storeSweep, storeSweepAll } from '@/worker/jobs/store';
+import { storeFulfil, storeInvoice, storePayouts, storeRefund, storeSweep, storeSweepAll } from '@/worker/jobs/store';
 import { moveRecords } from '@/worker/jobs/move-records';
 import { packPaper } from '@/worker/jobs/pack-paper';
 import { takenOut } from '@/worker/jobs/taken-out';
@@ -981,6 +982,8 @@ async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   // T9: the platform's day reads every workspace's summary; it runs in none. Nor do the hand-ins from the edge (M20c).
   if (job.name === 'platformDay') return rollUpPlatformDay(new Date());
   if (job.name === 'ingestSittings') return ingestSittings(new Date());
+  // M21: a run of payouts is the platform's own job: it names no workspace, and works in each that is due in turn.
+  if (job.name === 'storePayouts') return storePayouts(StorePayoutsJob.parse(job.data), new Date());
   // M21: the store's sweep visits only the workspaces that have an order waiting.
   if (job.name === 'storeSweep' && !jobWorkspace(job.data)) return storeSweepAll(new Date());
   return runInWorkspace(job.name, job.data, () => runIn(job));

@@ -30,6 +30,7 @@ export const REFUND_STATES = ['pending', 'processed', 'failed'] as const;
 
 export const EARNING_KINDS = ['sale', 'refund', 'adjustment'] as const;
 export const PAYOUT_STATUSES = ['prepared', 'paid', 'failed'] as const;
+export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
 export const REVIEW_STATUSES = ['published', 'held', 'hidden'] as const;
 export const REVIEW_REPORTS = ['spam', 'offensive', 'off_topic', 'other'] as const;
 export const INVOICE_KINDS = ['invoice', 'credit_note'] as const;
@@ -316,6 +317,8 @@ export const AddAdjustment = z.object({
   amount: z.string().trim().min(1, 'Enter an amount.').max(20, 'Enter an amount, like 250.'),
   reason: reason(STORE_LIMITS.note),
 });
+// Nothing is typed to start a run: its day is today's, in India.
+export const PreparePayouts = z.object({});
 export const PayoutRef = z.object({ payoutId: objectId });
 export const MarkPayoutPaid = z.object({
   ...PayoutRef.shape,
