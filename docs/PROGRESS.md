@@ -29,7 +29,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20 Simple course and modules | In progress | Started 18 Dec 2026. Its eight product questions answered; live classes off for every workspace (D27). Server tasks T1 to T11d done (local commits, not pushed); the mock-ups (T12, version 2) approved 18 Dec 2026; of the screens (T13 to T19b), T13 to T19b are done, every screen of every role keeping the UX rules with none left for M24 (the owner, 18 Dec 2026), and the check that holds them (T20); the tablet's menu folds to icons; T21's journeys written; the whole suite run on 21 and 22 Dec 2026 with its last failures fixed and run again alone (see the entry of 22 Dec 2026), the load run not done; the one-time script run and `main` pushed on 19 Dec 2026 |
 | M20b Tests on their own | In progress | Planned 17 Dec 2026 (R11); started 19 Dec 2026. Its Q1 to Q4 answered the same day. The milestone read against the code (T0). The server tasks T1 to T8 first, then the mock-ups (T9) before any screen. T1 to T8 done by 20 Dec 2026: the server side is complete. T9's mock-ups made and answered on 20 Dec 2026 ("continue building those"). T10, the screens of J1 to J8, done on 20 Dec 2026. T11 on 21 Dec 2026: 5,000 starts in a minute met on this laptop, and the browser suite. Its Q5 and Q10 answered on 22 Dec 2026, and the lobby rebuilt for Q10 the same day; the bar on the real servers is M26's |
 | M20c Sittings at the edge | In progress | Planned 17 Dec 2026 (D28). T0, the trial that decides whether the rest is built, passed on 24 Dec 2026: 5,000 students, 95 in 100 saves in 218 ms, no answer lost, about ₹0.0075 a sitting of 60 saves. T1 (schemas and rules), T2 (the service, not deployed), T3 (the adapter) and T4 (packing a paper) done the same day, T5 (the ticket, and hand-ins brought in) on 25 Dec; T6 (the student's page) and T7 (the teacher's counts, minutes, messages and end) built the same day. Without the edge service's settings every test is taken as before; it went live on 26 Dec 2026, after M19b T8's switch the same night, and is on an address of its own (`sit.`) since 27 Dec (D32); the owner's walk of §17 is still to come. T8 (the big run): run with 5,000 students on Cloudflare on 26 Dec 2026. No answer lost, ₹0.0070 a sitting, our server stopped for five minutes; the slowest start took 5.2 seconds against a bar of 2, and since the same day a start no longer waits for the room. The run again was left by the owner on 26 Dec 2026: the bar is measured with the 50,000 run, from machines in India |
-| M20d The code runner | Built, not live | The owner's yes on 27 Dec 2026 to the plan in six languages; T0 to T5 done that day. The runner is on Cloudflare and proved under load; the app's side goes live with the next push, with two settings on the server (the log's last M20d entry) |
+| M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
 | M21 Store and marketplace | Not started | Before the first paid sale: Q-P1 to Q-P4 |
 | M22 Video delivery and protection | Not started | |
 | M23 Institutes | Not started | |
@@ -3352,3 +3352,27 @@ Aniket on 27 Dec, to the plan shown that day (six languages; every saving measur
 - The whole browser suite on a fresh database → 69 passed, 1 failed in 31.3 min: the live class, which needs LiveKit and has none here. Every walk of `ux.spec.ts` passed, the teacher's too, which had failed since 20 Dec.
 - The runner's checks on the image as deployed → "Every check held." (77 lines).
 - Not checked: the live site with the new code (nothing is run against it); a real phone; browsers other than Chromium.
+
+### 2026-12-27 · M20d and the teacher's Home are live · Claude Code
+
+Aniket on 27 Dec, to "Shall I put the runner's address and key into the main server's settings file and push": "yes deploy and do whats good".
+
+**Created**
+- On the main server: `CODE_RUNNER_URL` and `CODE_RUNNER_TOKEN` in `/etc/aaksharkul/app.env` (the old file is beside it), written after the server itself had asked the runner with the key and been answered.
+- Pushed `225a378..2264bc9` at 08:39 IST; the server said `deployed 2264bc9` at 08:53 (13 minutes).
+- On Cloudflare: the trial's Worker, its container application and its four images are deleted. The runner and its two images stay.
+- Changed: `docs/00-START-HERE.md` and this file's table (M20d is done).
+
+**Not done**
+- No coding question was run on the live site: nothing is run against live data. The owner's walk of M20d §17 does that.
+- The older of the runner's two images on Cloudflare is kept, to go back to.
+
+**Assumptions** — "do whats good" covered removing my own trial from Cloudflare, which I had said waited for his word.
+
+**Open questions** — M20d Q5.
+
+**Verification** (after the deploy)
+- The server: release `2264bc9`, no failed marker; both web processes and the worker active since 08:53, 0 restarts, 0 errors logged; each holds both of the runner's settings (counted by name).
+- `https://aaksharkul.com/api/health` → `"ok":true`, with MongoDB and both Redis up. The sign-in page of the main site and of a school: 200, with their 19 and 20 files all answering; the test page 200; the test service refuses a stranger (403); live classes answer.
+- The runner: `/state` with the key → one bench open, its machine asleep; a request without the key → 404. The trial's Worker → 404 at Cloudflare's own list; its application and images no longer listed.
+- Not checked: GitHub's own run for `2264bc9` (no tool for it on the laptop).
