@@ -254,7 +254,9 @@ describe('what a learner’s own page of a course adds (J10, J11)', () => {
   it('gives the certificate of a finished course, and the order to rate through where one gave them the course', async () => {
     const riya = await makeUser();
     const read = (offeringId: Types.ObjectId) => getMyCourseExtras(String(riya._id), String(offeringId));
-    expect(await read(newId())).toEqual({ completedAt: null, certificate: null, rating: null });
+    // Nothing finished, no access that ended (T20b: store-access.test.ts).
+    const none = { completedAt: null, certificate: null, ended: null, again: null };
+    expect(await read(newId())).toEqual({ ...none, rating: null });
     // Added by hand, and finished: a certificate, nothing to rate through.
     const byHand = newId();
     await Enrollment.create({
@@ -263,19 +265,23 @@ describe('what a learner’s own page of a course adds (J10, J11)', () => {
       completedAt: NOW,
       certificate: { code: codeFromBytes(randomBytes(10)), issuedAt: NOW, fileKey: 'a/key/of/the/certificate.pdf' },
     });
-    expect(await read(byHand)).toEqual({ completedAt: NOW, certificate: 'a/key/of/the/certificate.pdf', rating: null });
+    expect(await read(byHand)).toEqual({
+      ...none,
+      completedAt: NOW,
+      certificate: 'a/key/of/the/certificate.pdf',
+      rating: null,
+    });
     expect(await getMyCourseExtras(String((await makeUser())._id), String(byHand))).toEqual({
-      completedAt: null,
-      certificate: null,
+      ...none,
       rating: null,
     });
     await Enrollment.updateOne({ offeringId: byHand, studentId: riya._id }, { $set: { status: 'dropped' } });
-    expect(await read(byHand)).toEqual({ completedAt: null, certificate: null, rating: null });
+    expect(await read(byHand)).toEqual({ ...none, rating: null });
     // Bought: rated through its order, once and again.
     const order = await bought(riya);
     const run = order.offeringId ?? newId();
     await Enrollment.create({ offeringId: run, studentId: riya._id, orderId: order._id, source: 'checkout' });
-    expect(await read(run)).toEqual({ completedAt: null, certificate: null, rating: { ref: order.ref, review: null } });
+    expect(await read(run)).toEqual({ ...none, rating: { ref: order.ref, review: null } });
     await Review.create({
       listingId: order.listingId,
       userId: riya._id,
@@ -290,6 +296,6 @@ describe('what a learner’s own page of a course adds (J10, J11)', () => {
     await Order.updateOne({ _id: order._id }, { $set: { status: 'refunding' } });
     expect((await read(run)).rating).toBeNull();
     await Enrollment.updateOne({ offeringId: run, studentId: riya._id }, { $set: { status: 'dropped' } });
-    expect(await read(run)).toEqual({ completedAt: null, certificate: null, rating: null });
+    expect(await read(run)).toEqual({ ...none, rating: null });
   });
 });

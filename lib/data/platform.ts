@@ -1,6 +1,7 @@
 import 'server-only';
 import { isValidObjectId, Types } from 'mongoose';
 import { requirePlatform } from '@/lib/auth/session';
+import { handStanding } from '@/lib/data/hand-limit';
 import { db } from '@/lib/db';
 import { daysAgo, streakOfDays, weekOf } from '@/lib/domain/activity';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
@@ -126,6 +127,8 @@ export type WorkspaceDetail = WorkspaceRow & {
   suspendedReason: string | null;
   owner: { name: string; email: string | null };
   transfer: { to: string; reason: string; askedAt: Date; readyAt: Date } | null;
+  // M21 (STO-19): how many of its students count as added by hand, of how many that are free; null: no limit.
+  hand: { used: number; limit: number } | null;
 };
 
 // One workspace, for its window (`/platform/workspaces?workspace=<id>`). Null when there is none.
@@ -137,7 +140,7 @@ export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> 
   if (!w) return null;
   const today = istDayKey(new Date());
   const monday = Types.ObjectId.createFromTime(istDateToDate(weekOf(today)).getTime() / 1000);
-  const [{ members, courses }, people, trends, year, week] = await Promise.all([
+  const [{ members, courses }, people, trends, year, week, hand] = await Promise.all([
     countsOf([w._id]),
     User.find({ _id: { $in: [w.ownerId, w.transfer?.toUserId ?? w.ownerId] } }, { name: 1, email: 1 }).lean(),
     trendsOf([w._id], today),
@@ -154,6 +157,7 @@ export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> 
         ]),
       ]),
     ),
+    withWorkspace(id, () => handStanding()),
   ]);
   const byDay = new Map(year.map((r) => [r.day, r.learners]));
   const busiest = Math.max(0, ...byDay.values());
@@ -183,6 +187,7 @@ export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> 
     streak: streakOfDays(new Set([...byDay].flatMap(([day, n]) => (n > 0 ? [day] : []))), today),
     suspendedReason: w.status === 'suspended' ? (w.suspendedReason ?? null) : null,
     owner: { name: owner?.name ?? 'An account that is gone', email: owner?.email ?? null },
+    hand,
     transfer: w.transfer
       ? {
           to: who(w.transfer.toUserId)?.name ?? 'An account that is gone',

@@ -38,7 +38,7 @@ import { connectionGap, recordEvent, sessionCheck } from '@/lib/domain/proctorin
 import { assessmentPath } from '@/lib/domain/test-links';
 import { parseKey } from '@/lib/domain/uploads';
 import { AppError } from '@/lib/errors';
-import { formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { hasEdge } from '@/lib/integrations/edge';
 import { Assessment } from '@/lib/models/assessment';
 import { Submission } from '@/lib/models/submission';
@@ -73,7 +73,7 @@ const isExpired = (attempt: { deadlineAt: Date }, now: Date) =>
 // What a start goes by, at our server and for a ticket to the edge: the test, the attempts this person has made, one
 // left running past its deadline handed in first, and the times in which they may take it.
 async function startOf(viewer: Viewer, assessmentId: string) {
-  const { offeringId, given, chanceOnly } = await requireTake(viewer, assessmentId);
+  const { offeringId, given, chanceOnly, ended } = await requireTake(viewer, assessmentId);
   const assessment = await Assessment.findOne(
     { _id: assessmentId, status: { $ne: 'draft' } },
     {
@@ -114,6 +114,7 @@ async function startOf(viewer: Viewer, assessmentId: string) {
   return {
     offeringId,
     given,
+    ended,
     assessment,
     now,
     made: mine.map((s) => ({ chanceId: s.chanceId ? String(s.chanceId) : null })),
@@ -126,9 +127,10 @@ async function startOf(viewer: Viewer, assessmentId: string) {
 type Start = Awaited<ReturnType<typeof startOf>>;
 
 // Why someone may not start: the test has closed for them, or they have used their attempts, or (M20b, TST-02) they were
-// taken out of who the test is given to: they keep what they did, and start nothing more.
+// taken out of who the test is given to: they keep what they did, and start nothing more. M21 (STO-16): or the access
+// they paid for has run out; an attempt that runs at that minute is not a start, and is finished.
 function requireStart(
-  { assessment, windows, given }: Start,
+  { assessment, windows, given, ended }: Start,
   where: Standing,
 ): asserts where is Extract<Standing, { state: 'open' | 'upcoming' }> {
   if (where.state === 'closed') {
@@ -136,6 +138,7 @@ function requireStart(
     throw new AppError('CLOSED', `This closed on ${formatDateTime(new Date(last))}.`);
   }
   if (where.state === 'used') throw new AppError('CONFLICT', 'You have used all your attempts.');
+  if (ended) throw new AppError('CLOSED', `Your access ended on ${formatDate(ended)}.`);
   if (!given) throw new AppError('FORBIDDEN', 'You are no longer in this test. Ask your teacher.');
 }
 

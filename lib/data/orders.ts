@@ -221,7 +221,10 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<'fulfille
   if (!student || !learner) throw new AppError('INTERNAL', 'This workspace cannot take students right now.');
   const paidAt = order.paidAt ?? now;
   const until = accessUntil(accessFrom(order.access), paidAt);
-  const open = until ? { $set: { accessUntil: until } } : { $unset: { accessUntil: '' } };
+  // Bought again, the week's notice of the new end is owed afresh.
+  const open = until
+    ? { $set: { accessUntil: until }, $unset: { accessNoticeAt: '' } }
+    : { $unset: { accessUntil: '', accessNoticeAt: '' } };
   let given = false;
   await mongoose.connection.transaction(async (session) => {
     const moved = await Order.updateOne(ready, { $set: { status: 'fulfilled', fulfilledAt: now } }, { session });
@@ -235,7 +238,7 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<'fulfille
     if (order.item === 'course') {
       await Enrollment.updateOne(
         { offeringId, studentId: learnerId },
-        { ...open, $set: { ...open.$set, status: 'active', orderId: order._id, source: 'checkout' } },
+        { $unset: open.$unset, $set: { ...open.$set, status: 'active', orderId: order._id, source: 'checkout' } },
         { upsert: true, session },
       );
     } else {
@@ -244,7 +247,7 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<'fulfille
           ...(order.item === 'series' ? { seriesId: order.itemId } : { assessmentId: order.itemId }),
           userId: learnerId,
         },
-        { ...open, $set: { ...open.$set, orderId: order._id }, $setOnInsert: { grantedAt: now } },
+        { $unset: open.$unset, $set: { ...open.$set, orderId: order._id }, $setOnInsert: { grantedAt: now } },
         { upsert: true, session },
       );
     }

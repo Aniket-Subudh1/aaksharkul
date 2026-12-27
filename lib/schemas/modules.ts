@@ -147,6 +147,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
       'storeInvoice',
       'storeRefund',
       'storePayouts',
+      'accessNotice',
     ],
   },
   courses: {

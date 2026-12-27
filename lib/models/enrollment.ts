@@ -35,6 +35,8 @@ const enrollmentSchema = new Schema(
     orderId: { type: Schema.Types.ObjectId },
     source: { type: String, enum: ENROLMENT_SOURCES },
     accessUntil: { type: Date },
+    // When the learner was told that it closes in a week: once for each end.
+    accessNoticeAt: { type: Date },
     // M21 (STO-12): the certificate of completion, its code given once and checked at /v/<code>.
     certificate: {
       type: new Schema(
@@ -59,6 +61,15 @@ enrollmentSchema.index({ offeringId: 1, status: 1 });
 enrollmentSchema.index(
   { 'certificate.code': 1 },
   { unique: true, partialFilterExpression: { 'certificate.code': { $gt: '' } }, name: 'certificate.code_1_set' },
+);
+
+// M21 (STO-19): who is in a course of the workspace now, and how they came in, read from the index alone when
+// someone is added by hand.
+enrollmentSchema.index({ workspaceId: 1, status: 1, studentId: 1, source: 1 });
+// M21 (STO-16): the daily notice finds, across workspaces and then in each, the access that ends within a week.
+enrollmentSchema.index(
+  { accessUntil: 1 },
+  { partialFilterExpression: { accessUntil: { $exists: true } }, name: 'accessUntil_1_set' },
 );
 
 export type EnrollmentDoc = InferSchemaType<typeof enrollmentSchema>;

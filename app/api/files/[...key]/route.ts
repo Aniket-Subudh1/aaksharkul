@@ -1,5 +1,5 @@
 import type { Types } from 'mongoose';
-import { enrolledOfferingIds, scopeFilter } from '@/lib/auth/access';
+import { accessEnded, enrolledOfferingIds, scopeFilter } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { isPayoutFile } from '@/lib/data/platform-store';
@@ -152,6 +152,10 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
     if (!lesson) return missing();
     const who = await reach(viewer, { _id: owner.contextId });
     if (who === null || (who === 'student' && !lesson.published)) return missing();
+    // M21 (STO-16): a lesson's video and files close with the access a student paid for; its picture stays.
+    if (who === 'student' && owner.purpose !== 'lesson-thumb' && (await accessEnded(viewer.id, owner.contextId))) {
+      return missing();
+    }
     const name =
       // Lessons saved before M03b have no `attachments` (a lean read applies no default).
       (lesson.attachments ?? []).find((a) => a.key === key)?.fileName ??

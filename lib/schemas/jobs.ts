@@ -40,6 +40,7 @@ export const JOB_NAMES = {
     'storeRefund',
     'storePayouts',
     'courseCertificate',
+    'accessNotice',
   ],
 } as const;
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES][number];
@@ -196,6 +197,9 @@ export type StoreFulfilJob = z.infer<typeof StoreFulfilJob>;
 // `compute/storeSweep` (M21, STO-05): every quarter hour, the orders a confirmation never reached.
 export const StoreSweepJob = z.object({});
 export type StoreSweepJob = z.infer<typeof StoreSweepJob>;
+// `compute/accessNotice` (M21, STO-16): each morning, tells whoever's paid access closes within a week, once.
+export const AccessNoticeJob = z.object({});
+export type AccessNoticeJob = z.infer<typeof AccessNoticeJob>;
 // `compute/storeInvoice` (M21, STO-06): numbers and draws the tax invoice of a sale, or the credit note of its refund,
 // and sends the buyer its e-mail.
 export const StoreInvoiceJob = z.object({ orderId: objectId, kind: z.enum(INVOICE_KINDS) });

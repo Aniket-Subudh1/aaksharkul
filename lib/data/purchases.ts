@@ -1,12 +1,13 @@
 import 'server-only';
 import type { Types } from 'mongoose';
+import { accessEnded, activeEnrolment } from '@/lib/auth/access';
 import { workspaceUrl } from '@/lib/auth/address';
 import { opensAt } from '@/lib/data/checkout';
 import { refundStanding } from '@/lib/data/orders';
 import { db } from '@/lib/db';
 import type { RefundRefusal } from '@/lib/domain/store';
-import { Enrollment } from '@/lib/models/enrollment';
 import { Invoice } from '@/lib/models/invoice';
+import { Listing } from '@/lib/models/listing';
 import { Order } from '@/lib/models/order';
 import { Review } from '@/lib/models/review';
 import { Workspace } from '@/lib/models/workspace';
@@ -205,31 +206,41 @@ export async function getMyPurchase(
   });
 }
 
-// What a learner's own page of a course adds once it was bought or finished: the day it was finished, the
-// certificate's file once made, and, where an order gave them the course, its number with their rating if they wrote
-// one. Read inside the course's workspace, for an account its caller has found to be the viewer's.
+// What a learner's own page of a course adds: the day it was finished, the certificate's file once made, when the
+// access they paid for ran out and where to buy it again while it is on sale, and, where an order gave them the
+// course, its number with their rating if they wrote one. Read inside the course's workspace, for an account its
+// caller has found to be the viewer's; the enrolment is the one the access check has read.
 export async function getMyCourseExtras(
   userId: string,
   offeringId: string,
 ): Promise<{
   completedAt: Date | null;
   certificate: string | null;
+  ended: Date | null;
+  // The path of the page that sells the course, on this workspace's address.
+  again: string | null;
   rating: { ref: string; review: MyReview | null } | null;
 }> {
   await db();
-  const enrolment = await Enrollment.findOne(
-    { offeringId, studentId: userId, status: 'active' },
-    { completedAt: 1, certificate: 1, orderId: 1 },
-  ).lean();
+  const [enrolment, ended] = await Promise.all([activeEnrolment(userId, offeringId), accessEnded(userId, offeringId)]);
   const order = enrolment?.orderId
     ? await Order.findOne(
         { _id: enrolment.orderId, learnerId: userId, status: 'fulfilled' },
         { ref: 1, listingId: 1 },
       ).lean()
     : null;
+  // Access for a time comes only from an order, whose page may still be on sale.
+  const [onSale, review] = await Promise.all([
+    order && ended
+      ? Listing.findOne({ _id: order.listingId, status: 'published', workspaceActive: true }, { slug: 1 }).lean()
+      : null,
+    order ? reviewOf(order, userId) : null,
+  ]);
   return {
     completedAt: enrolment?.completedAt ?? null,
     certificate: enrolment?.certificate?.fileKey ?? null,
-    rating: order && { ref: order.ref, review: await reviewOf(order, userId) },
+    ended,
+    again: onSale ? `/c/${onSale.slug}` : null,
+    rating: order && { ref: order.ref, review },
   };
 }

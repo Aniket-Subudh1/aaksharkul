@@ -98,7 +98,13 @@ async function video(viewer: Viewer, beacon: Extract<Parsed, { kind: 'video' }>)
   if (!lesson || !lesson.published || lesson.kind !== 'video' || !lesson.durationSec) return missing();
   // Only a student of the offering (offeringAccess = learn) records progress; anyone else gets the same 404.
   const [enrolled, open] = await Promise.all([
-    Enrollment.exists({ offeringId: lesson.offeringId, studentId: viewer.id, status: 'active' }),
+    // M21 (STO-16): and only while the access they paid for runs.
+    Enrollment.exists({
+      offeringId: lesson.offeringId,
+      studentId: viewer.id,
+      status: 'active',
+      $or: [{ accessUntil: null }, { accessUntil: { $gt: new Date() } }],
+    }),
     Offering.exists({ _id: lesson.offeringId, status: { $ne: 'draft' } }),
   ]);
   if (!enrolled || !open) return missing();

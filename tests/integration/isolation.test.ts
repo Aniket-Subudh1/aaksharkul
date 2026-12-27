@@ -48,6 +48,7 @@ import * as orders from '@/lib/data/orders';
 import * as ownership from '@/lib/data/ownership';
 import * as papers from '@/lib/data/papers';
 import * as payouts from '@/lib/data/payouts';
+import * as handLimit from '@/lib/data/hand-limit';
 import * as people from '@/lib/data/people';
 import * as platform from '@/lib/data/platform';
 import * as platformRules from '@/lib/data/platform-rules';
@@ -996,6 +997,13 @@ const TABLE: Record<string, Entry> = {
   'people.givableRoles': { a: () => people.givableRoles() },
   'people.getMemberPlaces': { a: () => people.getMemberPlaces() },
   'people.getJoining': { a: () => people.getJoining() },
+  'people.getHandStanding': { a: () => people.getHandStanding() },
+  'hand-limit.byHand': {
+    skip: 'the update an action writes on an enrolment: it reads nothing (store-hand-limit.test.ts)',
+  },
+  'hand-limit.handStanding': { a: () => handLimit.handStanding() },
+  'hand-limit.handRoomFor': { a: () => handLimit.handRoomFor([]) },
+  'hand-limit.assertHandRoom': { a: () => handLimit.assertHandRoom([]) },
   'platform.queueOf': { skip: 'names one of the platform’s queues; reads no record' },
   'store-public.getMarketplace': {
     skip: 'public: answers what its address or its id names, whoever asks, and only what is on sale (store-public.test.ts)',
@@ -1283,6 +1291,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   people,
   platform,
   'platform-rules': platformRules,
+  'hand-limit': handLimit,
   'platform-store': platformStore,
   'platform-settings': platformSettings,
   projects,

@@ -16,6 +16,7 @@ import { db } from '@/lib/db';
 import { transferAskedEmail } from '@/lib/domain/email-templates';
 import { activeOn } from '@/lib/domain/membership';
 import { presetsOf } from '@/lib/domain/permissions';
+import { handLimitOf } from '@/lib/domain/store';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
@@ -32,6 +33,7 @@ import {
   WithReasonInput,
   WorkspaceRef,
 } from '@/lib/schemas/workspace';
+import { SetHandLimit } from '@/lib/schemas/store';
 import { withWorkspace } from '@/lib/tenancy';
 
 // M19 T9 (WSP-09, WSP-10, WSP-18; J8): what the superadmin does to a workspace from outside it. Each change is written to
@@ -133,6 +135,29 @@ export const platformSetModules = platformAction(SetModulesInput, async (input, 
     );
   });
   await setWorkspaceListings(workspaceId, { status: before.status, modules });
+  refresh();
+});
+
+// M21 (STO-19, D22): how many students a workspace may hold by hand without paying. An empty box is no limit. Nobody
+// already there is taken out by a smaller number: it is asked only when people are added.
+export const setHandLimit = platformAction(SetHandLimit, async ({ workspaceId, limit }, viewer) => {
+  const before = await workspaceBy(workspaceId);
+  await mongoose.connection.transaction(async (session) => {
+    await Workspace.updateOne({ _id: workspaceId }, { $set: { handLimit: limit } }, { session });
+    await inIt(workspaceId, () =>
+      writeAudit(
+        {
+          actorId: viewer.id,
+          action: 'workspace.hand_limit',
+          entity: 'workspace',
+          entityId: workspaceId,
+          before: { limit: handLimitOf(before) },
+          after: { limit },
+        },
+        session,
+      ),
+    );
+  });
   refresh();
 });
 

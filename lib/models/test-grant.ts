@@ -15,6 +15,8 @@ const testGrantSchema = new Schema({
   // M21 (STO-15, STO-16): the order that bought it, and the last moment it is open (absent: always).
   orderId: { type: Schema.Types.ObjectId },
   accessUntil: { type: Date },
+  // When the learner was told that it closes in a week: once for each end.
+  accessNoticeAt: { type: Date },
 });
 
 tenantScoped(testGrantSchema);
@@ -30,6 +32,17 @@ testGrantSchema.index(
 );
 // "My tests", newest first.
 testGrantSchema.index({ userId: 1, grantedAt: -1 });
+
+// M21 (STO-19): whom the workspace's staff gave a test or a series by name, when someone is added by hand.
+testGrantSchema.index(
+  { workspaceId: 1, userId: 1 },
+  { partialFilterExpression: { by: { $gt: NO_ID } }, name: 'workspaceId_1_userId_1_named' },
+);
+// M21 (STO-16): the daily notice finds, across workspaces and then in each, the access that ends within a week.
+testGrantSchema.index(
+  { accessUntil: 1 },
+  { partialFilterExpression: { accessUntil: { $exists: true } }, name: 'accessUntil_1_set' },
+);
 
 export type TestGrantDoc = InferSchemaType<typeof testGrantSchema>;
 export const TestGrant: Model<TestGrantDoc> = mongoose.models.TestGrant ?? mongoose.model('TestGrant', testGrantSchema);

@@ -69,9 +69,9 @@ const workspaceSchema = new Schema(
     // M20: the address before the last change, which leads to the new one until then and is nobody else's meanwhile.
     previousSlug: { type: String, default: null },
     previousSlugUntil: { type: Date, default: null },
-    // M21 (STO-19, D22): how many students who did not buy here are free; null is no limit. Only the superadmin
-    // changes it.
-    handLimit: { type: Number, default: 100, min: 0 },
+    // M21 (STO-19, D22): how many students who did not buy here are free, once the superadmin has set it: a number,
+    // or null for no limit. Absent, it follows the workspace's kind (`handLimitOf`, lib/domain/store.ts).
+    handLimit: { type: Number, min: 0 },
     // M21 (STO-01): the version of the teacher terms the workspace accepted before it first put a thing on sale,
     // and who accepted it. Written only by publishing a page that sells.
     teacherTerms: {

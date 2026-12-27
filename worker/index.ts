@@ -61,6 +61,12 @@ await computeQueue().upsertJobScheduler(
   { pattern: '*/15 * * * *', tz: 'Asia/Kolkata' },
   { name: 'storeSweep', data: {} },
 );
+// M21 (STO-16): each morning, whoever's paid access closes within a week is told.
+await computeQueue().upsertJobScheduler(
+  'accessNotice',
+  { pattern: '0 9 * * *', tz: 'Asia/Kolkata' },
+  { name: 'accessNotice', data: {} },
+);
 // M20c: hand-ins from the edge. A run that fails is not repeated, as the next is seconds away, and a finished one leaves
 // nothing behind: there are 17,280 a day.
 if (hasEdge()) {

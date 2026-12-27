@@ -2,6 +2,7 @@ import 'server-only';
 import { isValidObjectId, Types } from 'mongoose';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
+import { handStanding } from '@/lib/data/hand-limit';
 import { db } from '@/lib/db';
 import { accessOf, lastDayOf } from '@/lib/domain/membership';
 import { covers, grantsOf, roleLine, type Holding, type Scope } from '@/lib/domain/permissions';
@@ -295,6 +296,13 @@ export async function getMemberPlaces(): Promise<MemberPlaces> {
         .join(' · '),
     })),
   };
+}
+
+// M21 (STO-19, J15): for whoever adds people, how many students count as added by hand, of how many that are free.
+// Null where the workspace has no such limit.
+export async function getHandStanding(): Promise<{ used: number; limit: number } | null> {
+  await requireViewer('members.manage');
+  return handStanding();
 }
 
 // M19 T8 (J2 step 6): who becomes a student by signing in at the workspace's address.

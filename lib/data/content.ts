@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
 import {
   activeEnrolment,
+  accessEnded,
   builds,
   leads,
   contentAccess,
@@ -197,6 +198,8 @@ export type LessonDetail = {
   progressPct: number;
   completedAt: Date | null;
   hasProgress: boolean;
+  // M21 (STO-16): when the learner's paid access ran out. Then the lesson is its name alone: no words, file or link.
+  ended: Date | null;
 };
 
 // M19b (EDG-10): a lesson's own document is the same for whoever may see it, so it is cached like the tree above and
@@ -262,17 +265,29 @@ export async function getLesson(offeringId: string, lessonId: string): Promise<L
   const lesson = await readLesson(await workspaceInScope(), offeringId, lessonId);
   if (!lesson || (learn && !lesson.published)) notFound();
   await db();
-  const [own, anyProgress] = await Promise.all([
+  const [own, anyProgress, ended] = await Promise.all([
     learn
       ? LessonProgress.findOne({ lessonId, studentId: viewer.id }, { progressPct: 1, completedAt: 1 }).lean()
       : null,
     learn ? null : LessonProgress.exists({ lessonId }),
+    learn ? accessEnded(viewer.id, offeringId) : null,
   ]);
   return {
     ...lesson,
+    ...(ended && {
+      description: null,
+      fileKey: null,
+      fileName: null,
+      size: null,
+      lowKey: null,
+      url: null,
+      frameKey: null,
+      notes: [],
+    }),
     progressPct: own?.progressPct ?? 0,
     completedAt: own?.completedAt ?? null,
     hasProgress: learn || Boolean(anyProgress),
+    ended,
   };
 }
 

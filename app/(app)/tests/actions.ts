@@ -7,6 +7,7 @@ import { action } from '@/lib/action';
 import { requireManage } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
 import { presetRoles } from '@/lib/data/members';
+import { assertHandRoom } from '@/lib/data/hand-limit';
 import { nameGrants, studentsNamed } from '@/lib/data/test-people';
 import { requireOption } from '@/lib/auth/modules';
 import { linkUrl } from '@/lib/data/test-links';
@@ -173,6 +174,8 @@ export const giveTest = action({ input: GiveTest, can: 'member' }, async (input,
     const message = `Name at most ${TEST_LIMITS.named} people, or give it to a group.`;
     throw new AppError('VALIDATION', message, { names: [message] });
   }
+  // M21 (STO-19): someone given a test by name counts as added by hand.
+  await assertHandRoom(people);
   const now = new Date();
   const counts = await mongoose.connection.transaction(async (session) => {
     const before = await nameGrants({ assessmentId: test._id }, people, viewer.id, now, session);

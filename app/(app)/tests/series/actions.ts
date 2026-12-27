@@ -5,6 +5,7 @@ import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { can, requireSeries } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
+import { assertHandRoom } from '@/lib/data/hand-limit';
 import { nameGrants, studentsNamed } from '@/lib/data/test-people';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
@@ -155,6 +156,8 @@ export const giveSeries = action({ input: GiveSeries, can: 'member', module: 'te
     const message = `Name at most ${TEST_LIMITS.named} people, or give it to a group.`;
     throw new AppError('VALIDATION', message, { names: [message] });
   }
+  // M21 (STO-19): someone given a test by name counts as added by hand.
+  await assertHandRoom(people);
   const after = { everyone: input.to === 'everyone', groups: groupIds.length, people: people.length };
   await mongoose.connection.transaction(async (session) => {
     const before = await nameGrants({ seriesId: series._id }, people, viewer.id, new Date(), session);

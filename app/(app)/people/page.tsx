@@ -23,7 +23,7 @@ import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { workspaceUrl } from '@/lib/auth/address';
 import { requireViewer } from '@/lib/auth/session';
-import { getJoining, getMember, givableRoles, listMembers, roleOptions } from '@/lib/data/people';
+import { getHandStanding, getJoining, getMember, givableRoles, listMembers, roleOptions } from '@/lib/data/people';
 import { initials, statusTone } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 import { PRESETS } from '@/lib/schemas/permissions';
@@ -52,12 +52,14 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
   const viewer = await requireViewer('members.view');
   const { page, q, role, member } = Search.parse(await searchParams);
   const manages = viewer.permissions.has('members.manage');
-  const [{ rows, total }, roles, givable, joining, person] = await Promise.all([
+  const [{ rows, total }, roles, givable, joining, person, hand] = await Promise.all([
     listMembers({ q, roleId: role, page }),
     roleOptions(viewer.workspace?.modules ?? []),
     manages ? givableRoles() : [],
     getJoining(),
     member ? getMember(member) : null,
+    // M21 (J15): shown to whoever adds people.
+    manages ? getHandStanding() : null,
   ]);
   const query = Object.fromEntries(
     Object.entries({ q, role }).filter((entry): entry is [string, string] => Boolean(entry[1])),
@@ -71,6 +73,11 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
       <PageHeader
         icon={<PageIcon name="users" />}
         title="People"
+        description={
+          hand
+            ? `${hand.used} of ${hand.limit} added by hand. That many are free; students who buy here never count.${hand.used >= hand.limit ? ' Write to us to add more.' : ''}`
+            : undefined
+        }
         actions={
           manages && (
             <>

@@ -13,6 +13,7 @@ import {
   platformSetKind,
   platformSetModules,
   platformSuspend,
+  setHandLimit,
 } from '../actions';
 import { KindChoice } from '../kind-choice';
 import { NewWorkspace } from '../new-workspace';
@@ -45,7 +46,7 @@ import { WORKSPACE_LIMITS, WORKSPACE_STATUSES } from '@/lib/schemas/workspace';
 
 export const metadata: Metadata = { title: 'Workspaces' };
 
-const STEPS = ['kind', 'modules', 'enter', 'suspend', 'restore', 'transfer'] as const;
+const STEPS = ['kind', 'modules', 'enter', 'suspend', 'restore', 'transfer', 'limit'] as const;
 type Step = (typeof STEPS)[number];
 
 const Search = z.object({
@@ -319,6 +320,21 @@ function Details({ w, at, now }: { w: WorkspaceDetail; at: (step: Step) => strin
           })}
         </ul>
       </section>
+      <section className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+        <p className="grid text-sm">
+          <b className="font-semibold">Students added by hand</b>
+          <span className="text-muted-foreground text-xs">
+            {w.hand
+              ? `${count.format(w.hand.used)} of ${count.format(w.hand.limit)} that are free. Students who buy never count.`
+              : 'No limit.'}
+          </span>
+        </p>
+        <Button asChild variant="outline" size="sm">
+          <Link href={at('limit')} replace scroll={false}>
+            Change limit
+          </Link>
+        </Button>
+      </section>
       {w.transfer ? <TransferWaiting w={w} now={now} /> : <Owner w={w} at={at} />}
     </>
   );
@@ -454,6 +470,28 @@ function StepForm({ w, step, back, now }: { w: WorkspaceDetail; step: Step; back
           <WindowForm action={platformSetKind} back={back} submitLabel="Change kind">
             {ref}
             <KindChoice value={w.kind} />
+          </WindowForm>
+        </>
+      );
+    case 'limit':
+      return (
+        <>
+          {head(
+            'Students added by hand',
+            'How many students who did not buy here are free. Nobody already added is taken out by a smaller number.',
+          )}
+          <WindowForm action={setHandLimit} back={back} submitLabel="Save changes">
+            {ref}
+            <Field name="limit" label="Free students by hand" hint="Leave empty for no limit.">
+              <Input
+                name="limit"
+                inputMode="numeric"
+                maxLength={7}
+                defaultValue={w.hand?.limit ?? ''}
+                autoComplete="off"
+                className="sm:max-w-40"
+              />
+            </Field>
           </WindowForm>
         </>
       );

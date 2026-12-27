@@ -960,10 +960,17 @@ describe('fulfilling a paid order (§10.4)', () => {
     );
     const until = await onSale({ access: { kind: 'until', until: '2099-05-03' } });
     const dated = await paid(until);
+    // Bought before, for a time that is over and was told of: the new end is told afresh.
+    await Enrollment.create({
+      offeringId: until.offeringId,
+      studentId: dated.person._id,
+      accessUntil: new Date(Date.now() - DAY),
+      accessNoticeAt: new Date(Date.now() - 8 * DAY),
+    });
     await fulfilOrder(dated.id, new Date());
-    expect((await Enrollment.findOne({ studentId: dated.person._id }).lean())?.accessUntil).toEqual(
-      new Date('2099-05-03T18:29:59.999Z'),
-    );
+    const again = await Enrollment.findOne({ studentId: dated.person._id }).lean();
+    expect(again?.accessUntil).toEqual(new Date('2099-05-03T18:29:59.999Z'));
+    expect(again?.accessNoticeAt).toBeUndefined();
   });
 
   it('gives a course back to someone taken out of it, and buying again opens what had ended', async () => {
@@ -974,6 +981,8 @@ describe('fulfilling a paid order (§10.4)', () => {
       studentId: person._id,
       status: 'dropped',
       accessUntil: new Date(Date.now() - DAY),
+      // Told a week before that end: the next end is told afresh.
+      accessNoticeAt: new Date(Date.now() - 8 * DAY),
     });
     await pay(page);
     const [order] = await orderOf(person._id, page.id);
@@ -982,6 +991,7 @@ describe('fulfilling a paid order (§10.4)', () => {
     const enrolment = await Enrollment.findOne({ offeringId: page.offeringId, studentId: person._id }).lean();
     expect(enrolment).toMatchObject({ status: 'active', source: 'checkout', orderId: order?._id });
     expect(enrolment?.accessUntil).toBeUndefined();
+    expect(enrolment?.accessNoticeAt).toBeUndefined();
   });
 
   it('gives a test and a series as a grant', async () => {

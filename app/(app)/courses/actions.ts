@@ -12,6 +12,7 @@ import { viewerHas } from '@/lib/auth/modules';
 import type { Viewer } from '@/lib/auth/session';
 import { getCourseChecklist } from '@/lib/data/classroom';
 import { addMembersByEmail } from '@/lib/data/invitations';
+import { assertHandRoom, byHand } from '@/lib/data/hand-limit';
 import { presetRoles, rolesGranting } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
@@ -261,6 +262,8 @@ export const addStudents = action(
     });
     const most = (await Enrollment.countDocuments({ offeringId })) + emails.length + byId.size - inRun;
     if (most > MAX_ENROLLMENTS) throw full(viewer);
+    // M21 (STO-19): asked before anyone is made a member or written to.
+    await assertHandRoom([...accounts.map((a) => a._id), ...byId.values()], emails.length - accounts.length);
     const { added, invited, already } = await addMembersByEmail(viewer, emails, student);
     // The same person may be in the list by their e-mail and by their ID.
     const people = [...new Map([...added, ...already, ...byId.values()].map((id) => [String(id), id])).values()];
@@ -276,7 +279,7 @@ export const addStudents = action(
           joining.map((studentId) => ({
             updateOne: {
               filter: { offeringId, studentId },
-              update: { $set: { status: 'active' }, $setOnInsert: { offeringId, studentId } },
+              update: { ...byHand('invite'), $setOnInsert: { offeringId, studentId } },
               upsert: true,
             },
           })),
@@ -421,6 +424,7 @@ export const changeEnrollments = action(
     const errors: CsvError[] = [];
     const ops: Parameters<typeof Enrollment.bulkWrite>[0] = [];
     let added = 0;
+    const joining: Types.ObjectId[] = [];
     const dropped: Types.ObjectId[] = [];
     for (const { row, rollNo, action: change } of parsed.rows) {
       const studentId = studentIds.get(rollNo);
@@ -431,10 +435,11 @@ export const changeEnrollments = action(
       const active = status.get(String(studentId)) === 'active';
       if (change === 'add' && !active) {
         added++;
+        joining.push(studentId);
         ops.push({
           updateOne: {
             filter: { offeringId, studentId },
-            update: { $set: { status: 'active' }, $setOnInsert: { offeringId, studentId } },
+            update: { ...byHand('csv'), $setOnInsert: { offeringId, studentId } },
             upsert: true,
           },
         });
@@ -451,6 +456,7 @@ export const changeEnrollments = action(
     // A-83: students with no row yet add one each.
     const fresh = parsed.rows.filter((r) => r.action === 'add' && !status.has(String(studentIds.get(r.rollNo)))).length;
     if (fresh > 0 && (await Enrollment.countDocuments({ offeringId })) + fresh > MAX_ENROLLMENTS) throw full(viewer);
+    await assertHandRoom(joining);
 
     if (ops.length > 0) {
       await mongoose.connection.transaction(async (session) => {
@@ -531,8 +537,14 @@ export const setEnrollmentStatus = action(
     if (!enrolment) throw new AppError('NOT_FOUND', 'That student is not in this class.');
     if (enrolment.status === status) return refresh();
     const student = await Membership.findOne({ userId: enrolment.studentId }, { rollNo: 1 }).lean();
+    // M21 (STO-19): taken back by their teacher, a student is added by hand, whatever brought them the first time.
+    if (status === 'active') await assertHandRoom([enrolment.studentId]);
     await mongoose.connection.transaction(async (session) => {
-      await Enrollment.updateOne({ _id: enrollmentId, status: enrolment.status }, { $set: { status } }, { session });
+      await Enrollment.updateOne(
+        { _id: enrollmentId, status: enrolment.status },
+        status === 'active' ? byHand('single') : { $set: { status } },
+        { session },
+      );
       await writeAudit(
         {
           actorId: viewer.id,

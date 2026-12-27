@@ -380,6 +380,32 @@ export function storeMissing(settings: PlatformSettings, paymentsConfigured: boo
   return storeNeeds(settings, paymentsConfigured).flatMap((need) => (need.given ? [] : [need.name]));
 }
 
+// STO-19, D22: who of a workspace's people count toward what is free by hand. A person counts when they are an active
+// student there (staff and someone a test's link let in are not), are in at least one running course, test or series
+// that no sale gave them, and never bought anything there, a free thing included. Answers their ids.
+export function handAdded(
+  people: readonly { id: string; student: boolean; byHand: boolean; bought: boolean }[],
+): string[] {
+  return people.filter((person) => person.student && person.byHand && !person.bought).map((person) => person.id);
+}
+
+// The most students a workspace may hold by hand without paying: what the superadmin set, else 100, and for a
+// University, whose price is not set yet (Q33), no limit (null).
+export function handLimitOf(workspace: { kind: string; handLimit?: number | null }): number | null {
+  if (workspace.handLimit !== undefined) return workspace.handLimit;
+  return workspace.kind === 'university' ? null : 100;
+}
+
+// Whether `adding` more people who would count fit under the limit, asked when people are added and never when they
+// sign in. Refused as a whole: at 98 of 100, three do not go in and two would. Nobody already there is taken out,
+// so a workspace over its limit simply adds nobody new.
+export function handRoom(limit: number | null, counted: number, adding: number): { fits: boolean; room: number } {
+  if (limit === null || adding <= 0)
+    return { fits: true, room: limit === null ? adding : Math.max(0, limit - counted) };
+  const room = Math.max(0, limit - counted);
+  return { fits: adding <= room, room };
+}
+
 // An access as it is stored, read back as one of its three kinds.
 export function accessFrom(stored: { kind: string; days?: number | null; until?: string | null }): Access {
   if (stored.kind === 'days') return { kind: 'days', days: stored.days ?? 1 };

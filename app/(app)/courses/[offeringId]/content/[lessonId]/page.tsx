@@ -145,10 +145,28 @@ async function LessonView({
       lessonId={lesson.id}
       path={`/courses/${offeringId}/content/${lesson.id}`}
       open={Boolean(question)}
-      student={content.access === 'learn'}
+      student={content.access === 'learn' && !lesson.ended}
       teacher={content.canTeach || content.access === 'assist'}
     />
   );
+  // M21 (STO-16): what was bought for a time has closed. The lesson is its name alone; what they asked stays.
+  if (content.access === 'learn' && lesson.ended) {
+    return (
+      <div className="grid gap-4">
+        <section className="surface grid justify-items-start gap-3 p-5 sm:p-6">
+          <h1 className="text-xl font-semibold tracking-[-0.02em]">{lesson.title}</h1>
+          <p className="text-[0.9375rem]">
+            <b className="font-semibold">Your access ended on {formatDate(lesson.ended)}.</b> This lesson is closed.
+            Your results and certificate stay on the course’s page, where you can buy it again while it is on sale.
+          </p>
+          <Button asChild>
+            <Link href={`/courses/${offeringId}`}>Go to the course</Link>
+          </Button>
+        </section>
+        {questions}
+      </div>
+    );
+  }
   if (content.access === 'learn') {
     return (
       <Player

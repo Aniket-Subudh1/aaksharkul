@@ -22,16 +22,21 @@ import {
   saleDescription,
 } from '@/lib/domain/store';
 import { codeFromBytes } from '@/lib/domain/test-files';
+import { assessmentPath } from '@/lib/domain/test-links';
+import { istDayKey } from '@/lib/domain/time';
 import { buildKey, PLATFORM_FILES } from '@/lib/domain/uploads';
 import { formatDate, formatRupees } from '@/lib/format';
 import { deleteObjects, putObject, uploadFromFile } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
+import { Assessment } from '@/lib/models/assessment';
 import { DocumentCounter } from '@/lib/models/document-counter';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Invoice, type InvoiceDoc } from '@/lib/models/invoice';
 import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Order } from '@/lib/models/order';
+import { TestGrant } from '@/lib/models/test-grant';
+import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue, queueInvoice, queueRefund } from '@/lib/queue';
@@ -206,6 +211,107 @@ export async function storeSweepAll(now: Date): Promise<void> {
     await withWorkspace(workspaceId, () =>
       computeQueue().add('storeSweep', {}, { jobId: `storeSweep-${workspaceId}-${slot}` }),
     );
+  }
+}
+
+// --- Access that ends (STO-16) ---
+
+const NOTICE_MS = 7 * 86_400_000;
+// What closes within a week and has not been told.
+const ending = (now: Date) => ({
+  accessUntil: { $gt: now, $lte: new Date(now.getTime() + NOTICE_MS) },
+  accessNoticeAt: { $exists: false },
+});
+
+// Each morning: the workspaces where what someone bought for a time closes within a week, one job each.
+export async function accessNoticeAll(now: Date): Promise<void> {
+  const [courses, tests] = await acrossWorkspaces(() =>
+    Promise.all([
+      Enrollment.distinct('workspaceId', { status: 'active', ...ending(now) }),
+      TestGrant.distinct('workspaceId', ending(now)),
+    ]),
+  );
+  const day = istDayKey(now);
+  for (const workspaceId of new Set([...courses, ...tests].map(String))) {
+    await withWorkspace(workspaceId, () =>
+      computeQueue().add('accessNotice', {}, { jobId: `accessNotice-${workspaceId}-${day}` }),
+    );
+  }
+}
+
+// In one workspace: tells each learner, once, the day what they bought closes. A learner is marked before being
+// told, and only the run that marked them tells, so two runs tell once. A course's whole year that ends on one day is
+// worked through in batches of 500.
+export async function accessNotice(now: Date): Promise<void> {
+  type Row = { _id: mongoose.Types.ObjectId; userId: mongoose.Types.ObjectId; accessUntil?: Date | null };
+  // Marks those not yet told, and says how many it marked.
+  const markCourses = async (ids: mongoose.Types.ObjectId[]) =>
+    (
+      await Enrollment.updateMany(
+        { _id: { $in: ids }, accessNoticeAt: { $exists: false } },
+        { $set: { accessNoticeAt: now } },
+      )
+    ).modifiedCount;
+  const markTests = async (ids: mongoose.Types.ObjectId[]) =>
+    (
+      await TestGrant.updateMany(
+        { _id: { $in: ids }, accessNoticeAt: { $exists: false } },
+        { $set: { accessNoticeAt: now } },
+      )
+    ).modifiedCount;
+  const tell = async (mark: typeof markCourses, rows: Row[], title: string, href: string) => {
+    // Those of one thing that end on one day share one notice.
+    const days = new Map<string, Row[]>();
+    for (const row of rows) {
+      const day = row.accessUntil ? formatDate(row.accessUntil) : '';
+      days.set(day, [...(days.get(day) ?? []), row]);
+    }
+    for (const [day, group] of days) {
+      // Another run took some of them between the read and the mark: it tells those.
+      if ((await mark(group.map((row) => row._id))) !== group.length) continue;
+      await notify(
+        group.map((row) => String(row.userId)),
+        { kind: 'access.ending', title: `Your access to ${title} ends on ${day}`, href },
+      );
+    }
+  };
+  for (let batch = 0; batch < 200; batch++) {
+    const [enrolments, grants] = await Promise.all([
+      Enrollment.find({ status: 'active', ...ending(now) }, { offeringId: 1, studentId: 1, accessUntil: 1 })
+        .limit(500)
+        .lean(),
+      TestGrant.find(ending(now), { assessmentId: 1, seriesId: 1, userId: 1, accessUntil: 1 }).limit(500).lean(),
+    ]);
+    if (enrolments.length === 0 && grants.length === 0) return;
+    const ids = (values: (mongoose.Types.ObjectId | null | undefined)[]) => [
+      ...new Set(values.flatMap((id) => (id ? [String(id)] : []))),
+    ];
+    const [runs, tests, series] = await Promise.all([
+      Offering.find({ _id: { $in: ids(enrolments.map((e) => e.offeringId)) } }, { title: 1 }).lean(),
+      Assessment.find({ _id: { $in: ids(grants.map((g) => g.assessmentId)) } }, { title: 1 }).lean(),
+      TestSeries.find({ _id: { $in: ids(grants.map((g) => g.seriesId)) } }, { title: 1 }).lean(),
+    ]);
+    for (const run of runs) {
+      const rows = enrolments.filter((e) => e.offeringId.equals(run._id));
+      await tell(
+        markCourses,
+        rows.map((e) => ({ _id: e._id, userId: e.studentId, accessUntil: e.accessUntil })),
+        run.title,
+        `/courses/${String(run._id)}`,
+      );
+    }
+    for (const test of tests) {
+      const rows = grants.filter((g) => g.assessmentId?.equals(test._id));
+      await tell(markTests, rows, test.title, assessmentPath(null, String(test._id)));
+    }
+    for (const one of series) {
+      const rows = grants.filter((g) => g.seriesId?.equals(one._id));
+      await tell(markTests, rows, one.title, `/tests/series/${String(one._id)}`);
+    }
+    // What names a course, a test or a series that is gone is marked without a notice, so the batch ends.
+    const known = new Set([...runs, ...tests, ...series].map((thing) => String(thing._id)));
+    await markCourses(enrolments.filter((e) => !known.has(String(e.offeringId))).map((e) => e._id));
+    await markTests(grants.filter((g) => !known.has(String(g.assessmentId ?? g.seriesId))).map((g) => g._id));
   }
 }
 

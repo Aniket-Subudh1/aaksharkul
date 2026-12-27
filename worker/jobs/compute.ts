@@ -99,6 +99,7 @@ import {
   StorePayoutsJob,
   StoreRefundJob,
   StoreSweepJob,
+  AccessNoticeJob,
 } from '@/lib/schemas/jobs';
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
 import { SETTINGS } from '@/lib/schemas/settings';
@@ -111,6 +112,8 @@ import {
   storeInvoice,
   storePayouts,
   storeRefund,
+  accessNotice,
+  accessNoticeAll,
   storeSweep,
   storeSweepAll,
 } from '@/worker/jobs/store';
@@ -995,6 +998,8 @@ async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'storePayouts') return storePayouts(StorePayoutsJob.parse(job.data), new Date());
   // M21: the store's sweep visits only the workspaces that have an order waiting.
   if (job.name === 'storeSweep' && !jobWorkspace(job.data)) return storeSweepAll(new Date());
+  // M21: the morning's notice of access that ends visits only the workspaces where some does.
+  if (job.name === 'accessNotice' && !jobWorkspace(job.data)) return accessNoticeAll(new Date());
   return runInWorkspace(job.name, job.data, () => runIn(job));
 }
 
@@ -1021,6 +1026,10 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
     return storeSweep(new Date());
   }
   if (job.name === 'courseCertificate') return courseCertificate(CourseCertificateJob.parse(job.data), new Date());
+  if (job.name === 'accessNotice') {
+    AccessNoticeJob.parse(job.data);
+    return accessNotice(new Date());
+  }
   if (job.name === 'courseCompletion') {
     const finished = await recomputeCompletion(CourseCompletionJob.parse(job.data).offeringId, new Date());
     if (finished > 0) log.info('course completions settled', { finished });

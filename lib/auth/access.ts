@@ -179,11 +179,23 @@ export const enrolledOfferingIds = cache(async (studentId: string): Promise<Type
   return Enrollment.distinct('offeringId', { studentId, status: 'active' });
 });
 
-// A student's place in a course, and when they finished it: read once a request, for the access check and their progress.
+// A student's place in a course: when they finished it, until when what they paid for is open, the order that gave it
+// and its certificate. Read once a request, for the access check, their progress and their own page of the course.
 export const activeEnrolment = cache(async (studentId: string, offeringId: string) => {
   await db();
-  return Enrollment.findOne({ offeringId, studentId, status: 'active' }, { completedAt: 1 }).lean();
+  return Enrollment.findOne(
+    { offeringId, studentId, status: 'active' },
+    { completedAt: 1, accessUntil: 1, orderId: 1, certificate: 1 },
+  ).lean();
 });
+
+// M21 (STO-16): the moment a student's paid access to a course ended, or null: it still runs, or it never ends. They
+// stay in the course and keep what they did there (results, the certificate, questions asked); its lessons, and its
+// quizzes and assignments not yet begun, are closed to them. Asked wherever a lesson is opened or an attempt started.
+export async function accessEnded(studentId: string, offeringId: string): Promise<Date | null> {
+  const until = (await activeEnrolment(studentId, offeringId))?.accessUntil;
+  return until && until.getTime() <= Date.now() ? until : null;
+}
 
 export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess> => {
   requireOn(viewer, 'courses');
@@ -316,15 +328,29 @@ export function reachedBy(viewer: Viewer, givenTo: GivenTo): boolean {
 
 // A test is given to someone by what it says itself, by a grant in their name (a link they came through, or a member
 // of staff who chose them), or through a published series that holds it and is given to them.
-async function isGiven(viewer: Viewer, test: { _id: Types.ObjectId; givenTo?: GivenTo }): Promise<boolean> {
-  if (reachedBy(viewer, test.givenTo)) return true;
-  const [grant, series] = await Promise.all([
-    TestGrant.exists({ assessmentId: test._id, userId: viewer.id }),
+// M21 (STO-16): a grant that was bought for a time gives nothing once that time is over; `ended` is when the last of
+// them ran out, for someone no other way reaches.
+async function isGiven(
+  viewer: Viewer,
+  test: { _id: Types.ObjectId; givenTo?: GivenTo },
+): Promise<{ given: boolean; ended: Date | null }> {
+  if (reachedBy(viewer, test.givenTo)) return { given: true, ended: null };
+  const now = new Date();
+  const [own, series] = await Promise.all([
+    TestGrant.findOne({ assessmentId: test._id, userId: viewer.id }, { accessUntil: 1 }).lean(),
     TestSeries.find({ testIds: test._id, status: 'published' }, { givenTo: 1 }).limit(100).lean(),
   ]);
-  if (grant || series.some((s) => reachedBy(viewer, s.givenTo))) return true;
-  if (series.length === 0) return false;
-  return Boolean(await TestGrant.exists({ seriesId: { $in: series.map((s) => s._id) }, userId: viewer.id }));
+  if (series.some((s) => reachedBy(viewer, s.givenTo))) return { given: true, ended: null };
+  const through =
+    series.length === 0
+      ? []
+      : await TestGrant.find({ seriesId: { $in: series.map((s) => s._id) }, userId: viewer.id }, { accessUntil: 1 })
+          .limit(100)
+          .lean();
+  const grants = [...(own ? [own] : []), ...through];
+  if (grants.some((grant) => !grant.accessUntil || grant.accessUntil > now)) return { given: true, ended: null };
+  const ends = grants.flatMap((grant) => (grant.accessUntil ? [grant.accessUntil.getTime()] : []));
+  return { given: false, ended: ends.length > 0 ? new Date(Math.max(...ends)) : null };
 }
 
 // M04b (TP-02), M20b (TST-02, TST-03): who may do what with an assessment. A course's assessment follows its offering:
@@ -338,7 +364,14 @@ export const assessmentAccess = cache(
   async (
     viewer: Viewer,
     assessmentId: string,
-  ): Promise<{ access: AssessmentAccess; offeringId: string | null; given: boolean; chanceOnly: boolean }> => {
+  ): Promise<{
+    access: AssessmentAccess;
+    offeringId: string | null;
+    given: boolean;
+    chanceOnly: boolean;
+    // M21 (STO-16): when the access they paid for ran out, for a taker it no longer reaches for that reason.
+    ended: Date | null;
+  }> => {
     if (!isValidObjectId(assessmentId)) notFound();
     await db();
     const assessment = await Assessment.findById(assessmentId, {
@@ -357,15 +390,20 @@ export const assessmentAccess = cache(
     let access: AssessmentAccess;
     let given = true;
     let chanceOnly = false;
+    let ended: Date | null = null;
     if (offeringId) {
       const via = await offeringAccess(viewer, offeringId);
       access = instructs(via) ? 'manage' : via === 'oversee' ? 'oversee' : 'take';
+      if (via === 'learn') {
+        ended = await accessEnded(viewer.id, offeringId);
+        given = ended === null;
+      }
     } else if (assessment.ownerIds.some((id) => id.equals(viewer.staffId)) || can(viewer, 'tests.manage')) {
       access = 'manage';
     } else if ((assessment.helperIds ?? []).some((id) => id.equals(viewer.staffId))) {
       access = 'help';
     } else {
-      given = await isGiven(viewer, assessment);
+      ({ given, ended } = await isGiven(viewer, assessment));
       if (!given) {
         const groups = viewer.membership?.groupIds ?? [];
         chanceOnly = (assessment.chances ?? []).some(
@@ -373,12 +411,13 @@ export const assessmentAccess = cache(
             c.userIds.some((id) => String(id) === viewer.id) || c.groupIds.some((id) => groups.includes(String(id))),
         );
         given = chanceOnly;
+        if (given) ended = null;
       }
       if (!given && !(await Submission.exists({ assessmentId, studentId: viewer.id }))) notFound();
       access = 'take';
     }
     if (access === 'take' && assessment.status === 'draft') notFound();
-    return { access, offeringId, given, chanceOnly };
+    return { access, offeringId, given, chanceOnly, ended };
   },
 );
 
@@ -409,7 +448,9 @@ export const seriesAccess = cache(async (viewer: Viewer, seriesId: string): Prom
   }
   if (series.status !== 'published') notFound();
   if (reachedBy(viewer, series.givenTo)) return 'take';
-  if (!(await TestGrant.exists({ seriesId: series._id, userId: viewer.id }))) notFound();
+  // M21 (STO-16): a series bought for a time is no longer theirs once that time is over.
+  const open = { $or: [{ accessUntil: null }, { accessUntil: { $gt: new Date() } }] };
+  if (!(await TestGrant.exists({ seriesId: series._id, userId: viewer.id, ...open }))) notFound();
   return 'take';
 });
 

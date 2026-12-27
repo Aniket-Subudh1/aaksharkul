@@ -142,6 +142,8 @@ orderSchema.index({ workspaceId: 1, source: 1, _id: -1 });
 orderSchema.index({ buyerId: 1, _id: -1 });
 // Already bought? May they review?
 orderSchema.index({ workspaceId: 1, buyerId: 1, listingId: 1, status: 1 });
+// Who learns from something bought here: such a student never counts as added by hand (STO-19).
+orderSchema.index({ workspaceId: 1, learnerId: 1, status: 1 });
 // The sweep, across workspaces.
 orderSchema.index({ status: 1, createdAt: 1 });
 // The console, across workspaces. What needs a person: an order with a problem, newest first, and a refund a learner

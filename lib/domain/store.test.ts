@@ -30,6 +30,9 @@ import {
   resolveBy,
   saleSource,
   actBy,
+  handAdded,
+  handLimitOf,
+  handRoom,
   marginOf,
   salesFigures,
   storeMissing,
@@ -714,5 +717,50 @@ describe('marginOf, sumPayouts and actBy (the console)', () => {
     // At its minute it is still in time; a minute after, late.
     expect(actBy(by, by)).toEqual({ state: 'soon', minutes: 0 });
     expect(actBy(by, new Date('2026-12-27T06:01:00Z'))).toEqual({ state: 'late', minutes: 0 });
+  });
+});
+
+describe('handAdded, handLimitOf and handRoom (STO-19, §10.14)', () => {
+  it('counts the students who did not buy here, as §10.14 lists them', () => {
+    const people = [
+      // Added by e-mail to a course; joined by the join link: each counts.
+      { id: 'added', student: true, byHand: true, bought: false },
+      { id: 'joined', student: true, byHand: true, bought: false },
+      // Bought one course and was added by hand to another; took a course listed as free: neither counts.
+      { id: 'buyer', student: true, byHand: true, bought: true },
+      { id: 'free', student: true, byHand: false, bought: true },
+      // Added, then taken out of their only course; has an ID and no course yet: nothing runs for them by hand.
+      { id: 'left', student: true, byHand: false, bought: false },
+      { id: 'idOnly', student: true, byHand: false, bought: false },
+      // A teacher who is also in a course, and someone a test's link let in: not students of the workspace.
+      { id: 'teacher', student: false, byHand: true, bought: false },
+      { id: 'candidate', student: false, byHand: true, bought: false },
+    ];
+    expect(handAdded(people)).toEqual(['added', 'joined']);
+    expect(handAdded([])).toEqual([]);
+  });
+
+  it('gives 100 unless the superadmin set another number, and no limit to a University', () => {
+    expect(handLimitOf({ kind: 'individual' })).toBe(100);
+    expect(handLimitOf({ kind: 'institute' })).toBe(100);
+    expect(handLimitOf({ kind: 'university' })).toBeNull();
+    expect(handLimitOf({ kind: 'institute', handLimit: 500 })).toBe(500);
+    expect(handLimitOf({ kind: 'institute', handLimit: 0 })).toBe(0);
+    // Set by hand, either way round.
+    expect(handLimitOf({ kind: 'institute', handLimit: null })).toBeNull();
+    expect(handLimitOf({ kind: 'university', handLimit: 2_000 })).toBe(2_000);
+  });
+
+  it('refuses a list as a whole when it does not fit, and says how many would', () => {
+    // At 98 of 100: two go in, three do not, and two more could.
+    expect(handRoom(100, 98, 2)).toEqual({ fits: true, room: 2 });
+    expect(handRoom(100, 98, 3)).toEqual({ fits: false, room: 2 });
+    // The 101st, and a workspace already over its limit: nobody new, nobody taken out.
+    expect(handRoom(100, 100, 1)).toEqual({ fits: false, room: 0 });
+    expect(handRoom(100, 140, 1)).toEqual({ fits: false, room: 0 });
+    // Adding nobody who counts (buyers only) always fits; so does anything with no limit.
+    expect(handRoom(100, 140, 0)).toEqual({ fits: true, room: 0 });
+    expect(handRoom(null, 5_000, 300)).toEqual({ fits: true, room: 300 });
+    expect(handRoom(0, 0, 1)).toEqual({ fits: false, room: 0 });
   });
 });

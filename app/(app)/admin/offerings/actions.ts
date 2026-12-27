@@ -5,6 +5,7 @@ import mongoose, { type Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { canAtRun } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
+import { assertHandRoom } from '@/lib/data/hand-limit';
 import { rolesGranting } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
 import { assertUnlocked } from '@/lib/data/offerings';
@@ -133,6 +134,8 @@ export const createOfferings = action(
       return students;
     };
     const enrolments = await Promise.all(sections.map(studentsOf));
+    // M21 (STO-19): a batch's students are added by hand. (A University has no limit by hand.)
+    await assertHandRoom(enrolments.flat().map((s) => s.userId));
 
     try {
       await mongoose.connection.transaction(async (session) => {
@@ -160,7 +163,12 @@ export const createOfferings = action(
           );
           if (enrolments[i].length > 0) {
             await Enrollment.insertMany(
-              enrolments[i].map((s) => ({ offeringId: offering._id, studentId: s.userId, status: 'active' as const })),
+              enrolments[i].map((s) => ({
+                offeringId: offering._id,
+                studentId: s.userId,
+                status: 'active' as const,
+                source: 'copy' as const,
+              })),
               { session, ordered: false },
             );
           }

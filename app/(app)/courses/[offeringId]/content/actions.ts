@@ -5,7 +5,14 @@ import { refresh, updateTag } from 'next/cache';
 import mongoose, { Types } from 'mongoose';
 import { action, refreshPage } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
-import { instructs, offeringAccess, offeringFacts, requireBuilder, requireInstructor } from '@/lib/auth/access';
+import {
+  accessEnded,
+  instructs,
+  offeringAccess,
+  offeringFacts,
+  requireBuilder,
+  requireInstructor,
+} from '@/lib/auth/access';
 import type { Viewer } from '@/lib/auth/session';
 import { publishAssessmentRecord } from '@/lib/data/assessments';
 import { settleCompletion } from '@/lib/data/completion';
@@ -17,6 +24,7 @@ import { isPermutation } from '@/lib/domain/order';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { fileUuid, parseKey, sanitizeFileName } from '@/lib/domain/uploads';
 import { AppError } from '@/lib/errors';
+import { formatDate } from '@/lib/format';
 import { deleteObjects } from '@/lib/integrations/storage';
 import { Assessment } from '@/lib/models/assessment';
 import { Lesson } from '@/lib/models/lesson';
@@ -536,6 +544,9 @@ export const completeLesson = action(
   async ({ offeringId, lessonId }, viewer) => {
     if ((await offeringAccess(viewer, offeringId)) !== 'learn')
       throw new AppError('FORBIDDEN', 'Only enrolled students complete lessons.');
+    // M21 (STO-16): nothing more is done in a course once the access paid for has run out.
+    const ended = await accessEnded(viewer.id, offeringId);
+    if (ended) throw new AppError('CLOSED', `Your access ended on ${formatDate(ended)}.`);
     await db();
     const lesson = await Lesson.findOne({ _id: lessonId, offeringId, published: true }, { kind: 1 }).lean();
     if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
@@ -596,6 +607,9 @@ export const askQuestion = action({ input: AskQuestion, can: 'member', module: '
   if ((await offeringAccess(viewer, offeringId)) !== 'learn') {
     throw new AppError('FORBIDDEN', 'Questions here are asked by the course’s students.');
   }
+  // M21 (STO-16): what was asked stays; nothing new is asked once the access paid for has run out.
+  const ended = await accessEnded(viewer.id, offeringId);
+  if (ended) throw new AppError('CLOSED', `Your access ended on ${formatDate(ended)}.`);
   await limit('lesson-question', `${viewer.id}:${offeringId}`, 10, DAY);
   let questionId: string;
   if (question) {

@@ -120,8 +120,9 @@ async function Overview({
       build || draft ? null : listAnnouncements(offeringId, { page: 1, size: SHOWN }),
       panel ? listAnnouncements(offeringId, { page, size: pageSize }) : null,
       answers ? listWaitingQuestions(offeringId, questions ? page : 1) : null,
-      // M21: a learner's certificate and rating, where the workspace sells.
-      learner && viewerHas(viewer, 'store') ? getMyCourseExtras(viewer.id, offeringId) : null,
+      // M21: a learner's certificate, their rating, and whether the access they paid for has run out. The enrolment
+      // is the one the access check has read; an order is looked for only where one gave them the course.
+      learner ? getMyCourseExtras(viewer.id, offeringId) : null,
     ]);
   const base = `/courses/${offeringId}`;
   return (
@@ -129,10 +130,13 @@ async function Overview({
       {numbers && <Numbers numbers={numbers} />}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <div className="grid min-w-0 gap-4">
+          {extras?.ended && <AccessEnded at={extras.ended} again={extras.again} />}
           {progress?.finishedAt && <Finished at={progress.finishedAt} certificate={extras?.certificate ?? null} />}
-          {learner && progress && <Resume progress={progress} base={base} />}
+          {learner && progress && !extras?.ended && <Resume progress={progress} base={base} />}
           {learner && progress && progress.published > 0 && <MyProgress progress={progress} structure={structure} />}
-          {extras?.rating && <MyRating rating={extras.rating} title={classroom.courseTitle} />}
+          {extras?.rating && viewerHas(viewer, 'store') && (
+            <MyRating rating={extras.rating} title={classroom.courseTitle} />
+          )}
           {checklist && <Ready checklist={checklist} classroom={classroom} base={base} />}
           {setup && course && <Setup setup={setup} base={base} canTeach={canTeach} course={course} />}
           {posts && (
@@ -532,6 +536,25 @@ function Announcements({
         </Link>
       )}
     </Section>
+  );
+}
+
+// M21 (STO-16): what was bought for a time has closed. What they did stays; the lessons and tests not yet taken open
+// again when it is bought again, while it is on sale.
+function AccessEnded({ at, again }: { at: Date; again: string | null }) {
+  return (
+    <section className="bg-brand-soft flex flex-wrap items-center gap-x-3.5 gap-y-3 rounded-2xl px-5 py-4">
+      <PageIcon name="deadline" className="size-9" />
+      <p className="min-w-0 flex-1 basis-56 text-[0.9375rem]">
+        <b className="font-semibold">Your access ended on {formatDate(at)}.</b> Your results and certificate stay.
+        Lessons and tests you had not taken are closed.
+      </p>
+      {again && (
+        <Button asChild>
+          <a href={again}>Buy again</a>
+        </Button>
+      )}
+    </section>
   );
 }
 
