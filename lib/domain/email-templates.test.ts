@@ -6,6 +6,7 @@ import {
   bankChangedEmail,
   certificateEmail,
   complaintReceivedEmail,
+  complaintReplyEmail,
   coursePlanEmail,
   guestCodeEmail,
   invitationEmail,
@@ -482,5 +483,28 @@ describe('testGivenEmail (M20b)', () => {
     expect(mail.html).toContain('Riya &#60;Das&#62;');
     expect(mail.html).not.toContain('<Das>');
     expect(mail.html).toContain('href="http://localhost:3000/legal/contact"');
+  });
+
+  it('sends the answer to a complaint, saying whether it is closed', () => {
+    const answer = {
+      to: 'riya@example.org',
+      name: 'Riya <Das>',
+      number: 'CMP-7KQ2M-9HXAH',
+      reply: 'The video was replaced on Tuesday.\nIt plays now.',
+      link: 'http://localhost:3000/legal/contact',
+    };
+    const closed = complaintReplyEmail({ ...answer, settled: true });
+    expect(closed.subject).toBe('About your complaint CMP-7KQ2M-9HXAH');
+    expect(closed.text).toContain('We have answered your complaint CMP-7KQ2M-9HXAH and closed it.');
+    expect(closed.text).toContain('Our answer:\nThe video was replaced on Tuesday.\nIt plays now.');
+    expect(closed.text).toContain('write to our grievance officer');
+    expect(closed.html).toContain('The video was replaced on Tuesday.<br>It plays now.');
+    expect(closed.html).toContain('Riya &#60;Das&#62;');
+    expect(closed.html).not.toContain('<Das>');
+    expect(closed.html).toContain('href="http://localhost:3000/legal/contact"');
+    const open = complaintReplyEmail({ ...answer, settled: false });
+    expect(open.text).toContain('We are still working on it.');
+    expect(open.text).toContain('we will e-mail you when it is settled');
+    expect(open.text).not.toContain('closed it');
   });
 });

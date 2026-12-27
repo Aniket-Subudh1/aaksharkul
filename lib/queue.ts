@@ -345,6 +345,13 @@ export async function queuePayouts(job: StorePayoutsJob): Promise<boolean> {
   return true;
 }
 
+// How a day's run of payouts stands in the queue: still being prepared, failed, or neither (done, or never asked for).
+export async function payoutRun(batch: string): Promise<'running' | 'failed' | null> {
+  const job = await computeQueue().getJob(`payouts-${batch}`);
+  if (!job || (await job.isCompleted())) return null;
+  return (await job.isFailed()) ? 'failed' : 'running';
+}
+
 // M21 (STO-12): the certificate of each enrolment whose course was just finished. An enrolment finishes once, so its
 // job is asked for once; one that failed for good stays among the failed jobs, where the console tries it again.
 export async function queueCertificates(enrollmentIds: readonly string[]): Promise<void> {

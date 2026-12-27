@@ -1094,3 +1094,34 @@ export function complaintReceivedEmail(mail: Recipient & { number: string; by: s
     }),
   };
 }
+
+// M21 (J12): the superadmin's answer to a complaint or a report, to whoever made it. `settled` says whether this
+// answer closes it or more follows.
+export function complaintReplyEmail(mail: Recipient & { number: string; reply: string; settled: boolean }): MailSend {
+  const said = mail.settled
+    ? `We have answered your complaint ${mail.number} and closed it.`
+    : `We have an answer on your complaint ${mail.number}. We are still working on it.`;
+  const after = mail.settled
+    ? 'If this does not settle it, write to our grievance officer.'
+    : 'You need not write again: we will e-mail you when it is settled.';
+  return {
+    to: mail.to,
+    subject: `About your complaint ${mail.number}`,
+    text: `Hello ${mail.name},\n\n${said}\n\nOur answer:\n${mail.reply}\n\n${after}\nHow to reach us: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Complaint',
+      heading: mail.settled ? 'Your complaint is answered' : 'An answer on your complaint',
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        facts([
+          ['Number', mail.number],
+          ['Our answer', mail.reply],
+        ]) +
+        paragraph(after) +
+        button('How to reach us', mail.link),
+    }),
+  };
+}

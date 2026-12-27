@@ -17,10 +17,10 @@ import {
 import { KindChoice } from '../kind-choice';
 import { NewWorkspace } from '../new-workspace';
 import { KIND_NAME, WorkspaceRows } from '../workspace-rows';
-import { WindowForm, WorkspaceWindow } from './workspace-window';
 import { ActionForm, Field } from '@/components/action-form';
 import { AreaChart, DayCalendar, ProgressRing } from '@/components/charts';
 import { FilterChoice } from '@/components/choice';
+import { ConsoleWindow, WindowForm } from '@/components/console-window';
 import { EmptyState, PageNav } from '@/components/data-table';
 import { FilterForm } from '@/components/filter-form';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
@@ -160,7 +160,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
         )}
       </section>
       {open && (
-        <WorkspaceWindow
+        <ConsoleWindow
           key={open.id}
           closeHref={`/platform/workspaces${list.size ? `?${list}` : ''}`}
           aside={<Aside w={open} at={search.do ? null : (step) => at(open.id, step)} />}
@@ -170,7 +170,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
           ) : (
             <Details w={open} at={(step) => at(open.id, step)} now={now} />
           )}
-        </WorkspaceWindow>
+        </ConsoleWindow>
       )}
     </>
   );

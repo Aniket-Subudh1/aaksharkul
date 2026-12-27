@@ -10,9 +10,9 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { getViewer } from '@/lib/auth/session';
 import { initials } from '@/lib/format';
-import { PlatformNav } from './platform-nav';
+import { PlatformNav, SellingNav } from './platform-nav';
 
-// M19 T9 (J8, §7.7): the superadmin's console, outside every workspace: our name, its three parts, and the way back to
+// M19 T9 (J8, §7.7): the superadmin's console, outside every workspace: our name, its parts, and the way back to
 // the workspaces the superadmin belongs to.
 export default function PlatformLayout({ children }: LayoutProps<'/'>) {
   return (
@@ -37,6 +37,7 @@ export default function PlatformLayout({ children }: LayoutProps<'/'>) {
           </Suspense>
         </div>
       </header>
+      <SellingNav />
       <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
     </div>
   );

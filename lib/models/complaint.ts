@@ -20,6 +20,8 @@ const complaintSchema = new Schema(
     ackSentAt: { type: Date },
     resolveBy: { type: Date, required: true },
     status: { type: String, enum: COMPLAINT_STATUSES, required: true, default: 'open' },
+    // When it was settled: by the reply that resolved it, or by what was done about a report.
+    resolvedAt: { type: Date },
     replies: {
       type: [
         new Schema(
@@ -58,6 +60,8 @@ const complaintSchema = new Schema(
 complaintSchema.index({ number: 1 }, { unique: true });
 // The console: what is open, the nearest deadline first.
 complaintSchema.index({ status: 1, resolveBy: 1 });
+// The console: what was settled, the newest first, and how many this month.
+complaintSchema.index({ status: 1, resolvedAt: -1 });
 // How many one e-mail has sent today.
 complaintSchema.index({ email: 1, receivedAt: -1 });
 

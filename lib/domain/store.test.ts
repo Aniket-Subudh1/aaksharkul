@@ -29,7 +29,12 @@ import {
   refundLine,
   resolveBy,
   saleSource,
+  actBy,
+  marginOf,
+  salesFigures,
   storeMissing,
+  storeNeeds,
+  sumPayouts,
   taxSplit,
   type OrderEvent,
 } from './store';
@@ -293,6 +298,19 @@ describe('storeMissing (STO-13, D12)', () => {
     payoutTax: PLATFORM_SETTINGS.payoutTax.parse({}),
     policies: PLATFORM_SETTINGS.policies.parse({}),
   };
+
+  it('counts nineteen things, each under its section, given or not', () => {
+    const needs = storeNeeds({ ...full, seller: { ...full.seller, gstin: '' } }, false);
+    // 6 of the seller, 5 of the grievance officer, 3 of the tax, 4 policies, the gateway: 19.
+    expect(needs).toHaveLength(19);
+    expect(needs.filter((need) => need.given)).toHaveLength(17);
+    expect(needs.filter((need) => !need.given)).toEqual([
+      { name: 'GSTIN', section: 'seller', given: false },
+      { name: 'payment gateway', section: 'gateway', given: false },
+    ]);
+    const count = (section: string) => needs.filter((need) => need.section === section).length;
+    expect(['seller', 'grievance', 'tax', 'policies', 'gateway'].map(count)).toEqual([6, 5, 3, 4, 1]);
+  });
 
   it('is open when everything is there, without a rate of tax on payouts', () => {
     expect(storeMissing(full, true)).toEqual([]);
@@ -596,5 +614,105 @@ describe('shareWeeks and shareSources (STO-14, the Earnings chart)', () => {
       { source: 'coupon', sales: 0, share: 0 },
       { source: 'marketplace', sales: 2, share: 67_660 },
     ]);
+  });
+});
+
+describe('salesFigures (M21 Q37: the console’s figures of what was sold)', () => {
+  // 27 Dec 2026, 10:00 in India. The vectors of §10.1: ₹499 by own link leaves a fee of 2,114 paise, by the
+  // marketplace 8,458; a coupon sale of ₹399.20 leaves 1,691. The gateway charged 1,178 on each ₹499 and 942 on the
+  // coupon sale.
+  const now = new Date('2026-12-27T04:30:00Z');
+  const sums = [
+    { day: '2026-12-27', source: 'link' as const, orders: 2, amount: 99_800, fee: 4_228, gatewayFee: 2_356 },
+    { day: '2026-12-27', source: 'marketplace' as const, orders: 1, amount: 49_900, fee: 8_458, gatewayFee: 1_178 },
+    { day: '2026-12-26', source: 'coupon' as const, orders: 1, amount: 39_920, fee: 1_691, gatewayFee: 942 },
+    { day: '2026-12-01', source: 'link' as const, orders: 1, amount: 49_900, fee: 2_114, gatewayFee: 1_178 },
+    // Last month: in the thirty days, not in this month.
+    { day: '2026-11-30', source: 'marketplace' as const, orders: 1, amount: 49_900, fee: 8_458, gatewayFee: 1_178 },
+    // Older than thirty days: nowhere.
+    { day: '2026-11-27', source: 'link' as const, orders: 5, amount: 249_500, fee: 10_570, gatewayFee: 5_890 },
+  ];
+
+  it('gives the last thirty days in India, today last, a day with no order at nothing', () => {
+    const { days } = salesFigures(sums, now);
+    expect(days).toHaveLength(30);
+    expect(days[0]).toEqual({ day: '2026-11-28', orders: 0, amount: 0 });
+    expect(days[2]).toEqual({ day: '2026-11-30', orders: 1, amount: 49_900 });
+    expect(days[3]).toEqual({ day: '2026-12-01', orders: 1, amount: 49_900 });
+    expect(days[28]).toEqual({ day: '2026-12-26', orders: 1, amount: 39_920 });
+    // 99,800 + 49,900 = 149,700 from three orders.
+    expect(days[29]).toEqual({ day: '2026-12-27', orders: 3, amount: 149_700 });
+    // 49,900 + 49,900 + 39,920 + 149,700 = 289,420: the five orders of 27 November are not in it.
+    expect(days.reduce((n, day) => n + day.amount, 0)).toBe(289_420);
+  });
+
+  it('gives today by itself, and this month by where its sales came from, with the margin', () => {
+    const { today, month } = salesFigures(sums, now);
+    expect(today).toEqual({ orders: 3, amount: 149_700 });
+    // Own link: 99,800 + 49,900 = 149,700 from three. Coupon: 39,920. Marketplace: 49,900 (November's is not December's).
+    expect(month.sources).toEqual([
+      { source: 'link', orders: 3, amount: 149_700 },
+      { source: 'coupon', orders: 1, amount: 39_920 },
+      { source: 'marketplace', orders: 1, amount: 49_900 },
+    ]);
+    // Fees 4,228 + 8,458 + 1,691 + 2,114 = 16,491; the gateway 2,356 + 1,178 + 942 + 1,178 = 5,654; kept 10,837.
+    expect(month.margin).toBe(10_837);
+  });
+
+  it('counts a day by India’s midnight, and nothing when nothing was sold', () => {
+    // 18:29:59 UTC is 23:59:59 in India on the 27th; a second later it is the 28th.
+    const late = [{ day: '2026-12-28', source: 'link' as const, orders: 1, amount: 100, fee: 5, gatewayFee: 2 }];
+    expect(salesFigures(late, new Date('2026-12-27T18:29:59Z')).today).toEqual({ orders: 0, amount: 0 });
+    expect(salesFigures(late, new Date('2026-12-27T18:30:00Z')).today).toEqual({ orders: 1, amount: 100 });
+    const none = salesFigures([], now, 7);
+    expect(none.days.map((day) => day.day)).toEqual([
+      '2026-12-21',
+      '2026-12-22',
+      '2026-12-23',
+      '2026-12-24',
+      '2026-12-25',
+      '2026-12-26',
+      '2026-12-27',
+    ]);
+    expect(none.month).toEqual({
+      sources: [
+        { source: 'link', orders: 0, amount: 0 },
+        { source: 'coupon', orders: 0, amount: 0 },
+        { source: 'marketplace', orders: 0, amount: 0 },
+      ],
+      margin: 0,
+    });
+  });
+});
+
+describe('marginOf, sumPayouts and actBy (the console)', () => {
+  it('keeps the fee less the gateway’s charge, which can be below nothing', () => {
+    // ₹499 by own link: fee 2,114, the gateway's 1,178: 936 kept. A ₹99 sale: fee 419, the gateway's 472: 53 lost.
+    expect(marginOf({ fee: 2_114, gatewayFee: 1_178 })).toBe(936);
+    expect(marginOf({ fee: 419, gatewayFee: 472 })).toBe(-53);
+    expect(marginOf({ fee: 0, gatewayFee: 0 })).toBe(0);
+  });
+
+  it('sums one run of payouts by how each stands', () => {
+    // 3,841,020 + 1,423,600 + 120,522 = 5,385,142 gross; 38,410 + 14,236 + 1,205 = 53,851 held back; 5,331,291 sent.
+    expect(
+      sumPayouts([
+        { status: 'prepared', payouts: 2, gross: 3_841_020, tds: 38_410, net: 3_802_610 },
+        { status: 'paid', payouts: 3, gross: 1_423_600, tds: 14_236, net: 1_409_364 },
+        { status: 'failed', payouts: 1, gross: 120_522, tds: 1_205, net: 119_317 },
+      ]),
+    ).toEqual({ payouts: 6, gross: 5_385_142, tds: 53_851, net: 5_331_291, paid: 3, failed: 1 });
+    expect(sumPayouts([])).toEqual({ payouts: 0, gross: 0, tds: 0, net: 0, paid: 0, failed: 0 });
+  });
+
+  it('says how near a complaint’s time is', () => {
+    const by = new Date('2026-12-27T06:00:00Z');
+    expect(actBy(by, new Date('2026-12-27T04:40:00Z'))).toEqual({ state: 'soon', minutes: 80 });
+    // A day to the minute is no longer within the day; a minute less is.
+    expect(actBy(by, new Date('2026-12-26T06:00:00Z'))).toEqual({ state: 'later', minutes: 1_440 });
+    expect(actBy(by, new Date('2026-12-26T06:01:00Z'))).toEqual({ state: 'soon', minutes: 1_439 });
+    // At its minute it is still in time; a minute after, late.
+    expect(actBy(by, by)).toEqual({ state: 'soon', minutes: 0 });
+    expect(actBy(by, new Date('2026-12-27T06:01:00Z'))).toEqual({ state: 'late', minutes: 0 });
   });
 });

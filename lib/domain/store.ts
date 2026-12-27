@@ -4,6 +4,7 @@ import type {
   ComplaintKind,
   InvoiceKind,
   OrderStatus,
+  PayoutStatus,
   PlatformSettings,
   Refunder,
   ReviewStatus,
@@ -170,6 +171,78 @@ export function shareSources(
   });
 }
 
+// One day's paid orders from one source, as the database sums them: the day in India, how many, what buyers paid,
+// the platform's fee in it, and the gateway's own charge.
+export type SalesSum = {
+  day: string;
+  source: SaleSource;
+  orders: number;
+  amount: number;
+  fee: number;
+  gatewayFee: number;
+};
+
+// The console's figures of what was sold (M21 Q37), from sums of the orders that were paid for and still stand. The
+// last `count` days in India, today last, a day with no order at nothing; today by itself; and this calendar month in
+// India: where its sales came from, always in the same order, and the platform's margin, its fee less what the
+// gateway charged. A sum of an older day is left out.
+export function salesFigures(
+  sums: readonly SalesSum[],
+  now: Date,
+  count = 30,
+): {
+  days: { day: string; orders: number; amount: number }[];
+  today: { orders: number; amount: number };
+  month: { sources: { source: SaleSource; orders: number; amount: number }[]; margin: number };
+} {
+  const noon = istDateToDate(istDayKey(now)).getTime() + 12 * HOUR_MS;
+  const total = (found: readonly SalesSum[]) => ({
+    orders: found.reduce((n, sum) => n + sum.orders, 0),
+    amount: found.reduce((n, sum) => n + sum.amount, 0),
+  });
+  const days = Array.from({ length: count }, (_, i) => {
+    const day = istDayKey(new Date(noon - (count - 1 - i) * DAY_MS));
+    return { day, ...total(sums.filter((sum) => sum.day === day)) };
+  });
+  const today = istDayKey(now);
+  const month = sums.filter((sum) => sum.day.slice(0, 7) === today.slice(0, 7) && sum.day <= today);
+  return {
+    days,
+    today: total(sums.filter((sum) => sum.day === today)),
+    month: {
+      sources: SOURCE_ORDER.map((source) => ({ source, ...total(month.filter((sum) => sum.source === source)) })),
+      margin: month.reduce((n, sum) => n + sum.fee - sum.gatewayFee, 0),
+    },
+  };
+}
+
+// What the platform keeps of one order: its fee less the gateway's own charge.
+export function marginOf(order: { fee: number; gatewayFee: number }): number {
+  return order.fee - order.gatewayFee;
+}
+
+// One run of payouts in sum, from the database's sums by status: how many payouts, what they hold, the tax held back
+// and what is sent, and how many are marked paid or failed.
+export function sumPayouts(
+  sums: readonly { status: PayoutStatus; payouts: number; gross: number; tds: number; net: number }[],
+): { payouts: number; gross: number; tds: number; net: number; paid: number; failed: number } {
+  const add = (pick: (sum: (typeof sums)[number]) => number) => sums.reduce((n, sum) => n + pick(sum), 0);
+  return {
+    payouts: add((sum) => sum.payouts),
+    gross: add((sum) => sum.gross),
+    tds: add((sum) => sum.tds),
+    net: add((sum) => sum.net),
+    paid: add((sum) => (sum.status === 'paid' ? sum.payouts : 0)),
+    failed: add((sum) => (sum.status === 'failed' ? sum.payouts : 0)),
+  };
+}
+
+// How near a complaint's time is (§10.10): past it, within a day of it (told in hours and minutes), or further off.
+export function actBy(resolveBy: Date, now: Date): { state: 'late' | 'soon' | 'later'; minutes: number } {
+  const minutes = Math.floor((resolveBy.getTime() - now.getTime()) / 60_000);
+  return { state: minutes < 0 ? 'late' : minutes < 24 * 60 ? 'soon' : 'later', minutes: Math.max(minutes, 0) };
+}
+
 // The rate of tax held back from payouts, in basis points, once the accountant has confirmed it; null until then,
 // and then no payout is prepared.
 export function payoutTaxBps(setting: { confirmed: boolean; ratePct: number | null }): number | null {
@@ -268,32 +341,43 @@ export function resolveBy(kind: ComplaintKind, receivedAt: Date): Date {
   return parseIstLocal(`${date}T23:59`);
 }
 
-// STO-13, D12: what the store still needs before it opens, in the superadmin's words and in the order of the
-// settings page. Open when the list is empty; nothing is ever filled in for the owner.
-export function storeMissing(settings: PlatformSettings, paymentsConfigured: boolean): string[] {
+// STO-13, D12: everything the store needs before it opens, in the superadmin's words and in the order of the
+// settings page, each with the section that holds it and whether it is there. Nothing is ever filled in for the owner.
+export type StoreNeed = {
+  name: string;
+  section: 'seller' | 'grievance' | 'tax' | 'policies' | 'gateway';
+  given: boolean;
+};
+
+export function storeNeeds(settings: PlatformSettings, paymentsConfigured: boolean): StoreNeed[] {
   const { seller, grievance, tax, policies } = settings;
-  const needed: [string, boolean][] = [
-    ['seller’s legal name', seller.legalName !== ''],
-    ['seller’s address', seller.address !== ''],
-    ['seller’s State', seller.state !== ''],
-    ['GSTIN', seller.gstin !== ''],
-    ['support e-mail', seller.email !== ''],
-    ['support phone', seller.phone !== ''],
-    ['grievance officer’s name', grievance.name !== ''],
-    ['grievance officer’s designation', grievance.designation !== ''],
-    ['grievance officer’s e-mail', grievance.email !== ''],
-    ['grievance officer’s phone', grievance.phone !== ''],
-    ['grievance officer’s address', grievance.address !== ''],
-    ['service code', tax.sac !== ''],
-    ['accountant’s confirmation', tax.confirmed],
-    ['accountant’s confirmation date', !tax.confirmed || tax.confirmedOn !== ''],
-    ['terms of use', policies.terms.doc !== null],
-    ['teacher terms', policies.teachers.doc !== null],
-    ['refund policy', policies.refunds.doc !== null],
-    ['privacy notice', policies.privacy.doc !== null],
-    ['payment gateway', paymentsConfigured],
+  const needed: [string, StoreNeed['section'], boolean][] = [
+    ['seller’s legal name', 'seller', seller.legalName !== ''],
+    ['seller’s address', 'seller', seller.address !== ''],
+    ['seller’s State', 'seller', seller.state !== ''],
+    ['GSTIN', 'seller', seller.gstin !== ''],
+    ['support e-mail', 'seller', seller.email !== ''],
+    ['support phone', 'seller', seller.phone !== ''],
+    ['grievance officer’s name', 'grievance', grievance.name !== ''],
+    ['grievance officer’s designation', 'grievance', grievance.designation !== ''],
+    ['grievance officer’s e-mail', 'grievance', grievance.email !== ''],
+    ['grievance officer’s phone', 'grievance', grievance.phone !== ''],
+    ['grievance officer’s address', 'grievance', grievance.address !== ''],
+    ['service code', 'tax', tax.sac !== ''],
+    ['accountant’s confirmation', 'tax', tax.confirmed],
+    ['accountant’s confirmation date', 'tax', !tax.confirmed || tax.confirmedOn !== ''],
+    ['terms of use', 'policies', policies.terms.doc !== null],
+    ['teacher terms', 'policies', policies.teachers.doc !== null],
+    ['refund policy', 'policies', policies.refunds.doc !== null],
+    ['privacy notice', 'policies', policies.privacy.doc !== null],
+    ['payment gateway', 'gateway', paymentsConfigured],
   ];
-  return needed.flatMap(([name, present]) => (present ? [] : [name]));
+  return needed.map(([name, section, given]) => ({ name, section, given }));
+}
+
+// What is still missing. The store is open when the list is empty.
+export function storeMissing(settings: PlatformSettings, paymentsConfigured: boolean): string[] {
+  return storeNeeds(settings, paymentsConfigured).flatMap((need) => (need.given ? [] : [need.name]));
 }
 
 // An access as it is stored, read back as one of its three kinds.

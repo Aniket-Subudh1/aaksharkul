@@ -144,6 +144,24 @@ orderSchema.index({ buyerId: 1, _id: -1 });
 orderSchema.index({ workspaceId: 1, buyerId: 1, listingId: 1, status: 1 });
 // The sweep, across workspaces.
 orderSchema.index({ status: 1, createdAt: 1 });
+// The console, across workspaces. What needs a person: an order with a problem, newest first, and a refund a learner
+// asked for that waits, the oldest first. Each index holds only those few orders.
+orderSchema.index(
+  { problem: 1, _id: -1 },
+  { partialFilterExpression: { problem: { $in: [...ORDER_PROBLEMS] } }, name: 'problem_1__id_-1_set' },
+);
+orderSchema.index(
+  { 'refund.requestedAt': 1 },
+  {
+    partialFilterExpression: { status: 'fulfilled', 'refund.requestedAt': { $exists: true } },
+    name: 'refund.requestedAt_1_waiting',
+  },
+);
+// The console's figures of what was sold: sums by the day an order was paid, read from the index alone.
+orderSchema.index(
+  { paidAt: 1, status: 1, source: 1, amount: 1, fee: 1, 'gateway.fee': 1 },
+  { partialFilterExpression: { paidAt: { $exists: true } }, name: 'paidAt_1_sums' },
+);
 
 export type OrderDoc = InferSchemaType<typeof orderSchema>;
 export const Order: Model<OrderDoc> = mongoose.models.Order ?? mongoose.model('Order', orderSchema);

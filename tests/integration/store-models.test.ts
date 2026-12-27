@@ -121,7 +121,10 @@ describe('the indexes of M21 §5', () => {
       [
         'buyerId_1__id_-1',
         'gateway.orderId_1_set',
+        'paidAt_1_sums',
+        'problem_1__id_-1_set',
         'ref_1',
+        'refund.requestedAt_1_waiting',
         'status_1_createdAt_1',
         'workspaceId_1__id_-1',
         'workspaceId_1_buyerId_1_listingId_1_status_1',
@@ -142,7 +145,7 @@ describe('the indexes of M21 §5', () => {
       ],
     ],
     [Invoice, ['buyerId_1_issuedAt_-1', 'issuedAt_-1', 'number_1', 'orderId_1_kind_1']],
-    [Complaint, ['email_1_receivedAt_-1', 'number_1', 'status_1_resolveBy_1']],
+    [Complaint, ['email_1_receivedAt_-1', 'number_1', 'status_1_resolveBy_1', 'status_1_resolvedAt_-1']],
   ] as const)('%o', async (model, names) => {
     expect(await indexNames(model.modelName)).toEqual([...names]);
   });

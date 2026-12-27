@@ -9,9 +9,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import type { ActionResult } from '@/lib/errors';
 
-// J8 (the look approved on 17 Dec 2026): a workspace in a window of its own (`?workspace=<id>`), its building on the left
-// and its numbers on the right. Closing it goes back to the list as it was.
-export function WorkspaceWindow({
+// The console's window for one record (the look approved on 17 Dec 2026; M21 Q37 for an order, a payout, a complaint
+// and a review): what it is and what can be done on the left, its facts on the right. The address opens it
+// (`?workspace=<id>`), and closing it goes back to the list as it was.
+export function ConsoleWindow({
   closeHref,
   aside,
   children,
@@ -44,8 +45,8 @@ export function WorkspaceWindow({
   );
 }
 
-// No modal over a modal (UX-07): a change to the workspace opens in the same window, and goes back to it when done.
-// Entering the workspace loads its home as a page of its own.
+// No modal over a modal (UX-07): a change to the record opens in the same window, and goes back to it when done.
+// An answer that names where to go next (entering a workspace) loads that as a page of its own.
 export function WindowForm({
   action,
   back,
