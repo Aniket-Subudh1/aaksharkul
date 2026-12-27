@@ -9,6 +9,7 @@ import {
   payoutBlock,
   payoutReference,
   payoutTaxBps,
+  ratingShift,
   saleDescription,
   couponEnd,
   couponState,
@@ -505,5 +506,32 @@ describe('nextPayoutDay and financialYearStart (STO-10, STO-14)', () => {
     ['2026-01-15T09:00:00', '2025-04-01T00:00:00'],
   ])('the financial year of %s IST began at %s IST', (at, start) => {
     expect(financialYearStart(ist(at))).toEqual(ist(start));
+  });
+});
+
+describe('ratingShift (STO-11)', () => {
+  const published = (rating: number) => ({ status: 'published' as const, rating });
+  // M21 §10.9, in the order it gives them. The page's sum, count and mean after each are checked on the listing
+  // itself, where one update keeps them (store-reviews.test.ts).
+  it.each([
+    ['the first review, of 5', null, published(5), { sum: 5, count: 1 }],
+    ['a second, of 3', null, published(3), { sum: 3, count: 1 }],
+    ['the second changed from 3 to 4', published(3), published(4), { sum: 1, count: 0 }],
+    ['the review of 4 hidden', published(4), { status: 'hidden', rating: 4 }, { sum: -4, count: -1 }],
+    ['the last one hidden', published(5), { status: 'hidden', rating: 5 }, { sum: -5, count: -1 }],
+  ] as const)('%s', (_name, before, after, shift) => {
+    expect(ratingShift(before, after)).toEqual(shift);
+  });
+
+  it.each([
+    ['a review held for a look', null, { status: 'held', rating: 5 }, { sum: 0, count: 0 }],
+    ['a held one published', { status: 'held', rating: 5 }, published(5), { sum: 5, count: 1 }],
+    ['a published one edited into a held one', published(4), { status: 'held', rating: 2 }, { sum: -4, count: -1 }],
+    ['a hidden one restored', { status: 'hidden', rating: 2 }, published(2), { sum: 2, count: 1 }],
+    ['a held one hidden', { status: 'held', rating: 1 }, { status: 'hidden', rating: 1 }, { sum: 0, count: 0 }],
+    ['the same rating again', published(4), published(4), { sum: 0, count: 0 }],
+    ['nothing at all', null, null, { sum: 0, count: 0 }],
+  ] as const)('%s shifts the rating by %o', (_name, before, after, shift) => {
+    expect(ratingShift(before, after)).toEqual(shift);
   });
 });

@@ -32,7 +32,9 @@ export const EARNING_KINDS = ['sale', 'refund', 'adjustment'] as const;
 export const PAYOUT_STATUSES = ['prepared', 'paid', 'failed'] as const;
 export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
 export const REVIEW_STATUSES = ['published', 'held', 'hidden'] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 export const REVIEW_REPORTS = ['spam', 'offensive', 'off_topic', 'other'] as const;
+export type ReviewReport = (typeof REVIEW_REPORTS)[number];
 export const INVOICE_KINDS = ['invoice', 'credit_note'] as const;
 export type InvoiceKind = (typeof INVOICE_KINDS)[number];
 
@@ -252,7 +254,7 @@ export const OrderReason = z.object({ ref: orderRef, reason: reason(STORE_LIMITS
 
 // STO-11.
 export const PostReview = z.object({
-  listingId: objectId,
+  ref: orderRef,
   rating: z.coerce
     .number({ error: 'Choose a rating.' })
     .int('Choose a rating.')

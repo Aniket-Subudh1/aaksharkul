@@ -17,8 +17,19 @@ const reviewSchema = new Schema(
     text: { type: String, trim: true, maxlength: STORE_LIMITS.review, default: '' },
     status: { type: String, enum: REVIEW_STATUSES, required: true, default: 'published' },
     reports: { type: Number, required: true, default: 0, min: 0 },
-    // Why it was reported: the last five, kept with `$slice`.
-    reportReasons: { type: [{ type: String, enum: REVIEW_REPORTS }], default: [] },
+    // Why it was reported, and what the reporter added: the last five, kept with `$slice`.
+    reportReasons: {
+      type: [
+        new Schema(
+          {
+            reason: { type: String, enum: REVIEW_REPORTS, required: true },
+            details: { type: String, trim: true, maxlength: STORE_LIMITS.note, default: '' },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     hidden: {
       type: new Schema(
         {
@@ -40,8 +51,8 @@ tenantScoped(reviewSchema);
 reviewSchema.index({ workspaceId: 1, listingId: 1, userId: 1 }, { unique: true });
 // The course page, newest first.
 reviewSchema.index({ workspaceId: 1, listingId: 1, status: 1, postedAt: -1 });
-// The console's held and reported reviews, across workspaces.
-reviewSchema.index({ status: 1, reports: -1 });
+// The console's held and reported reviews, across workspaces: the most reported first, then the newest.
+reviewSchema.index({ status: 1, reports: -1, _id: -1 });
 
 export type ReviewDoc = InferSchemaType<typeof reviewSchema>;
 export const Review: Model<ReviewDoc> = mongoose.models.Review ?? mongoose.model('Review', reviewSchema);

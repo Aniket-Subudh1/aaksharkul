@@ -135,7 +135,11 @@ describe('the indexes of M21 §5', () => {
     [PayoutAccount, ['workspaceId_1']],
     [
       Review,
-      ['status_1_reports_-1', 'workspaceId_1_listingId_1_status_1_postedAt_-1', 'workspaceId_1_listingId_1_userId_1'],
+      [
+        'status_1_reports_-1__id_-1',
+        'workspaceId_1_listingId_1_status_1_postedAt_-1',
+        'workspaceId_1_listingId_1_userId_1',
+      ],
     ],
     [Invoice, ['buyerId_1_issuedAt_-1', 'issuedAt_-1', 'number_1', 'orderId_1_kind_1']],
     [Complaint, ['email_1_receivedAt_-1', 'number_1', 'status_1_resolveBy_1']],

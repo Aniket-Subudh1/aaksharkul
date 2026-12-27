@@ -5,6 +5,7 @@ import { writeAudit } from '@/lib/audit';
 import { cacheTags, expireTags } from '@/lib/cache-tags';
 import type { OnSale } from '@/lib/data/checkout';
 import { readPlatformSetting } from '@/lib/data/platform-rules';
+import { hideReviewOf } from '@/lib/data/ratings';
 import { db } from '@/lib/db';
 import { chargeable, couponDiscount, GST_BPS, splitSale } from '@/lib/domain/money';
 import {
@@ -509,6 +510,7 @@ export async function refundOrder(
         { session },
       );
     }
+    await hideReviewOf(order._id, now, session);
     await writeAudit(
       {
         actorId: by.actorId,
@@ -524,7 +526,12 @@ export async function refundOrder(
   });
   if (!started) throw new AppError('CONFLICT', 'A refund of this order has already started.');
   await queueRefund(orderId);
-  if (order.offeringId) await expireTags([cacheTags.classroom(String(order.offeringId))]);
+  // The page's rating may have changed with the buyer's review.
+  await expireTags([
+    cacheTags.listing(String(order.listingId)),
+    cacheTags.market(),
+    ...(order.offeringId ? [cacheTags.classroom(String(order.offeringId))] : []),
+  ]);
 }
 
 // The learner's own request (J6). It is granted at once inside the window; someone who was already refunded three

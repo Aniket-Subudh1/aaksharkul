@@ -3,9 +3,11 @@ import { requirePlatform } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { payoutStanding, workspacesDue } from '@/lib/data/payouts';
 import { Order } from '@/lib/models/order';
+import { Listing } from '@/lib/models/listing';
 import { Payout } from '@/lib/models/payout';
+import { Review } from '@/lib/models/review';
 import { Workspace } from '@/lib/models/workspace';
-import type { PayoutStatus } from '@/lib/schemas/store';
+import type { PayoutStatus, ReviewReport, ReviewStatus } from '@/lib/schemas/store';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 // M21: what the superadmin's console reads of selling, across workspaces. Every function starts with
@@ -104,4 +106,66 @@ export async function listBatch(batch: string, page: number): Promise<{ rows: Ba
       fileKey: payout.fileKey ?? null,
     })),
   };
+}
+
+// The review of this id, in whatever workspace it is.
+export async function findAnyReview(reviewId: string): Promise<{ id: string; workspaceId: string } | null> {
+  await requirePlatform();
+  await db();
+  const review = await acrossWorkspaces(() => Review.findById(reviewId, { workspaceId: 1 }).lean());
+  return review && { id: String(review._id), workspaceId: String(review.workspaceId) };
+}
+
+export const MODERATION_PAGE = 10;
+export type ReviewToModerate = {
+  id: string;
+  name: string;
+  rating: number;
+  text: string;
+  status: ReviewStatus;
+  postedAt: Date;
+  reports: number;
+  reasons: { reason: ReviewReport; details: string }[];
+  page: { title: string; workspace: string };
+};
+
+// The reviews that wait for the superadmin: held for a look, or reported. The most reported first, then the newest,
+// ten a page.
+export async function listReviewsToModerate(page: number): Promise<{ rows: ReviewToModerate[]; total: number }> {
+  await requirePlatform();
+  await db();
+  const waiting = { $or: [{ status: 'held' as const }, { status: 'published' as const, reports: { $gt: 0 } }] };
+  return acrossWorkspaces(async () => {
+    const [reviews, total] = await Promise.all([
+      Review.find(waiting)
+        .sort({ reports: -1, _id: -1 })
+        .skip((Math.max(page, 1) - 1) * MODERATION_PAGE)
+        .limit(MODERATION_PAGE)
+        .lean(),
+      Review.countDocuments(waiting),
+    ]);
+    const [listings, workspaces] = await Promise.all([
+      Listing.find({ _id: { $in: reviews.map((r) => r.listingId) } }, { title: 1 }).lean(),
+      Workspace.find({ _id: { $in: reviews.map((r) => r.workspaceId) } }, { name: 1 }).lean(),
+    ]);
+    const titles = new Map(listings.map((listing) => [String(listing._id), listing.title]));
+    const names = new Map(workspaces.map((workspace) => [String(workspace._id), workspace.name]));
+    return {
+      total,
+      rows: reviews.map((review) => ({
+        id: String(review._id),
+        name: review.name,
+        rating: review.rating,
+        text: review.text,
+        status: review.status,
+        postedAt: review.postedAt,
+        reports: review.reports,
+        reasons: review.reportReasons.map(({ reason, details }) => ({ reason, details })),
+        page: {
+          title: titles.get(String(review.listingId)) ?? '',
+          workspace: names.get(String(review.workspaceId)) ?? '',
+        },
+      })),
+    };
+  });
 }

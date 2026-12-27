@@ -56,8 +56,10 @@ import * as platformSettings from '@/lib/data/platform-settings';
 import * as projects from '@/lib/data/projects';
 import * as purchases from '@/lib/data/purchases';
 import * as questions from '@/lib/data/questions';
+import * as ratings from '@/lib/data/ratings';
 import * as recordings from '@/lib/data/recordings';
 import * as results from '@/lib/data/results';
+import * as reviews from '@/lib/data/reviews';
 import * as roles from '@/lib/data/roles';
 import * as series from '@/lib/data/series';
 import * as settings from '@/lib/data/settings';
@@ -88,6 +90,7 @@ import { Order } from '@/lib/models/order';
 import { Paper, type PaperDoc } from '@/lib/models/paper';
 import { Payout } from '@/lib/models/payout';
 import { PayoutAccount } from '@/lib/models/payout-account';
+import { Review } from '@/lib/models/review';
 import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
 import { Submission } from '@/lib/models/submission';
@@ -334,6 +337,15 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       gateway: { orderId: `order_Of${name}000001` },
       consent: { terms: 1, refunds: 1, privacy: 1, at: new Date() },
     });
+    const review = await Review.create({
+      listingId: listing._id,
+      userId: student._id,
+      orderId: order._id,
+      name: student.name,
+      rating: 4,
+      text: 'Same words',
+      postedAt: new Date(),
+    });
     // Each has a bank account, a payout waiting to be paid, and a line due in its ledger.
     const bank = { holder: `${name} Owner`, last4: '0123', ifsc: 'HDFC0001234', sealed: `sealed-of-${name}` };
     await PayoutAccount.create({
@@ -368,6 +380,7 @@ async function world(name: string, shared: Ctx['shared'], sharedAs: PresetKey) {
       listing,
       coupon,
       order,
+      review,
       payout,
       owner,
       teacher,
@@ -1007,6 +1020,42 @@ const TABLE: Record<string, Entry> = {
     a: async (c) => purchases.findMyOrder((await viewer()).id, c.A.order.ref),
     b: async (c) => purchases.findMyOrder((await viewer()).id, c.B.order.ref),
   },
+  'purchases.findOrderLearntBy': {
+    a: async (c) => purchases.findOrderLearntBy((await viewer()).id, c.A.order.ref),
+    b: async (c) => purchases.findOrderLearntBy((await viewer()).id, c.B.order.ref),
+  },
+  'ratings.saveReview': {
+    b: async (c) =>
+      ratings.saveReview(
+        { id: id(c.B.order) },
+        { id: (await viewer()).id, name: 'Not theirs' },
+        { rating: 1, text: '' },
+        new Date(),
+      ),
+  },
+  'ratings.reportReview': { b: (c) => ratings.reportReview(id(c.B.review), { reason: 'spam', details: '' }) },
+  'ratings.moderateReview': {
+    b: async (c) =>
+      ratings.moderateReview(
+        id(c.B.review),
+        'hide',
+        { actorId: (await viewer()).id, reason: 'Not theirs.' },
+        new Date(),
+      ),
+  },
+  'ratings.hideReviewOf': {
+    skip: 'inside the refund’s own transaction, for an order already read in scope (store-reviews.test.ts)',
+  },
+  'reviews.listReviewsForSelling': {
+    a: (c) => reviews.listReviewsForSelling({ item: 'course', id: id(c.A.offering) }, 1),
+    b: (c) => reviews.listReviewsForSelling({ item: 'course', id: id(c.B.offering) }, 1),
+  },
+  'reviews.getMyReview': {
+    a: (c) => reviews.getMyReview(id(c.A.student), id(c.A.listing)),
+    b: (c) => reviews.getMyReview(id(c.B.student), id(c.B.listing)),
+  },
+  'platform-store.findAnyReview': { b: (c) => platformStore.findAnyReview(id(c.B.review)) },
+  'platform-store.listReviewsToModerate': { a: () => platformStore.listReviewsToModerate(1) },
   'purchases.refundsLately': { a: async () => purchases.refundsLately((await viewer()).id, new Date()) },
   'platform-settings.getPlatformSetting': {
     skip: 'the platform’s own settings for selling: no workspace’s record is read (store-settings.test.ts)',
@@ -1213,8 +1262,10 @@ const MODULES: Record<string, Record<string, unknown>> = {
   projects,
   purchases,
   questions,
+  ratings,
   recordings,
   results,
+  reviews,
   roles,
   series,
   settings,

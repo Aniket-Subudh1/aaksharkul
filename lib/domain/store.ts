@@ -6,6 +6,7 @@ import type {
   OrderStatus,
   PlatformSettings,
   Refunder,
+  ReviewStatus,
   SaleItem,
   SaleSource,
   StateCode,
@@ -190,6 +191,16 @@ export function refundLine(sale: Amounts): Amounts {
     fee: 0 - sale.fee,
     share: 0 - sale.share,
   };
+}
+
+type Rated = { status: ReviewStatus; rating: number } | null;
+
+// STO-11: what a change of one review does to its page's rating. Only a published review counts, so a review held
+// for a look, hidden, or not yet written adds nothing. `before` and `after` are the review as it was and as it is.
+export function ratingShift(before: Rated, after: Rated): { sum: number; count: number } {
+  const part = (review: Rated) =>
+    review?.status === 'published' ? { sum: review.rating, count: 1 } : { sum: 0, count: 0 };
+  return { sum: part(after).sum - part(before).sum, count: part(after).count - part(before).count };
 }
 
 const WEB_ADDRESS = /https?:|www\.|\b[\w-]+\.(?:com|in|org|net|co|io|me|app|info|edu|xyz|link|ly|gg|tv)\b/i;

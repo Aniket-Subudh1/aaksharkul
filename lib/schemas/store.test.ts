@@ -240,12 +240,19 @@ describe('orders, reviews and complaints', () => {
   });
 
   it('takes a rating of 1 to 5 whole stars and a review of up to 1,000 characters', () => {
-    expect(PostReview.parse({ listingId: id, rating: '5' })).toEqual({ listingId: id, rating: 5, text: '' });
-    expect(PostReview.safeParse({ listingId: id, rating: '1', text: 'a'.repeat(1_000) }).success).toBe(true);
+    const ref = '7KQ2M-9HXAH';
+    expect(PostReview.parse({ ref: '7kq2m-9hxah', rating: '5' })).toEqual({ ref, rating: 5, text: '' });
+    expect(PostReview.safeParse({ ref, rating: '1', text: 'a'.repeat(1_000) }).success).toBe(true);
     for (const rating of ['0', '6', '4.5', '', 'five']) {
-      expect(fieldErrors(PostReview.safeParse({ listingId: id, rating }))).toEqual({ rating: ['Choose a rating.'] });
+      expect(fieldErrors(PostReview.safeParse({ ref, rating }))).toEqual({ rating: ['Choose a rating.'] });
     }
-    expect(PostReview.safeParse({ listingId: id, rating: '4', text: 'a'.repeat(1_001) }).success).toBe(false);
+    expect(PostReview.safeParse({ ref, rating: '4', text: 'a'.repeat(1_001) }).success).toBe(false);
+    expect(PostReview.safeParse({ ref: 'not-one', rating: '4' }).success).toBe(false);
+    expect(ReportReview.parse({ reviewId: id, reason: 'other', details: ' It names my child. ' })).toEqual({
+      reviewId: id,
+      reason: 'other',
+      details: 'It names my child.',
+    });
     expect(fieldErrors(ReportReview.safeParse({ reviewId: id, reason: 'rude' }))).toEqual({ reason: ['Choose why.'] });
   });
 
