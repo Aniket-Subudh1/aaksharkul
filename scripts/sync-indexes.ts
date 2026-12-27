@@ -49,6 +49,17 @@ import { TestSeries } from '@/lib/models/test-series';
 import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
+import { Complaint } from '@/lib/models/complaint';
+import { Coupon } from '@/lib/models/coupon';
+import { DocumentCounter } from '@/lib/models/document-counter';
+import { Earning } from '@/lib/models/earning';
+import { Invoice } from '@/lib/models/invoice';
+import { Listing } from '@/lib/models/listing';
+import { Order } from '@/lib/models/order';
+import { Payout } from '@/lib/models/payout';
+import { PayoutAccount } from '@/lib/models/payout-account';
+import { PlatformSetting } from '@/lib/models/platform-setting';
+import { Review } from '@/lib/models/review';
 
 // Creates collections and declared indexes. Drops only the indexes named below, which no model declares any more, before
 // creating the rest; never any other (no syncIndexes()).
@@ -128,6 +139,17 @@ const models = [
   Paper,
   TestSeries,
   SeriesResult,
+  Listing,
+  Order,
+  Coupon,
+  Earning,
+  Payout,
+  PayoutAccount,
+  Review,
+  Invoice,
+  DocumentCounter,
+  Complaint,
+  PlatformSetting,
 ];
 
 await db();

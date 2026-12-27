@@ -55,6 +55,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     'lib/data/workspaces.ts',
     'tests/integration/activity.test.ts',
     'tests/integration/isolation.test.ts',
+    'tests/integration/store-models.test.ts',
     'tests/integration/tenancy.test.ts',
     'worker/jobs/ingest-sittings.ts',
   ],

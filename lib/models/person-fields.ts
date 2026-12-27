@@ -32,6 +32,9 @@ export const PERSON_FIELDS: readonly PersonField[] = [
   { model: 'ProjectReview', field: 'marks.studentId', shape: 'rows' },
   { model: 'Commit', field: 'studentId', shape: 'own', thing: [] },
   { model: 'Notification', field: 'userId', shape: 'own', thing: [] },
+  // M21: who learns from an order, and a buyer's review; `buyerId`, the account that paid, stays where it is.
+  { model: 'Order', field: 'learnerId', shape: 'own', thing: [] },
+  { model: 'Review', field: 'userId', shape: 'own', thing: ['listingId'] },
 ];
 
 // Fields of the same names that are not moved, and why.

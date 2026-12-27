@@ -12,6 +12,9 @@ const testGrantSchema = new Schema({
   linkId: { type: Schema.Types.ObjectId, default: null },
   by: { type: Schema.Types.ObjectId, default: null },
   grantedAt: { type: Date, required: true },
+  // M21 (STO-15, STO-16): the order that bought it, and the last moment it is open (absent: always).
+  orderId: { type: Schema.Types.ObjectId },
+  accessUntil: { type: Date },
 });
 
 tenantScoped(testGrantSchema);

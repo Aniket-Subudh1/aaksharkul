@@ -25,8 +25,10 @@ const FILTERED: MongooseDefaultQueryMiddleware[] = [
 // Unique indexes that stay unique on the whole platform: random tokens and codes looked up before the workspace is
 // known, and names a vendor keeps globally (02 §7.4).
 export const GLOBAL_UNIQUE: Readonly<Record<string, readonly string[]>> = {
+  Enrollment: ['certificate.code'],
   LiveSession: ['roomName'],
   Offering: ['joinToken'],
+  Order: ['ref', 'gateway.orderId'],
   Submission: ['certificateCode'],
   TestLink: ['token'],
 };

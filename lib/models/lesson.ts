@@ -36,6 +36,16 @@ const lessonSchema = new Schema(
     publishedAt: { type: Date },
     // M20 (SMP-07): a quiz step's quiz, of the same run; its file, link and duration stay empty.
     assessmentId: { type: Schema.Types.ObjectId, default: null },
+    // M21 (STO-01): anyone may watch it on the course page before buying; only a published lesson of a run on sale.
+    preview: { type: Boolean, required: true, default: false },
+    // M21 (STO-21): hidden by the platform after a report. Nobody is shown it, and its teacher sees why.
+    hiddenByPlatform: {
+      type: new Schema(
+        { reason: { type: String, required: true, maxlength: 500 }, at: { type: Date, required: true } },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   { timestamps: true },
 );
@@ -48,6 +58,8 @@ lessonSchema.index(
   { workspaceId: 1, assessmentId: 1 },
   { unique: true, partialFilterExpression: { assessmentId: { $gt: NO_ID } }, name: 'workspaceId_1_assessmentId_1_set' },
 );
+// The course page's free previews.
+lessonSchema.index({ offeringId: 1, preview: 1 });
 
 export type LessonDoc = InferSchemaType<typeof lessonSchema>;
 export const Lesson: Model<LessonDoc> = mongoose.models.Lesson ?? mongoose.model('Lesson', lessonSchema);

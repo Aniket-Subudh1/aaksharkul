@@ -91,6 +91,8 @@ const membershipSchema = new Schema(
     // When the person last switched to this workspace; the switcher lists the most recent first.
     lastUsedAt: { type: Date, required: true, default: () => new Date() },
     addedBy: { type: Schema.Types.ObjectId, required: true },
+    // M21 (STO-20, D23): the person agreed that this workspace sees their phone number.
+    phoneShared: { type: Boolean, required: true, default: false },
   },
   { timestamps: true },
 );

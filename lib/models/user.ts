@@ -1,4 +1,5 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
+import { STATE_CODES } from '@/lib/schemas/store';
 import { PLATFORM_ROLES } from '@/lib/schemas/workspace';
 
 const githubSchema = new Schema(
@@ -22,6 +23,10 @@ const userSchema = new Schema(
     // M19 T9 (WSP-09): set only by scripts/create-superadmin.ts, with access to the database; never by a screen.
     platformRoles: { type: [{ type: String, enum: PLATFORM_ROLES }], default: [] },
     lastLoginAt: { type: Date },
+    // M21 (D15, STO-04): asked at a checkout and filled in at the next. The mobile number with India's code before
+    // it; a workspace sees it only where the person agreed (`memberships.phoneShared`). The State is for the invoice.
+    phone: { type: String, match: /^91[6-9]\d{9}$/ },
+    state: { type: String, enum: STATE_CODES },
   },
   { timestamps: true },
 );

@@ -237,6 +237,7 @@ async function seedEvery(from: Types.ObjectId, to: Types.ObjectId) {
       ...(step.model === 'Submission' && { attemptNo: 1, status: 'submitted' }),
       ...(step.model === 'Commit' && { projectId: newId(), sha: String(_id) }),
       ...(step.model === 'LiveSession' && { roomName: `ls-${String(_id)}` }),
+      ...(step.model === 'Order' && { ref: String(_id) }),
       ...doc,
     });
     return _id;

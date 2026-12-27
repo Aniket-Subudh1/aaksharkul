@@ -27,10 +27,12 @@ import '@/lib/models/internal-mark';
 import '@/lib/models/lesson-progress';
 import '@/lib/models/live-session';
 import '@/lib/models/notification';
+import '@/lib/models/order';
 import '@/lib/models/poll-answer';
 import '@/lib/models/project';
 import '@/lib/models/project-review';
 import '@/lib/models/project-task';
+import '@/lib/models/review';
 import '@/lib/models/rubric-mark';
 
 // `compute/moveRecords` (M19 T8, WSP-17, §8.11): everything in this workspace that names a student goes to the account

@@ -284,8 +284,11 @@ Built in M19 (WSP-07, WSP-08). Research: `research/2026-12-notes/multi-tenant-ar
 | `otps` | Codes sent before anyone is signed in; each is bound to what it was asked for (a link, a workspace, a browser, the account whose e-mail changes) |
 | `devices` | The student app's push tokens belong to the person |
 | `auditlogs` | An entry names the workspace it happened in, or none for the account's own events (a password set, a GitHub account linked); the activity log reads only its workspace's entries (`lib/data/audit.ts`) |
+| `invoices`, `documentCounters` (M21) | The platform is the seller (D12): an invoice and a credit note are its documents, numbered in one series a kind and financial year across the platform. An invoice names the order's workspace; it is read only for its buyer and by the console |
+| `complaints` (M21) | A complaint or a report is made to the platform, by anyone, signed in or not, and worked by the superadmin; it names a workspace when the order or the page tells it |
+| `platformSettings` (M21) | The seller's details, the tax, the rules, the fees and the policies are the platform's own; `settings` belongs to a workspace |
 
-Everything else is tenant-owned, including the new `memberships` and `roles` (M19), settings, and M21's `listings`, orders and earnings; the marketplace reads published listings across workspaces through the allow-listed DAL (§7.4). M21 adds one more platform-wide collection, the platform's own selling settings.
+Everything else is tenant-owned, including `memberships` and `roles` (M19), settings, and M21's `listings`, `orders`, `coupons`, `earnings`, `payouts`, `payoutAccounts` and `reviews`; the marketplace reads published listings across workspaces through the allow-listed DAL (§7.4).
 
 A platform-wide collection is read only through DAL functions that filter by the account or by public status. The superadmin console reads them freely.
 
@@ -320,7 +323,7 @@ With no workspace in scope, a query on a tenant-owned collection **throws**. Not
 - the job that brings in tests taken at the edge (`worker/jobs/ingest-sittings.ts`, M20c): one queue holds every workspace's hand-ins, so it asks whether any test awaits some, and writes each in the workspace it names;
 - a webhook that must find a record's workspace by an id the vendor gave, and a public link that must find its workspace by its token (a test's share link `t/[token]`, a course's join link `j/[token]` (M20, `lib/data/join.ts`), a meeting guest's link `m/[token]`, a certificate check `v/[code]`), each reading only that workspace id.
 
-Tokens and codes that are looked up before the workspace is known stay unique on the whole platform: they are random, and their unique index does not lead with `workspaceId`.
+Tokens and codes that are looked up before the workspace is known stay unique on the whole platform: they are random, and their unique index does not lead with `workspaceId`. So are an order's number and the gateway's id for it (M21: a person types the number, and the webhook knows only the gateway's id) and a course certificate's code. `GLOBAL_UNIQUE` in `lib/models/tenant.ts` lists them all.
 
 The sweeps need no escape: they read the platform-wide list of active workspaces (§11).
 

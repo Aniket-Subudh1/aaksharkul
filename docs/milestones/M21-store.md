@@ -272,7 +272,7 @@ Indexes: `{ workspaceId, itemId }` unique (one listing for each thing sold); `{ 
 | `item`, `access` | as §5.1 | yes | | as they were at purchase |
 | `title` | String | yes | | its title at purchase |
 | `buyerId` | ObjectId | yes | | the account that pays |
-| `learnerId` | ObjectId | yes | the buyer | the account that learns (STO-22) |
+| `learnerId` | ObjectId | yes | the buyer | the account that learns (STO-22). A student moved to another e-mail (M19 WSP-17) takes it with them, as their reviews; `buyerId`, the account that paid, stays (§19 Q35) |
 | `buyer` | `{ name ≤ 120, email, state }` | yes | | snapshot for the invoice; `state` one of `INDIAN_STATES` (§10.5) |
 | `seller` | String | yes | `'platform'` | `platform` only in M21 (D12); a split later adds a value |
 | `source` | String | yes | | `link` · `coupon` · `marketplace` (§10.3) |
@@ -334,13 +334,13 @@ Indexes: `{ workspaceId, at: -1 }` (Earnings figures and lists); `{ workspaceId,
 | `bankRef` | String | when paid | ≤ 40 (UTR) |
 | `paidOn` | Date | when paid | |
 | `failure` | String | when failed | ≤ 300 |
-| `fileKey` | String | yes | the batch's bank file |
+| `fileKey` | String | once written | the batch's bank file |
 
 Indexes: `{ workspaceId, _id: -1 }` (Payouts tab); `{ batch: 1, status: 1 }` (the console, across workspaces); `{ workspaceId, batch }` unique (one payout per workspace per run).
 
 ### 5.6 `payoutAccounts` (new, plugin)
 
-One per workspace. `holder` (≤ 120), `ifsc` (`^[A-Z]{4}0[A-Z0-9]{6}$`), `last4`, `panLast4`, `sealed` (`sealData({ number, pan })` under `PAYOUT_DETAILS_PASSWORD`, §11.3), `changedAt`, `changedBy`, `holdUntil` (`changedAt + 72 h`, §19 Q14). Index `{ workspaceId: 1 }` unique. The full number and PAN are opened only by the payouts job and the bank file; screens show `last4`.
+One per workspace. `holder` (≤ 120), `ifsc` (`^[A-Z]{4}0[A-Z0-9]{6}$`), `last4`, `panLast4`, `sealed` (`sealData({ number, pan })` under `PAYOUT_DETAILS_PASSWORD`, §11.3), `changedAt`, `changedBy`, `holdUntil` (`changedAt + 72 h`, §19 Q14). Its collection, like `documentCounters` and `platformSettings`, is named as written here, not by Mongoose's plural. Index `{ workspaceId: 1 }` unique. The full number and PAN are opened only by the payouts job and the bank file; screens show `last4`.
 
 ### 5.7 `reviews` (new, plugin)
 
@@ -1109,4 +1109,5 @@ The legal and tax items come from `payments-tax-and-law-india.md` §9 and the re
 | Q31 | No refund by the learner's own request once a test of a paid test or series was started: lawful, and said clearly enough at checkout? | @owner (counsel) | Yes, as written in J2 step 4; the teacher may still give one | The refund policy's text |
 | Q32 | May the gateway's window open from a sub-domain of our registered site? If so, should payment stay on the teacher's address? | @dev | Check in T5 step 1; keep `/pay` in any case: own domains (M25) need it | Nothing |
 | Q33 | The free limit for a University, and what "Write to us" offers above 100 (Q-P5) | @owner | No limit by hand for a University until its price is set | Nothing |
+| Q35 | A student moved to another e-mail (M19 WSP-17) has bought something there: does it go with them? | @owner | Yes: what they learn and their reviews go to the new account (`orders.learnerId`, `reviews.userId`); the receipt, the invoice and the right to ask for a refund stay with the account that paid (`buyerId`). Built so in T4 | Nothing |
 | Q34 | §10.10 gives 3 hours for an order of a court or the government "entered by the superadmin" (`05-CASES.md` G1), and §7.4 names no button that enters one | @owner | **Enter an order** on `/platform/complaints`, a small modal (the page, what is ordered), shown with the mock-ups before it is built. The kind `order` and its 3 hours are in the rules since T2 | The 3-hour clock of an order (T20c) |

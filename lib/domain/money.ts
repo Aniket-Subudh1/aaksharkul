@@ -1,3 +1,5 @@
+import { STORE_LIMITS, type Pricing } from '@/lib/schemas/store';
+
 // M21: money is whole paise, and nothing here touches a fraction, so no rounding of floating point is needed.
 
 // n ÷ d to the nearest whole number, a half going up.
@@ -20,14 +22,9 @@ export function splitSale({ amount, feeBps, gstBps = GST_BPS }: { amount: number
   return { taxable, gst: amount - taxable, fee, share: taxable - fee };
 }
 
-// The gateway charges nothing under Rs 1; Rs 50,000 keeps a sale's taxable value under the amount from which an
-// invoice must carry the buyer's address (CGST rule 46(e)).
-export const PRICE_MIN = 100;
-export const PRICE_MAX = 5_000_000;
-
-export function validPrice(pricing: 'free' | 'paid', price: number): boolean {
+export function validPrice(pricing: Pricing, price: number): boolean {
   if (pricing === 'free') return price === 0;
-  return Number.isInteger(price) && price >= PRICE_MIN && price <= PRICE_MAX;
+  return Number.isInteger(price) && price >= STORE_LIMITS.priceMin && price <= STORE_LIMITS.priceMax;
 }
 
 export function couponDiscount(price: number, percent: number): number {
@@ -36,7 +33,7 @@ export function couponDiscount(price: number, percent: number): number {
 
 // A coupon may make a thing free, but not leave less than the gateway can charge.
 export function chargeable(amount: number): boolean {
-  return amount === 0 || amount >= PRICE_MIN;
+  return amount === 0 || amount >= STORE_LIMITS.priceMin;
 }
 
 // STO-10: the tax held back from a payout, at the rate the accountant confirmed.

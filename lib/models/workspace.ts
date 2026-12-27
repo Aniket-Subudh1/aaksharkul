@@ -69,6 +69,11 @@ const workspaceSchema = new Schema(
     // M20: the address before the last change, which leads to the new one until then and is nobody else's meanwhile.
     previousSlug: { type: String, default: null },
     previousSlugUntil: { type: Date, default: null },
+    // M21 (STO-19, D22): how many students who did not buy here are free; null is no limit. Only the superadmin
+    // changes it.
+    handLimit: { type: Number, default: 100, min: 0 },
+    // M21 (STO-17): while suspended, its students still sign in and learn what they have.
+    studentsKeep: { type: Boolean, required: true, default: false },
   },
   { timestamps: true },
 );

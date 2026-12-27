@@ -47,6 +47,11 @@ export const REPORT_OUTCOMES = ['hidden', 'nothing'] as const;
 export const ENROLMENT_SOURCES = ['checkout', 'invite', 'link', 'csv', 'copy', 'single'] as const;
 
 export const STORE_LIMITS = {
+  // Paise. The gateway charges nothing under Rs 1; Rs 50,000 keeps a sale's taxable value under the amount from which
+  // an invoice must carry the buyer's address (CGST rule 46(e)).
+  priceMin: 100,
+  priceMax: 5_000_000,
+  title: 160,
   summary: 160,
   slugMin: 3,
   slugMax: 60,
