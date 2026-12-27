@@ -33,7 +33,7 @@ import { Order } from '@/lib/models/order';
 import { Role } from '@/lib/models/role';
 import { TestGrant } from '@/lib/models/test-grant';
 import { User } from '@/lib/models/user';
-import { queueFulfil } from '@/lib/queue';
+import { queueFulfil, queueInvoice } from '@/lib/queue';
 import type { StateCode } from '@/lib/schemas/store';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
@@ -263,6 +263,8 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<'fulfille
     );
   });
   if (!given) return 'unchanged';
+  // The invoice and the receipt follow in a job; nothing was paid for a free order, so it has neither.
+  if (order.amount > 0) await queueInvoice(orderId, 'invoice');
   if (offeringId) await expireTags([cacheTags.classroom(offeringId)]);
   return 'fulfilled';
 }

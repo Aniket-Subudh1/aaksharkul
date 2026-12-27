@@ -37,6 +37,7 @@ import type {
   RemarkJob,
   SeriesSummaryJob,
   StoreFulfilJob,
+  StoreInvoiceJob,
   StoreSweepJob,
   TakenOutJob,
   TestStatsJob,
@@ -108,7 +109,8 @@ type ComputeData =
   | EngagementNightlyJob
   | CourseCompletionJob
   | StoreFulfilJob
-  | StoreSweepJob;
+  | StoreSweepJob
+  | StoreInvoiceJob;
 export type ComputeName = (typeof JOB_NAMES.compute)[number];
 type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {
@@ -298,6 +300,18 @@ export async function queueCourseCompletion(offeringId: string): Promise<void> {
 export async function queueFulfil(orderId: string): Promise<void> {
   const data: StoreFulfilJob = { orderId };
   await computeQueue().add('storeFulfil', data, { jobId: `fulfil-${await workspaceInScope()}-${orderId}` });
+}
+
+// M21 (STO-06): the invoice of a sale, or the credit note of its refund. A job that failed for good keeps its id, and
+// BullMQ ignores a new one with that id, so it is tried again instead (the sweep asks for an invoice still missing).
+export async function queueInvoice(orderId: string, kind: StoreInvoiceJob['kind']): Promise<void> {
+  const jobId = `${kind === 'invoice' ? 'invoice' : 'credit'}-${await workspaceInScope()}-${orderId}`;
+  const existing = await computeQueue().getJob(jobId);
+  if (existing && (await existing.isFailed())) {
+    await existing.retry('failed');
+    return;
+  }
+  await computeQueue().add('storeInvoice', { orderId, kind }, { jobId });
 }
 
 // M10: an offering's engagement snapshot, `eng-<offeringId>-<IST day>`. The nightly run adds it once a day;

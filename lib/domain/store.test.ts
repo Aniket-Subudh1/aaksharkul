@@ -3,6 +3,8 @@ import { ORDER_STATUSES, PLATFORM_SETTINGS, type PlatformSettings } from '@/lib/
 import {
   accessFrom,
   accessUntil,
+  documentAmounts,
+  saleDescription,
   couponEnd,
   couponState,
   canRefund,
@@ -392,5 +394,51 @@ describe('accessFrom', () => {
     ],
   ])('%o → %o', (stored, access) => {
     expect(accessFrom(stored)).toEqual(access);
+  });
+});
+
+describe('documentAmounts and saleDescription (STO-06)', () => {
+  // The sales of M21 §10.1, with the tax split of §10.5: within Odisha halved, an odd paisa to the Centre.
+  it.each([
+    [
+      'Rs 499 within the State',
+      { amount: 49_900, taxable: 42_288, gst: 7_612 },
+      'OD',
+      'OD',
+      [42_288, 3_806, 3_806, 0, 49_900],
+    ],
+    [
+      'Rs 499 to another State',
+      { amount: 49_900, taxable: 42_288, gst: 7_612 },
+      'OD',
+      'KA',
+      [42_288, 0, 0, 7_612, 49_900],
+    ],
+    [
+      'Rs 399.20 after a coupon',
+      { amount: 39_920, taxable: 33_831, gst: 6_089 },
+      'OD',
+      'OD',
+      [33_831, 3_045, 3_044, 0, 39_920],
+    ],
+    ['Rs 49', { amount: 4_900, taxable: 4_153, gst: 747 }, 'OD', 'OD', [4_153, 374, 373, 0, 4_900]],
+    ['Rs 1', { amount: 100, taxable: 85, gst: 15 }, 'KA', 'KA', [85, 8, 7, 0, 100]],
+    ['Rs 1 to another State', { amount: 100, taxable: 85, gst: 15 }, 'KA', 'OD', [85, 0, 0, 15, 100]],
+  ] as const)('%s', (_name, sale, seller, buyer, [taxable, cgst, sgst, igst, total]) => {
+    const amounts = documentAmounts(sale, seller, buyer);
+    expect(amounts).toEqual({ taxable, cgst, sgst, igst, total });
+    expect(amounts.taxable + amounts.cgst + amounts.sgst + amounts.igst).toBe(amounts.total);
+  });
+
+  it('refuses a sale whose value and tax do not make its amount', () => {
+    expect(() => documentAmounts({ amount: 49_900, taxable: 42_288, gst: 7_611 }, 'OD', 'OD')).toThrow(RangeError);
+  });
+
+  it('says what was sold and by whom', () => {
+    expect(saleDescription('course', 'Physics Basics', 'Asha’s Physics Classes')).toBe(
+      'Online course: Physics Basics, by Asha’s Physics Classes',
+    );
+    expect(saleDescription('test', 'Electrostatics', 'Asha’s')).toBe('Online test: Electrostatics, by Asha’s');
+    expect(saleDescription('series', 'NEET 2027', 'Meera’s')).toBe('Online test series: NEET 2027, by Meera’s');
   });
 });

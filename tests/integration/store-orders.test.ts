@@ -533,7 +533,7 @@ describe('the sweep, when no confirmation arrived (J5)', () => {
     expect(await orderNow(stuck)).toMatchObject({ status: 'created' });
   });
 
-  it('is queued once a quarter hour for each workspace that has an order waiting, and for no other', async () => {
+  it('is queued once a quarter hour for each workspace with an order waiting or a sale of today, and for no other', async () => {
     const owner = await makeUser({ presets: ['owner'] });
     const shop = (name: string) =>
       createWorkspaceFor({ id: String(owner._id), name: owner.name, email: owner.email }, name);
@@ -543,6 +543,7 @@ describe('the sweep, when no confirmation arrived (J5)', () => {
       await shop('Marked'),
       await shop('Busy'),
     ];
+    const sold = await shop('Sold today');
     const order = await waiting();
     const copy = await Order.findById(order._id).lean();
     let k = 0;
@@ -558,8 +559,11 @@ describe('the sweep, when no confirmation arrived (J5)', () => {
         }),
       );
     await orderIn(busy.id, { status: 'created' });
-    // Everything settled, and an order kept for a person: neither is the sweep's to visit.
-    await orderIn(done.id, { status: 'fulfilled', paidAt: new Date(), fulfilledAt: new Date() });
+    // A sale given today may still lack its invoice: the sweep looks.
+    await orderIn(sold.id, { status: 'fulfilled', paidAt: new Date(), fulfilledAt: new Date() });
+    // Everything settled over a day ago, and an order kept for a person: neither is the sweep's to visit.
+    const longAgo = new Date(Date.now() - 26 * HOUR);
+    await orderIn(done.id, { status: 'fulfilled', paidAt: longAgo, fulfilledAt: longAgo });
     await orderIn(done.id, { status: 'failed', failedAt: new Date() });
     await orderIn(marked.id, { status: 'paid', paidAt: new Date(), problem: 'amount' });
     const now = new Date();
@@ -569,6 +573,7 @@ describe('the sweep, when no confirmation arrived (J5)', () => {
     const job = (workspaceId: string) => computeQueue().getJob(`storeSweep-${workspaceId}-${slot}`);
     expect((await job(TEST_WORKSPACE_ID))?.data).toEqual({ workspaceId: TEST_WORKSPACE_ID });
     expect((await job(busy.id))?.data).toEqual({ workspaceId: busy.id });
+    expect((await job(sold.id))?.data).toEqual({ workspaceId: sold.id });
     for (const quiet of [empty, done, marked]) expect(await job(quiet.id), quiet.slug).toBeUndefined();
   });
 });

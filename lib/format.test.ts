@@ -8,6 +8,7 @@ import {
   formatDuration,
   formatLongDate,
   formatPct,
+  formatRupees,
   formatShortDate,
   formatTime,
   formatWindow,
@@ -94,5 +95,23 @@ describe('formatWindow (M20b)', () => {
     expect(formatWindow(new Date('2027-01-10T18:00:00Z'), new Date('2027-01-10T19:00:00Z'))).toBe(
       'Sunday 10 Jan, 11:30 PM to Monday 11 Jan, 12:30 AM',
     );
+  });
+});
+
+describe('formatRupees (M21)', () => {
+  it.each([
+    [49_900, '₹499', '₹499.00'],
+    [39_920, '₹399.20', '₹399.20'],
+    [100, '₹1', '₹1.00'],
+    [5, '₹0.05', '₹0.05'],
+    [0, '₹0', '₹0.00'],
+    [149_900, '₹1,499', '₹1,499.00'],
+    [14_999_900, '₹1,49,999', '₹1,49,999.00'],
+    [1_03_27_896, '₹1,03,278.96', '₹1,03,278.96'],
+    [-9_980, '−₹99.80', '−₹99.80'],
+    [-49_900, '−₹499', '−₹499.00'],
+  ])('%i paise → %s, and in an account %s', (paise, short, exact) => {
+    expect(formatRupees(paise)).toBe(short);
+    expect(formatRupees(paise, true)).toBe(exact);
   });
 });

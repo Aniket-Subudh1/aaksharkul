@@ -91,7 +91,8 @@ Paths are exact. A milestone that adds a folder adds it here in the same commit.
 │   └── mobile/                  the student app's token, route builder and shapes
 ├── worker/
 │   ├── index.ts                 starts the processors and registers the schedulers
-│   └── jobs/                    one file per queue: mail, compute, sync, media, test-files
+│   ├── pdf.ts                   what every PDF the worker draws is made of (M21)
+│   └── jobs/                    one file per queue: mail, compute, sync, media; test-files and store (M21) beside compute
 ├── edge/                        a test while it is taken, on Cloudflare: index (the Worker) · sitting · room · wrangler.jsonc,
 │                                with a tsconfig of its own (M20c)
 ├── scripts/                     seed · seed-load · create-admin · create-superadmin · sync-indexes · s3-setup · check-bundle
@@ -475,7 +476,7 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 | Queue | Jobs | Concurrency per process | Producers |
 |---|---|---|---|
 | `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-in and sign-up codes, invitations, notices, announcements (M20), receipts (M21) |
-| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep` (M21) | 4 | actions, schedulers, webhooks |
+| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep`, `storeInvoice` (M21) | 4 | actions, schedulers, webhooks |
 | `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
 | `media` | `transcodeLesson` (packaging for streaming in M22) | 1, CPU-bound; scale by adding processes | lesson upload |
 
@@ -489,7 +490,7 @@ Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/K
 | `internalMarksNightly` | `0 2 * * *` | recomputes internal marks as a safety net | `evaluation` |
 | `engagementNightly` | `30 2 * * *` | snapshots engagement for every active run | `engagement` |
 | `githubNightly` | `30 1 * * *` | syncs every active GitHub project | `projects` |
-| `storeSweep` (M21) | `*/15 * * * *` | the orders a payment's confirmation never reached: asks the gateway about one that waits (at a quarter hour, 1, 6, 24 and 48 hours, and once more before giving it up at 72), and gives one that was paid and not given. Its own run reads only the ids of the workspaces that have such an order, and queues a job for each | `core`: a learner who paid is given what they bought whatever the workspace sells by then |
+| `storeSweep` (M21) | `*/15 * * * *` | the orders a payment's confirmation never reached: asks the gateway about one that waits (at a quarter hour, 1, 6, 24 and 48 hours, and once more before giving it up at 72), and gives one that was paid and not given; a sale given over an hour ago that still has no invoice is queued for one. Its own run reads only the ids of the workspaces that have such an order, and queues a job for each | `core`: a learner who paid is given what they bought whatever the workspace sells by then |
 | `ingestSittings` (M20c) | every 5 s, only where the edge service is set up | brings in the tests handed in at the edge; one run for all workspaces, which asks Cloudflare's queue only while a packed test has opened and is not settled | `core` |
 
 Rules:

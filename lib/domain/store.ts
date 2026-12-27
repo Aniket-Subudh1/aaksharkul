@@ -88,6 +88,28 @@ export function taxSplit(
   return { cgst, sgst: gst - cgst, igst: 0 };
 }
 
+// What an invoice, or the credit note for its refund, says of a sale: the value before tax, the tax by its three
+// heads, and their sum, which is what the buyer paid.
+export function documentAmounts(
+  sale: { amount: number; taxable: number; gst: number },
+  sellerState: StateCode,
+  buyerState: StateCode,
+): { taxable: number; cgst: number; sgst: number; igst: number; total: number } {
+  if (sale.taxable + sale.gst !== sale.amount) throw new RangeError('The value and its tax do not make the amount.');
+  return { taxable: sale.taxable, ...taxSplit(sale.gst, sellerState, buyerState), total: sale.amount };
+}
+
+const SOLD_AS: Record<SaleItem, string> = {
+  course: 'Online course',
+  test: 'Online test',
+  series: 'Online test series',
+};
+
+// The line of an invoice that says what was sold, and whose it is.
+export function saleDescription(item: SaleItem, title: string, workspace: string): string {
+  return `${SOLD_AS[item]}: ${title}, by ${workspace}`;
+}
+
 // STO-09: the learner's window. A sale's share is due to the workspace from the same moment.
 export function refundableUntil(paidAt: Date, days: number): Date {
   return new Date(paidAt.getTime() + days * DAY_MS);

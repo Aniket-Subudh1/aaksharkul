@@ -166,6 +166,17 @@ export function initials(name: string): string {
 
 const pctFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 
+const rupeeFormat = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const wholeRupeeFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
+
+// M21: paise as people read them, grouped the Indian way: `₹499`, `₹1,49,999`, and `₹399.20` where there are paise.
+// `exact` always prints the paise, for a line of an account: `₹499.00`. An amount below zero leads with a minus sign.
+export function formatRupees(paise: number, exact = false): string {
+  const whole = Math.abs(paise);
+  const figure = !exact && whole % 100 === 0 ? wholeRupeeFormat.format(whole / 100) : rupeeFormat.format(whole / 100);
+  return `${paise < 0 ? '−' : ''}₹${figure}`;
+}
+
 // `74%`, `66.67%`: up to two decimals, no trailing zeros.
 export function formatPct(value: number): string {
   return `${pctFormat.format(value)}%`;

@@ -7,6 +7,7 @@ import { assessmentModule } from '@/lib/domain/modules';
 import { parseKey, type KeyOwner } from '@/lib/domain/uploads';
 import { presignDownload } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
+import { Invoice } from '@/lib/models/invoice';
 import { Lesson } from '@/lib/models/lesson';
 import { LiveSession } from '@/lib/models/live-session';
 import { Assessment } from '@/lib/models/assessment';
@@ -65,6 +66,14 @@ export async function GET(_request: Request, context: RouteContext<'/api/files/[
   const owner = parseKey(key);
   if (!owner) return missing();
   await db();
+  // M21 (STO-06): a tax invoice or a credit note is its buyer's, in whatever workspace they are now, and the
+  // superadmin's. The document names its own file, so a key made up from a real one's parts opens nothing.
+  if (owner.purpose === 'invoice') {
+    const invoice = await Invoice.findOne({ _id: owner.contextId, fileKey: key }, { buyerId: 1, number: 1 }).lean();
+    const theirs = invoice && (String(invoice.buyerId) === viewer.id || viewer.platformRoles.includes('superadmin'));
+    if (!invoice || !theirs) return missing();
+    return redirect(await presignDownload(key, `${invoice.number.replaceAll('/', '-')}.pdf`));
+  }
   // M19: a key of another workspace is not found, whatever else it names.
   if (owner.workspaceId !== viewer.workspace?.id) return missing();
   return inViewerWorkspace(() => serve(viewer, key, owner));

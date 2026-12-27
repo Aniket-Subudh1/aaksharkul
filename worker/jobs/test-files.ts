@@ -1,11 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { finished } from 'node:stream/promises';
 import type { Types } from 'mongoose';
-import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import writeXlsxFile, { type Row } from 'write-excel-file/node';
 import { correctionFor } from '@/lib/data/attempts';
@@ -33,23 +30,17 @@ import { XLSX_TYPE } from '@/lib/schemas/assessment';
 import type { MakeTestFileJob } from '@/lib/schemas/jobs';
 import { BRAND } from '@/lib/schemas/common';
 import { workspaceInScope } from '@/lib/tenancy';
+import { contentWidth, facts, footer, INK, LOGO, MARGIN, MUTED, RULE, SHADE, table, writePdf } from '@/worker/pdf';
 
 // M04b (TP-12): the files made from a test's results — a taker's scorecard and certificate (mock-up C7), the staff's
 // reports PDF (a page or more per hand-in) and Excel export. Built on disk, put in storage under `test-file/…`, then the
 // `testFiles` record points at it; the object it pointed at before is deleted.
 
-// The lockup at about 300 dpi for the size it prints (logo.png is 960 × 1516).
-const LOGO = join(process.cwd(), 'public', 'brand', 'logo-print.png');
-const INK = '#1f2430';
-const MUTED = '#6b7280';
-const RULE = '#d9dce3';
-const SHADE = '#f3f4f7';
 const NAVY = '#1d2b5c';
 const GOLD = '#a57c2a';
 const PALE_BLUE = '#c9d6f7';
 const PALE_GOLD = '#d8bf8a';
 const BODY = '#3a3f4b';
-const MARGIN = 48;
 const BATCH = 200;
 const HANDED_IN = ['submitted', 'graded'] as const;
 
@@ -98,24 +89,6 @@ async function peopleOf(ids: Types.ObjectId[]): Promise<Map<string, Person>> {
 
 // --- PDF pieces ---
 
-async function writePdf(
-  path: string,
-  options: PDFKit.PDFDocumentOptions & { title: string },
-  draw: (doc: PDFKit.PDFDocument) => Promise<void>,
-): Promise<void> {
-  const doc = new PDFDocument({ ...options, info: { Title: pdfSafe(options.title), Author: BRAND.product } });
-  const out = createWriteStream(path);
-  doc.pipe(out);
-  try {
-    await draw(doc);
-  } finally {
-    doc.end();
-  }
-  await finished(out);
-}
-
-const contentWidth = (doc: PDFKit.PDFDocument) => doc.page.width - 2 * MARGIN;
-
 // The top of a scorecard or report page: the lockup, what the page is, the test and its course.
 function heading(doc: PDFKit.PDFDocument, what: string, test: Test, context: Context) {
   doc.image(LOGO, MARGIN, 42, { height: 34 });
@@ -153,17 +126,6 @@ function subhead(doc: PDFKit.PDFDocument, text: string) {
   doc.moveDown(0.4);
 }
 
-function facts(doc: PDFKit.PDFDocument, rows: [string, string][]) {
-  doc.font('Helvetica').fontSize(9);
-  doc.table({
-    position: { x: MARGIN },
-    maxWidth: contentWidth(doc),
-    columnStyles: [80, '*'],
-    defaultStyle: { border: false, padding: [2, 0], textColor: INK },
-    data: rows.map(([label, value]) => [{ text: label, textColor: MUTED }, pdfSafe(value)]),
-  });
-}
-
 // Shaded figures in a row: a small label over each value.
 function tiles(doc: PDFKit.PDFDocument, figures: [string, string][]) {
   doc.moveDown(0.8);
@@ -189,33 +151,6 @@ function tiles(doc: PDFKit.PDFDocument, figures: [string, string][]) {
       })),
     ],
   });
-}
-
-// A shaded header row over hairline rules; a width is in points, or '*' to share what is left.
-function table(doc: PDFKit.PDFDocument, widths: (number | '*')[], header: string[], rows: string[][]) {
-  doc.font('Helvetica').fontSize(8.5);
-  doc.table({
-    position: { x: MARGIN },
-    maxWidth: contentWidth(doc),
-    columnStyles: widths,
-    defaultStyle: { border: { bottom: 0.5 }, borderColor: RULE, padding: [5, 5], textColor: INK },
-    data: [
-      header.map((text) => ({ text, type: 'TH' as const, backgroundColor: SHADE, font: { src: 'Helvetica-Bold' } })),
-      ...rows.map((row) => row.map(pdfSafe)),
-    ],
-  });
-}
-
-// One line at the foot of the current page (below its margin, so it never starts another page).
-function footer(doc: PDFKit.PDFDocument, text: string) {
-  const bottom = doc.page.margins.bottom;
-  doc.page.margins.bottom = 0;
-  doc
-    .font('Helvetica')
-    .fontSize(7.5)
-    .fillColor(MUTED)
-    .text(text, MARGIN, doc.page.height - 32, { width: contentWidth(doc), align: 'center', lineBreak: false });
-  doc.page.margins.bottom = bottom;
 }
 
 // pdfkit cannot centre a line whose font changes part-way, so a sentence with bold parts is set here: its words fill

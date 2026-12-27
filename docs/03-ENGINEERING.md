@@ -45,7 +45,7 @@ Install exact versions (`npm install --save-exact`). Before you use an API you h
 | `papaparse` | 5.7.0 | CSV parse and unparse | `lib/domain/csv.ts` | |
 | `qrcode` | 1.5.4 | QR codes | `components/assessment-builder.tsx` (server), `worker/jobs/test-files.ts` | `await QRCode.toString(text, { type: 'svg', margin: 1 })`. Never in a browser bundle. |
 | `read-excel-file` | 9.3.20 | Reads the spreadsheet of students in the browser (M20 T16) | `…/people/add-students.tsx` | `readSheet` from `read-excel-file/web-worker`, imported when a file is first chosen; that build reads in place and starts no worker, so the content policy allows it. The file itself is never sent. |
-| `pdfkit`, `write-excel-file` | 0.17.2, 4.1.1 | Scorecards, certificates and reports; the Excel export of results | `worker/jobs/test-files.ts` | The built-in fonts print Windows-1252 only: text goes through `pdfSafe` (`lib/domain/test-files.ts`). `import writeXlsxFile from 'write-excel-file/node'`; dates are written as IST text. |
+| `pdfkit`, `write-excel-file` | 0.17.2, 4.1.1 | Scorecards, certificates and reports; the Excel export of results; tax invoices and credit notes (M21) | `worker/jobs/test-files.ts`, `worker/jobs/store.ts`; what both draw with is in `worker/pdf.ts` | The built-in fonts print Windows-1252 only: text goes through `pdfSafe` (`lib/domain/test-files.ts`). `import writeXlsxFile from 'write-excel-file/node'`; dates are written as IST text. |
 | `ffmpeg-static` | 5.3.0 | A lesson's frame and its 480p copy | `worker/jobs/media.ts` | Spawned as a process, never linked; its install script is approved in `allowScripts`. Keep `-pix_fmt yuv420p -profile:v main -movflags +faststart`: phones cannot play some sources without them. |
 | `@uiw/react-codemirror`, `@codemirror/lang-cpp`, `@codemirror/lang-java`, `@codemirror/lang-javascript`, `@codemirror/lang-python`, `@codemirror/lang-sql` | 4.25.12, 6.0.3, 6.0.2, 6.2.5, 6.2.1, 6.10.0 | Code editor; the last three colour the languages M20d added (SQL in SQLite's dialect) | `components/code-editor.tsx` | |
 | `@dnd-kit/core`, `@dnd-kit/sortable` | 6.3.1, 10.0.0 | Reordering, with a keyboard sensor | `components/sortable-list.tsx` | Give `DndContext` an `id` from `useId()`. |
@@ -367,6 +367,7 @@ The server builds the key, `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.
 | `submission` | The taker, own attempt in progress | PDF, JPEG, PNG, HEIC | 25 MB each, ≤ 10 an answer | The taker; the assessment's staff |
 | `proctor-snapshot` | The taker: own running attempt on a camera test, < 240 an attempt | JPEG | 300 KB | The assessment's staff only, never the person in it |
 | `test-file` | Nobody: the `makeTestFile` job | PDF, XLSX | 200 MB | Current key only: the staff; a scorecard or certificate also its person |
+| `invoice` (M21) | Nobody: the `storeInvoice` job | PDF | 5 MB | The key the document itself names (`invoices.fileKey`): whoever paid, in whatever workspace they are signed in, and the superadmin. Not the workspace that sold: the invoice is between the buyer and the platform |
 | `live-recording` | Nobody: LiveKit Egress | MP4 | 20 GB | A saved recording: whoever reaches the class; a meeting's hosts and members |
 
 "Staff of a class" are admins, its teachers and assistants, and whoever oversees its department. An action that consumes an upload accepts the key only if its purpose, context and user (`parseKey`) are its own; `/api/files` refuses a key of another workspace. A display name passes through `sanitizeFileName` (`lib/domain/uploads.ts`: no separators or control characters, ≤ 120).
@@ -389,7 +390,7 @@ Queues, their jobs and the schedulers: `02-ARCHITECTURE.md` §11. Concurrency pe
 | `media/transcodeLesson` | `transcode-<lessonId>-<file uuid>`: a replaced video is a new job |
 | `compute/finalizeLiveSession`, `compute/gradeCode` | `live-final-<sessionId>`, `code-<submissionId>` |
 | `compute/testStats`, `internalMarks`, `attainment`, `courseCompletion` (M20), `remark`, `seriesSummary` (M20b), `packPaper` (M20c); `sync/githubProject` | `stats-<assessmentId>`, `ce-<offeringId>`, `att-<offeringId>`, `completion-<offeringId>`, `remark-<assessmentId>`, `series-<seriesId>`, `pack-<assessmentId>`; `gh-<projectId>` (work it out again). A test that draws from a bank is also packed ten minutes before it opens: `pack-<assessmentId>-<opensAt ms>`. A teacher's minutes, message or end (M20c) is packed without the five seconds' wait |
-| `compute/storeFulfil`, `compute/storeSweep` (M21) | `fulfil-<workspaceId>-<orderId>`; `storeSweep-<workspaceId>-<quarter hour>`, one a workspace a run |
+| `compute/storeFulfil`, `compute/storeSweep`, `compute/storeInvoice` (M21) | `fulfil-<workspaceId>-<orderId>`; `storeSweep-<workspaceId>-<quarter hour>`, one a workspace a run; `invoice-<workspaceId>-<orderId>` and `credit-<workspaceId>-<orderId>`, whose e-mails are `mail-receipt-<orderId>` and `mail-refund-<orderId>`. A failed invoice job is tried again when it is asked for again |
 | `compute/moveRecords` | `move-<membershipId>-<ms>`; added inside the transaction that records the move, and run 3 s later |
 | `compute/engagementSnapshot` | `eng-<offeringId>-<IST day>` |
 | `compute/makeTestFile` | `file-<fileId>-<requestedAt ms>`; 3 tries, 10 s apart |
@@ -537,7 +538,7 @@ Staff sending a password link (`sendResetLink`, admin and support) is not limite
 - Pictures are JPEG, PNG or WebP, never SVG, which can carry script; the browser re-encodes them as JPEG and the server still accepts only picture types.
 - Downloads send `Content-Disposition: inline; filename="<ASCII>"; filename*=UTF-8''<encoded name>`. User files are never served from the app's own origin.
 - M20b: `/api/files` and `/api/beacon` answer 404 for what belongs to a module the workspace does not have, as its page does: a syllabus, a cover and a lesson's files need `courses`; an answer's file, a camera snapshot and a results file need their assessment's module (`assessmentModule`: `assessments` for a course's, `tests` for a test on its own); a recording needs `live`; a lesson's beacon `courses` and a class's `live`. The public check of a certificate, `/v/<code>`, asks no module (M20b Q7).
-- Only the worker writes `test-file/…` objects. A certificate code is 10 characters from 32 (50 bits); `/v/<code>` shows only what the certificate prints.
+- Only the worker writes `test-file/…` and `invoice/…` objects. A certificate code is 10 characters from 32 (50 bits); `/v/<code>` shows only what the certificate prints.
 
 ### 5.5 Audit log — `lib/audit.ts`
 

@@ -1,11 +1,28 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import mongoose from 'mongoose';
+import { workspaceUrl } from '@/lib/auth/address';
 import { fulfilOrder, settleFromGateway } from '@/lib/data/orders';
-import { ORDER_MOVES } from '@/lib/domain/store';
+import { readPlatformSetting } from '@/lib/data/platform-rules';
+import { isDuplicateKey } from '@/lib/db';
+import { receiptEmail, refundEmail } from '@/lib/domain/email-templates';
+import { rupees } from '@/lib/domain/money';
+import { documentAmounts, documentNumber, financialYear, ORDER_MOVES, saleDescription } from '@/lib/domain/store';
+import { buildKey } from '@/lib/domain/uploads';
+import { formatDate, formatRupees } from '@/lib/format';
+import { deleteObjects, uploadFromFile } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
+import { DocumentCounter } from '@/lib/models/document-counter';
+import { Invoice, type InvoiceDoc } from '@/lib/models/invoice';
 import { Order } from '@/lib/models/order';
-import { computeQueue } from '@/lib/queue';
-import type { StoreFulfilJob } from '@/lib/schemas/jobs';
-import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
+import { User } from '@/lib/models/user';
+import { Workspace } from '@/lib/models/workspace';
+import { computeQueue, mailQueue, queueInvoice } from '@/lib/queue';
+import type { StoreFulfilJob, StoreInvoiceJob } from '@/lib/schemas/jobs';
+import { INDIAN_STATES, type InvoiceKind } from '@/lib/schemas/store';
+import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
+import { contentWidth, facts, footer, INK, LOGO, MARGIN, MUTED, RULE, table, writePdf } from '@/worker/pdf';
 
 // M21 (STO-05, J5): the jobs of an order. A payment is confirmed by the buyer's return, by the gateway's webhook, or,
 // when neither arrived, by the sweep here.
@@ -18,6 +35,9 @@ export const SWEEP_MS = 15 * MINUTE;
 const ASK_AT = [15 * MINUTE, HOUR, 6 * HOUR, 24 * HOUR, 48 * HOUR];
 const GIVE_UP_MS = 72 * HOUR;
 const UNGIVEN_MS = 2 * MINUTE;
+// A sale given an hour ago should have its invoice; one of over a day ago is past the sweep's care.
+const NO_INVOICE_MS = HOUR;
+const NO_INVOICE_UNTIL_MS = 25 * HOUR;
 // In one run, of one workspace.
 const MOST = 200;
 
@@ -88,18 +108,42 @@ export async function storeSweep(now: Date): Promise<void> {
       if ((await fulfilOrder(String(order._id), now)) === 'fulfilled') given += 1;
     });
   }
+  // A sale whose invoice a job never made is asked for again.
+  const sold = await Order.find(
+    {
+      status: 'fulfilled',
+      amount: { $gt: 0 },
+      fulfilledAt: { $gt: new Date(at - NO_INVOICE_UNTIL_MS), $lte: new Date(at - NO_INVOICE_MS) },
+    },
+    { _id: 1 },
+  )
+    .limit(MOST)
+    .lean();
+  const invoiced = new Set(
+    (await Invoice.find({ orderId: { $in: sold.map((o) => o._id) }, kind: 'invoice' }, { orderId: 1 }).lean()).map(
+      (invoice) => String(invoice.orderId),
+    ),
+  );
+  for (const order of sold) {
+    if (!invoiced.has(String(order._id))) await each(() => queueInvoice(String(order._id), 'invoice'));
+  }
   if (paid + givenUp + given + failures.length > 0) {
     log.info('store sweep', { asked: waiting.length + old.length, paid, givenUp, given, failed: failures.length });
   }
   if (failures.length > 0) throw failures[0];
 }
 
-// The scheduler's run, in no workspace: one sweep for each workspace that has an order waiting or paid and not
-// given, and for no other. Read across workspaces, it names their ids alone.
+// The scheduler's run, in no workspace: one sweep for each workspace that has an order waiting, paid and not given,
+// or given in the last day (its invoice may be missing), and for no other. Read across workspaces, it names their ids
+// alone.
 export async function storeSweepAll(now: Date): Promise<void> {
   const workspaces = await acrossWorkspaces(() =>
     Order.distinct('workspaceId', {
-      $or: [{ status: 'created' }, { status: 'paid', problem: { $exists: false } }],
+      $or: [
+        { status: 'created' },
+        { status: 'paid', problem: { $exists: false } },
+        { status: 'fulfilled', fulfilledAt: { $gt: new Date(now.getTime() - NO_INVOICE_UNTIL_MS) } },
+      ],
     }),
   );
   const slot = Math.floor(now.getTime() / SWEEP_MS);
@@ -109,4 +153,206 @@ export async function storeSweepAll(now: Date): Promise<void> {
       computeQueue().add('storeSweep', {}, { jobId: `storeSweep-${workspaceId}-${slot}` }),
     );
   }
+}
+
+// --- Invoices and credit notes (STO-06) ---
+
+const TITLE: Record<InvoiceKind, string> = { invoice: 'Tax invoice', credit_note: 'Credit note' };
+const paid = (paise: number) => `Rs ${rupees(paise)}`;
+const stateOf = (code: keyof typeof INDIAN_STATES) => `${INDIAN_STATES[code]} (${code})`;
+type Issued = InvoiceDoc & { _id: mongoose.Types.ObjectId };
+
+// The document of an order, numbered once: the counter of its series and the document are written in one
+// transaction, so a number is neither skipped nor given twice, however many sales are made at the same moment. Null
+// when the order is not one a document is made for: nothing was paid, or it has no invoice a credit note could be
+// against.
+async function issue(orderId: string, kind: InvoiceKind, now: Date): Promise<Issued | null> {
+  const existing = () => Invoice.findOne({ orderId, kind }).lean();
+  const made = await existing();
+  if (made) return made;
+  const order = await Order.findById(orderId).lean();
+  const sold = kind === 'invoice' ? ['fulfilled', 'refunding', 'refunded'] : ['refunding', 'refunded'];
+  if (!order || order.amount === 0 || !sold.includes(order.status)) return null;
+  const invoice = kind === 'credit_note' ? await Invoice.findOne({ orderId, kind: 'invoice' }).lean() : null;
+  if (kind === 'credit_note' && !invoice) return null;
+  const [seller, tax, workspace] = await Promise.all([
+    readPlatformSetting('seller'),
+    readPlatformSetting('tax'),
+    Workspace.findById(order.workspaceId, { name: 1 }).lean(),
+  ]);
+  if (seller.state === '' || !workspace)
+    throw new Error('The seller’s details are not set: no document can be issued.');
+  const { state } = seller;
+  const year = financialYear(now);
+  const series = documentNumber(kind, year, 1).slice(0, -7);
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      const counter = await DocumentCounter.findOneAndUpdate(
+        { _id: series },
+        { $inc: { seq: 1 } },
+        { upsert: true, returnDocument: 'after', session },
+      ).lean();
+      if (!counter) throw new Error('The series’ counter was not raised.');
+      await Invoice.create(
+        [
+          {
+            kind,
+            number: documentNumber(kind, year, counter.seq),
+            financialYear: year,
+            orderId: order._id,
+            workspaceId: order.workspaceId,
+            buyerId: order.buyerId,
+            issuedAt: now,
+            seller: { legalName: seller.legalName, address: seller.address, state, gstin: seller.gstin },
+            buyer: order.buyer,
+            sac: tax.sac,
+            description: saleDescription(order.item, order.title, workspace.name),
+            placeOfSupply: order.buyer.state,
+            ...documentAmounts(order, state, order.buyer.state),
+            rateBps: order.gstBps,
+            ...(invoice && { against: { number: invoice.number, issuedAt: invoice.issuedAt } }),
+          },
+        ],
+        { session },
+      );
+    });
+  } catch (error) {
+    // Another run issued it meanwhile: the transaction is undone, its number with it.
+    if (!isDuplicateKey(error)) throw error;
+  }
+  return existing();
+}
+
+function drawDocument(doc: PDFKit.PDFDocument, invoice: Issued): void {
+  const width = contentWidth(doc);
+  doc.image(LOGO, MARGIN, 42, { height: 34 });
+  doc
+    .font('Helvetica-Bold')
+    .fontSize(17)
+    .fillColor(INK)
+    .text(TITLE[invoice.kind], MARGIN + 46, 50);
+  if (invoice.kind === 'invoice') {
+    doc
+      .font('Helvetica-Bold')
+      .fontSize(7.5)
+      .fillColor(MUTED)
+      .text('ORIGINAL FOR RECIPIENT', MARGIN, 56, { width, align: 'right', characterSpacing: 0.6 });
+  }
+  doc
+    .moveTo(MARGIN, 92)
+    .lineTo(MARGIN + width, 92)
+    .lineWidth(0.75)
+    .strokeColor(RULE)
+    .stroke();
+  doc.y = 106;
+  const section = (title: string, rows: [string, string][]) => {
+    doc.font('Helvetica-Bold').fontSize(10.5).fillColor(INK).text(title, MARGIN);
+    doc.moveDown(0.3);
+    facts(doc, rows);
+    doc.moveDown(0.9);
+  };
+  section('Sold by', [
+    ['Name', invoice.seller.legalName],
+    ['Address', invoice.seller.address],
+    ['State', stateOf(invoice.seller.state)],
+    ['GSTIN', invoice.seller.gstin],
+  ]);
+  const against: [string, string][] = invoice.against
+    ? [['Against invoice', `${invoice.against.number} of ${formatDate(invoice.against.issuedAt)}`]]
+    : [];
+  section(invoice.kind === 'invoice' ? 'Invoice' : 'Credit note', [
+    ['Number', invoice.number],
+    ['Date', formatDate(invoice.issuedAt)],
+    ...against,
+    ['Place of supply', stateOf(invoice.placeOfSupply)],
+    ['Reverse charge', 'Tax payable on reverse charge: No'],
+  ]);
+  section(invoice.kind === 'invoice' ? 'Billed to' : 'Credited to', [
+    ['Name', invoice.buyer.name],
+    ['E-mail', invoice.buyer.email],
+    ['State', stateOf(invoice.buyer.state)],
+  ]);
+  const rate = invoice.rateBps / 100;
+  table(
+    doc,
+    ['*', 60, 90, 50],
+    ['Description', 'SAC', 'Taxable value', 'GST rate'],
+    [[invoice.description, invoice.sac, paid(invoice.taxable), `${rate} %`]],
+  );
+  doc.moveDown(0.8);
+  const tax: [string, string][] =
+    invoice.igst === 0
+      ? [
+          [`CGST at ${rate / 2} %`, paid(invoice.cgst)],
+          [`SGST at ${rate / 2} %`, paid(invoice.sgst)],
+        ]
+      : [[`IGST at ${rate} %`, paid(invoice.igst)]];
+  facts(doc, [
+    ['Taxable value', paid(invoice.taxable)],
+    ...tax,
+    [invoice.kind === 'invoice' ? 'Total' : 'Total credited', paid(invoice.total)],
+  ]);
+  footer(doc, `This is a computer-generated ${invoice.kind === 'invoice' ? 'invoice' : 'credit note'}.`);
+}
+
+// Draws the document and stores it under `<workspace>/invoice/<document>/<buyer>/…pdf`. A run that finds it stored
+// meanwhile deletes its own copy.
+async function store(invoice: Issued): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), 'lms-invoice-'));
+  try {
+    const path = join(dir, 'document.pdf');
+    await writePdf(
+      path,
+      { size: 'A4', margin: MARGIN, title: `${TITLE[invoice.kind]} ${invoice.number}` },
+      async (doc) => drawDocument(doc, invoice),
+    );
+    const key = buildKey(
+      await workspaceInScope(),
+      'invoice',
+      String(invoice._id),
+      String(invoice.buyerId),
+      crypto.randomUUID(),
+      'application/pdf',
+    );
+    await uploadFromFile(key, path, 'application/pdf');
+    const kept = await Invoice.updateOne({ _id: invoice._id, fileKey: { $exists: false } }, { $set: { fileKey: key } });
+    if (kept.modifiedCount === 0) await deleteObjects([key]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+// `compute/storeInvoice`: the tax invoice of a sale, or the credit note of its refund, then the buyer's e-mail. Run
+// again, it issues nothing new and draws nothing again; the e-mail's own id sends it once.
+export async function storeInvoice({ orderId, kind }: StoreInvoiceJob, now: Date): Promise<void> {
+  const invoice = await issue(orderId, kind, now);
+  if (!invoice) {
+    log.info('no document for this order', { orderId, kind });
+    return;
+  }
+  if (!invoice.fileKey) await store(invoice);
+  const [order, workspace] = await Promise.all([
+    Order.findById(orderId, { ref: 1, title: 1, buyerId: 1 }).lean(),
+    Workspace.findById(invoice.workspaceId, { name: 1, slug: 1 }).lean(),
+  ]);
+  if (!order || !workspace) return;
+  const buyer = await User.findById(order.buyerId, { name: 1 }).lean();
+  const mail = {
+    to: invoice.buyer.email,
+    name: buyer?.name ?? invoice.buyer.name,
+    title: order.title,
+    school: workspace.name,
+    amount: formatRupees(invoice.total),
+    ref: order.ref,
+    on: formatDate(invoice.issuedAt),
+    link: workspaceUrl(workspace.slug, `/purchases?order=${order.ref}`),
+  };
+  await mailQueue().add(
+    'send',
+    kind === 'invoice'
+      ? receiptEmail({ ...mail, invoice: invoice.number })
+      : refundEmail({ ...mail, note: invoice.number }),
+    { jobId: `mail-${kind === 'invoice' ? 'receipt' : 'refund'}-${orderId}` },
+  );
+  log.info('document issued', { orderId, kind, number: invoice.number });
 }

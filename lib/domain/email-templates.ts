@@ -918,6 +918,60 @@ export function coursePlanEmail(mail: CoursePlanMail): MailSend {
   return { to: mail.to, subject: `Course plan: ${course}`, text: `${text}${SIGN_OFF}`, html };
 }
 
+// M21 (STO-06): the receipt of a purchase, sent once its tax invoice is ready. `amount` is already in words
+// ("₹499"); the link opens the purchase, where the invoice is downloaded by whoever paid.
+export function receiptEmail(
+  mail: Recipient & { title: string; school: string; amount: string; ref: string; invoice: string; on: string },
+): MailSend {
+  const said = `You paid ${mail.amount} for ${mail.title}, from ${mail.school}. It is yours now.`;
+  return {
+    to: mail.to,
+    subject: `Your receipt for ${mail.title}`,
+    text: `Hello ${mail.name},\n\n${said}\n\nOrder: ${mail.ref}\nTax invoice: ${mail.invoice}, ${mail.on}\nSold by ${BRAND.legal}\n\nYour purchase and its invoice: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Receipt',
+      heading: `You paid ${mail.amount}`,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        facts([
+          ['Order', mail.ref],
+          ['Tax invoice', `${mail.invoice}, ${mail.on}`],
+          ['Sold by', BRAND.legal],
+        ]) +
+        button('Open your purchase', mail.link),
+    }),
+  };
+}
+
+// M21 (STO-09): a refund's credit note is ready. The money takes the gateway some working days to arrive.
+export function refundEmail(
+  mail: Recipient & { title: string; school: string; amount: string; ref: string; note: string; on: string },
+): MailSend {
+  const said = `${mail.amount} for ${mail.title}, from ${mail.school}, is being paid back to you. It reaches you in 5 to 7 working days, the way you paid.`;
+  return {
+    to: mail.to,
+    subject: `Your refund for ${mail.title}`,
+    text: `Hello ${mail.name},\n\n${said}\n\nOrder: ${mail.ref}\nCredit note: ${mail.note}, ${mail.on}\n\nYour purchase and its credit note: ${mail.link}${SIGN_OFF}`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: said,
+      label: 'Refund',
+      heading: `${mail.amount} is on its way back`,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        paragraph(said) +
+        facts([
+          ['Order', mail.ref],
+          ['Credit note', `${mail.note}, ${mail.on}`],
+        ]) +
+        button('Open your purchase', mail.link),
+    }),
+  };
+}
+
 // M21 (STO-13): a complaint about a purchase is acknowledged at once, with its number, a copy of what was written
 // and the day by which it is answered. `by` is already in words ("16 Jan 2027").
 export function complaintReceivedEmail(mail: Recipient & { number: string; by: string; text: string }): MailSend {

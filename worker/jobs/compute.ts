@@ -94,6 +94,7 @@ import {
   TestStatsJob,
   CourseCompletionJob,
   StoreFulfilJob,
+  StoreInvoiceJob,
   StoreSweepJob,
 } from '@/lib/schemas/jobs';
 import { ALL_RIGHTS, breakoutRoomName } from '@/lib/schemas/live';
@@ -101,7 +102,7 @@ import { SETTINGS } from '@/lib/schemas/settings';
 import { jobWorkspace, workspaceInScope } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
 import { ingestSittings } from '@/worker/jobs/ingest-sittings';
-import { storeFulfil, storeSweep, storeSweepAll } from '@/worker/jobs/store';
+import { storeFulfil, storeInvoice, storeSweep, storeSweepAll } from '@/worker/jobs/store';
 import { moveRecords } from '@/worker/jobs/move-records';
 import { packPaper } from '@/worker/jobs/pack-paper';
 import { takenOut } from '@/worker/jobs/taken-out';
@@ -998,6 +999,7 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'takenOut') return takenOut(TakenOutJob.parse(job.data));
   if (job.name === 'seriesSummary') return seriesSummary(SeriesSummaryJob.parse(job.data), new Date());
   if (job.name === 'storeFulfil') return storeFulfil(StoreFulfilJob.parse(job.data), new Date());
+  if (job.name === 'storeInvoice') return storeInvoice(StoreInvoiceJob.parse(job.data), new Date());
   if (job.name === 'storeSweep') {
     StoreSweepJob.parse(job.data);
     return storeSweep(new Date());

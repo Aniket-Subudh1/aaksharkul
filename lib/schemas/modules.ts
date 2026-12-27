@@ -143,6 +143,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
       'ingestSittings',
       'storeFulfil',
       'storeSweep',
+      'storeInvoice',
     ],
   },
   courses: {

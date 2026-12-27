@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { objectId } from '@/lib/schemas/common';
+import { INVOICE_KINDS } from '@/lib/schemas/store';
 
 // M20 (SMP-01): every job by its queue. The queues' name types come from here (`lib/queue.ts`), and the module
 // registry says which modules run each one (`MODULE_PARTS`, `lib/schemas/modules.ts`), so no job runs without a module.
@@ -35,6 +36,7 @@ export const JOB_NAMES = {
     'courseCompletion',
     'storeFulfil',
     'storeSweep',
+    'storeInvoice',
   ],
 } as const;
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES][number];
@@ -191,6 +193,10 @@ export type StoreFulfilJob = z.infer<typeof StoreFulfilJob>;
 // `compute/storeSweep` (M21, STO-05): every quarter hour, the orders a confirmation never reached.
 export const StoreSweepJob = z.object({});
 export type StoreSweepJob = z.infer<typeof StoreSweepJob>;
+// `compute/storeInvoice` (M21, STO-06): numbers and draws the tax invoice of a sale, or the credit note of its refund,
+// and sends the buyer its e-mail.
+export const StoreInvoiceJob = z.object({ orderId: objectId, kind: z.enum(INVOICE_KINDS) });
+export type StoreInvoiceJob = z.infer<typeof StoreInvoiceJob>;
 // `compute/attainment` (M09): one credit offering's attainment worked out again; `actorId` when someone
 // pressed "Work it out again".
 export const AttainmentJob = z.object({ offeringId: objectId, actorId: objectId.optional() });

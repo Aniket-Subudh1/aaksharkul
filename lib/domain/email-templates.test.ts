@@ -8,6 +8,8 @@ import {
   guestCodeEmail,
   invitationEmail,
   meetingEmail,
+  receiptEmail,
+  refundEmail,
   resetEmail,
   learnerCodeEmail,
   schoolLook,
@@ -344,6 +346,49 @@ describe('testGivenEmail (M20b)', () => {
     expect(mail.text).toContain('Open the test: https://physics.lms.example.org/tests/abc');
     expect(mail.html).not.toContain('<b>');
     expect(mail.html).toContain('Unit Test 3 &#60;b&#62; is on Sunday 10 Jan, 10:00 AM to 1:00 PM.');
+  });
+
+  it('sends a receipt that says what was paid, for what, its order and its tax invoice (M21, STO-06)', () => {
+    const mail = receiptEmail({
+      to: 'riya@example.org',
+      name: 'Riya <Das>',
+      title: 'Physics Basics',
+      school: 'Asha’s Physics Classes',
+      amount: '₹399.20',
+      ref: '7KQ2M-9HXAH',
+      invoice: 'INV/26-27/000412',
+      on: '27 Dec 2026',
+      link: 'http://asha.localhost:3000/purchases?order=7KQ2M-9HXAH',
+    });
+    expect(mail.subject).toBe('Your receipt for Physics Basics');
+    expect(mail.text).toContain('You paid ₹399.20 for Physics Basics, from Asha’s Physics Classes. It is yours now.');
+    expect(mail.text).toContain(
+      'Order: 7KQ2M-9HXAH\nTax invoice: INV/26-27/000412, 27 Dec 2026\nSold by Devsomeware Private Limited',
+    );
+    expect(mail.text).toContain('http://asha.localhost:3000/purchases?order=7KQ2M-9HXAH');
+    expect(mail.html).toContain('INV/26-27/000412, 27 Dec 2026');
+    expect(mail.html).toContain('Riya &#60;Das&#62;');
+    expect(mail.html).not.toContain('<Das>');
+  });
+
+  it('says a refund is on its way, with its credit note and how long it takes (M21, STO-09)', () => {
+    const mail = refundEmail({
+      to: 'riya@example.org',
+      name: 'Riya Das',
+      title: 'Physics Basics',
+      school: 'Asha’s Physics Classes',
+      amount: '₹499',
+      ref: '7KQ2M-9HXAH',
+      note: 'CRN/26-27/000007',
+      on: '2 Jan 2027',
+      link: 'http://asha.localhost:3000/purchases?order=7KQ2M-9HXAH',
+    });
+    expect(mail.subject).toBe('Your refund for Physics Basics');
+    expect(mail.text).toContain(
+      '₹499 for Physics Basics, from Asha’s Physics Classes, is being paid back to you. It reaches you in 5 to 7 working days, the way you paid.',
+    );
+    expect(mail.text).toContain('Credit note: CRN/26-27/000007, 2 Jan 2027');
+    expect(mail.html).toContain('₹499 is on its way back');
   });
 
   it('acknowledges a complaint with its number, the day it is answered by and what was written (M21, STO-13)', () => {
