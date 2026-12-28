@@ -216,7 +216,7 @@ const DAY_MS = 86_400_000;
 const SALES_DAYS = 30;
 
 export type OrderFigures = ReturnType<typeof salesFigures> & {
-  // Orders with a problem, by which: the amount paid differs, the course was full, the refund failed.
+  // Orders with a problem, by which: the amount paid differs, the course was full or had ended, the refund failed.
   attention: Record<OrderProblem, number>;
   // Refunds learners asked for that wait for a person, and since when the first of them waits.
   requests: { total: number; oldest: Date | null };
@@ -277,7 +277,7 @@ export async function getOrderFigures(now: Date): Promise<OrderFigures> {
       now,
       SALES_DAYS,
     ),
-    attention: { amount: count('amount'), full: count('full'), refund: count('refund') },
+    attention: { amount: count('amount'), full: count('full'), ended: count('ended'), refund: count('refund') },
     requests: { total: waiting, oldest: oldest?.refund?.requestedAt ?? null },
   };
 }

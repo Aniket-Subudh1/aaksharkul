@@ -4,6 +4,7 @@ import { workspaceUrl } from '@/lib/auth/address';
 import { activeWorkspaceAt } from '@/lib/auth/host';
 import { openPayLink } from '@/lib/auth/pay-link';
 import { getViewer } from '@/lib/auth/session';
+import { roomFor } from '@/lib/data/enrolment';
 import { getStoreState } from '@/lib/data/platform-settings';
 import { db } from '@/lib/db';
 import { splitSale } from '@/lib/domain/money';
@@ -21,7 +22,6 @@ import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { Email } from '@/lib/schemas/auth';
 import type { Access, OrderStatus, Pricing, SaleItem, StateCode } from '@/lib/schemas/store';
-import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
 import { withWorkspace } from '@/lib/tenancy';
 
@@ -62,8 +62,8 @@ export async function pageOnSale(slug: string): Promise<OnSale | null> {
   );
 }
 
-// Why a page cannot be bought by this person now, or null when it can: its last day has passed, they have it and it
-// is still open to them, or its run has no seat left.
+// Why a page cannot be bought by this person now, or null when it can: its last day or its run's has passed, they have
+// it and it is still open to them, or its run has no seat left.
 export type Refusal = 'ended' | 'owned' | 'full';
 export async function refusalFor(page: OnSale, learnerId: string, now: Date): Promise<Refusal | null> {
   if (page.access.kind === 'until' && page.access.until < istDayKey(now)) return 'ended';
@@ -77,10 +77,9 @@ export async function refusalFor(page: OnSale, learnerId: string, now: Date): Pr
           ...open,
         });
   if (theirs) return 'owned';
-  if (page.item === 'course' && (await Enrollment.countDocuments({ offeringId: page.offeringId })) >= MAX_ENROLLMENTS) {
-    return 'full';
-  }
-  return null;
+  if (page.item !== 'course' || !page.offeringId) return null;
+  const { state } = await roomFor(page.offeringId, { known: [learnerId], now });
+  return state === 'open' ? null : state;
 }
 
 // STO-22 (§10.12): who will learn from what is bought. `me`: the buyer. For someone else, what was typed is an ID, and

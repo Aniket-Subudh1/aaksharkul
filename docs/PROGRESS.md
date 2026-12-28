@@ -32,7 +32,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
 | M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models), T6 (the platform's settings, the gate, a complaint) and T7 (a page saved, put on sale and taken off, free previews; the public reads and the routes for covers and previews) done 27 Dec 2026. The mock-ups of the new pages came before any screen: their second version was approved by the owner on 27 Dec 2026 (https://claude.ai/artifact/L1JhuXjrZBNa3XkyVfaVN6). T5 (the payment adapter) done 27 Dec 2026, checked in test mode with the keys of a test account the owner lent for now. T8 (coupons, the marketplace's link, the checkout's server side, an order placed and given) done 27 Dec 2026. T9 (a payment confirmed by the browser, the webhook or the sweep; paid once, given once) done 27 Dec 2026. T10 (the tax invoice and the credit note, numbered without a gap, and the receipt) done 27 Dec 2026. T11 (refunds: by the learner in the window, by the superadmin, and by itself for a full course) done 27 Dec 2026. T12 (the bank account, sealed; the weekly run of payouts and its bank file; what Earnings reads) done 27 Dec 2026. T13 (reviews from whoever learns by an order, held, reported and hidden; the page's rating) done 27 Dec 2026. T14 (a certificate for whoever finishes a course, checked at `/v/<code>`) done 27 Dec 2026. T15 (the public pages: the marketplace, a workspace's page, the page that sells, the policies and Contact) done 27 Dec 2026. T16 (the checkout page and the page that takes the payment) done 27 Dec 2026. T17 (the Selling tab, free previews, the checklist's selling steps, the join link of a course that is sold) done 27 Dec 2026. T18 (Earnings: sales with their charts, payouts and the bank account, coupons) done 27 Dec 2026. T19 (the learner's Purchases with invoices and refunds, the rating window, the certificate on the course's own page) done 27 Dec 2026. T20 (the console's Selling: Orders, Payouts, Complaints and reviews, Settings) done 27 Dec 2026. T20b (access that ends on its day, the week's notice before it, and the limit of 100 students added by hand) done 27 Dec 2026. T20c (reporting a page and what the superadmin does about a report; a paid student refunded before being taken out; suspending with the students kept or refunded; the workspace's own refund) done 27 Dec 2026. T20d (buying for someone else, and the student's own tick that shares their phone number) done 27 Dec 2026. T20e (a test and a series put on sale from their own pages, which T17 had left open) done 27 Dec 2026. A public page now follows a change at once in every web process (a fault left by T15, found while proving). T21, the proof (the selling journeys in a browser, every new screen measured, the load test at 300 requests a second, the whole integration suite), done 28 Dec 2026. Left: the owner's walk of §17, on his own gateway account. Before the first paid sale: Q-P1, Q-P2, and Aaksharkul's own gateway account with its webhook (M21 Q38) |
 | M22 Video delivery and protection | In progress | Started 28 Dec 2026 on a plan the owner approved that day (D33): one release instead of three, as no video exists on the live site. The rules and the server first (T0 to T7), then mock-ups, approved by the owner the same day (T8), the player (T9), Settings → Video (T10) and the proof (T11): built and live since 28 Dec 2026 (`7d382cd`), with a worker for video on the live-class server. Open: a first real video on the live site, and the owner's walk of §17 on real phones |
-| M23 Institutes | In progress: T0 to T2 | Started 28 Dec 2026; the plan approved that day (D34) |
+| M23 Institutes | In progress: T0 to T3 | Started 28 Dec 2026; the plan approved that day (D34) |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | Not started | |
 | M25 Own domain and site builder | Not started | |
@@ -4753,3 +4753,31 @@ The milestone brought in line with the plan the owner approved that day (D34), a
 - `npm run lint`, `npx tsc --noEmit`, 1,841 unit tests: clean.
 - `run-models.test.ts`: each new read goes through its index, a page of students without a sort; a question keeps both texts in a test and in the bank, and refuses an unknown language.
 - Of the integration suite, the files on tenancy, videos, students and isolation: pass.
+
+### 2026-12-28 · M23/T3 · Claude Code
+
+**Created** — `lib/data/enrolment.ts` (`roomFor`, `assertRoom`, `enrol`, `assertRunsFit`), `tests/integration/large-runs.test.ts`.
+
+**Changed**
+- Every way into a run goes through `enrol`: `app/(app)/courses/actions.ts`, `app/(auth)/j/[token]/actions.ts`, `lib/data/join.ts`, `lib/data/checkout.ts`, `lib/data/orders.ts`, `app/(app)/admin/offerings/actions.ts`.
+- An order may be kept as `ended`: `lib/schemas/store.ts`, `lib/models/order.ts`, `lib/data/platform-store.ts`, `/platform/orders`, the buyer's page.
+- `app/(platform)/platform/actions.ts`: modules and kind are not changed to one a large run does not fit.
+- Read in pages or counted by the database: `lib/data/{classroom,completion,assessments}.ts`, `lib/domain/csv.ts`, `app/api/exports/course-progress/route.ts`.
+- Told by the worker: `lib/data/{assessments,results}.ts`, `lib/queue.ts`, `lib/schemas/jobs.ts`, `worker/jobs/mail.ts`.
+- Indexes: `lib/models/{enrollment,engagement-daily,order}.ts`, `scripts/sync-indexes.ts` (three old ones retired).
+- `lib/domain/runs.ts` (`structure` holds a run at 1,000), `lib/schemas/structure.ts` (`ENROLMENT_STATUSES`), `tests/factories.ts` (`fillRun`), the tests beside all of these, `docs/03-ENGINEERING.md` (§4.8), `docs/milestones/M21-store.md` (§2, §5, §7, §8, §10, §12), `docs/milestones/M23-institutes.md` (§5.3, §8.2, §10.1, §12), this file.
+
+**Not done** — The spreadsheet box on the People page still stops at 1,000 rows: T6 takes 10,000 through the worker. No screen sets a batch's dates yet (T4, T11). Speed with 20,000 students is measured in T14.
+
+**Assumptions**
+- Someone with a row in a run holds their place, so a dropped student comes back to a full run, and someone whose time with it is over may buy it again. The checkout refused the second before.
+- In a run of more than 1,000 students the People list is in the order they joined, the latest first, and a search finds whole words of a name, not parts of one.
+
+**Open questions** — None.
+
+**Verification**
+- `npx tsc --noEmit`, `npx eslint` on the changed files, the unit tests: clean.
+- The whole integration suite in four parts: 88 of 89 files pass. In `meetings.test.ts` one test failed because it was run at 23:41: it books a meeting that would end after midnight, which the form refuses. Not of this task; put right in the commit before it, and the file passes.
+- `large-runs.test.ts`: each way in, full and ended; six people after two last places, of whom two get them; 1,010 students through the list, its search, its counts, the file and completion; the counts read no student.
+- Broken on purpose, each seen by a test: the wait for the last place, the end date, a held place counted twice, completion and the file stopping after their first part, a notice told again.
+- `tests/integration/run-models.test.ts` (T2) reads across workspaces and was missing from the list in `lib/tenancy.test.ts`, whose test failed until it was added here.

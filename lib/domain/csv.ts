@@ -308,10 +308,13 @@ export type CourseProgressRow = {
   lastActiveAt: Date | null;
 };
 
-// M20 (SMP-09): a course's students and how far each has got, sorted by name. Dates are IST days, blank when there is
+// M20 (SMP-09): a course's students and how far each has got, in the order given. Dates are IST days, blank when there is
 // none; the roll number only where the workspace has the academic structure. A cell a spreadsheet would run as a
-// formula is escaped.
-export function buildCourseProgressCsv(rows: readonly CourseProgressRow[], { rollNo }: { rollNo: boolean }): string {
+// formula is escaped. M23: a long file is made in parts, and only the first has the line of names.
+export function buildCourseProgressCsv(
+  rows: readonly CourseProgressRow[],
+  { rollNo, header = true }: { rollNo: boolean; header?: boolean },
+): string {
   const day = (date: Date | null) => (date ? istDayKey(date) : '');
   return Papa.unparse(
     {
@@ -327,22 +330,20 @@ export function buildCourseProgressCsv(rows: readonly CourseProgressRow[], { rol
         'completed_on',
         'last_active',
       ],
-      data: [...rows]
-        .sort((a, b) => a.name.localeCompare(b.name, 'en'))
-        .map((r) => [
-          r.name,
-          r.email ?? '',
-          ...(rollNo ? [r.rollNo ?? ''] : []),
-          r.status,
-          day(r.joinedAt),
-          r.progress.done,
-          r.progress.total,
-          r.progress.pct,
-          day(r.completedAt),
-          day(r.lastActiveAt),
-        ]),
+      data: rows.map((r) => [
+        r.name,
+        r.email ?? '',
+        ...(rollNo ? [r.rollNo ?? ''] : []),
+        r.status,
+        day(r.joinedAt),
+        r.progress.done,
+        r.progress.total,
+        r.progress.pct,
+        day(r.completedAt),
+        day(r.lastActiveAt),
+      ]),
     },
-    { escapeFormulae: true },
+    { escapeFormulae: true, header },
   );
 }
 

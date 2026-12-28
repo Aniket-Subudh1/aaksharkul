@@ -39,7 +39,8 @@ export function feeBpsOf(source: SaleSource, fees: { ownPct: number; marketPct: 
 
 // STO-05: an order only moves forward. Each move is one conditional update from the statuses on its left, so a
 // payment confirmed twice, or by the browser, the webhook and the sweep at once, changes the order once.
-// `full` and `refundFailed` leave the status as it is and mark the order for a person.
+// `full` (no place left, or the course has ended) and `refundFailed` leave the status as it is and mark the order for a
+// person.
 export const ORDER_MOVES = {
   captured: { from: ['created', 'failed'], to: 'paid' },
   expired: { from: ['created'], to: 'failed' },

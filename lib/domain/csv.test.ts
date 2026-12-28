@@ -190,13 +190,17 @@ describe('buildCourseProgressCsv', () => {
     ]);
   });
 
-  it('adds the roll number with the structure, and sorts by name', () => {
+  it('adds the roll number with the structure, and leaves out the line of names in a later part', () => {
     const asha = { ...riya, name: 'Asha Rao', rollNo: null, status: 'dropped' as const, completedAt: riya.joinedAt };
-    expect(buildCourseProgressCsv([riya, asha], { rollNo: true }).split('\r\n')).toEqual([
-      'name,email,rollno,status,joined_on,steps_done,steps_total,progress_pct,completed_on,last_active',
+    const lines = [
       'Asha Rao,riya@example.com,,dropped,2027-01-06,3,4,75,2027-01-06,2027-02-02',
       'Riya Patel,riya@example.com,2501CSE007,active,2027-01-06,3,4,75,,2027-02-02',
+    ];
+    expect(buildCourseProgressCsv([asha, riya], { rollNo: true }).split('\r\n')).toEqual([
+      'name,email,rollno,status,joined_on,steps_done,steps_total,progress_pct,completed_on,last_active',
+      ...lines,
     ]);
+    expect(buildCourseProgressCsv([asha, riya], { rollNo: true, header: false }).split('\r\n')).toEqual(lines);
   });
 
   it('escapes a name a spreadsheet would run as a formula', () => {

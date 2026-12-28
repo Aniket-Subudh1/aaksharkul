@@ -7,6 +7,7 @@ import { platformAction } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { keepLink } from '@/lib/auth/keep';
 import { enterAsSupport, leaveAsSupport } from '@/lib/auth/session';
+import { assertRunsFit } from '@/lib/data/enrolment';
 import { setWorkspaceListings } from '@/lib/data/listings';
 import { settleReport } from '@/lib/data/takedowns';
 import { presetRoles } from '@/lib/data/members';
@@ -79,6 +80,7 @@ export const platformCreateWorkspace = platformAction(PlatformCreateInput, async
 export const platformSetKind = platformAction(SetKindInput, async ({ workspaceId, kind }, viewer) => {
   const workspace = await workspaceBy(workspaceId);
   if (workspace.kind === kind) throw new AppError('CONFLICT', 'It is of this kind already.');
+  await inIt(workspaceId, () => assertRunsFit(workspace, KIND_MODULES[kind]));
   await mongoose.connection.transaction(async (session) => {
     await Workspace.updateOne(
       { _id: workspaceId },
@@ -120,6 +122,7 @@ export const platformSetModules = platformAction(SetModulesInput, async (input, 
   const before = await workspaceBy(workspaceId);
   const chosen = new Set(input['modules[]']);
   const modules = MODULE_KEYS.filter((key) => key === 'core' || chosen.has(key));
+  await inIt(workspaceId, () => assertRunsFit(before, modules));
   await mongoose.connection.transaction(async (session) => {
     await Workspace.updateOne({ _id: workspaceId }, { $set: { modules } }, { session });
     await inIt(workspaceId, () =>

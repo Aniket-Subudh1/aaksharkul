@@ -150,7 +150,7 @@ orderSchema.index({ status: 1, createdAt: 1 });
 // asked for that waits, the oldest first. Each index holds only those few orders.
 orderSchema.index(
   { problem: 1, _id: -1 },
-  { partialFilterExpression: { problem: { $in: [...ORDER_PROBLEMS] } }, name: 'problem_1__id_-1_set' },
+  { partialFilterExpression: { problem: { $in: [...ORDER_PROBLEMS] } }, name: 'problem_1__id_-1_any' },
 );
 orderSchema.index(
   { 'refund.requestedAt': 1 },

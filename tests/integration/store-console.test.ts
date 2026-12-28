@@ -29,7 +29,7 @@ import { PlatformSetting } from '@/lib/models/platform-setting';
 import { Review } from '@/lib/models/review';
 import { User } from '@/lib/models/user';
 import { computeQueue, mailQueue } from '@/lib/queue';
-import { STORE_LIMITS } from '@/lib/schemas/store';
+import { ORDER_PROBLEMS, STORE_LIMITS } from '@/lib/schemas/store';
 import { withWorkspace } from '@/lib/tenancy';
 import { form, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
 
@@ -327,7 +327,7 @@ describe('the orders of every workspace (J8, STO-09)', () => {
     // Fees: own link 5 × 2,114 + 424 = 10,994; coupon 1,691; marketplace 8,458: 21,143. The gateway: 5 × 1,178 + 236
     // = 6,126; 942; 1,178: 8,246. Kept: 12,897.
     expect(figures.month.margin).toBe(12_897);
-    expect(figures.attention).toEqual({ amount: 1, full: 0, refund: 1 });
+    expect(figures.attention).toEqual({ amount: 1, full: 0, ended: 0, refund: 1 });
     expect(figures.requests).toEqual({ total: 2, oldest: new Date('2026-12-26T09:00:00Z') });
   });
 });
@@ -345,13 +345,13 @@ describe('the indexes the console reads orders by (law 5)', () => {
     const planOf = async (explained: unknown) => JSON.stringify(chosen(await explained));
     const attention = await planOf(
       Order.collection
-        .find({ problem: { $in: ['amount', 'full', 'refund'] } })
+        .find({ problem: { $in: [...ORDER_PROBLEMS] } })
         .sort({ _id: -1 })
         .explain('queryPlanner'),
     );
-    expect(attention).toContain('"indexName":"problem_1__id_-1_set"');
+    expect(attention).toContain('"indexName":"problem_1__id_-1_any"');
     expect(attention).not.toContain('"stage":"COLLSCAN"');
-    // Three values of `problem` merged in the index's own order: nothing is sorted in memory.
+    // The values of `problem` merged in the index's own order: nothing is sorted in memory.
     expect(attention).not.toContain('"stage":"SORT"');
     const waiting = await planOf(
       Order.collection

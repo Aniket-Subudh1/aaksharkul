@@ -11,6 +11,7 @@ import { canAtRun, requireTeach } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import type { Viewer } from '@/lib/auth/session';
 import { getCourseChecklist } from '@/lib/data/classroom';
+import { assertRoom, enrol, noRoom } from '@/lib/data/enrolment';
 import { addMembersByEmail } from '@/lib/data/invitations';
 import { assertHandRoom, byHand } from '@/lib/data/hand-limit';
 import { presetRoles, rolesGranting } from '@/lib/data/members';
@@ -35,7 +36,6 @@ import { queueInternalMarks, queueTakenOut } from '@/lib/queue';
 import { AddStudents, CreateCourse, RenameCourse, SetJoinLink, type Known } from '@/lib/schemas/course';
 import {
   ChangeEnrollments,
-  MAX_ENROLLMENTS,
   OfferingRef,
   SetEnrollmentStatus,
   SetOfferingAssistants,
@@ -236,7 +236,8 @@ export const checkStudents = action(
 
 // M20 (SMP-05): students by e-mail, ID or roll number, one a line. By e-mail, someone new to the workspace becomes one
 // of its students and is told (M19's invitation, or "you were added"); everyone is enrolled, a dropped student again.
-// Whoever already had an account is told in the app too. The cap counts the run's enrolments before anyone is added.
+// Whoever already had an account is told in the app too. A run with no place for all of them takes none; one whose last
+// day has passed still takes whom its teacher adds here (M23).
 export const addStudents = action(
   { input: AddStudents, can: 'member', module: 'courses' },
   async ({ offeringId, people: { emails, ids } }, viewer) => {
@@ -258,14 +259,12 @@ export const addStudents = action(
         : `${teacher?.email} teaches this ${runWord(viewer)}.`;
       throw new AppError('VALIDATION', message, { people: [message] });
     }
-    const inRun = await Enrollment.countDocuments({
-      offeringId,
-      studentId: { $in: [...accounts.map((a) => a._id), ...byId.values()] },
-    });
-    const most = (await Enrollment.countDocuments({ offeringId })) + emails.length + byId.size - inRun;
-    if (most > MAX_ENROLLMENTS) throw full(viewer);
-    // M21 (STO-19): asked before anyone is made a member or written to.
-    await assertHandRoom([...accounts.map((a) => a._id), ...byId.values()], emails.length - accounts.length);
+    const now = new Date();
+    const known = [...accounts.map((a) => a._id), ...byId.values()];
+    const strangers = emails.length - accounts.length;
+    // M21 (STO-19), M23: both asked before anyone is made a member or written to.
+    await assertRoom(offeringId, { known, strangers, now, late: true });
+    await assertHandRoom(known, strangers);
     const { added, invited, already } = await addMembersByEmail(viewer, emails, student);
     // The same person may be in the list by their e-mail and by their ID.
     const people = [...new Map([...added, ...already, ...byId.values()].map((id) => [String(id), id])).values()];
@@ -277,16 +276,8 @@ export const addStudents = action(
     const joining = people.filter((id) => was.get(String(id)) !== 'active');
     if (joining.length > 0) {
       await mongoose.connection.transaction(async (session) => {
-        await Enrollment.bulkWrite(
-          joining.map((studentId) => ({
-            updateOne: {
-              filter: { offeringId, studentId },
-              update: { ...byHand('invite'), $setOnInsert: { offeringId, studentId } },
-              upsert: true,
-            },
-          })),
-          { session },
-        );
+        const room = await enrol(offeringId, joining, byHand('invite'), session, { now, late: true });
+        if (room.state !== 'open') throw noRoom(room);
         await writeAudit(
           {
             actorId: viewer.id,
@@ -400,13 +391,7 @@ async function refundFirst(studentIds: readonly Types.ObjectId[], offeringId: st
   );
 }
 
-const full = (viewer: Viewer) =>
-  new AppError(
-    'CONFLICT',
-    `A ${runWord(viewer)} holds at most ${MAX_ENROLLMENTS.toLocaleString('en-IN')} students, dropped ones included.`,
-  );
-
-// All or nothing: one bad row stops the whole file.
+// All or nothing: one bad row stops the whole file, and so does a run that is full or has ended (M23).
 export const changeEnrollments = action(
   { input: ChangeEnrollments, can: 'member', module: 'courses' },
   async ({ offeringId, file }, viewer) => {
@@ -435,8 +420,6 @@ export const changeEnrollments = action(
     const status = new Map(current.map((e) => [String(e.studentId), e.status]));
 
     const errors: CsvError[] = [];
-    const ops: Parameters<typeof Enrollment.bulkWrite>[0] = [];
-    let added = 0;
     const joining: Types.ObjectId[] = [];
     const dropped: Types.ObjectId[] = [];
     for (const { row, rollNo, action: change } of parsed.rows) {
@@ -447,34 +430,32 @@ export const changeEnrollments = action(
       }
       const active = status.get(String(studentId)) === 'active';
       if (change === 'add' && !active) {
-        added++;
         joining.push(studentId);
-        ops.push({
-          updateOne: {
-            filter: { offeringId, studentId },
-            update: { ...byHand('csv'), $setOnInsert: { offeringId, studentId } },
-            upsert: true,
-          },
-        });
       } else if (change === 'drop') {
         if (!active) {
           errors.push({ row, message: `${rollNo} is not enrolled in this offering.` });
           continue;
         }
         dropped.push(studentId);
-        ops.push({ updateOne: { filter: { offeringId, studentId }, update: { $set: { status: 'dropped' } } } });
       }
     }
     if (errors.length > 0) throw csvRejected(formatCsvErrors(errors));
-    // A-83: students with no row yet add one each.
-    const fresh = parsed.rows.filter((r) => r.action === 'add' && !status.has(String(studentIds.get(r.rollNo)))).length;
-    if (fresh > 0 && (await Enrollment.countDocuments({ offeringId })) + fresh > MAX_ENROLLMENTS) throw full(viewer);
+    const now = new Date();
+    if (joining.length > 0) await assertRoom(offeringId, { known: joining, now });
     await assertHandRoom(joining);
     await refundFirst(dropped, offeringId);
 
-    if (ops.length > 0) {
+    if (joining.length + dropped.length > 0) {
       await mongoose.connection.transaction(async (session) => {
-        await Enrollment.bulkWrite(ops, { session });
+        if (joining.length > 0) {
+          const room = await enrol(offeringId, joining, byHand('csv'), session, { now });
+          if (room.state !== 'open') throw noRoom(room);
+        }
+        await Enrollment.updateMany(
+          { offeringId, studentId: { $in: dropped } },
+          { $set: { status: 'dropped' } },
+          { session },
+        );
         await writeAudit(
           {
             actorId: viewer.id,
@@ -482,7 +463,7 @@ export const changeEnrollments = action(
             entity: 'offering',
             entityId: offeringId,
             offeringId,
-            after: { added, dropped: dropped.length, source: 'csv' },
+            after: { added: joining.length, dropped: dropped.length, source: 'csv' },
           },
           session,
         );
@@ -493,7 +474,7 @@ export const changeEnrollments = action(
     }
     updateTag(cacheTags.classroom(offeringId));
     refresh();
-    return { added, dropped: dropped.length };
+    return { added: joining.length, dropped: dropped.length };
   },
 );
 
@@ -556,11 +537,16 @@ export const setEnrollmentStatus = action(
     // M21 (STO-17): a student who paid for this course is refunded first; the refund takes them out.
     if (status === 'dropped') await refundFirst([enrolment.studentId], offeringId);
     await mongoose.connection.transaction(async (session) => {
-      await Enrollment.updateOne(
-        { _id: enrollmentId, status: enrolment.status },
-        status === 'active' ? byHand('single') : { $set: { status } },
-        { session },
-      );
+      if (status === 'active') {
+        // M23: taken back, they return to the place they hold, after the run's last day too.
+        const room = await enrol(offeringId, [enrolment.studentId], byHand('single'), session, {
+          now: new Date(),
+          late: true,
+        });
+        if (room.state !== 'open') throw noRoom(room);
+      } else {
+        await Enrollment.updateOne({ _id: enrollmentId, status: 'active' }, { $set: { status } }, { session });
+      }
       await writeAudit(
         {
           actorId: viewer.id,

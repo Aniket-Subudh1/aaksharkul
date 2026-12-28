@@ -36,6 +36,7 @@ import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { AuditLog } from '@/lib/models/audit-log';
+import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
 import { User } from '@/lib/models/user';
@@ -43,7 +44,7 @@ import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, forEachWorkspace, mailQueue, mediaQueue, syncQueue } from '@/lib/queue';
 import { PERMISSION_KEYS, PERMISSIONS, type PresetKey } from '@/lib/schemas/permissions';
 import { withWorkspace } from '@/lib/tenancy';
-import { enroll, form, makeUser, newId, signInAs } from '../factories';
+import { enroll, form, makeOffering, makeUser, newId, signInAs } from '../factories';
 import { browser, switchBrowser } from '../next-request';
 
 // M19 T9 (WSP-09, WSP-10, WSP-18; J8): the superadmin's console, their visits, and passing a workspace on.
@@ -198,6 +199,33 @@ describe('workspaces (J8 steps 1 to 3)', () => {
     expect(await platformSetModules(form(ref))).toMatchObject({ ok: true });
     expect((await Workspace.findById(school.id).lean())?.modules).toEqual(['core']);
     expect(await logOf(school.id, 'workspace.kind')).toMatchObject({ before: { kind: 'individual' } });
+  });
+
+  it('turns on nothing that reads a whole class while a run holds more than a thousand (M23)', async () => {
+    const school = await makeSchool('A Big Institute', 'institute');
+    const run = await withWorkspace(school.id, async () => {
+      const made = await makeOffering({ title: 'Physics 2027' });
+      await Enrollment.insertMany(
+        Array.from({ length: 1_001 }, () => ({ offeringId: made._id, studentId: newId(), status: 'dropped' })),
+      );
+      return made;
+    });
+    await signInAs(await makeSuperadmin());
+    const ref = { workspaceId: school.id };
+    const before = (await Workspace.findById(school.id).lean())?.modules;
+    expect(await platformSetModules(form({ ...ref, 'modules[]': ['courses', 'live', 'engagement'] }))).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Physics 2027 has 1,001 students. Engagement and Live classes take at most 1,000 in a batch.',
+    });
+    expect(await platformSetKind(form({ ...ref, kind: 'university' }))).toMatchObject({
+      code: 'CONFLICT',
+      message: 'Physics 2027 has 1,001 students. Academic structure takes at most 1,000 in a batch.',
+    });
+    expect((await Workspace.findById(school.id).lean())?.modules).toEqual(before);
+    // Without courses none of them has effect, and one student fewer is few enough.
+    expect(await platformSetModules(form({ ...ref, 'modules[]': ['courses', 'tests'] }))).toMatchObject({ ok: true });
+    await withWorkspace(school.id, () => Enrollment.deleteOne({ offeringId: run._id }));
+    expect(await platformSetModules(form({ ...ref, 'modules[]': ['courses', 'live'] }))).toMatchObject({ ok: true });
   });
 
   it('suspends with a reason: its members are told, the sweeps pass it by, and restoring undoes it', async () => {

@@ -35,12 +35,10 @@ import { getSettings } from '@/lib/data/settings';
 import { awaitsSittings, countArrived, readPack, sittingsNow } from '@/lib/data/sittings';
 import { escapeRegex } from '@/lib/data/courses';
 import { asPerson } from '@/lib/data/members';
-import { notify } from '@/lib/data/notify';
-import { queuePack, queueTestGiven } from '@/lib/queue';
+import { queuePack, queuePublished, queueTestGiven } from '@/lib/queue';
 import { db } from '@/lib/db';
 import { rubricTotal } from '@/lib/domain/grading';
 import { AppError } from '@/lib/errors';
-import { formatDateTime } from '@/lib/format';
 import { aiConfigured } from '@/lib/integrations/ai';
 import { hasEdge } from '@/lib/integrations/edge';
 import {
@@ -311,22 +309,22 @@ async function withMyAttempts(
   });
 }
 
-// A page of assessments with how many people handed in and how many hand-ins wait for marks (one $group).
+// A page of assessments with how many people handed in and how many hand-ins wait for marks, counted by the database.
 async function withHandIns(docs: SummaryRow[], now: Date): Promise<(AssessmentSummary & HandInCounts)[]> {
-  const counts = await Submission.aggregate<{ _id: Types.ObjectId; students: Types.ObjectId[]; toGrade: number }>([
+  const counts = await Submission.aggregate<{ _id: Types.ObjectId; students: number; toGrade: number }>([
     { $match: { assessmentId: { $in: docs.map((d) => d._id) }, status: { $in: ['submitted', 'graded'] } } },
     {
       $group: {
-        _id: '$assessmentId',
-        students: { $addToSet: '$studentId' },
+        _id: { assessmentId: '$assessmentId', studentId: '$studentId' },
         toGrade: { $sum: { $cond: [{ $eq: ['$status', 'submitted'] }, 1, 0] } },
       },
     },
+    { $group: { _id: '$_id.assessmentId', students: { $sum: 1 }, toGrade: { $sum: '$toGrade' } } },
   ]);
   const countOf = new Map(counts.map((c) => [String(c._id), c]));
   return docs.map((doc) => {
     const count = countOf.get(String(doc._id));
-    return { ...summaryOf(doc, now), handedIn: count?.students.length ?? 0, toGrade: count?.toGrade ?? 0 };
+    return { ...summaryOf(doc, now), handedIn: count?.students ?? 0, toGrade: count?.toGrade ?? 0 };
   });
 }
 
@@ -2197,8 +2195,6 @@ export async function listToGrade(): Promise<ToGradeRow[]> {
 }
 
 // A notice's title, within the 160 characters it allows.
-const fitTitle = (title: string) => (title.length > 160 ? `${title.slice(0, 159)}…` : title);
-
 // M20 (SMP-07): publishing an assessment, from the Assessments tab and for a quiz step from Lessons: every check, the
 // write and its audit, and the course's students told unless asked not to. Callers check who may.
 export async function publishAssessmentRecord(
@@ -2258,13 +2254,6 @@ export async function publishAssessmentRecord(
   await queuePack(String(assessment._id));
   // M20b (TST-02): those a standalone test is given to are told, in the worker; a share link tells nobody.
   if (!assessment.offeringId && tell) await queueTestGiven(String(assessment._id));
-  // COM-03: a course's students are told.
-  if (offering && tell) {
-    const students = await Enrollment.distinct('studentId', { offeringId: offering._id, status: 'active' });
-    await notify(students.map(String), {
-      kind: 'assessment.published',
-      title: fitTitle(`${assessment.title} — open until ${formatDateTime(assessment.closesAt)} (${offering.title})`),
-      href: assessmentPath(assessment.offeringId ? String(assessment.offeringId) : null, String(assessment._id)),
-    });
-  }
+  // COM-03: a course's students are told, in the worker too (M23).
+  if (offering && tell) await queuePublished('assessmentPublished', String(assessment._id));
 }

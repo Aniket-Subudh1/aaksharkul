@@ -16,6 +16,7 @@ import { AuditLog } from '@/lib/models/audit-log';
 import { Earning } from '@/lib/models/earning';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Listing } from '@/lib/models/listing';
+import { Offering } from '@/lib/models/offering';
 import { Order } from '@/lib/models/order';
 import { PlatformSetting } from '@/lib/models/platform-setting';
 import { User } from '@/lib/models/user';
@@ -24,7 +25,16 @@ import { computeQueue, mailQueue } from '@/lib/queue';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { withWorkspace } from '@/lib/tenancy';
 import { storeFulfil, storeSweep, storeSweepAll, SWEEP_MS } from '@/worker/jobs/store';
-import { form, makeCourse, makeOffering, makeUser, newId, signInAtAddress, TEST_WORKSPACE_ID } from '../factories';
+import {
+  fillRun,
+  form,
+  makeCourse,
+  makeOffering,
+  makeUser,
+  newId,
+  signInAtAddress,
+  TEST_WORKSPACE_ID,
+} from '../factories';
 import { browser, switchBrowser } from '../next-request';
 
 // M21 T9 (STO-05; J5): a payment is confirmed by the buyer's return, by the gateway's webhook, or by the sweep, in
@@ -428,14 +438,9 @@ describe('what is wrong with a payment is kept for a person (J5)', () => {
 
   it('a course that filled up meanwhile is not given, and the buyer is told', async () => {
     const order = await waiting();
-    await Enrollment.collection.insertMany(
-      Array.from({ length: MAX_ENROLLMENTS }, () => ({
-        workspaceId: new Types.ObjectId(TEST_WORKSPACE_ID),
-        offeringId: order.offeringId,
-        studentId: newId(),
-        status: 'active',
-      })),
-    );
+    await fillRun(order.offeringId, MAX_ENROLLMENTS);
+    // Live classes hold a run at a thousand students (M23).
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: [...MODULES, 'live'] } });
     const paid = payment(order);
     gateway.payment.mockResolvedValue(paid);
     switchBrowser(new Map());
@@ -443,6 +448,18 @@ describe('what is wrong with a payment is kept for a person (J5)', () => {
     // The money starts back at once, and the buyer hears the same when they look again.
     expect(await orderNow(order)).toMatchObject({ status: 'refunding', problem: 'full', refund: { by: 'system' } });
     expect(await confirmPayment(returned(order, paid))).toEqual({ ok: true, data: { state: 'full' } });
+    expect(await enrolled(order)).toBeNull();
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES } });
+  });
+
+  it('a course whose last day passed meanwhile is not given either, and the buyer is told (M23)', async () => {
+    const order = await waiting();
+    await Offering.updateOne({ _id: order.offeringId }, { $set: { endsOn: new Date(Date.now() - 2 * 86_400_000) } });
+    const paid = payment(order);
+    gateway.payment.mockResolvedValue(paid);
+    switchBrowser(new Map());
+    expect(await confirmPayment(returned(order, paid))).toEqual({ ok: true, data: { state: 'ended' } });
+    expect(await orderNow(order)).toMatchObject({ status: 'refunding', problem: 'ended', refund: { by: 'system' } });
     expect(await enrolled(order)).toBeNull();
   });
 });

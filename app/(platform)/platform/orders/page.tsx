@@ -59,6 +59,7 @@ function standing(order: Pick<AnyOrderRow, 'status' | 'problem' | 'asked'>): {
   if (order.problem === 'amount') return { label: 'Amount differs', tone: 'danger' };
   if (order.problem === 'refund') return { label: 'Refund failed', tone: 'danger' };
   if (order.problem === 'full') return { label: 'Course was full', tone: 'danger' };
+  if (order.problem === 'ended') return { label: 'Course had ended', tone: 'danger' };
   if (order.asked) return { label: 'Refund asked', tone: 'warning' };
   if (order.status === 'fulfilled') return { label: 'Paid', tone: 'success' };
   if (order.status === 'paid') return { label: 'Being given', tone: 'warning' };
@@ -92,11 +93,12 @@ export default async function OrdersPage({ searchParams }: PageProps<'/platform/
     });
     return params.size ? `/platform/orders?${params}` : '/platform/orders';
   };
-  const needs = figures.attention.amount + figures.attention.full + figures.attention.refund;
+  const needs = Object.values(figures.attention).reduce((sum, orders) => sum + orders, 0);
   const why = [
     figures.attention.amount > 0 &&
       `${count.format(figures.attention.amount)} ${figures.attention.amount === 1 ? 'amount differs' : 'amounts differ'}`,
     figures.attention.full > 0 && `${count.format(figures.attention.full)} for a full course`,
+    figures.attention.ended > 0 && `${count.format(figures.attention.ended)} for a course that had ended`,
     figures.attention.refund > 0 && `${plural(figures.attention.refund, 'refund')} failed`,
   ].filter((part) => part !== false);
   const sold = figures.month.sources.reduce((sum, row) => sum + row.amount, 0);
@@ -346,7 +348,9 @@ function Aside({ order, at }: { order: AnyOrder; at: ((step: Step) => string) | 
             ? 'The gateway took an amount that is not the order’s. Nothing was given to the learner. Give the money back, or put it right with an adjustment.'
             : order.problem === 'full'
               ? 'The course was full when the payment came, so nothing was given. Its refund starts by itself.'
-              : 'The gateway did not send the refund. Most often our balance there is less than the refund: add money to it on the gateway’s site, then send the refund again.'}
+              : order.problem === 'ended'
+                ? 'The course’s last day had passed when the payment came, so nothing was given. Its refund starts by itself.'
+                : 'The gateway did not send the refund. Most often our balance there is less than the refund: add money to it on the gateway’s site, then send the refund again.'}
         </p>
       )}
       {order.asked && order.refund && (

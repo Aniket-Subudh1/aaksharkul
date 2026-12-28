@@ -122,7 +122,7 @@ describe('the indexes of M21 §5', () => {
         'buyerId_1__id_-1',
         'gateway.orderId_1_set',
         'paidAt_1_sums',
-        'problem_1__id_-1_set',
+        'problem_1__id_-1_any',
         'ref_1',
         'refund.requestedAt_1_waiting',
         'status_1_createdAt_1',

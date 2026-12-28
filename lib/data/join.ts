@@ -4,9 +4,11 @@ import type { Types } from 'mongoose';
 import { offeringAccess } from '@/lib/auth/access';
 import { workspaceUrl } from '@/lib/auth/address';
 import { getViewer, requireViewer } from '@/lib/auth/session';
+import { roomFor } from '@/lib/data/enrolment';
 import { modulesOf } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { moduleOn } from '@/lib/domain/modules';
+import type { JoinState as RoomState } from '@/lib/domain/runs';
 import { Assessment } from '@/lib/models/assessment';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
@@ -15,7 +17,6 @@ import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Workspace } from '@/lib/models/workspace';
 import { MAX_LESSONS } from '@/lib/schemas/content';
-import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 // M20 (SMP-05): a course's join link. Its token is unique on the platform, so the link finds its workspace by itself.
@@ -37,12 +38,14 @@ export async function getJoinLink(offeringId: string): Promise<JoinLink> {
   };
 }
 
-export type JoinState = 'open' | 'off' | 'draft' | 'full';
+export type JoinState = RoomState | 'off' | 'draft';
 
 export const JOIN_CLOSED: Record<Exclude<JoinState, 'open'>, string> = {
   off: 'This link is turned off. Ask your teacher for a new one.',
   draft: 'This course is not open yet.',
   full: 'This course is full.',
+  // M23: only a batch has a last day.
+  ended: 'This batch has ended. Ask your teacher for the one running now.',
 };
 
 // The steps the page names before "and N more".
@@ -91,7 +94,7 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
       { title: 1, status: 1, joinOpen: 1, facultyIds: 1, modules: 1 },
     ).lean();
     if (!offering) notFound();
-    const [page, teachers, steps, enrolments, enrolment] = await Promise.all([
+    const [page, teachers, steps, room, enrolment] = await Promise.all([
       moduleOn(modules, 'store')
         ? Listing.findOne(
             { offeringId, status: 'published', workspaceActive: true, pricing: 'paid' },
@@ -107,7 +110,7 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
       )
         .limit(MAX_LESSONS)
         .lean(),
-      Enrollment.countDocuments({ offeringId }),
+      roomFor(offeringId, { known: here ? [here.id] : [], strangers: here ? 0 : 1, now: new Date() }),
       here ? Enrollment.exists({ offeringId, studentId: here.id, status: 'active' }) : null,
     ]);
     const moduleOrder = new Map(offering.modules.map((m) => [String(m._id), m.order]));
@@ -123,9 +126,7 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
         ? 'off'
         : offering.status === 'draft'
           ? 'draft'
-          : enrolments >= MAX_ENROLLMENTS
-            ? 'full'
-            : 'open';
+          : room.state;
     return {
       state,
       offeringId,

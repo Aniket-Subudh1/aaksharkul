@@ -502,6 +502,15 @@ export async function queueTakenOut(what: { assessmentIds: readonly string[] } |
   await computeQueue().addBulk(jobs.map((data) => ({ name: 'takenOut' as const, data })));
 }
 
+// COM-03, M23: tell a course's students of a published assessment, or whoever took a test of its results: once each, as
+// neither is published twice.
+export async function queuePublished(
+  kind: 'assessmentPublished' | 'resultsPublished',
+  assessmentId: string,
+): Promise<void> {
+  await mailQueue().add('fanout', { kind, assessmentId }, { jobId: `${kind}-${assessmentId}` });
+}
+
 // M20b (TST-02): tell those a published standalone test is given to. Whoever was told before is not told again
 // (the worker looks for their notice), so it is asked for at publishing and after every change to who takes it.
 export async function queueTestGiven(assessmentId: string): Promise<void> {

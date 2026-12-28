@@ -48,6 +48,7 @@ import * as orders from '@/lib/data/orders';
 import * as ownership from '@/lib/data/ownership';
 import * as papers from '@/lib/data/papers';
 import * as payouts from '@/lib/data/payouts';
+import * as enrolment from '@/lib/data/enrolment';
 import * as handLimit from '@/lib/data/hand-limit';
 import * as people from '@/lib/data/people';
 import * as takedowns from '@/lib/data/takedowns';
@@ -539,7 +540,13 @@ const TABLE: Record<string, Entry> = {
     b: (c) => classroom.getPlanView(id(c.B.offering)),
   },
   'classroom.readProgressRows': {
-    a: (c) => classroom.readProgressRows(id(c.A.offering)),
+    // Its parts are read while the file is sent, so they are read here too.
+    a: async (c) => {
+      const file = await classroom.readProgressRows(id(c.A.offering));
+      const rows = [];
+      for await (const part of file?.parts() ?? []) rows.push(...part);
+      return { title: file?.title, rows };
+    },
     b: (c) => classroom.readProgressRows(id(c.B.offering)),
   },
   'classroom.getCourseChecklist': {
@@ -1003,6 +1010,23 @@ const TABLE: Record<string, Entry> = {
   'people.getMemberPlaces': { a: () => people.getMemberPlaces() },
   'people.getJoining': { a: () => people.getJoining() },
   'people.getHandStanding': { a: () => people.getHandStanding() },
+  'enrolment.roomFor': {
+    a: (c) => enrolment.roomFor(c.A.offering._id, { known: [c.A.student._id], now: new Date() }),
+    b: (c) => enrolment.roomFor(c.B.offering._id, { known: [c.shared._id], now: new Date() }),
+  },
+  'enrolment.noRoom': { skip: pure },
+  'enrolment.assertRoom': {
+    b: (c) => enrolment.assertRoom(c.B.offering._id, { known: [c.shared._id], now: new Date() }),
+  },
+  'enrolment.enrol': {
+    b: (c) =>
+      mongoose.connection.transaction((session) =>
+        enrolment.enrol(c.B.offering._id, [c.shared._id], { $set: { status: 'active' } }, session, { now: new Date() }),
+      ),
+  },
+  'enrolment.assertRunsFit': {
+    skip: 'the superadmin’s: counts the runs of the workspace in scope only (platform.test.ts)',
+  },
   'hand-limit.byHand': {
     skip: 'the update an action writes on an enrolment: it reads nothing (store-hand-limit.test.ts)',
   },
@@ -1147,11 +1171,7 @@ const TABLE: Record<string, Entry> = {
   'results.figuresOf': { skip: pure },
   'results.releaseResults': {
     b: (c) =>
-      results.releaseResults(
-        { _id: c.B.assessment._id, title: 'Quiz 1', offeringId: c.B.offering._id },
-        id(c.shared),
-        new Date(),
-      ),
+      results.releaseResults({ _id: c.B.assessment._id, offeringId: c.B.offering._id }, id(c.shared), new Date()),
   },
   'results.getCertificate': { skip: 'the public certificate check: by its code, any workspace (results.test.ts)' },
   'series.listSeries': { a: () => series.listSeries('own', 1), b: () => series.listSeries('take', 1) },
@@ -1324,6 +1344,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   people,
   platform,
   'platform-rules': platformRules,
+  enrolment,
   'hand-limit': handLimit,
   takedowns,
   'platform-store': platformStore,

@@ -5,7 +5,8 @@ import mongoose, { type Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { canAtRun } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
-import { assertHandRoom } from '@/lib/data/hand-limit';
+import { enrol, noRoom } from '@/lib/data/enrolment';
+import { assertHandRoom, byHand } from '@/lib/data/hand-limit';
 import { rolesGranting } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
 import { assertUnlocked } from '@/lib/data/offerings';
@@ -161,17 +162,9 @@ export const createOfferings = action(
             ],
             { session },
           );
-          if (enrolments[i].length > 0) {
-            await Enrollment.insertMany(
-              enrolments[i].map((s) => ({
-                offeringId: offering._id,
-                studentId: s.userId,
-                status: 'active' as const,
-                source: 'copy' as const,
-              })),
-              { session, ordered: false },
-            );
-          }
+          const joining = enrolments[i].map((s) => s.userId);
+          const room = await enrol(offering._id, joining, byHand('copy'), session, { now: new Date() });
+          if (room.state !== 'open') throw noRoom(room);
           await writeAudit(
             {
               actorId: viewer.id,

@@ -7,6 +7,7 @@ import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { cacheTags } from '@/lib/cache-tags';
 import { hostSchool } from '@/lib/auth/host';
+import { enrol } from '@/lib/data/enrolment';
 import { byHand, handRoomFor } from '@/lib/data/hand-limit';
 import { getJoinLanding, JOIN_CLOSED } from '@/lib/data/join';
 import { db } from '@/lib/db';
@@ -43,11 +44,8 @@ export const joinCourse = action({ input: JoinCourse, can: 'account' }, async ({
     throw new AppError('CLOSED', 'This course cannot take more students for now. Ask your teacher.');
   }
   await mongoose.connection.transaction(async (session) => {
-    await Enrollment.updateOne(
-      { offeringId, studentId: viewer.id },
-      { ...byHand('link'), $setOnInsert: { offeringId, studentId: viewer.id } },
-      { upsert: true, session },
-    );
+    const { state } = await enrol(offeringId, [viewer.id], byHand('link'), session, { now: new Date() });
+    if (state !== 'open') throw new AppError('CLOSED', JOIN_CLOSED[state]);
     await writeAudit(
       {
         actorId: viewer.id,

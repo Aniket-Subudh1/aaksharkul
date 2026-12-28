@@ -296,6 +296,77 @@ describe('mail worker', () => {
     expect(await told()).toHaveLength(4);
   });
 
+  // COM-03, M23: more people than one page of either list holds, and each of them once however often the job runs.
+  it('tells a whole course of an assessment and everyone who took it of its results, once each, by no e-mail', async () => {
+    sendMail.mockClear();
+    const { Assessment } = await import('@/lib/models/assessment');
+    const { Notification } = await import('@/lib/models/notification');
+    const { Submission } = await import('@/lib/models/submission');
+    const by = new Types.ObjectId();
+    const course = await m.Course.create({ title: 'Physics', status: 'active' });
+    const offering = await m.Offering.create({
+      courseId: course._id,
+      category: 'skill',
+      title: 'Physics 2027',
+      credits: { theory: 1, practice: 0, project: 0 },
+      facultyIds: [by],
+      status: 'active',
+    });
+    const students = Array.from({ length: 501 }, () => new Types.ObjectId());
+    const dropped = new Types.ObjectId();
+    await m.Enrollment.insertMany([
+      ...students.map((studentId) => ({ offeringId: offering._id, studentId })),
+      { offeringId: offering._id, studentId: dropped, status: 'dropped' },
+    ]);
+    const test = await Assessment.create({
+      offeringId: offering._id,
+      mode: 'quiz',
+      title: 'Unit quiz 1',
+      opensAt: new Date('2027-01-10T04:30:00Z'),
+      closesAt: new Date('2027-01-10T07:30:00Z'),
+      status: 'draft',
+      createdBy: by,
+    });
+    const run = async (kind: 'assessmentPublished' | 'resultsPublished', n: number) =>
+      (
+        await m
+          .mailQueue()
+          .add('fanout', { kind, assessmentId: String(test._id) }, { jobId: `${kind}-${test._id}-${n}` })
+      ).waitUntilFinished(events);
+    const told = async (kind: 'assessment.published' | 'results.published') =>
+      Notification.find({ kind, href: `/courses/${offering._id}/assessments/${test._id}` }).lean();
+    // Neither a draft nor a test whose results are not out tells anyone.
+    await run('assessmentPublished', 1);
+    await Assessment.updateOne({ _id: test._id }, { $set: { status: 'published' } });
+    await run('resultsPublished', 1);
+    expect([await told('assessment.published'), await told('results.published')]).toEqual([[], []]);
+
+    await run('assessmentPublished', 2);
+    await run('assessmentPublished', 3);
+    const first = await told('assessment.published');
+    expect(first.map((n) => String(n.userId)).sort()).toEqual(students.map(String).sort());
+    expect(first[0].title).toBe('Unit quiz 1 — open until 10 Jan 2027, 1:00 PM (Physics 2027)');
+
+    // Whoever took it, one of them twice, and one who has left since.
+    const taker = (studentId: Types.ObjectId, attemptNo = 1) => ({
+      workspaceId: offering.workspaceId,
+      offeringId: offering._id,
+      assessmentId: test._id,
+      studentId,
+      attemptNo,
+      status: 'graded',
+    });
+    const takers = [...students, dropped];
+    await Submission.collection.insertMany([...takers.map((id) => taker(id)), taker(students[499], 2)]);
+    await Assessment.updateOne({ _id: test._id }, { $set: { status: 'results_published' } });
+    await run('resultsPublished', 2);
+    await run('resultsPublished', 3);
+    const second = await told('results.published');
+    expect(second.map((n) => String(n.userId)).sort()).toEqual(takers.map(String).sort());
+    expect(second[0].title).toBe('Results: Unit quiz 1 (Physics 2027)');
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
   // M20b (TST-06).
   it('tells those a second chance names, and the members of its groups, once each and by no e-mail', async () => {
     sendMail.mockClear();

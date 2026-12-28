@@ -5,9 +5,9 @@ import { db } from '@/lib/db';
 import { Assessment } from '@/lib/models/assessment';
 import { AuditLog } from '@/lib/models/audit-log';
 import { Lesson } from '@/lib/models/lesson';
-import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Workspace } from '@/lib/models/workspace';
+import { mailQueue } from '@/lib/queue';
 import { ASSESSMENT_LIMITS, MODE_DEFAULTS } from '@/lib/schemas/assessment';
 import type { ModuleKey } from '@/lib/schemas/modules';
 import { enroll, form, makeAssessment, makeOffering, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
@@ -128,7 +128,7 @@ describe('a quiz step', () => {
     expect((await Assessment.findById(quizId).lean())?.status).toBe('published');
     expect((await Lesson.findById(lesson._id).lean())?.published).toBe(true);
     expect(await AuditLog.countDocuments({ action: 'assessment.published', entityId: String(quizId) })).toBe(1);
-    expect(await Notification.countDocuments({ userId: w.student._id, kind: 'assessment.published' })).toBe(0);
+    expect(await mailQueue().getJob(`assessmentPublished-${String(quizId)}`)).toBeUndefined();
     expect(await publish('false')).toMatchObject({ code: 'CONFLICT', message: 'A published quiz stays published.' });
   });
 

@@ -517,9 +517,7 @@ describe('a standalone test, start to finish', () => {
     ).toMatchObject({ ok: true });
     await Assessment.updateOne({ _id: aid }, { $set: { closesAt: new Date(Date.now() - MIN) } });
     expect(await publishResults({ assessmentId: aid })).toEqual({ ok: true, data: undefined });
-    expect(await Notification.findOne({ userId: candidate._id, kind: 'results.published' }).lean()).toMatchObject({
-      href: `/tests/${aid}`,
-    });
+    expect(await mailQueue().getJob(`resultsPublished-${aid}`)).toBeDefined();
     await signInAs(candidate);
     expect(await getAssessmentPage(aid)).toMatchObject({ view: 'student', result: { total: 3 } });
   });

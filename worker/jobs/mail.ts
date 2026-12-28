@@ -24,7 +24,7 @@ import { activeOn } from '@/lib/domain/membership';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { docOf } from '@/lib/domain/rich-text';
 import { env } from '@/lib/env';
-import { formatTime, formatWindow } from '@/lib/format';
+import { formatDateTime, formatTime, formatWindow } from '@/lib/format';
 import { sendMail } from '@/lib/integrations/mail';
 import { PUSH_BATCH, sendPush } from '@/lib/integrations/push';
 import { log } from '@/lib/log';
@@ -35,10 +35,11 @@ import { Device } from '@/lib/models/device';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession } from '@/lib/models/live-session';
 import { Membership } from '@/lib/models/membership';
-import { Notification } from '@/lib/models/notification';
+import { Notification, type NotificationKind } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
+import { Submission } from '@/lib/models/submission';
 import { NO_ID } from '@/lib/models/tenant';
 import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
@@ -390,7 +391,7 @@ async function pushSend({ tokens, notice }: PushSend): Promise<void> {
 // only those it is new for; before it, where `mail` is given, an e-mail from the workspace.
 async function tellOnce(
   ids: readonly Types.ObjectId[],
-  notice: { kind: 'test.given' | 'test.tomorrow'; title: string; href: string },
+  notice: { kind: NotificationKind; title: string; href: string },
   mail?: { of: (person: { name: string; email: string }) => MailSend; jobId: (userId: string) => string },
 ): Promise<void> {
   const told = new Set(
@@ -410,6 +411,45 @@ async function tellOnce(
   }
   const { title } = notice;
   await notify(fresh, { ...notice, title: title.length > 160 ? `${title.slice(0, 159)}…` : title });
+}
+
+// COM-03: an assessment published in a course, to its active students, in the app.
+async function assessmentPublished(assessmentId: string): Promise<void> {
+  const test = await Assessment.findOne(
+    { _id: assessmentId, status: { $ne: 'draft' } },
+    { title: 1, closesAt: 1, offeringId: 1 },
+  ).lean();
+  const offering = test?.offeringId && (await Offering.findById(test.offeringId, { title: 1 }).lean());
+  if (!test || !offering) return;
+  const title = `${test.title} — open until ${formatDateTime(test.closesAt)} (${offering.title})`;
+  const href = assessmentPath(String(offering._id), assessmentId);
+  for await (const ids of readersOf({ offeringId: offering._id, groupIds: [] })) {
+    await tellOnce(ids, { kind: 'assessment.published', title, href });
+  }
+}
+
+// T6, TP-11: a test's results, to everyone who took it, in the app.
+async function resultsPublished(assessmentId: string): Promise<void> {
+  const test = await Assessment.findOne(
+    { _id: assessmentId, status: 'results_published' },
+    { title: 1, offeringId: 1 },
+  ).lean();
+  if (!test) return;
+  const offering = test.offeringId ? await Offering.findById(test.offeringId, { title: 1 }).lean() : null;
+  const title = `Results: ${test.title}${offering ? ` (${offering.title})` : ''}`;
+  const href = assessmentPath(test.offeringId ? String(test.offeringId) : null, assessmentId);
+  for (let after = NO_ID; ;) {
+    const taken = await Submission.find({ assessmentId, studentId: { $gt: after } }, { studentId: 1 })
+      .sort({ studentId: 1 })
+      .limit(500)
+      .lean();
+    if (taken.length === 0) return;
+    after = taken[taken.length - 1].studentId;
+    await tellOnce(
+      taken.map((attempt) => attempt.studentId),
+      { kind: 'results.published', title, href },
+    );
+  }
 }
 
 // M20b (TST-02): a published standalone test, to those it is given to by its own line or by name: an e-mail and the
@@ -516,6 +556,8 @@ async function runIn(job: Job<MailData, void, MailName>): Promise<void> {
   if (mail.kind === 'invitation') return invite(mail.userIds, mail.invitedBy);
   if (mail.kind === 'meetingInvites') return meetingInvites(mail);
   if (mail.kind === 'announcement') return announcementPosted(mail.announcementId);
+  if (mail.kind === 'assessmentPublished') return assessmentPublished(mail.assessmentId);
+  if (mail.kind === 'resultsPublished') return resultsPublished(mail.assessmentId);
   if (mail.kind === 'testGiven') return testGiven(mail.assessmentId);
   if (mail.kind === 'testChance') return testChance(mail.assessmentId, mail.chanceId);
   if (mail.kind === 'testTomorrow') return testTomorrow(mail.assessmentId);

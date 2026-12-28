@@ -40,7 +40,7 @@ describe('enrolmentLimit', () => {
     const others = MODULE_KEYS.filter((key) => !WHOLE_CLASS_MODULES.some((whole) => whole === key));
     expect(enrolmentLimit(others)).toBe(50_000);
   });
-  it.each(['evaluation', 'outcomes', 'projects', 'engagement', 'live'] as const)('is 1,000 with %s', (key) => {
+  it.each(['structure', 'evaluation', 'outcomes', 'projects', 'engagement', 'live'] as const)('is 1,000 with %s', (key) => {
     expect(enrolmentLimit(['core', 'courses', key])).toBe(1000);
   });
 });

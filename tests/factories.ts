@@ -157,6 +157,22 @@ export function enroll(offeringId: Types.ObjectId, studentId: Types.ObjectId, st
   return Enrollment.create({ offeringId, studentId, status });
 }
 
+// M23: a run filled up with students who are nobody in particular, past the checks: rows alone, no accounts.
+export async function fillRun(offeringId: Types.ObjectId, seats: number, status: 'active' | 'dropped' = 'active') {
+  const workspaceId = new Types.ObjectId(TEST_WORKSPACE_ID);
+  const at = new Date();
+  await Enrollment.collection.insertMany(
+    Array.from({ length: seats }, () => ({
+      workspaceId,
+      offeringId,
+      studentId: newId(),
+      status,
+      createdAt: at,
+      updatedAt: at,
+    })),
+  );
+}
+
 // T7b (§8.2): the address of the workspace this person used last, when the main site gives them none because they only
 // study (or only take tests) wherever they are a member; null for anyone who works somewhere.
 async function studentAddress(user: { _id: Types.ObjectId; sessionVersion: number }): Promise<string | null> {

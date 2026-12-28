@@ -6,6 +6,7 @@ import { completionDate, courseProgress } from '@/lib/domain/completion';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
+import { NO_ID } from '@/lib/models/tenant';
 import { queueCertificates } from '@/lib/queue';
 import { MAX_LESSONS } from '@/lib/schemas/content';
 import { workspaceInScope } from '@/lib/tenancy';
@@ -48,32 +49,41 @@ export async function settleCompletion(offeringId: string, studentId: string, no
 }
 
 // After a step is unpublished or deleted (the `courseCompletion` job): everyone who has now done every published step
-// and had not finished. One count of done steps per learner. Answers how many finished.
+// and had not finished. One count of done steps per learner, a thousand learners at a time (M23). Answers how many
+// finished.
 export async function recomputeCompletion(offeringId: string, now: Date): Promise<number> {
   await db();
   const steps = await publishedSteps(offeringId);
   if (steps.length === 0) return 0;
-  const done = await LessonProgress.aggregate<{ _id: Types.ObjectId }>([
-    {
-      $match: {
-        offeringId: new Types.ObjectId(offeringId),
-        lessonId: { $in: steps.map((s) => s._id) },
-        completedAt: { $ne: null },
+  const lessonIds = steps.map((step) => step._id);
+  let finished = 0;
+  for (let after = NO_ID; ;) {
+    const learning = await Enrollment.find(
+      { offeringId, status: 'active', completedAt: null, _id: { $gt: after } },
+      { studentId: 1 },
+    )
+      .sort({ _id: 1 })
+      .limit(1_000)
+      .lean();
+    if (learning.length === 0) return finished;
+    after = learning[learning.length - 1]._id;
+    const done = await LessonProgress.aggregate<{ _id: Types.ObjectId }>([
+      {
+        $match: {
+          offeringId: new Types.ObjectId(offeringId),
+          studentId: { $in: learning.map((enrolment) => enrolment.studentId) },
+          lessonId: { $in: lessonIds },
+          completedAt: { $ne: null },
+        },
       },
-    },
-    { $group: { _id: '$studentId', n: { $sum: 1 } } },
-    { $match: { n: steps.length } },
-  ]);
-  if (done.length === 0) return 0;
-  const due = await Enrollment.find(
-    { offeringId, studentId: { $in: done.map((d) => d._id) }, status: 'active', completedAt: null },
-    { _id: 1 },
-  )
-    .limit(done.length)
-    .lean();
-  if (due.length === 0) return 0;
-  const ids = due.map((enrolment) => enrolment._id);
-  const set = await Enrollment.updateMany({ _id: { $in: ids }, completedAt: null }, { $set: { completedAt: now } });
-  await certify(ids.map(String));
-  return set.modifiedCount;
+      { $group: { _id: '$studentId', n: { $sum: 1 } } },
+      { $match: { n: steps.length } },
+    ]);
+    const all = new Set(done.map((row) => String(row._id)));
+    const ids = learning.flatMap((enrolment) => (all.has(String(enrolment.studentId)) ? [enrolment._id] : []));
+    if (ids.length === 0) continue;
+    const set = await Enrollment.updateMany({ _id: { $in: ids }, completedAt: null }, { $set: { completedAt: now } });
+    await certify(ids.map(String));
+    finished += set.modifiedCount;
+  }
 }

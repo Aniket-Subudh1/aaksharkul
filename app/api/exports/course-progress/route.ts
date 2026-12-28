@@ -26,13 +26,28 @@ export async function GET(request: Request): Promise<Response> {
       entity: 'offering',
       entityId: offeringId,
       offeringId,
-      after: { rows: file.rows.length },
+      after: { rows: file.students },
     });
     const slug = file.title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '');
-    return new Response(buildCourseProgressCsv(file.rows, { rollNo: file.rollNo }), {
+    const parts = file.parts();
+    const encoder = new TextEncoder();
+    let header = true;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const { done, value: rows } = await parts.next();
+        if (done) return controller.close();
+        const lines = buildCourseProgressCsv(rows, { rollNo: file.rollNo, header });
+        controller.enqueue(encoder.encode(header ? lines : `\r\n${lines}`));
+        header = false;
+      },
+      async cancel() {
+        await parts.return(undefined);
+      },
+    });
+    return new Response(body, {
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
         'Content-Disposition': `attachment; filename="progress-${slug || 'course'}.csv"`,

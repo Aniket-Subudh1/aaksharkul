@@ -40,6 +40,7 @@ import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { withWorkspace } from '@/lib/tenancy';
 import { storeRefund, storeSweep } from '@/worker/jobs/store';
 import {
+  fillRun,
   form,
   makeCourse,
   makeOffering,
@@ -623,15 +624,14 @@ describe('a course that filled up after the payment (J5)', () => {
     await Enrollment.deleteMany({ studentId: order.person._id });
     await Earning.deleteMany({ orderId: order._id });
     await Order.updateOne({ _id: order._id }, { $set: { status: 'paid' }, $unset: { fulfilledAt: '' } });
-    await Enrollment.collection.insertMany(
-      Array.from({ length: MAX_ENROLLMENTS }, () => ({
-        workspaceId: new Types.ObjectId(TEST_WORKSPACE_ID),
-        offeringId: order.offeringId,
-        studentId: newId(),
-        status: 'active',
-      })),
-    );
-    expect(await fulfilOrder(order.id, new Date())).toBe('full');
+    await fillRun(order.offeringId, MAX_ENROLLMENTS);
+    // Live classes hold a run at a thousand students (M23).
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: [...MODULES, 'live'] } });
+    try {
+      expect(await fulfilOrder(order.id, new Date())).toBe('full');
+    } finally {
+      await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES } });
+    }
     expect(await orderNow(order)).toMatchObject({
       status: 'refunding',
       problem: 'full',

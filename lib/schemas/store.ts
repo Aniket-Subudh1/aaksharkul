@@ -24,7 +24,8 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 // STO-07, D13: a sale is the workspace's own unless the marketplace brought the learner.
 export const SALE_SOURCES = ['link', 'coupon', 'marketplace'] as const;
 export type SaleSource = (typeof SALE_SOURCES)[number];
-export const ORDER_PROBLEMS = ['amount', 'full', 'refund'] as const;
+// `full`, `ended`: the course had no place, or its last day had passed (M23), when the payment came.
+export const ORDER_PROBLEMS = ['amount', 'full', 'ended', 'refund'] as const;
 export const REFUNDERS = ['buyer', 'workspace', 'superadmin', 'system'] as const;
 export type Refunder = (typeof REFUNDERS)[number];
 export const REFUND_STATES = ['pending', 'processed', 'failed'] as const;

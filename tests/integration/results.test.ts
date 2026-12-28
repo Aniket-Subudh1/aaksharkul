@@ -344,7 +344,7 @@ describe('published results (TP-11)', () => {
       actorId: w.faculty._id,
       reason: 'Published by its release rule',
     });
-    expect(await Notification.exists({ kind: 'results.published', userId: w.students[0]._id })).toBeTruthy();
+    expect(await mailQueue().getJob(`resultsPublished-${w.aid}`)).toBeDefined();
   });
 });
 

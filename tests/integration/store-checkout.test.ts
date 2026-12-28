@@ -1,5 +1,5 @@
 import { Types } from 'mongoose';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCoupon, endCoupon, restartCoupon } from '@/app/(app)/earnings/coupons/actions';
 import { checkCoupon, placeOrder, saveBuyer } from '@/app/(public)/school/[workspace]/c/[slug]/buy/actions';
 import { sharePhone } from '@/app/(app)/profile/actions';
@@ -16,7 +16,7 @@ import { fulfilOrder } from '@/lib/data/orders';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { couponEnd } from '@/lib/domain/store';
-import { istDayKey } from '@/lib/domain/time';
+import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
 import { createGatewayOrder } from '@/lib/integrations/payments';
 import { AuditLog } from '@/lib/models/audit-log';
@@ -26,6 +26,7 @@ import { Enrollment } from '@/lib/models/enrollment';
 import { Listing } from '@/lib/models/listing';
 import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
+import { Offering } from '@/lib/models/offering';
 import { Order } from '@/lib/models/order';
 import { PlatformSetting } from '@/lib/models/platform-setting';
 import { Role } from '@/lib/models/role';
@@ -37,6 +38,7 @@ import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { withWorkspace } from '@/lib/tenancy';
 import {
   addressHost,
+  fillRun,
   form,
   makeCourse,
   makeIdStudent,
@@ -169,6 +171,14 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { status: 'active', modules: MODULES } });
+});
+
+// Live classes hold a run at a thousand students: set until the test ends.
+const atMostAThousand = () =>
+  Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: [...MODULES, 'live'] } });
+
+afterEach(async () => {
+  await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES } });
 });
 
 beforeEach(() => {
@@ -458,14 +468,24 @@ describe('the checkout’s read', () => {
     expect((await getCheckout(slug, past.slug)).state).toBe('ended');
 
     const full = await onSale();
-    const seats = Array.from({ length: MAX_ENROLLMENTS }, () => ({
-      workspaceId: new Types.ObjectId(TEST_WORKSPACE_ID),
-      offeringId: full.offeringId,
-      studentId: newId(),
-      status: 'active',
-    }));
-    await Enrollment.collection.insertMany(seats);
+    await fillRun(full.offeringId, MAX_ENROLLMENTS);
+    // A workspace that only sells holds many more (M23); with live classes on, that is the most.
+    expect((await getCheckout(slug, full.slug)).state).toBe('open');
+    await atMostAThousand();
     expect((await getCheckout(slug, full.slug)).state).toBe('full');
+    // Whoever has a row there holds their place, and may buy it again.
+    await Enrollment.updateOne({ offeringId: full.offeringId }, { $set: { studentId: person._id, status: 'dropped' } });
+    expect((await getCheckout(slug, full.slug)).state).toBe('open');
+
+    // M23: the run's last day is over, whatever the page says.
+    const over = await onSale();
+    await Offering.updateOne({ _id: over.offeringId }, { $set: { endsOn: istDateToDate(today) } });
+    expect((await getCheckout(slug, over.slug)).state).toBe('open');
+    await Offering.updateOne(
+      { _id: over.offeringId },
+      { $set: { endsOn: new Date(istDateToDate(today).getTime() - DAY) } },
+    );
+    expect((await getCheckout(slug, over.slug)).state).toBe('ended');
   });
 
   it('is not found for a draft, a page out of sight, another workspace’s page, or an address nobody has', async () => {
@@ -801,14 +821,8 @@ describe('placing an order to pay (J2)', () => {
       message: 'This course is no longer on sale: its last day has passed.',
     });
     const full = await onSale();
-    await Enrollment.collection.insertMany(
-      Array.from({ length: MAX_ENROLLMENTS }, () => ({
-        workspaceId: new Types.ObjectId(TEST_WORKSPACE_ID),
-        offeringId: full.offeringId,
-        studentId: newId(),
-        status: 'active',
-      })),
-    );
+    await atMostAThousand();
+    await fillRun(full.offeringId, MAX_ENROLLMENTS);
     expect(await pay(full)).toEqual({ ok: false, code: 'CLOSED', message: 'This course is full.' });
     for (const gone of [
       await onSale({ status: 'draft' }),
@@ -1022,14 +1036,8 @@ describe('fulfilling a paid order (§10.4)', () => {
   it('gives nothing of a course with no seat left, marks why, and starts the money back', async () => {
     const page = await onSale();
     const { person, id } = await paid(page);
-    await Enrollment.collection.insertMany(
-      Array.from({ length: MAX_ENROLLMENTS }, () => ({
-        workspaceId: new Types.ObjectId(TEST_WORKSPACE_ID),
-        offeringId: page.offeringId,
-        studentId: newId(),
-        status: 'active',
-      })),
-    );
+    await atMostAThousand();
+    await fillRun(page.offeringId, MAX_ENROLLMENTS);
     expect(await fulfilOrder(id, new Date())).toBe('full');
     // Nothing was given and nothing earned; what was paid goes back without anyone looking first (T11).
     expect(await Order.findById(id).lean()).toMatchObject({
@@ -1040,6 +1048,33 @@ describe('fulfilling a paid order (§10.4)', () => {
     expect(await Enrollment.exists({ offeringId: page.offeringId, studentId: person._id })).toBeNull();
     expect(await Earning.countDocuments({ orderId: id })).toBe(0);
     expect(await fulfilOrder(id, new Date())).toBe('unchanged');
+  });
+
+  it('gives nothing of a course whose last day passed before the payment came, and starts the money back (M23)', async () => {
+    const page = await onSale();
+    const { person, id } = await paid(page);
+    const yesterday = new Date(istDateToDate(istDayKey(new Date())).getTime() - DAY);
+    await Offering.updateOne({ _id: page.offeringId }, { $set: { endsOn: yesterday } });
+    expect(await fulfilOrder(id, new Date())).toBe('ended');
+    expect(await Order.findById(id).lean()).toMatchObject({
+      status: 'refunding',
+      problem: 'ended',
+      refund: { by: 'system', reason: 'The course has ended.' },
+    });
+    expect(await Enrollment.exists({ offeringId: page.offeringId, studentId: person._id })).toBeNull();
+    expect(await Earning.countDocuments({ orderId: id })).toBe(0);
+    expect(await fulfilOrder(id, new Date())).toBe('unchanged');
+  });
+
+  it('gives the last place to one of two who paid for it at once, and the other their money back (M23)', async () => {
+    const page = await onSale();
+    const orders = [await paid(page), await paid(page)];
+    await atMostAThousand();
+    await fillRun(page.offeringId, MAX_ENROLLMENTS - 1);
+    const answers = await Promise.all(orders.map(({ id }) => fulfilOrder(id, new Date())));
+    expect(answers.sort()).toEqual(['fulfilled', 'full']);
+    expect(await Enrollment.countDocuments({ offeringId: page.offeringId })).toBe(MAX_ENROLLMENTS);
+    expect(await Earning.countDocuments({ orderId: { $in: orders.map(({ id }) => id) } })).toBe(1);
   });
 
   it('makes whoever learns a student of the workspace, when they are not one yet', async () => {

@@ -15,7 +15,7 @@ import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue } from '@/lib/queue';
 import { storeInvoice, storeSweep } from '@/worker/jobs/store';
-import { makeUser, newId, signInAs, signInAtAddress, TEST_WORKSPACE_ID } from '../factories';
+import { makeOffering, makeUser, newId, signInAs, signInAtAddress, TEST_WORKSPACE_ID } from '../factories';
 import { switchBrowser } from '../next-request';
 
 // M21 T10 (STO-06): the tax invoice of a sale and the credit note of its refund: numbered in one series a financial
@@ -76,12 +76,13 @@ async function sold(
 ) {
   const i = ++n;
   const buyer = await makeUser();
+  const run = await makeOffering();
   const order = await Order.create({
     ref: `T${String(i).padStart(4, '0')}-${String(Date.now()).slice(-5)}`,
     listingId: newId(),
     item: 'course',
     itemId: newId(),
-    offeringId: newId(),
+    offeringId: run._id,
     access: { kind: 'always' },
     title: `Physics Basics ${i}`,
     buyerId: buyer._id,

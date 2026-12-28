@@ -81,9 +81,15 @@ async function Checkout({ params, searchParams }: PageProps<'/school/[workspace]
       </Message>
     );
   }
-  if (order?.status === 'refunding' && order.problem === 'full') {
+  if (order?.status === 'refunding' && (order.problem === 'full' || order.problem === 'ended')) {
     return (
-      <Message title="This course filled up while you were paying">
+      <Message
+        title={
+          order.problem === 'full'
+            ? 'This course filled up while you were paying'
+            : 'This course ended before your payment came'
+        }
+      >
         Your money is on its way back to how you paid. It takes 5 to 7 working days.
       </Message>
     );

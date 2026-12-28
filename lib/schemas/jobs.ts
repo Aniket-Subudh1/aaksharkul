@@ -72,6 +72,9 @@ export const MailJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('coursePlanPublished'), offeringId: objectId, version: z.number().int().min(1) }),
   // M20 (SMP-06): a course's announcement to its active students.
   z.object({ kind: z.literal('announcement'), announcementId: objectId }),
+  // COM-03: a course's published assessment, to its active students; a test's results, to everyone who took it.
+  z.object({ kind: z.literal('assessmentPublished'), assessmentId: objectId }),
+  z.object({ kind: z.literal('resultsPublished'), assessmentId: objectId }),
   // M20b (TST-02): a published standalone test, to those it is given to and has not told yet.
   z.object({ kind: z.literal('testGiven'), assessmentId: objectId }),
   // M20b (TST-06): a second chance, to the people and groups it names.

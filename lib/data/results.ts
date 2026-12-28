@@ -2,7 +2,6 @@ import 'server-only';
 import mongoose, { type Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import { correctionFor, gradableOf } from '@/lib/data/attempts';
-import { notify } from '@/lib/data/notify';
 import type { PaperItem } from '@/lib/data/papers';
 import { db } from '@/lib/db';
 import { withCorrection, type Correction } from '@/lib/domain/corrections';
@@ -11,7 +10,6 @@ import { bandOf, breakdown } from '@/lib/domain/results';
 import { docOf, plainText } from '@/lib/domain/rich-text';
 import { roundHalfUp } from '@/lib/domain/round';
 import { earnsCertificate } from '@/lib/domain/test-files';
-import { assessmentPath } from '@/lib/domain/test-links';
 import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -22,7 +20,7 @@ import { Submission, type SubmissionDoc } from '@/lib/models/submission';
 import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
-import { queueAttainment, queueInternalMarks, queueTestStats } from '@/lib/queue';
+import { queueAttainment, queueInternalMarks, queueTestStats, queuePublished } from '@/lib/queue';
 import type { ReleaseRule } from '@/lib/schemas/assessment';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
@@ -178,11 +176,11 @@ export function figuresOf(
 }
 
 // T6 and TP-11: publishing a test's results — by hand (publishResults) or by its release rule (the hourly sweep,
-// whose actor is whoever chose the rule). The status change and its audit entry commit together; then everyone who
-// handed in is told and the testStats job works out ranks. False when they were already out. The worker calls this
+// whose actor is whoever chose the rule). The status change and its audit entry commit together; then the
+// worker tells everyone who handed in and works out the ranks. False when they were already out. The worker calls this
 // too, so it imports nothing from next/* or the session.
 export async function releaseResults(
-  test: { _id: Types.ObjectId; title: string; offeringId?: Types.ObjectId | null },
+  test: { _id: Types.ObjectId; offeringId?: Types.ObjectId | null },
   actorId: string,
   now: Date,
   reason?: string,
@@ -210,14 +208,7 @@ export async function releaseResults(
     return true;
   });
   if (!released) return false;
-  const offering = test.offeringId ? await Offering.findById(test.offeringId, { title: 1 }).lean() : null;
-  const students = await Submission.distinct('studentId', { assessmentId: test._id });
-  const title = `Results: ${test.title}${offering ? ` (${offering.title})` : ''}`;
-  await notify(students.map(String), {
-    kind: 'results.published',
-    title: title.length > 160 ? `${title.slice(0, 159)}…` : title,
-    href: assessmentPath(test.offeringId ? String(test.offeringId) : null, String(test._id)),
-  });
+  await queuePublished('resultsPublished', String(test._id));
   await queueTestStats(String(test._id));
   // M06, M09: a course's published results count toward its internal marks and its attainment (A-20).
   if (test.offeringId) {

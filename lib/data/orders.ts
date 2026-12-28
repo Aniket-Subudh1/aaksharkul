@@ -5,6 +5,7 @@ import { writeAudit } from '@/lib/audit';
 import { workspaceUrl } from '@/lib/auth/address';
 import { cacheTags, expireTags } from '@/lib/cache-tags';
 import type { OnSale } from '@/lib/data/checkout';
+import { enrol } from '@/lib/data/enrolment';
 import { notify } from '@/lib/data/notify';
 import { readPlatformSetting } from '@/lib/data/platform-rules';
 import { hideReviewOf } from '@/lib/data/ratings';
@@ -50,7 +51,6 @@ import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue, queueFulfil, queueInvoice, queueRefund } from '@/lib/queue';
 import type { Refunder, SaleItem, StateCode } from '@/lib/schemas/store';
-import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 // M21 (STO-04, STO-05, STO-08): an order from the moment it is placed to the moment its learner has what was
@@ -189,35 +189,19 @@ export async function gatewayOrderFor(order: { id: string; ref: string; amount: 
   return theirs.gateway.orderId;
 }
 
+type Fulfilment = 'fulfilled' | 'full' | 'ended' | 'unchanged';
+
 // STO-05: gives the learner what a paid order bought, once: a student's membership, the enrolment or the test's
 // grant, the sale's line in the ledger and the coupon's use, in one transaction. Only a paid order with nothing wrong
-// moves, so the browser's return, the webhook and the sweep may all call this. A course with no seat left is marked
-// for a person and not given.
-export async function fulfilOrder(orderId: string, now: Date): Promise<'fulfilled' | 'full' | 'unchanged'> {
+// moves, so the browser's return, the webhook and the sweep may all call this. A course with no seat left, or whose
+// last day has passed (M23), is not given: the order says why, and what was paid goes back by itself.
+export async function fulfilOrder(orderId: string, now: Date): Promise<Fulfilment> {
   await db();
   const ready = { _id: orderId, status: 'paid', problem: { $exists: false } } as const;
   const order = await Order.findOne(ready).lean();
   if (!order) return 'unchanged';
   const learnerId = String(order.learnerId);
   const offeringId = order.offeringId ? String(order.offeringId) : null;
-  if (order.item === 'course') {
-    const [seats, seated] = await Promise.all([
-      Enrollment.countDocuments({ offeringId }),
-      Enrollment.exists({ offeringId, studentId: learnerId }),
-    ]);
-    if (seats >= MAX_ENROLLMENTS && !seated) {
-      const marked = await Order.updateOne(ready, { $set: { problem: 'full' } });
-      // What was paid goes back by itself: nobody has to look at it first.
-      if (marked.modifiedCount === 1 && order.amount > 0) {
-        await refundOrder(
-          orderId,
-          { by: 'system', actorId: String(order.buyerId), reason: 'The course is full.' },
-          now,
-        );
-      }
-      return 'full';
-    }
-  }
   const [student, learner, rules] = await Promise.all([
     Role.findOne({ preset: 'student' }, { _id: 1 }).lean(),
     User.findById(learnerId, { name: 1, email: 1, status: 1 }).lean(),
@@ -230,23 +214,26 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<'fulfille
   const open = until
     ? { $set: { accessUntil: until }, $unset: { accessNoticeAt: '' } }
     : { $unset: { accessUntil: '', accessNoticeAt: '' } };
-  let given = false;
-  await mongoose.connection.transaction(async (session) => {
-    const moved = await Order.updateOne(ready, { $set: { status: 'fulfilled', fulfilledAt: now } }, { session });
-    given = moved.modifiedCount === 1;
-    if (!given) return;
+  const outcome = await mongoose.connection.transaction(async (session): Promise<Fulfilment> => {
+    if (!(await Order.exists(ready).session(session))) return 'unchanged';
+    if (order.item === 'course') {
+      const update = {
+        $unset: open.$unset,
+        $set: { ...open.$set, status: 'active', orderId: order._id, source: 'checkout' },
+      };
+      const { state } = await enrol(String(order.offeringId), [learnerId], update, session, { now });
+      if (state !== 'open') {
+        await Order.updateOne(ready, { $set: { problem: state } }, { session });
+        return state;
+      }
+    }
+    await Order.updateOne(ready, { $set: { status: 'fulfilled', fulfilledAt: now } }, { session });
     await Membership.updateOne(
       { userId: learnerId },
       { $setOnInsert: { name: learner.name, email: learner.email, roleIds: [student._id], addedBy: order.buyerId } },
       { upsert: true, session },
     );
-    if (order.item === 'course') {
-      await Enrollment.updateOne(
-        { offeringId, studentId: learnerId },
-        { $unset: open.$unset, $set: { ...open.$set, status: 'active', orderId: order._id, source: 'checkout' } },
-        { upsert: true, session },
-      );
-    } else {
+    if (order.item !== 'course') {
       await TestGrant.updateOne(
         {
           ...(order.item === 'series' ? { seriesId: order.itemId } : { assessmentId: order.itemId }),
@@ -287,8 +274,17 @@ export async function fulfilOrder(orderId: string, now: Date): Promise<'fulfille
       },
       session,
     );
+    return 'fulfilled';
   });
-  if (!given) return 'unchanged';
+  if (outcome === 'unchanged') return outcome;
+  if (outcome !== 'fulfilled') {
+    // What was paid goes back by itself: nobody has to look at it first.
+    if (order.amount > 0) {
+      const reason = outcome === 'full' ? 'The course is full.' : 'The course has ended.';
+      await refundOrder(orderId, { by: 'system', actorId: String(order.buyerId), reason }, now);
+    }
+    return outcome;
+  }
   // STO-22 (J14): bought for someone else, they are told who gave it and where it opens.
   if (!order.buyerId.equals(learnerId)) {
     const path = opensAt({ item: order.item, itemId: String(order.itemId), offeringId });
@@ -371,13 +367,13 @@ export async function markPaid(
   return matches ? 'paid' : 'amount';
 }
 
-export type Confirmed = 'fulfilled' | 'confirming' | 'amount' | 'full';
+export type Confirmed = 'fulfilled' | 'confirming' | 'amount' | 'full' | 'ended';
 
 // How an order stands for the person who paid: theirs, still being confirmed, or kept for a person to look at.
 async function standing(orderId: string): Promise<Confirmed> {
   const order = await Order.findById(orderId, { status: 1, problem: 1 }).lean();
   if (order?.status === 'fulfilled') return 'fulfilled';
-  return order?.problem === 'amount' || order?.problem === 'full' ? order.problem : 'confirming';
+  return order?.problem && order.problem !== 'refund' ? order.problem : 'confirming';
 }
 
 // The buyer's browser comes back from the gateway's window with three fields (J5). The signature is worked out

@@ -16,7 +16,7 @@
 > **Settled on 28 Dec 2026, before the work started** (`01-PRODUCT.md` D34; the plan the owner approved that day). This file was written on 16 Dec, before M20 to M22 were built. Where a section below disagrees, this list wins until the task that builds the section corrects it in its own commit; file and line numbers below are of 16 Dec.
 >
 > - **Large live classes (INS-04) are a step of their own,** `M23b-broadcast.md`, begun when a school wants to pay for live classes. Its sections were moved there word for word, under the same numbers, so a number missing here is there.
-> - **How many a run holds (§10.1):** 50,000, or 1,000 while the workspace has internal marks, outcomes, projects, engagement **or live classes** on, because those read a whole class at once. Turning one of them on is refused while a run is larger.
+> - **How many a run holds (§10.1):** 50,000, or 1,000 while the workspace has internal marks, outcomes, projects, engagement, live classes **or the academic structure** on, because those read a whole class at once. Turning one of them on is refused while a run is larger.
 > - **One shared write enrols (§8.2).** Six places wrote enrolments by themselves, one of them after a payment. From T3 every one goes through `enrol`, which checks the room and the end date. A buyer whose payment lands after a batch filled or ended is refunded by itself, as for a full course before.
 > - **After the end date** nobody joins by link, file or sale. A teacher may still add one person by hand.
 > - **The free limit stays (D34):** 100 students added by hand, for every kind, raised for one workspace by the superadmin. It is checked before a file is sent to the worker.
@@ -177,7 +177,7 @@ No new field. A file is found by its key across runs: M22's `{ workspaceId, file
 
 ### 5.3 `enrollments` (changed, `lib/models/enrollment.ts`)
 
-`source` is M21's field (`invite` · `link` · `checkout` · `copy` · `single` · `csv`). Index `{ offeringId: 1, status: 1 }` becomes `{ offeringId: 1, status: 1, _id: -1 }` (the roster newest first, paged, §8.2); the old one is on the retired list of `scripts/sync-indexes.ts`. Invariant: one row per run and student.
+`source` is M21's field (`invite` · `link` · `checkout` · `copy` · `single` · `csv`). Index `{ offeringId: 1, status: 1 }` becomes `{ workspaceId: 1, offeringId: 1, status: 1, _id: -1 }` (the roster newest first, paged, §8.2) and, on those who finished, `{ workspaceId, offeringId, status, completedAt }`. They begin with the workspace because every query names it: a count is then read from the index alone. For the same reason `engagementdailies` has `{ workspaceId, offeringId, day, studentId }` in place of `{ offeringId, day }`. The old ones are on the retired list of `scripts/sync-indexes.ts`. Invariant: one row per run and student.
 
 ### 5.4 `runinvites` (new, `lib/models/run-invite.ts`)
 
@@ -308,17 +308,37 @@ Inputs are Zod schemas in `lib/schemas/runs.ts` (batches, copy, invites). Every 
 
 **Which batch a course page sells.** M21's listing names the one run a purchase enrols into (`listings.offeringId`, M21 §5.1). M23 adds `sellBatch({ offeringId })` (`can: 'store.manage'`, unscoped): the run must belong to the listing's course and its `joinState` be `open` (§10.1); it sets `listings.offeringId`, audits `listing.batch_changed` before/after, and expires M21's public tags. The batch's Overview shows "Sold on the course page" or **Sell this batch**. When the sold batch ends or fills, checkout refuses with M21's "full" path and the course page says "No batch is open for joining right now." A buyer choosing among several open batches is §19 Q11.
 
-### 8.2 Large runs — `lib/data/classroom.ts`, `lib/data/live.ts`, `lib/data/assessments.ts`, `lib/data/enrolment.ts` (new file of shared writes)
+### 8.2 Large runs — `lib/data/enrolment.ts` (new), `lib/data/classroom.ts`, `lib/data/completion.ts`, `lib/data/assessments.ts`, `worker/jobs/mail.ts`
 
-| Change | Where | What |
+`lib/data/enrolment.ts` is the one way into a run. It reads no session, so the worker uses it too.
+
+| Function | What |
+|---|---|
+| `roomFor(offeringId, { known, strangers, now, late, session })` | whether the run takes these people: `open`, `ended` or `full` (§10.1), how many places are left, its limit, and what a run is called here. Someone with a row there already, a dropped one included, holds their place and takes no new one. `late`: a teacher adding by hand, after the last day too |
+| `assertRoom(offeringId, …)` | the same, refusing a whole list before anything is written: "This batch has ended." · "A batch holds at most 50,000 students, dropped ones included." |
+| `enrol(offeringId, studentIds, update, session, { now, late })` | the one write: enrols them, or takes them back, when the run takes them all; otherwise writes nothing and says why. Near the limit, and for a list, it writes the run too, so of two transactions after the last place the second starts again and finds it taken |
+| `assertRunsFit(workspace, modules)` | §10.1, before the superadmin changes a workspace's modules or its kind |
+
+| Way in | Full | Ended |
 |---|---|---|
-| `enrolmentLimit(modules)` | `lib/domain/runs.ts` | §10.1 |
-| `assertRoom(offeringId, adding)` | `lib/data/enrolment.ts` | counts the run's enrolments (index `{ offeringId, status, _id }`) and throws CONFLICT "This batch is full: it holds up to N students." Called by `addStudents` and `changeEnrollments` (`app/(app)/courses/actions.ts`), M20's join action, M21's checkout, the invite job |
-| `enrol(rows)` | `lib/data/enrolment.ts` | the one shared write: upsert `Enrollment` active with `source`, re-activate a dropped one; returns counts. Used by the actions above and the invite job (02 §4.1: action and job) |
-| `listRoster` | `lib/data/classroom.ts:697-709` | pages enrolments newest first (`skip`/`limit` 25) and joins the page's memberships for name and e-mail; search: membership text search (M19 §5.2 index) limited to 200 matches, intersected with the run's enrolments; the engagement filters stay for runs of up to 1,000 |
-| `getClassProgress` | `:971-1015` | for a run over 1,000 students, the buckets come from `$group` over `lessonprogresses` by student (index `{ offeringId, … }`) without the whole-roster `distinct`; students with no row count as not started from the enrolment count |
-| `getRecordsGrid` | `lib/data/assessments.ts:1668-1702` | pages enrolments like `listRoster` |
-| Fan-outs | `live/actions.ts:67-74`, `assessments/actions.ts:755-762`, `lib/data/results.ts:196-202` | call `queueRunNotice({ offeringId, kind, title, href, refId })` instead of reading the roster; the job pages enrolments 1,000 at a time into `notify()` |
+| `addStudents`, `setEnrollmentStatus` (by hand) | refused | allowed |
+| `changeEnrollments` (a file) | refused | refused |
+| `joinCourse`, `getJoinLanding` (the link) | refused | refused: "This batch has ended. Ask your teacher for the one running now." |
+| `refusalFor` (the checkout, before paying) | refused | refused |
+| `fulfilOrder` (a payment that landed) | not given, `problem: 'full'`, refunded by itself | not given, `problem: 'ended'`, refunded by itself |
+| `createOfferings` (a university's classes) | at most 1,000 | has no last day |
+
+The free limit (D34), the lock, the refund before a sold place is taken away and the audit entry stay with each caller.
+
+| Reader | In a run of more than 1,000 students |
+|---|---|
+| `listRoster` | the database pages it, the latest to join first, and counts it from indexes alone. A search looks people up as People does (whole words of a name, a whole e-mail, an ID), at most the 2,000 who match best. A run of up to 1,000 is read as before |
+| `readProgressRows`, `/api/exports/course-progress` | read and sent a thousand students at a time, in the order they joined; up to 1,000 it is by name, as before |
+| `recomputeCompletion` | a thousand learners at a time |
+| `withHandIns`, `learnedThisWeek` | counted by the database |
+| Class progress, records, marks, attainment, projects, engagement, live | never met: their modules hold a run at 1,000 |
+
+"Assessment published" and "Results are out" leave the request: `mail/fanout` jobs `assessmentPublished` and `resultsPublished`, which page the run's active students, or those who took the test, 500 at a time and tell each once. A live class and a published course plan still tell their class at once: their modules hold it at 1,000.
 
 ### 8.3 Copying lessons — `app/(app)/courses/[offeringId]/content/actions.ts`, `lib/data/content.ts`
 
@@ -412,7 +432,7 @@ What the dates do, and why:
 | running | 50,000 | 50,000 | full |
 | running | 1,000 | 1,000 | full |
 
-`enrolmentLimit(modules)`: 1,000 (`MAX_ENROLLMENTS`) when any of `WHOLE_CLASS_MODULES` is on, `evaluation`, `outcomes`, `projects`, `engagement` and `live`, whose readers load a whole class; else 50,000 (`MAX_RUN_STUDENTS`). Vectors: `['core','courses','batches']` → 50,000; each of the five → 1,000. The superadmin's switch refuses to turn one of the five on while a run of the workspace holds more than 1,000 ("<batch> has 4,212 students. Engagement works for batches of up to 1,000.").
+`enrolmentLimit(modules)`: 1,000 (`MAX_ENROLLMENTS`) when any of `WHOLE_CLASS_MODULES` is on, `structure`, `evaluation`, `outcomes`, `projects`, `engagement` and `live`, whose readers load a whole class; else 50,000 (`MAX_RUN_STUDENTS`). Vectors: `['core','courses','batches']` → 50,000; each of the six → 1,000. Neither the superadmin's switch of modules nor a change of kind turns one of the six on while a run of the workspace holds more than 1,000 ("Physics 2027 has 4,212 students. Engagement takes at most 1,000 in a batch.").
 
 Why 50,000: the press figure for the largest Indian classes is 60,000–100,000 (`video-live-and-hosting-cost.md` §3, unverified), but every whole-run worker read below stays small at 50,000 (a `distinct` of 50,000 ids is about 1 MB of a 16 MB document), the finalize job pages it, and a larger batch can be split. §19 Q3.
 
@@ -483,8 +503,8 @@ M20b §10.4, unchanged: `lib/domain/series.ts`. `rankAll` (`lib/domain/results.t
 
 | Screen or job | Reads |
 |---|---|
-| Batches page | 1 count + 1 page of runs (`{ status, startsOn, _id }` or `{ courseId, startsOn, _id }`) + 1 `$group` of active enrolment counts for the 25 runs (`{ offeringId, status, _id }`) |
-| People tab, any size | 1 page of enrolments + 1 `$in` of 25 memberships + 1 count; search: 1 text search (≤ 200) + 1 `$in` on enrolments |
+| Batches page | 1 count + 1 page of runs (`{ status, startsOn, _id }` or `{ courseId, startsOn, _id }`) + 1 `$group` of active enrolment counts for the 25 runs (`{ workspaceId, offeringId, status, _id }`) |
+| People tab, over 1,000 students | 1 page of enrolments, 1 `$in` of its memberships and 5 counts read from indexes alone; search: 1 text search (≤ 2,000) + 1 `$in` on enrolments |
 | Copy lessons | 2 run reads + 1 lesson read (≤ 300) + 1 insert, 1 update, 1 audit (transaction) |
 | File request | 1 lesson `find` on a key index (≤ 50) + the reach check, as today |
 

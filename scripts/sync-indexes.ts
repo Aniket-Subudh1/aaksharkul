@@ -85,8 +85,11 @@ const retired: Readonly<Record<string, readonly string[]>> = {
   // M20 (§5.2, §5.3): a course's code and a class's term are optional, so their unique indexes count only the set ones.
   Course: ['workspaceId_1_code_1'],
   Offering: ['courseId_1_termId_1_batchId_1_section_1'],
-  // M23: the same keys with `_id` behind them.
+  // M23: the same keys, begun by the workspace and with more behind them.
   Enrollment: ['offeringId_1_status_1'],
+  EngagementDaily: ['offeringId_1_day_1'],
+  // M23: the same keys, with one more problem in what it holds.
+  Order: ['problem_1__id_-1_set'],
   Project: ['workspaceId_1_repo.owner_1_repo.name_1'],
   Submission: ['certificateCode_1'],
   TestFile: ['key_1'],

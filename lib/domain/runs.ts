@@ -21,6 +21,7 @@ export function joinState(phase: RunPhase, enrolled: number, limit: number): Joi
 
 // The modules that read a whole class at once, which a run of tens of thousands would not survive.
 export const WHOLE_CLASS_MODULES = [
+  'structure',
   'evaluation',
   'outcomes',
   'projects',

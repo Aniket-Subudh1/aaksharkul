@@ -37,7 +37,7 @@ describe('the indexes of batches', () => {
   it('read a page of a run’s students, the latest first, without sorting', async () => {
     const page = Enrollment.find({ offeringId: newId(), status: 'active' }).sort({ _id: -1 }).skip(50).limit(25);
     const plan = await planOf(page);
-    expect(plan).toContain('"indexName":"offeringId_1_status_1__id_-1"');
+    expect(plan).toContain('"indexName":"workspaceId_1_offeringId_1_status_1__id_-1"');
     expect(plan).not.toContain('"stage":"SORT"');
   });
 

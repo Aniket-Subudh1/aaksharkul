@@ -373,8 +373,11 @@ describe('building an assessment (T4)', () => {
     expect(await AuditLog.find({ action: 'assessment.published', entityId: a._id }).lean()).toMatchObject([
       { before: { status: 'draft' }, after: { status: 'published' } },
     ]);
-    const told = await Notification.find({ kind: 'assessment.published' }).lean();
-    expect(told.map((n) => String(n.userId)).sort()).toEqual([String(w.student._id), String(w.second._id)].sort());
+    // The worker tells the class (mail-worker.test.ts).
+    expect((await mailQueue().getJob(`assessmentPublished-${String(a._id)}`))?.data).toMatchObject({
+      kind: 'assessmentPublished',
+      assessmentId: String(a._id),
+    });
     expect(await publishAssessment(ref)).toMatchObject({ code: 'CONFLICT' });
   });
 
@@ -714,8 +717,10 @@ describe('grading and results (T6)', () => {
     await Submission.updateOne({ studentId: w.second._id }, { $set: { status: 'graded', total: 0 } });
     expect(await publishResults(ref)).toEqual({ ok: true, data: undefined });
     expect(await Assessment.findById(s.a._id).lean()).toMatchObject({ status: 'results_published' });
-    const told = await Notification.find({ kind: 'results.published' }).lean();
-    expect(told.map((n) => String(n.userId)).sort()).toEqual([String(w.student._id), String(w.second._id)].sort());
+    expect((await mailQueue().getJob(`resultsPublished-${s.aid}`))?.data).toMatchObject({
+      kind: 'resultsPublished',
+      assessmentId: s.aid,
+    });
     expect(await AuditLog.countDocuments({ action: 'assessment.results_published', entityId: s.a._id })).toBe(1);
 
     // A regrade after publication is allowed and audited.

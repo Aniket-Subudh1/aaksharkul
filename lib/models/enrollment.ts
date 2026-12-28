@@ -1,6 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { ENROLMENT_SOURCES } from '@/lib/schemas/store';
+import { ENROLMENT_STATUSES } from '@/lib/schemas/structure';
 
 // Nightly snapshot written by M10.
 const engagementSchema = new Schema(
@@ -25,7 +26,7 @@ const enrollmentSchema = new Schema(
     workspaceId: workspaceKey,
     offeringId: { type: Schema.Types.ObjectId, required: true },
     studentId: { type: Schema.Types.ObjectId, required: true },
-    status: { type: String, enum: ['active', 'dropped'], required: true, default: 'active' },
+    status: { type: String, enum: ENROLMENT_STATUSES, required: true, default: 'active' },
     engagement: { type: engagementSchema },
     // M20 (SMP-08): the first time every published step was done (lib/domain/completion.ts). Never cleared, never set
     // by a person; M21's certificate reads it.
@@ -56,8 +57,17 @@ const enrollmentSchema = new Schema(
 tenantScoped(enrollmentSchema);
 enrollmentSchema.index({ offeringId: 1, studentId: 1 }, { unique: true });
 enrollmentSchema.index({ studentId: 1, status: 1 });
-// A run's students, and since M23 (INS-01) a page of them, the latest first.
-enrollmentSchema.index({ offeringId: 1, status: 1, _id: -1 });
+// A run's students. M23 (INS-01): counted, and read a page at a time with the latest first, in a run of tens of
+// thousands; every query names the workspace, so an index that does too answers a count by itself.
+enrollmentSchema.index({ workspaceId: 1, offeringId: 1, status: 1, _id: -1 });
+// How many of them finished.
+enrollmentSchema.index(
+  { workspaceId: 1, offeringId: 1, status: 1, completedAt: 1 },
+  {
+    partialFilterExpression: { completedAt: { $gt: new Date(0) } },
+    name: 'workspaceId_1_offeringId_1_status_1_completedAt_1_set',
+  },
+);
 // Looked up at /v/<code> before the workspace is known: a random code, unique on the platform.
 enrollmentSchema.index(
   { 'certificate.code': 1 },
