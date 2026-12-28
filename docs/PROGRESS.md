@@ -103,7 +103,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | Q12 (7 days), Q16's window (7 days) and Q17's schedule (weekly) settled 27 Dec 2026 with Q-P3. Still his, built as recommended until he says otherwise: any coupon counts (Q13); 72 h (Q14); a third refund in 90 days goes to a person (Q16); Monday (Q17); Rs 50,000 (Q18). Q15: the bank's format, to supply | Q15: the bank file's final format |
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
-| M21 Q38 | The gateway's account: the owner gave the test keys to go on with on 28 Dec 2026, and a purchase and a refund went through with them. No webhook has been recorded, and a live sale needs live keys of an account in the seller's name | @owner | Add the webhook of M21 §19 Q38 in the account's test mode; later, live keys. Keep money in the gateway's balance: refunds are paid out of it | the first real sale; the proof of the webhook |
+| M21 Q38 | The gateway's account: the owner gave the test keys to go on with on 28 Dec 2026, and a purchase, a refund and the webhook he added in its test mode were proven with them. A live sale needs live keys of an account in the seller's name | @owner | Live keys, and the same webhook in the account's live mode with a secret of its own. Keep money in the gateway's balance: refunds are paid out of it | the first real sale |
 | M21 Q37 | The second mock-ups draw things §7 of the milestone does not name: on Earnings, a chart of the share week by week and "Where sales came from"; on the console's Orders, four figures, a chart of sales day by day and "Where sales came from"; on its Complaints, four figures; a console row opens a window in two halves where §7.4 says a side panel; the console's bar gains one item, Selling, with Orders, Payouts, Complaints and Settings under it; on a course's Selling tab, the card as learners will see it | @owner | Settled 27 Dec 2026 ("Yes continue and do whatever is the best"): yes to the look and to each addition; M21 §7.3, §7.4 and UX-12 changed to match; the sums come with T18 and T20 | — |
 | M21 Q36 | The marketplace's cards a page | @owner | Settled 27 Dec 2026: 12 a page on every device ("keep 12") | — |
 | M21 Q35 | A student moved to another e-mail (WSP-17) who bought something there | @owner | What they learn and their reviews go with them; the receipt and the right to a refund stay with the account that paid. Built so (M21 T4) | — |
@@ -4427,3 +4427,25 @@ On the owner's word ("yes push it and deploy"), 37 commits up to `e4137f4` were 
 - **Found by that check:** the address of a school that does not sell (`demo-university`) answered "Page not found" at `/` instead of its sign-in, since T15: the header said "not found" when the school has no store, and that won over the page's own way to the sign-in. `/login` there works. Changed: `app/(public)/school/[workspace]/layout.tsx`, `tests/e2e/door.spec.ts` (a school that does not sell; every test so far had one that may). `door.spec.ts` 5 passed, `store.spec.ts` 10 passed. Live since `7cd07f5`: both schools' bare addresses open on their sign-in, seen in a real browser.
 - On GitHub: `verify` (lint, types, unit, build, bundle) passed for all three pushes. `integration` failed on the two tests put right above, then on `attainment.test.ts`'s "once a minute" (an older test that fails when the minute turns between its two calls), and for `7cd07f5` with no test named. `e2e` failed for `e4137f4`, as it did for the release before M21, with no test named: its log needs a sign-in to GitHub, and has not been read.
 
+### 2026-12-28 · M21/T9, T11 · Claude Code · the gateway's webhook
+
+The owner added the webhook in the gateway's test mode, to the live site's address, and asked for a payment to test it (M21 Q38).
+
+**Changed** — `lib/integrations/payments.test.ts` (`parseWebhook` is tested with three messages the gateway sent, ids, buyer and course renamed, in place of an envelope put together from its published pages), a comment in `tests/integration/store-orders.test.ts`, `docs/milestones/M21-store.md` (§9.3, §19 Q38), this file. No code of the app changed.
+
+**How** — Selling is closed on the live site, so the purchases were made in the built app on a throwaway local database, with the same test account: the gateway tells the live site of them, which knows no such order, answers and changes nothing. What arrived there was read on the server's own loopback, with a filter that lets through webhooks of the gateway alone and the status of each answer. The same bodies, with the gateway's own signatures, were then sent to the local app.
+
+**Not done**
+- `refund.failed` and the dispute events have not come, so the first is tested with the recorded refund under that name (Q27 stays open).
+- On the live site no webhook has found an order of its own yet: that needs a sale there.
+- Cards, UPI and a phone in the window, as before.
+
+**Assumptions** — none.
+
+**Open questions** — none new. The webhook is also set to send `payment.authorized`, `payment.captured` and `refund.created`; they are acknowledged and not used.
+
+**Verification**
+- The live site: 15 signed deliveries of three purchases and two refunds, every one answered 200, in 4 to 26 ms (about half a second for `refund.processed`, which asks the gateway for the payment); an unsigned call answered 401; nothing in its log.
+- The local app, by webhook alone, the buyer's browser cut off as the bank said yes: `payment.failed` noted on the waiting order; `order.paid` with another amount refused (401); `order.paid` gave the course, one line in the ledger, the invoice and the receipt; a second `order.paid` and a late `payment.failed` changed nothing.
+- `refund.processed`: the gateway had already answered "processed" to our own request, so the local order was put back to "refunding" by hand first; the webhook made it `refunded`, and a second one changed nothing. The end of that body was not caught: it was added from the gateway's own answer for the refund, and the gateway's signature matches the whole.
+- `npx vitest run --project unit lib/integrations/payments.test.ts` → 33 passed; `npx tsc --noEmit -p .` and eslint on both files clean.

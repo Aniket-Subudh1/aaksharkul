@@ -135,7 +135,7 @@ const returned = (order: Waiting, paid: GatewayPayment, secret = 'a-secret-for-t
   signature: createHmac('sha256', secret).update(`${order.gatewayOrderId}|${paid.id}`).digest('hex'),
 });
 
-// A webhook as the gateway sends it: its published envelope, signed over the raw body with the webhook's secret.
+// A webhook in the gateway's envelope, with the fields we read, signed over the raw body with the webhook's secret.
 function delivery(event: string, paid: GatewayPayment, secret = 'a-secret-for-its-webhooks') {
   const entity = {
     id: paid.id,

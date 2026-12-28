@@ -453,20 +453,16 @@ describe('createRefund and getRefund', () => {
   });
 });
 
-// The envelope is the one the gateway publishes for its webhooks; the entities inside are the recorded ones. No
-// delivery of its own has been recorded yet (M21 §9.3).
+// Three webhooks as the gateway sent them in test mode on 28 Dec 2026 (M21 §9.3), word for word but for the ids, the
+// buyer and the course, which are renamed: a try the test bank declined, the order paid at the next try, and a refund.
+const WEBHOOK = {
+  failed: `{"entity":"event","account_id":"acc_Recorded000001","event":"payment.failed","contains":["payment"],"payload":{"payment":{"entity":{"id":"pay_Recorded000005","entity":"payment","amount":39900,"currency":"INR","status":"failed","order_id":"order_Recorded000004","invoice_id":null,"international":false,"method":"netbanking","amount_refunded":0,"refund_status":null,"captured":false,"description":"Step one check","card_id":null,"bank":"CNRB","wallet":null,"vpa":null,"email":"learner@example.com","contact":"+919000000000","notes":{"workspace":"000000000000000000000001"},"fee":null,"tax":null,"error_code":"BAD_REQUEST_ERROR","error_description":"Your payment didn't go through as it was declined by the bank. Try another payment method or contact your bank.","error_source":"bank","error_step":"payment_authorization","error_reason":"payment_failed","acquirer_data":{"bank_transaction_id":null},"created_at":1798451223}}},"created_at":1798451226}`,
+  paid: `{"entity":"event","account_id":"acc_Recorded000001","event":"order.paid","contains":["payment","order"],"payload":{"payment":{"entity":{"id":"pay_Recorded000006","entity":"payment","amount":39900,"currency":"INR","status":"captured","order_id":"order_Recorded000004","invoice_id":null,"international":false,"method":"netbanking","amount_refunded":0,"refund_status":null,"captured":true,"description":"Step one check","card_id":null,"bank":"CNRB","wallet":null,"vpa":null,"email":"learner@example.com","contact":"+919000000000","notes":{"workspace":"000000000000000000000001"},"fee":942,"tax":144,"error_code":null,"error_description":null,"error_source":null,"error_step":null,"error_reason":null,"acquirer_data":{"bank_transaction_id":"5376672"},"created_at":1798451241,"reward":null}},"order":{"entity":{"id":"order_Recorded000004","entity":"order","amount":39900,"amount_paid":39900,"amount_due":0,"currency":"INR","receipt":"AAKRM-Y5KFT","offer_id":null,"status":"paid","attempts":2,"notes":{"workspace":"000000000000000000000001"},"created_at":1798451213,"description":null,"checkout":null}}},"created_at":1798451244}`,
+  refunded: `{"account_id":"acc_Recorded000001","contains":["refund","payment"],"created_at":1798451389,"entity":"event","event":"refund.processed","payload":{"payment":{"entity":{"acquirer_data":{"bank_transaction_id":"4505518"},"amount":39900,"amount_refunded":39900,"amount_transferred":0,"bank":"CNRB","base_amount":39900,"captured":true,"card_id":null,"contact":"+919000000000","created_at":1798451367,"currency":"INR","description":"Step one check","email":"learner@example.com","entity":"payment","error_code":null,"error_description":null,"error_reason":null,"error_source":null,"error_step":null,"fee":942,"id":"pay_Recorded000007","international":false,"invoice_id":null,"method":"netbanking","notes":{"workspace":"000000000000000000000001"},"order_id":"order_Recorded000005","refund_status":"full","status":"refunded","tax":144,"vpa":null,"wallet":null}},"refund":{"entity":{"acquirer_data":{"arn":"10000000000000"},"amount":39900,"batch_id":null,"created_at":1798451385,"currency":"INR","entity":"refund","id":"rfnd_Recorded000002","notes":{"order":"AAKRM-Y5KIW"},"payment_id":"pay_Recorded000007","receipt":"AAKRM-Y5KIW","speed_processed":"normal","speed_requested":"normal","status":"processed"}}}}`,
+};
+
 describe('parseWebhook', () => {
   const sign = (body: string) => createHmac('sha256', 'a-secret-for-its-webhooks').update(body).digest('hex');
-  const event = (name: string, payload: Record<string, unknown>) =>
-    JSON.stringify({
-      entity: 'event',
-      account_id: 'acc_Recorded000001',
-      event: name,
-      contains: Object.keys(payload),
-      payload,
-      created_at: 1798359050,
-    });
-  const order = { entity: { ...RECORDED.order, id: 'order_Recorded000002', status: 'paid', amount_paid: 100000 } };
 
   it('accepts a body signed with the webhook secret, by a signature worked out by hand', () => {
     // printf '{"entity":"event","event":"payment.captured","payload":{}}' | openssl dgst -sha256 -hmac 'a-secret-for-its-webhooks'
@@ -477,7 +473,7 @@ describe('parseWebhook', () => {
   });
 
   it('refuses a body that is not signed, signed with another secret, or changed after signing', () => {
-    const body = event('order.paid', { payment: { entity: RECORDED.captured }, order });
+    const body = WEBHOOK.paid;
     const forbidden = { code: 'FORBIDDEN', message: 'This is not signed by the payment gateway.' };
     for (const signature of [
       null,
@@ -488,50 +484,47 @@ describe('parseWebhook', () => {
       expect(() => parseWebhook(body, signature)).toThrow(AppError);
       expect(() => parseWebhook(body, signature)).toThrow(expect.objectContaining(forbidden));
     }
-    expect(() => parseWebhook(body.replace('100000', '100001'), sign(body))).toThrow(
-      expect.objectContaining(forbidden),
-    );
+    expect(() => parseWebhook(body.replace('39900', '39901'), sign(body))).toThrow(expect.objectContaining(forbidden));
     expect(() => parseWebhook(`${body} `, sign(body))).toThrow(expect.objectContaining(forbidden));
   });
 
   it('reads a paid order with its payment', () => {
-    const body = event('order.paid', { payment: { entity: RECORDED.captured }, order });
-    expect(parseWebhook(body, sign(body))).toEqual({
+    expect(parseWebhook(WEBHOOK.paid, sign(WEBHOOK.paid))).toEqual({
       type: 'paid',
-      gatewayOrderId: 'order_Recorded000002',
+      gatewayOrderId: 'order_Recorded000004',
       payment: {
-        id: 'pay_Recorded000001',
-        orderId: 'order_Recorded000002',
-        amount: 100000,
+        id: 'pay_Recorded000006',
+        orderId: 'order_Recorded000004',
+        amount: 39900,
         currency: 'INR',
         status: 'captured',
         method: 'netbanking',
-        fee: 2360,
-        tax: 360,
+        fee: 942,
+        tax: 144,
         error: null,
       },
     });
   });
 
   it('reads a failed payment with the gateway’s reason', () => {
-    const body = event('payment.failed', { payment: { entity: RECORDED.failed } });
-    expect(parseWebhook(body, sign(body))).toEqual({
+    expect(parseWebhook(WEBHOOK.failed, sign(WEBHOOK.failed))).toEqual({
       type: 'failed',
-      gatewayOrderId: 'order_Recorded000003',
+      gatewayOrderId: 'order_Recorded000004',
       error:
         "Your payment didn't go through as it was declined by the bank. Try another payment method or contact your bank.",
     });
   });
 
+  // No `refund.failed` has been recorded: here it is the refund above under that name.
   it.each([
     ['refund.processed', 'processed'],
     ['refund.failed', 'failed'],
   ])('reads %s', (name, status) => {
-    const body = event(name, { refund: { entity: RECORDED.refundLater }, payment: { entity: RECORDED.captured } });
+    const body = WEBHOOK.refunded.replace('refund.processed', name);
     expect(parseWebhook(body, sign(body))).toEqual({
       type: 'refund',
-      paymentId: 'pay_Recorded000004',
-      refundId: 'rfnd_Recorded000001',
+      paymentId: 'pay_Recorded000007',
+      refundId: 'rfnd_Recorded000002',
       status,
     });
   });
@@ -539,14 +532,14 @@ describe('parseWebhook', () => {
   it.each(['payment.authorized', 'payment.captured', 'refund.created', 'order.notification.delivered'])(
     'ignores %s',
     (name) => {
-      const body = event(name, { payment: { entity: RECORDED.captured } });
+      const body = WEBHOOK.paid.replace('order.paid', name);
       expect(parseWebhook(body, sign(body))).toEqual({ type: 'ignored' });
       expect(logged.error).not.toHaveBeenCalled();
     },
   );
 
   it('ignores, and logs, an event it acts on but cannot read', () => {
-    const body = event('order.paid', { payment: { entity: { id: 'pay_Recorded000001' } }, order });
+    const body = WEBHOOK.paid.replace('"amount":39900', '"amount":"39900"');
     expect(parseWebhook(body, sign(body))).toEqual({ type: 'ignored' });
     expect(logged.error).toHaveBeenCalledWith('payment gateway event not understood', { event: 'order.paid' });
     logged.error.mockClear();
