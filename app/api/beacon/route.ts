@@ -6,6 +6,7 @@ import { settleCompletion } from '@/lib/data/completion';
 import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { videoDone } from '@/lib/domain/completion';
+import { openOn } from '@/lib/domain/membership';
 import { acceptFocusBeacon, acceptVideoBeacon, mergeRanges, type Range } from '@/lib/domain/ranges';
 import { AppError } from '@/lib/errors';
 import { log } from '@/lib/log';
@@ -103,7 +104,7 @@ async function video(viewer: Viewer, beacon: Extract<Parsed, { kind: 'video' }>)
       offeringId: lesson.offeringId,
       studentId: viewer.id,
       status: 'active',
-      $or: [{ accessUntil: null }, { accessUntil: { $gt: new Date() } }],
+      ...openOn(new Date()),
     }),
     Offering.exists({ _id: lesson.offeringId, status: { $ne: 'draft' } }),
   ]);

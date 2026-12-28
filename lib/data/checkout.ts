@@ -7,6 +7,7 @@ import { getViewer } from '@/lib/auth/session';
 import { roomFor } from '@/lib/data/enrolment';
 import { getStoreState } from '@/lib/data/platform-settings';
 import { db } from '@/lib/db';
+import { openOn } from '@/lib/domain/membership';
 import { splitSale } from '@/lib/domain/money';
 import { accessFrom, opensAt } from '@/lib/domain/store';
 import { cleanLoginId } from '@/lib/domain/student-id';
@@ -67,7 +68,7 @@ export async function pageOnSale(slug: string): Promise<OnSale | null> {
 export type Refusal = 'ended' | 'owned' | 'full';
 export async function refusalFor(page: OnSale, learnerId: string, now: Date): Promise<Refusal | null> {
   if (page.access.kind === 'until' && page.access.until < istDayKey(now)) return 'ended';
-  const open = { $or: [{ accessUntil: null }, { accessUntil: { $gt: now } }] };
+  const open = openOn(now);
   const theirs =
     page.item === 'course'
       ? await Enrollment.exists({ offeringId: page.offeringId, studentId: learnerId, status: 'active', ...open })

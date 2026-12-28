@@ -139,7 +139,7 @@ Every collection is tenant-owned through `tenantScoped` (M19 §5.5).
 
 | Field | Type | Default | Limits and meaning |
 |---|---|---|---|
-| `givenTo` | `{ everyone: Boolean, groupIds: [ObjectId] ≤ 20, batchIds: [ObjectId] ≤ 20 }` | all empty | a standalone test only. Everyone means every active member with the Student role. `batchIds` waits for M23. Chosen people are `testgrants` |
+| `givenTo` | `{ everyone: Boolean, groupIds: [ObjectId] ≤ 20, batchIds: [ObjectId] ≤ 20 }` | all empty | a standalone test only. Everyone means every active member with the Student role. `batchIds`: M23 §8.5. Chosen people are `testgrants` |
 | `helperIds` | [ObjectId] ≤ 50 | `[]` | TST-03 |
 | `corrections` | [{ `_id`, `itemId`, `kind`: `answer` \| `full` \| `leave_out`, `answer`, `blanks`, `pairs`, `accept`: [ObjectId], `reason` ≤ 300, `by`, `at` }] ≤ 50 | `[]` | `itemId` is the test's question, or the bank's for a drawn one; one for each question. For `answer`, the new key in the same fields a question has; `accept`, the options of a single choice that are right besides `answer.optionId` |
 | `chances` | [{ `_id`, `userIds` ≤ 200, `groupIds` ≤ 10, `opensAt`, `closesAt`, `reason` ≤ 300, `by`, `at` }] ≤ 50 | `[]` | TST-06 |
@@ -148,7 +148,7 @@ Every collection is tenant-owned through `tenantScoped` (M19 §5.5).
 
 `ASSESSMENT_LIMITS.items` becomes 200, with `ASSESSMENT_LIMITS.bytes` = 12,000,000: adding a question that would take the document past it is refused, "This test has become too long to keep. Shorten a question, or split the test." (measured with `calculateObjectSize` of the `bson` that Mongoose already uses). `maxMarks` leaves out what a correction left out.
 
-Indexes added: `{ workspaceId: 1, 'givenTo.everyone': 1, closesAt: -1 }` partial on `true`; `{ workspaceId: 1, 'givenTo.groupIds': 1, closesAt: -1 }`; `{ workspaceId: 1, helperIds: 1, closesAt: -1 }`; `{ workspaceId: 1, offeringId: 1, closesAt: -1 }` (every standalone test, for `tests.manage`).
+Indexes added: `{ workspaceId: 1, 'givenTo.everyone': 1, closesAt: -1 }` (partial on `true` until M23, which found that a student's list then read no index); `{ workspaceId: 1, 'givenTo.groupIds': 1, closesAt: -1 }`; `{ workspaceId: 1, helperIds: 1, closesAt: -1 }`; `{ workspaceId: 1, offeringId: 1, closesAt: -1 }` (every standalone test, for `tests.manage`).
 
 ### 5.2 `papers` (new, `lib/models/paper.ts`)
 

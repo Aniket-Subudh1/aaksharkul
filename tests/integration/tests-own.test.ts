@@ -263,7 +263,7 @@ describe('giving a test (TST-02)', () => {
         'userIds[]': [userIdOf(ravi), userIdOf(viaLink)],
         names: `${meera.email}\n`,
       }),
-    ).toEqual({ ok: true, data: { everyone: false, groups: 1, people: 3 } });
+    ).toEqual({ ok: true, data: { everyone: false, groups: 1, batches: 0, people: 3 } });
     const given = async () =>
       (await TestGrant.find({ assessmentId: test._id }, { userId: 1, by: 1, linkId: 1 }).lean()).map((g) => ({
         who: String(g.userId),
@@ -288,7 +288,7 @@ describe('giving a test (TST-02)', () => {
 
     // Ravi is left out: his grant goes. Everyone: no group and nobody by name is kept.
     expect(await giveTest({ assessmentId: aid, to: 'chosen', 'userIds[]': [userIdOf(meera)] })).toMatchObject({
-      data: { everyone: false, groups: 0, people: 1 },
+      data: { everyone: false, groups: 0, batches: 0, people: 1 },
     });
     expect((await given()).map((g) => g.who).sort()).toEqual([String(meera._id), String(viaLink._id)].sort());
     expect(await giveTest({ assessmentId: aid, to: 'everyone' })).toMatchObject({
@@ -302,20 +302,20 @@ describe('giving a test (TST-02)', () => {
     const log = await AuditLog.find({ entityId: test._id, action: 'test.given' }).sort({ at: 1 }).lean();
     expect(log.map((row) => [row.before, row.after])).toEqual([
       [
-        { everyone: false, groups: 0, people: 0 },
-        { everyone: false, groups: 1, people: 3 },
+        { everyone: false, groups: 0, batches: 0, people: 0 },
+        { everyone: false, groups: 1, batches: 0, people: 3 },
       ],
       [
-        { everyone: false, groups: 1, people: 2 },
-        { everyone: false, groups: 0, people: 1 },
+        { everyone: false, groups: 1, batches: 0, people: 2 },
+        { everyone: false, groups: 0, batches: 0, people: 1 },
       ],
       [
-        { everyone: false, groups: 0, people: 1 },
-        { everyone: true, groups: 0, people: 0 },
+        { everyone: false, groups: 0, batches: 0, people: 1 },
+        { everyone: true, groups: 0, batches: 0, people: 0 },
       ],
       [
-        { everyone: true, groups: 0, people: 0 },
-        { everyone: false, groups: 0, people: 0 },
+        { everyone: true, groups: 0, batches: 0, people: 0 },
+        { everyone: false, groups: 0, batches: 0, people: 0 },
       ],
     ]);
   });

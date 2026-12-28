@@ -1392,8 +1392,14 @@ describe('someone taken out of a test at the edge', () => {
     const [mine, other, bySeries, byChance] = [await group(), await group(), await group(), await group()];
     const named = await makeUser();
     const chance = { groupIds: [byChance], opensAt: soon(60), closesAt: soon(120), reason: '', by: newId() };
+    const [batch, seriesBatch, otherBatch] = [await makeOffering(), await makeOffering(), await makeOffering()];
+    const learnsIn = async (offeringId: Types.ObjectId, over = {}) => {
+      const person = await makeUser();
+      await Enrollment.create({ offeringId, studentId: person._id, ...over });
+      return person;
+    };
     const { aid } = await standalone([choice('One')], {
-      givenTo: { everyone: false, groupIds: [mine] },
+      givenTo: { everyone: false, groupIds: [mine], batchIds: [batch._id] },
       chances: [{ ...chance, _id: newId(), userIds: [named._id], at: new Date() }],
     });
     const people = {
@@ -1410,6 +1416,14 @@ describe('someone taken out of a test at the edge', () => {
       over: await inGroups([mine]),
       guest: await makeUser({ candidate: true }),
       staff: await makeUser({ presets: ['teacher'] }),
+      // M23 (INS-05): by a batch, while they learn in it and what they paid for is open.
+      batch: await learnsIn(batch._id),
+      seriesBatch: await learnsIn(seriesBatch._id, { accessUntil: soon(60) }),
+      otherBatch: await learnsIn(otherBatch._id),
+      dropped: await learnsIn(batch._id, { status: 'dropped' }),
+      paidOver: await learnsIn(batch._id, { accessUntil: soon(-1) }),
+      grantOver: await makeUser(),
+      seriesGrantOver: await makeUser(),
     };
     await Membership.updateOne({ userId: people.suspended._id }, { $set: { status: 'suspended' } });
     await Membership.updateOne({ userId: people.over._id }, { $set: { endsAt: soon(-1) } });
@@ -1418,12 +1432,15 @@ describe('someone taken out of a test at the edge', () => {
       ...given,
       title: 'Mocks',
       testIds: [aid],
-      givenTo: { everyone: false, groupIds: [bySeries] },
+      givenTo: { everyone: false, groupIds: [bySeries], batchIds: [seriesBatch._id] },
     });
     await TestGrant.create({ assessmentId: aid, userId: people.granted._id, by: newId(), grantedAt: new Date() });
     await TestGrant.create({ assessmentId: aid, userId: people.suspended._id, by: newId(), grantedAt: new Date() });
     const inSeries = { seriesId: series._id, by: newId(), grantedAt: new Date() };
     await TestGrant.create({ ...inSeries, userId: people.seriesGranted._id });
+    const bought = { orderId: newId(), grantedAt: soon(-60), accessUntil: soon(-1) };
+    await TestGrant.create({ ...bought, assessmentId: aid, userId: people.grantOver._id });
+    await TestGrant.create({ ...bought, seriesId: series._id, userId: people.seriesGrantOver._id });
 
     // One by one, as a start asks, and all at once, as the job does.
     const compared = async () => {
@@ -1441,10 +1458,14 @@ describe('someone taken out of a test at the edge', () => {
       expect(all).toEqual(asked);
       return all;
     };
-    const chosen = ['grouped', 'candidate', 'granted', 'series', 'seriesGranted', 'named', 'chanceGroup'];
+    const chosen = [
+      ...['grouped', 'candidate', 'granted', 'series', 'seriesGranted', 'named', 'chanceGroup'],
+      ...['batch', 'seriesBatch'],
+    ];
     expect(await compared()).toEqual(chosen);
     await Assessment.updateOne({ _id: aid }, { $set: { 'givenTo.everyone': true } });
-    expect((await compared()).toSorted()).toEqual([...chosen, 'elsewhere', 'nobody'].toSorted());
+    const students = ['elsewhere', 'nobody', 'otherBatch', 'dropped', 'paidOver', 'grantOver', 'seriesGrantOver'];
+    expect((await compared()).toSorted()).toEqual([...chosen, ...students].toSorted());
   });
 
   it('is told to the room when the test is given to fewer people', async () => {

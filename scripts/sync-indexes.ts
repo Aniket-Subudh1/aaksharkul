@@ -96,6 +96,8 @@ const retired: Readonly<Record<string, readonly string[]>> = {
   BankItem: ['courseId_1_createdAt_-1', 'ownerId_1_createdAt_-1'],
   // M20b: a grant is for a test or for a series, so its unique index counts only the grants of a test.
   TestGrant: ['assessmentId_1_userId_1'],
+  // M23: partial, it kept a student's list of tests off every index (`…_all` took its place).
+  Assessment: ['workspaceId_1_givenTo.everyone_1_closesAt_-1'],
 };
 const models = [
   Workspace,

@@ -5,18 +5,15 @@ import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { can, requireSeries } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
-import { assertHandRoom } from '@/lib/data/hand-limit';
-import { nameGrants, studentsNamed } from '@/lib/data/test-people';
+import { givenCounts, nameGrants, whomToGive } from '@/lib/data/test-people';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
-import { Group } from '@/lib/models/group';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
 import { queueSeriesSummary, queueTakenOut } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
 import { AddToSeries, GiveSeries, SaveSeries, SERIES_LIMITS, SeriesRef, TakeFromSeries } from '@/lib/schemas/series';
-import { TEST_LIMITS } from '@/lib/schemas/tests';
 import { workspaceInScope } from '@/lib/tenancy';
 
 const DAY = 86_400_000;
@@ -139,44 +136,22 @@ export const takeFromSeries = action(
   },
 );
 
-// Who takes a series, and so every test of it: every student of the workspace, or the groups and people chosen.
-// Groups and people are this workspace's, found by the query and never taken from the form's word. The series' own
-// line and the grants by name are written together.
+// Who takes a series, and so every test of it: every student of the workspace, or the groups, batches and people chosen
+// (`whomToGive`). The series' own line and the grants by name are written together.
 export const giveSeries = action({ input: GiveSeries, can: 'member', module: 'tests' }, async (input, viewer) => {
   const series = await seriesOf(viewer, input.seriesId);
-  const chosen = input.to === 'chosen';
-  const groupIds = chosen ? input['groupIds[]'] : [];
-  if (groupIds.length > 0 && (await Group.countDocuments({ _id: { $in: groupIds } })) !== groupIds.length) {
-    throw new AppError('VALIDATION', 'Choose groups of this workspace.', {
-      'groupIds[]': ['Choose groups of this workspace.'],
-    });
-  }
-  const people = chosen ? await studentsNamed(input['userIds[]'], input.names) : [];
-  if (people.length > TEST_LIMITS.named) {
-    const message = `Name at most ${TEST_LIMITS.named} people, or give it to a group.`;
-    throw new AppError('VALIDATION', message, { names: [message] });
-  }
-  // M21 (STO-19): someone given a test by name counts as added by hand.
-  await assertHandRoom(people);
-  const after = { everyone: input.to === 'everyone', groups: groupIds.length, people: people.length };
+  const { people, ...givenTo } = await whomToGive(viewer, input, series.givenTo);
+  const after = givenCounts(givenTo, people.length);
   await mongoose.connection.transaction(async (session) => {
     const before = await nameGrants({ seriesId: series._id }, people, viewer.id, new Date(), session);
-    await TestSeries.updateOne(
-      { _id: series._id },
-      { $set: { 'givenTo.everyone': after.everyone, 'givenTo.groupIds': groupIds } },
-      { session },
-    );
+    await TestSeries.updateOne({ _id: series._id }, { $set: { givenTo } }, { session });
     await writeAudit(
       {
         actorId: viewer.id,
         action: 'series.given',
         entity: 'series',
         entityId: String(series._id),
-        before: {
-          everyone: Boolean(series.givenTo?.everyone),
-          groups: series.givenTo?.groupIds?.length ?? 0,
-          people: before,
-        },
+        before: givenCounts(series.givenTo, before),
         after,
       },
       session,

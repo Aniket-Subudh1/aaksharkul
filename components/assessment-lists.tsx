@@ -7,11 +7,12 @@ import { DataTable } from '@/components/data-table';
 import { RowMenu, type RowMenuItem } from '@/components/row-menu';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import type { AssessmentList, AssessmentSummary, DisplayState, MyAttempts } from '@/lib/data/assessments';
+import type { AssessmentSummary, DisplayState, MyAttempts } from '@/lib/data/assessments';
+import { assessmentPath } from '@/lib/domain/test-links';
 import { formatDateTime, formatDue, formatDuration, MODE_LABEL, statusTone } from '@/lib/format';
 import { pageSize } from '@/lib/schemas/common';
 
-type Row = Extract<AssessmentList, { view: 'student' }>['rows'][number];
+type Row = AssessmentSummary & { mine: MyAttempts; own?: boolean };
 
 export const STATE_LABEL: Record<DisplayState, string> = {
   draft: 'Draft',
@@ -60,7 +61,7 @@ export function Due({ row, now }: { row: AssessmentSummary; now: Date }) {
 
 // T5, T7: a student's assessments (or records, or the standalone tests they may take) with their own status, and marks once results are published.
 export function StudentList({
-  base,
+  offeringId,
   rows,
   total,
   page,
@@ -68,8 +69,8 @@ export function StudentList({
   path,
   empty,
 }: {
-  // Where the rows link: a course's Assessments tab, or Tests (M04b).
-  base: string;
+  // The course whose Assessments tab this is; null for Tests (M04b), where every test is on its own.
+  offeringId: string | null;
   rows: Row[];
   total: number;
   page: number;
@@ -78,6 +79,7 @@ export function StudentList({
   empty: string;
 }) {
   const now = new Date();
+  const pageOf = (row: Row) => assessmentPath(row.own ? null : offeringId, row.id);
   // On a phone each row is a card of two lines: the test and its button, then when it is due and how you stand, with
   // your marks once they are out. Its kind, time and marks are on its own page.
   return (
@@ -89,7 +91,7 @@ export function StudentList({
           header: 'Assessment',
           cell: (row: Row) => (
             <span className="grid min-w-48 gap-1">
-              <Link href={`${base}/${row.id}`} className="inline-flex min-h-6 items-center font-medium hover:underline">
+              <Link href={pageOf(row)} className="inline-flex min-h-6 items-center font-medium hover:underline">
                 {row.title}
               </Link>
               <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs max-sm:hidden">
@@ -135,7 +137,7 @@ export function StudentList({
           className: 'w-24 max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-self-end',
           cell: (row: Row) => (
             <Button asChild variant="outline" size="sm">
-              <Link href={`${base}/${row.id}`}>
+              <Link href={pageOf(row)}>
                 {row.mine.counted !== null ? 'See marks' : row.mine.status === 'in_progress' ? 'Continue' : 'Open'}
               </Link>
             </Button>

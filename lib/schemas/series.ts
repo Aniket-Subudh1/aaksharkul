@@ -49,6 +49,7 @@ export const GiveSeries = z.object({
   seriesId: objectId,
   to: z.enum(SERIES_GIVEN_TO, 'Choose who takes it.'),
   'groupIds[]': ids(ASSESSMENT_LIMITS.givenGroups, `Choose at most ${ASSESSMENT_LIMITS.givenGroups} groups.`),
+  'batchIds[]': ids(ASSESSMENT_LIMITS.givenBatches, `Choose at most ${ASSESSMENT_LIMITS.givenBatches}.`),
   'userIds[]': ids(TEST_LIMITS.named, `Choose at most ${TEST_LIMITS.named} people, or use a group.`),
   names: pasted(TEST_LIMITS.named),
 });

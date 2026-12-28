@@ -209,7 +209,7 @@ Indexes: `{ offeringId: 1, _id: -1 }` (the People page's latest); `{ expiresAt: 
 
 - `livesessions.soonNotifiedAt` and `assessments.openNotifiedAt` (Date, null): when the students were told; cleared when the start or the opening moves. Indexes `{ status: 1, scheduledStart: 1 }` and `{ status: 1, opensAt: 1 }`: the check of §8.7 reads every workspace.
 - `notifications.kind` gains `live.soon`, `test.open` and `students.added`.
-- `assessments` gain the index `{ workspaceId: 1, 'givenTo.batchIds': 1, closesAt: -1 }`, `testseries` `{ workspaceId: 1, 'givenTo.batchIds': 1 }`; at most 20 batches each (`ASSESSMENT_LIMITS.givenBatches`).
+- `assessments` gain the index `{ workspaceId: 1, 'givenTo.batchIds': 1, closesAt: -1 }`, `testseries` `{ workspaceId: 1, 'givenTo.batchIds': 1 }`; at most 20 batches each (`ASSESSMENT_LIMITS.givenBatches`). The index on `givenTo.everyone` is no longer partial (`…_all`): a student's list asks for everyone, their groups, their batches and their chances in one "or", and MongoDB reads no index for it when one part has only a partial one. In a workspace of 10,000 separate tests it read all of them for each student's page; now it reads those that are theirs.
 - `lib/schemas/structure.ts`: `MAX_ENROLLMENTS` (1,000) and `MAX_RUN_STUDENTS` (50,000), §10.1.
 
 ## 6. Permissions and modules
@@ -236,7 +236,7 @@ Without `batches`, a course keeps its one open run (M20); invites and reminders 
 | Change a batch's teachers | `courses.manage` within scope (M19 §6.4) |
 | Copy lessons into a batch | teaching or assisting the target run, or `courses.manage` within scope; and reading the source run's lessons as staff (teach, run, assist or oversee) |
 | Invite, join link, add students from another batch | `batches.manage` within scope, or teaching the run; the source run must be reachable |
-| Give a test or a series to a batch | `tests.manage`, or its maker, for a batch within reach; results as M20b §6 |
+| Give a test or a series to a batch | whoever manages the test or the series (its maker, `tests.manage`), for a batch they teach or assist in, or that `tests.manage`, `batches.manage`, `courses.manage` or `courses.view` reaches in their scope. A batch it was given to already may stay, whoever gave it; results as M20b §6 |
 | Choose which batch the course page sells | `store.manage`, unscoped, by someone who leads the batch (M21's `sellableFor`) |
 | See a person in **People**, their panel | `members.view`, for the people in reach (below) |
 | Send a reset link, give a new PIN | `members.reset`, for someone in reach whose roles give nothing (a student), or no more than one's own (M19 `covers`) |
@@ -383,6 +383,27 @@ The sheet is read in the browser, as before (`readPeopleSheet`), and only its pe
 
 A lesson's file is authorized by the lessons that hold it, in the viewer's workspace, not by the run its key names (`lessonWith`): for whoever teaches, assists in, runs or oversees any of their runs; for a student of a run that is not a draft, where such a lesson is published and, but for its picture, the access they paid for still runs. Every lesson that holds a file names it alike, so the name comes from any of them. Each look is on an index: a frame is found by its video's key (`videoKeysOf`), and a PDF first as a lesson's file, then as a note, because MongoDB uses neither index when asked for both at once. The key's workspace must be the viewer's (M19). The 302 and `Cache-Control` are unchanged.
 
+### 8.5 A test or a series for batches — `lib/auth/access.ts`, `lib/data/{members,test-people,assessments,series}.ts`
+
+**Whom a batch means:** whoever has an active enrolment in the run while what they paid for is open (`openOn`, `lib/domain/membership.ts`), and is an active member here. So whoever joins later has its tests from then on, and whoever leaves, or whose time is over, loses those not begun; what they began or handed in stays theirs to see. One rule in three shapes:
+
+| Asked for | By |
+|---|---|
+| one person, on a test's or a series' page, at a start | `reachedBy` (inside `assessmentAccess` and `seriesAccess`); the enrolments are read once a request (`enrolments`, `learnsIn`) and only when the test names a batch |
+| one person's lists: Tests, Series, Home, the menu, the student app | `givenToViewer`: the clauses of an "or" |
+| many people, in the worker | `takersOf` (everyone it is given to, 500 at a time: notices, the evening e-mail, a series' standings) and `takersAmong` (of these people, who may take it: the rooms at the edge) |
+
+A test holds these for its own line and for every published series that holds it. Second chances stay for groups and people.
+
+| Function | Input | Does | Access · audit |
+|---|---|---|---|
+| `giveTest`, `giveSeries` (M20b, changed) | `batchIds[]`, at most 20, beside the groups and the people | `whomToGive` checks all of them, once for both actions. Refused: "Choose only a batch you look after." Where `batches` is off the form does not ask, and the batches it has stay until it is given to everyone or to nobody. Answers `{ everyone, groups, batches, people }` | §6.2; `test.given` and `series.given` count `batches` too |
+| `whoTakes`, `whoTakesSeries` (M20b, changed) | — | also `batches: { id, name }[]`; `students` counts each student once, over groups, batches and names, in the database | as M20b |
+| `listTests`, `listSeries` (M20b, changed) | — | `batches`, how many, on the rows of whoever runs them | as M20b |
+| `listOfferingAssessments` (changed; J8) | — | a run's list holds its own assessments and the separate tests given to it, by date, `own` telling the second, whose page is under `/tests`. Staff see no colleague's draft among them, and a test they neither run nor help with has no `counts` and no link. `series`: the published series given to the run that the viewer may open. Records never mix in; with `tests` off, or for a student whose time is over, the run's own alone | as M20 |
+
+A refund (M21) now tells the edge rooms, as leaving a batch does: whoever was refunded may hold a ticket that starts the test.
+
 ### 8.7 Jobs — `lib/queue.ts`, `lib/schemas/jobs.ts`, `worker/jobs/compute.ts`, `worker/jobs/mail.ts`
 
 | Job | Queue | Payload | Id | Does |
@@ -394,6 +415,7 @@ A lesson's file is authorized by the lessons that hold it, in the viewer's works
 | `reminderDigest` (scheduler, `0 7 * * *` IST, one job per workspace with `live` or `assessments` on) | compute | `{ workspaceId, day }` | `digest-<ws>-<day>` | finds the day's scheduled classes and tests opening or closing that day (indexes `{ offeringId, scheduledStart }`, `{ status, closesAt }`, plus `{ offeringId, opensAt }` added by §5) grouped by run; one `runNotice` per run with `email` |
 | `releaseFiles` | compute | `{ workspaceId, keys ≤ 20 }` | `release-<ws>-<uuid>-<ms>` | §10.2: deletes what no lesson of the workspace holds; a video's packages go by M22's `media/deletePackage`, which asks the same (M22 §8) |
 | `seriesSummary` (M20b, changed) | compute | as M20b | `series-<seriesId>` | reads the students of the batches it is given to; streams the counted attempts; writes 1,000 rows at a time, so 50,000 students stay inside one job's memory |
+| `testStats` (M04b, changed) | compute | as M04b | `stats-<assessmentId>` | the same results for 50,000 answer sheets: it reads them 500 at a time from the highest total down, keeps of each question only who got it right and what was picked wrong (`itemAnalysis`), and writes the places 1,000 at a time |
 
 `worker/index.ts` registers `reminderDigest`. The worker's wrapper skips a job whose module is off (02 §11). `notify()` (`lib/data/notify.ts:6`, `KEEP_MS` 90 days) keeps `live.soon` and `test.open` for 7 days (§12.3).
 
@@ -465,7 +487,9 @@ Why a delay of 10 minutes before the check: a copy reads the source's lessons, t
 
 ### 10.5 Places in a series
 
-M20b §10.4, unchanged: `lib/domain/series.ts`. `rankAll` (`lib/domain/results.ts`) sorts once instead of comparing everyone with everyone, for 50,000 students (§12.1, §15.4).
+M20b §10.4, unchanged: `lib/domain/series.ts`. `rankAll` (`lib/domain/results.ts`) sorts once instead of comparing everyone with everyone.
+
+Measured on the development laptop with its own database (T7): the standings of a series of 5 tests given to a batch of 50,000 take 2.9 s and at most 0.3 GB more memory, and all 50,000 places equal those of the plain rule (everyone above, plus one). The results of one test of 90 questions with 50,000 answer sheets take 12 s and 0.35 GB more, and never hold the worker up for more than 0.1 s; before, 30,000 sheets took 1.3 GB and held it up for 3 s.
 
 ### 10.6 Reminders — `lib/domain/reminders.ts`
 
@@ -519,6 +543,8 @@ M20b §10.4, unchanged: `lib/domain/series.ts`. `rankAll` (`lib/domain/results.t
 | Batches page | 1 count + 1 page of runs (`{ status, startsOn, _id }` or `{ courseId, startsOn, _id }`) + 1 `$group` of active enrolment counts for the 25 runs (`{ workspaceId, offeringId, status, _id }`) |
 | People tab, over 1,000 students | 1 page of enrolments, 1 `$in` of its memberships and 5 counts read from indexes alone; search: 1 text search (≤ 2,000) + 1 `$in` on enrolments |
 | Copy lessons | 2 run reads + 1 lesson read (≤ 300) + 2 counts + 1 insert, 1 update, 1 audit, and 1 insert for each quiz (transaction) |
+| Tests, Home and the menu, for a student | 1 read of their enrolments (shared by the page), 1 of their grants, 1 of their attempts, 1 of their series; then the tests, by the indexes of `givenTo` and `chances` |
+| Who takes a test, for its maker | the names of its groups, batches and people, and 1 count in the database: 0.04 s for 50,000 |
 | File request | 2 lesson reads on a key index (3 for a PDF) + the reach check; for a student 1 more |
 
 Load bar unchanged (02 §15.2): 300 requests a second with p95 under 800 ms, now with a 20,000-student batch in the load database (§15.4).
@@ -573,7 +599,7 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 - **Media:** a copy made with `transcode: 'pending'` becomes ready when the job finishes.
 - **Invites:** a list of 1,200 is added in 3 groups; counts add up; an ended, locked or full batch, the free limit and the `invite-ws` limit refuse before anyone is written to; the same list again adds nobody (`already`); a job that fails half way, or runs twice at once, adds and tells nobody twice.
 - **Large runs:** with 20,000 enrolments, `listRoster` reads 25 rows; `tellStudents` no longer reads the roster in the action; finalize writes 20,000 rows in 20 transactions and, interrupted after 7, resumes without counting engagement twice.
-- **Tests for a batch:** given to batch B, its students may take it and those of another batch may not; leaving the batch before starting ends it; a series for two batches ranks both together.
+- **Tests for a batch:** given to batch B, its students may take it and those of another batch may not; leaving the batch before starting ends it; a series for two batches ranks both together, someone in both once; one by one (`assessmentAccess`) and all at once (`takersAmong`) give the same people (`batch-tests.test.ts`, `sittings.test.ts`).
 - **Two languages:** the paper carries both, the key is one, and the marks are the same whichever was read; a question without a second text shows its first.
 - **Reminders:** a class moved after scheduling replaces its reminder job; the digest sends one e-mail per learner per batch with items and none to a learner whose `reminderEmails` is false; the stop token turns it off and on.
 

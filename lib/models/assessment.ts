@@ -396,9 +396,11 @@ assessmentSchema.index({ 'results.release': 1, status: 1, closesAt: 1 });
 assessmentSchema.index({ 'proctoring.camera': 1, snapshotsDeletedAt: 1, resultsPublishedAt: 1 });
 // M20b (TST-02, TST-03): the tests a student may take without a link, by what gave them, and a helper's tests; then
 // every standalone test of the workspace (`offeringId` null), for whoever has `tests.manage`. The latest closing first.
+// A student's list asks for the first ones and the chances at once, in one "or", which reads no index at all when one of
+// its parts has only a partial one.
 assessmentSchema.index(
   { workspaceId: 1, 'givenTo.everyone': 1, closesAt: -1 },
-  { partialFilterExpression: { 'givenTo.everyone': true } },
+  { name: 'workspaceId_1_givenTo.everyone_1_closesAt_-1_all' },
 );
 assessmentSchema.index({ workspaceId: 1, 'givenTo.groupIds': 1, closesAt: -1 });
 assessmentSchema.index({ workspaceId: 1, 'givenTo.batchIds': 1, closesAt: -1 });

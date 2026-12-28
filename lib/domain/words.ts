@@ -5,6 +5,8 @@ import type { WorkspaceKind } from '@/lib/schemas/modules';
 export type Words = {
   // A run of a course, in a sentence: "This course already has 200 assessments."
   run: string;
+  // More than one: "2 batches".
+  runs: string;
   teacher: string;
   teachers: string;
   // The menu item and the title of the page of people.
@@ -15,6 +17,7 @@ export type Words = {
 const WORDS: Record<WorkspaceKind, Words> = {
   individual: {
     run: 'course',
+    runs: 'courses',
     teacher: 'teacher',
     teachers: 'Teachers',
     peoplePage: 'Students',
@@ -22,6 +25,7 @@ const WORDS: Record<WorkspaceKind, Words> = {
   },
   institute: {
     run: 'batch',
+    runs: 'batches',
     teacher: 'teacher',
     teachers: 'Teachers',
     peoplePage: 'People',
@@ -29,6 +33,7 @@ const WORDS: Record<WorkspaceKind, Words> = {
   },
   university: {
     run: 'class',
+    runs: 'classes',
     teacher: 'faculty',
     teachers: 'Faculty',
     peoplePage: 'People',

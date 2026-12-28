@@ -49,7 +49,7 @@ import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
-import { mailQueue, queueFulfil, queueInvoice, queueRefund } from '@/lib/queue';
+import { mailQueue, queueFulfil, queueInvoice, queueRefund, queueTakenOut } from '@/lib/queue';
 import type { Refunder, SaleItem, StateCode } from '@/lib/schemas/store';
 import { acrossWorkspaces, withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
@@ -627,6 +627,7 @@ export async function refundOrder(
   });
   if (!started) throw new AppError('CONFLICT', 'A refund of this order has already started.');
   await queueRefund(orderId);
+  await queueTakenOut({ userIds: [String(order.learnerId)] });
   // The page's rating may have changed with the buyer's review.
   await expireTags([
     cacheTags.listing(String(order.listingId)),

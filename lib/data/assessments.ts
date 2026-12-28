@@ -9,8 +9,9 @@ import {
   enrolledOfferingIds,
   instructs,
   leads,
+  learnsIn,
   offeringAccess,
-  reachedBy,
+  givenToViewer,
 } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
 import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
@@ -38,6 +39,7 @@ import { asPerson } from '@/lib/data/members';
 import { queuePack, queuePublished, queueTestGiven } from '@/lib/queue';
 import { db } from '@/lib/db';
 import { rubricTotal } from '@/lib/domain/grading';
+import { openOn } from '@/lib/domain/membership';
 import { AppError } from '@/lib/errors';
 import { aiConfigured } from '@/lib/integrations/ai';
 import { hasEdge } from '@/lib/integrations/edge';
@@ -218,15 +220,24 @@ export type MyAttempts = {
 
 type HandInCounts = { handedIn: number; toGrade: number };
 
+// M23 (INS-05): `own` is a test on its own, given to the run's students: its page is among the tests, not under the
+// course. `edits`: whether the viewer may change it. `counts` are of everyone who takes it, and null for a test on its
+// own that the viewer neither runs nor helps with, whose page is not theirs to open. `series`: those given to the run.
 export type AssessmentList =
   | {
       view: 'teacher';
       canTeach: boolean;
-      rows: (AssessmentSummary & HandInCounts)[];
+      rows: (AssessmentSummary & { own: boolean; edits: boolean; counts: HandInCounts | null })[];
       total: number;
       enrolled: number;
+      series: { id: string; title: string }[];
     }
-  | { view: 'student'; rows: (AssessmentSummary & { mine: MyAttempts })[]; total: number };
+  | {
+      view: 'student';
+      rows: (AssessmentSummary & { own: boolean; mine: MyAttempts })[];
+      total: number;
+      series: { id: string; title: string }[];
+    };
 
 // `whose: 'mine'` narrows the Tests page of someone who sees every test to their own (M20b).
 export type AssessmentListFilter = {
@@ -238,7 +249,9 @@ export type AssessmentListFilter = {
 };
 
 // T3: students see what is published, with their own attempts; whoever teaches or oversees sees every assessment with
-// how many students handed in and how many hand-ins wait for marks (one $group over the page's ids).
+// how many students handed in and how many hand-ins wait for marks (one $group over the page's ids). M23 (J8): the
+// tests on their own that are given to this run stand among them, but for a colleague's draft, and the published series
+// given to it that the viewer may open come beside; a learner whose paid time here is over has neither.
 export async function listOfferingAssessments(
   offeringId: string,
   filter: AssessmentListFilter,
@@ -250,31 +263,85 @@ export async function listOfferingAssessments(
   const now = new Date();
   const learn = access === 'learn';
   const q = filter.q?.trim();
+  if (learn && filter.state === 'draft') return { view: 'student', rows: [], total: 0, series: [] };
   // An aggregation (for the question count) does not cast ids, so the offering id is an ObjectId here.
+  const run = new Types.ObjectId(offeringId);
+  const staff = new Types.ObjectId(viewer.staffId);
+  const everyTest = viewer.permissions.has('tests.manage');
+  const given =
+    !filter.records &&
+    viewerHas(viewer, 'tests') &&
+    (!learn || (await learnsIn(viewer.id)).some((id) => id.equals(run)));
+  const theirs = { $or: [{ ownerIds: staff }, { helperIds: staff }] };
   const query: QueryFilter<AssessmentDoc> = {
-    offeringId: new Types.ObjectId(offeringId),
     ...(filter.records ? { mode: { $in: RECORD_MODES } } : filter.mode ? { mode: filter.mode } : {}),
     ...(q ? { title: { $regex: escapeRegex(q), $options: 'i' } } : {}),
-    ...stateFilter(filter.state, now),
+    $and: [
+      learn && !filter.state ? { status: { $ne: 'draft' } } : stateFilter(filter.state, now),
+      given
+        ? {
+            $or: [
+              { offeringId: run },
+              {
+                offeringId: null,
+                'givenTo.batchIds': run,
+                ...(learn || everyTest ? {} : { $or: [{ status: { $ne: 'draft' } }, theirs] }),
+              },
+            ],
+          }
+        : { offeringId: run },
+    ],
   };
-  if (learn) query.status = filter.state ? query.status : { $ne: 'draft' };
-  if (learn && query.status === 'draft') return { view: 'student', rows: [], total: 0 };
-  const [docs, total] = await Promise.all([
-    Assessment.aggregate<SummaryRow>([
+  const [docs, total, series] = await Promise.all([
+    Assessment.aggregate<SummaryRow & Pick<AssessmentDoc, 'offeringId' | 'ownerIds' | 'helperIds'>>([
       { $match: query },
       { $sort: { closesAt: -1, _id: -1 } },
       { $skip: (page - 1) * pageSize },
       { $limit: pageSize },
-      { $project: SUMMARY },
+      { $project: { ...SUMMARY, offeringId: 1, ownerIds: 1, helperIds: 1 } },
     ]),
     Assessment.countDocuments(query),
+    given ? seriesOfRun(viewer, run, learn) : [],
   ]);
-  if (learn) return { view: 'student', total, rows: await withMyAttempts(docs, viewer.id, now) };
-  const [rows, enrolled] = await Promise.all([
-    withHandIns(docs, now),
+  const onTheirOwn = new Set(docs.filter((doc) => !doc.offeringId).map((doc) => String(doc._id)));
+  if (learn) {
+    const rows = await withMyAttempts(docs, viewer.id, now);
+    return { view: 'student', total, series, rows: rows.map((row) => ({ ...row, own: onTheirOwn.has(row.id) })) };
+  }
+  const edits = (doc: (typeof docs)[number]) =>
+    doc.offeringId ? canTeach : everyTest || doc.ownerIds.some((id) => id.equals(staff));
+  const opens = docs.filter(
+    (doc) => doc.offeringId || edits(doc) || (doc.helperIds ?? []).some((id) => id.equals(staff)),
+  );
+  const [counted, enrolled] = await Promise.all([
+    withHandIns(opens, now),
     Enrollment.countDocuments({ offeringId, status: 'active' }),
   ]);
-  return { view: 'teacher', canTeach, total, enrolled, rows };
+  const countsOf = new Map(counted.map(({ id, handedIn, toGrade }) => [id, { handedIn, toGrade }]));
+  return {
+    view: 'teacher',
+    canTeach,
+    total,
+    enrolled,
+    series,
+    rows: docs.map((doc) => ({
+      ...summaryOf(doc, now),
+      own: onTheirOwn.has(String(doc._id)),
+      edits: edits(doc),
+      counts: countsOf.get(String(doc._id)) ?? null,
+    })),
+  };
+}
+
+// M23 (INS-05, J8): the published series given to a run that the viewer may open (`seriesAccess`), the newest first.
+async function seriesOfRun(viewer: Viewer, run: Types.ObjectId, learn: boolean) {
+  const may = learn || viewer.permissions.has('tests.manage') ? {} : { createdBy: viewer.staffId };
+  if (!learn && !viewer.permissions.has('tests.manage') && !viewer.permissions.has('tests.create')) return [];
+  const found = await TestSeries.find({ 'givenTo.batchIds': run, status: 'published', ...may }, { title: 1 })
+    .sort({ _id: -1 })
+    .limit(pageSize)
+    .lean();
+  return found.map((one) => ({ id: String(one._id), title: one.title }));
 }
 
 // A page of assessments with the viewer's own attempts: their status, and the counted marks once published.
@@ -345,6 +412,7 @@ export type TestList =
           helping: boolean;
           everyone: boolean;
           groups: number;
+          batches: number;
         })[];
       total: number;
     }
@@ -353,28 +421,21 @@ export type TestList =
 // The most grants, attempts and series looked at to find the tests someone may take.
 const TAKE_CAP = 1_000;
 
-// The standalone tests someone may take, as the clauses of an "or": given to every student or to one of their groups,
-// named in a second chance (M20b, TST-06), granted by name or through a link, held by a published series given to
-// them, or already attempted. Worked out once for a request, however many lists ask.
+// The standalone tests someone may take, as the clauses of an "or": given to every student, to one of their groups or to
+// a batch of theirs, named in a second chance (M20b, TST-06), granted by name or through a link, held by a published
+// series given to them, or already attempted. Worked out once for a request, however many lists ask.
 const takeable = cache(async (viewer: Viewer): Promise<QueryFilter<AssessmentDoc>[]> => {
   const groups = (viewer.membership?.groupIds ?? []).map((id) => new Types.ObjectId(id));
-  const toAll = reachedBy(viewer, { everyone: true });
-  const [grants, attempted] = await Promise.all([
-    TestGrant.find({ userId: viewer.id }, { assessmentId: 1, seriesId: 1 })
+  const [given, grants, attempted] = await Promise.all([
+    givenToViewer(viewer),
+    TestGrant.find({ userId: viewer.id, ...openOn(new Date()) }, { assessmentId: 1, seriesId: 1 })
       .sort({ grantedAt: -1 })
       .limit(TAKE_CAP)
       .lean(),
     Submission.find({ offeringId: null, studentId: viewer.id }, { assessmentId: 1 }).limit(TAKE_CAP).lean(),
   ]);
   const series = await TestSeries.find(
-    {
-      status: 'published',
-      $or: [
-        { _id: { $in: grants.flatMap((g) => g.seriesId ?? []) } },
-        ...(toAll ? [{ 'givenTo.everyone': true }] : []),
-        ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
-      ],
-    },
+    { status: 'published', $or: [{ _id: { $in: grants.flatMap((g) => g.seriesId ?? []) } }, ...given] },
     { testIds: 1 },
   )
     .limit(TAKE_CAP)
@@ -386,8 +447,7 @@ const takeable = cache(async (viewer: Viewer): Promise<QueryFilter<AssessmentDoc
   ];
   return [
     { _id: { $in: named } },
-    ...(toAll ? [{ 'givenTo.everyone': true }] : []),
-    ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
+    ...given,
     { 'chances.userIds': new Types.ObjectId(viewer.id) },
     ...(groups.length > 0 ? [{ 'chances.groupIds': { $in: groups } }] : []),
   ];
@@ -475,6 +535,7 @@ export async function listTests(
           helping: Boolean(doc?.helperIds?.some((id) => id.equals(staff))),
           everyone: Boolean(doc?.givenTo?.everyone),
           groups: doc?.givenTo?.groupIds?.length ?? 0,
+          batches: doc?.givenTo?.batchIds?.length ?? 0,
         };
       }),
     };

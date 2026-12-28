@@ -17,6 +17,7 @@ import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { listTests, type TestList } from '@/lib/data/assessments';
 import { modeOn } from '@/lib/domain/modules';
+import { wordsFor, type Words } from '@/lib/domain/words';
 import { formatDateTime, formatDuration, MODE_LABEL, statusTone } from '@/lib/format';
 import { ASSESSMENT_MODES, ASSESSMENT_STATES } from '@/lib/schemas/assessment';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -43,7 +44,8 @@ export default function TestsPage({ searchParams }: PageProps<'/tests'>) {
 async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['searchParams'] }) {
   await connection();
   await requireModule('tests');
-  const modules = (await requireViewer('member')).workspace?.modules ?? [];
+  const { workspace } = await requireViewer('member');
+  const modules = workspace?.modules ?? [];
   const { page, view, q, mode, state, new: open, whose } = Search.parse(await searchParams);
   const list = await listTests(view ?? 'own', { q, mode, state, whose }, page);
   // The kind the New test dialog starts on: the address's, or the first this workspace has.
@@ -82,7 +84,7 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
             </FilterForm>
           )}
           <StudentList
-            base="/tests"
+            offeringId={null}
             rows={list.rows}
             total={list.total}
             page={page}
@@ -155,7 +157,13 @@ async function Tests({ searchParams }: { searchParams: PageProps<'/tests'>['sear
             defaultValue={state}
           />
         </FilterForm>
-        <OwnTable list={list} page={page} query={query} filtered={filtered} />
+        <OwnTable
+          list={list}
+          words={wordsFor(workspace?.kind ?? 'institute')}
+          page={page}
+          query={query}
+          filtered={filtered}
+        />
       </Section>
       {kind && <NewAssessmentDialog key={kind} offeringId={null} mode={kind} modules={modules} />}
     </>
@@ -167,11 +175,13 @@ type OwnRow = OwnList['rows'][number];
 
 function OwnTable({
   list,
+  words,
   page,
   query,
   filtered,
 }: {
   list: OwnList;
+  words: Words;
   page: number;
   query: Record<string, string>;
   filtered: boolean;
@@ -206,11 +216,12 @@ function OwnTable({
             <span className="whitespace-nowrap">
               {row.everyone
                 ? 'Everyone'
-                : row.groups > 0
-                  ? `${row.groups} group${row.groups === 1 ? '' : 's'}`
-                  : row.joined > 0
-                    ? 'By name or link'
-                    : 'By link'}
+                : [
+                    row.batches > 0 && `${row.batches} ${row.batches === 1 ? words.run : words.runs}`,
+                    row.groups > 0 && `${row.groups} group${row.groups === 1 ? '' : 's'}`,
+                  ]
+                    .filter(Boolean)
+                    .join(', ') || (row.joined > 0 ? 'By name or link' : 'By link')}
             </span>
           ),
         },

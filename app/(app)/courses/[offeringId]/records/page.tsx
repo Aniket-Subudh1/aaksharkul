@@ -58,7 +58,7 @@ async function Records({
         description="Your lab records and learning record. Write in the editor or upload photos of your notebook."
       >
         <StudentList
-          base={`/courses/${offeringId}/assessments`}
+          offeringId={offeringId}
           rows={list.view === 'student' ? list.rows : []}
           total={list.total}
           page={page}

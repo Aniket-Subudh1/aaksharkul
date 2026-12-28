@@ -3,6 +3,8 @@ import { cache } from 'react';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
 import { viewerHas } from '@/lib/auth/modules';
+import type { GivenTo } from '@/lib/data/members';
+import { openOn } from '@/lib/domain/membership';
 import { assessmentModule } from '@/lib/domain/modules';
 import { db } from '@/lib/db';
 import { inScope, type Scope } from '@/lib/domain/permissions';
@@ -232,11 +234,23 @@ export const offeringFacts = cache(async (offeringId: string) => {
   }).lean();
 });
 
-// M18: the offerings a student is enrolled in, read once per request. Home asks for them from four lists at once.
-export const enrolledOfferingIds = cache(async (studentId: string): Promise<Types.ObjectId[]> => {
+// M18: the runs a student is enrolled in, read once per request. Home asks for them from four lists at once.
+const enrolments = cache(async (studentId: string) => {
   await db();
-  return Enrollment.distinct('offeringId', { studentId, status: 'active' });
+  return Enrollment.find({ studentId, status: 'active' }, { offeringId: 1, accessUntil: 1 }).lean();
 });
+
+export async function enrolledOfferingIds(studentId: string): Promise<Types.ObjectId[]> {
+  return (await enrolments(studentId)).map((enrolment) => enrolment.offeringId);
+}
+
+// M23 (INS-05): those of them that are open to the student now, whose tests and series are therefore theirs (`openOn`).
+export async function learnsIn(studentId: string): Promise<Types.ObjectId[]> {
+  const now = new Date();
+  return (await enrolments(studentId))
+    .filter(({ accessUntil }) => !accessUntil || accessUntil > now)
+    .map((enrolment) => enrolment.offeringId);
+}
 
 // A student's place in a course: when they finished it, until when what they paid for is open, the order that gave it
 // and its certificate. Read once a request, for the access check, their progress and their own page of the course.
@@ -385,33 +399,49 @@ export async function requireCourseEditor(viewer: Viewer, courseId: string): Pro
 
 export type AssessmentAccess = 'manage' | 'help' | 'oversee' | 'take';
 
-type GivenTo = { everyone?: boolean | null; groupIds?: Types.ObjectId[] | null } | null | undefined;
+const isStudent = ({ membership }: Viewer) =>
+  Boolean(membership && !membership.candidate && membership.presets.includes('student'));
 
-// M20b (TST-02): whether what a test or a series is given to reaches the viewer without a grant: everyone means every
-// member with the Student role (someone a link let in is not one), a group means one of the groups their membership
-// holds. Never from anything the request says.
-export function reachedBy(viewer: Viewer, givenTo: GivenTo): boolean {
+// M20b (TST-02), M23 (INS-05): whether what a test or a series is given to (`GivenTo`) reaches the viewer without a
+// grant. Never from anything the request says.
+async function reachedBy(viewer: Viewer, givenTo: GivenTo): Promise<boolean> {
   const member = viewer.membership;
   if (!member || !givenTo) return false;
-  if (givenTo.everyone && !member.candidate && member.presets.includes('student')) return true;
-  return (givenTo.groupIds ?? []).some((id) => member.groupIds.includes(String(id)));
+  if (givenTo.everyone && isStudent(viewer)) return true;
+  if ((givenTo.groupIds ?? []).some((id) => member.groupIds.includes(String(id)))) return true;
+  const batchIds = givenTo.batchIds ?? [];
+  if (batchIds.length === 0) return false;
+  const runs = await learnsIn(viewer.id);
+  return batchIds.some((id) => runs.some((run) => run.equals(id)));
+}
+
+// The same for a list: the clauses of an "or" that find what reaches the viewer.
+export async function givenToViewer(viewer: Viewer) {
+  const groups = (viewer.membership?.groupIds ?? []).map((id) => new Types.ObjectId(id));
+  const runs = viewer.membership ? await learnsIn(viewer.id) : [];
+  return [
+    ...(isStudent(viewer) ? [{ 'givenTo.everyone': true }] : []),
+    ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
+    ...(runs.length > 0 ? [{ 'givenTo.batchIds': { $in: runs } }] : []),
+  ];
 }
 
 // A test is given to someone by what it says itself, by a grant in their name (a link they came through, or a member
 // of staff who chose them), or through a published series that holds it and is given to them.
-// M21 (STO-16): a grant that was bought for a time gives nothing once that time is over; `ended` is when the last of
-// them ran out, for someone no other way reaches.
+// M21 (STO-16): a grant, or a place in a batch, that was bought for a time gives nothing once that time is over; `ended`
+// is when the last of them ran out, for someone no other way reaches.
 async function isGiven(
   viewer: Viewer,
   test: { _id: Types.ObjectId; givenTo?: GivenTo },
 ): Promise<{ given: boolean; ended: Date | null }> {
-  if (reachedBy(viewer, test.givenTo)) return { given: true, ended: null };
+  if (await reachedBy(viewer, test.givenTo)) return { given: true, ended: null };
   const now = new Date();
   const [own, series] = await Promise.all([
     TestGrant.findOne({ assessmentId: test._id, userId: viewer.id }, { accessUntil: 1 }).lean(),
     TestSeries.find({ testIds: test._id, status: 'published' }, { givenTo: 1 }).limit(100).lean(),
   ]);
-  if (series.some((s) => reachedBy(viewer, s.givenTo))) return { given: true, ended: null };
+  const reached = await Promise.all(series.map((s) => reachedBy(viewer, s.givenTo)));
+  if (reached.includes(true)) return { given: true, ended: null };
   const through =
     series.length === 0
       ? []
@@ -420,7 +450,12 @@ async function isGiven(
           .lean();
   const grants = [...(own ? [own] : []), ...through];
   if (grants.some((grant) => !grant.accessUntil || grant.accessUntil > now)) return { given: true, ended: null };
-  const ends = grants.flatMap((grant) => (grant.accessUntil ? [grant.accessUntil.getTime()] : []));
+  const batchIds = [test.givenTo, ...series.map((s) => s.givenTo)].flatMap((to) => to?.batchIds ?? []);
+  const places =
+    batchIds.length > 0
+      ? (await enrolments(viewer.id)).filter(({ offeringId }) => batchIds.some((id) => id.equals(offeringId)))
+      : [];
+  const ends = [...grants, ...places].flatMap(({ accessUntil }) => (accessUntil ? [accessUntil.getTime()] : []));
   return { given: false, ended: ends.length > 0 ? new Date(Math.max(...ends)) : null };
 }
 
@@ -506,8 +541,8 @@ export async function requireMark(viewer: Viewer, assessmentId: string) {
 }
 
 // M20b (TST-07): a test series. Whoever made it, while they may make tests, and whoever holds `tests.manage` manage
-// it. A published one is taken by those it is given to: every student, a group of theirs, or a grant in their name.
-// Anyone else finds nothing.
+// it. A published one is taken by those it is given to: every student, a group or a batch of theirs, or a grant in
+// their name. Anyone else finds nothing.
 export const seriesAccess = cache(async (viewer: Viewer, seriesId: string): Promise<'manage' | 'take'> => {
   if (!isValidObjectId(seriesId)) notFound();
   requireOn(viewer, 'tests');
@@ -518,10 +553,9 @@ export const seriesAccess = cache(async (viewer: Viewer, seriesId: string): Prom
     return 'manage';
   }
   if (series.status !== 'published') notFound();
-  if (reachedBy(viewer, series.givenTo)) return 'take';
+  if (await reachedBy(viewer, series.givenTo)) return 'take';
   // M21 (STO-16): a series bought for a time is no longer theirs once that time is over.
-  const open = { $or: [{ accessUntil: null }, { accessUntil: { $gt: new Date() } }] };
-  if (!(await TestGrant.exists({ seriesId: series._id, userId: viewer.id, ...open }))) notFound();
+  if (!(await TestGrant.exists({ seriesId: series._id, userId: viewer.id, ...openOn(new Date()) }))) notFound();
   return 'take';
 });
 

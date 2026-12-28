@@ -16,6 +16,7 @@ const Query = z.object({
 export const GET = studentRoute(async (_session, request, { offeringId = '' }) => {
   const { page: pageNo, records, state } = await query(request, Query);
   const list = await listOfferingAssessments(offeringId, { records, state }, pageNo);
-  const items = list.view === 'student' ? list.rows.map((row) => assessmentRowOf(offeringId, row)) : [];
+  const items =
+    list.view === 'student' ? list.rows.map((row) => assessmentRowOf(row.own ? null : offeringId, row)) : [];
   return Response.json(page(items, pageNo, pageSize, list.view === 'student' ? list.total : 0));
 });

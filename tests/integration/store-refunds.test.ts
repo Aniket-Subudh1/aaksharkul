@@ -14,6 +14,7 @@ import { POST as webhook } from '@/app/api/webhooks/payments/route';
 import { fulfilOrder, markPaid, refundOrder, settleRefund } from '@/lib/data/orders';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
+import { env } from '@/lib/env';
 import { formatDate } from '@/lib/format';
 import { AppError } from '@/lib/errors';
 import {
@@ -70,6 +71,16 @@ const gateway = {
   refund: vi.mocked(createRefund),
   asked: vi.mocked(getRefund),
 };
+
+// The service that runs tests at the edge, set up by the one test that asks for it.
+const EDGE = {
+  EDGE_URL: 'https://edge.test',
+  EDGE_TICKET_KEY: 'a-key-both-sides-hold-for-these-tests',
+  EDGE_QUEUE_ID: 'queue-1',
+  CLOUDFLARE_ACCOUNT_ID: 'account-1',
+  CLOUDFLARE_API_TOKEN: 'token-1',
+};
+const NO_EDGE = Object.fromEntries(Object.keys(EDGE).map((name) => [name, undefined]));
 
 const NOT_FOUND = { digest: 'NEXT_HTTP_ERROR_FALLBACK;404' };
 const MODULES = ['core', 'courses', 'assessments', 'tests', 'store'];
@@ -205,6 +216,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  Object.assign(env(), NO_EDGE);
   for (const call of Object.values(gateway)) call.mockReset();
   gateway.order.mockImplementation(async ({ ref }) => ({ id: `order_For${ref.replace('-', '')}` }));
   gateway.tries.mockResolvedValue([]);
@@ -318,6 +330,7 @@ describe('a learner asks for their money back (J6)', () => {
   });
 
   it('gives a test back until one was started, and a series until any of its tests was', async () => {
+    Object.assign(env(), EDGE);
     const test = await bought({ item: 'test' });
     expect(await TestGrant.exists({ userId: test.person._id, assessmentId: test.itemId })).not.toBeNull();
     const started = await bought({ item: 'test' });
@@ -336,6 +349,11 @@ describe('a learner asks for their money back (J6)', () => {
     expect(await ask(test)).toMatchObject({ ok: true });
     // The grant is gone; nothing else of theirs is.
     expect(await TestGrant.exists({ userId: test.person._id })).toBeNull();
+    // M23: they may hold a ticket that starts it, so the test's room is told; nobody else was taken out of anything.
+    const jobs = await computeQueue().getJobs(['waiting', 'delayed', 'prioritized']);
+    expect(jobs.flatMap(({ name, data }) => (name === 'takenOut' ? [data] : []))).toMatchObject([
+      { userIds: [String(test.person._id)] },
+    ]);
 
     const paper = newId();
     const series = await TestSeries.create({ title: `A series ${n}`, testIds: [newId(), paper], createdBy: newId() });

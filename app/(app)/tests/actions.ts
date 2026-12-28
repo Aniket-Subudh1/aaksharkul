@@ -7,8 +7,7 @@ import { action } from '@/lib/action';
 import { requireManage } from '@/lib/auth/access';
 import { writeAudit } from '@/lib/audit';
 import { presetRoles } from '@/lib/data/members';
-import { assertHandRoom } from '@/lib/data/hand-limit';
-import { nameGrants, studentsNamed } from '@/lib/data/test-people';
+import { givenCounts, nameGrants, whomToGive } from '@/lib/data/test-people';
 import { requireOption } from '@/lib/auth/modules';
 import { linkUrl } from '@/lib/data/test-links';
 import { db } from '@/lib/db';
@@ -19,7 +18,6 @@ import { assessmentPath, emailAllowed, linkState } from '@/lib/domain/test-links
 import { parseIstLocal } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
-import { Group } from '@/lib/models/group';
 import { Membership } from '@/lib/models/membership';
 import { TestLink } from '@/lib/models/test-link';
 import { mailQueue, queueTakenOut, queueTestGiven } from '@/lib/queue';
@@ -155,47 +153,26 @@ async function ownTest(viewer: Parameters<typeof requireManage>[0], assessmentId
   return test;
 }
 
-// M20b (TST-02): who takes a standalone test without a link: every student of the workspace, or the groups and people
-// chosen, or nobody. Groups and people are this workspace's, found by the query and never taken from the form's word;
-// people are students, by the picker or by a pasted list of e-mails and IDs. The test's own line and the grants by
-// name are written together. Someone no longer named loses the grant; what they already did stays theirs to see
-// (`assessmentAccess`). Once the test is published, those it is new for are told.
+// M20b (TST-02), M23 (INS-05): who takes a standalone test without a link: every student of the workspace, or the groups,
+// batches and people chosen, or nobody (`whomToGive`). People are students, by the picker or by a pasted list of
+// e-mails and IDs. The test's own line and the grants by name are written together. Someone no longer named loses the
+// grant; what they already did stays theirs to see (`assessmentAccess`). Once the test is published, those it is new
+// for are told.
 export const giveTest = action({ input: GiveTest, can: 'member' }, async (input, viewer) => {
   const test = await ownTest(viewer, input.assessmentId);
-  const chosen = input.to === 'chosen';
-  const groupIds = chosen ? input['groupIds[]'] : [];
-  if (groupIds.length > 0 && (await Group.countDocuments({ _id: { $in: groupIds } })) !== groupIds.length) {
-    throw new AppError('VALIDATION', 'Choose groups of this workspace.', {
-      'groupIds[]': ['Choose groups of this workspace.'],
-    });
-  }
-  const people = chosen ? await studentsNamed(input['userIds[]'], input.names) : [];
-  if (people.length > TEST_LIMITS.named) {
-    const message = `Name at most ${TEST_LIMITS.named} people, or give it to a group.`;
-    throw new AppError('VALIDATION', message, { names: [message] });
-  }
-  // M21 (STO-19): someone given a test by name counts as added by hand.
-  await assertHandRoom(people);
+  const { people, ...givenTo } = await whomToGive(viewer, input, test.givenTo);
   const now = new Date();
   const counts = await mongoose.connection.transaction(async (session) => {
     const before = await nameGrants({ assessmentId: test._id }, people, viewer.id, now, session);
-    await Assessment.updateOne(
-      { _id: test._id },
-      { $set: { 'givenTo.everyone': input.to === 'everyone', 'givenTo.groupIds': groupIds } },
-      { session },
-    );
-    const after = { everyone: input.to === 'everyone', groups: groupIds.length, people: people.length };
+    await Assessment.updateOne({ _id: test._id }, { $set: { givenTo } }, { session });
+    const after = givenCounts(givenTo, people.length);
     await writeAudit(
       {
         actorId: viewer.id,
         action: 'test.given',
         entity: 'assessment',
         entityId: String(test._id),
-        before: {
-          everyone: Boolean(test.givenTo?.everyone),
-          groups: test.givenTo?.groupIds?.length ?? 0,
-          people: before,
-        },
+        before: givenCounts(test.givenTo, before),
         after,
       },
       session,

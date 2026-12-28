@@ -400,11 +400,11 @@ async function SeriesBody({
   );
 }
 
-// "Everyone in …", or the groups and how many people by name.
+// "Everyone in …", or the groups, the batches and how many people by name.
 function givenTo(who: WhoTakesSeries, workspace: string) {
   if (who.to === 'everyone') return `Everyone in ${workspace}`;
   const named = who.people.total > 0 ? [`${count(who.people.total, 'person', 'people')} by name`] : [];
-  return [...who.groups.map((g) => g.name), ...named].join(', ') || 'Nobody yet';
+  return [...who.groups, ...who.batches].map((one) => one.name).concat(named).join(', ') || 'Nobody yet';
 }
 
 function Header({ s, meta, actions, tabs }: { s: SeriesPage; meta: string; actions?: ReactNode; tabs?: ReactNode }) {

@@ -18,6 +18,7 @@ import { requireViewer } from '@/lib/auth/session';
 import { modeOn } from '@/lib/domain/modules';
 import { listOfferingAssessments, type AssessmentList } from '@/lib/data/assessments';
 import { getClassroom } from '@/lib/data/classroom';
+import { assessmentPath } from '@/lib/domain/test-links';
 import { formatDateTime, formatDuration, MODE_LABEL, statusTone } from '@/lib/format';
 import { ASSESSMENT_MODES, ASSESSMENT_STATES } from '@/lib/schemas/assessment';
 import { page as pageParam, pageSize } from '@/lib/schemas/common';
@@ -95,7 +96,7 @@ async function Assessments({
       >
         {toolbar}
         <StudentList
-          base={base}
+          offeringId={offeringId}
           rows={list.rows}
           total={list.total}
           page={page}
@@ -155,6 +156,7 @@ function TeacherTable({
   filtered: boolean;
 }) {
   const base = `/courses/${offeringId}/assessments`;
+  const pageOf = (row: TeacherRow) => assessmentPath(row.own ? null : offeringId, row.id);
   return (
     <DataTable
       bare
@@ -163,12 +165,16 @@ function TeacherTable({
           header: 'Assessment',
           cell: (row: TeacherRow) => (
             <span className="grid min-w-48 gap-1">
-              <Link
-                href={`${base}/${row.id}/edit`}
-                className="inline-flex min-h-6 items-center font-medium hover:underline"
-              >
-                {row.title}
-              </Link>
+              {row.counts ? (
+                <Link
+                  href={`${pageOf(row)}/edit`}
+                  className="inline-flex min-h-6 items-center font-medium hover:underline"
+                >
+                  {row.title}
+                </Link>
+              ) : (
+                <span className="inline-flex min-h-6 items-center font-medium">{row.title}</span>
+              )}
               <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
                 <ModeChip mode={row.mode} />
                 {row.questions} question{row.questions === 1 ? '' : 's'} · {row.maxMarks} marks
@@ -199,32 +205,32 @@ function TeacherTable({
         {
           header: 'Handed in',
           cell: (row: TeacherRow) =>
-            row.state === 'draft' || row.state === 'upcoming' ? (
+            row.state === 'draft' || row.state === 'upcoming' || !row.counts ? (
               <span className="text-muted-foreground">—</span>
             ) : (
               <span className="grid gap-0.5">
                 <span className="tabular-nums">
-                  {row.handedIn} of {list.enrolled}
+                  {row.own ? row.counts.handedIn : `${row.counts.handedIn} of ${list.enrolled}`}
                 </span>
-                {row.toGrade > 0 ? (
+                {row.counts.toGrade > 0 ? (
                   <Link
-                    href={`${base}/${row.id}/grade`}
+                    href={`${pageOf(row)}/grade`}
                     className="text-warning inline-flex min-h-6 items-center text-xs font-medium hover:underline"
                   >
-                    {row.toGrade} to grade
+                    {row.counts.toGrade} to grade
                   </Link>
                 ) : (
-                  row.handedIn > 0 && <span className="text-muted-foreground text-xs">All graded</span>
+                  row.counts.handedIn > 0 && <span className="text-muted-foreground text-xs">All graded</span>
                 )}
               </span>
             ),
         },
-        ...(list.canTeach
+        ...(list.rows.some((row) => row.edits)
           ? [
               {
                 header: '',
                 className: 'w-10',
-                cell: (row: TeacherRow) => <AssessmentMenu row={row} base={`${base}/${row.id}`} />,
+                cell: (row: TeacherRow) => row.edits && <AssessmentMenu row={row} base={pageOf(row)} />,
               },
             ]
           : []),

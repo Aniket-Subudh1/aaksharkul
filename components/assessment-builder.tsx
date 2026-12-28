@@ -1872,7 +1872,7 @@ function WhoTakesSection({
       ? `Everyone in ${workspace}`
       : who.to === 'link'
         ? 'Only people with a link'
-        : who.groups.map((g) => g.name).join(', ') || 'People chosen by name';
+        : [...who.groups, ...who.batches].map((one) => one.name).join(', ') || 'People chosen by name';
   return (
     <Section
       icon={<PageIcon name="students" className="size-8" />}

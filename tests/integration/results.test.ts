@@ -39,6 +39,7 @@ import {
   makeOffering,
   makeUser,
   newId,
+  paperFields,
   signInAs,
   TEST_WORKSPACE_ID,
 } from '../factories';
@@ -298,6 +299,42 @@ describe('published results (TP-11)', () => {
     expect((await Submission.findOne({ assessmentId: w.aid, studentId: a._id }).lean())?.similar).toMatchObject([
       { score: 1 },
     ]);
+  }, 60_000);
+
+  // M23 (INS-05): the sheets are read a page at a time, from the highest total down, however they lie in the database.
+  it('tell a question the best got right from one the weakest did, whatever order they handed in', async () => {
+    const [q1, q2] = [newId(), newId()];
+    const items = [q1, q2].map((_id) => ({ _id, type: 'mcq', prompt: doc('Pick one.'), maxMarks: 10 }));
+    const test = await makeAssessment({ offeringId: null, mode: 'written_test', maxMarks: 100, items });
+    const sheet = await paperFields(test._id, items);
+    // Ten takers with 5, 15 … 95 marks, the weakest first: the best three have q1 right, the weakest three q2.
+    await Submission.create(
+      Array.from({ length: 10 }, (_, i) => ({
+        assessmentId: test._id,
+        offeringId: null,
+        studentId: newId(),
+        attemptNo: 1,
+        status: 'graded' as const,
+        total: 5 + 10 * i,
+        scores: {
+          [String(q1)]: { marks: i >= 7 ? 10 : 0, by: 'auto' },
+          [String(q2)]: { marks: i < 3 ? 10 : 0, by: 'auto' },
+        },
+        ...sheet,
+        startedAt: new Date(),
+        submittedAt: new Date(),
+        deadlineAt: new Date(),
+      })),
+    );
+    await computeQueue().add('testStats', { assessmentId: String(test._id) });
+    const stats = await statsFor(String(test._id));
+    expect(stats).toMatchObject({ takers: 10, averagePct: 50, highestPct: 95 });
+    expect(new Map(stats?.items.map((item) => [String(item.key), [item.correctPct, item.discrimination]]))).toEqual(
+      new Map([
+        [String(q1), [30, 1]],
+        [String(q2), [30, -1]],
+      ]),
+    );
   }, 60_000);
 
   it('follow a regrade after they are out', async () => {

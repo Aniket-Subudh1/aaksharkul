@@ -1,7 +1,7 @@
 import 'server-only';
 import { Types, type ClientSession, type QueryFilter } from 'mongoose';
 import { db } from '@/lib/db';
-import { activeOn } from '@/lib/domain/membership';
+import { activeOn, openOn } from '@/lib/domain/membership';
 import { permissionsOf } from '@/lib/domain/permissions';
 import type { AssessmentDoc } from '@/lib/models/assessment';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -99,59 +99,75 @@ export async function makeMembers(
   return made.map(({ id, email, invited }) => ({ id, email, invited }));
 }
 
-// M20b (TST-02, TST-07): the accounts a test or a series is given to, 500 at a time: every student of the workspace
-// and the active members of its groups, then the people of its grants (`grants` says which; none without it). Someone
-// in a group and named comes twice; the caller keeps each once. `among` leaves out everyone but those. For the worker:
-// it answers no viewer.
-export async function* takersOf(
-  givenTo: { everyone?: boolean | null; groupIds?: Types.ObjectId[] | null } | null | undefined,
-  grants?: QueryFilter<TestGrantDoc>,
-  among: { userId?: { $in: readonly Types.ObjectId[] } } = {},
-): AsyncGenerator<Types.ObjectId[]> {
-  const everyone = Boolean(givenTo?.everyone);
+// M20b (TST-02), M23 (INS-05): what a test or a series is given to without a grant. Everyone means every member with the
+// Student role (someone a link let in is not one), a group whoever's membership holds it, and a batch whoever learns in
+// that run now, while what they paid for is open.
+export type GivenTo =
+  | { everyone?: boolean | null; groupIds?: Types.ObjectId[] | null; batchIds?: Types.ObjectId[] | null }
+  | null
+  | undefined;
+
+// The members whom everyone and the groups mean, as the clauses of an "or"; none when it is given to neither.
+async function givenMembers(givenTo: GivenTo) {
   const groupIds = givenTo?.groupIds ?? [];
-  const students = everyone ? await presetRoles('student') : [];
-  const lists = [
-    ...(everyone || groupIds.length > 0
-      ? [
-          (from: object) =>
-            Membership.find(
-              {
-                ...activeOn(new Date()),
-                $or: [
-                  ...(everyone ? [{ roleIds: { $in: students }, candidate: { $ne: true } }] : []),
-                  ...(groupIds.length > 0 ? [{ groupIds: { $in: groupIds } }] : []),
-                ],
-                ...among,
-                ...from,
-              },
-              { userId: 1 },
-            ),
-        ]
-      : []),
-    ...(grants ? [(from: object) => TestGrant.find({ ...grants, ...among, ...from }, { userId: 1 })] : []),
+  return [
+    ...(givenTo?.everyone ? [{ roleIds: { $in: await presetRoles('student') }, candidate: { $ne: true } }] : []),
+    ...(groupIds.length > 0 ? [{ groupIds: { $in: groupIds } }] : []),
   ];
-  for (const list of lists) {
-    let after: Types.ObjectId | null = null;
-    for (;;) {
-      const page: { _id: Types.ObjectId; userId: Types.ObjectId }[] = await list(after ? { _id: { $gt: after } } : {})
-        .sort({ _id: 1 })
-        .limit(500)
-        .lean();
-      if (page.length === 0) break;
-      after = page[page.length - 1]._id;
-      yield page.map((row) => row.userId);
-    }
+}
+
+// A list read to its end, 500 at a time.
+async function* pages<Row extends { _id: Types.ObjectId }>(read: (from: object) => Promise<Row[]>) {
+  for (let page = await read({}); page.length > 0; page = await read({ _id: { $gt: page[page.length - 1]._id } })) {
+    yield page;
   }
 }
 
-// M20c (EXM-06): of these people, those who can take a test now, by what `assessmentAccess` asks of one: a course's
-// active students; for a standalone test, those it, a published series that holds it or a second chance is given to.
+// The accounts a test or a series is given to, 500 at a time: the members it reaches, then who learns in its batches,
+// then the people of its grants that are open (`grants` says which; none without it), members here all. Someone reached
+// twice comes twice; the caller keeps each once. For the worker: it answers no viewer.
+export async function* takersOf(
+  givenTo: GivenTo,
+  grants?: QueryFilter<TestGrantDoc>,
+): AsyncGenerator<Types.ObjectId[]> {
+  const now = new Date();
+  const here = (ids: Types.ObjectId[]) => Membership.distinct('userId', { userId: { $in: ids }, ...activeOn(now) });
+  const members = await givenMembers(givenTo);
+  if (members.length > 0) {
+    const read = (from: object) =>
+      Membership.find({ ...activeOn(now), $or: members, ...from }, { userId: 1 })
+        .sort({ _id: 1 })
+        .limit(500)
+        .lean();
+    for await (const page of pages(read)) yield page.map((member) => member.userId);
+  }
+  for (const offeringId of givenTo?.batchIds ?? []) {
+    const read = (from: object) =>
+      Enrollment.find({ offeringId, status: 'active', ...openOn(now), ...from }, { studentId: 1 })
+        .sort({ _id: 1 })
+        .limit(500)
+        .lean();
+    for await (const page of pages(read)) yield here(page.map((enrolment) => enrolment.studentId));
+  }
+  if (grants) {
+    const read = (from: object) =>
+      TestGrant.find({ ...grants, ...openOn(now), ...from }, { userId: 1 })
+        .sort({ _id: 1 })
+        .limit(500)
+        .lean();
+    for await (const page of pages(read)) yield here(page.map((grant) => grant.userId));
+  }
+}
+
+// M20c (EXM-06): of these people, at most 500, those who can take a test now, by what `assessmentAccess` asks of one: a
+// course's active students; for a standalone test, those it, a published series that holds it or a second chance is
+// given to.
 export async function takersAmong(
   test: { _id: Types.ObjectId } & Pick<AssessmentDoc, 'offeringId' | 'givenTo' | 'chances'>,
   userIds: readonly Types.ObjectId[],
 ): Promise<Set<string>> {
-  const here = await Membership.distinct('userId', { userId: { $in: userIds }, ...activeOn(new Date()) });
+  const now = new Date();
+  const here = await Membership.distinct('userId', { userId: { $in: userIds }, ...activeOn(now) });
   const { offeringId } = test;
   if (offeringId) {
     const active = { offeringId, studentId: { $in: here }, status: 'active' as const };
@@ -160,18 +176,29 @@ export async function takersAmong(
   const series = await TestSeries.find({ testIds: test._id, status: 'published' }, { givenTo: 1 }).limit(100).lean();
   const given = [test.givenTo, ...series.map((one) => one.givenTo)];
   const chances = test.chances ?? [];
-  const takers = takersOf(
-    {
-      everyone: given.some((to) => to?.everyone),
-      groupIds: [...given.flatMap((to) => to?.groupIds ?? []), ...chances.flatMap((chance) => chance.groupIds)],
-    },
-    { $or: [{ assessmentId: test._id }, { seriesId: { $in: series.map((one) => one._id) } }] },
-    { userId: { $in: here } },
-  );
+  const members = await givenMembers({
+    everyone: given.some((to) => to?.everyone),
+    groupIds: [...given.flatMap((to) => to?.groupIds ?? []), ...chances.flatMap((chance) => chance.groupIds)],
+  });
+  const batchIds = given.flatMap((to) => to?.batchIds ?? []);
+  const lists = await Promise.all([
+    members.length > 0 ? Membership.distinct('userId', { userId: { $in: here }, $or: members }) : [],
+    batchIds.length > 0
+      ? Enrollment.distinct('studentId', {
+          offeringId: { $in: batchIds },
+          studentId: { $in: here },
+          status: 'active',
+          ...openOn(now),
+        })
+      : [],
+    TestGrant.distinct('userId', {
+      userId: { $in: here },
+      $or: [{ assessmentId: test._id }, { seriesId: { $in: series.map((one) => one._id) } }],
+      ...openOn(now),
+    }),
+  ]);
   const named = new Set(chances.flatMap((chance) => chance.userIds.map(String)));
-  const can = new Set(here.map(String).filter((id) => named.has(id)));
-  for await (const ids of takers) ids.forEach((id) => can.add(String(id)));
-  return can;
+  return new Set([...lists.flat(), ...here.filter((id) => named.has(String(id)))].map(String));
 }
 
 // A membership read as the person it is about: the account's id as `_id`, with the name, e-mail and roll number this

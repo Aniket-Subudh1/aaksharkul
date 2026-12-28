@@ -1271,6 +1271,16 @@ const TABLE: Record<string, Entry> = {
   'test-people.nameGrants': {
     skip: 'a step of giveTest and giveSeries, inside their transaction (tests-own.test.ts, series.test.ts)',
   },
+  'test-people.givenCounts': { skip: pure },
+  'test-people.whomToGive': {
+    // Groups and people: tests-own.test.ts.
+    b: async (c) =>
+      testPeople.whomToGive(
+        await viewer(),
+        { to: 'chosen', 'groupIds[]': [], 'batchIds[]': [id(c.B.offering)], 'userIds[]': [], names: [] },
+        null,
+      ),
+  },
   'test-people.studentsNamed': {
     a: (c) => testPeople.studentsNamed([id(c.A.studentMember)], []),
     b: (c) => testPeople.studentsNamed([id(c.B.studentMember)], [c.B.student.email]),

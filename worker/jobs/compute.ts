@@ -28,7 +28,7 @@ import { tomorrowFromEvening } from '@/lib/domain/time';
 import { deriveAttendance } from '@/lib/domain/attendance';
 import { codeItemMarks, testStatus } from '@/lib/domain/code';
 import { withCorrection } from '@/lib/domain/corrections';
-import { histogram, itemStats, rankAll, type ItemRow } from '@/lib/domain/results';
+import { histogram, itemAnalysis, rankAll, type ItemRow } from '@/lib/domain/results';
 import { plainText } from '@/lib/domain/rich-text';
 import { roundHalfUp } from '@/lib/domain/round';
 import { similarPairs } from '@/lib/domain/similarity';
@@ -609,7 +609,6 @@ const titleOf = (prompt: unknown) => {
 
 type StatsRow = {
   _id: Types.ObjectId;
-  total: number;
   scores: Record<string, { marks: number } | undefined>;
   paperId: Types.ObjectId | null;
   paper: Parameters<typeof paperOf>[0][number]['paper'];
@@ -619,9 +618,10 @@ type StatsRow = {
 // `compute/testStats` (TP-11): a test's results over each taker's counted attempt — rank and percentile
 // on those attempts (cleared on the others), the histogram, item analysis (a drawn question by its bank id, across
 // papers), alike written and code answers, and the leaderboard — into `testStats`, rebuilt whole, so a repeat writes
-// the same. Attempts are read slim and in batches; the papers they name are read once for the job (M20b). It also
-// counts how often each bank question was drawn and adds the change to the bank's "Used" count, which starting an
-// attempt no longer writes (TST-08).
+// the same. Attempts are read slim and in batches, and the papers they name once for the job (M20b); no sheet is held
+// longer than its batch and what is written goes 1,000 at a time, so 50,000 takers fit (M23, INS-05). It also counts how
+// often each bank question was drawn and adds the change to the bank's "Used" count, which starting an attempt no longer
+// writes (TST-08).
 async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
   const test = await Assessment.findById(assessmentId, {
     offeringId: 1,
@@ -637,7 +637,10 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
     { studentId: 1, attemptNo: 1, status: 1, total: 1 },
   ).lean();
   const byStudent = Map.groupBy(attempts, (attempt) => String(attempt.studentId));
-  const counted = [...byStudent.values()].flatMap((mine) => countedAttempt(mine, test.attemptPolicy) ?? []);
+  // From the highest total down, as the item analysis and the leaderboard take them.
+  const counted = [...byStudent.values()]
+    .flatMap((mine) => countedAttempt(mine, test.attemptPolicy) ?? [])
+    .sort((a, b) => b.total - a.total);
   const pctOf = (total: number) => (test.maxMarks > 0 ? roundHalfUp((100 * total) / test.maxMarks, 2) : 0);
 
   const ranks = rankAll(counted.map((attempt) => ({ id: String(attempt._id), total: attempt.total })));
@@ -649,16 +652,16 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
     { $set: { rank: null, percentile: null } },
     derived,
   );
-  if (counted.length > 0) {
+  for (let at = 0; at < counted.length; at += 1_000) {
     await Submission.bulkWrite(
-      counted.map((attempt) => ({
+      counted.slice(at, at + 1_000).map((attempt) => ({
         updateOne: { filter: { _id: attempt._id }, update: { $set: { ...ranks.get(String(attempt._id)) } } },
       })),
       derived,
     );
   }
 
-  const rows: ItemRow[] = [];
+  const analysis = itemAnalysis();
   const meta = new Map<
     string,
     {
@@ -671,11 +674,11 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
   >();
   const read = readOnce();
   for (let at = 0; at < counted.length; at += 500) {
-    const docs = await Submission.aggregate<StatsRow>([
-      { $match: { _id: { $in: counted.slice(at, at + 500).map((attempt) => attempt._id) } } },
+    const ids = counted.slice(at, at + 500).map((attempt) => attempt._id);
+    const found = await Submission.aggregate<StatsRow>([
+      { $match: { _id: { $in: ids } } },
       {
         $project: {
-          total: 1,
           scores: 1,
           paperId: 1,
           paper: 1,
@@ -689,10 +692,12 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
         },
       },
     ]);
+    const sheetOf = new Map(found.map((doc) => [String(doc._id), doc]));
+    const docs = ids.flatMap((id) => sheetOf.get(String(id)) ?? []);
     const papers = await paperOf(docs, read);
     for (const [n, doc] of docs.entries()) {
       const picks = new Map(doc.picks.map((pick) => [pick.k, pick]));
-      const items: Record<string, { earned: number; picked: string | null }> = {};
+      const items: Record<string, ItemRow[string]> = {};
       for (const item of papers[n]) {
         const score = doc.scores?.[String(item._id)];
         // M20b (TST-04): a question left out is no part of the analysis; one put right is judged by the key that
@@ -728,10 +733,10 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
           });
         }
       }
-      rows.push({ pct: pctOf(doc.total), items });
+      analysis.add(items);
     }
   }
-  const analysed = itemStats(rows, (key) => meta.get(key)?.right ?? null);
+  const analysed = analysis.stats((key) => meta.get(key)?.right ?? null);
   const fixed = new Map(test.items.map((item) => [String(item._id), item.prompt]));
   const drawn = await BankItem.find(
     { _id: { $in: [...meta.keys()].filter((key) => !fixed.has(key)) } },
@@ -788,9 +793,8 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
   }
 
   const top = counted
-    .map((attempt) => ({ attempt, rank: ranks.get(String(attempt._id))?.rank ?? 0 }))
-    .sort((a, b) => a.rank - b.rank)
-    .slice(0, RESULT_LIMITS.leaderboard);
+    .slice(0, RESULT_LIMITS.leaderboard)
+    .map((attempt) => ({ attempt, rank: ranks.get(String(attempt._id))?.rank ?? 0 }));
   const people = await User.find({ _id: { $in: top.map((t) => t.attempt.studentId) } }, { name: 1 }).lean();
   const nameOf = new Map(people.map((person) => [String(person._id), person.name]));
   const pcts = counted.map((attempt) => pctOf(attempt.total));
@@ -814,7 +818,7 @@ async function testStats({ assessmentId }: TestStatsJob): Promise<void> {
     computedAt: new Date(),
     takers: counted.length,
     averagePct: pcts.length > 0 ? roundHalfUp(pcts.reduce((sum, pct) => sum + pct, 0) / pcts.length, 2) : null,
-    highestPct: pcts.length > 0 ? Math.max(...pcts) : null,
+    highestPct: pcts[0] ?? null,
     histogram: histogram(pcts),
     items: [...analysed].slice(0, RESULT_LIMITS.statsItems).map(([key, stat]) => {
       const about = meta.get(key);

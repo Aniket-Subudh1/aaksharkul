@@ -32,7 +32,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
 | M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models), T6 (the platform's settings, the gate, a complaint) and T7 (a page saved, put on sale and taken off, free previews; the public reads and the routes for covers and previews) done 27 Dec 2026. The mock-ups of the new pages came before any screen: their second version was approved by the owner on 27 Dec 2026 (https://claude.ai/artifact/L1JhuXjrZBNa3XkyVfaVN6). T5 (the payment adapter) done 27 Dec 2026, checked in test mode with the keys of a test account the owner lent for now. T8 (coupons, the marketplace's link, the checkout's server side, an order placed and given) done 27 Dec 2026. T9 (a payment confirmed by the browser, the webhook or the sweep; paid once, given once) done 27 Dec 2026. T10 (the tax invoice and the credit note, numbered without a gap, and the receipt) done 27 Dec 2026. T11 (refunds: by the learner in the window, by the superadmin, and by itself for a full course) done 27 Dec 2026. T12 (the bank account, sealed; the weekly run of payouts and its bank file; what Earnings reads) done 27 Dec 2026. T13 (reviews from whoever learns by an order, held, reported and hidden; the page's rating) done 27 Dec 2026. T14 (a certificate for whoever finishes a course, checked at `/v/<code>`) done 27 Dec 2026. T15 (the public pages: the marketplace, a workspace's page, the page that sells, the policies and Contact) done 27 Dec 2026. T16 (the checkout page and the page that takes the payment) done 27 Dec 2026. T17 (the Selling tab, free previews, the checklist's selling steps, the join link of a course that is sold) done 27 Dec 2026. T18 (Earnings: sales with their charts, payouts and the bank account, coupons) done 27 Dec 2026. T19 (the learner's Purchases with invoices and refunds, the rating window, the certificate on the course's own page) done 27 Dec 2026. T20 (the console's Selling: Orders, Payouts, Complaints and reviews, Settings) done 27 Dec 2026. T20b (access that ends on its day, the week's notice before it, and the limit of 100 students added by hand) done 27 Dec 2026. T20c (reporting a page and what the superadmin does about a report; a paid student refunded before being taken out; suspending with the students kept or refunded; the workspace's own refund) done 27 Dec 2026. T20d (buying for someone else, and the student's own tick that shares their phone number) done 27 Dec 2026. T20e (a test and a series put on sale from their own pages, which T17 had left open) done 27 Dec 2026. A public page now follows a change at once in every web process (a fault left by T15, found while proving). T21, the proof (the selling journeys in a browser, every new screen measured, the load test at 300 requests a second, the whole integration suite), done 28 Dec 2026. Left: the owner's walk of §17, on his own gateway account. Before the first paid sale: Q-P1, Q-P2, and Aaksharkul's own gateway account with its webhook (M21 Q38) |
 | M22 Video delivery and protection | In progress | Started 28 Dec 2026 on a plan the owner approved that day (D33): one release instead of three, as no video exists on the live site. The rules and the server first (T0 to T7), then mock-ups, approved by the owner the same day (T8), the player (T9), Settings → Video (T10) and the proof (T11): built and live since 28 Dec 2026 (`7d382cd`), with a worker for video on the live-class server. Open: a first real video on the live site, and the owner's walk of §17 on real phones |
-| M23 Institutes | In progress: T0 to T6 | Started 28 Dec 2026; the plan approved that day (D34) |
+| M23 Institutes | In progress: T0 to T7 | Started 28 Dec 2026; the plan approved that day (D34) |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | Not started | |
 | M25 Own domain and site builder | Not started | |
@@ -4882,3 +4882,37 @@ Found while reading for M23 T4: on a course's Selling tab, **Remove** beside a f
 - 30 rules broken on purpose one at a time: 29 made a test fail. The one that did not (a group claimed twice by two workers) had a test too weak to see it; the test now also runs with members only, and fails when the rule is broken.
 - Timed on the development laptop's own database, in a batch that held 30,000: a list of 10,000 is accepted in 0.16 s and added in 2.9 s. E-mails were queued, not sent.
 - Not tried: a browser, and Amazon's sending limit with thousands of invitations.
+
+### 2026-12-29 · M23/T7 · Claude Code
+
+**Created** — `tests/integration/batch-tests.test.ts`.
+
+**Changed**
+- Who may take a test or a series: `reachedBy` and `givenToViewer`, `learnsIn`, `enrolledOfferingIds` (`lib/auth/access.ts`), `takersOf` and `takersAmong` (`lib/data/members.ts`), `openOn` (`lib/domain/membership.ts`), which the checkout (`lib/data/checkout.ts`) and the watch-progress route (`app/api/beacon/route.ts`) now use too.
+- Giving: `whomToGive` and `givenCounts` (`lib/data/test-people.ts`), used by `giveTest` and `giveSeries` (`app/(app)/tests/actions.ts`, `app/(app)/tests/series/actions.ts`); `batchIds[]` in `lib/schemas/{tests,series}.ts`; `whoTakes`, `whoTakesSeries`.
+- Lists: `listOfferingAssessments`, `listTests` (`lib/data/assessments.ts`), `listSeries` (`lib/data/series.ts`), and what shows them: `components/{assessment-lists,assessment-builder}.tsx`, the course's Assessments and Records pages, `app/(app)/tests/page.tsx`, `app/(app)/tests/series/[seriesId]/page.tsx`, the student app's list (`app/api/mobile/v1/courses/[offeringId]/assessments/route.ts`). `lib/domain/words.ts` gains `runs` ("batches", "classes").
+- 50,000 students: `testStats` (`worker/jobs/compute.ts`), `itemAnalysis` in place of `itemStats` (`lib/domain/results.ts`).
+- `refundOrder` (`lib/data/orders.ts`) tells the rooms at the edge.
+- The index on `givenTo.everyone` is no longer partial (`lib/models/assessment.ts`); the old one is dropped by `scripts/sync-indexes.ts` at the deploy.
+- Tests: `lib/domain/{results,words}.test.ts`, `tests/integration/{isolation,mobile-routes,results,sittings,store-refunds,tests-own}.test.ts`. Documents: `docs/milestones/M23-institutes.md` (§5.10, §6.2, §8.5, §8.7, §10.5, §12.1, §15.2), `docs/milestones/M20b-tests.md` (§5.1), this file.
+
+**Not done**
+- The batches in **Who takes it**, and the series on a batch's Tests tab, come with T12, after the mock-ups. Until then the form sends no batch, and saving it takes a test's batches away.
+- The reminder a day before a separate test closes still reaches only people named or let in by a link, not a group's or a batch's students (as since M20b): T9.
+- "Joined" on a separate test's hand-ins counts people named or let in by a link, not a group's or a batch's students: T12.
+
+**Assumptions**
+- A batch means whoever learns in it now. Someone whose paid time in it is over has none of its separate tests, as they have none of its quizzes.
+- A test may be given to a batch that has not opened yet, or has ended: its students have it.
+- Someone suspended in the workspace has no place in a series' standings, by a batch as by a group.
+- A test or a series that was bought for a time leaves the student's lists when the time is over, unless they began it. Until now it stayed listed and its page was not found. For the same reason its buyer is no longer told of the test, and no longer counts in the series' standings.
+
+**Open questions** — None.
+
+**Verification**
+- `npx tsc --noEmit`, `npx eslint` on the changed files: clean. Unit tests: 1,849 pass.
+- `batch-tests.test.ts`: 12 tests. The files touching this (`mobile-api`, `mobile-routes`, `results`, `mail-worker`, `series`, `tests-own`, `tests`, `assessments`, `store-access`, `store-checkout`, `store-refunds`, `video`, `video-routes`, `modules`, `isolation`, `course`, `large-runs`, `home`, `classroom`, `only-tests`, `exams`, `batches`, `sittings`, `platform` and those named like them): all pass. The whole integration suite was not run again; it runs before the deploy.
+- 34 rules broken on purpose one at a time: a test failed each time.
+- The old and the new results job on the same 3,000 answer sheets, uneven on purpose: the same places, percentiles, analysis and leaderboard. Two takers level on marks at the edge of the upper or lower 27 % are no longer told apart by where they lie in the database, so a discrimination may differ there.
+- 50,000 students measured on the development laptop's own database (§10.5); not on the server.
+- Not tried: a browser, the student app itself, and a real test at the edge given to a batch.

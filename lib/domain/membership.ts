@@ -13,6 +13,9 @@ export function accessOf(membership: { status: string; endsAt?: Date | null }, n
 // The same rule as a filter. `$not` also takes the memberships that have no last day.
 export const activeOn = (now: Date) => ({ status: 'active' as const, endsAt: { $not: { $lte: now } } });
 
+// M21 (STO-16): an enrolment or a test's grant that is open: bought for good, or for a time that still runs.
+export const openOn = (now: Date) => ({ accessUntil: { $not: { $lte: now } } });
+
 const DAY_MS = 86_400_000;
 export const endOfDay = (day: string): Date => new Date(istDateToDate(day).getTime() + DAY_MS);
 export const lastDayOf = (endsAt: Date): string => istDayKey(new Date(endsAt.getTime() - 1));

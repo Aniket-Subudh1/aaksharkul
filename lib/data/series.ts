@@ -1,13 +1,14 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types, type QueryFilter } from 'mongoose';
-import { reachedBy, requireSeries, seriesAccess } from '@/lib/auth/access';
+import { givenToViewer, requireSeries, seriesAccess } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { stateOf, type DisplayState } from '@/lib/data/assessments';
 import { escapeRegex } from '@/lib/data/courses';
 import { db } from '@/lib/db';
 import { countedAttempt } from '@/lib/domain/attempts';
+import { openOn } from '@/lib/domain/membership';
 import { pctOf, type SeriesFigures, type SeriesStanding } from '@/lib/domain/series';
 import { contactOf } from '@/lib/domain/student-id';
 import { Assessment } from '@/lib/models/assessment';
@@ -55,7 +56,7 @@ export type SeriesList =
   | {
       view: 'own';
       canCreate: boolean;
-      rows: (SeriesSummary & { yours: boolean; everyone: boolean; groups: number })[];
+      rows: (SeriesSummary & { yours: boolean; everyone: boolean; groups: number; batches: number })[];
       total: number;
     }
   | { view: 'take'; canCreate: boolean; rows: (SeriesSummary & { mine: SeriesStanding | null })[]; total: number };
@@ -72,18 +73,14 @@ export async function listSeries(view: 'own' | 'take', page: number): Promise<Se
   let query: QueryFilter<TestSeriesDoc>;
   if (own) query = canManageAll ? {} : { createdBy: new Types.ObjectId(viewer.staffId) };
   else {
-    const groups = (viewer.membership?.groupIds ?? []).map((id) => new Types.ObjectId(id));
-    const grants = await TestGrant.find({ userId: viewer.id, seriesId: { $gt: NO_ID } }, { seriesId: 1 })
-      .sort({ grantedAt: -1 })
-      .limit(CAP)
-      .lean();
+    const mine = { userId: viewer.id, seriesId: { $gt: NO_ID }, ...openOn(new Date()) };
+    const [given, grants] = await Promise.all([
+      givenToViewer(viewer),
+      TestGrant.find(mine, { seriesId: 1 }).sort({ grantedAt: -1 }).limit(CAP).lean(),
+    ]);
     query = {
       status: 'published',
-      $or: [
-        { _id: { $in: grants.flatMap((g) => g.seriesId ?? []) } },
-        ...(reachedBy(viewer, { everyone: true }) ? [{ 'givenTo.everyone': true }] : []),
-        ...(groups.length > 0 ? [{ 'givenTo.groupIds': { $in: groups } }] : []),
-      ],
+      $or: [{ _id: { $in: grants.flatMap((g) => g.seriesId ?? []) } }, ...given],
     };
   }
   const [docs, total] = await Promise.all([
@@ -128,6 +125,7 @@ export async function listSeries(view: 'own' | 'take', page: number): Promise<Se
         yours: String(doc.createdBy) === viewer.staffId,
         everyone: Boolean(doc.givenTo?.everyone),
         groups: doc.givenTo?.groupIds?.length ?? 0,
+        batches: doc.givenTo?.batchIds?.length ?? 0,
       })),
     };
   }

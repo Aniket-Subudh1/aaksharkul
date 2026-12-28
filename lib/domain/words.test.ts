@@ -6,15 +6,36 @@ describe('wordsFor', () => {
   it.each([
     [
       'individual',
-      { run: 'course', teacher: 'teacher', teachers: 'Teachers', peoplePage: 'Students', noTeacher: 'No teacher yet' },
+      {
+        run: 'course',
+        runs: 'courses',
+        teacher: 'teacher',
+        teachers: 'Teachers',
+        peoplePage: 'Students',
+        noTeacher: 'No teacher yet',
+      },
     ],
     [
       'institute',
-      { run: 'batch', teacher: 'teacher', teachers: 'Teachers', peoplePage: 'People', noTeacher: 'No teacher yet' },
+      {
+        run: 'batch',
+        runs: 'batches',
+        teacher: 'teacher',
+        teachers: 'Teachers',
+        peoplePage: 'People',
+        noTeacher: 'No teacher yet',
+      },
     ],
     [
       'university',
-      { run: 'class', teacher: 'faculty', teachers: 'Faculty', peoplePage: 'People', noTeacher: 'No faculty assigned' },
+      {
+        run: 'class',
+        runs: 'classes',
+        teacher: 'faculty',
+        teachers: 'Faculty',
+        peoplePage: 'People',
+        noTeacher: 'No faculty assigned',
+      },
     ],
   ] as const)('names things for a %s workspace', (kind, words) => {
     expect(wordsFor(kind)).toEqual(words);

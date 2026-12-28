@@ -1,22 +1,28 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
-import type { ClientSession, QueryFilter, Types } from 'mongoose';
-import { requireManage, requireMark, requireSeries } from '@/lib/auth/access';
-import { requireViewer } from '@/lib/auth/session';
-import { presetRoles } from '@/lib/data/members';
+import { Types, type ClientSession, type QueryFilter } from 'mongoose';
+import { requireManage, requireMark, requireSeries, runsOf } from '@/lib/auth/access';
+import { viewerHas } from '@/lib/auth/modules';
+import { requireViewer, type Viewer } from '@/lib/auth/session';
+import { assertHandRoom } from '@/lib/data/hand-limit';
+import { presetRoles, type GivenTo } from '@/lib/data/members';
 import { db } from '@/lib/db';
-import { activeOn } from '@/lib/domain/membership';
+import { activeOn, openOn } from '@/lib/domain/membership';
 import { cleanLoginId, contactOf } from '@/lib/domain/student-id';
+import { wordsFor } from '@/lib/domain/words';
 import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
+import { Enrollment } from '@/lib/models/enrollment';
 import { Group } from '@/lib/models/group';
-import { Membership } from '@/lib/models/membership';
+import { Membership, type MembershipDoc } from '@/lib/models/membership';
+import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestGrant, type TestGrantDoc } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
 import { NO_ID } from '@/lib/models/tenant';
 import type { SERIES_GIVEN_TO } from '@/lib/schemas/series';
-import { GIVEN_TO, TEST_LIMITS } from '@/lib/schemas/tests';
+import { GIVEN_TO, TEST_LIMITS, type GiveTest } from '@/lib/schemas/tests';
+import { workspaceInScope } from '@/lib/tenancy';
 import type { Person } from '@/lib/data/meetings';
 
 const PAGE = 10;
@@ -25,6 +31,8 @@ const PAGE = 10;
 export type WhoTakes = {
   to: (typeof GIVEN_TO)[number];
   groups: { id: string; name: string }[];
+  // M23 (INS-05): the batches whose students take it.
+  batches: { id: string; name: string }[];
   // People given the test by name, ten a page.
   people: { rows: { id: string; name: string; contact: string }[]; total: number };
   // People a share link let in.
@@ -44,19 +52,21 @@ export type WhoTakes = {
   }[];
 };
 
-// What something is given to without a link: whether to every student, its groups, the people named (ten a page), and
-// how many students that is now, each counted once.
-async function givenSummary(
-  givenTo: { everyone?: boolean | null; groupIds?: Types.ObjectId[] | null } | null | undefined,
-  named: QueryFilter<TestGrantDoc>,
-  page: number,
-) {
+// What something is given to without a link: whether to every student, its groups and batches, the people named (ten a
+// page), and how many students that is now, each counted once.
+async function givenSummary(givenTo: GivenTo, named: QueryFilter<TestGrantDoc>, page: number) {
   const groupIds = givenTo?.groupIds ?? [];
+  const batchIds = givenTo?.batchIds ?? [];
   const everyone = Boolean(givenTo?.everyone);
-  const [groups, grants, total, students] = await Promise.all([
+  const [groups, batches, grants, total, students] = await Promise.all([
     Group.find({ _id: { $in: groupIds } }, { name: 1 })
       .sort({ name: 1 })
       .lean(),
+    batchIds.length > 0
+      ? Offering.find({ _id: { $in: batchIds } }, { title: 1 })
+          .sort({ title: 1, _id: 1 })
+          .lean()
+      : [],
     TestGrant.find(named, { userId: 1 })
       .sort({ grantedAt: -1, _id: -1 })
       .skip((page - 1) * PAGE)
@@ -71,17 +81,18 @@ async function givenSummary(
       { userId: { $in: grants.map((g) => g.userId) } },
       { userId: 1, name: 1, email: 1, loginId: 1 },
     ).lean(),
-    Membership.countDocuments({
-      ...activeOn(new Date()),
-      ...(everyone
+    countOf(
+      everyone
         ? { roleIds: { $in: students }, candidate: { $ne: true } }
-        : { $or: [{ groupIds: { $in: groupIds } }, { userId: { $in: everyNamed } }] }),
-    }),
+        : { $or: [{ groupIds: { $in: groupIds } }, { userId: { $in: everyNamed } }] },
+      batchIds,
+    ),
   ]);
   const personOf = new Map(people.map((m) => [String(m.userId), m]));
   return {
     everyone,
     groups: groups.map((g) => ({ id: String(g._id), name: g.name })),
+    batches: batches.map((run) => ({ id: String(run._id), name: run.title })),
     people: {
       total,
       rows: grants.flatMap((g) => {
@@ -91,6 +102,27 @@ async function givenSummary(
     },
     students: count,
   };
+}
+
+// How many people some members and the students of some batches are together, each counted once, by the database: a
+// batch may hold 50,000.
+async function countOf(members: QueryFilter<MembershipDoc>, batchIds: Types.ObjectId[]): Promise<number> {
+  const now = new Date();
+  if (batchIds.length === 0) return Membership.countDocuments({ ...activeOn(now), ...members });
+  const workspaceId = new Types.ObjectId(await workspaceInScope());
+  const [found] = await Enrollment.aggregate<{ n: number }>([
+    { $match: { offeringId: { $in: batchIds }, status: 'active', ...openOn(now) } },
+    { $project: { _id: '$studentId' } },
+    {
+      $unionWith: {
+        coll: Membership.collection.name,
+        pipeline: [{ $match: { workspaceId, ...activeOn(now), ...members } }, { $project: { _id: '$userId' } }],
+      },
+    },
+    { $group: { _id: '$_id' } },
+    { $count: 'n' },
+  ]);
+  return found?.n ?? 0;
 }
 
 // For whoever manages the test or helps with it. A course's test is for the course's students, so it has none of this.
@@ -110,8 +142,13 @@ export async function whoTakes(assessmentId: string, page: number): Promise<WhoT
     chancesOf(test),
   ]);
   return {
-    to: given.everyone ? 'everyone' : given.groups.length + given.people.total > 0 ? 'chosen' : 'link',
+    to: given.everyone
+      ? 'everyone'
+      : given.groups.length + given.batches.length + given.people.total > 0
+        ? 'chosen'
+        : 'link',
     groups: given.groups,
+    batches: given.batches,
     people: given.people,
     byLink,
     students: given.students,
@@ -184,7 +221,7 @@ export async function namedPeople(thing: { assessmentId: string } | { seriesId: 
 }
 
 // M20b (TST-07): who takes a series, for whoever manages it: every test of it is theirs to take.
-export type WhoTakesSeries = Pick<WhoTakes, 'groups' | 'people' | 'students'> & {
+export type WhoTakesSeries = Pick<WhoTakes, 'groups' | 'batches' | 'people' | 'students'> & {
   to: (typeof SERIES_GIVEN_TO)[number];
 };
 
@@ -196,6 +233,62 @@ export async function whoTakesSeries(seriesId: string, page: number): Promise<Wh
   const { everyone, ...given } = await givenSummary(series.givenTo, { seriesId: series._id }, page);
   return { to: everyone ? 'everyone' : 'chosen', ...given };
 }
+
+// M23 (INS-05): the runs whose students someone may be given a test by, as a filter: those the viewer teaches or assists
+// in, and those they look after or see in their scope.
+const givableRuns = (viewer: Viewer) =>
+  runsOf(viewer, ['tests.manage', 'batches.manage', 'courses.manage', 'courses.view']);
+
+// Whom a form gives a test or a series to: everyone, or the groups, batches and people chosen, or nobody. All of them
+// are this workspace's, found by the query and never taken from the form's word; a batch is one the viewer may give to,
+// or one it was given to already (`before`). Where batches are off the form does not ask, and those stay as they are.
+export async function whomToGive(
+  viewer: Viewer,
+  input: Pick<GiveTest, 'to' | 'groupIds[]' | 'batchIds[]' | 'userIds[]' | 'names'>,
+  before: GivenTo,
+): Promise<{ everyone: boolean; groupIds: Types.ObjectId[]; batchIds: Types.ObjectId[]; people: string[] }> {
+  if (input.to !== 'chosen') return { everyone: input.to === 'everyone', groupIds: [], batchIds: [], people: [] };
+  const asked = input['groupIds[]'];
+  const groups = asked.length > 0 ? await Group.find({ _id: { $in: asked } }, { _id: 1 }).lean() : [];
+  if (groups.length !== asked.length) {
+    throw new AppError('VALIDATION', 'Choose groups of this workspace.', {
+      'groupIds[]': ['Choose groups of this workspace.'],
+    });
+  }
+  const already = before?.batchIds ?? [];
+  let batchIds = already;
+  if (viewerHas(viewer, 'batches')) {
+    const chosen = input['batchIds[]'];
+    batchIds = already.filter((id) => chosen.includes(String(id)));
+    const added = chosen.filter((id) => !already.some((had) => String(had) === id));
+    const found =
+      added.length > 0
+        ? await Offering.find({ $and: [{ _id: { $in: added } }, await givableRuns(viewer)] }, { _id: 1 }).lean()
+        : [];
+    if (found.length !== added.length) {
+      const { run } = wordsFor(viewer.workspace?.kind ?? 'institute');
+      const message = `Choose only a ${run} you look after.`;
+      throw new AppError('VALIDATION', message, { 'batchIds[]': [message] });
+    }
+    batchIds = [...batchIds, ...found.map((run) => run._id)];
+  }
+  const people = await studentsNamed(input['userIds[]'], input.names);
+  if (people.length > TEST_LIMITS.named) {
+    const message = `Name at most ${TEST_LIMITS.named} people, or give it to a group.`;
+    throw new AppError('VALIDATION', message, { names: [message] });
+  }
+  // M21 (STO-19): someone given a test by name counts as added by hand.
+  await assertHandRoom(people);
+  return { everyone: false, groupIds: groups.map((group) => group._id), batchIds, people };
+}
+
+// The same as the activity log keeps it.
+export const givenCounts = (givenTo: GivenTo, people: number) => ({
+  everyone: Boolean(givenTo?.everyone),
+  groups: givenTo?.groupIds?.length ?? 0,
+  batches: givenTo?.batchIds?.length ?? 0,
+  people,
+});
 
 // The grants by name of a test or a series brought in line with the people now named, inside the caller's transaction:
 // one for each person newly named, none for someone no longer named. A grant someone holds another way (a link they

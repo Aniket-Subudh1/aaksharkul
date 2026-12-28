@@ -5,7 +5,7 @@ import {
   difficultyLabel,
   discriminationLabel,
   histogram,
-  itemStats,
+  itemAnalysis,
   rankAll,
   type ItemRow,
 } from './results';
@@ -77,17 +77,19 @@ describe('histogram', () => {
   });
 });
 
-describe('itemStats', () => {
-  // Ten takers by percentage; q1 is right for the top seven, q2 for the bottom three only, q3 for nobody.
+describe('itemAnalysis', () => {
+  // Ten takers from the highest total down; q1 is right for the top seven, q2 for the bottom three only, q3 for nobody.
   const rows: ItemRow[] = Array.from({ length: 10 }, (_, i) => ({
-    pct: 100 - i * 10,
-    items: {
-      q1: { earned: i < 7 ? 1 : 0, picked: i < 7 ? 'r1' : 'w1' },
-      q2: { earned: i >= 7 ? 1 : 0, picked: i >= 7 ? 'r2' : i % 2 ? 'w2' : 'w3' },
-      q3: { earned: 0.5, picked: null },
-    },
+    q1: { earned: i < 7 ? 1 : 0, picked: i < 7 ? 'r1' : 'w1' },
+    q2: { earned: i >= 7 ? 1 : 0, picked: i >= 7 ? 'r2' : i % 2 ? 'w2' : 'w3' },
+    q3: { earned: 0.5, picked: null },
   }));
-  const stats = itemStats(rows, (key) => ({ q1: 'r1', q2: 'r2' })[key] ?? null);
+  const analysed = (takers: readonly ItemRow[], right: Readonly<Record<string, string>>) => {
+    const analysis = itemAnalysis();
+    for (const items of takers) analysis.add(items);
+    return analysis.stats((key) => right[key] ?? null);
+  };
+  const stats = analysed(rows, { q1: 'r1', q2: 'r2' });
 
   it('gives the share right and the 27 % upper-minus-lower discrimination', () => {
     expect(stats.get('q1')).toEqual({
@@ -105,7 +107,18 @@ describe('itemStats', () => {
     expect(stats.get('q3')).toMatchObject({ correctPct: 0, wrongPick: null });
   });
   it('leaves discrimination out with fewer than 10 takers', () => {
-    expect(itemStats(rows.slice(0, 9), () => null).get('q1')?.discrimination).toBeNull();
+    expect(analysed(rows.slice(0, 9), {}).get('q1')?.discrimination).toBeNull();
+  });
+  it('counts a question only among those who had it, and never its right option as the wrong pick', () => {
+    // Four of the ten had q4, drawn from a bank: one right, two who picked its right option but earned no
+    // marks, and one wrong.
+    const drawn = ['r4', 'r4', 'w4', 'r4'].map((picked, i): ItemRow => ({ q4: { earned: i === 0 ? 1 : 0, picked } }));
+    expect(analysed([...rows.slice(0, 6), ...drawn], { q4: 'r4' }).get('q4')).toEqual({
+      n: 4,
+      correctPct: 25,
+      discrimination: null,
+      wrongPick: { optionId: 'w4', pct: 25 },
+    });
   });
 });
 

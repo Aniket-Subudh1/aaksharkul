@@ -34,12 +34,8 @@ export function histogram(pcts: readonly number[]): number[] {
   return bins;
 }
 
-export type ItemRow = {
-  // The taker's percentage on the whole test, which orders the upper and lower groups.
-  pct: number;
-  // Per question the taker had: the share of its marks earned (0–1) and, for a one-answer question, the option chosen.
-  items: Readonly<Record<string, { earned: number; picked: string | null } | undefined>>;
-};
+// Per question a taker had: the share of its marks earned (0–1) and, for a one-answer question, the option chosen.
+export type ItemRow = Readonly<Record<string, { earned: number; picked: string | null }>>;
 
 export type ItemStat = {
   n: number;
@@ -52,36 +48,42 @@ export type ItemStat = {
 };
 
 // Classical item analysis: difficulty as the share who got it right, discrimination by the 27 % upper and lower
-// groups, and the most picked wrong option. `rightOf` names a question's right option, where it has one.
-export function itemStats(rows: readonly ItemRow[], rightOf: (key: string) => string | null): Map<string, ItemStat> {
-  const keys = [...new Set(rows.flatMap((row) => Object.keys(row.items)))];
-  const out = new Map<string, ItemStat>();
-  for (const key of keys) {
-    const takers = rows
-      .flatMap((row) => {
-        const item = row.items[key];
-        return item ? [{ pct: row.pct, ...item }] : [];
-      })
-      .sort((a, b) => b.pct - a.pct);
-    const n = takers.length;
-    const right = (group: typeof takers) => group.filter((t) => t.earned >= 1).length / group.length;
-    const cut = Math.round(n * 0.27);
-    const discrimination =
-      n >= 10 && cut > 0 ? roundHalfUp(right(takers.slice(0, cut)) - right(takers.slice(n - cut)), 2) : null;
-    const correct = rightOf(key);
-    const wrong = new Map<string, number>();
-    for (const t of takers) {
-      if (t.picked && t.picked !== correct && t.earned < 1) wrong.set(t.picked, (wrong.get(t.picked) ?? 0) + 1);
-    }
-    const [top] = [...wrong].sort((a, b) => b[1] - a[1]);
-    out.set(key, {
-      n,
-      correctPct: Math.round(100 * right(takers)),
-      discrimination,
-      wrongPick: top ? { optionId: top[0], pct: Math.round((100 * top[1]) / n) } : null,
-    });
-  }
-  return out;
+// groups, and the most picked wrong option. `add` takes one taker after another, from the highest total to the lowest,
+// so 50,000 of them are never held together: of each question it keeps who got it right, in that order, and how often
+// each option was picked without earning the marks. `rightOf` names a question's right option, where it has one.
+export function itemAnalysis() {
+  const counts = new Map<string, { right: boolean[]; missed: Map<string, number> }>();
+  return {
+    add(items: ItemRow): void {
+      for (const [key, { earned, picked }] of Object.entries(items)) {
+        const count = counts.get(key) ?? { right: [], missed: new Map<string, number>() };
+        counts.set(key, count);
+        count.right.push(earned >= 1);
+        if (picked && earned < 1) count.missed.set(picked, (count.missed.get(picked) ?? 0) + 1);
+      }
+    },
+    stats(rightOf: (key: string) => string | null): Map<string, ItemStat> {
+      const share = (group: readonly boolean[]) => group.filter(Boolean).length / group.length;
+      return new Map(
+        [...counts].map(([key, { right, missed }]) => {
+          const n = right.length;
+          const cut = Math.round(n * 0.27);
+          const correct = rightOf(key);
+          const [top] = [...missed].filter(([option]) => option !== correct).sort((a, b) => b[1] - a[1]);
+          return [
+            key,
+            {
+              n,
+              correctPct: Math.round(100 * share(right)),
+              discrimination:
+                n >= 10 && cut > 0 ? roundHalfUp(share(right.slice(0, cut)) - share(right.slice(n - cut)), 2) : null,
+              wrongPick: top ? { optionId: top[0], pct: Math.round((100 * top[1]) / n) } : null,
+            },
+          ];
+        }),
+      );
+    },
+  };
 }
 
 export const difficultyLabel = (correctPct: number) =>
