@@ -42,7 +42,7 @@ export function Choice({
   none?: string;
   // What a dropdown or a search box says while nothing is chosen.
   placeholder?: string;
-  // For the form that fills other fields from it; a search box does not tell.
+  // For the form that fills other fields from it.
   onValueChange?: (value: string) => void;
 }) {
   const id = useId();
@@ -129,7 +129,13 @@ export function Choice({
           ))}
         </NativeSelect>
       ) : (
-        <Search name={name} options={all} defaultValue={chosen} placeholder={placeholder} />
+        <Search
+          name={name}
+          options={all}
+          defaultValue={chosen}
+          placeholder={placeholder}
+          onValueChange={onValueChange}
+        />
       )}
     </Field>
   );
@@ -290,6 +296,7 @@ function Search({
   defaultValue = '',
   placeholder,
   className,
+  onValueChange,
   onPick,
 }: {
   name: string;
@@ -298,6 +305,7 @@ function Search({
   defaultValue?: string;
   placeholder: string;
   className?: string;
+  onValueChange?: (value: string) => void;
   onPick?: (form: HTMLFormElement | null) => void;
 }) {
   const id = useId();
@@ -312,6 +320,7 @@ function Search({
   function pick(option: Option) {
     setValue(option.value);
     setTyped(null);
+    onValueChange?.(option.value);
     // The hidden field holds the new value once this has rendered.
     if (onPick) requestAnimationFrame(() => onPick(box.current?.form ?? null));
   }

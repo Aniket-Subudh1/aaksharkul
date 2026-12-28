@@ -53,6 +53,8 @@ describe('readPeopleSheet', () => {
     ).toEqual({
       people: ['riya@x.com', 'asha@x.com'],
       problems: ['Row 3: “priya@” is not a full e-mail address.', 'Row 4 is empty.', 'Row 5 has no e-mail address.'],
+      // One a row of the spreadsheet, so a row refused later is named as it numbers them.
+      lines: ['', 'riya@x.com', '', '', '', 'asha@x.com'],
     });
   });
 
@@ -65,6 +67,7 @@ describe('readPeopleSheet', () => {
     ).toEqual({
       people: ['riya@x.com', 'kiran@x.com'],
       problems: [],
+      lines: ['riya@x.com', 'kiran@x.com'],
     });
   });
 
@@ -72,6 +75,7 @@ describe('readPeopleSheet', () => {
     expect(read([['Roll number'], [250114], ['2501cse004'], ['2501CSE004']])).toEqual({
       people: ['250114', '2501CSE004'],
       problems: [],
+      lines: ['', '250114', '2501CSE004', '2501CSE004'],
     });
   });
 
@@ -84,6 +88,7 @@ describe('readPeopleSheet', () => {
     expect(readPeopleSheet([['E-mail'], ['a@x.com'], ['b@x.com'], ['c@x.com']], 2)).toEqual({
       people: [],
       problems: ['The file has more than 2 rows. Split it in two.'],
+      lines: [],
     });
   });
 });

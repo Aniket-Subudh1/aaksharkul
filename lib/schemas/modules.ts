@@ -204,7 +204,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
   },
   // M21 (STO-12): a finished course earns a certificate only where the workspace sells.
   store: { ...none, menu: ['/earnings', '/purchases'], tabs: ['selling'], jobs: ['courseCertificate'] },
-  batches: none,
+  batches: { ...none, menu: ['/batches'] },
   // Syllabus and Course plan come from a university's course records (M20 §19 Q2).
   structure: {
     menu: ['/catalog', '/admin', '/admin/departments', '/admin/programs', '/admin/terms', '/admin/offerings'],

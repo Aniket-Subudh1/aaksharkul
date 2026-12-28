@@ -182,6 +182,8 @@ function EditRoles({ person, roles, places }: { person: MemberDetail; roles: Rol
         departments={places.departments}
         inSchools={person.schools.map((s) => s.id)}
         inDepartments={person.departments.map((d) => d.id)}
+        runs={places.runs}
+        inRuns={person.batches.map((run) => run.id)}
       />
       <Field name="lastDay" label="Last day" hint="They can sign in until the end of this day.">
         <Input

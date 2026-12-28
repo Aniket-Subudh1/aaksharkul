@@ -1030,6 +1030,10 @@ const TABLE: Record<string, Entry> = {
     b: (c) => runs.getRunFacts(id(c.B.offering)),
   },
   'runs.listRunCourses': { a: () => runs.listRunCourses() },
+  'runs.listFillSources': {
+    a: (c) => runs.listFillSources(id(c.A.offering)),
+    b: (c) => runs.listFillSources(id(c.B.offering)),
+  },
   'run-invites.getLatestInvite': {
     a: (c) => runInvites.getLatestInvite(id(c.A.offering)),
     b: (c) => runInvites.getLatestInvite(id(c.B.offering)),

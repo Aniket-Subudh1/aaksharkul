@@ -1,6 +1,7 @@
 import type { Types } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRun, updateRun } from '@/app/(app)/batches/actions';
+import { updateOfferingFaculty } from '@/app/(app)/admin/offerings/actions';
 import { createCourse, renameCourse } from '@/app/(app)/courses/actions';
 import {
   publishListing,
@@ -19,14 +20,15 @@ import {
 } from '@/app/(app)/people/actions';
 import { saveGroup } from '@/app/(app)/people/groups/actions';
 import { savePolicy } from '@/app/(platform)/platform/selling/actions';
-import { offeringAccess, peopleInScope, requireKeeper } from '@/lib/auth/access';
+import { keeps, offeringAccess, peopleInScope, requireKeeper } from '@/lib/auth/access';
 import { listMyOfferings } from '@/lib/data/classroom';
 import { refusalFor } from '@/lib/data/checkout';
 import { listGroupMembers, listGroups } from '@/lib/data/groups';
 import { getSellingTab } from '@/lib/data/listings';
+import { getJoinLink } from '@/lib/data/join';
 import { findPeople } from '@/lib/data/meetings';
 import { getMember, getMemberPlaces, listMembers } from '@/lib/data/people';
-import { getRunFacts, listRunCourses, listRuns } from '@/lib/data/runs';
+import { getRunFacts, listFillSources, listRunCourses, listRuns } from '@/lib/data/runs';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
@@ -261,8 +263,34 @@ describe('changing a batch', () => {
   });
 });
 
+describe('who teaches a batch', () => {
+  it('is chosen by whoever runs its course, also when limited to it, and never by its own teacher', async () => {
+    const jee = await course();
+    const [run, other] = [await batch(jee, 'Staffed'), await batch(jee, 'Not theirs')];
+    const change = (of: { _id: Types.ObjectId }, ...teachers: Person[]) =>
+      updateOfferingFaculty(
+        form({ offeringId: String(of._id), 'faculty[]': teachers.map((one) => String(one._id)), otherFaculty: '' }),
+      );
+    const second = await makeUser({ presets: ['teacher'] });
+    const head = await withRole('courses.view', 'courses.manage');
+    await limitTo(head, run);
+    await signInAs(head);
+    expect(await change(run, teacher, second)).toMatchObject({ ok: true });
+    expect((await getRunFacts(String(run._id))).teachers).toHaveLength(2);
+    expect(await change(other, second)).toMatchObject({ ok: false });
+    expect((await Offering.findById(other._id).lean())?.facultyIds).toEqual([]);
+    expect(await change(run)).toMatchObject({
+      code: 'VALIDATION',
+      fieldErrors: { 'faculty[]': ['Choose 1 to 5 teachers.'] },
+    });
+    await signInAs(teacher);
+    expect(await change(run, teacher)).toMatchObject({ ok: false, code: 'FORBIDDEN' });
+    expect((await Offering.findById(run._id).lean())?.facultyIds).toHaveLength(2);
+  });
+});
+
 describe('the list of batches', () => {
-  it('shows each with its dates, phase, teachers and active students, the latest to start first', async () => {
+  it('shows each with its dates, phase, teachers and active students, the ended ones last', async () => {
     const jee = await course('Physics for JEE');
     const old = await batch(jee, 'Morning', { startsOn: dayFrom(-40), endsOn: yesterday });
     const now = await batch(
@@ -281,7 +309,7 @@ describe('the list of batches', () => {
       return rows.map((row) => row.id);
     };
     const all = await listRuns({ courseId: String(jee._id), page: 1 });
-    expect(all.rows.map((row) => row.id)).toEqual([soon, now, old, plain].map((run) => String(run._id)));
+    expect(all.rows.map((row) => row.id)).toEqual([soon, now, plain, old].map((run) => String(run._id)));
     expect(all.rows[1]).toEqual({
       id: String(now._id),
       title: 'Evening',
@@ -319,6 +347,26 @@ describe('the list of batches', () => {
     expect(second.rows.at(-1)?.title).toBe('Batch 11');
   });
 
+  it('shows each once where a page holds the last that are on and the first that ended', async () => {
+    const jee = await course();
+    for (let i = 0; i < 7; i++) await batch(jee, `On ${i}`, { startsOn: dayFrom(-90 - i) });
+    // They began later than any that is on, and come after them all the same.
+    for (let i = 0; i < 16; i++) await batch(jee, `Over ${i}`, { startsOn: dayFrom(-20 - i), endsOn: yesterday });
+    await signInAs(admin);
+    const pages = [];
+    for (const page of [1, 2, 3, 4]) pages.push(await listRuns({ courseId: String(jee._id), page }));
+    expect(pages.map(({ rows, total }) => [rows.length, total])).toEqual([
+      [10, 23],
+      [10, 23],
+      [3, 23],
+      [0, 23],
+    ]);
+    expect(pages.flatMap(({ rows }) => rows.map((row) => row.title))).toEqual([
+      ...Array.from({ length: 7 }, (_, i) => `On ${i}`),
+      ...Array.from({ length: 16 }, (_, i) => `Over ${i}`),
+    ]);
+  });
+
   it('shows a teacher theirs, a limited keeper those they are limited to, and a student nothing', async () => {
     const jee = await course();
     const [taught, kept, other] = [
@@ -339,7 +387,8 @@ describe('the list of batches', () => {
     await signInAs(keeper);
     expect((await seen()).map((row) => row.id)).toEqual([String(kept._id)]);
     expect((await listRunCourses()).map((one) => one.id)).toEqual([String(jee._id)]);
-    expect(await getRunFacts(String(kept._id))).toMatchObject({ keeps: true, sale: null });
+    // The front desk keeps a batch without opening it, and does not choose its teachers.
+    expect(await getRunFacts(String(kept._id))).toMatchObject({ keeps: true, sale: null, opens: false, staffs: false });
     await expect(getRunFacts(String(taught._id))).rejects.toThrow(NOT_FOUND);
     await expect(getRunFacts('nonsense')).rejects.toThrow(NOT_FOUND);
     await signInAs(student);
@@ -347,6 +396,73 @@ describe('the list of batches', () => {
     // Someone who only sees every batch changes none.
     await signInAs(await withRole('courses.view'));
     expect((await seen()).map((row) => row.keeps)).toEqual([false, false, false]);
+    expect(await getRunFacts(String(kept._id))).toMatchObject({ keeps: false, opens: true, staffs: false });
+    await signInAs(teacher);
+    expect(await getRunFacts(String(taught._id))).toMatchObject({ keeps: true, opens: true, staffs: false });
+    await signInAs(admin);
+    expect(await getRunFacts(String(other._id))).toMatchObject({ keeps: true, opens: true, staffs: true });
+  });
+
+  it('is kept by whoever leads it or looks after it, and by nobody who only reads or helps', async () => {
+    const jee = await course();
+    const [assistant, student] = [await makeUser(), await makeUser()];
+    const run = await batch(jee, 'Kept by', {}, { facultyIds: [teacher._id], assistantIds: [assistant._id] });
+    const other = await batch(jee, 'Not kept by');
+    await enroll(run._id, student._id);
+    const desk = await withRole('batches.manage');
+    await limitTo(desk, run);
+    const says = async (person: Person) => {
+      const viewer = await viewerOf(person);
+      return [await keeps(viewer, String(run._id)), await keeps(viewer, String(other._id))];
+    };
+    expect(await says(admin)).toEqual([true, true]);
+    expect(await says(teacher)).toEqual([true, false]);
+    expect(await says(desk)).toEqual([true, false]);
+    expect(await says(await withRole('courses.view'))).toEqual([false, false]);
+    expect(await says(assistant)).toEqual([false, false]);
+    expect(await says(student)).toEqual([false, false]);
+    expect(await keeps(await viewerOf(admin), 'nonsense')).toBe(false);
+  });
+
+  it('gives, to fill one from, the others its keeper keeps and someone learns in, its own course’s first', async () => {
+    const [jee, neet] = [await course('JEE to fill'), await course('NEET to fill')];
+    const lead = await makeUser({ presets: ['teacher'] });
+    const mine = { facultyIds: [lead._id] };
+    const target = await batch(jee, 'Target', {}, mine);
+    const [far, near, empty, gone, theirs] = [
+      await batch(neet, 'Far', { startsOn: today }, mine),
+      await batch(jee, 'Near', { startsOn: dayFrom(-300), endsOn: yesterday }, mine),
+      await batch(jee, 'Empty', {}, mine),
+      await batch(jee, 'All dropped', {}, mine),
+      await batch(jee, 'Theirs'),
+    ];
+    await Promise.all([far, near, theirs, target].map((run) => enroll(run._id, newId())));
+    await enroll(near._id, newId());
+    await enroll(gone._id, newId(), 'dropped');
+    // One they only help in is not theirs to give from.
+    const helped = await batch(jee, 'Helped', {}, { assistantIds: [lead._id] });
+    await enroll(helped._id, newId());
+    const ids = async () => (await listFillSources(String(target._id))).map((run) => run.id);
+    await signInAs(lead);
+    // An ended one too: next year's students often come from it.
+    expect(await listFillSources(String(target._id))).toEqual([
+      { id: String(near._id), title: 'Near', students: 2, startsOn: dayFrom(-300), endsOn: yesterday },
+      { id: String(far._id), title: 'Far', students: 1, startsOn: today, endsOn: null },
+    ]);
+    await signInAs(admin);
+    expect(await ids()).not.toContain(String(empty._id));
+    expect((await ids()).slice(0, 3).sort()).toEqual([near, theirs, helped].map((run) => String(run._id)).sort());
+    const reader = await withRole('courses.view');
+    await signInAs(reader);
+    await expect(ids()).rejects.toThrow(NOT_FOUND);
+    const desk = await withRole('batches.manage');
+    await limitTo(desk, target, theirs);
+    await signInAs(desk);
+    expect(await ids()).toEqual([String(theirs._id)]);
+    await signInAs(lead);
+    await modulesAre(['core', 'courses']);
+    await expect(ids()).rejects.toThrow(NOT_FOUND);
+    await modulesAre(KIND_MODULES.institute);
   });
 
   it('says whether a batch still takes students', async () => {
@@ -383,6 +499,11 @@ describe('a person limited to batches (J5)', () => {
     expect((await getMemberPlaces()).runs.map((one) => one.id)).toEqual(
       expect.arrayContaining([String(a._id), String(b._id)]),
     );
+    // Two courses may each have a "Morning": the form names the course beside it.
+    expect((await getMemberPlaces()).runs.find((one) => one.id === String(a._id))).toMatchObject({
+      label: 'A',
+      detail: (await Course.findById(a.courseId).lean())?.title,
+    });
     expect(await save(['support', 'admin'], [String(a._id)])).toMatchObject({
       fieldErrors: { 'batchIds[]': [expect.stringContaining('An Admin runs the whole workspace')] },
     });
@@ -660,6 +781,9 @@ describe('the batch a course page sells (§8.1)', () => {
     expect(listing?.coverKey).toBeUndefined();
     expect((await getRunFacts(String(one._id))).sale).toBe('elsewhere');
     expect((await getRunFacts(String(two._id))).sale).toBe('here');
+    // The join link of the one sold leads to its page, which is then the link to share; the other's still joins.
+    expect((await getJoinLink(String(two._id))).sold).toContain(`/c/${listing?.slug}`);
+    expect((await getJoinLink(String(one._id))).sold).toBeNull();
     expect(await sell(two)).toMatchObject({ ok: true });
     const log = await audits(String(listing?._id), 'listing.batch_changed');
     expect(log.map((entry) => [entry.before, entry.after])).toEqual([

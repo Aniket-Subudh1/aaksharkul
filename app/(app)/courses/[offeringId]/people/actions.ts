@@ -10,6 +10,7 @@ import { assertRoom, assertUnlocked } from '@/lib/data/enrolment';
 import { assertHandRoom } from '@/lib/data/hand-limit';
 import { countNew } from '@/lib/data/invitations';
 import { studentsWithIds } from '@/lib/data/members';
+import { listFillSources } from '@/lib/data/runs';
 import { db } from '@/lib/db';
 import { activeOn } from '@/lib/domain/membership';
 import { inviteState } from '@/lib/domain/runs';
@@ -107,6 +108,12 @@ export const addStudentList = action(
       },
     );
   },
+);
+
+// The batches to choose from there, asked for when that way of adding is opened: counting them all is not each page's.
+export const batchesToAddFrom = action(
+  { input: OfferingRef, can: 'member', module: 'batches' },
+  async ({ offeringId }) => listFillSources(offeringId),
 );
 
 // INS-03: everyone who learns in another batch now, into this one too; they stay in the other.

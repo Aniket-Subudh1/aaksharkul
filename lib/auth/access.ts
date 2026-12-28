@@ -301,10 +301,16 @@ export async function requireTeach(viewer: Viewer, offeringId: string): Promise<
 
 // M23 (INS-01, §6.2): a batch's name, dates and students, and its join link: whoever leads it, and someone who holds
 // `batches.manage` over it, who reads nothing else of it: no lesson, no mark.
-export async function requireKeeper(viewer: Viewer, offeringId: string): Promise<void> {
+export async function keeps(viewer: Viewer, offeringId: string): Promise<boolean> {
   const offering = viewerHas(viewer, 'courses') ? await offeringFacts(offeringId) : null;
-  if (offering && (await canAtRun(viewer, 'batches.manage', offering))) return;
-  await requireTeach(viewer, offeringId);
+  if (!offering) return false;
+  if (await canAtRun(viewer, 'batches.manage', offering)) return true;
+  const access = await offeringRole(viewer, offeringId);
+  return access !== null && leads(access);
+}
+
+export async function requireKeeper(viewer: Viewer, offeringId: string): Promise<void> {
+  if (!(await keeps(viewer, offeringId))) notFound();
 }
 
 // M14 (ROL-04): the class's day-to-day work — lessons, live classes and attendance, assessments and grading, projects,

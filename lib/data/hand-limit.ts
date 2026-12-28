@@ -79,10 +79,10 @@ export async function handRoomFor(
 export async function assertHandRoom(known: readonly (string | Types.ObjectId)[], strangers = 0): Promise<void> {
   const { fits, room, used, limit } = await handRoomFor(known, strangers);
   if (fits) return;
-  if (room > 0) throw new AppError('CONFLICT', `You can add ${room} more.`);
-  const free = used === limit ? 'That is what is free.' : `${limit ?? 0} are free.`;
+  if (room > 0) throw new AppError('CONFLICT', `You can add ${room.toLocaleString('en-IN')} more.`);
+  const free = used === limit ? 'That is what is free.' : `${(limit ?? 0).toLocaleString('en-IN')} are free.`;
   throw new AppError(
     'CONFLICT',
-    `You have ${used} students who did not buy here. ${free} Students who buy here never count. Write to us to add more.`,
+    `You have ${used.toLocaleString('en-IN')} students who did not buy here. ${free} Students who buy here never count. Write to us to add more.`,
   );
 }

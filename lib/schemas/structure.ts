@@ -363,7 +363,7 @@ const facultyPicks = {
 };
 const oneToFive = (f: { 'faculty[]': string[]; otherFaculty: string[] }) =>
   f['faculty[]'].length + f.otherFaculty.length >= 1 && f['faculty[]'].length + f.otherFaculty.length <= 5;
-const facultyMessage = { message: 'Choose 1 to 5 faculty members.', path: ['faculty[]'] };
+const facultyMessage = { message: 'Choose 1 to 5 teachers.', path: ['faculty[]'] };
 
 // One offering per ticked section; "*" is the whole batch (a batch without sections, or all of it at once).
 export const CreateOfferings = z

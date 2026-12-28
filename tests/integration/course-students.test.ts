@@ -182,6 +182,7 @@ describe('the join link', () => {
       url: expect.stringContaining(`/j/${token}`),
       open: true,
       draft: true,
+      sold: null,
     });
     expect(await setJoinLink(form({ offeringId, open: 'false' }))).toEqual({ ok: true, data: undefined });
     expect((await getJoinLink(offeringId)).open).toBe(false);

@@ -12,13 +12,14 @@ import {
 import { z } from 'zod';
 import { changeEnrollments, setEnrollmentStatus, setOfferingAssistants } from '../../actions';
 import { requestEngagement } from './actions';
-import { AddStudents } from './add-students';
+import { AddStudents } from '@/components/add-students';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
 import { FilterChoice } from '@/components/choice';
 import { DataTable } from '@/components/data-table';
 import { EngagementMark } from '@/components/engagement-mark';
 import { FilterForm } from '@/components/filter-form';
 import { FormDialog } from '@/components/form-dialog';
+import { InviteRows, LatestInvite } from '@/components/latest-invite';
 import { PageIcon } from '@/components/page-icon';
 import { PeoplePicker } from '@/components/people-picker';
 import { ProgressRing } from '@/components/progress-ring';
@@ -29,6 +30,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
+import { keeps } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cn } from '@/lib/cn';
@@ -42,6 +44,7 @@ import {
   type RosterRow,
 } from '@/lib/data/classroom';
 import { getJoinLink } from '@/lib/data/join';
+import { getLatestInvite } from '@/lib/data/run-invites';
 import { contactOf } from '@/lib/domain/student-id';
 import { istDayKey } from '@/lib/domain/time';
 import { wordsFor, type Words } from '@/lib/domain/words';
@@ -73,6 +76,8 @@ const Search = z.object({
   new: z.string().max(20).optional().catch(undefined),
   // The enrolment open in the side panel.
   student: objectId.optional().catch(undefined),
+  // M23: the rows of the last list that could not be added.
+  invite: z.literal('rows').optional().catch(undefined),
 });
 
 export default function PeoplePage({ params, searchParams }: PageProps<'/courses/[offeringId]/people'>) {
@@ -91,17 +96,21 @@ async function People({
 }) {
   await connection();
   const { offeringId } = await params;
-  const { page, q, status, band, trend, sort, new: open, student } = Search.parse(await searchParams);
+  const { page, q, status, band, trend, sort, new: open, student, invite: rows } = Search.parse(await searchParams);
   const viewer = await requireViewer('member');
   const words = wordsFor(viewer.workspace?.kind ?? 'university');
   const structure = viewerHas(viewer, 'structure');
   const engagement = viewerHas(viewer, 'engagement');
   const classroom = await getClassroom(offeringId);
   const { canTeach } = classroom;
-  const [roster, link, person] = await Promise.all([
+  const batches = viewerHas(viewer, 'batches') && !structure;
+  // M23: whoever fills the run, which its keeper does beside its teachers.
+  const keeper = await keeps(viewer, offeringId);
+  const [roster, link, person, invite] = await Promise.all([
     listRoster(offeringId, page, { q, status, band, trend, sort }),
-    canTeach ? getJoinLink(offeringId) : null,
+    keeper ? getJoinLink(offeringId) : null,
     student ? getCourseStudent(offeringId, student) : null,
+    keeper ? getLatestInvite(offeringId) : null,
   ]);
   const base = `/courses/${offeringId}/people`;
   const filters = Object.fromEntries(
@@ -165,9 +174,10 @@ async function People({
           {link && (
             <AddStudents
               offeringId={offeringId}
-              course={classroom.courseTitle}
+              course={batches ? classroom.title : classroom.courseTitle}
               run={words.run}
               rollNo={structure}
+              batches={batches}
               link={link}
               trigger={
                 <Button className="pointer-coarse:h-11">
@@ -177,6 +187,17 @@ async function People({
             />
           )}
         </div>
+        {invite && (
+          <LatestInvite invite={invite}>
+            <Link
+              href={at({ invite: 'rows' })}
+              scroll={false}
+              className="text-brand-ink inline-flex min-h-6 items-center font-semibold hover:underline pointer-coarse:min-h-11"
+            >
+              {invite.failed === 1 ? 'Show the row' : `Show the ${invite.failed.toLocaleString('en-IN')} rows`}
+            </Link>
+          </LatestInvite>
+        )}
         {engagement && (
           <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 text-xs">
             <p>
@@ -218,7 +239,7 @@ async function People({
           empty={
             Object.keys(filters).length > 0
               ? 'No student matches. Clear the search or the filter.'
-              : canTeach
+              : keeper
                 ? 'Nobody is enrolled yet. Add students by e-mail, or share the join link.'
                 : 'Nobody is enrolled yet.'
           }
@@ -234,7 +255,7 @@ async function People({
           <Student
             student={person}
             offeringId={offeringId}
-            canTeach={canTeach}
+            fills={keeper}
             run={words.run}
             today={today}
             record={
@@ -243,6 +264,15 @@ async function People({
                 : null
             }
           />
+        </SidePanel>
+      )}
+      {invite && rows && (
+        <SidePanel
+          title={`${invite.failed.toLocaleString('en-IN')} not added`}
+          description={`From your list of ${invite.rows.toLocaleString('en-IN')} students`}
+          closeHref={at({})}
+        >
+          <InviteRows invite={invite} />
         </SidePanel>
       )}
       {canTeach && structure && open === 'csv' && <CsvDialog key={open} offeringId={offeringId} />}
@@ -318,7 +348,7 @@ function Counts({
       {parts.map(({ n, label, href }, i) => (
         <span key={label}>
           {i > 0 && ' · '}
-          <b className="text-foreground font-semibold tabular-nums">{n}</b>{' '}
+          <b className="text-foreground font-semibold tabular-nums">{n.toLocaleString('en-IN')}</b>{' '}
           {href ? (
             <Link href={href} className="underline-offset-4 hover:underline">
               {label}
@@ -457,14 +487,14 @@ const SHOWN = 5;
 function Student({
   student: s,
   offeringId,
-  canTeach,
+  fills,
   run,
   today,
   record,
 }: {
   student: CourseStudent;
   offeringId: string;
-  canTeach: boolean;
+  fills: boolean;
   run: string;
   today: string;
   // Their page of attendance, engagement and marks, where the workspace has any of them.
@@ -549,7 +579,7 @@ function Student({
         </>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {canTeach && (
+        {fills && (
           <ActionForm
             key={s.status === 'dropped' ? 'again' : 'drop'}
             action={setEnrollmentStatus}

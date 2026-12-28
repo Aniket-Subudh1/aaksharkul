@@ -67,6 +67,7 @@ const NAV: Group[] = [
     label: 'Teaching',
     items: [
       { href: '/courses', label: 'My courses', icon: 'courses' },
+      { href: '/batches', label: 'Batches', icon: 'batches' },
       { href: '/catalog', label: 'Course catalogue', icon: 'catalog' },
       // M04b (TP-02): standalone tests, and those a share link let anyone into (a candidate's whole LMS).
       { href: '/tests', label: 'Tests', icon: 'tests' },

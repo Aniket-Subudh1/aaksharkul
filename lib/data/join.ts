@@ -17,23 +17,35 @@ import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Workspace } from '@/lib/models/workspace';
 import { MAX_LESSONS } from '@/lib/schemas/content';
+import type { ModuleKey } from '@/lib/schemas/modules';
 import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 // M20 (SMP-05): a course's join link. Its token is unique on the platform, so the link finds its workspace by itself.
 
-export type JoinLink = { url: string | null; open: boolean; draft: boolean };
+// `sold`: the page that sells the course for money, where the link then leads instead of joining anyone.
+export type JoinLink = { url: string | null; open: boolean; draft: boolean; sold: string | null };
+
+// The page on sale for money that this run's course has, by its path at the workspace's address.
+const paidPage = (offeringId: string, modules: readonly ModuleKey[]) =>
+  moduleOn(modules, 'store')
+    ? Listing.findOne({ offeringId, status: 'published', workspaceActive: true, pricing: 'paid' }, { slug: 1 }).lean()
+    : null;
 
 // For whoever fills the run: it is led, or kept (`requireKeeper`). No link before the first.
 export async function getJoinLink(offeringId: string): Promise<JoinLink> {
   const viewer = await requireViewer('member');
   await requireKeeper(viewer, offeringId);
   await db();
-  const offering = await Offering.findById(offeringId, { joinToken: 1, joinOpen: 1, status: 1 }).lean();
+  const [offering, page] = await Promise.all([
+    Offering.findById(offeringId, { joinToken: 1, joinOpen: 1, status: 1 }).lean(),
+    paidPage(offeringId, viewer.workspace?.modules ?? []),
+  ]);
   if (!offering || !viewer.workspace) notFound();
   return {
     url: offering.joinToken ? workspaceUrl(viewer.workspace.slug, `/j/${offering.joinToken}`) : null,
     open: offering.joinOpen,
     draft: offering.status === 'draft',
+    sold: page && workspaceUrl(viewer.workspace.slug, `/c/${page.slug}`),
   };
 }
 
@@ -94,12 +106,7 @@ export async function getJoinLanding(token: string): Promise<JoinLanding> {
     ).lean();
     if (!offering) notFound();
     const [page, teachers, steps, room, enrolment] = await Promise.all([
-      moduleOn(modules, 'store')
-        ? Listing.findOne(
-            { offeringId, status: 'published', workspaceActive: true, pricing: 'paid' },
-            { slug: 1 },
-          ).lean()
-        : null,
+      paidPage(offeringId, modules),
       Membership.find({ userId: { $in: offering.facultyIds } }, { name: 1 })
         .limit(10)
         .lean(),

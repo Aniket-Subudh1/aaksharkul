@@ -82,7 +82,7 @@ export function TabNav({ tabs, inCard = false, open }: { tabs: Tab[]; inCard?: b
                 {tab.label}
                 {tab.count !== undefined && (
                   <span className="bg-muted text-muted-foreground rounded-full px-2 py-px text-xs font-semibold tabular-nums">
-                    {tab.count}
+                    {tab.count.toLocaleString('en-IN')}
                   </span>
                 )}
                 <LinkSpinner className="-mr-1 size-3.5" />

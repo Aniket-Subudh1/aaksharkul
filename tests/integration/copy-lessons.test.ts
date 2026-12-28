@@ -158,7 +158,10 @@ describe('copying a batch’s lessons (J2)', () => {
 
     expect(await copy(w.morning, w.evening)).toMatchObject({
       ok: true,
-      data: { modules: 2, lessons: 3, quizzes: 0, corrected: [] },
+      data: {
+        ...{ modules: 2, lessons: 3, quizzes: 0, corrected: [] },
+        message: `3 lessons in 2 modules copied from ${w.morning.title}. They share the same videos and files.`,
+      },
     });
     // The first part a new batch starts with gives way: nobody has put anything in it.
     const parts = await modulesOf(w.evening);
@@ -237,7 +240,10 @@ describe('copying a batch’s lessons (J2)', () => {
     await lesson(w, 'Reading');
     expect(await copy(w.morning, w.evening, { publish: 'on' })).toMatchObject({
       ok: true,
-      data: { lessons: 2, quizzes: 1, corrected: ['Week 1'] },
+      data: {
+        ...{ lessons: 2, quizzes: 1, corrected: ['Week 1'] },
+        message: expect.stringContaining('Check the answers of Week 1: they were put right after that batch took it.'),
+      },
     });
     const [reading, step] = await lessonsOf(w.evening);
     // Asked to publish: the reading is, the quiz waits, as it could not be taken back.

@@ -92,14 +92,21 @@ async function OnSale({ params }: Pick<PageProps<'/school/[workspace]/c/[slug]'>
           ] satisfies [typeof ClockIcon, string],
         ]),
   ];
-  const buy = store.open ? (
+  const line = !store.open
+    ? 'Selling opens soon.'
+    : page.joining === 'ended'
+      ? 'No batch is open for joining right now.'
+      : page.joining === 'full'
+        ? 'Every seat is taken.'
+        : null;
+  const buy = line ? (
+    <p className="bg-muted rounded-xl px-4 py-3 text-center text-[0.9375rem] font-medium">{line}</p>
+  ) : (
     <Button asChild className="h-12.5 w-full rounded-full text-base">
       <Link href={`/c/${page.slug}/buy`} prefetch={false}>
         {free ? 'Enrol for free' : `Buy for ${price}`}
       </Link>
     </Button>
-  ) : (
-    <p className="bg-muted rounded-xl px-4 py-3 text-center text-[0.9375rem] font-medium">Selling opens soon.</p>
   );
   const buyCard = (withButton: boolean) => (
     <Card className="px-5.5 py-5">

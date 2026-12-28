@@ -174,7 +174,7 @@ describe('CreateOfferings', () => {
       'sections[]': ['Tick at least one section.'],
     });
     expect(fieldErrors(CreateOfferings.safeParse({ ...offering, 'faculty[]': undefined }))).toEqual({
-      'faculty[]': ['Choose 1 to 5 faculty members.'],
+      'faculty[]': ['Choose 1 to 5 teachers.'],
     });
     expect(fieldErrors(CreateOfferings.safeParse({ ...offering, 'sections[]': ['*', 'A'] }))).toEqual({
       'sections[]': ['Choose the whole batch or sections, not both.'],

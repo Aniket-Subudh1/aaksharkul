@@ -2,8 +2,10 @@
 
 import { useState, useTransition, type ReactNode } from 'react';
 import { ArrowsClockwiseIcon } from '@phosphor-icons/react';
-import { addStudents, checkStudents, newJoinLink, setJoinLink } from '../../actions';
+import { addStudents, checkStudents, newJoinLink, setJoinLink } from '@/app/(app)/courses/actions';
+import { addStudentList, addStudentsFromRun, batchesToAddFrom } from '@/app/(app)/courses/[offeringId]/people/actions';
 import { bodyOf } from '@/components/action-form';
+import { Choice } from '@/components/choice';
 import { CopyButton } from '@/components/copy-button';
 import { FormDialog } from '@/components/form-dialog';
 import { PeopleInput, TYPED, type PersonNote } from '@/components/people-input';
@@ -12,20 +14,24 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import type { JoinLink } from '@/lib/data/join';
+import type { FillSource } from '@/lib/data/runs';
 import { isAddress, NOT_AN_ADDRESS, splitPeople } from '@/lib/domain/people-list';
+import { runDates } from '@/lib/domain/run-words';
 import type { ActionResult } from '@/lib/errors';
 import { STUDENTS_AT_ONCE, type Known } from '@/lib/schemas/course';
-import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
+import { RUN_INVITE } from '@/lib/schemas/runs';
 
 const students = (n: number) => `${n.toLocaleString('en-IN')} student${n === 1 ? '' : 's'}`;
 
 // Adding students (approved 18 Dec 2026): by e-mail or ID into a list, from a spreadsheet with one column, or by the join
-// link. More than the action takes at once go in turns, so a long sheet is never one slow request.
+// link; M23: or everyone of another batch. More than the action takes at once go to the worker as one list, which the page
+// then follows (`LatestInvite`).
 export function AddStudents({
   offeringId,
   course,
   run,
   rollNo,
+  batches,
   link,
   trigger,
 }: {
@@ -35,6 +41,8 @@ export function AddStudents({
   run: string;
   // Whether students here have roll numbers.
   rollNo: boolean;
+  // Whether courses run in batches, whose students may be added to another.
+  batches: boolean;
   link: JoinLink;
   trigger: ReactNode;
 }) {
@@ -42,7 +50,7 @@ export function AddStudents({
   const [people, setPeople] = useState<string[]>([]);
   const [known, setKnown] = useState<Record<string, Known>>({});
   const [sheet, setSheet] = useState<SheetFile | null>(null);
-  const [sent, setSent] = useState(0);
+  const [others, setOthers] = useState<FillSource[] | string | null>(null);
 
   const NOTES: Record<Known, PersonNote> = {
     in: { text: `Already in this ${run}: left as it is.`, wrong: false },
@@ -55,6 +63,11 @@ export function AddStudents({
       : known[person] && NOTES[known[person]];
 
   const bodyFor = (list: string[]) => bodyOf({ offeringId, people: list.join('\n') });
+  const show = (next: string) => {
+    setTab(next);
+    if (next !== 'batch') return;
+    void batchesToAddFrom(bodyOf({ offeringId })).then((answer) => setOthers(answer.ok ? answer.data : answer.message));
+  };
   const change = (next: string[]) => {
     const fresh = next.filter((person) => !people.includes(person) && !noteOf(person)).slice(0, STUDENTS_AT_ONCE);
     setPeople(next);
@@ -65,7 +78,22 @@ export function AddStudents({
     });
   };
 
+  const clear = () => {
+    setPeople([]);
+    setSheet(null);
+  };
+  // A list the worker adds: the page shows how far it has got.
+  async function following(
+    started: Promise<ActionResult<{ people: number }>>,
+  ): Promise<ActionResult<{ message: string }>> {
+    const answer = await started;
+    if (!answer.ok) return answer;
+    clear();
+    return { ok: true, data: { message: `Adding ${students(answer.data.people)}. You can leave this page.` } };
+  }
+
   async function add(form: FormData): Promise<ActionResult<{ message: string }>> {
+    if (tab === 'batch') return following(addStudentsFromRun(form));
     const typed = splitPeople(String(form.get(TYPED) ?? ''));
     const all =
       tab === 'sheet' ? (sheet?.people ?? []) : [...new Set([...people, ...typed])].filter((person) => !noteOf(person));
@@ -74,23 +102,13 @@ export function AddStudents({
     if (all.length === 0) {
       return refused(tab === 'sheet' ? 'Choose a file with at least one person.' : 'Add at least one e-mail address.');
     }
-    let added = 0;
-    let already = 0;
-    for (let i = 0; i < all.length; i += STUDENTS_AT_ONCE) {
-      setSent(i);
-      const answer = await addStudents(bodyFor(all.slice(i, i + STUDENTS_AT_ONCE)));
-      if (!answer.ok) {
-        setSent(0);
-        return i === 0
-          ? answer
-          : { ...answer, message: `${students(added)} added, then it stopped. ${answer.message}` };
-      }
-      added += answer.data.added;
-      already += answer.data.already;
+    if (all.length > STUDENTS_AT_ONCE) {
+      return following(addStudentList(bodyFor(tab === 'sheet' ? (sheet?.lines ?? []) : all)));
     }
-    setPeople([]);
-    setSheet(null);
-    setSent(0);
+    const answer = await addStudents(bodyFor(all));
+    if (!answer.ok) return answer;
+    clear();
+    const { added, already } = answer.data;
     const were = already === 1 ? 'was' : 'were';
     return {
       ok: true,
@@ -102,21 +120,18 @@ export function AddStudents({
 
   const going = tab === 'sheet' ? (sheet?.people.length ?? 0) : people.filter((person) => !noteOf(person)).length;
   return (
-    <Tabs value={tab} onValueChange={setTab} className="contents">
+    <Tabs value={tab} onValueChange={show} className="contents">
       <FormDialog
         trigger={trigger}
         openParam="students"
         title="Add students"
         description={`to ${course}`}
-        preface={<WayTabs ways={TAB_NAMES} />}
+        preface={<WayTabs ways={TAB_NAMES.filter(([key]) => batches || key !== 'batch')} />}
         action={tab === 'link' ? undefined : add}
         submitLabel={going > 0 ? `Add ${students(going)}` : 'Add students'}
         successMessage="Added."
         unsaved={people.length > 0 || sheet !== null}
-        onDiscard={() => {
-          setPeople([]);
-          setSheet(null);
-        }}
+        onDiscard={clear}
       >
         <TabsContent value="email">
           <PeopleInput
@@ -133,16 +148,13 @@ export function AddStudents({
           <PeopleSheet
             name="people"
             label="Spreadsheet of students"
-            most={MAX_ENROLLMENTS}
+            most={RUN_INVITE.rows}
             sheet={sheet}
             onSheet={setSheet}
-          >
-            {sent > 0 && (
-              <p role="status" className="text-muted-foreground text-[0.8125rem]">
-                {sent} of {sheet?.people.length} added…
-              </p>
-            )}
-          </PeopleSheet>
+          />
+        </TabsContent>
+        <TabsContent value="batch" className="grid gap-3">
+          <Others others={others} offeringId={offeringId} />
         </TabsContent>
         <TabsContent value="link">
           <Link offeringId={offeringId} link={link} run={run} />
@@ -153,10 +165,46 @@ export function AddStudents({
 }
 
 const TAB_NAMES = [
-  ['email', 'By e-mail'],
-  ['sheet', 'From a spreadsheet'],
-  ['link', 'Join link'],
+  ['email', 'By e-mail', 'E-mail'],
+  ['sheet', 'From a spreadsheet', 'Spreadsheet'],
+  ['batch', 'Another batch', 'Batch'],
+  ['link', 'Join link', 'Link'],
 ] as const;
+
+// How many batches stand as radio buttons, each with its days beside it (`Choice`); past that the name carries the count.
+const IN_VIEW = 6;
+
+function Others({ others, offeringId }: { others: FillSource[] | string | null; offeringId: string }) {
+  if (!Array.isArray(others) || others.length === 0) {
+    return (
+      <p role="status" className="text-muted-foreground text-sm">
+        {typeof others === 'string'
+          ? others
+          : others
+            ? 'No other batch has students yet.'
+            : 'Looking for your batches…'}
+      </p>
+    );
+  }
+  return (
+    <>
+      <input type="hidden" name="offeringId" value={offeringId} />
+      <Choice
+        name="fromOfferingId"
+        label="Everyone in"
+        options={others.map((run) => ({
+          value: run.id,
+          label: others.length > IN_VIEW ? `${run.title} (${students(run.students)})` : run.title,
+          detail: `${students(run.students)} · ${runDates(run)}`,
+        }))}
+        defaultValue={others[0].id}
+      />
+      <p className="text-muted-foreground text-xs">
+        They stay in that batch too. Whoever joins it later is not added here.
+      </p>
+    </>
+  );
+}
 
 const refused = (message: string) => ({
   ok: false as const,
@@ -164,6 +212,13 @@ const refused = (message: string) => ({
   message,
   fieldErrors: { people: [message] },
 });
+
+const LinkBox = ({ url }: { url: string }) => (
+  <div className="bg-muted ring-border flex items-center gap-3 rounded-xl py-1.5 pr-1.5 pl-3.5 ring-1">
+    <span className="text-brand-ink min-w-0 flex-1 truncate text-sm font-medium">{url.replace('https://', '')}</span>
+    <CopyButton value={url} label="Copy link" />
+  </div>
+);
 
 // Anyone with the link joins by themselves. The switch takes effect at once; a new link ends the old one, so it asks first.
 function Link({ offeringId, link, run }: { offeringId: string; link: JoinLink; run: string }) {
@@ -180,6 +235,14 @@ function Link({ offeringId, link, run }: { offeringId: string; link: JoinLink; r
       setError(answer.message);
     });
   };
+  if (link.sold) {
+    return (
+      <div className="grid gap-3 [&>*]:min-w-0">
+        <p className="text-sm">This {run} is sold. Share its course page instead.</p>
+        <LinkBox url={link.sold} />
+      </div>
+    );
+  }
   const turn = (next: boolean) => {
     setOpen(next);
     send(
@@ -209,12 +272,7 @@ function Link({ offeringId, link, run }: { offeringId: string; link: JoinLink; r
       )}
       {open && link.url && (
         <>
-          <div className="bg-muted ring-border flex items-center gap-3 rounded-xl py-1.5 pr-1.5 pl-3.5 ring-1">
-            <span className="text-brand-ink min-w-0 flex-1 truncate text-sm font-medium">
-              {link.url.replace('https://', '')}
-            </span>
-            <CopyButton value={link.url} label="Copy link" />
-          </div>
+          <LinkBox url={link.url} />
           {asking ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm">

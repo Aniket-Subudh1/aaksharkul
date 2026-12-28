@@ -6,6 +6,7 @@ import {
   ArrowsDownUpIcon,
   CaretRightIcon,
   CheckIcon,
+  CopyIcon,
   EyeIcon,
   EyeSlashIcon,
   FolderPlusIcon,
@@ -31,6 +32,7 @@ import {
   setLessonPublished,
   setModulePublished,
 } from './actions';
+import { CopyLessonsDialog } from './copy-lessons';
 import { setLessonPreview } from '../selling/actions';
 import { Field, FieldErrors } from '@/components/action-form';
 import { EmptyState } from '@/components/data-table';
@@ -57,9 +59,11 @@ import {
   getContent,
   getLessonActivity,
   getMyProgress,
+  listCopySources,
   type Content,
   type ContentLesson,
   type ContentModule,
+  type CopySource,
   type LearnerProgress,
   type LessonActivity,
 } from '@/lib/data/content';
@@ -110,10 +114,15 @@ async function ContentView({
   const viewer = await requireViewer('member');
   const selected =
     search.module === CLOSED ? undefined : (content.modules.find((m) => m.id === search.module) ?? content.modules[0]);
-  const activity = await getLessonActivity(offeringId, selected?.lessons.map((l) => l.id) ?? []);
+  const [activity, sources] = await Promise.all([
+    getLessonActivity(offeringId, selected?.lessons.map((l) => l.id) ?? []),
+    // M23 (INS-02): the batches this one may take its lessons from; whoever only builds lessons reads no other.
+    content.canTeach && content.access !== 'build' && viewerHas(viewer, 'batches') ? listCopySources(offeringId) : [],
+  ]);
   return (
     <Build
       content={content}
+      sources={sources}
       selected={selected}
       activity={activity}
       open={search.new}
@@ -155,6 +164,7 @@ const placeOf = (lesson: ContentLesson, { offeringId, access, canTeach }: Conten
 
 function Build({
   content,
+  sources,
   selected,
   activity,
   open,
@@ -162,6 +172,7 @@ function Build({
   publishFirst,
 }: {
   content: Content;
+  sources: CopySource[];
   selected: ContentModule | undefined;
   activity: Map<string, LessonActivity>;
   open: string | undefined;
@@ -174,6 +185,9 @@ function Build({
   const here = (dialog?: string) =>
     `${base}?${new URLSearchParams({ module: selected?.id ?? CLOSED, ...(dialog ? { new: dialog } : {}) })}`;
 
+  const copying = open === 'copy' && sources.length > 0 && (
+    <CopyLessonsDialog key={open} offeringId={offeringId} sources={sources} />
+  );
   if (modules.length === 0) {
     return (
       <>
@@ -186,14 +200,22 @@ function Build({
           }
         />
         {canTeach && (
-          <div className="mt-4 flex justify-center">
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Button asChild>
               <Link href={here('module')} scroll={false}>
                 <FolderPlusIcon /> Add the first module
               </Link>
             </Button>
+            {sources.length > 0 && (
+              <Button asChild variant="outline" className="pointer-coarse:h-11">
+                <Link href={here('copy')} scroll={false}>
+                  <CopyIcon /> Copy from another batch
+                </Link>
+              </Button>
+            )}
           </div>
         )}
+        {copying}
         {canTeach && open === 'module' && <ModuleDialog key={open} offeringId={offeringId} />}
       </>
     );
@@ -201,6 +223,8 @@ function Build({
 
   // New lessons go into the open module, else the last one.
   const target = selected ?? modules.at(-1);
+  // A new batch has one empty module: copying the lessons of another is then the likeliest first step.
+  const bare = sources.length > 0 && modules.every((m) => m.lessons.length === 0);
   const adding = ADD.find(({ kind }) => open === `lesson-${kind}` && (kind !== 'quiz' || quizzes));
   return (
     <div className="grid gap-4">
@@ -211,11 +235,18 @@ function Build({
         </div>
         {canTeach && (
           <div className="flex flex-wrap gap-2">
+            {sources.length > 0 && !bare && (
+              <Button asChild variant="outline" className="pointer-coarse:h-11">
+                <Link href={here('copy')} scroll={false}>
+                  <CopyIcon /> Copy from another batch
+                </Link>
+              </Button>
+            )}
             {ADD.filter(({ kind }) => kind !== 'quiz' || quizzes).map(({ kind, label, name }) => (
               <Button
                 key={kind}
                 asChild
-                variant={kind === 'video' && !publishFirst ? 'default' : 'outline'}
+                variant={kind === 'video' && !publishFirst && !bare ? 'default' : 'outline'}
                 className="pointer-coarse:h-11"
               >
                 <Link href={here(`lesson-${kind}`)} scroll={false} aria-label={name}>
@@ -227,6 +258,22 @@ function Build({
         )}
       </div>
 
+      {bare && (
+        <section className="surface flex flex-wrap items-center gap-x-5 gap-y-4 p-5 sm:p-6">
+          <PageIcon name="lessons" className="size-12" />
+          <div className="grid min-w-0 flex-1 basis-60 gap-1">
+            <h3 className="font-semibold">No lessons yet</h3>
+            <p className="text-muted-foreground text-sm text-pretty">
+              Add the first lesson, or copy them all from another batch of this course.
+            </p>
+          </div>
+          <Button asChild className="max-sm:w-full pointer-coarse:h-11">
+            <Link href={here('copy')} scroll={false}>
+              <CopyIcon /> Copy from another batch
+            </Link>
+          </Button>
+        </section>
+      )}
       <ol className="grid gap-3 sm:gap-4">
         {modules.map((module, index) => (
           <li key={module.id}>
@@ -253,6 +300,7 @@ function Build({
         </Button>
       )}
 
+      {copying}
       {canTeach && open === 'module' && <ModuleDialog key={open} offeringId={offeringId} />}
       {canTeach &&
         modules.map((m) => open === `module-${m.id}` && <ModuleDialog key={open} offeringId={offeringId} module={m} />)}

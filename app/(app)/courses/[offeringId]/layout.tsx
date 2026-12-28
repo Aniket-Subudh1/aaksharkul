@@ -24,7 +24,7 @@ import { wordsFor } from '@/lib/domain/words';
 import { COURSE_STATUS, formatDuration, statusTone } from '@/lib/format';
 import type { CourseTab } from '@/lib/schemas/modules';
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
 
 // Approved by Aniket on 18 Dec 2026: one card with the cover across the top on the Overview, the workspace's logo over its
 // edge, the course's title and facts, what is left before it can be published, and the tabs at its foot.
@@ -95,7 +95,11 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
   const teachers = faculty.map((f) => f.name);
   // Someone who teaches a course alone knows who teaches it.
   const alone = faculty.length === 1 && faculty[0]?.id === viewer.id;
+  // M23: whoever looks after a batch sees which one this is; its students see their course.
+  const batches = simple && !learn && viewerHas(viewer, 'batches');
+  const name = batches ? classroom.title : classroom.courseTitle;
   const facts = [
+    ...(batches ? [classroom.courseTitle] : []),
     ...(structure ? [classroom.code, classroom.termName, classroom.section && `Section ${classroom.section}`] : []),
     ...(alone ? [] : [teachers.length > 0 ? teachers.join(', ') : words.noTeacher]),
     ...(structure || stats.modules > 1 ? [plural(stats.modules, 'module')] : []),
@@ -115,7 +119,14 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
           newTab: true,
         },
         ...(simple
-          ? [{ kind: 'link' as const, label: 'Rename', href: `${base}?new=rename`, icon: <PencilSimpleIcon /> }]
+          ? [
+              {
+                kind: 'link' as const,
+                label: batches ? 'Rename the course' : 'Rename',
+                href: `${base}?new=rename`,
+                icon: <PencilSimpleIcon />,
+              },
+            ]
           : []),
         ...(classroom.coverKey
           ? [
@@ -161,9 +172,7 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
             />
             <div className="min-w-0 flex-1 basis-40 sm:basis-56">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h1 className="font-display text-xl leading-tight text-balance sm:text-[1.375rem]">
-                  {classroom.courseTitle}
-                </h1>
+                <h1 className="font-display text-xl leading-tight text-balance sm:text-[1.375rem]">{name}</h1>
                 {(!learn || classroom.status === 'completed') && (
                   <Badge variant={statusTone(classroom.status)}>{COURSE_STATUS[classroom.status]}</Badge>
                 )}
@@ -172,7 +181,7 @@ async function ClassroomHeader({ params }: { params: LayoutProps<'/courses/[offe
             </div>
             <div className={cn('flex items-center gap-2 print:hidden', publishing && 'max-sm:w-full')}>
               {publishing && <PublishBar classroom={classroom} />}
-              {menu.length > 0 && <RowMenu label={classroom.courseTitle} items={menu} />}
+              {menu.length > 0 && <RowMenu label={name} items={menu} />}
             </div>
           </div>
           <TabNav tabs={tabs} inCard />

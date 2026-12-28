@@ -10,6 +10,7 @@ import { accessOf, lastDayOf } from '@/lib/domain/membership';
 import { covers, grantsOf, roleLine, type Holding, type Scope } from '@/lib/domain/permissions';
 import { contactOf } from '@/lib/domain/student-id';
 import { Batch } from '@/lib/models/batch';
+import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
@@ -382,8 +383,9 @@ export type MemberPlaces = {
   programs: Choice[];
   // A university's intakes, for a student's details.
   batches: Choice[];
-  // M23: the batches someone may be limited to, the latest to start first; none where courses do not run in batches.
-  runs: Choice[];
+  // M23: the batches someone may be limited to, each with its course, the latest to start first; none where courses do not
+  // run in batches.
+  runs: (Choice & { detail: string })[];
 };
 
 // The structure a person's roles and details may name, for People's modals.
@@ -396,8 +398,10 @@ export async function getMemberPlaces(): Promise<MemberPlaces> {
     Department.find({}, { code: 1, name: 1 }).sort({ code: 1 }).limit(200).lean(),
     Program.find({}, { code: 1, name: 1 }).sort({ code: 1 }).limit(200).lean(),
     Batch.find({ status: 'active' }, { programId: 1, name: 1, sections: 1 }).sort({ startYear: -1 }).limit(300).lean(),
-    reach ? Offering.find(reach, { title: 1 }).sort({ startsOn: -1, _id: -1 }).limit(300).lean() : [],
+    reach ? Offering.find(reach, { title: 1, courseId: 1 }).sort({ startsOn: -1, _id: -1 }).limit(300).lean() : [],
   ]);
+  const courses = await Course.find({ _id: { $in: runs.map((run) => run.courseId) } }, { title: 1 }).lean();
+  const courseOf = new Map(courses.map((course) => [String(course._id), course.title]));
   const codeOf = new Map(programs.map((p) => [String(p._id), p.code]));
   const choice = (doc: { _id: Types.ObjectId; code: string; name: string }) => ({
     id: String(doc._id),
@@ -413,7 +417,11 @@ export async function getMemberPlaces(): Promise<MemberPlaces> {
         .filter(Boolean)
         .join(' · '),
     })),
-    runs: runs.map((run) => ({ id: String(run._id), label: run.title })),
+    runs: runs.map((run) => ({
+      id: String(run._id),
+      label: run.title,
+      detail: courseOf.get(String(run.courseId)) ?? '',
+    })),
   };
 }
 

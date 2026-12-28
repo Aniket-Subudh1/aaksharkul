@@ -47,7 +47,7 @@ async function Courses({ searchParams }: { searchParams: PageProps<'/courses'>['
     isAdmin && structure ? listTermsForSelect() : [],
     isAdmin && structure ? listDepartmentsForSelect() : [],
   ]);
-  const canCreate = !structure && viewer.permissions.has('courses.create');
+  const canCreate = !structure && can(viewer, 'courses.create', {});
   const create = (
     <NewCourseDialog
       trigger={

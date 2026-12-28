@@ -351,9 +351,11 @@ export const copyLessons = action(
     if (offeringId === fromOfferingId || (await offeringAccess(viewer, fromOfferingId)) === 'learn')
       throw refuse(another);
     const now = new Date();
-    const copied = await mongoose.connection.transaction(async (session) => {
+    const { from, ...copied } = await mongoose.connection.transaction(async (session) => {
       const target = await Offering.findById(offeringId, { courseId: 1, modules: 1 }).session(session).lean();
-      const source = await Offering.findById(fromOfferingId, { courseId: 1, modules: 1 }).session(session).lean();
+      const source = await Offering.findById(fromOfferingId, { courseId: 1, modules: 1, title: 1 })
+        .session(session)
+        .lean();
       if (!target || !source?.courseId.equals(target.courseId)) throw refuse(another);
       const lessons = await Lesson.find({ offeringId: fromOfferingId, hiddenByPlatform: null }, COPIED_LESSON)
         .sort({ moduleId: 1, order: 1 })
@@ -426,11 +428,17 @@ export const copyLessons = action(
         },
         session,
       );
-      return { ...counts, corrected };
+      return { ...counts, corrected, from: source.title };
     });
     updateTag(cacheTags.content(offeringId));
     refresh();
-    return copied;
+    const many = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`;
+    const said = `${many(copied.lessons, 'lesson')} in ${many(copied.modules, 'module')} copied from ${from}.`;
+    const again =
+      copied.corrected.length > 0
+        ? ` Check the answers of ${copied.corrected.join(', ')}: they were put right after that batch took it.`
+        : '';
+    return { ...copied, message: `${said} They share the same videos and files.${again}` };
   },
 );
 

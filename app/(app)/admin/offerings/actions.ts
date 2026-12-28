@@ -189,8 +189,9 @@ export const createOfferings = action(
   },
 );
 
+// Who teaches a run: a university's class, and an institute's batch (M23 §6.2).
 export const updateOfferingFaculty = action(
-  { input: UpdateOfferingFaculty, can: 'courses.manage', module: 'structure' },
+  { input: UpdateOfferingFaculty, can: 'courses.manage', module: 'courses' },
   async ({ offeringId, 'faculty[]': ids, otherFaculty }, viewer) => {
     await db();
     const offering = await Offering.findById(offeringId, { departmentId: 1, facultyIds: 1 }).lean();

@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { workspaceUrl } from '@/lib/auth/address';
+import { can } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { getHandStanding, getJoining, getMember, givableRoles, listMembers, roleOptions } from '@/lib/data/people';
 import { initials, statusTone } from '@/lib/format';
@@ -51,7 +52,8 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
   await connection();
   const viewer = await requireViewer('members.view');
   const { page, q, role, member } = Search.parse(await searchParams);
-  const manages = viewer.permissions.has('members.manage');
+  // M23: someone who looks after a part of the workspace adds nobody to it.
+  const manages = can(viewer, 'members.manage', {});
   const [{ rows, total }, roles, givable, joining, person, hand] = await Promise.all([
     listMembers({ q, roleId: role, page }),
     roleOptions(viewer.workspace?.modules ?? []),
@@ -75,7 +77,7 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
         title="People"
         description={
           hand
-            ? `${hand.used} of ${hand.limit} added by hand. That many are free; students who buy here never count.${hand.used >= hand.limit ? ' Write to us to add more.' : ''}`
+            ? `${hand.used.toLocaleString('en-IN')} of ${hand.limit.toLocaleString('en-IN')} added by hand. That many are free; students who buy here never count.${hand.used >= hand.limit ? ' Write to us to add more.' : ''}`
             : undefined
         }
         actions={
@@ -94,7 +96,7 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
             canEdit={viewer.permissions.has('workspace.settings')}
           />
         )}
-        <PeopleTabs />
+        <PeopleTabs viewer={viewer} />
         <FilterForm
           action="/people"
           submitLabel="Search"

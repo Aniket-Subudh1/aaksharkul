@@ -24,6 +24,8 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { viewerHas } from '@/lib/auth/modules';
+import { requireViewer } from '@/lib/auth/session';
 import { getSellingTab } from '@/lib/data/listings';
 import { listReviewsForSelling, SELLING_REVIEWS_PAGE, type SellingReview } from '@/lib/data/reviews';
 import { rupees } from '@/lib/domain/money';
@@ -58,7 +60,12 @@ export async function Selling({
   await connection();
   const reviewsPage = typeof asked === 'string' && /^[1-9]\d{0,3}$/.test(asked) ? Number(asked) : 1;
   const ref = { item, id };
-  const [tab, reviews] = await Promise.all([getSellingTab(ref), listReviewsForSelling(ref, reviewsPage)]);
+  const [viewer, tab, reviews] = await Promise.all([
+    requireViewer('member'),
+    getSellingTab(ref),
+    listReviewsForSelling(ref, reviewsPage),
+  ]);
+  const inBatches = viewerHas(viewer, 'batches') && !viewerHas(viewer, 'structure');
   const { page } = tab;
   const { word, first } = SAYS[item];
   const pageName = SAYS[item].page;
@@ -175,6 +182,18 @@ export async function Selling({
                   {onSale ? 'On sale' : page?.status === 'removed' ? 'Taken off sale' : 'Not on sale'}
                 </Badge>
               </dd>
+              {/* M23: a course's page sells one of its batches at a time; which one is chosen on that batch's Overview. */}
+              {inBatches && tab.sells && (
+                <>
+                  <dt className="text-muted-foreground">Batch</dt>
+                  <dd className="font-medium">
+                    {tab.sells.title}
+                    {tab.sells.id !== id && (
+                      <span className="text-muted-foreground font-normal"> · another batch of this course</span>
+                    )}
+                  </dd>
+                </>
+              )}
               <dt className="text-muted-foreground">Price</dt>
               <dd className="font-medium">
                 {!page ? (

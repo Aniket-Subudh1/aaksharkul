@@ -11,6 +11,7 @@ import {
 } from '@phosphor-icons/react/ssr';
 import { z } from 'zod';
 import { renameCourse } from '../actions';
+import { BatchCard } from './batch-card';
 import { deleteAnnouncement, postAnnouncement, restoreAnnouncement } from './actions';
 import { answerQuestion } from './content/actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
@@ -37,6 +38,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Progress } from '@/components/ui/progress';
+import { keeps } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cn } from '@/lib/cn';
@@ -59,6 +61,7 @@ import {
 } from '@/lib/data/classroom';
 import { getJoinLink } from '@/lib/data/join';
 import { listWaitingQuestions } from '@/lib/data/lesson-questions';
+import { getRunFacts } from '@/lib/data/runs';
 import type { ReadinessKey } from '@/lib/domain/catalog';
 import type { CourseChecklist } from '@/lib/domain/course-checklist';
 import { plainText } from '@/lib/domain/rich-text';
@@ -105,8 +108,11 @@ async function Overview({
   // Whoever only builds the course's lessons is told nothing of its people, its announcements included.
   const build = access === 'build';
   const panel = Boolean(announcements || announcement) && !build;
+  const batches = !structure && viewerHas(viewer, 'batches');
+  // M23: whoever fills the run, which its keeper does beside its teachers.
+  const keeper = !structure && (await keeps(viewer, offeringId));
   const answers = (canTeach || access === 'assist') && !build && !draft;
-  const [course, setup, progress, nextUp, cls, checklist, numbers, content, link, posts, all, waiting, extras] =
+  const [course, setup, progress, nextUp, cls, checklist, numbers, content, link, posts, all, waiting, extras, run] =
     await Promise.all([
       structure ? getOfferingCourse(offeringId) : null,
       structure ? getCourseSetup(offeringId) : null,
@@ -116,13 +122,14 @@ async function Overview({
       !structure && draft && canTeach ? getCourseChecklist(offeringId) : null,
       !structure && !draft && !learner && !build ? getCourseNumbers(offeringId) : null,
       !structure && !learner ? getContent(offeringId) : null,
-      !structure && canTeach ? getJoinLink(offeringId) : null,
+      keeper ? getJoinLink(offeringId) : null,
       build || draft ? null : listAnnouncements(offeringId, { page: 1, size: SHOWN }),
       panel ? listAnnouncements(offeringId, { page, size: pageSize }) : null,
       answers ? listWaitingQuestions(offeringId, questions ? page : 1) : null,
       // M21: a learner's certificate, their rating, and whether the access they paid for has run out. The enrolment
       // is the one the access check has read; an order is looked for only where one gave them the course.
       learner ? getMyCourseExtras(viewer.id, offeringId) : null,
+      batches && !learner && !build ? getRunFacts(offeringId) : null,
     ]);
   const base = `/courses/${offeringId}`;
   return (
@@ -152,6 +159,7 @@ async function Overview({
         </div>
         {/* A class live now comes first on a phone, with the way into it. */}
         <div className={cn('grid min-w-0 gap-4', nextUp?.live?.status === 'live' && 'max-lg:order-first')}>
+          {run && <BatchCard run={run} link={link} faculty={classroom.faculty} />}
           {nextUp && (
             <UpNextCard nextUp={nextUp} base={base} learner={learner} canTeach={canTeach} structure={structure} />
           )}
@@ -169,7 +177,7 @@ async function Overview({
             </section>
           )}
           {content && <FirstModule modules={content.modules} base={base} />}
-          {link?.url && <JoinCard url={link.url} open={link.open} draft={link.draft} base={base} />}
+          {!run && link?.url && <JoinCard url={link.url} open={link.open} draft={link.draft} base={base} />}
           {course && course.mode === 'credit' && viewerHas(viewer, 'outcomes') && (
             <WhatYoullLearn course={course} learner={learner} base={base} />
           )}
@@ -266,28 +274,25 @@ const SHOWN = 3;
 
 // A published course's numbers: Swaraloka's tiles (approved 15 Dec 2026), two to a row on a phone.
 function Numbers({ numbers: n }: { numbers: CourseNumbers }) {
+  const share = (part: number) => (
+    <span className="text-muted-foreground text-sm">
+      {formatPct(n.students === 0 ? 0 : Math.round((100 * part) / n.students))}
+    </span>
+  );
   return (
     <div className="mb-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 max-lg:[&>*:first-child]:col-span-2">
       <StatTile
         label="Students"
-        value={String(n.students)}
-        change={n.joinedThisWeek > 0 ? `+${n.joinedThisWeek} this week` : undefined}
+        value={n.students.toLocaleString('en-IN')}
+        change={n.joinedThisWeek > 0 ? `+${n.joinedThisWeek.toLocaleString('en-IN')} this week` : undefined}
         trend={<Sparkline values={n.weeks} label="Students at the end of each of the last 12 weeks" />}
       />
       <StatTile
         label="Learned this week"
-        value={String(n.learnedThisWeek)}
-        trend={<span className="text-muted-foreground text-sm">of {n.students}</span>}
+        value={n.learnedThisWeek.toLocaleString('en-IN')}
+        trend={share(n.learnedThisWeek)}
       />
-      <StatTile
-        label="Finished the course"
-        value={String(n.finished)}
-        trend={
-          <span className="text-muted-foreground text-sm">
-            {formatPct(n.students === 0 ? 0 : Math.round((100 * n.finished) / n.students))}
-          </span>
-        }
-      />
+      <StatTile label="Finished the course" value={n.finished.toLocaleString('en-IN')} trend={share(n.finished)} />
     </div>
   );
 }

@@ -66,7 +66,7 @@ export default async function RolesPage({ searchParams }: PageProps<'/people/rol
           ))
         }
       >
-        <PeopleTabs />
+        <PeopleTabs viewer={viewer} />
         <DataTable
           bare
           columns={[

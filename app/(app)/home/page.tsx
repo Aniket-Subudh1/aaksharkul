@@ -57,6 +57,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Welcome } from '@/components/welcome';
+import { can } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { listToGrade, type ToGradeRow } from '@/lib/data/assessments';
@@ -177,6 +178,8 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
   const faculty = facts.teaches;
   const learns = facts.learns && !faculty;
   const oversees = scoped && (viewer.permissions.has('courses.view') || viewer.permissions.has('courses.manage'));
+  // What they look after: a head of department's, or the batches of an institute they are limited to (M23).
+  const place = !oversees ? null : scope?.batchIds.length ? 'your batches' : 'your department';
   const on = (key: ModuleKey) => viewerHas(viewer, key);
   const words = wordsFor(viewer.workspace?.kind ?? 'university');
   const { day, notices: all, notice, page } = Search.parse(await searchParams);
@@ -307,7 +310,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
         )}
         {actions.length > 0 && <QuickActions actions={actions} />}
       </Welcome>
-      {viewer.permissions.has('courses.create') && !on('structure') && !facts.teaches && !facts.learns && (
+      {can(viewer, 'courses.create', {}) && !on('structure') && !facts.teaches && !facts.learns && (
         <section className="surface flex flex-wrap items-center gap-4 p-5">
           <PageIcon name="course" className="size-11" />
           <div className="min-w-0 flex-1 basis-60">
@@ -343,7 +346,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
           live={on('live')}
         />
       ) : null}
-      {teaches && oversees && on('engagement') && <DepartmentLow rows={engagement.department} />}
+      {teaches && place && on('engagement') && <PlaceLow rows={engagement.department} place={place} />}
       {(teaches || learns || viewer.learner) && notices?.total === 0 && noticeCard}
       {viewer.learner && !learns && school && (
         <p className="surface text-muted-foreground p-6 text-sm">
@@ -365,8 +368,8 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
             <div className="grid min-w-0 gap-4">
               {noticeCard}
               {workspace && <WorkspaceLearningCards learning={workspace} today={istDayKey(now)} />}
-              {oversees && <NeedsAttention rows={[]} hod />}
-              {oversees && on('engagement') && <DepartmentLow rows={engagement.department} />}
+              {place && <NeedsAttention rows={[]} place={place} />}
+              {place && on('engagement') && <PlaceLow rows={engagement.department} place={place} />}
               {offerings && offerings.rows.length > 0 && (
                 <OfferingList
                   rows={offerings.rows.slice(0, 3)}
@@ -377,7 +380,7 @@ async function Home({ searchParams }: { searchParams: PageProps<'/home'>['search
               )}
             </div>
             <div className="grid min-w-0 gap-4">
-              {on('live') && (oversees || today.length > 0) && <Today rows={today} hod={oversees} />}
+              {on('live') && (oversees || today.length > 0) && <Today rows={today} place={place} />}
               {summary?.admin && <People admin={summary.admin} />}
               {on('structure') && summary?.admin?.readiness && <NeedsSettingUp readiness={summary.admin.readiness} />}
               {on('structure') && summary?.admin?.readiness && <ReadinessChart readiness={summary.admin.readiness} />}
@@ -1222,7 +1225,12 @@ function quickActions(
     );
   }
   if (has('meetings.host')) actions.push({ label: 'New meeting', icon: UsersThreeIcon, href: '/meetings?new=meeting' });
-  if (has('members.manage')) actions.push({ label: 'Add people', icon: UserPlusIcon, href: '/people?new=people' });
+  if (can(viewer, 'members.manage', {})) {
+    actions.push({ label: 'Add people', icon: UserPlusIcon, href: '/people?new=people' });
+  } else if (has('batches.manage') && on('batches') && !on('structure')) {
+    // M23: whoever looks after some batches adds nobody to the workspace, only students to those.
+    actions.push({ label: 'Add students', icon: UserPlusIcon, href: '/batches' });
+  }
   if (has('courses.manage') && on('structure')) {
     actions.push({ label: 'New offering', icon: PlusIcon, href: '/admin/offerings?new=offering' });
   }
@@ -1426,7 +1434,7 @@ function CaughtUp({ text }: { text: string }) {
 }
 
 // The most urgent first: overdue and closing within a day, then the rest; five rows, the others behind "Show all".
-function NeedsAttention({ rows, hod }: { rows: Attention[]; hod: boolean }) {
+function NeedsAttention({ rows, place }: { rows: Attention[]; place: string | null }) {
   const sorted = [...rows].sort((a, b) => Number(b.tone === 'danger') - Number(a.tone === 'danger'));
   const row = (r: Attention) => (
     <CheckRow
@@ -1441,7 +1449,7 @@ function NeedsAttention({ rows, hod }: { rows: Attention[]; hod: boolean }) {
   return (
     <Card title="Needs attention">
       {sorted.length === 0 ? (
-        <CaughtUp text={hod ? 'Nothing in your department needs you right now.' : 'Nothing needs you right now.'} />
+        <CaughtUp text={place ? `Nothing in ${place} needs you right now.` : 'Nothing needs you right now.'} />
       ) : (
         <>
           <ul className="grid gap-3">{sorted.slice(0, SHOWN).map(row)}</ul>
@@ -1459,8 +1467,8 @@ function NeedsAttention({ rows, hod }: { rows: Attention[]; hod: boolean }) {
   );
 }
 
-// M10 T7: a head of department's five courses with the most students in the low band.
-function DepartmentLow({ rows }: { rows: EngagementCourse[] }) {
+// M10 T7: the five courses of their department, or of their batches, with the most students in the low band.
+function PlaceLow({ rows, place }: { rows: EngagementCourse[]; place: string }) {
   return (
     <Card
       title="Most students with low engagement"
@@ -1468,7 +1476,7 @@ function DepartmentLow({ rows }: { rows: EngagementCourse[] }) {
       more={{ href: '/reports/engagement', label: 'Engagement report' }}
     >
       {rows.length === 0 ? (
-        <CaughtUp text="No student in your department's courses is in the low band." />
+        <CaughtUp text={`No student of ${place} is in the low band.`} />
       ) : (
         <ul className="grid gap-3">
           {rows.map((c) => (
@@ -1519,10 +1527,10 @@ function OfferingList({
 
 // M03 T9 (A-70): today's live classes, the running ones first. Joining opens the room in its own tab, like a video
 // call (M03b); a head of department opens the class's page, as they only look.
-function Today({ rows, hod }: { rows: TodayClass[]; hod: boolean }) {
+function Today({ rows, place }: { rows: TodayClass[]; place: string | null }) {
   const ordered = [...rows.filter((r) => r.status === 'live'), ...rows.filter((r) => r.status !== 'live')];
   return (
-    <Card title="Today" description={hod ? "Live classes in your department's courses." : undefined}>
+    <Card title="Today" description={place ? `Live classes in ${place}.` : undefined}>
       {ordered.length === 0 ? (
         <Empty text="No live classes today." />
       ) : (

@@ -2,7 +2,7 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
-import { can, canAtRun, runsOf } from '@/lib/auth/access';
+import { can, canAtRun, contentRole, offeringFacts, requireKeeper, runsOf } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { roomFor } from '@/lib/data/enrolment';
@@ -130,8 +130,8 @@ const inPhase = (phase: RunPhase, today: Date): QueryFilter<OfferingDoc>[] =>
 // How many batches, and how many courses, one search finds by name.
 const FOUND = 500;
 
-// A page of batches, the latest to start first; one without a first day comes last. Words are looked for in the
-// batch's name and its course's.
+// A page of batches: those on now or still to come, then the ended ones, in each the latest to start first and one
+// without a first day last. Words are looked for in the batch's name and its course's.
 export async function listRuns(filter: {
   q?: string;
   courseId?: string;
@@ -147,6 +147,7 @@ export async function listRuns(filter: {
         Course.find(named, { _id: 1 }).limit(FOUND).lean(),
       ])
     : [[], []];
+  const today = istDateToDate(istDayKey(new Date()));
   const query: QueryFilter<OfferingDoc> = {
     $and: [
       reach,
@@ -154,18 +155,31 @@ export async function listRuns(filter: {
         ? [{ $or: [{ _id: { $in: runs.map((run) => run._id) } }, { courseId: { $in: courses.map((c) => c._id) } }] }]
         : []),
       ...(filter.courseId && isValidObjectId(filter.courseId) ? [{ courseId: filter.courseId }] : []),
-      ...(filter.phase ? inPhase(filter.phase, istDateToDate(istDayKey(new Date()))) : []),
+      ...(filter.phase ? inPhase(filter.phase, today) : []),
     ],
   };
-  const [docs, total] = await Promise.all([
-    Offering.find(query, FIELDS)
-      .sort({ startsOn: -1, _id: -1 })
-      .skip((filter.page - 1) * pageSize)
-      .limit(pageSize)
-      .lean<Found[]>(),
-    Offering.countDocuments(query),
-  ]);
-  return { rows: await rowsOf(viewer, docs), total };
+  const parts: QueryFilter<OfferingDoc>[] = filter.phase
+    ? [query]
+    : [
+        { $and: [query, { $or: [{ endsOn: null }, { endsOn: { $gte: today } }] }] },
+        { $and: [query, { endsOn: { $lt: today } }] },
+      ];
+  const counts = await Promise.all(parts.map((part) => Offering.countDocuments(part)));
+  const docs: Found[] = [];
+  let skip = (filter.page - 1) * pageSize;
+  for (const [i, part] of parts.entries()) {
+    if (docs.length < pageSize && skip < counts[i]) {
+      const found = Offering.find(part, FIELDS).sort({ startsOn: -1, _id: -1 });
+      docs.push(
+        ...(await found
+          .skip(skip)
+          .limit(pageSize - docs.length)
+          .lean<Found[]>()),
+      );
+    }
+    skip = Math.max(0, skip - counts[i]);
+  }
+  return { rows: await rowsOf(viewer, docs), total: counts.reduce((sum, n) => sum + n, 0) };
 }
 
 export type RunFacts = RunRow & {
@@ -175,6 +189,10 @@ export type RunFacts = RunRow & {
   joinOpen: boolean;
   // For whoever sells: whether the course's page sells this batch, another one, or is not made yet. Null otherwise.
   sale: 'here' | 'elsewhere' | 'none' | null;
+  // Whether the viewer opens it, its lessons and people. The front desk keeps a batch without opening it.
+  opens: boolean;
+  // Whether they choose who teaches it.
+  staffs: boolean;
 };
 
 // One batch, for its side panel and the Batch section of its Overview: not found where the list would not show it.
@@ -185,9 +203,11 @@ export async function getRunFacts(offeringId: string): Promise<RunFacts> {
     : null;
   if (!run) notFound();
   const sells = can(viewer, 'store.manage', {});
-  const [[row], room, page] = await Promise.all([
+  const [[row], room, access, staffs, page] = await Promise.all([
     rowsOf(viewer, [run]),
     roomFor(offeringId, { known: [], strangers: 1, now: new Date() }),
+    contentRole(viewer, offeringId),
+    canAtRun(viewer, 'courses.manage', run),
     sells ? Listing.findOne({ itemId: run.courseId }, { offeringId: 1 }).lean() : null,
   ]);
   return {
@@ -196,7 +216,33 @@ export async function getRunFacts(offeringId: string): Promise<RunFacts> {
     limit: room.limit,
     joinOpen: run.joinOpen,
     sale: !sells ? null : !page ? 'none' : page.offeringId?.equals(run._id) ? 'here' : 'elsewhere',
+    opens: access !== null && access !== 'learn',
+    staffs,
   };
+}
+
+export type FillSource = Pick<RunRow, 'id' | 'title' | 'students' | 'startsOn' | 'endsOn'>;
+const FILLS = 200;
+
+// INS-03: the batches whose students may be added to this one: those the viewer fills too and that have students, its
+// own course's first, the latest to start first.
+export async function listFillSources(offeringId: string): Promise<FillSource[]> {
+  const viewer = await requireViewer('member');
+  await requireModule('batches');
+  await requireKeeper(viewer, offeringId);
+  const [own, reach] = await Promise.all([
+    offeringFacts(offeringId),
+    runsOf(viewer, ['courses.manage', 'batches.manage']),
+  ]);
+  const runs = await Offering.find({ $and: [{ _id: { $ne: offeringId } }, reach] }, FIELDS)
+    .sort({ startsOn: -1, _id: -1 })
+    .limit(FILLS)
+    .lean<Found[]>();
+  const rows = (await rowsOf(viewer, runs)).filter((row) => row.keeps && row.students > 0);
+  const same = (row: RunRow) => Number(row.course.id === String(own?.courseId));
+  return rows
+    .sort((a, b) => same(b) - same(a))
+    .map(({ id, title, students, startsOn, endsOn }) => ({ id, title, students, startsOn, endsOn }));
 }
 
 export type RunCourse = { id: string; title: string; runs: number };

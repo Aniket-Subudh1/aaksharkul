@@ -2,13 +2,15 @@
 
 import { useState } from 'react';
 import { FieldErrors } from '@/components/action-form';
+import { Several } from '@/components/choice';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { PresetKey } from '@/lib/schemas/permissions';
 
 type Option = { id: string; label: string };
 
 // J5's Edit roles: a check box for each role the viewer may give; a Dean is limited to schools and a Head of department
-// to departments (01 §7.4), whose lists appear when one of those roles is ticked.
+// to departments (01 §7.4), whose lists appear when one of those roles is ticked. M23: anyone but an Admin may be limited
+// to batches.
 export function RoleChoice({
   roles,
   chosen,
@@ -16,6 +18,8 @@ export function RoleChoice({
   departments,
   inSchools,
   inDepartments,
+  runs,
+  inRuns,
 }: {
   roles: { id: string; name: string; description: string; preset: PresetKey | null }[];
   chosen: string[];
@@ -23,6 +27,9 @@ export function RoleChoice({
   departments: Option[];
   inSchools: string[];
   inDepartments: string[];
+  // None where courses do not run in batches.
+  runs: (Option & { detail: string })[];
+  inRuns: string[];
 }) {
   const [picked, setPicked] = useState(() => new Set(chosen));
   const has = (preset: PresetKey) => roles.some((r) => r.preset === preset && picked.has(r.id));
@@ -57,6 +64,19 @@ export function RoleChoice({
       {has('dean') && <Pick legend="Their school" name="schoolIds[]" options={schools} chosen={inSchools} />}
       {has('hod') && (
         <Pick legend="Their department" name="departmentIds[]" options={departments} chosen={inDepartments} />
+      )}
+      {runs.length > 0 && !has('admin') && (
+        <div className="border-t pt-5">
+          <Several
+            name="batchIds[]"
+            label="Limit to batches"
+            optional
+            hint="They see and change only the batches ticked here. None ticked: every batch."
+            searchLabel="Search batches"
+            options={runs.map(({ id, label, detail }) => ({ value: id, label, detail }))}
+            defaultValue={inRuns}
+          />
+        </div>
       )}
     </>
   );

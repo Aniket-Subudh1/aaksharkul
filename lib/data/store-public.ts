@@ -4,9 +4,11 @@ import { isValidObjectId, type Types } from 'mongoose';
 import { workspaceUrl } from '@/lib/auth/address';
 import { cacheTags } from '@/lib/cache-tags';
 import { readLessonTree } from '@/lib/data/content';
+import { roomFor } from '@/lib/data/enrolment';
 import { getStoreState } from '@/lib/data/platform-settings';
 import { db } from '@/lib/db';
 import { brandOf, type Brand } from '@/lib/domain/brand';
+import type { JoinState } from '@/lib/domain/runs';
 import { accessFrom } from '@/lib/domain/store';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
@@ -188,6 +190,8 @@ export type CoursePage = StoreCard & {
   outline: { title: string; lessons: OutlineLesson[] }[];
   teachers: string[];
   reviews: PublicReview[];
+  // M23: whether the batch it sells still takes anyone, as of the last minute; checkout asks again.
+  joining: JoinState;
 };
 
 const review = (doc: { _id: unknown; name: string; rating: number; text?: string | null; postedAt: Date }) => ({
@@ -211,10 +215,11 @@ async function readCoursePage(workspaceId: string, slug: string): Promise<Course
     cacheTag(cacheTags.listing(String(listing._id)));
     const runId = listing.offeringId ? String(listing.offeringId) : null;
     if (runId) cacheTag(cacheTags.content(runId));
-    const [tree, run, reviews] = await Promise.all([
+    const [tree, run, reviews, room] = await Promise.all([
       runId ? readLessonTree(workspaceId, runId) : null,
       runId ? Offering.findById(runId, { facultyIds: 1 }).lean() : null,
       newest(listing._id).limit(REVIEWS_PAGE).lean(),
+      runId ? roomFor(runId, { known: [], strangers: 1, now: new Date() }) : null,
     ]);
     const teachers = run
       ? await Membership.find({ userId: { $in: run.facultyIds } }, { name: 1 })
@@ -236,6 +241,7 @@ async function readCoursePage(workspaceId: string, slug: string): Promise<Course
       }),
       teachers: teachers.map((teacher) => teacher.name),
       reviews: reviews.map(review),
+      joining: room?.state ?? 'open',
     };
   });
 }

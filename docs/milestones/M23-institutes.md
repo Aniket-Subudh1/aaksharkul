@@ -122,6 +122,8 @@ Words on screen are exact. "Field" counts what a person types or picks. Every Ne
 
 ### J3 · An admin invites 4,212 students (1 field)
 
+The window and the line are §7.2's since T11 (**Add students**, its spreadsheet tab); the counts and reasons are as below.
+
 1. Batch tab **People** shows read-only sections: **Students** (list), **Join link**, **Latest invite**. Main button **Invite students**.
 2. "Invite students" modal: **E-mail addresses (optional)** — text area, one per line, up to 100; **or a CSV file** — drop area with Browse, "Columns: email, name (optional). Up to 10,000 rows." and **Download a sample**. Main button **Invite students**.
 3. A file with a broken row is refused as a whole, rows listed beside the drop area: "Nothing was sent. Fix the rows below and upload the file again." · "Row 12: This is not an e-mail address." · "Row 40: julia@example.com already appears in row 7." · "The file has more than 10,000 rows. Split it into smaller files."
@@ -136,7 +138,7 @@ Words on screen are exact. "Field" counts what a person types or picks. Every Ne
 ### J5 · A support person scoped to two batches
 
 1. The admin opens the person from **People** (M19 side panel) → **Edit roles** → role **Support**, **Limit to batches**: search with checkboxes; chosen batches listed below with **Remove** (UX §3, at most 20). **Save changes**.
-2. The support person sees in **Batches** only their two batches, in **People** only the members of those batches, and can **Send password reset link** to them. Anything else is not found.
+2. The support person sees in **People** only the members of those batches, and can **Send password reset link** to them. Someone whose role has the Batches page (§6.2: the Front desk) sees only their two batches there. Anything else is not found.
 
 ### J8 · A series for a batch (typed: 0)
 
@@ -234,7 +236,7 @@ Without `batches`, a course keeps its one open run (M20); invites and reminders 
 |---|---|
 | See the batches page | `courses.view`, `courses.manage` or `batches.manage`; or teaching any run (sees those) |
 | Create a batch | `batches.manage`, **unscoped** (a new batch is outside every scope): `requireWhole` |
-| Edit a batch's name and dates | `requireKeeper`: `batches.manage` within scope, or leading the run (its teacher, or `courses.manage` within scope) |
+| Edit a batch's name and dates | `requireKeeper` (`keeps`, to ask without refusing): `batches.manage` within scope, or leading the run (its teacher, or `courses.manage` within scope) |
 | Create a course, add people to the workspace, change its groups | M19's and M20's permissions, **unscoped** (`requireWhole`) |
 | Change a batch's teachers | `courses.manage` within scope (M19 §6.4) |
 | Copy lessons into a batch | teaching or assisting the target run, or `courses.manage` within scope; and reading the source run's lessons as staff (teach, run, assist or oversee) |
@@ -268,24 +270,30 @@ Pattern and control for each, by 04-UX §2–§3. Lists are 10 rows a page (04-U
 
 ### 7.1 Batches — `app/(app)/batches/page.tsx` (page, UX-10)
 
+As built in T11 from the mock-ups the owner approved on 29 Dec 2026.
+
+- **Menu:** **Batches**, after My courses, where `batches` is on and `structure` is off, for whoever teaches or holds `batches.manage`, `courses.view` or `courses.manage`.
 - **Who:** §6.2; a scoped viewer sees their batches only.
-- **Shows:** header (mark, "Batches", help line, **New batch**); a filter row: **Search** (text box: batch or course name), **Course** (dropdown; with search above 15 courses), **Status** (dropdown: All, Starting soon, Running, Ended), and the count. Table, six columns at most (UX-23): Batch, Course, Dates ("5 Jan – 30 Jun 2027"), Students, Teachers, Status label (one small label, UX-16). Phone: each row a card.
-- **Row → side panel** (UX-12, own address `?batch=<id>`, UX-14): read-only facts (course, dates, students, teachers, join link on/off, latest invite), buttons **Open batch** (main) and **Edit batch**.
-- **Modals:** "New batch" (J1: Course searchable dropdown, Batch name text box, Starts on and Ends on date pickers on one line; **Create batch**); "Edit batch" (Batch name, Starts on, Ends on; **Save changes**).
-- **Empty:** "No batches yet. A batch is one group taking a course, with its own dates." **New batch**.
-- **Stage:** the list region is pre-loadable (`'use cache: private'`, `cacheLife('screen')` under `<Preload>`): it shows names, dates and counts, no record. The side panel's student count is read with it.
+- **Shows:** header (mark, "Batches", help line, **New batch**); a filter row: **Search** (batch or course name), **Course** (dropdown; with search above 15 courses), **Status** (Any, Starting soon, Running, Ended). Table: Batch with its course under it, Dates with how far the batch is ("4 months left"), Students, Teachers, Status label. Phone: each row a card. The batches on now or still to start come first and the ended ones last, in each the latest to start first (§8.1).
+- **Row → side panel** (UX-12, own address `?batch=<id>`, UX-14): dates, students, teachers, whether new students can join, the last list, whether the course page sells it, the join link while it lets anyone in; buttons **Open batch** (main) and **Edit batch**. Someone who keeps a batch without opening it (the front desk) has **Add students** there instead, with what came of their list and the rows that failed.
+- **Modals:** "New batch" (J1: Course, by its count radios, a dropdown or a search; Batch name; Starts on and Ends on on one line; **Create batch**); "Edit batch" (Batch name, Starts on, Ends on; **Save changes**).
+- **Empty:** "No batches yet. A batch is one group taking a course, with its own dates." **New batch**; without a course, "Make a course first: it comes with its first batch." and **New course**.
+- **Stage:** read live, like every list (M18): it counts students.
 
 ### 7.2 A batch — the run's pages under `app/(app)/courses/[offeringId]/` (page with tabs, existing)
 
-- **Header** (pre-loadable, existing `ClassroomHeader`): batch name, course title, dates, a status label.
-- **Overview tab, section "Batch"** (read-only, UX-01): Course, Starts on, Ends on, Teachers, Students, Joining ("Open" · "Closed: the batch has ended" · "Closed: full"), and with `store` on, Selling ("Sold on the course page" or the button **Sell this batch**, §8.1); **Edit batch** (modal of §7.1); **Change teachers** (M19/M20 modal). Live region (it sits beside attendance and progress, 02 §6.2).
-- **Content tab:** the existing builder (a full-screen editor area, UX-06) plus **Copy from another batch** in its header and empty state; modal "Copy lessons" (J2): **From batch** dropdown, checkbox **Publish the copied lessons now**; main **Copy lessons**. Refusals beside the dropdown.
-- **People tab** (live): sections
-  - **Students:** search box (e-mail or name), status dropdown (Active, Dropped), table: Name, E-mail, Joined, How (source label), Status; 25 a page; newest first; a row opens M19's person panel with **Drop from batch** (Undo for 10 s, UX-27). For more than 1,000 students the class-level filters of engagement are absent (that module is limited to 1,000, §10.1).
-  - **Join link:** read-only link, **Copy link**, switch **Link is on**, **Make a new link** (confirm). For a sold batch: "This batch is sold. Share its course page instead."
-  - **Latest invite:** progress or result line; **Show the N rows** opens a side panel of failures.
-  - Header buttons: **Invite students** (main), **Add students from another batch** (secondary). Modals: "Invite students" (text area, one e-mail per line, optional; CSV drop area with sample; main **Invite students**); "Add students from another batch" (Batch dropdown; main **Add students**).
+- **Header:** for whoever works in it, the batch's name with the course's title among the facts below; a student sees the course's title, as before.
+- **Overview tab, card "Batch"** (read-only, UX-01; `batch-card.tsx`): the dates and how far it is; Teachers, with **Change** for whoever holds `courses.manage` over it (`updateOfferingFaculty`); Joining ("Open" · "Closed: the batch has ended" · "Closed: it is full"), with **Add students**; with `store` on, Selling ("Sold on the course page" · "Another batch is sold" with **Sell this batch**, §8.1 · "Not on sale"); the join link while it lets anyone in; **Edit batch** (modal of §7.1).
+- **Lessons tab:** **Copy from another batch** beside the ways to add a lesson, and as the main button of a card while the batch has no lesson; modal "Copy lessons" (J2): **From batch**, checkbox **Publish the copied lessons now**; main **Copy lessons**. The message names the quizzes whose answers were put right after the other batch took them.
+- **People tab:** the list of M20 and T3. **Add students** is the window the owner approved on 18 Dec 2026 (by e-mail, from a spreadsheet, the join link), with one more way: **Another batch**. It replaces the separate sections and buttons this file first described. More than 50 people go to the worker as one list; one line above the students then says how far it is, and afterwards what came of it, with **Show the N rows** (side panel). A sold batch's join link reads "This batch is sold. Share its course page instead." with that page's link.
+- **Selling tab:** a row **Batch** names the one the page sells, "another batch of this course" beside it when it is not this one.
 - **Assessments tab** (Institute word "Tests"): the existing list with a **Schedule** order (opens first, upcoming at the top) as the default for learners.
+
+**The course's public page** (M21), in place of **Buy**: "No batch is open for joining right now." once the batch it sells has ended, "Every seat is taken." when it is full (`CoursePage.joining`, as of the last minute; the checkout asks again).
+
+**Someone limited to batches** has no **Import** or **Add people** in People, no Groups tab and no **New course**; Home speaks of "your batches", and leads whoever keeps them to **Add students**.
+
+**Edit roles** has **Limit to batches** (tick boxes with each batch's course; a search above 12) for anyone but an Admin, where the workspace has batches.
 
 ### 7.4 Stop reminder e-mails — `app/(auth)/r/[token]/page.tsx` (page, no sign-in)
 
@@ -310,17 +318,19 @@ Inputs are Zod schemas in `lib/schemas/runs.ts` (batches, copy, invites). Every 
 
 | Function | Input | Output · errors | Access · audit · tags · jobs |
 |---|---|---|---|
-| `listRuns` (DAL) | `{ q?, courseId?, phase?: 'soon'\|'running'\|'ended', page }` | `{ rows: RunRow[], total }`; 10 a page, the latest to start first, runs without a first day last | `requireModule('batches')`; `scopeFilter` of `courses.view`, `courses.manage` and `batches.manage`, and the runs taught or assisted in; not found for someone none of them reaches (a student), except whoever may create courses. Words are looked for in the batch's name and in its course's |
-| `getRunFacts` (DAL) | `offeringId` | a `RunRow` with `joining` (`open`, `ended`, `full`), `limit`, `joinOpen`, and `sale` (`here`, `elsewhere`, `none`; null for whoever may not choose) | the rule of the list |
+| `listRuns` (DAL) | `{ q?, courseId?, phase?: 'soon'\|'running'\|'ended', page }` | `{ rows: RunRow[], total }`; 10 a page; the batches on now or still to start, then the ended ones, in each the latest to start first and a run without a first day last | `requireModule('batches')`; `scopeFilter` of `courses.view`, `courses.manage` and `batches.manage`, and the runs taught or assisted in; not found for someone none of them reaches (a student), except whoever may create courses. Words are looked for in the batch's name and in its course's |
+| `getRunFacts` (DAL) | `offeringId` | a `RunRow` with `joining` (`open`, `ended`, `full`), `limit`, `joinOpen`, `sale` (`here`, `elsewhere`, `none`; null for whoever may not choose), `opens` (the viewer opens its lessons and people) and `staffs` (chooses its teachers) | the rule of the list |
+| `listFillSources` (DAL) | `offeringId` | the batches whose students may be added to this one (§8.4a): those the viewer keeps too and someone learns in, its own course's first, at most 200 | `requireKeeper`; module `batches` |
 | `listRunCourses` (DAL) | — | `{ id, title, runs }[]`, for the filter and **New batch** (`runs` + 1 numbers the next) | the rule of the list; every course not archived for whoever sees every batch; at most 500 |
 | `createRun` | `{ courseId, title, startsOn, endsOn? }` | `{ next, offeringId }`: the batch, or `/batches?batch=<id>` for someone who cannot open a course (the front desk) · VALIDATION beside its field (dates, name taken, "Choose a course.") | `can: 'batches.manage'`, unscoped; not beside `structure`; M20's run defaults (`newRun`); its teacher is whoever makes it if they may teach, else none; audit `offering.created` |
+| `updateOfferingFaculty` (M01b, `app/(app)/admin/offerings/actions.ts`) | `{ offeringId, faculty[], otherFaculty }` | — · VALIDATION "Choose 1 to 5 teachers." | `courses.manage` over the run; module `courses` since T11, so an institute's batch too; audit `offering.faculty_changed` |
 | `updateRun` | `{ offeringId, title, startsOn, endsOn? }` | — · VALIDATION (dates, name taken); dates move either way, and live classes or tests already set outside them are kept | `requireKeeper`; not beside `structure`; audit `offering.dates_changed` before and after, nothing when nothing changed; `updateTag(cacheTags.classroom(id))` |
 
 **Renaming a course** (`renameCourse`, M20) takes along the runs still called like it; a batch with a name of its own keeps it.
 
 **Which batch a course page sells.** A course has one page (M21), and `listings.offeringId` names the run a purchase enrols into. `sellBatch({ offeringId })` (`app/(app)/courses/[offeringId]/selling/actions.ts`) moves it: `store.manage`, unscoped, by someone who leads the batch; the page exists; the batch still takes students (`assertRoom`), and students can open it if the page is on sale. It audits `listing.batch_changed` before and after and expires M21's public tags. The page then shows the new batch's outline, free previews and cover, or no cover: a picture belongs to one batch, which may delete it. The page's title is the course's, never a batch's. An order placed before is given the batch it was placed for (`orders.offeringId`).
 
-The **Selling** tab is the same from every batch: its price, its previews and whether it can go on sale are those of the batch it sells, which `SellingTab.sells` names. When that batch ends or fills, checkout refuses with M21's messages; the course page's own line, "No batch is open for joining right now.", comes with T11. A buyer choosing among several open batches is §19 Q11; someone in one batch who buys the next, Q14.
+The **Selling** tab is the same from every batch: its price, its previews and whether it can go on sale are those of the batch it sells, which `SellingTab.sells` names. When that batch ends or fills, checkout refuses with M21's messages, and the course page says so (§7.2). A buyer choosing among several open batches is §19 Q11; someone in one batch who buys the next, Q14.
 
 ### 8.2 Large runs — `lib/data/enrolment.ts` (new), `lib/data/classroom.ts`, `lib/data/completion.ts`, `lib/data/assessments.ts`, `worker/jobs/mail.ts`
 
@@ -377,6 +387,8 @@ Output `{ modules, lessons, quizzes, corrected }`; `lessons` counts the quizzes 
 |---|---|---|---|
 | `addStudentList` | `{ offeringId, people }`, a line for each row of the sheet: an e-mail address or an ID (`AddStudentList`, `lib/schemas/runs.ts`) | up to 10,000 people, each once at their first row, an empty row counted and passed over. A row that is no address refuses the whole list: "Row 3: “ravi@gmail” is not a full e-mail address." Then, before anyone is written to: the marks are not locked; no list of this run is still being added (CONFLICT); `assertRoom` ("This batch has ended.", "A batch holds at most 50,000 students, dropped ones included."); `assertHandRoom` (D34); the day's `invite-ws` limit, for those new to the workspace. Writes the `runinvites` document and queues one `runInvite`. Answers `{ people }` | `requireKeeper`; audit `run.invited` `{ inviteId, rows, source }` |
 | `addStudentsFromRun` | `{ offeringId, fromOfferingId }` | the same for everyone who learns in another batch now, up to 10,000, `source: 'copy'`; they stay there too | `requireKeeper` of both; module `batches`; the same audit |
+| `batchesToAddFrom` | `{ offeringId }` | `listFillSources` (§8.1), asked for when that way of adding is opened | `can: 'member'`; module `batches`; `requireKeeper` |
+| `getJoinLink` (DAL, M20) | `offeringId` | T11: `sold`, the page that sells this batch for money, where its link leads instead of joining anyone; else null | `requireKeeper` |
 | `getLatestInvite` (DAL) | `offeringId` | the latest list: `running`, `stopped` (nothing moved for half an hour) or `finished`, how many people it names and how many were looked at, the counts, the first 200 rows that failed; null before the first | `requireKeeper` |
 | Join link, adding by hand, the university's file, dropping and taking back (M20, changed) | as M20 | the rules of §10.1 (T3); a sold run leads to its page (M21) | `requireKeeper`: beside whoever leads the run, `batches.manage` over it |
 
@@ -608,7 +620,7 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 ### 15.2 Integration (Vitest, MongoDB, Redis; adapters mocked)
 
 - **Isolation (M19 rule):** every new DAL function (`listRuns`, `getRunFacts`, `getLatestInvite`, the series readers) called by a member of workspace A never returns a record of workspace B with the same course codes, e-mails and batch names; the file route refuses a key of B.
-- **Batches:** create with a scoped membership → FORBIDDEN; dates out of order → VALIDATION; scoped Support lists only their batches' people and resets only them.
+- **Batches:** create with a scoped membership → FORBIDDEN; dates out of order → VALIDATION; scoped Support lists only their batches' people and resets only them. T11: a page that holds the last batch on now and the first ended one shows each once; who keeps, opens and staffs a batch; the batches one may be filled from; teachers changed by someone limited to that batch, and refused in another; the public page open, ended and full (`batches.test.ts`, `run-invites.test.ts`, `store-public.test.ts`).
 - **Copy:** 84 lessons copied with the same keys; the target's limits enforced; deleting the source lesson leaves the object (release job run with the copy present) and the copy's student downloads it through `/api/files`; deleting both copies deletes the family after the job.
 - **Media:** a copy made with `transcode: 'pending'` becomes ready when the job finishes.
 - **Invites:** a list of 1,200 is added in 3 groups; counts add up; an ended, locked or full batch, the free limit and the `invite-ws` limit refuse before anyone is written to; the same list again adds nobody (`already`); a job that fails half way, or runs twice at once, adds and tells nobody twice.

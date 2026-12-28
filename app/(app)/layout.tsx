@@ -181,6 +181,12 @@ async function menuOf(viewer: Viewer | null): Promise<Menu> {
   const items: [string, boolean][] = [
     ['/home', true],
     ['/courses', true],
+    // M23: a university's classes are made and kept in Course offerings.
+    [
+      '/batches',
+      !modules.includes('structure') &&
+        (facts.teaches || has('batches.manage') || has('courses.view') || has('courses.manage')),
+    ],
     ['/meetings', true],
     ['/catalog', has('courses.create') || has('courses.manage')],
     ['/tests', has('tests.create') || facts.takesTests],

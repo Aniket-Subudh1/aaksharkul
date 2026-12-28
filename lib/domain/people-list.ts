@@ -27,7 +27,8 @@ export const isAddress = (value: string) => Email.safeParse(value).success;
 
 export const NOT_AN_ADDRESS = 'Not a full e-mail address. Remove it, or add it again written in full.';
 
-export type SheetPeople = { people: string[]; problems: string[] };
+// `lines`: one for each row of the spreadsheet, empty where it holds nobody, for a list whose rows are named later.
+export type SheetPeople = { people: string[]; problems: string[]; lines: string[] };
 
 const HEADING = /^\s*(e-?mail|id\b|roll)/i;
 const text = (cell: unknown) => (cell === null || cell === undefined ? '' : String(cell).trim());
@@ -36,18 +37,20 @@ const text = (cell: unknown) => (cell === null || cell === undefined ? '' : Stri
 // column that holds an address. Rows are numbered as the spreadsheet numbers them. A repeated person counts once.
 export function readPeopleSheet(rows: readonly (readonly unknown[])[], most: number): SheetPeople {
   const first = rows.findIndex((row) => row.some((cell) => text(cell)));
-  if (first < 0) return { people: [], problems: ['The file is empty.'] };
+  const none = (problem: string) => ({ people: [], problems: [problem], lines: [] });
+  if (first < 0) return none('The file is empty.');
   const headed = rows[first].findIndex((cell) => HEADING.test(text(cell)) && !text(cell).includes('@'));
   const holds = rows.map((row) => row.findIndex((cell) => text(cell).includes('@'))).find((at) => at >= 0);
   const column = headed >= 0 ? headed : (holds ?? 0);
   const from = headed >= 0 ? first + 1 : first;
   const last = rows.findLastIndex((row) => row.some((cell) => text(cell)));
-  if (last < from) return { people: [], problems: ['The file has no rows under its heading.'] };
+  if (last < from) return none('The file has no rows under its heading.');
   if (last - from + 1 > most) {
-    return { people: [], problems: [`The file has more than ${most.toLocaleString('en-IN')} rows. Split it in two.`] };
+    return none(`The file has more than ${most.toLocaleString('en-IN')} rows. Split it in two.`);
   }
   const people = new Set<string>();
   const problems: string[] = [];
+  const lines = Array.from({ length: last + 1 }, () => '');
   for (let at = from; at <= last; at += 1) {
     const typed = text(rows[at][column]);
     if (!typed) {
@@ -60,7 +63,10 @@ export function readPeopleSheet(rows: readonly (readonly unknown[])[], most: num
     if (more.length > 0) problems.push(`Row ${at + 1} has more than one person. Give each a row.`);
     else if (one.includes('@') && !isAddress(one))
       problems.push(`Row ${at + 1}: “${typed}” is not a full e-mail address.`);
-    else people.add(one);
+    else {
+      people.add(one);
+      lines[at] = one;
+    }
   }
-  return { people: [...people], problems };
+  return { people: [...people], problems, lines };
 }

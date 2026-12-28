@@ -14,15 +14,17 @@ import {
 } from '@/lib/data/store-public';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
+import { Enrollment } from '@/lib/models/enrollment';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
+import { Offering } from '@/lib/models/offering';
 import { PlatformSetting } from '@/lib/models/platform-setting';
 import { Review } from '@/lib/models/review';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import type { PlatformKey } from '@/lib/schemas/store';
 import { withWorkspace } from '@/lib/tenancy';
-import { form, makeOffering, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
+import { fillRun, form, makeOffering, makeUser, newId, signInAs, TEST_WORKSPACE_ID } from '../factories';
 
 // M21 T7 (STO-02, STO-03): what anyone reads signed out: the marketplace, a workspace's page, the page of one thing,
 // its reviews, its cover and its free previews.
@@ -277,6 +279,23 @@ describe('the page of one thing (STO-02)', () => {
     const all = JSON.stringify(found);
     for (const secret of ['Not ready', 'Taken down', 'a/cover.jpg', 'a/intro.mp4', 'a/speed.mp4', '98765'])
       expect(all).not.toContain(secret);
+  });
+
+  // M23: a page sells one batch, which may end or fill up while the page stays.
+  it('says whether the batch it sells still takes anyone', async () => {
+    const { page, run } = await coursePage();
+    const joining = async () => (await getCoursePage(here, page.slug))?.page.joining;
+    expect(await joining()).toBe('open');
+    await Offering.updateOne({ _id: run._id }, { $set: { endsOn: new Date(Date.now() - 2 * 86_400_000) } });
+    expect(await joining()).toBe('ended');
+    await Offering.updateOne({ _id: run._id }, { $unset: { endsOn: 1 } });
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: [...MODULES, 'live'] } });
+    await fillRun(run._id, 1_000);
+    expect(await joining()).toBe('full');
+    await Enrollment.deleteOne({ offeringId: run._id });
+    expect(await joining()).toBe('open');
+    await Enrollment.deleteMany({ offeringId: run._id });
+    await Workspace.updateOne({ _id: TEST_WORKSPACE_ID }, { $set: { modules: MODULES } });
   });
 
   it('is not there for a draft, an address of another workspace, or a slug that is not one', async () => {

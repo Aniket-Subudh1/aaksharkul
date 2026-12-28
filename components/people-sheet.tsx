@@ -16,20 +16,23 @@ import { readPeopleSheet, type SheetPeople } from '@/lib/domain/people-list';
 
 const MAX_SHEET_BYTES = 2 * 1024 * 1024;
 const PROBLEMS_SHOWN = 8;
+const n = (count: number) => count.toLocaleString('en-IN');
 
 export type SheetFile = SheetPeople & { name: string };
 
-// The ways to add people, as tabs over a modal's form (`FormDialog`'s `preface`).
-export function WayTabs({ ways }: { ways: readonly (readonly [value: string, name: string])[] }) {
+// The ways to add people, as tabs over a modal's form (`FormDialog`'s `preface`). A way may have a shorter name for a
+// phone, so that all of them fit across it.
+export function WayTabs({ ways }: { ways: readonly (readonly [value: string, name: string, short?: string])[] }) {
   return (
-    <TabsList variant="line" className="-my-4 -ml-1 flex h-12! gap-5 p-0">
-      {ways.map(([value, name]) => (
+    <TabsList variant="line" className="-my-4 -ml-1 flex h-12! w-max max-w-full gap-5 p-0 max-sm:gap-3">
+      {ways.map(([value, name, short]) => (
         <TabsTrigger
           key={value}
           value={value}
           className="after:bg-brand flex-none bg-transparent! px-1 font-semibold after:inset-x-0 after:bottom-0! after:h-0.5 data-[state=active]:after:opacity-100"
         >
-          {name}
+          {short && <span className="sm:hidden">{short}</span>}
+          <span className={cn(short && 'max-sm:hidden')}>{name}</span>
         </TabsTrigger>
       ))}
     </TabsList>
@@ -84,7 +87,7 @@ export function PeopleSheet({
       <Step n={1} done={sheet !== null} title="Download the template">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-muted-foreground max-w-60 text-[0.8125rem] leading-relaxed">
-            One column, E-mail. Fill it in Excel or Google Sheets.
+            One column, E-mail, up to {n(most)} rows. Fill it in Excel or Google Sheets.
           </p>
           <Button asChild variant="outline" className="pointer-coarse:h-11">
             <a href="/samples/students.xlsx" download>
@@ -129,7 +132,7 @@ export function PeopleSheet({
               )}
             </span>
             <span className="text-muted-foreground text-xs">
-              {sheet ? `${sheet.people.length + sheet.problems.length} rows read` : 'Excel (.xlsx) or .csv'}
+              {sheet ? `${n(sheet.people.length + sheet.problems.length)} rows read` : 'Excel (.xlsx) or .csv'}
             </span>
           </span>
           <Button
@@ -165,9 +168,9 @@ export function PeopleSheet({
       {sheet && (
         <Step
           n={3}
-          title={`${sheet.people.length} ${sheet.people.length === 1 ? 'is' : 'are'} ready${
+          title={`${n(sheet.people.length)} ${sheet.people.length === 1 ? 'is' : 'are'} ready${
             sheet.problems.length > 0
-              ? ` · ${sheet.problems.length} need${sheet.problems.length === 1 ? 's' : ''} fixing`
+              ? ` · ${n(sheet.problems.length)} need${sheet.problems.length === 1 ? 's' : ''} fixing`
               : ''
           }`}
         >
@@ -177,11 +180,13 @@ export function PeopleSheet({
                 {sheet.problems.slice(0, PROBLEMS_SHOWN).map((problem) => (
                   <li key={problem}>{problem}</li>
                 ))}
-                {sheet.problems.length > PROBLEMS_SHOWN && <li>and {sheet.problems.length - PROBLEMS_SHOWN} more</li>}
+                {sheet.problems.length > PROBLEMS_SHOWN && (
+                  <li>and {n(sheet.problems.length - PROBLEMS_SHOWN)} more</li>
+                )}
               </ul>
               <p className="text-muted-foreground text-[0.8125rem]">
                 Fix {sheet.problems.length === 1 ? 'it' : 'them'} in the file and upload it again
-                {sheet.people.length > 0 && `, or add the ${sheet.people.length} now`}.
+                {sheet.people.length > 0 && `, or add the ${n(sheet.people.length)} now`}.
               </p>
             </>
           )}

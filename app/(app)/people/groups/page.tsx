@@ -63,7 +63,7 @@ export default async function GroupsPage({ searchParams }: PageProps<'/people/gr
           )
         }
       >
-        <PeopleTabs />
+        <PeopleTabs viewer={viewer} />
         <DataTable
           bare
           columns={[

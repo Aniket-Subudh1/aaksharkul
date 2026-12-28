@@ -1,7 +1,7 @@
 import type { Types } from 'mongoose';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addStudents, changeEnrollments, newJoinLink, setJoinLink } from '@/app/(app)/courses/actions';
-import { addStudentList, addStudentsFromRun } from '@/app/(app)/courses/[offeringId]/people/actions';
+import { addStudentList, addStudentsFromRun, batchesToAddFrom } from '@/app/(app)/courses/[offeringId]/people/actions';
 import { handStanding } from '@/lib/data/hand-limit';
 import { getJoinLink } from '@/lib/data/join';
 import { getLatestInvite } from '@/lib/data/run-invites';
@@ -452,10 +452,19 @@ describe('students of another batch', () => {
 
   it('refuses itself, an empty batch, one the viewer has no part in, and a workspace without batches', async () => {
     const [run, empty, notMine] = [await batch(), await batch(), await batch('Theirs', { facultyIds: [] })];
+    await enroll(notMine._id, newId());
+    const offered = () => batchesToAddFrom(form({ offeringId: id(run) }));
+    const chosen = async () => {
+      const answer = await offered();
+      return answer.ok ? answer.data.map((one) => one.id) : answer.code;
+    };
+    expect(await chosen()).not.toContain(id(empty));
+    expect(await chosen()).not.toContain(id(notMine));
     const refusal = (message: string) => ({ code: 'VALIDATION', fieldErrors: { fromOfferingId: [message] } });
     expect(await from(run, run)).toMatchObject(refusal('Choose another batch.'));
     expect(await from(run, empty)).toMatchObject(refusal('No one learns in this batch.'));
     await fillRun(empty._id, RUN_INVITE.rows + 1);
+    expect(await chosen()).toContain(id(empty));
     expect(await from(run, empty)).toMatchObject(
       refusal('This batch has more than 10,000 students. Add them from a file.'),
     );
@@ -463,5 +472,6 @@ describe('students of another batch', () => {
     await expect(from(notMine, run)).rejects.toThrow(NOT_FOUND);
     await modulesAre(['core', 'courses']);
     expect(await from(run, empty)).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+    expect(await chosen()).toBe('NOT_FOUND');
   });
 });
