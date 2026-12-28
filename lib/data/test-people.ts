@@ -5,16 +5,17 @@ import { requireManage, requireMark, requireSeries, runsOf } from '@/lib/auth/ac
 import { viewerHas } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { assertHandRoom } from '@/lib/data/hand-limit';
-import { presetRoles, type GivenTo } from '@/lib/data/members';
+import { countPeople, presetRoles, type GivenTo } from '@/lib/data/members';
 import { db } from '@/lib/db';
 import { activeOn, openOn } from '@/lib/domain/membership';
 import { cleanLoginId, contactOf } from '@/lib/domain/student-id';
+import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { wordsFor } from '@/lib/domain/words';
 import { AppError } from '@/lib/errors';
 import { Assessment } from '@/lib/models/assessment';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Group } from '@/lib/models/group';
-import { Membership, type MembershipDoc } from '@/lib/models/membership';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestGrant, type TestGrantDoc } from '@/lib/models/test-grant';
@@ -22,7 +23,6 @@ import { TestSeries } from '@/lib/models/test-series';
 import { NO_ID } from '@/lib/models/tenant';
 import type { SERIES_GIVEN_TO } from '@/lib/schemas/series';
 import { GIVEN_TO, TEST_LIMITS, type GiveTest } from '@/lib/schemas/tests';
-import { workspaceInScope } from '@/lib/tenancy';
 import type { Person } from '@/lib/data/meetings';
 
 const PAGE = 10;
@@ -81,7 +81,7 @@ async function givenSummary(givenTo: GivenTo, named: QueryFilter<TestGrantDoc>, 
       { userId: { $in: grants.map((g) => g.userId) } },
       { userId: 1, name: 1, email: 1, loginId: 1 },
     ).lean(),
-    countOf(
+    countPeople(
       everyone
         ? { roleIds: { $in: students }, candidate: { $ne: true } }
         : { $or: [{ groupIds: { $in: groupIds } }, { userId: { $in: everyNamed } }] },
@@ -102,27 +102,6 @@ async function givenSummary(givenTo: GivenTo, named: QueryFilter<TestGrantDoc>, 
     },
     students: count,
   };
-}
-
-// How many people some members and the students of some batches are together, each counted once, by the database: a
-// batch may hold 50,000.
-async function countOf(members: QueryFilter<MembershipDoc>, batchIds: Types.ObjectId[]): Promise<number> {
-  const now = new Date();
-  if (batchIds.length === 0) return Membership.countDocuments({ ...activeOn(now), ...members });
-  const workspaceId = new Types.ObjectId(await workspaceInScope());
-  const [found] = await Enrollment.aggregate<{ n: number }>([
-    { $match: { offeringId: { $in: batchIds }, status: 'active', ...openOn(now) } },
-    { $project: { _id: '$studentId' } },
-    {
-      $unionWith: {
-        coll: Membership.collection.name,
-        pipeline: [{ $match: { workspaceId, ...activeOn(now), ...members } }, { $project: { _id: '$userId' } }],
-      },
-    },
-    { $group: { _id: '$_id' } },
-    { $count: 'n' },
-  ]);
-  return found?.n ?? 0;
 }
 
 // For whoever manages the test or helps with it. A course's test is for the course's students, so it has none of this.
@@ -201,13 +180,21 @@ export async function listChances(assessmentId: string): Promise<WhoTakes['chanc
   return chancesOf(test);
 }
 
-// Everyone named on a test or a series, for the modal that changes who takes it: every one of them, since what the
-// modal sends replaces the list. At most TEST_LIMITS.named.
-export async function namedPeople(thing: { assessmentId: string } | { seriesId: string }): Promise<Person[]> {
+type Given = { assessmentId: string } | { seriesId: string };
+
+// Whoever says who takes a test, or a series.
+async function requireGiver(thing: Given): Promise<Viewer> {
   const viewer = await requireViewer('member');
   if ('assessmentId' in thing) await requireManage(viewer, thing.assessmentId);
   else await requireSeries(viewer, thing.seriesId);
   await db();
+  return viewer;
+}
+
+// Everyone named on a test or a series, for the modal that changes who takes it: every one of them, since what the
+// modal sends replaces the list. At most TEST_LIMITS.named.
+export async function namedPeople(thing: Given): Promise<Person[]> {
+  await requireGiver(thing);
   const grants = await TestGrant.find({ ...thing, by: { $gt: NO_ID } }, { userId: 1 })
     .limit(TEST_LIMITS.named)
     .lean();
@@ -238,6 +225,49 @@ export async function whoTakesSeries(seriesId: string, page: number): Promise<Wh
 // in, and those they look after or see in their scope.
 const givableRuns = (viewer: Viewer) =>
   runsOf(viewer, ['tests.manage', 'batches.manage', 'courses.manage', 'courses.view']);
+
+export type RunToGive = { id: string; title: string; students: number; startsOn: string | null; endsOn: string | null };
+const GIVES = 200;
+
+// M23 (INS-05): the batches the modal that changes who takes it offers: those on now or still to come that the viewer
+// may give it to, the latest to start first; and before them every batch it is given to already, ended or somebody
+// else's too, since what the modal sends replaces the list. None where batches are off.
+export async function runsToGive(thing: Given): Promise<RunToGive[]> {
+  const viewer = await requireGiver(thing);
+  if (!viewerHas(viewer, 'batches')) return [];
+  const given =
+    'assessmentId' in thing
+      ? await Assessment.findById(thing.assessmentId, { 'givenTo.batchIds': 1 }).lean()
+      : await TestSeries.findById(thing.seriesId, { 'givenTo.batchIds': 1 }).lean();
+  const already = given?.givenTo?.batchIds ?? [];
+  const now = new Date();
+  const fields = { title: 1, startsOn: 1, endsOn: 1 } as const;
+  const ahead = { $or: [{ endsOn: null }, { endsOn: { $gte: istDateToDate(istDayKey(now)) } }] };
+  const [chosen, offered] = await Promise.all([
+    already.length > 0
+      ? Offering.find({ _id: { $in: already } }, fields)
+          .sort({ startsOn: -1, _id: -1 })
+          .lean()
+      : [],
+    Offering.find({ $and: [{ _id: { $nin: already } }, ahead, await givableRuns(viewer)] }, fields)
+      .sort({ startsOn: -1, _id: -1 })
+      .limit(GIVES)
+      .lean(),
+  ]);
+  const runs = [...chosen, ...offered];
+  const counts = await Enrollment.aggregate<{ _id: Types.ObjectId; n: number }>([
+    { $match: { offeringId: { $in: runs.map((run) => run._id) }, status: 'active', ...openOn(now) } },
+    { $group: { _id: '$offeringId', n: { $sum: 1 } } },
+  ]);
+  const studentsOf = new Map(counts.map((row) => [String(row._id), row.n]));
+  return runs.map((run) => ({
+    id: String(run._id),
+    title: run.title,
+    students: studentsOf.get(String(run._id)) ?? 0,
+    startsOn: run.startsOn ? istDayKey(run.startsOn) : null,
+    endsOn: run.endsOn ? istDayKey(run.endsOn) : null,
+  }));
+}
 
 // Whom a form gives a test or a series to: everyone, or the groups, batches and people chosen, or nobody. All of them
 // are this workspace's, found by the query and never taken from the form's word; a batch is one the viewer may give to,

@@ -54,7 +54,7 @@ export async function HandInsView({
     {
       icon: <PageIcon name="students" className="size-7" />,
       value: counts.enrolled,
-      label: offeringId ? 'Enrolled' : 'Joined',
+      label: offeringId ? 'Enrolled' : 'Can take it',
     },
     { icon: <PageIcon name="handin" className="size-7" />, value: counts.handedIn, label: 'Handed in' },
     { icon: <PageIcon name="complete" className="size-7" />, value: counts.graded, label: 'Graded' },
@@ -110,7 +110,9 @@ export async function HandInsView({
                 {tile.icon}
               </span>
               <div className="grid min-w-0">
-                <dd className="text-lg leading-tight font-semibold tabular-nums">{tile.value}</dd>
+                <dd className="text-lg leading-tight font-semibold tabular-nums">
+                  {tile.value.toLocaleString('en-IN')}
+                </dd>
                 <dt className="text-muted-foreground order-first truncate text-xs">{tile.label}</dt>
               </div>
             </div>

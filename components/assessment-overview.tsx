@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { connection } from 'next/server';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -29,6 +30,7 @@ import type { Icon } from '@phosphor-icons/react';
 import { startAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
 import { EdgeLobby } from '@/components/edge-sitting';
 import { FormDialog } from '@/components/form-dialog';
+import { InLanguage, ReadIn } from '@/components/read-in';
 import { RichTextView } from '@/components/rich-text-view';
 import { PageIcon } from '@/components/page-icon';
 import { Fact, Section } from '@/components/section';
@@ -39,10 +41,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { getAssessmentPage, type AssessmentPage } from '@/lib/data/assessments';
+import { languagesOf } from '@/lib/domain/languages';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { formatDate, formatDateTime, formatDue, formatDuration, MODE_LABEL, ordinal, statusTone } from '@/lib/format';
 
 type StudentPage = Extract<AssessmentPage, { view: 'student' }>;
+type ResultItem = NonNullable<StudentPage['result']>['items'][number];
 
 // T5 and TP-04 ("Lobby B", M04b decision 5): what a student or candidate reads before starting — the device check on
 // the left; the test, its rules, the countdown and Start on the right — and their marks once results are published.
@@ -508,88 +512,113 @@ function Results({ page }: { page: StudentPage }) {
           title="Your answers"
           description="Each question with your marks and the grader’s comments."
         >
-          <ol className="grid gap-3">
-            {result.items.map((item, i) => {
-              const full = item.marks !== null && item.marks >= item.maxMarks;
-              const none = item.marks !== null && item.marks <= 0;
-              return (
-                <li key={item.id} className="ring-border/70 grid gap-2 rounded-md p-3 text-[0.8125rem] ring-1 sm:p-4">
-                  <div className="flex items-start gap-3">
-                    <span className="bg-muted grid size-6 shrink-0 place-items-center rounded-sm text-xs font-semibold">
-                      {i + 1}
-                    </span>
-                    <div className="min-w-0 flex-1">{item.prompt && <RichTextView doc={item.prompt} />}</div>
-                    <span
-                      className={cn(
-                        'inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-semibold tabular-nums',
-                        item.marks === null
-                          ? 'bg-muted text-muted-foreground'
-                          : full
-                            ? 'bg-success/10 text-success'
-                            : none
-                              ? 'bg-destructive/10 text-destructive'
-                              : 'bg-warning/10 text-warning',
-                      )}
-                    >
-                      {item.marks !== null &&
-                        (full ? <CheckIcon className="size-3.5" /> : none && <XIcon className="size-3.5" />)}
-                      {item.marks === null ? 'Not marked' : `${item.marks} / ${item.maxMarks}`}
-                    </span>
-                  </div>
-                  <p className="pl-9">
-                    <span className="text-muted-foreground">You:</span> {item.given ?? 'No answer'}
-                    {item.correct && (
-                      <>
-                        {' '}
-                        · <span className="text-muted-foreground">Right answer:</span> {item.correct}
-                      </>
-                    )}
-                  </p>
-                  {/* M20b (TST-04, the owner's Q3): a question put right always says so, with the reason. */}
-                  {item.corrected && (
-                    <p className="text-primary bg-primary/8 ml-9 flex gap-2 rounded-md px-3 py-2 text-[0.8125rem]">
-                      <WrenchIcon className="mt-0.5 size-4 shrink-0" />
-                      <span>
-                        Put right on {formatDate(item.corrected.at)}
-                        {item.corrected.kind === 'full'
-                          ? ', everyone was given its marks'
-                          : item.corrected.kind === 'leave_out'
-                            ? ', and it no longer counts'
-                            : ''}
-                        : {item.corrected.reason}
-                      </span>
-                    </p>
-                  )}
-                  {item.explanation && (
-                    <div className="bg-muted/60 ml-9 flex gap-2 rounded-md p-3">
-                      <InfoIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-                      <div className="min-w-0">
-                        <RichTextView doc={item.explanation} />
-                      </div>
-                    </div>
-                  )}
-                  {item.criteria && (
-                    <div className="bg-muted/60 ml-9 grid gap-1.5 rounded-md p-3 text-xs">
-                      {item.criteria.map((c) => (
-                        <div key={c.criterion} className="flex justify-between gap-3">
-                          <span>{c.criterion}</span>
-                          <b className="tabular-nums">
-                            {c.marks ?? '—'} / {c.maxMarks}
-                          </b>
+          <ReadIn languages={languagesOf(result.items)}>
+            <ol className="grid gap-3">
+              {result.items.map((item, i) => {
+                const full = item.marks !== null && item.marks >= item.maxMarks;
+                const none = item.marks !== null && item.marks <= 0;
+                // M23 (INS-07): one part of it in each language it has.
+                const inEach = (
+                  part: (words: Pick<ResultItem, 'prompt' | 'given' | 'correct' | 'explanation'>) => ReactNode,
+                ) =>
+                  item.second ? (
+                    <InLanguage
+                      language={item.second.language}
+                      first={<div lang={item.second.first}>{part(item)}</div>}
+                      second={
+                        <div lang={item.second.language} dir="auto">
+                          {part(item.second)}
                         </div>
+                      }
+                    />
+                  ) : (
+                    part(item)
+                  );
+                return (
+                  <li key={item.id} className="ring-border/70 grid gap-2 rounded-md p-3 text-[0.8125rem] ring-1 sm:p-4">
+                    <div className="flex items-start gap-3">
+                      <span className="bg-muted grid size-6 shrink-0 place-items-center rounded-sm text-xs font-semibold">
+                        {i + 1}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        {inEach(({ prompt }) => prompt && <RichTextView doc={prompt} />)}
+                      </div>
+                      <span
+                        className={cn(
+                          'inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs font-semibold tabular-nums',
+                          item.marks === null
+                            ? 'bg-muted text-muted-foreground'
+                            : full
+                              ? 'bg-success/10 text-success'
+                              : none
+                                ? 'bg-destructive/10 text-destructive'
+                                : 'bg-warning/10 text-warning',
+                        )}
+                      >
+                        {item.marks !== null &&
+                          (full ? <CheckIcon className="size-3.5" /> : none && <XIcon className="size-3.5" />)}
+                        {item.marks === null ? 'Not marked' : `${item.marks} / ${item.maxMarks}`}
+                      </span>
+                    </div>
+                    <div className="pl-9">
+                      {inEach(({ given, correct }) => (
+                        <p>
+                          <span className="text-muted-foreground">You:</span> {given ?? 'No answer'}
+                          {correct && (
+                            <>
+                              {' '}
+                              · <span className="text-muted-foreground">Right answer:</span> {correct}
+                            </>
+                          )}
+                        </p>
                       ))}
                     </div>
-                  )}
-                  {item.comment && (
-                    <p className="ml-9 flex gap-2">
-                      <ChatTextIcon className="text-primary size-4 shrink-0" />
-                      {item.comment}
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+                    {/* M20b (TST-04, the owner's Q3): a question put right always says so, with the reason. */}
+                    {item.corrected && (
+                      <p className="text-primary bg-primary/8 ml-9 flex gap-2 rounded-md px-3 py-2 text-[0.8125rem]">
+                        <WrenchIcon className="mt-0.5 size-4 shrink-0" />
+                        <span>
+                          Put right on {formatDate(item.corrected.at)}
+                          {item.corrected.kind === 'full'
+                            ? ', everyone was given its marks'
+                            : item.corrected.kind === 'leave_out'
+                              ? ', and it no longer counts'
+                              : ''}
+                          : {item.corrected.reason}
+                        </span>
+                      </p>
+                    )}
+                    {(item.explanation || item.second?.explanation) && (
+                      <div className="bg-muted/60 ml-9 flex gap-2 rounded-md p-3">
+                        <InfoIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+                        <div className="min-w-0">
+                          {inEach(({ explanation }) => explanation && <RichTextView doc={explanation} />)}
+                        </div>
+                      </div>
+                    )}
+                    {item.criteria && (
+                      <div className="bg-muted/60 ml-9 grid gap-1.5 rounded-md p-3 text-xs">
+                        {item.criteria.map((c) => (
+                          <div key={c.criterion} className="flex justify-between gap-3">
+                            <span>{c.criterion}</span>
+                            <b className="tabular-nums">
+                              {c.marks ?? '—'} / {c.maxMarks}
+                            </b>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {item.comment && (
+                      <p className="ml-9 flex gap-2">
+                        <ChatTextIcon className="text-primary size-4 shrink-0" />
+                        {item.comment}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </ReadIn>
         </Section>
       </div>
 

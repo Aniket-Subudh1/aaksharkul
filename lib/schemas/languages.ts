@@ -51,3 +51,31 @@ export const LANGUAGES: Record<Language, string> = {
   te: 'Telugu',
   ur: 'Urdu',
 };
+
+// Each by its own name in its own letters, as whoever reads it knows it. Written here rather than asked of `Intl`: a
+// browser and the server may know different ones.
+export const OWN_NAMES: Record<Language, string> = {
+  en: 'English',
+  as: 'অসমীয়া',
+  bn: 'বাংলা',
+  brx: 'बर’',
+  doi: 'डोगरी',
+  gu: 'ગુજરાતી',
+  hi: 'हिन्दी',
+  kn: 'ಕನ್ನಡ',
+  ks: 'کٲشُر',
+  kok: 'कोंकणी',
+  mai: 'मैथिली',
+  ml: 'മലയാളം',
+  mni: 'মৈতৈলোন্',
+  mr: 'मराठी',
+  ne: 'नेपाली',
+  or: 'ଓଡ଼ିଆ',
+  pa: 'ਪੰਜਾਬੀ',
+  sa: 'संस्कृतम्',
+  sat: 'ᱥᱟᱱᱛᱟᱲᱤ',
+  sd: 'سنڌي',
+  ta: 'தமிழ்',
+  te: 'తెలుగు',
+  ur: 'اردو',
+};

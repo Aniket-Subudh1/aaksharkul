@@ -142,13 +142,13 @@ The window and the line are §7.2's since T11 (**Add students**, its spreadsheet
 
 ### J8 · A series for a batch (typed: 0)
 
-1. On a test's or a series' **Who takes it** (M20b J2) the groups and people gain **Batches**, as checkboxes. "2,130 students of JEE 2027 · Evening can take it."
+1. On a test's or a series' **Who takes it** (M20b J2) the answer "Batches, groups and people I choose" gains **Batches**, as checkboxes, each with its dates and its students. "2,130 students can take it."
 2. Whoever joins the batch later has its tests from then on; whoever leaves it loses those not yet started.
 3. The batch's **Tests** tab lists the tests by date, its own and those given to it, and links to the series with its **Results**.
 
 ### J10 · Two languages (typed: the second text)
 
-In the question's modal, **Add a second language** opens the same text fields once more under a heading (**Hindi**, or any of the 22 languages of the Eighth Schedule), one level down (UX-05). A test with any such question shows the student a switch of two radio buttons at the top, "English" and "Hindi", kept for the whole attempt and changed at any time. A question without a second text shows its first.
+In the question's modal, **Add a second language** opens the same text fields once more under a heading (**Hindi**, or any of the 22 languages of the Eighth Schedule), one level down (UX-05). Every box then stands beside its first one (under it on a phone): the question, the options, the steps, the pairs, the sentence with blanks, the explanation. A test with any such question shows the student a switch of radio buttons above the question, each language by its own name ("English", "हिन्दी"), changed at any time without touching an answer. What was chosen is kept on the device, so a reload, the next test and the results open in it. A question without a second text shows its first. The results page and the marked answers have the same switch.
 
 ### J9 · Reminders
 
@@ -287,7 +287,7 @@ As built in T11 from the mock-ups the owner approved on 29 Dec 2026.
 - **Lessons tab:** **Copy from another batch** beside the ways to add a lesson, and as the main button of a card while the batch has no lesson; modal "Copy lessons" (J2): **From batch**, checkbox **Publish the copied lessons now**; main **Copy lessons**. The message names the quizzes whose answers were put right after the other batch took them.
 - **People tab:** the list of M20 and T3. **Add students** is the window the owner approved on 18 Dec 2026 (by e-mail, from a spreadsheet, the join link), with one more way: **Another batch**. It replaces the separate sections and buttons this file first described. More than 50 people go to the worker as one list; one line above the students then says how far it is, and afterwards what came of it, with **Show the N rows** (side panel). A sold batch's join link reads "This batch is sold. Share its course page instead." with that page's link.
 - **Selling tab:** a row **Batch** names the one the page sells, "another batch of this course" beside it when it is not this one.
-- **Assessments tab** (Institute word "Tests"): the existing list with a **Schedule** order (opens first, upcoming at the top) as the default for learners.
+- **Assessments tab** (Institute word "Tests"): for learners the list is their schedule: what is open or still to come, the first to open at the top, then what has closed, the latest first. Everyone else keeps the latest to close first. A test or a series given to the batch stands in it with a link to its own page; a test's list elsewhere (Tests, the student app) has the learner's order too.
 
 **The course's public page** (M21), in place of **Buy**: "No batch is open for joining right now." once the batch it sells has ended, "Every seat is taken." when it is full (`CoursePage.joining`, as of the last minute; the checkout asks again).
 
@@ -414,6 +414,8 @@ A test holds these for its own line and for every published series that holds it
 |---|---|---|---|
 | `giveTest`, `giveSeries` (M20b, changed) | `batchIds[]`, at most 20, beside the groups and the people | `whomToGive` checks all of them, once for both actions. Refused: "Choose only a batch you look after." Where `batches` is off the form does not ask, and the batches it has stay until it is given to everyone or to nobody. Answers `{ everyone, groups, batches, people }` | §6.2; `test.given` and `series.given` count `batches` too |
 | `whoTakes`, `whoTakesSeries` (M20b, changed) | — | also `batches: { id, name }[]`; `students` counts each student once, over groups, batches and names, in the database | as M20b |
+| `runsToGive` (`lib/data/test-people.ts`) | `{ assessmentId }` or `{ seriesId }` | the batches the form offers, each with its dates and its students: first every batch it is given to already, ended ones and a colleague's too, as saving replaces the list; then those on now or still to come that the viewer may give it to, the latest to start first, at most 200. None where `batches` is off | whoever may change who takes it |
+| `countTakers` (`lib/data/members.ts`) | a test on its own | how many can take it now, by itself or through a published series, each student once: the "Can take it" of its hand-ins | inside `listSubmissions` |
 | `listTests`, `listSeries` (M20b, changed) | — | `batches`, how many, on the rows of whoever runs them | as M20b |
 | `listOfferingAssessments` (changed; J8) | — | a run's list holds its own assessments and the separate tests given to it, by date, `own` telling the second, whose page is under `/tests`. Staff see no colleague's draft among them, and a test they neither run nor help with has no `counts` and no link. `series`: the published series given to the run that the viewer may open. Records never mix in; with `tests` off, or for a student whose time is over, the run's own alone | as M20 |
 
@@ -425,6 +427,7 @@ A refund (M21) now tells the edge rooms, as leaving a batch does: whoever was re
 - **What a student gets** (`toStudentItem`, `SecondText`): `second: { first, language, prompt, template, texts } | null`. `texts` holds the options, the steps and both sides of the pairs by the ids the first text's have, in the order of those ids, which says nothing. So the order of an attempt, the shuffles and the answers know nothing of languages. The same field reaches the preview, the student app and, with the words as ready HTML, a device from a pack or a draw (`PackedItem`). A paper packed before M23 has none and is read as before; the edge service passes it on without looking.
 - **Results** (`getAssessmentPage`, the student app): each question's `second` also has `given`, `correct` and `explanation` in that language, by the same rules as the first. Without an explanation of its own it has the first one's.
 - **The teacher** (`TeacherItem`) reads the second explanation too. A copy between a test and a bank, a drawn paper and a batch's copied quiz keep both texts (`questionOf`).
+- **On screen** (T12): `lib/domain/languages.ts` says which languages a test's questions have (`languagesOf`) and words a question in one of them (`wordsIn`); ids stay, so an answer means the same in both. A question's text and explanation arrive written out in both languages, and the switch shows one (`components/read-in.tsx`). A text is marked with its language and `dir="auto"`, so Urdu, Kashmiri and Sindhi read from the right.
 - **In the first language alone:** the scorecard and the results file, AI suggestions of outcomes, the bank's search, an imported file of questions, a section's title and passage (§19 Q13), the criteria of a rubric, and the words True and False.
 
 ### 8.7 Jobs — `lib/queue.ts`, `lib/schemas/jobs.ts`, `worker/jobs/compute.ts`, `worker/jobs/mail.ts`
@@ -625,14 +628,15 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 - **Media:** a copy made with `transcode: 'pending'` becomes ready when the job finishes.
 - **Invites:** a list of 1,200 is added in 3 groups; counts add up; an ended, locked or full batch, the free limit and the `invite-ws` limit refuse before anyone is written to; the same list again adds nobody (`already`); a job that fails half way, or runs twice at once, adds and tells nobody twice.
 - **Large runs:** with 20,000 enrolments, `listRoster` reads 25 rows; `tellStudents` no longer reads the roster in the action; finalize writes 20,000 rows in 20 transactions and, interrupted after 7, resumes without counting engagement twice.
-- **Tests for a batch:** given to batch B, its students may take it and those of another batch may not; leaving the batch before starting ends it; a series for two batches ranks both together, someone in both once; one by one (`assessmentAccess`) and all at once (`takersAmong`) give the same people (`batch-tests.test.ts`, `sittings.test.ts`).
-- **Two languages** (`two-languages.test.ts`, `pack.test.ts`, `sittings.test.ts`): the paper carries both, the key is one, and the marks are the same whichever was read; nothing in the second text, nor its order, tells an answer; the bank, a copy and a drawn paper keep it. That a question without one shows its first is the screen's (T12).
+- **Tests for a batch:** given to batch B, its students may take it and those of another batch may not; leaving the batch before starting ends it; a series for two batches ranks both together, someone in both once; one by one (`assessmentAccess`) and all at once (`takersAmong`) give the same people; the batches offered, in their order and within the giver's reach; how many can take a test, each once; a learner's schedule across two pages (`batch-tests.test.ts`, `sittings.test.ts`).
+- **Two languages** (`two-languages.test.ts`, `pack.test.ts`, `sittings.test.ts`): the paper carries both, the key is one, and the marks are the same whichever was read; nothing in the second text, nor its order, tells an answer; the bank, a copy and a drawn paper keep it. That a question without one shows its first is a pure rule (`lib/domain/languages.test.ts`).
 - **Reminders** (`reminders.test.ts`): a class or a test is told once, and again after it moved; not one that was called off, closed, is no longer due, or of a module that is off; a suspended workspace reminds nobody, and no workspace is given another's. The morning e-mail goes once per learner per batch with items, past the first 500 too, and not to a learner whose `reminderEmails` is false. The link and the mailbox's own button turn it off without a session, and on again; opening it changes nothing.
 
 ### 15.3 End to end (Playwright)
 
 - `batches.spec.ts`: J1, J2, J3 (a 50-row file and its failure panel), J4 with a second browser, J5.
-- `series.spec.ts`: J8 and J10.
+- `two-languages.spec.ts`: J10: a quiz written in English and Hindi, taken in Hindi with a reload and a change of language on the way, marked once and read in both.
+- `batches.spec.ts` also: J8, a test given to a batch and taken by one of its students (T14).
 - `ux.spec.ts` (M20): `/batches`, the batch's People tab, each M23 modal opened at 1366×768 and 360×800.
 
 ### 15.4 Load (k6)

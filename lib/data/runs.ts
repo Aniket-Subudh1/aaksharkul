@@ -7,6 +7,7 @@ import { requireModule } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { roomFor } from '@/lib/data/enrolment';
 import { db } from '@/lib/db';
+import { pageAcross } from '@/lib/domain/pages';
 import { runPhase, type JoinState, type RunPhase } from '@/lib/domain/runs';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { Course } from '@/lib/models/course';
@@ -165,21 +166,12 @@ export async function listRuns(filter: {
         { $and: [query, { endsOn: { $lt: today } }] },
       ];
   const counts = await Promise.all(parts.map((part) => Offering.countDocuments(part)));
-  const docs: Found[] = [];
-  let skip = (filter.page - 1) * pageSize;
-  for (const [i, part] of parts.entries()) {
-    if (docs.length < pageSize && skip < counts[i]) {
-      const found = Offering.find(part, FIELDS).sort({ startsOn: -1, _id: -1 });
-      docs.push(
-        ...(await found
-          .skip(skip)
-          .limit(pageSize - docs.length)
-          .lean<Found[]>()),
-      );
-    }
-    skip = Math.max(0, skip - counts[i]);
-  }
-  return { rows: await rowsOf(viewer, docs), total: counts.reduce((sum, n) => sum + n, 0) };
+  const docs = await Promise.all(
+    pageAcross(counts, filter.page, pageSize).map(({ part, skip, limit }) =>
+      Offering.find(parts[part], FIELDS).sort({ startsOn: -1, _id: -1 }).skip(skip).limit(limit).lean<Found[]>(),
+    ),
+  );
+  return { rows: await rowsOf(viewer, docs.flat()), total: counts.reduce((sum, n) => sum + n, 0) };
 }
 
 export type RunFacts = RunRow & {

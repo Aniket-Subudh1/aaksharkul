@@ -176,16 +176,18 @@ export function ActionForm({
   useEffect(() => onPendingChange?.(pending), [pending, onPendingChange]);
   const answered = state && !state.ok ? state.fieldErrors : undefined;
   const refused = useEffectEvent((names: string[]) => {
-    const boxes = names.map((name) =>
-      form.current?.querySelector<HTMLElement>(`[data-field="${CSS.escape(name)}"] :is(${BOXES})`),
-    );
-    const box = boxes.find(Boolean);
-    const step = box?.closest<HTMLElement>('[data-step][hidden]')?.dataset.step;
-    if (step) onStep?.(Number(step));
-    else if (box) {
-      unfold(box);
-      box.focus();
-    }
+    // Where each is said: at its box, or in the words of a group of boxes (`FieldErrors`).
+    const places = names.flatMap((name) => {
+      const box = form.current?.querySelector<HTMLElement>(`[data-field="${CSS.escape(name)}"] :is(${BOXES})`);
+      return box ?? form.current?.querySelector<HTMLElement>(`[data-errors="${CSS.escape(name)}"]`) ?? [];
+    });
+    const place = places[0];
+    if (!place) return;
+    const step = place.closest<HTMLElement>('[data-step][hidden]')?.dataset.step;
+    if (step) return onStep?.(Number(step));
+    unfold(place);
+    if (isControl(place)) place.focus();
+    else place.scrollIntoView({ block: 'nearest' });
   });
   useEffect(() => refused(Object.keys(answered ?? {})), [answered]);
 

@@ -250,7 +250,8 @@ function OwnTable({
             ) : (
               <span className="grid gap-0.5">
                 <span className="tabular-nums">
-                  {row.handedIn} handed in · {row.joined} joined
+                  {row.handedIn.toLocaleString('en-IN')} handed in
+                  {row.joined > 0 && ` · ${row.joined.toLocaleString('en-IN')} joined`}
                 </span>
                 {row.toGrade > 0 && (
                   <Link

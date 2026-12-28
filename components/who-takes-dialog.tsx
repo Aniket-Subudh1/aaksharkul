@@ -9,16 +9,23 @@ import { PeoplePicker } from '@/components/people-picker';
 import { Textarea } from '@/components/ui/textarea';
 import type { GroupRow } from '@/lib/data/groups';
 import type { Person } from '@/lib/data/meetings';
+import type { RunToGive } from '@/lib/data/test-people';
+import { runStands } from '@/lib/domain/run-words';
+import { istDayKey } from '@/lib/domain/time';
 import type { ActionResult } from '@/lib/errors';
+import { ASSESSMENT_LIMITS } from '@/lib/schemas/assessment';
 import { TEST_LIMITS } from '@/lib/schemas/tests';
 
-// M20b (J2, J6): who takes a test on its own, or a test series: everyone, groups and people, or (a test only) those
-// with a link, as one joined list that says how many the present answer reaches. The groups and the people show only
+// M20b (J2, J6): who takes a test on its own, or a test series: everyone, batches, groups and people, or (a test only)
+// those with a link, as one joined list that says how many the present answer reaches. The groups and the people show only
 // while the second answer is chosen (CSS); the server checks either way. Opens at `?new=who`.
 export function WhoTakesDialog({
   action,
   thing,
   to,
+  batches,
+  inBatches,
+  words,
   groups,
   chosen,
   named,
@@ -32,6 +39,11 @@ export function WhoTakesDialog({
   // The hidden field naming the test or the series.
   thing: ReactNode;
   to: string;
+  // M23 (INS-05): the batches it may be given to, none where the workspace has none; those it is given to; and what this
+  // workspace calls one and many.
+  batches: RunToGive[];
+  inBatches: string[];
+  words: { run: string; runs: string };
   groups: GroupRow[];
   chosen: string[];
   named: Person[];
@@ -44,7 +56,10 @@ export function WhoTakesDialog({
   successMessage: string;
 }) {
   const reach = `${students.toLocaleString('en-IN')} ${students === 1 ? 'student' : 'students'}`;
+  const today = istDayKey(new Date());
+  const cap = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
   const picked = [
+    ...(inBatches.length > 0 ? [`${inBatches.length} ${inBatches.length === 1 ? words.run : words.runs}`] : []),
     ...(chosen.length > 0 ? [`${chosen.length} ${chosen.length === 1 ? 'group' : 'groups'}`] : []),
     ...(named.length > 0 ? [`${named.length} ${named.length === 1 ? 'person' : 'people'}`] : []),
   ];
@@ -57,11 +72,11 @@ export function WhoTakesDialog({
     },
     {
       value: 'chosen',
-      label: 'Groups and people I choose',
+      label: batches.length > 0 ? `${cap(words.runs)}, groups and people I choose` : 'Groups and people I choose',
       detail:
         to === 'chosen' && picked.length > 0
-          ? `${picked.join(' and ')}: ${reach}`
-          : 'Only those, and anyone added to the groups later',
+          ? `${new Intl.ListFormat('en-GB').format(picked)}: ${reach}`
+          : 'Only those, and anyone who joins them later',
       flag: true,
       icon: <CheckIcon />,
     },
@@ -90,6 +105,20 @@ export function WhoTakesDialog({
       <div className="group/who grid gap-5">
         <Choice name="to" label="Given to" options={options} defaultValue={to} />
         <div className="hidden gap-5 group-has-[[data-flag]:is(:checked,[data-state=checked])]/who:grid">
+          {batches.length > 0 && (
+            <Several
+              name="batchIds[]"
+              label={cap(words.runs)}
+              optional
+              options={batches.map((run) => ({
+                value: run.id,
+                label: run.title,
+                detail: `${run.students.toLocaleString('en-IN')} ${run.students === 1 ? 'student' : 'students'} · ${runStands(run, today).line}`,
+              }))}
+              defaultValue={inBatches}
+              hint={`Whoever joins a ${words.run} later has its tests from then on. Up to ${ASSESSMENT_LIMITS.givenBatches}.`}
+            />
+          )}
           {groups.length > 0 && (
             <Several
               name="groupIds[]"
@@ -98,7 +127,7 @@ export function WhoTakesDialog({
               options={groups.map((g) => ({
                 value: g.id,
                 label: g.name,
-                detail: `${g.people} ${g.people === 1 ? 'student' : 'students'}`,
+                detail: `${g.people.toLocaleString('en-IN')} ${g.people === 1 ? 'student' : 'students'}`,
               }))}
               defaultValue={chosen}
             />

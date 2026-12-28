@@ -50,7 +50,9 @@ import {
   saveAnswer,
   submitAttempt,
 } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
+import { deviceStorage, useStored, writeStore } from '@/components/device-store';
 import { FileUpload } from '@/components/file-upload';
+import { LanguageChoice, useReadIn } from '@/components/read-in';
 import { RichTextEditor } from '@/components/rich-text-editor';
 import { openCamera, reachesServer, ThisDevice, useServerSeconds } from '@/components/test-lobby';
 import {
@@ -79,6 +81,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { cn } from '@/lib/cn';
 import type { AnswerValue, AttemptDTO } from '@/lib/data/assessments';
 import type { SampleRun } from '@/lib/data/code';
+import { languagesOf, wordsIn } from '@/lib/domain/languages';
 import { BEAT_MS } from '@/lib/domain/proctoring';
 import { formatClock, formatTime, ITEM_LABEL, ordinal } from '@/lib/format';
 import { PROCTOR_LIMITS, type ReportedEvent, type RunStatus } from '@/lib/schemas/assessment';
@@ -171,43 +174,11 @@ function answered(p: Payload, item: Item): boolean {
   }
 }
 
-// TP-07: this device keeps answers not yet sent (a lost connection, a reload while offline) and the reading
-// preferences. A browser that refuses storage (some private windows) keeps them only in memory: `null` here.
-export function deviceStorage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-const STORE_EVENT = 'lms-runner-store';
 // For a call that did not reach our server: null. A redirect also comes as an error, and is passed on.
 const unheard = (error: unknown): null => {
   unstable_rethrow(error);
   return null;
 };
-const watchStore = (notify: () => void) => {
-  window.addEventListener(STORE_EVENT, notify);
-  window.addEventListener('storage', notify);
-  return () => {
-    window.removeEventListener(STORE_EVENT, notify);
-    window.removeEventListener('storage', notify);
-  };
-};
-export function writeStore(key: string, value: string | null) {
-  const storage = deviceStorage();
-  if (!storage) return;
-  if (value === null) storage.removeItem(key);
-  else storage.setItem(key, value);
-  window.dispatchEvent(new Event(STORE_EVENT));
-}
-function useStored(key: string): string | null {
-  return useSyncExternalStore(
-    watchStore,
-    () => deviceStorage()?.getItem(key) ?? null,
-    () => null,
-  );
-}
 const onlineEvents = (notify: () => void) => {
   window.addEventListener('online', notify);
   window.addEventListener('offline', notify);
@@ -746,6 +717,8 @@ function useServerLine(attempt: AttemptDTO): Line {
 type RunnerProps = {
   attempt: AttemptDTO;
   prompts: Record<string, ReactNode>;
+  // M23 (INS-07): the questions' second texts.
+  seconds: Record<string, ReactNode>;
   passages: Record<string, ReactNode>;
   serverNow: number;
 };
@@ -760,7 +733,7 @@ export function AssessmentRunner(props: RunnerProps) {
 // back" one closes when left, a timed one at its time — whoever keeps the answers decides both); the question map flags
 // questions for review; a review page comes before handing in. The countdown runs on the clock of whoever keeps the
 // answers, and at 0:00 the attempt is handed in.
-export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerProps & { line: Line }) {
+export function Runner({ attempt, prompts, seconds, passages, serverNow, line }: RunnerProps & { line: Line }) {
   const router = useRouter();
   const summary = attempt.path;
   const sections = attempt.sections;
@@ -794,7 +767,11 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
   const section = sections.find((s) => s.id === sectionId) ?? null;
   const sectionLeft = now === 0 || !section?.closesAt ? null : new Date(section.closesAt).getTime() - now * 1000;
   const visible = section ? attempt.items.filter((item) => item.sectionId === section.id) : attempt.items;
-  const item: Item | undefined = visible[Math.min(at, visible.length - 1)];
+  const languages = languagesOf(attempt.items);
+  const [language, readIn] = useReadIn(languages);
+  const asked: Item | undefined = visible[Math.min(at, visible.length - 1)];
+  const item = asked && wordsIn(asked, language);
+  const inSecond = item?.second?.language === language;
 
   // Seconds on the question shown so far (on the runner's clock), added to what it will send next.
   function noteTime() {
@@ -1239,6 +1216,12 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
                     item.code.hidden > 0 &&
                     ` · ${item.code.hidden} hidden test${item.code.hidden === 1 ? '' : 's'}`}
                 </p>
+                <LanguageChoice
+                  languages={languages}
+                  language={language}
+                  onChoose={readIn}
+                  className="ml-auto pr-1 max-sm:order-last max-sm:pr-0"
+                />
                 <Button
                   variant={flags.has(item.id) ? 'secondary' : 'outline'}
                   size="sm"
@@ -1249,18 +1232,20 @@ export function Runner({ attempt, prompts, passages, serverNow, line }: RunnerPr
                   {flags.has(item.id) ? 'Flagged' : 'Flag for review'}
                 </Button>
               </header>
-              <div id={`q-${item.id}-title`} className="text-[0.9375rem] leading-relaxed font-medium">
-                {prompts[item.id]}
+              <div className="grid gap-4" lang={inSecond ? item.second?.language : item.second?.first}>
+                <div id={`q-${item.id}-title`} dir="auto" className="text-[0.9375rem] leading-relaxed font-medium">
+                  {inSecond ? seconds[item.id] : prompts[item.id]}
+                </div>
+                {!item.code && (
+                  <Answer
+                    key={`${item.id}-${line.live?.redrawn[item.id] ?? 0}`}
+                    item={item}
+                    answer={answers[item.id]}
+                    assessmentId={attempt.assessmentId}
+                    onChange={(payload) => change(item, payload)}
+                  />
+                )}
               </div>
-              {!item.code && (
-                <Answer
-                  key={`${item.id}-${line.live?.redrawn[item.id] ?? 0}`}
-                  item={item}
-                  answer={answers[item.id]}
-                  assessmentId={attempt.assessmentId}
-                  onChange={(payload) => change(item, payload)}
-                />
-              )}
               {line.isUnsaved(item.id) && (
                 <p className="text-warning flex items-center gap-1.5 text-xs font-medium">
                   <WarningIcon className="size-3.5" /> Not saved — retrying.

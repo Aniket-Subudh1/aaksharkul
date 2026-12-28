@@ -35,7 +35,7 @@ import { correctText, figuresOf, givenText, rulesOf, type ResultFigures, type Re
 import { getSettings } from '@/lib/data/settings';
 import { awaitsSittings, countArrived, readPack, sittingsNow } from '@/lib/data/sittings';
 import { escapeRegex } from '@/lib/data/courses';
-import { asPerson } from '@/lib/data/members';
+import { asPerson, countTakers } from '@/lib/data/members';
 import { queuePack, queuePublished, queueTestGiven } from '@/lib/queue';
 import { db } from '@/lib/db';
 import { rubricTotal } from '@/lib/domain/grading';
@@ -56,6 +56,7 @@ import {
   type WindowState,
 } from '@/lib/domain/attempts';
 import { distinctPapers } from '@/lib/domain/papers';
+import { pageAcross } from '@/lib/domain/pages';
 import { difficultyLabel, discriminationLabel } from '@/lib/domain/results';
 import { docOf } from '@/lib/domain/rich-text';
 import { languageNames } from '@/lib/domain/runner';
@@ -292,17 +293,33 @@ export async function listOfferingAssessments(
         : { offeringId: run },
     ],
   };
-  const [docs, total, series] = await Promise.all([
-    Assessment.aggregate<SummaryRow & Pick<AssessmentDoc, 'offeringId' | 'ownerIds' | 'helperIds'>>([
-      { $match: query },
-      { $sort: { closesAt: -1, _id: -1 } },
-      { $skip: (page - 1) * pageSize },
-      { $limit: pageSize },
-      { $project: { ...SUMMARY, offeringId: 1, ownerIds: 1, helperIds: 1 } },
-    ]),
-    Assessment.countDocuments(query),
+  // M23 (§7.2): a learner has their schedule: what is open or still to come, the first to open first, then what has
+  // closed, the latest first. Everyone else has the latest to close first.
+  const latest = { closesAt: -1, _id: -1 } as const;
+  const parts: { of: QueryFilter<AssessmentDoc>; by: Record<string, 1 | -1> }[] =
+    learn && !filter.records
+      ? [
+          { of: { $and: [query, { closesAt: { $gte: now } }] }, by: { opensAt: 1, _id: 1 } },
+          { of: { $and: [query, { closesAt: { $lt: now } }] }, by: latest },
+        ]
+      : [{ of: query, by: latest }];
+  const [counts, series] = await Promise.all([
+    Promise.all(parts.map((part) => Assessment.countDocuments(part.of))),
     given ? seriesOfRun(viewer, run, learn) : [],
   ]);
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  const pages = await Promise.all(
+    pageAcross(counts, page, pageSize).map(({ part, skip, limit }) =>
+      Assessment.aggregate<SummaryRow & Pick<AssessmentDoc, 'offeringId' | 'ownerIds' | 'helperIds'>>([
+        { $match: parts[part].of },
+        { $sort: parts[part].by },
+        { $skip: skip },
+        { $limit: limit },
+        { $project: { ...SUMMARY, offeringId: 1, ownerIds: 1, helperIds: 1 } },
+      ]),
+    ),
+  );
+  const docs = pages.flat();
   const onTheirOwn = new Set(docs.filter((doc) => !doc.offeringId).map((doc) => String(doc._id)));
   if (learn) {
     const rows = await withMyAttempts(docs, viewer.id, now);
@@ -1533,9 +1550,7 @@ export async function listSubmissions(assessmentId: string, filter: HandInFilter
       { $group: { _id: '$status', n: { $sum: 1 } } },
     ]),
     Submission.countDocuments({ assessmentId: doc._id, status: { $in: ['submitted', 'graded'] }, late: true }),
-    offeringId
-      ? Enrollment.countDocuments({ offeringId, status: 'active' })
-      : TestGrant.countDocuments({ assessmentId }),
+    offeringId ? Enrollment.countDocuments({ offeringId, status: 'active' }) : countTakers(doc),
     sittingsNow(doc),
   ]);
   const [users, warned] = await Promise.all([

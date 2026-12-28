@@ -5,10 +5,16 @@ import { startAttempt } from '@/app/(attempt)/courses/[offeringId]/assessments/[
 import { giveTest } from '@/app/(app)/tests/actions';
 import { giveSeries } from '@/app/(app)/tests/series/actions';
 import { givenToViewer } from '@/lib/auth/access';
-import { getAssessmentPage, listOfferingAssessments, listTests, takesAnyTest } from '@/lib/data/assessments';
+import {
+  getAssessmentPage,
+  listOfferingAssessments,
+  listSubmissions,
+  listTests,
+  takesAnyTest,
+} from '@/lib/data/assessments';
 import { takersOf } from '@/lib/data/members';
 import { getSeries, listSeries } from '@/lib/data/series';
-import { whoTakes, whoTakesSeries } from '@/lib/data/test-people';
+import { runsToGive, whoTakes, whoTakesSeries } from '@/lib/data/test-people';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { Assessment } from '@/lib/models/assessment';
@@ -22,7 +28,9 @@ import { Submission } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
 import { Workspace } from '@/lib/models/workspace';
+import { istDayKey } from '@/lib/domain/time';
 import { computeQueue, mailQueue } from '@/lib/queue';
+import { pageSize } from '@/lib/schemas/common';
 import { KIND_MODULES, type ModuleKey } from '@/lib/schemas/modules';
 import type { Permission } from '@/lib/schemas/permissions';
 import { withWorkspace } from '@/lib/tenancy';
@@ -289,6 +297,97 @@ describe('giving a test to batches (§6.2)', () => {
     expect(await give(taught, other)).toMatchObject({ code: 'VALIDATION' });
   });
 
+  it('offers the batches on now or to come that one may give it to, and those it has whatever they are', async () => {
+    const [teacher, colleague] = [await makeUser({ presets: ['teacher'] }), await makeUser({ presets: ['teacher'] })];
+    const mine = async (from: number | null, to: number | null, over = {}) => {
+      const run = await batch(teacher);
+      const days = { startsOn: from === null ? null : at(24 * from), endsOn: to === null ? null : at(24 * to) };
+      await run.updateOne({ $set: { ...days, ...over } });
+      return { ...run.toObject(), ...days };
+    };
+    const [now, soon, ended, always] = [
+      await mine(-9, 60),
+      await mine(5, 90),
+      await mine(-90, -3),
+      await mine(null, null),
+    ];
+    const [had, theirs] = [await mine(-99, -9), await batch(colleague)];
+    await studentsIn(now, soon);
+    const gone = await studentsIn(now);
+    await Enrollment.updateOne({ studentId: gone._id }, { $set: { status: 'dropped' } });
+    const expired = await studentsIn(now);
+    await Enrollment.updateOne({ studentId: expired._id }, { $set: { accessUntil: at(-1) } });
+    const test = await mock(teacher, forBatches(had, theirs));
+    const offered = async () => (await runsToGive({ assessmentId: idOf(test) })).map((run) => run.id);
+
+    await signInAs(teacher);
+    const list = await runsToGive({ assessmentId: idOf(test) });
+    expect(list.map((run) => run.id)).toEqual([had, theirs, soon, now, always].map(idOf));
+    expect(list.some((run) => run.id === idOf(ended))).toBe(false);
+    expect(list[3]).toEqual({
+      id: idOf(now),
+      title: now.title,
+      students: 1,
+      startsOn: istDayKey(at(24 * -9)),
+      endsOn: istDayKey(at(24 * 60)),
+    });
+    expect(list[4]).toMatchObject({ students: 0, startsOn: null, endsOn: null });
+    // Saved as it was offered, it keeps what it had.
+    expect(
+      await giveTest({ assessmentId: idOf(test), to: 'chosen', 'batchIds[]': [idOf(had), idOf(theirs), idOf(soon)] }),
+    ).toMatchObject({ data: { batches: 3 } });
+    // Taken away, the other teacher's batch is not offered again, nor the ended one.
+    await giveTest({ assessmentId: idOf(test), to: 'chosen', 'batchIds[]': [idOf(soon)] });
+    expect(await offered()).toEqual([soon, now, always].map(idOf));
+
+    // A series the same way; neither for whoever only takes it, nor where batches are off.
+    const series = await TestSeries.create({ title: `Series ${++n}`, createdBy: teacher._id, ...forBatches(ended) });
+    expect((await runsToGive({ seriesId: idOf(series) })).map((run) => run.id)).toEqual(
+      [ended, soon, now, always].map(idOf),
+    );
+    await modulesAre(KIND_MODULES.institute.filter((key) => key !== 'batches'));
+    expect(await offered()).toEqual([]);
+    await modulesAre(KIND_MODULES.institute);
+    await signInAs(colleague);
+    await expect(offered()).rejects.toMatchObject(NOT_FOUND);
+  });
+
+  it('counts, among its hand-ins, everyone who can take it by any way in, each once', async () => {
+    const run = await batch();
+    // The first is in the batch alone.
+    await studentsIn(run);
+    const [both, byBatch, byGroup, byName, bySeries, gone] = [
+      await studentsIn(run),
+      await studentsIn(run),
+      ...(await Promise.all(Array.from({ length: 4 }, () => makeUser()))),
+    ];
+    const group = await Group.create({ name: `Evening ${++n}`, createdBy: newId() });
+    const inGroup = { userId: { $in: [both._id, byGroup._id] } };
+    await Membership.updateMany(inGroup, { $set: { groupIds: [group._id] } });
+    const givenTo = { everyone: false, groupIds: [group._id], batchIds: [run._id] };
+    const test = await mock(admin, { givenTo });
+    const series = await TestSeries.create({
+      title: `Series ${++n}`,
+      testIds: [test._id],
+      status: 'published',
+      createdBy: admin._id,
+    });
+    const grant = { grantedAt: new Date(), by: admin._id };
+    await TestGrant.create({ ...grant, userId: byName._id, assessmentId: test._id });
+    await TestGrant.create({ ...grant, userId: byBatch._id, assessmentId: test._id });
+    await TestGrant.create({ ...grant, userId: gone._id, assessmentId: test._id, accessUntil: at(-1) });
+    await TestGrant.create({ ...grant, userId: bySeries._id, seriesId: series._id });
+    const reach = async (of: Doc) => (await listSubmissions(idOf(of), {}, 1)).counts.enrolled;
+    await signInAs(admin);
+    expect(await reach(test)).toBe(6);
+    // A series not yet published gives nothing, and a test given to nobody is for nobody.
+    await series.updateOne({ $set: { status: 'draft' } });
+    expect(await reach(test)).toBe(5);
+    expect(await reach(await mock(admin))).toBe(0);
+    // A course's own test is for its students.
+    expect(await reach(await makeAssessment({ offeringId: run._id }))).toBe(3);
+  });
+
   it('takes at most 20 of them, and none of another workspace', async () => {
     const test = await mock(admin);
     await signInAs(admin);
@@ -423,7 +522,38 @@ describe('a series given to two batches', () => {
 });
 
 describe('a batch’s own list of tests (J8)', () => {
-  it('has its quizzes and the tests given to it by date, each with what the viewer may do there', async () => {
+  it('is, for a learner, their schedule: the next to open first, then what has closed, the latest first', async () => {
+    const teacher = await makeUser({ presets: ['teacher'] });
+    const run = await batch(teacher);
+    const student = await studentsIn(run);
+    // Hours from now that each opens and closes: two pages, the first ending among those that have closed.
+    const windows: [name: string, opens: number, closes: number][] = [
+      ['next week', 170, 172],
+      ['open, closes last', -5, 300],
+      ['open, closes first', -4, 2],
+      ['tomorrow', 24, 26],
+      ...Array.from({ length: pageSize }, (_, i): [string, number, number] => [`closed ${i}`, -40 - i, -30 - i]),
+    ];
+    for (const [title, opens, closes] of windows) {
+      const over = { title, opensAt: at(opens), closesAt: at(closes) };
+      await (title === 'tomorrow'
+        ? mock(teacher, { ...forBatches(run), ...over })
+        : makeAssessment({ ...over, offeringId: run._id }));
+    }
+    const titles = async (page: number, filter = {}) =>
+      (await listOfferingAssessments(idOf(run), filter, page)).rows.map((row) => row.title);
+    const closed = Array.from({ length: pageSize }, (_, i) => `closed ${i}`);
+    const ahead = ['open, closes last', 'open, closes first', 'tomorrow', 'next week'];
+    await signInAs(student);
+    expect(await titles(1)).toEqual([...ahead, ...closed.slice(0, pageSize - 4)]);
+    expect(await titles(2)).toEqual(closed.slice(pageSize - 4));
+    expect(await titles(1, { state: 'upcoming' })).toEqual(['tomorrow', 'next week']);
+    // Whoever teaches it keeps the latest to close first.
+    await signInAs(teacher);
+    expect((await titles(1)).slice(0, 4)).toEqual(['open, closes last', 'next week', 'tomorrow', 'open, closes first']);
+  });
+
+  it('has its quizzes and the tests given to it, each with what the viewer may do there', async () => {
     const [teacher, colleague, helper] = await Promise.all(
       Array.from({ length: 3 }, () => makeUser({ presets: ['teacher'] })),
     );
@@ -490,8 +620,8 @@ describe('a batch’s own list of tests (J8)', () => {
     expect(await asSeen(student)).toEqual({
       series: ['Their series', 'Series'],
       rows: [
-        [mine.title, true, 'submitted'],
         [quiz.title, false, 'not_started'],
+        [mine.title, true, 'submitted'],
         [theirTest.title, true, 'not_started'],
       ],
     });

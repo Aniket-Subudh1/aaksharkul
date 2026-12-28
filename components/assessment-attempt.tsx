@@ -27,13 +27,24 @@ export async function AssessmentAttempt({
   const prompts = Object.fromEntries(
     attempt.items.map((item) => [item.id, item.prompt ? <RichTextView doc={item.prompt} /> : null]),
   );
+  const seconds = Object.fromEntries(
+    attempt.items.flatMap(({ id, second }) =>
+      second?.prompt ? [[id, <RichTextView key={id} doc={second.prompt} />]] : [],
+    ),
+  );
   const passages = Object.fromEntries(
     attempt.sections.flatMap((section) =>
       section.passage ? [[section.id, <RichTextView key={section.id} doc={section.passage} />]] : [],
     ),
   );
   const runner = (
-    <AssessmentRunner attempt={attempt} prompts={prompts} passages={passages} serverNow={new Date().getTime()} />
+    <AssessmentRunner
+      attempt={attempt}
+      prompts={prompts}
+      seconds={seconds}
+      passages={passages}
+      serverNow={new Date().getTime()}
+    />
   );
   if (!preview) return runner;
   return (

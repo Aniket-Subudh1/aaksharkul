@@ -95,6 +95,7 @@ async function Assessments({
         description="Your quizzes, tests and assignments. Marks appear when your teacher publishes them."
       >
         {toolbar}
+        <SeriesLine series={list.series} />
         <StudentList
           offeringId={offeringId}
           rows={list.rows}
@@ -124,6 +125,7 @@ async function Assessments({
         }
       >
         {toolbar}
+        <SeriesLine series={list.series} />
         <TeacherTable list={list} offeringId={offeringId} page={page} query={query} filtered={filtered} />
       </Section>
       {list.canTeach && kind && (
@@ -136,6 +138,25 @@ async function Assessments({
         />
       )}
     </>
+  );
+}
+
+// M23 (J8): the test series given to this class, each with a page of its own: its timetable and the places across it.
+function SeriesLine({ series }: { series: AssessmentList['series'] }) {
+  if (series.length === 0) return null;
+  return (
+    <p className="bg-brand-soft/60 flex flex-wrap items-center gap-x-4 rounded-xl px-4 py-1.5 text-sm">
+      <span className="text-muted-foreground">Test series</span>
+      {series.map((one) => (
+        <Link
+          key={one.id}
+          href={`/tests/series/${one.id}`}
+          className="text-brand-ink inline-flex min-h-7 items-center font-medium hover:underline pointer-coarse:min-h-11"
+        >
+          {one.title}
+        </Link>
+      ))}
+    </p>
   );
 }
 
@@ -210,7 +231,9 @@ function TeacherTable({
             ) : (
               <span className="grid gap-0.5">
                 <span className="tabular-nums">
-                  {row.own ? row.counts.handedIn : `${row.counts.handedIn} of ${list.enrolled}`}
+                  {row.own
+                    ? row.counts.handedIn.toLocaleString('en-IN')
+                    : `${row.counts.handedIn.toLocaleString('en-IN')} of ${list.enrolled.toLocaleString('en-IN')}`}
                 </span>
                 {row.counts.toGrade > 0 ? (
                   <Link

@@ -5,13 +5,14 @@ import { activeOn, openOn } from '@/lib/domain/membership';
 import { permissionsOf } from '@/lib/domain/permissions';
 import type { AssessmentDoc } from '@/lib/models/assessment';
 import { Enrollment } from '@/lib/models/enrollment';
-import { Membership } from '@/lib/models/membership';
+import { Membership, type MembershipDoc } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
 import { TestGrant, type TestGrantDoc } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { MODULE_KEYS } from '@/lib/schemas/modules';
 import type { Permission, PresetKey } from '@/lib/schemas/permissions';
+import { workspaceInScope } from '@/lib/tenancy';
 
 // M19 (WSP-05): the workspace's roles that give a permission (a preset's from code, a custom role's from its own
 // list), and any presets named besides. A workspace has at most 28 roles. Who may teach or assist in a course, for
@@ -159,6 +160,53 @@ export async function* takersOf(
   }
 }
 
+// What a test on its own is given to, by itself and by the published series that hold it, and the grants of both.
+async function waysIn(test: { _id: Types.ObjectId } & Pick<AssessmentDoc, 'givenTo'>) {
+  const series = await TestSeries.find({ testIds: test._id, status: 'published' }, { givenTo: 1 }).limit(100).lean();
+  const given = [test.givenTo, ...series.map((one) => one.givenTo)];
+  return {
+    everyone: given.some((to) => to?.everyone),
+    groupIds: given.flatMap((to) => to?.groupIds ?? []),
+    batchIds: given.flatMap((to) => to?.batchIds ?? []),
+    grants: { $or: [{ assessmentId: test._id }, { seriesId: { $in: series.map((one) => one._id) } }] },
+  };
+}
+
+// How many people some members and the students of some batches are together, each counted once, by the database: a
+// batch may hold 50,000.
+export async function countPeople(
+  members: QueryFilter<MembershipDoc>,
+  batchIds: readonly Types.ObjectId[],
+): Promise<number> {
+  const now = new Date();
+  if (batchIds.length === 0) return Membership.countDocuments({ ...activeOn(now), ...members });
+  const workspaceId = new Types.ObjectId(await workspaceInScope());
+  const [found] = await Enrollment.aggregate<{ n: number }>([
+    { $match: { offeringId: { $in: batchIds }, status: 'active', ...openOn(now) } },
+    { $project: { _id: '$studentId' } },
+    {
+      $unionWith: {
+        coll: Membership.collection.name,
+        pipeline: [{ $match: { workspaceId, ...activeOn(now), ...members } }, { $project: { _id: '$userId' } }],
+      },
+    },
+    { $group: { _id: '$_id' } },
+    { $count: 'n' },
+  ]);
+  return found?.n ?? 0;
+}
+
+// How many can take a test on its own now, second chances aside: those it or a published series that holds it is given
+// to, and those with a grant of either (named, let in by a link, or bought).
+export async function countTakers(test: { _id: Types.ObjectId } & Pick<AssessmentDoc, 'givenTo'>): Promise<number> {
+  const { grants, batchIds, ...given } = await waysIn(test);
+  const [members, granted] = await Promise.all([
+    givenMembers(given),
+    TestGrant.distinct('userId', { ...grants, ...openOn(new Date()) }),
+  ]);
+  return countPeople({ $or: [...members, { userId: { $in: granted } }] }, batchIds);
+}
+
 // M20c (EXM-06): of these people, at most 500, those who can take a test now, by what `assessmentAccess` asks of one: a
 // course's active students; for a standalone test, those it, a published series that holds it or a second chance is
 // given to.
@@ -173,14 +221,12 @@ export async function takersAmong(
     const active = { offeringId, studentId: { $in: here }, status: 'active' as const };
     return new Set((await Enrollment.distinct('studentId', active)).map(String));
   }
-  const series = await TestSeries.find({ testIds: test._id, status: 'published' }, { givenTo: 1 }).limit(100).lean();
-  const given = [test.givenTo, ...series.map((one) => one.givenTo)];
+  const { everyone, groupIds, batchIds, grants } = await waysIn(test);
   const chances = test.chances ?? [];
   const members = await givenMembers({
-    everyone: given.some((to) => to?.everyone),
-    groupIds: [...given.flatMap((to) => to?.groupIds ?? []), ...chances.flatMap((chance) => chance.groupIds)],
+    everyone,
+    groupIds: [...groupIds, ...chances.flatMap((chance) => chance.groupIds)],
   });
-  const batchIds = given.flatMap((to) => to?.batchIds ?? []);
   const lists = await Promise.all([
     members.length > 0 ? Membership.distinct('userId', { userId: { $in: here }, $or: members }) : [],
     batchIds.length > 0
@@ -191,11 +237,7 @@ export async function takersAmong(
           ...openOn(now),
         })
       : [],
-    TestGrant.distinct('userId', {
-      userId: { $in: here },
-      $or: [{ assessmentId: test._id }, { seriesId: { $in: series.map((one) => one._id) } }],
-      ...openOn(now),
-    }),
+    TestGrant.distinct('userId', { userId: { $in: here }, ...grants, ...openOn(now) }),
   ]);
   const named = new Set(chances.flatMap((chance) => chance.userIds.map(String)));
   return new Set([...lists.flat(), ...here.filter((id) => named.has(String(id)))].map(String));

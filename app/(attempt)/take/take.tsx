@@ -3,7 +3,8 @@
 import { useEffect, useEffectEvent, useState, useSyncExternalStore, type ReactNode } from 'react';
 import Link from 'next/link';
 import { leaveSharedComputer } from '@/app/(attempt)/courses/[offeringId]/assessments/[aid]/attempt/actions';
-import { deviceStorage, emptyOf, Runner, writeStore, type Line } from '@/components/assessment-runner';
+import { emptyOf, Runner, type Line } from '@/components/assessment-runner';
+import { deviceStorage, writeStore } from '@/components/device-store';
 import {
   ANSWER_MS,
   forget,
@@ -456,6 +457,7 @@ type Paper = {
   items: AttemptDTO['items'];
   sections: Pack['sections'];
   prompts: Record<string, ReactNode>;
+  seconds: Record<string, ReactNode>;
   passages: Record<string, ReactNode>;
   serverNow: number;
 };
@@ -486,6 +488,9 @@ async function openPaper({ kit, paper }: Ready, { paper: { key }, drawn }: Pick<
       saved: { type: 'text' as const, text: null },
     })),
     prompts: Object.fromEntries(mine.map(({ id, prompt }) => [id, prompt && <Words html={prompt} />])),
+    seconds: Object.fromEntries(
+      mine.flatMap(({ id, second }) => (second?.prompt ? [[id, <Words key={id} html={second.prompt} />]] : [])),
+    ),
     passages: Object.fromEntries(
       sections.flatMap(({ id, passage }) => (passage ? [[id, <Words key={id} html={passage} />]] : [])),
     ),
@@ -611,6 +616,7 @@ function Sitting({ aid, agree, ready, onStale }: { aid: string; agree: boolean; 
     <Runner
       attempt={attempt}
       prompts={paper.prompts}
+      seconds={paper.seconds}
       passages={paper.passages}
       serverNow={paper.serverNow}
       line={line}

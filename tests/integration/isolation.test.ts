@@ -808,6 +808,8 @@ const TABLE: Record<string, Entry> = {
       return [...(await members.takersAmong(course, people)), ...(await members.takersAmong(own, people))];
     },
   },
+  'members.countPeople': { skip: 'counts for the two functions that say who takes a test (batch-tests.test.ts)' },
+  'members.countTakers': { skip: 'answers a number, for a test already read (batch-tests.test.ts)' },
   'invitations.countNew': {
     skip: 'counts the day’s new people of the workspace in scope; reads no record (people.test.ts)',
   },
@@ -1274,6 +1276,10 @@ const TABLE: Record<string, Entry> = {
   'test-people.namedPeople': {
     a: (c) => testPeople.namedPeople({ seriesId: id(c.A.series) }),
     b: (c) => testPeople.namedPeople({ seriesId: id(c.B.series) }),
+  },
+  'test-people.runsToGive': {
+    a: (c) => testPeople.runsToGive({ seriesId: id(c.A.series) }),
+    b: (c) => testPeople.runsToGive({ seriesId: id(c.B.series) }),
   },
   'test-people.whoTakesSeries': {
     a: (c) => testPeople.whoTakesSeries(id(c.A.series), 1),

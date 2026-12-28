@@ -32,7 +32,8 @@ import {
   type SeriesStudent,
   type SeriesTest,
 } from '@/lib/data/series';
-import { namedPeople, whoTakesSeries, type WhoTakesSeries } from '@/lib/data/test-people';
+import { namedPeople, runsToGive, whoTakesSeries, type WhoTakesSeries } from '@/lib/data/test-people';
+import { wordsFor } from '@/lib/domain/words';
 import { formatDateTime, formatPct, formatWindow, ordinal, statusTone } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 import { SERIES_LIMITS } from '@/lib/schemas/series';
@@ -133,13 +134,14 @@ async function SeriesBody({
   }
   const viewer = await requireViewer('member');
   const workspace = viewer.workspace?.name ?? 'this workspace';
-  const [who, places, panel, toAdd, groups, named] = await Promise.all([
+  const [who, places, panel, toAdd, groups, named, batches] = await Promise.all([
     whoTakesSeries(s.id, 1),
     results ? seriesResults(s.id, { q, page }) : null,
     results && student ? studentSeriesResult(s.id, student, 1) : null,
     open === 'add' ? testsToAdd(s.id, { q: tq, page: tpage }) : null,
     open === 'who' ? listGroups() : [],
     open === 'who' ? namedPeople({ seriesId: s.id }) : [],
+    open === 'who' ? runsToGive({ seriesId: s.id }) : [],
   ]);
   const ref = <input type="hidden" name="seriesId" value={s.id} />;
   const draft = s.status === 'draft';
@@ -303,6 +305,9 @@ async function SeriesBody({
           action={giveSeries}
           thing={ref}
           to={who.to}
+          batches={batches}
+          inBatches={who.batches.map((run) => run.id)}
+          words={wordsFor(viewer.workspace?.kind ?? 'institute')}
           groups={groups}
           chosen={who.groups.map((g) => g.id)}
           named={named}
@@ -404,7 +409,12 @@ async function SeriesBody({
 function givenTo(who: WhoTakesSeries, workspace: string) {
   if (who.to === 'everyone') return `Everyone in ${workspace}`;
   const named = who.people.total > 0 ? [`${count(who.people.total, 'person', 'people')} by name`] : [];
-  return [...who.groups, ...who.batches].map((one) => one.name).concat(named).join(', ') || 'Nobody yet';
+  return (
+    [...who.groups, ...who.batches]
+      .map((one) => one.name)
+      .concat(named)
+      .join(', ') || 'Nobody yet'
+  );
 }
 
 function Header({ s, meta, actions, tabs }: { s: SeriesPage; meta: string; actions?: ReactNode; tabs?: ReactNode }) {

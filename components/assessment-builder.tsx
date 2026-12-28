@@ -81,11 +81,12 @@ import { getBuilder, type Builder, type BuilderSection, type TeacherItem } from 
 import { pickFromBank, type BankRow } from '@/lib/data/bank';
 import { listGroups, type GroupRow } from '@/lib/data/groups';
 import { listLinks, type ShareLink } from '@/lib/data/test-links';
-import { listChances, namedPeople, whoTakes, type WhoTakes } from '@/lib/data/test-people';
+import { listChances, namedPeople, runsToGive, whoTakes, type WhoTakes } from '@/lib/data/test-people';
 import { correctionKinds } from '@/lib/domain/corrections';
 import { PAPERS_CAP } from '@/lib/domain/papers';
 import { plainText } from '@/lib/domain/rich-text';
 import { istLocal } from '@/lib/domain/time';
+import { wordsFor } from '@/lib/domain/words';
 import {
   formatDateTime,
   formatDuration,
@@ -104,6 +105,7 @@ import {
 } from '@/lib/schemas/assessment';
 import { BRAND, type RichTextDoc } from '@/lib/schemas/common';
 import { BANK_LIMITS, DRAFT_TYPES } from '@/lib/schemas/bank';
+import { LANGUAGES } from '@/lib/schemas/languages';
 import { TEST_LIMITS } from '@/lib/schemas/tests';
 
 const plain = (doc: RichTextDoc | null) => plainText(doc) || 'Untitled question';
@@ -161,11 +163,12 @@ export async function AssessmentBuilder({
     b.canEdit &&
     viewer.permissions.has('store.manage') &&
     viewer.workspace?.modules.includes('store') === true;
-  const [who, chances, groups, named] = await Promise.all([
+  const [who, chances, groups, named, batches] = await Promise.all([
     sharing && !course ? whoTakes(aid, 1) : null,
     sharing && a.status !== 'draft' ? listChances(aid) : [],
     b.canEdit && (open === 'who' || open === 'chance') ? listGroups() : [],
     b.canEdit && !course && open === 'who' ? namedPeople({ assessmentId: aid }) : [],
+    b.canEdit && !course && open === 'who' ? runsToGive({ assessmentId: aid }) : [],
   ]);
   const qr = await Promise.all(links.map((link) => QRCode.toString(link.url, { type: 'svg', margin: 1 })));
   const inviting = open?.startsWith('invite-') ? links.find((link) => link.id === open.slice(7)) : undefined;
@@ -551,6 +554,9 @@ export async function AssessmentBuilder({
           action={giveTest}
           thing={ref}
           to={who.to}
+          batches={batches}
+          inBatches={who.batches.map((run) => run.id)}
+          words={wordsFor(viewer.workspace?.kind ?? 'institute')}
           groups={groups}
           chosen={who.groups.map((g) => g.id)}
           named={named}
@@ -686,7 +692,10 @@ function QuestionRow({
             </span>
           )}
           {section && <span className="text-muted-foreground text-xs">{section} ·</span>}
-          <span className="text-muted-foreground text-xs">{how}</span>
+          <span className="text-muted-foreground text-xs">
+            {how}
+            {item.second && ` · in ${LANGUAGES[item.second.first]} and ${LANGUAGES[item.second.language]}`}
+          </span>
           {corrected && (
             <span
               className="bg-primary/8 text-primary rounded-sm px-1.5 py-px text-[0.6875rem] font-medium"
@@ -1887,16 +1896,16 @@ function WhoTakesSection({
           <>
             <dt className="text-muted-foreground">By name</dt>
             <dd>
-              {who.people.total} {who.people.total === 1 ? 'person' : 'people'}
+              {who.people.total.toLocaleString('en-IN')} {who.people.total === 1 ? 'person' : 'people'}
             </dd>
           </>
         )}
         <dt className="text-muted-foreground">By link</dt>
-        <dd>{who.byLink === 0 ? 'Nobody yet' : `${who.byLink} joined`}</dd>
+        <dd>{who.byLink === 0 ? 'Nobody yet' : `${who.byLink.toLocaleString('en-IN')} joined`}</dd>
         <dt className="text-muted-foreground">Together</dt>
         <dd>
           <b className="font-semibold">
-            {who.students} {who.students === 1 ? 'student' : 'students'}
+            {who.students.toLocaleString('en-IN')} {who.students === 1 ? 'student' : 'students'}
           </b>{' '}
           can take it
         </dd>
