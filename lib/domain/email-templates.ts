@@ -48,7 +48,7 @@ export function schoolLook(
 
 // `origin` is the LMS's address, taken from the email's own link, for the mark beside the wordmark (as on the
 // sign-in screens); a client that blocks images still shows the wordmark. T7b: an e-mail to a workspace's students shows
-// that workspace instead, and our name only at the foot.
+// that workspace instead, and our name only at the foot. M23: a reminder has the link that stops them there.
 function layout(mail: {
   origin: string;
   preview: string;
@@ -56,8 +56,9 @@ function layout(mail: {
   heading: string;
   body: string;
   school?: School;
+  stop?: string;
 }): string {
-  const { school } = mail;
+  const { school, stop } = mail;
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light">' +
@@ -82,6 +83,9 @@ function layout(mail: {
     mail.body +
     '</td></tr>' +
     `<tr><td style="padding:18px 12px 0;font-size:12px;line-height:1.6;${MUTED};text-align:center">` +
+    (school && stop
+      ? `<a href="${escapeHtml(stop)}" style="color:#606060;text-decoration:underline">${escapeHtml(stopLabel(school))}</a><br>`
+      : '') +
     (school?.contact ? `Questions? ${escapeHtml(school.contact)}<br>` : '') +
     (school ? `Powered by ${BRAND.product} · ${BRAND.legal}` : `${BRAND.legal}<br>Sent by ${BRAND.product}`) +
     '</td></tr>' +
@@ -89,6 +93,7 @@ function layout(mail: {
   );
 }
 
+const stopLabel = (school: School) => `Stop reminder e-mails from ${school.name}`;
 const origin = (href: string) => new URL(href).origin;
 const paragraph = (text: string, style = '') => `<p style="margin:0 0 14px;${style}">${escapeHtml(text)}</p>`;
 const note = (text: string) => paragraph(text, `font-size:13px;${MUTED}`);
@@ -567,16 +572,21 @@ export function testGivenEmail(mail: Recipient & { school: School; test: string;
   };
 }
 
+// M23 (INS-06): a reminder carries the link that stops them, and for a mailbox's own Unsubscribe the address it asks.
+type Reminder = Recipient & { school: School; stop: string; unsubscribe: string };
+
 // M20b (TST-08): the evening before a test, to everyone who can take it. `at` is already in words ("10:00 AM").
-export function testTomorrowEmail(mail: Recipient & { school: School; test: string; at: string }): MailSend {
+export function testTomorrowEmail(mail: Reminder & { test: string; at: string }): MailSend {
   const line = `Tomorrow at ${mail.at}: ${mail.test}.`;
   const advice = 'Sign in once today on the phone or computer you will use, so you do not wait for a code tomorrow.';
   return {
     to: mail.to,
     fromName: mail.school.name,
+    unsubscribe: mail.unsubscribe,
     subject: subjectOf(`${mail.school.name}: ${mail.test} is tomorrow`),
     text:
       `Hello ${mail.name},\n\n${line}\n\n${advice}\n\nOpen the test: ${mail.link}` +
+      `\n\n${stopLabel(mail.school)}: ${mail.stop}` +
       `\n\n—\n${mail.school.name} · Powered by ${BRAND.product}\n`,
     html: layout({
       origin: origin(mail.link),
@@ -584,12 +594,50 @@ export function testTomorrowEmail(mail: Recipient & { school: School; test: stri
       label: 'Test tomorrow',
       heading: mail.test,
       school: mail.school,
+      stop: mail.stop,
       body:
         paragraph(`Hello ${mail.name},`) +
         paragraph(line) +
         paragraph(advice) +
         button('Open the test', mail.link) +
         fallbackLink(mail.link),
+    }),
+  };
+}
+
+// M23 (INS-06): the morning e-mail of a run: its classes and tests of the day, each with its time and its link.
+export function dayEmail(
+  mail: Reminder & { run: string; items: { when: string; what: string; title: string; href: string }[] },
+): MailSend {
+  const heading = `Today in ${mail.run}`;
+  const cell = `padding:12px 0;border-top:1px solid ${HAIRLINE};vertical-align:top`;
+  const rows = mail.items.map(
+    ({ when, what, title, href }) =>
+      `<tr><td style="${cell};width:128px;padding-right:12px;color:${INK}">${escapeHtml(when)}</td>` +
+      `<td style="${cell}"><a href="${escapeHtml(href)}" style="font-weight:600;color:${INK};text-decoration:underline">${escapeHtml(title)}</a>` +
+      `<br><span style="font-size:13px;${MUTED}">${escapeHtml(what)}</span></td></tr>`,
+  );
+  return {
+    to: mail.to,
+    fromName: mail.school.name,
+    unsubscribe: mail.unsubscribe,
+    subject: subjectOf(heading),
+    text:
+      `Hello ${mail.name},\n\n${heading}:\n\n` +
+      mail.items.map(({ when, what, title, href }) => `${when} · ${title} (${what})\n${href}`).join('\n\n') +
+      `\n\n${stopLabel(mail.school)}: ${mail.stop}` +
+      `\n\n—\n${mail.school.name} · Powered by ${BRAND.product}\n`,
+    html: layout({
+      origin: origin(mail.link),
+      preview: mail.items.map(({ when, title }) => `${when} · ${title}`).join(', '),
+      label: 'Today',
+      heading,
+      school: mail.school,
+      stop: mail.stop,
+      body:
+        paragraph(`Hello ${mail.name},`) +
+        `<table ${TABLE} style="margin:4px 0 0;border-bottom:1px solid ${HAIRLINE}">${rows.join('')}</table>` +
+        button('Open the course', mail.link),
     }),
   };
 }

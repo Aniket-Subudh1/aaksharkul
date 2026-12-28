@@ -31,6 +31,9 @@ const SCHEDULE = [
   ['storeSweep', '*/15 * * * *'],
   // M21 (STO-16): each morning, whoever's paid access closes within a week is told.
   ['accessNotice', '0 9 * * *'],
+  // M23 (INS-06): classes about to start and tests that opened; each batch's day, by e-mail.
+  ['reminderCheck', '*/5 * * * *'],
+  ['reminderDigest', '0 7 * * *'],
 ] as const;
 
 // Idempotent: every start re-registers the same schedulers. BullMQ types a scheduler id as one of the queue's job names,

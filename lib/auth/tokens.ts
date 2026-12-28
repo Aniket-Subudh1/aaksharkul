@@ -7,6 +7,7 @@ import { env } from '@/lib/env';
 import { log } from '@/lib/log';
 import { User } from '@/lib/models/user';
 import { CODE_FIRST, mailQueue } from '@/lib/queue';
+import { objectId } from '@/lib/schemas/common';
 import { VideoTicket } from '@/lib/schemas/video';
 
 // M07: `github` is the 10-minute state of linking a GitHub account (T4). M16 (MOB-03 on
@@ -70,3 +71,12 @@ export const sealVideoTicket = (ticket: VideoTicket, ttlSec: number): Promise<st
   sealData(ticket, { password: env().SESSION_PASSWORD, ttl: ttlSec });
 
 export const openVideoTicket = (sealed: string): Promise<VideoTicket | null> => open(VideoTicket, sealed);
+
+// M23 (INS-06): the link in a reminder e-mail that stops them: it names one membership and signs nobody in. It has no
+// end, as someone may press Unsubscribe in an old e-mail.
+const StopTicket = z.object({ purpose: z.literal('reminders'), workspaceId: objectId, membershipId: objectId });
+
+export const sealStop = (workspaceId: string, membershipId: string): Promise<string> =>
+  sealData({ purpose: 'reminders', workspaceId, membershipId }, { password: env().SESSION_PASSWORD, ttl: 0 });
+
+export const openStop = (sealed: string): Promise<z.infer<typeof StopTicket> | null> => open(StopTicket, sealed);

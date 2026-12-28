@@ -119,7 +119,8 @@ export const updateSession = action({ input: UpdateSession, can: 'member', modul
     findSession(input.offeringId, input.sessionId),
   ]);
   const { start, end } = slot(input);
-  if (start.getTime() !== current.scheduledStart.getTime()) notInPast(start, new Date());
+  const startsAnew = start.getTime() !== current.scheduledStart.getTime();
+  if (startsAnew) notInPast(start, new Date());
   const written = await LiveSession.updateOne(
     { _id: input.sessionId, status: 'scheduled' },
     {
@@ -127,6 +128,8 @@ export const updateSession = action({ input: UpdateSession, can: 'member', modul
         title: input.title,
         scheduledStart: start,
         scheduledEnd: end,
+        // M23 (INS-06): a class that moved is announced again before its new start.
+        ...(startsAnew && { soonNotifiedAt: null }),
         attendanceMode: offering.category === 'skill' ? 'derived' : input.attendanceMode,
       },
     },
@@ -134,8 +137,7 @@ export const updateSession = action({ input: UpdateSession, can: 'member', modul
   if (written.matchedCount === 0) {
     throw new AppError('CLOSED', 'This class has already started or been cancelled, so it can no longer be changed.');
   }
-  const moved =
-    start.getTime() !== current.scheduledStart.getTime() || end.getTime() !== current.scheduledEnd.getTime();
+  const moved = startsAnew || end.getTime() !== current.scheduledEnd.getTime();
   if (moved || input.title !== current.title) {
     await tellStudents(
       input.offeringId,

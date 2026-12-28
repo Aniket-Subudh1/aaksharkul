@@ -2306,10 +2306,12 @@ export async function publishAssessmentRecord(
   if (unbalanced.length > 0) {
     throw new AppError('VALIDATION', `The rubric of question ${unbalanced.join(', ')} does not add up to its marks.`);
   }
+  const now = new Date();
   await mongoose.connection.transaction(async (session) => {
     const written = await Assessment.updateOne(
       { _id: assessment._id, status: 'draft' },
-      { $set: { status: 'published', publishedAt: new Date() } },
+      // M23 (INS-06): one that is open already needs no reminder that it opened.
+      { $set: { status: 'published', publishedAt: now, ...(assessment.opensAt <= now && { openNotifiedAt: now }) } },
       { session },
     );
     if (written.modifiedCount === 0) throw new AppError('CONFLICT', 'This assessment is already published.');

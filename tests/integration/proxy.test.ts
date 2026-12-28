@@ -85,6 +85,8 @@ describe('at a workspace’s address', () => {
     // The page a test is taken on is everyone's (M20c).
     expect(await passes(call(ADDRESS, '/take'))).toBe(true);
     expect(await passes(call(MAIN, '/take'))).toBe(true);
+    // The link that stops reminder e-mails needs no sign-in (M23).
+    expect(await passes(call(ADDRESS, '/r/Fe26.2*1*abc~2'))).toBe(true);
   });
 
   it('shows the workspace’s building as the tab’s icon', async () => {

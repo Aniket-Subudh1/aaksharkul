@@ -205,6 +205,9 @@ export const updateAssessmentSettings = action(
     const countsToward = await countsTowardOf(viewer, assessment.offeringId, input.countsToward);
     const before = assessment.countsToward ?? null;
     const moved = countsToward !== undefined && countsToward !== before;
+    // To the minute, as the form is: a quiz made for a lesson opened at some second of one.
+    const minuteOf = (date: Date) => Math.floor(date.getTime() / 60_000);
+    const opensAnew = minuteOf(dates.opensAt) !== minuteOf(assessment.opensAt);
     if (moved) await requireLead(viewer, assessment);
     if (moved) await assertUnlocked(assessment.offeringId);
     await mongoose.connection.transaction(async (session) => {
@@ -213,6 +216,8 @@ export const updateAssessmentSettings = action(
         {
           $set: {
             ...dates,
+            // M23 (INS-06): one that opens at another time is announced when it does.
+            ...(opensAnew && { openNotifiedAt: null }),
             ...(started
               ? {}
               : {

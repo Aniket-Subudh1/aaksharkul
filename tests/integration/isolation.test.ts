@@ -61,6 +61,7 @@ import * as purchases from '@/lib/data/purchases';
 import * as questions from '@/lib/data/questions';
 import * as ratings from '@/lib/data/ratings';
 import * as recordings from '@/lib/data/recordings';
+import * as reminders from '@/lib/data/reminders';
 import * as results from '@/lib/data/results';
 import * as reviews from '@/lib/data/reviews';
 import * as roles from '@/lib/data/roles';
@@ -1189,6 +1190,12 @@ const TABLE: Record<string, Entry> = {
     skip: 'the live engine’s webhook: finds its session by the room name, which names the workspace (live.test.ts)',
   },
   'recordings.settleRecordings': { skip: 'a job: settles a session in its payload’s workspace (live.test.ts)' },
+  'reminders.getReminderEmails': {
+    skip: 'the one membership a sealed link names, in the workspace it names (reminders.test.ts)',
+  },
+  'reminders.setReminderEmails': {
+    skip: 'the one membership a sealed link names, in the workspace it names (reminders.test.ts)',
+  },
   'results.givenText': { skip: pure },
   'results.rulesOf': { skip: pure },
   'results.correctText': { skip: pure },
@@ -1388,6 +1395,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   questions,
   ratings,
   recordings,
+  reminders,
   results,
   reviews,
   roles,

@@ -41,6 +41,7 @@ import type {
   PackPaperJob,
   ReleaseFilesJob,
   RemarkJob,
+  ReminderJob,
   RunInviteJob,
   SeriesSummaryJob,
   StoreFulfilJob,
@@ -129,7 +130,8 @@ type ComputeData =
   | StoreRefundJob
   | StorePayoutsJob
   | CourseCertificateJob
-  | RefundWorkspaceJob;
+  | RefundWorkspaceJob
+  | ReminderJob;
 export type ComputeName = (typeof JOB_NAMES.compute)[number];
 type ComputeQueue = TenantQueue<ComputeData, ComputeName>;
 const globalForQueue = globalThis as typeof globalThis & {

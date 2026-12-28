@@ -5,12 +5,13 @@ import { workspaceUrl } from '@/lib/auth/address';
 import { presetRoles, takersOf } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
 import { meetingLinkUrl } from '@/lib/auth/meeting-link';
-import { passwordLink } from '@/lib/auth/tokens';
+import { passwordLink, sealStop } from '@/lib/auth/tokens';
 import { formatCredits } from '@/lib/domain/catalog';
 import {
   announcementEmail,
   addedEmail,
   coursePlanEmail,
+  dayEmail,
   invitationEmail,
   meetingEmail,
   schoolLook,
@@ -20,7 +21,7 @@ import {
 } from '@/lib/domain/email-templates';
 import { visibleInSwitcher } from '@/lib/domain/permissions';
 import { meetingIcs } from '@/lib/domain/ics';
-import { activeOn } from '@/lib/domain/membership';
+import { activeOn, openOn } from '@/lib/domain/membership';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { docOf } from '@/lib/domain/rich-text';
 import { env } from '@/lib/env';
@@ -29,7 +30,7 @@ import { sendMail } from '@/lib/integrations/mail';
 import { PUSH_BATCH, sendPush } from '@/lib/integrations/push';
 import { log } from '@/lib/log';
 import { Announcement } from '@/lib/models/announcement';
-import { Assessment } from '@/lib/models/assessment';
+import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
 import { Device } from '@/lib/models/device';
 import { Enrollment } from '@/lib/models/enrollment';
@@ -56,6 +57,36 @@ const MINUTE = 60_000;
 // T7b (LRN-07): a student who signs in with an ID and a PIN has no e-mail, and is left out of every mailing.
 const withEmail = <P extends { email?: string | null }>(people: P[]) =>
   people.flatMap((p) => (p.email ? [{ ...p, email: p.email }] : []));
+
+// M23 (INS-06): of these accounts, whom the job's workspace may remind by e-mail, each with the two addresses that stop
+// it: the page the e-mail links to, and what a mailbox asks for them.
+async function toRemind(userIds: readonly (string | Types.ObjectId)[], slug: string) {
+  const members = await Membership.find(
+    { userId: { $in: userIds }, reminderEmails: { $ne: false }, ...activeOn(new Date()) },
+    { userId: 1 },
+  ).lean();
+  const users = await User.find(
+    { _id: { $in: members.map((m) => m.userId) }, status: { $ne: 'disabled' } },
+    { name: 1, email: 1 },
+  ).lean();
+  const memberOf = new Map(members.map((m) => [String(m.userId), String(m._id)]));
+  const workspaceId = await workspaceInScope();
+  return Promise.all(
+    withEmail(users).flatMap(({ _id, name, email }) => {
+      const membershipId = memberOf.get(String(_id));
+      if (!membershipId) return [];
+      return [
+        sealStop(workspaceId, membershipId).then((token) => ({
+          _id,
+          name,
+          email,
+          stop: workspaceUrl(slug, `/r/${token}`),
+          unsubscribe: workspaceUrl(slug, `/api/reminders/${token}`),
+        })),
+      ];
+    }),
+  );
+}
 
 // The job's workspace as its students' e-mails show it: its name, its kind's building and its address.
 async function schoolOfJob() {
@@ -387,22 +418,33 @@ async function pushSend({ tokens, notice }: PushSend): Promise<void> {
   if (gone.length > 0) await Device.deleteMany({ token: { $in: gone } });
 }
 
+// Those of these accounts an e-mail can go to.
+const withAccount = async (ids: string[]) =>
+  withEmail(await User.find({ _id: { $in: ids }, status: { $ne: 'disabled' } }, { name: 1, email: 1 }).lean());
+
+type Person = { _id: Types.ObjectId; name: string; email: string };
+type Mailing<P extends Person> = {
+  to: (ids: string[]) => Promise<P[]>;
+  of: (person: P) => MailSend;
+  jobId: (userId: string) => string;
+};
+
 // M20b: tells each of these accounts once: the notice in the app, which also marks them as told, so a second run tells
-// only those it is new for; before it, where `mail` is given, an e-mail from the workspace.
-async function tellOnce(
+// only those it is new for; before it, where `mail` is given, an e-mail from the workspace. M23: with `since`, a notice
+// from before then does not count, so what moved is told again.
+async function tellOnce<P extends Person>(
   ids: readonly Types.ObjectId[],
   notice: { kind: NotificationKind; title: string; href: string },
-  mail?: { of: (person: { name: string; email: string }) => MailSend; jobId: (userId: string) => string },
+  { mail, since }: { mail?: Mailing<P>; since?: Date } = {},
 ): Promise<void> {
-  const told = new Set(
-    (await Notification.distinct('userId', { userId: { $in: ids }, kind: notice.kind, href: notice.href })).map(String),
-  );
+  const { kind, href } = notice;
+  const before = { userId: { $in: ids }, kind, href, ...(since && { createdAt: { $gte: since } }) };
+  const told = new Set((await Notification.distinct('userId', before)).map(String));
   const fresh = [...new Set(ids.map(String))].filter((id) => !told.has(id));
   if (fresh.length === 0) return;
   if (mail) {
-    const people = await User.find({ _id: { $in: fresh }, status: { $ne: 'disabled' } }, { name: 1, email: 1 }).lean();
     await mailQueue().addBulk(
-      withEmail(people).map((person) => ({
+      (await mail.to(fresh)).map((person) => ({
         name: 'send' as const,
         data: mail.of(person),
         opts: { jobId: mail.jobId(String(person._id)) },
@@ -468,16 +510,19 @@ async function testGiven(assessmentId: string): Promise<void> {
       ids,
       { kind: 'test.given', title: `${test.title} is on ${when}.`, href },
       {
-        of: (person) =>
-          testGivenEmail({
-            to: person.email,
-            name: person.name,
-            link: workspaceUrl(school.slug, href),
-            school,
-            test: test.title,
-            when,
-          }),
-        jobId: (userId) => `mail-test-given-${assessmentId}-${userId}`,
+        mail: {
+          to: withAccount,
+          of: (person) =>
+            testGivenEmail({
+              to: person.email,
+              name: person.name,
+              link: workspaceUrl(school.slug, href),
+              school,
+              test: test.title,
+              when,
+            }),
+          jobId: (userId) => `mail-test-given-${assessmentId}-${userId}`,
+        },
       },
     );
   }
@@ -502,9 +547,17 @@ async function testChance(assessmentId: string, chanceId: string): Promise<void>
   for await (const ids of takersOf({ groupIds: chance.groupIds })) await tellOnce(ids, notice);
 }
 
-// M20b (TST-08): the evening before a standalone test opens, to everyone who can take it: those it is given to, those
-// a link let in, and those a published series that holds it is given to. An e-mail and the notice, each person once:
-// whoever signs in today waits for no code tomorrow.
+// Everyone who can take a test, 500 at a time: a course's active students; for a test on its own, those it is given to,
+// those a link let in, and those a published series that holds it is given to. Someone reached twice comes twice.
+async function* takersOfTest(test: { _id: Types.ObjectId } & Pick<AssessmentDoc, 'offeringId' | 'givenTo'>) {
+  if (test.offeringId) return yield* takersOf({ batchIds: [test.offeringId] });
+  const series = await TestSeries.find({ testIds: test._id, status: 'published' }, { givenTo: 1 }).limit(100).lean();
+  yield* takersOf(test.givenTo, { assessmentId: test._id });
+  for (const one of series) yield* takersOf(one.givenTo, { seriesId: one._id });
+}
+
+// M20b (TST-08): the evening before a standalone test opens, to everyone who can take it: an e-mail, unless they turned
+// reminders off (M23), and the notice, each person once: whoever signs in today waits for no code tomorrow.
 async function testTomorrow(assessmentId: string): Promise<void> {
   const test = await Assessment.findOne(
     { _id: assessmentId, offeringId: null, status: 'published' },
@@ -518,31 +571,102 @@ async function testTomorrow(assessmentId: string): Promise<void> {
   // The advice stays whole in the notice: a long name gives way.
   const room = 160 - `Tomorrow at ${at}: . ${advice}`.length;
   const name = test.title.length > room ? `${test.title.slice(0, room - 1)}…` : test.title;
-  const series = await TestSeries.find({ testIds: test._id, status: 'published' }, { givenTo: 1 }).limit(100).lean();
-  const lists = [
-    takersOf(test.givenTo, { assessmentId: test._id }),
-    ...series.map((one) => takersOf(one.givenTo, { seriesId: one._id })),
-  ];
-  for (const list of lists) {
-    for await (const ids of list) {
-      await tellOnce(
-        ids,
-        { kind: 'test.tomorrow', title: `Tomorrow at ${at}: ${name}. ${advice}`, href },
-        {
-          of: (person) =>
+  for await (const ids of takersOfTest({ ...test, offeringId: null })) {
+    await tellOnce(
+      ids,
+      { kind: 'test.tomorrow', title: `Tomorrow at ${at}: ${name}. ${advice}`, href },
+      {
+        mail: {
+          to: (fresh) => toRemind(fresh, school.slug),
+          of: ({ email, name: to, stop, unsubscribe }) =>
             testTomorrowEmail({
-              to: person.email,
-              name: person.name,
+              to: email,
+              name: to,
               link: workspaceUrl(school.slug, href),
               school,
               test: test.title,
               at,
+              stop,
+              unsubscribe,
             }),
           jobId: (userId) => `mail-test-tomorrow-${assessmentId}-${userId}`,
         },
-      );
-    }
+      },
+    );
   }
+}
+
+// M23 (INS-06): a class that starts within 15 minutes, to its run's students, in the app. Told since the check claimed
+// it: a class that moves is claimed, and told, again. One that started or was called off meanwhile tells nobody.
+async function liveSoon(sessionId: string): Promise<void> {
+  const session = await LiveSession.findOne(
+    { _id: sessionId, status: 'scheduled', scheduledStart: { $gt: new Date() } },
+    { offeringId: 1, title: 1, scheduledStart: 1, soonNotifiedAt: 1 },
+  ).lean();
+  if (!session?.offeringId || !session.soonNotifiedAt) return;
+  const { offeringId, soonNotifiedAt: since } = session;
+  const run = await Offering.findOne({ _id: offeringId, status: 'active' }, { title: 1 }).lean();
+  if (!run) return;
+  const title = `Starts at ${formatTime(session.scheduledStart)}: ${session.title} (${run.title})`;
+  const href = `/courses/${String(offeringId)}/live/${sessionId}`;
+  for await (const ids of takersOf({ batchIds: [offeringId] })) {
+    await tellOnce(ids, { kind: 'live.soon', title, href }, { since });
+  }
+}
+
+// M23 (INS-06): a test that opened, to everyone who can take it, in the app; told as a class is.
+async function testOpen(assessmentId: string): Promise<void> {
+  const test = await Assessment.findOne(
+    { _id: assessmentId, status: 'published', closesAt: { $gt: new Date() } },
+    { offeringId: 1, title: 1, closesAt: 1, openNotifiedAt: 1, givenTo: 1 },
+  ).lean();
+  if (!test?.openNotifiedAt) return;
+  const { offeringId, openNotifiedAt: since } = test;
+  const run = offeringId ? await Offering.findOne({ _id: offeringId, status: 'active' }, { title: 1 }).lean() : null;
+  if (offeringId && !run) return;
+  const title = `Open now, until ${formatDateTime(test.closesAt)}: ${test.title}${run ? ` (${run.title})` : ''}`;
+  const href = assessmentPath(offeringId ? String(offeringId) : null, assessmentId);
+  for await (const ids of takersOfTest(test)) await tellOnce(ids, { kind: 'test.open', title, href }, { since });
+}
+
+// M23 (INS-06): what a run's day holds, by e-mail, to its students who did not turn reminders off. One job writes 500
+// of them and, with the same command, asks for the next, which waits behind those: a batch of 50,000 is never in the
+// queue all at once.
+async function runDay({ offeringId, day, items, after }: Extract<MailJob, { kind: 'runDay' }>): Promise<void> {
+  const [run, school] = await Promise.all([Offering.findById(offeringId, { title: 1 }).lean(), schoolOfJob()]);
+  if (!run || !school) return;
+  const page = await Enrollment.find(
+    { offeringId, status: 'active', ...openOn(new Date()), ...(after && { _id: { $gt: after } }) },
+    { studentId: 1 },
+  )
+    .sort({ _id: 1 })
+    .limit(500)
+    .lean();
+  const people = await toRemind(
+    page.map((enrolment) => enrolment.studentId),
+    school.slug,
+  );
+  const mails = people.map(({ _id, email, name, stop, unsubscribe }) => ({
+    name: 'send' as const,
+    data: dayEmail({
+      to: email,
+      name,
+      link: workspaceUrl(school.slug, `/courses/${offeringId}`),
+      school,
+      run: run.title,
+      items: items.map((item) => ({ ...item, href: workspaceUrl(school.slug, item.href) })),
+      stop,
+      unsubscribe,
+    }),
+    opts: { jobId: `mail-day-${offeringId}-${day}-${String(_id)}` },
+  }));
+  const last = page.length === 500 ? String(page[499]._id) : null;
+  const next = last && {
+    name: 'fanout' as const,
+    data: { kind: 'runDay' as const, offeringId, day, items, after: last },
+    opts: { jobId: `run-day-${offeringId}-${day}-${last}` },
+  };
+  await mailQueue().addBulk(next ? [...mails, next] : mails);
 }
 
 // M19: a job runs in the workspace it was added in; a message rendered before (a sign-in code) needs none.
@@ -561,6 +685,9 @@ async function runIn(job: Job<MailData, void, MailName>): Promise<void> {
   if (mail.kind === 'testGiven') return testGiven(mail.assessmentId);
   if (mail.kind === 'testChance') return testChance(mail.assessmentId, mail.chanceId);
   if (mail.kind === 'testTomorrow') return testTomorrow(mail.assessmentId);
+  if (mail.kind === 'liveSoon') return liveSoon(mail.sessionId);
+  if (mail.kind === 'testOpen') return testOpen(mail.assessmentId);
+  if (mail.kind === 'runDay') return runDay(mail);
   return coursePlanPublished(mail.offeringId, mail.version);
 }
 

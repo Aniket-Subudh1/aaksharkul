@@ -49,6 +49,8 @@ const offeringSchema = new Schema(
     // last day still runs; without one it does not end. A run from before batches has neither.
     startsOn: { type: Date, default: null },
     endsOn: { type: Date, default: null },
+    // M23 (INS-06): the last day (YYYY-MM-DD, in India) its morning e-mail was asked for, so it goes once a day.
+    remindedOn: { type: String, default: null },
     facultyIds: { type: [Schema.Types.ObjectId], required: true },
     // M14 (ROL-04): teaching assistants, at most MAX_ASSISTANTS faculty accounts (SetOfferingAssistants).
     assistantIds: { type: [Schema.Types.ObjectId], default: [] },

@@ -150,8 +150,8 @@ In the question's modal, **Add a second language** opens the same text fields on
 
 ### J9 · Reminders
 
-1. 15 minutes before a class: in-app and push "Starts in 15 minutes: <class> (<batch>)".
-2. When a test opens: "Open now: <test> (<batch>) · closes Sun, 1:00 PM".
+1. 10 to 15 minutes before a class: in-app and push "Starts at 6:00 PM: <class> (<batch>)".
+2. When a test opens: "Open now, until 11 Jan 2027, 1:00 PM: <test> (<batch>)".
 3. At 7:00 AM IST on a day with a class or a test opening or closing in a batch: one e-mail "Today in JEE 2027 · Evening" listing them with times and links, and **Stop reminder e-mails from Sharma Classes**.
 4. The stop link opens a page with no sign-in: "Reminder e-mails from Sharma Classes are off." with **Turn them back on**. In-app reminders continue.
 
@@ -166,6 +166,7 @@ All collections below are tenant-owned (M19 plugin `tenantScoped`): `workspaceId
 | `title` | String | — | For a batch, the batch's name as typed ("JEE 2027 · Evening"), 2–160 characters (as long as a course's, which a first run carries), unique among the runs of one course, capitals aside (checked in `createRun` and `updateRun`, not by index, because University runs share titles across terms) |
 | `startsOn` | Date | null | The IST day the batch starts, stored as that day's midnight IST (`istDateToDate`); set by **New batch** and, where `batches` is on, by **New course** (today). A university's classes have none: their term has dates |
 | `endsOn` | Date | null | The IST day it ends (inclusive), ≥ `startsOn`; null means it does not end |
+| `remindedOn` | String | null | The last IST day (`YYYY-MM-DD`) its morning e-mail was asked for (§8.7), so it goes once a day |
 
 Indexes added: `{ courseId: 1, startsOn: -1, _id: -1 }` (a course's batches, newest first; the copy dropdown); `{ workspaceId: 1, startsOn: -1, _id: -1 }` (the batches page). The unique index counts only runs that name a term since M20, so a course may have any number of batches; "one open run per course" without `batches` is kept by M20's create path, which makes only one.
 
@@ -219,9 +220,11 @@ Indexes: `{ offeringId: 1, _id: -1 }` (the People page's latest); `{ expiresAt: 
 | Key | Gates |
 |---|---|
 | `batches` | The **Batches** menu item and page; more than one run per course; the batch dates; "Copy from another batch"; "Add students from another batch"; the batch scope picker on a membership; the word "Batch" (01 §6.4) |
-| `live` | Live reminders |
-| `tests` | Giving a test or a series to a batch, test reminders |
-| `core` | Bulk invites, the join link, the morning e-mail and its stop link |
+| `live` | Reminders of live classes, in the app and in the morning e-mail |
+| `assessments`, `tests` | Reminders of a course's tests, and of tests on their own; `tests` also gives a test or a series to a batch |
+| `core` | Bulk invites, the join link, the stop link of a reminder e-mail |
+
+The jobs of §8.7 are listed under `live`, `assessments` and `tests`: they run where one of the three is on, and leave out what belongs to one that is off.
 
 Without `batches`, a course keeps its one open run (M20); invites and reminders still work on that run. `requireModule('batches')` guards every function marked "batches" in §8.
 
@@ -417,15 +420,16 @@ A refund (M21) now tells the edge rooms, as leaving a batch does: whoever was re
 | Job | Queue | Payload | Id | Does |
 |---|---|---|---|---|
 | `runInvite` | compute | `{ workspaceId, inviteId, offeringId, source, rows: [{ row, person, userId? }] ≤ 10,000 }` | `invite-<inviteId>`; removed as soon as it ends, either way, as its rows name people | 500 rows at a time (`worker/jobs/run-invite.ts`). A row fails with its reason: "This account is closed.", "Teaches this batch.", "No student here has this ID.", "Is not a student here any more." The others, in one transaction with the group's number, the counts and the failures: accounts and memberships (`makeMembers`), `enrol`, the audit entry `enrollment.changed`. Then as if added by hand: an invitation by e-mail to who is new, a notice to who has an account. What refuses the group by now (ended, locked, full, past what is free) is the reason of its rows. A run of the job after a failure goes on with the groups not done; after the last try the group that still fails is written as failed and the others are added. At the end `finishedAt`, and `students.added` to whoever sent the list |
-| `runNotice` | mail | `{ workspaceId, offeringId, kind, title, href, refId, email?: { subject, lines } }` | `notice-<ws>-<offeringId>-<kind>-<refId>` | pages active enrolments 1,000 at a time; `notify()` each page; with `email`, one `mail/send` per member whose `reminderEmails` is true, id `mail-<kind>-<refId>-<studentId>` |
-| `liveReminder` | compute | `{ workspaceId, sessionId, startMs }` | `remind-live-<ws>-<sessionId>-<startMs>` | delayed to `startMs − 15 min` when scheduled or moved; if the class is still `scheduled` at `startMs`, queue `runNotice` kind `live.soon` |
-| `testReminder` | compute | `{ workspaceId, assessmentId, opensMs }` | `remind-test-<ws>-<assessmentId>-<opensMs>` | delayed to `opensAt` when published or moved; if still published with that `opensAt`, `runNotice` kind `test.open` |
-| `reminderDigest` (scheduler, `0 7 * * *` IST, one job per workspace with `live` or `assessments` on) | compute | `{ workspaceId, day }` | `digest-<ws>-<day>` | finds the day's scheduled classes and tests opening or closing that day (indexes `{ offeringId, scheduledStart }`, `{ status, closesAt }`, plus `{ offeringId, opensAt }` added by §5) grouped by run; one `runNotice` per run with `email` |
+| `reminderCheck` (scheduler, `*/5 * * * *`), `reminderDigest` (scheduler, `0 7 * * *` IST) | compute | the scheduler's own run: none; then `{ workspaceId, sessionIds, assessmentIds }` | `reminderCheck-<ws>-<five minutes>`, `reminderDigest-<ws>-<day>` | `worker/jobs/reminders.ts`. The scheduler's run reads the ids of what is due in every workspace, by the indexes of §5.10, and adds one job for each active workspace that has some. **The check** claims each class (`soonNotifiedAt`) and test (`openNotifiedAt`) that is still due and asks for its notices. **The digest** puts the day's classes and tests with the runs they are for (a test on its own: the runs it, or a published series that holds it, is given to), leaves out a test told the evening before, claims each open run for the day (`remindedOn`) and asks for its e-mail |
+| `liveSoon`, `testOpen` | mail (`fanout`) | `{ workspaceId, sessionId }`, `{ workspaceId, assessmentId }` | `live-soon-<sessionId>-<ms>`, `test-open-<assessmentId>-<ms>` | the notice in the app and on the phone, 500 people at a time: a run's active students; for a test on its own, everyone who can take it. "Starts at 6:00 PM: Kinematics (JEE 2027 · Evening)", "Open now, until 11 Jan 2027, 1:00 PM: Unit Test 3 (…)". Someone told since the claim is not told again |
+| `runDay` | mail (`fanout`) | `{ workspaceId, offeringId, day, items: [{ when, what, title, href }], after? }` | `run-day-<offeringId>-<day>`, then with `-<after>` | "Today in <run>" to 500 of the run's active students, `send` jobs `mail-day-<offeringId>-<day>-<userId>`; the job for the next 500 is added with them and so waits behind them: the queue never holds a whole batch's e-mails |
 | `releaseFiles` | compute | `{ workspaceId, keys ≤ 20 }` | `release-<ws>-<uuid>-<ms>` | §10.2: deletes what no lesson of the workspace holds; a video's packages go by M22's `media/deletePackage`, which asks the same (M22 §8) |
 | `seriesSummary` (M20b, changed) | compute | as M20b | `series-<seriesId>` | reads the students of the batches it is given to; streams the counted attempts; writes 1,000 rows at a time, so 50,000 students stay inside one job's memory |
 | `testStats` (M04b, changed) | compute | as M04b | `stats-<assessmentId>` | the same results for 50,000 answer sheets: it reads them 500 at a time from the highest total down, keeps of each question only who got it right and what was picked wrong (`itemAnalysis`), and writes the places 1,000 at a time |
 
-`worker/index.ts` registers `reminderDigest`. The worker's wrapper skips a job whose module is off (02 §11). `notify()` (`lib/data/notify.ts:6`, `KEEP_MS` 90 days) keeps `live.soon` and `test.open` for 7 days (§12.3).
+`worker/index.ts` schedules `reminderCheck` every five minutes and `reminderDigest` at 7:00. The worker's wrapper skips a job whose modules are all off (02 §11). `notify()` keeps `live.soon` and `test.open` for 7 days (§12.3).
+
+The marks: `updateSession` clears `soonNotifiedAt` when the start moves and `updateAssessmentSettings` clears `openNotifiedAt` when the opening does, so each is told again; publishing a test that is open already sets `openNotifiedAt`, as its students are told that it is published.
 
 ### 8.8 Error codes used
 
@@ -440,7 +444,7 @@ VALIDATION (input, limits, dates), FORBIDDEN (scoped person creating a batch), N
 
 ### 9.4 Mail — `lib/integrations/mail.ts`
 
-`sendMail` (`:6-29`) gains optional `headers` so reminder e-mails carry `List-Unsubscribe: <https://…/r/<token>>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058); nodemailer passes custom headers (read its v10 README before the change, 03 §1.2). `MailSend` gains `headers?: Record<string, string>` (≤ 4 entries).
+`MailSend` and `sendMail` take `unsubscribe`, a reminder's own stop address, and send it as `List-Unsubscribe: <…/api/reminders/<token>>` with `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058). RFC 8058 also asks that the message's signature covers both headers; that Amazon's does is not checked yet: read it in the first real one.
 
 ### 9.5 WhatsApp
 
@@ -517,7 +521,9 @@ Measured on the development laptop with its own database (T7): the standings of 
 | 10:00 | 10:59 | yes |
 | 10:00 | 11:00 | no |
 
-`dayItems(day, classes, tests)`: the classes that start on the IST day, and the tests that open or close on it, each with the times that fall on the day, in their order. Vector, day 2027-01-11: a class at 2027-01-11 18:00 IST → in; at 2027-01-12 00:10 IST → out; a test 2027-01-11 10:00 to 13:00 → in once, with both times; a test 2027-01-04 to 2027-01-11 23:59 → in with its closing; a test open from 2027-01-10 to 2027-01-12 → out. A test that opens that day and was told the evening before (M20b, TST-08) → out; one told last week that closes that day → in. The caller passes only scheduled classes and published tests. A run with no item sends no e-mail.
+The two e-mails that remind (the morning's, and M20b's of the evening before a test) go only to members whose `reminderEmails` is not off. What the app shows goes to everyone.
+
+`dayItems(day, classes, tests)`: the classes that start on the IST day, and the tests that open or close on it, each with the times that fall on the day, in their order. Vector, day 2027-01-11: a class at 2027-01-11 18:00 IST → in; at 2027-01-12 00:10 IST → out; a test 2027-01-11 10:00 to 13:00 → in once, with both times; a test 2027-01-04 to 2027-01-11 23:59 → in with its closing; a test open from 2027-01-10 to 2027-01-12 → out. A test that opens that day and was told the evening before (M20b, TST-08) → out; one told last week that closes that day → in. The caller passes only scheduled classes and published tests, and of those only what is still ahead at that moment: a class of 6:30 is not in the 7:00 e-mail, and a test that opened at 6:00 is in it only if it closes that day. A run with no item sends no e-mail.
 
 ### 10.7 The rows of a list — `lib/schemas/runs.ts`
 
@@ -539,7 +545,7 @@ Measured on the development laptop with its own database (T7): the standings of 
 - **Rate limits** (`lib/rate-limit.ts`): `invite-ws` (M19) counts new people invited.
 - **Spam through invites.** An invitation names a workspace a stranger chose; M19's `invite-ws` limit (Institute 10,000 a day) caps it, and the superadmin sees invite counts (M19 console).
 - **Personal data.** A CSV's rows live only in the job payloads (removed with completed jobs, `removeOnComplete`) and in up to 200 failure lines, kept on the invite document, which is deleted 90 days after it is made (TTL `expiresAt`, §5.4). Phone numbers are never taken from a CSV: an account's phone is its owner's (M19 §5.4).
-- **Stop link.** The reminder stop token is `sealData({ mid: membershipId, purpose: 'reminders' })` with no expiry (the RFC 8058 one-click link must keep working); it changes only that one membership's `reminderEmails`, never signs anyone in, and shows only the workspace's name.
+- **Stop link.** The token is `sealData({ purpose: 'reminders', workspaceId, membershipId })` with no expiry, as someone may press Unsubscribe in an old e-mail (`sealStop`, `openStop` in `lib/auth/tokens.ts`). It changes only that one membership's `reminderEmails`, never signs anyone in, and shows only the workspace's name. Only a `POST` to `/api/reminders/<token>`, or a button of the page, changes anything: mail filters open every link of an e-mail, so opening this one must not.
 - **Secrets.** None new.
 
 ## 12. Performance and cost
@@ -609,7 +615,7 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 - **Large runs:** with 20,000 enrolments, `listRoster` reads 25 rows; `tellStudents` no longer reads the roster in the action; finalize writes 20,000 rows in 20 transactions and, interrupted after 7, resumes without counting engagement twice.
 - **Tests for a batch:** given to batch B, its students may take it and those of another batch may not; leaving the batch before starting ends it; a series for two batches ranks both together, someone in both once; one by one (`assessmentAccess`) and all at once (`takersAmong`) give the same people (`batch-tests.test.ts`, `sittings.test.ts`).
 - **Two languages** (`two-languages.test.ts`, `pack.test.ts`, `sittings.test.ts`): the paper carries both, the key is one, and the marks are the same whichever was read; nothing in the second text, nor its order, tells an answer; the bank, a copy and a drawn paper keep it. That a question without one shows its first is the screen's (T12).
-- **Reminders:** a class moved after scheduling replaces its reminder job; the digest sends one e-mail per learner per batch with items and none to a learner whose `reminderEmails` is false; the stop token turns it off and on.
+- **Reminders** (`reminders.test.ts`): a class or a test is told once, and again after it moved; not one that was called off, closed, is no longer due, or of a module that is off; a suspended workspace reminds nobody, and no workspace is given another's. The morning e-mail goes once per learner per batch with items, past the first 500 too, and not to a learner whose `reminderEmails` is false. The link and the mailbox's own button turn it off without a session, and on again; opening it changes nothing.
 
 ### 15.3 End to end (Playwright)
 

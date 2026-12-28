@@ -7,9 +7,9 @@ import { env } from '@/lib/env';
 // (M20), a certificate check (TP-12), a meeting's personal link (M03c T4), a student's move to another e-mail (M19 T8),
 // an owner keeping their workspace (T9), the page a test at the edge is taken on (M20c), and, of M21, the marketplace,
 // the legal pages, the page that takes a payment (its address is a sealed link) and a workspace's pages that sell
-// (`c/`).
+// (`c/`), and of M23 the stop link of a reminder e-mail (`r/`).
 const OPEN =
-  /^\/(?:take|login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|explore|legal|pay|c|report|t|j|v|m)(?:\/|$)/;
+  /^\/(?:take|login|sign-in|signup|forgot-password|reset-password|not-a-member|hop|move|keep|explore|legal|pay|c|report|t|j|v|m|r)(?:\/|$)/;
 // The main site's alone: someone at a workspace's address who opens one goes to the main site.
 const MAIN_ONLY =
   /^\/(?:signup|forgot-password|reset-password|switch|platform|keep|explore|legal|pay|login\/code)(?:\/|$)/;

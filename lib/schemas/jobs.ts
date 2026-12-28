@@ -48,6 +48,8 @@ export const JOB_NAMES = {
     'courseCertificate',
     'accessNotice',
     'refundWorkspace',
+    'reminderCheck',
+    'reminderDigest',
   ],
 } as const;
 export type JobName = (typeof JOB_NAMES)[keyof typeof JOB_NAMES][number];
@@ -61,6 +63,8 @@ export const MailSend = z.object({
   calendar: z.object({ method: z.enum(['REQUEST', 'CANCEL']), content: z.string().min(1).max(20_000) }).optional(),
   // M19 T7b: the name a student's e-mail comes from: their workspace's, at our own address.
   fromName: z.string().min(1).max(120).optional(),
+  // M23 (INS-06): a reminder's own stop address, which the mailbox asks when someone presses its Unsubscribe.
+  unsubscribe: z.url().optional(),
 });
 export type MailSend = z.infer<typeof MailSend>;
 
@@ -84,6 +88,19 @@ export const MailJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('testChance'), assessmentId: objectId, chanceId: objectId }),
   // M20b (TST-08): the evening before a standalone test opens, to everyone who can take it.
   z.object({ kind: z.literal('testTomorrow'), assessmentId: objectId }),
+  // M23 (INS-06): a class about to start, to its run's students; a test that opened, to everyone who can take it.
+  z.object({ kind: z.literal('liveSoon'), sessionId: objectId }),
+  z.object({ kind: z.literal('testOpen'), assessmentId: objectId }),
+  // M23 (INS-06): the morning e-mail of a run's day, 500 students a job; `after` is the enrolment the last one ended with.
+  z.object({
+    kind: z.literal('runDay'),
+    offeringId: objectId,
+    day: z.iso.date(),
+    items: z
+      .array(z.object({ when: z.string().max(60), what: z.string().max(60), title: z.string(), href: z.string() }))
+      .min(1),
+    after: objectId.optional(),
+  }),
   // M03c T4: a meeting's invitation (or its cancellation) to the people named; `cancelTo` are people taken off it,
   // whose address the meeting no longer holds. T14: `changed` says the meeting itself changed (people only added get
   // a plain invitation); `resentAt` makes a host's "Send again" a new email rather than a repeat of the last.
@@ -238,6 +255,13 @@ export type RefundWorkspaceJob = z.infer<typeof RefundWorkspaceJob>;
 // `compute/accessNotice` (M21, STO-16): each morning, tells whoever's paid access closes within a week, once.
 export const AccessNoticeJob = z.object({});
 export type AccessNoticeJob = z.infer<typeof AccessNoticeJob>;
+// `compute/reminderCheck`, every five minutes, and `compute/reminderDigest`, each morning (M23, INS-06): what their own
+// run, in no workspace, found due in this one.
+export const ReminderJob = z.object({
+  sessionIds: z.array(objectId).default([]),
+  assessmentIds: z.array(objectId).default([]),
+});
+export type ReminderJob = z.infer<typeof ReminderJob>;
 // `compute/storeInvoice` (M21, STO-06): numbers and draws the tax invoice of a sale, or the credit note of its refund,
 // and sends the buyer its e-mail.
 export const StoreInvoiceJob = z.object({ orderId: objectId, kind: z.enum(INVOICE_KINDS) });

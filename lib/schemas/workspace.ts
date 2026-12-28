@@ -169,6 +169,8 @@ export const SuspendInput = z.object({
   complaintId: optionalId,
 });
 export const AskTransferInput = z.object({ workspaceId: objectId, email: Email, reason });
+// M23 (INS-06): the page behind the stop link of a reminder e-mail.
+export const ReminderEmailsInput = z.object({ token: z.string().min(1).max(2_000), on: z.stringbool() });
 export const KeepWorkspaceInput = z.object({ token: z.string().min(1).max(2_000) });
 export const TransferOwnershipInput = z.object({
   memberId: objectId,

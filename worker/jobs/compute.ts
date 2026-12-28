@@ -99,6 +99,7 @@ import {
   PackPaperJob,
   TakenOutJob,
   RemarkJob,
+  ReminderJob,
   SeriesSummaryJob,
   TestStatsJob,
   CourseCertificateJob,
@@ -133,6 +134,7 @@ import { runInvite } from '@/worker/jobs/run-invite';
 import { packPaper } from '@/worker/jobs/pack-paper';
 import { takenOut } from '@/worker/jobs/taken-out';
 import { remark } from '@/worker/jobs/remark';
+import { findReminders, reminderCheck, reminderDigest } from '@/worker/jobs/reminders';
 import { seriesSummary } from '@/worker/jobs/series-summary';
 import { makeTestFile } from '@/worker/jobs/test-files';
 
@@ -1048,6 +1050,10 @@ async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   if (job.name === 'storeSweep' && !jobWorkspace(job.data)) return storeSweepAll(new Date());
   // M21: the morning's notice of access that ends visits only the workspaces where some does.
   if (job.name === 'accessNotice' && !jobWorkspace(job.data)) return accessNoticeAll(new Date());
+  // M23: reminders visit only the workspaces where something is due.
+  if ((job.name === 'reminderCheck' || job.name === 'reminderDigest') && !jobWorkspace(job.data)) {
+    return findReminders(job.name, new Date());
+  }
   return runInWorkspace(job.name, job.data, () => runIn(job));
 }
 
@@ -1078,6 +1084,8 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
     AccessNoticeJob.parse(job.data);
     return accessNotice(new Date());
   }
+  if (job.name === 'reminderCheck') return reminderCheck(ReminderJob.parse(job.data), new Date());
+  if (job.name === 'reminderDigest') return reminderDigest(ReminderJob.parse(job.data), new Date());
   if (job.name === 'refundWorkspace') return refundWorkspace(RefundWorkspaceJob.parse(job.data), new Date());
   if (job.name === 'courseCompletion') {
     const finished = await recomputeCompletion(CourseCompletionJob.parse(job.data).offeringId, new Date());

@@ -3,7 +3,11 @@ import { db } from '@/lib/db';
 import { Notification, type NotificationKind } from '@/lib/models/notification';
 import { mailQueue } from '@/lib/queue';
 
-const KEEP_MS = 90 * 86_400_000;
+const DAY_MS = 86_400_000;
+const KEEP_DAYS = 90;
+// M23: a reminder is of no use once its class or test is over, and a big batch gets two a day.
+const KEEP_REMINDER_DAYS = 7;
+const REMINDERS: ReadonlySet<NotificationKind> = new Set(['live.soon', 'test.open']);
 const MINUTE = 60_000;
 const INVITE_CHUNK = 500;
 
@@ -15,7 +19,8 @@ export async function notify(
 ) {
   const unique = [...new Set(userIds)];
   await db();
-  const expiresAt = new Date(Date.now() + KEEP_MS);
+  const days = REMINDERS.has(input.kind) ? KEEP_REMINDER_DAYS : KEEP_DAYS;
+  const expiresAt = new Date(Date.now() + days * DAY_MS);
   for (let start = 0; start < unique.length; start += 1_000) {
     await Notification.insertMany(
       unique.slice(start, start + 1_000).map((userId) => ({ userId, ...input, expiresAt })),
