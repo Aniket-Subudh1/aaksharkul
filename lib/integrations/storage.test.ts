@@ -1,7 +1,8 @@
-import { S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const extra: { S3_ARCHIVE_CLASS?: string } = {};
+const extra: { S3_ARCHIVE_CLASS?: string; S3_FORCE_PATH_STYLE?: boolean } = {};
 vi.mock('@/lib/env', () => ({
   env: () => ({
     S3_REGION: 'us-east-1',
@@ -65,6 +66,29 @@ describe('presignMany', () => {
     expect(signatures[0]).toMatch(/^[\da-f]{64}$/);
     expect(signatures[0]).not.toBe(signatures[1]);
     expect(await presignMany([])).toEqual([]);
+  });
+
+  // One of the links is signed by the library and the rest by us: a store must not be able to tell.
+  it.each([true, false])('writes each link as the library would, the bucket in the path: %s', async (inPath) => {
+    vi.useFakeTimers({ now: new Date('2026-12-28T23:59:30Z'), toFake: ['Date'] });
+    const key = 'w/lesson-video/o/u/a-hls-v1/480p-599.m4s';
+    const store = new S3Client({
+      region: 'us-east-1',
+      endpoint: 'http://storage.test',
+      forcePathStyle: inPath,
+      credentials: { accessKeyId: 'key', secretAccessKey: 'secret' },
+    });
+    const theirs = new URL(
+      await getSignedUrl(store, new GetObjectCommand({ Bucket: 'lms', Key: key }), { expiresIn: 5392 }),
+    );
+    vi.resetModules();
+    extra.S3_FORCE_PATH_STYLE = inPath;
+    const fresh = await import('./storage');
+    const ours = new URL((await fresh.presignMany([{ key, expiresIn: 5392 }]))[0]);
+    delete extra.S3_FORCE_PATH_STYLE;
+    vi.useRealTimers();
+    expect(ours.origin + ours.pathname).toBe(theirs.origin + theirs.pathname);
+    expect(Object.fromEntries(ours.searchParams)).toEqual(Object.fromEntries(theirs.searchParams));
   });
 });
 

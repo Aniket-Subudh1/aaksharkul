@@ -104,7 +104,7 @@ Run in a scratch folder against the installed packages. Nothing in the repositor
 | Segments | `EXTINF:6.000000` each and the remainder last (61.5 s → ten of 6 s and one of 1.5 s) |
 | One poster call with `-vf showinfo,scale=640:-2` | Prints the display size after rotation (`s:1080x1920` for a phone video with a 90° rotation flag) and the input's streams (whether there is audio) |
 | `fps=fps='min(source_fps,30)'` | 60 fps in → 30 fps out; 15 fps stays 15 |
-| Presigning 600 segment URLs | `getSignedUrl`: 44 ms (73 µs a URL). `S3RequestPresigner` built from the client's config: **10 ms (17 µs a URL)**. An HMAC token: 0.6 ms. One presigned URL is 526 characters |
+| Presigning 600 segment URLs | `getSignedUrl`: 44 ms (73 µs a URL). `S3RequestPresigner` built from the client's config: **10 ms (17 µs a URL)**. An HMAC token: 0.6 ms. As built since T11 (§9.1): **1.1 ms**. One presigned URL is 526 characters |
 
 ## 3. Scope
 
@@ -443,7 +443,7 @@ At 10,000 viewers that is about 10,000 ÷ 600 s ≈ **17 web requests a second**
 
 | Function | Interface | Vendor calls | How it was checked |
 |---|---|---|---|
-| `presignMany(items)` | `(items: { key: string; expiresIn: number }[]) => Promise<string[]>` | `new S3RequestPresigner({ ...s3().config })`, built once; `presign({ method: 'GET', protocol, hostname, path, headers: { host }, query: {} }, { expiresIn })` per key; the URL is `protocol//hostname + path + '?' + new URLSearchParams(query)` | Types in `node_modules/@aws-sdk/s3-request-presigner/dist-types/presigner.d.ts`; README "spread the configuration of an existing s3 client"; measured 17 µs a URL (§2.3). The hostname and path follow the client's endpoint and `S3_FORCE_PATH_STYLE` (virtual host on R2, path style on RustFS): The address is taken from one link `getSignedUrl` makes, so there is no rule for each store. Proved on R2 and on a local store on 28 Dec 2026 |
+| `presignMany(items)` | `(items: { key: string; expiresIn: number }[]) => Promise<string[]>` | One `getSignedUrl` for a file that need not exist. Every other link repeats that signature (AWS Signature Version 4: the same key of the day, the same query) with its own path and `X-Amz-Expires` | `storage.test.ts` holds each link equal to the library's own for the same moment, with the bucket in the path and in the name. The library signing all 600 was two thirds of what a start cost, and the load test failed on it (T11) |
 | `archiveOriginal(key)` | `(key: string) => Promise<void>` | `CopyObjectCommand({ Bucket, Key: key, CopySource: <bucket>/<key>, StorageClass: 'STANDARD_IA', MetadataDirective: 'COPY' })` | R2's storage-class page: "CopyObject: set the `x-amz-storage-class` header to `STANDARD_IA`" (fetched 16 Dec 2026); `STANDARD_IA` exists in the installed `@aws-sdk/client-s3` enums. Proved on R2 on 28 Dec 2026 (`HeadObject` answers `STANDARD_IA`, and the links made before still open it). A local store refused the class (`InvalidStorageClass`), so the class is a setting, `S3_ARCHIVE_CLASS`, and without it nothing is moved |
 | `presignDownload`, `downloadToFile`, `uploadFromFile`, `deleteObjects` | unchanged | | |
 
@@ -455,7 +455,7 @@ Counted per learner-hour at 6-second segments with audio in each segment: 600 se
 
 | Option | How | Cost per learner-hour | Other cost | Verdict |
 |---|---|---|---|---|
-| **(a) The app signs every segment** | Our route builds the media playlist from MongoDB and presigns each URI against R2's S3 endpoint | R2 Class B: 600 × $0.36/M = **$0.000216**. Web CPU: about 10 ms for a one-hour rung (600 × 17 µs), about 3 loads an hour, so ~30 ms | A one-hour media playlist is about 330 KB of text (600 × ~550 characters) before compression, under 0.3 % of an hour at 240p (0.11 GB) | **Chosen**, and again on 28 Dec 2026: R2's S3 address answered the owner's Airtel line from Kolkata in 7 ms. No new vendor or deployable, nothing on the CDN |
+| **(a) The app signs every segment** | Our route builds the media playlist from MongoDB and presigns each URI against R2's S3 endpoint | R2 Class B: 600 × $0.36/M = **$0.000216**. Web CPU: about 1 ms to sign a one-hour rung (10 ms before T11), about 3 loads an hour | A one-hour media playlist is about 330 KB of text (600 × ~550 characters) before compression, under 0.3 % of an hour at 240p (0.11 GB) | **Chosen**, and again on 28 Dec 2026: R2's S3 address answered the owner's Airtel line from Kolkata in 7 ms. No new vendor or deployable, nothing on the CDN |
 | (b) Token checked at the edge | A Cloudflare Worker bound to the bucket checks an HMAC token per path prefix, so one token covers a rung | Workers: 600 × $0.30/M = $0.00018 beyond the 10 M included, **plus** R2 reads ($0.000216, the Workers page does not say whether binding reads are billed as R2 operations; R2's page bills operations) | $5 a month minimum; "requests served from the Worker's cache are billed at the same per-request rate" (Workers pricing, fetched); `wrangler` is in the stack since M20c | No: same reads, more parts, and from an Airtel line through Marseille (164 ms) |
 | (c) WAF HMAC on an R2 custom domain | A public custom domain on the bucket; a firewall rule `is_timed_hmac_valid_v0` checks a token per path or fixed-length prefix | Cache hits cost no R2 read; HMAC 1 µs a URL (measured) | Needs the Pro plan or above ("requires a Cloudflare Pro, Business, or Enterprise plan", fetched; the plan's price was not fetched). Presigned URLs "cannot be used with custom domains" (R2 docs). Video through the CDN: the CDN terms (updated 14 Dec 2026) allow it with paid services "e.g., the Developer Platform, Images, and Stream", and R2 is listed under the Developer Platform terms, but Cloudflare's video-delivery page names only Stream and Stream Delivery and warns of redirects. Not settled | Later, if reads dominate the bill (Q9), and once our domain is reached from India as R2's address is |
 | (d) Long-lived links or unguessable public paths | Presign for days; or a public bucket with random prefixes | $0.000216 | — | No: the links do not expire (VID-03) |
@@ -677,7 +677,7 @@ Capture blocking needs native apps (Android `FLAG_SECURE` with hardware DRM, iOS
 | Request | Database | Redis | Other |
 |---|---|---|---|
 | Master playlist | the viewer (as every request); `offeringAccess` (≤ 3 reads, memoized); lesson (1, `_id`); package (1, unique index); settings (cached) | learner: 1 pipeline of about 8 commands | none |
-| Media playlist | account check (M19, live); `offeringAccess`; lesson; package | 1 `EXISTS` | presign N pieces: about 10 ms for 600 (§2.3) |
+| Media playlist | account check (M19, live); `offeringAccess`; lesson; package | 1 `EXISTS` | presign N pieces: about 1 ms for 600 (§2.3) |
 | Beacon with `playbackId` | as today (`beacon/route.ts:96-100`), plus settings (cached) | 1–3 commands | none |
 | Sweep, per workspace | the setting; 1 read of at most 20 lessons on `{ workspaceId, kind, 'stream.status', 'stream.ladder' }` | queue writes | hourly |
 
@@ -700,9 +700,9 @@ Writing a package once: 4 init files + 2,400 pieces + 1 poster = 2,405 `PutObjec
 
 - **R2 reads:** 600 an hour × $0.36 / 1,000,000 = **$0.000216 a learner-hour**. With the research's 6 hours a month: 3,600 reads, **$0.0013 a learner-month**. The note's 620 reads an hour counted about 20 playlist reads that here come from MongoDB. At a million learners: 3.6 billion reads × $0.36 / 1,000,000 = **$1,296 a month** (note: $1,339).
 - **Egress:** none on R2.
-- **Web CPU:** a master (about 1 ms) and about three media playlists (10 ms each for a one-hour rung, measured on the development Mac; a server core may be slower) make about 31 ms a learner-hour. A million learners × 6 hours = 6 million learner-hours × 31 ms = 186,000 CPU-seconds a month, or 0.07 of one core over the month's 2,592,000 seconds (about 0.7 core at a peak of ten times the average).
+- **Web CPU,** measured in T11 on the development Mac, the whole request each time (a server's core is slower): a start, its master and one media playlist of an hour, 6.3 ms; "still playing" 1.4 ms; a save of progress 4.6 ms. A learner-hour of one start, two more playlists, 120 beats and 30 saves is about 0.32 s, of which the beats and the saves are nine tenths; before M22 the 120 saves of an hour alone took 0.55 s. A million learners × 6 hours × 0.32 s = 1.9 million CPU-seconds a month, 0.7 of one core over the month's 2,592,000 seconds and about 7 cores at a peak of ten times the average.
 - **Redis:** about 370 commands a learner-hour (one start, 120 beacons); a playing learner holds about 200 bytes.
-- **A live broadcast (M23, §8.7), for comparison:** every viewer reads the 5-segment playlist every 2 s and one 2-second segment every 2 s: 1,800 + 1,800 = 3,600 R2 reads an hour × $0.36 / 1,000,000 = $0.0013 a viewer-hour. Link batches add about 6 web requests a viewer-hour (one per 10 minutes); signing 300 links is about 5 ms (300 × 17 µs). The same window through M22's routes would be 1,800 web requests and 1,800 signed playlists a viewer-hour, which §8.7 avoids.
+- **A live broadcast (M23, §8.7), for comparison:** every viewer reads the 5-segment playlist every 2 s and one 2-second segment every 2 s: 1,800 + 1,800 = 3,600 R2 reads an hour × $0.36 / 1,000,000 = $0.0013 a viewer-hour. Link batches add about 6 web requests a viewer-hour (one per 10 minutes); signing 300 links is about 0.6 ms (T11). The same window through M22's routes would be 1,800 web requests and 1,800 signed playlists a viewer-hour, which §8.7 avoids.
 - **The learner's data** (§10.2): ₹0.8 an hour at 240p, ₹2.1 at 480p, ₹4.4 at 720p, plus about 1 MB of playlists an hour (three loads of 330 KB before compression), under 1 % of an hour at 240p.
 
 ### 12.4 The worker
@@ -724,7 +724,7 @@ The size of what comes out: 5.3 MB for two minutes of a hard synthetic clip, 3.4
 
 ### 12.5 Load test
 
-`tests/load/video.js` (k6): learners each fetch a master playlist, one media playlist of a one-hour video (600 pieces) and send a beacon with `playbackId` every 30 s; the master and media requests at `RATE` a second for 10 minutes. Passes with p95 under 800 ms and errors under 0.5 % at the target of `02-ARCHITECTURE.md` §15.2, beside `pages.js`.
+`tests/load/video.js` (k6), on the load database (`scripts/seed-load.ts` gives every class one video of an hour): 3,000 students of many workspaces start videos, each start a master and one media playlist of 600 pieces, `RATE` lists a second for 10 minutes (300 by default), while 3,000 players say every 30 s that they still play. Passes with p95 under 800 ms for each kind of request, and errors under 0.5 %, at the target of `02-ARCHITECTURE.md` §15.2.
 
 ## 13. Migration and rollout
 
@@ -799,13 +799,13 @@ Storage is mocked as in `media-worker.test.ts:14-26`, with `presignMany` returni
 
 ### 15.3 End to end (`tests/e2e/video.spec.ts`)
 
-1. A teacher adds the 720p fixture; the row shows "Preparing…", then the Video section "Ready to stream in 4 qualities, up to 720p." (720p is on in the seed's workspace)
+1. A teacher adds the 720p fixture; the row shows "Preparing…", then the Video section "Ready to stream in 4 qualities, up to 720p." (720p is turned on by step 7, which runs first; the last test puts both settings back)
 2. A student plays it: the video element's `currentTime` advances; the watermark shows the student's name and e-mail (the seed has no phone) and has moved after 11 s; the gear's Quality lists Auto, 720p, 480p, 360p, 240p with their data hints; choosing 240p switches (`video.videoHeight === 240` within 15 s).
 3. At 360×800 (phone): the player starts at 240p; the player and its bar are inside the viewport.
 4. Full screen keeps the watermark inside the fullscreen element.
 5. With "Devices at once" 1, a second browser context of the same student plays; within 35 s the first shows "Playing on another device" and its "Watch here" resumes it and stops the second.
-6. The page's network log has no request for an `.mp4`.
-7. Settings: the Video section is read-only; "Edit" opens "Edit video settings"; 7 shows "Use 1 to 5 devices."; 1 saves and shows "1 device"; ticking 720p saves and shows "On".
+6. The page's network log has no request for an `.mp4` but the pieces' own `init_<n>.mp4`, which holds no picture.
+7. Settings: the Video section is read-only; "Edit" opens its window; 7 shows "Write a number from 1 to 5."; 1 saves and shows "1 device"; ticking 720p saves and shows "On".
 8. `04-UX.md` §5 checks on the lesson page and the settings page at 1366×768 and 360×800 (no enabled field outside the modal; the modal does not scroll; Esc closes it and focus returns to "Edit").
 
 ### 15.4 Load

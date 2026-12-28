@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash, createHmac, createSecretKey } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
@@ -11,7 +12,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
-import { getSignedUrl, S3RequestPresigner } from '@aws-sdk/s3-request-presigner';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { log } from '@/lib/log';
@@ -111,35 +112,35 @@ export async function presignDownload(key: string, fileName: string): Promise<st
   }
 }
 
-let signer: { presigner: S3RequestPresigner; at: URL } | undefined;
-
-// M22 (VID-03): links to the many pieces of a video, each with its own life in seconds. `presignDownload` works out the
-// address and the rules of a request every time; here that is asked once, for a file that need not exist, and only the
-// signing is repeated. The keys are ours, made of characters an address may hold.
+// M22 (VID-03): links to the many pieces of a video, each with its own life in seconds. The library works out the whole
+// request again for every link, which for an hour's 600 pieces is most of what starting a video costs. So it signs one,
+// and the rest repeat its signature (AWS Signature Version 4) with their own path and life. The keys are ours, made of
+// characters an address may hold as they are.
 export async function presignMany(items: { key: string; expiresIn: number }[]): Promise<string[]> {
   try {
-    signer ??= {
-      presigner: new S3RequestPresigner({ ...s3().config }),
-      at: new URL(await getSignedUrl(s3(), new GetObjectCommand({ Bucket: env().S3_BUCKET, Key: '_' }))),
-    };
-    const { presigner, at } = signer;
-    const folder = at.pathname.slice(0, -1);
-    return await Promise.all(
-      items.map(async ({ key, expiresIn }) => {
-        const { path, query } = await presigner.presign(
-          {
-            method: 'GET',
-            protocol: at.protocol,
-            hostname: at.hostname,
-            path: folder + key,
-            headers: { host: at.host },
-            query: {},
-          },
-          { expiresIn },
-        );
-        return `${at.origin}${path}?${new URLSearchParams(Object.entries(query ?? {}).map(([k, v]) => [k, String(v)]))}`;
-      }),
+    const signed = new URL(await getSignedUrl(s3(), new GetObjectCommand({ Bucket: env().S3_BUCKET, Key: '_' })));
+    const folder = signed.pathname.slice(0, -1);
+    const { searchParams: query } = signed;
+    query.delete('X-Amz-Signature');
+    query.set('X-Amz-Expires', '?');
+    query.sort();
+    const [before, after] = query.toString().split('%3F');
+    const [, ...scope] = query.get('X-Amz-Credential')?.split('/') ?? [];
+    const head = `AWS4-HMAC-SHA256\n${query.get('X-Amz-Date')}\n${scope.join('/')}\n`;
+    const key = createSecretKey(
+      scope.reduce<Buffer>(
+        (secret, part) => createHmac('sha256', secret).update(part).digest(),
+        Buffer.from(`AWS4${env().S3_SECRET_ACCESS_KEY}`),
+      ),
     );
+    return items.map(({ key: name, expiresIn }) => {
+      const path = folder + name;
+      const asked = `${before}${expiresIn}${after}`;
+      const request = `GET\n${path}\n${asked}\nhost:${signed.host}\n\nhost\nUNSIGNED-PAYLOAD`;
+      const digest = createHash('sha256').update(request).digest('hex');
+      const signature = createHmac('sha256', key).update(head).update(digest).digest('hex');
+      return `${signed.origin}${path}?${asked}&X-Amz-Signature=${signature}`;
+    });
   } catch (error) {
     integrationFailure('presignMany', { count: items.length }, error);
   }

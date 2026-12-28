@@ -442,6 +442,7 @@ test('a teacher changes a setting, their logo, their colour and their address on
     'Workspace',
     'Your brand',
     'Lessons',
+    'Video',
     'Background work that failed',
     'Activity log',
   ]);
@@ -644,7 +645,9 @@ test('a question under a lesson, a notice to a group, and the course and a test 
   const quiz = (await teacher.locator('main a[href*="/assessments/"]').first().getAttribute('href')) ?? '';
   const paper = quiz.replace(/\/edit$/, '');
   await teacher.goto(`${paper}/grade`);
-  const before = await teacher.locator('main tbody tr').count();
+  const rows = teacher.locator('main tbody tr');
+  await expect(rows.first()).toBeVisible();
+  const before = await rows.count();
   await teacher.goto(`${paper}/preview`);
   await expect(teacher.getByText('You are seeing this as a student. Nothing you do here is kept.')).toBeVisible();
   await teacher.getByRole('button', { name: 'Submit' }).click();
@@ -654,7 +657,7 @@ test('a question under a lesson, a notice to a group, and the course and a test 
     teacher.getByRole('heading', { name: /^Your answers were not kept\. They would have got/ }),
   ).toBeVisible();
   await teacher.goto(`${paper}/grade`);
-  await expect(teacher.locator('main tbody tr')).toHaveCount(before);
+  await expect(rows).toHaveCount(before);
 });
 
 // J8 (§4.12): with Outcomes off a University workspace shows no Outcomes tab and its address is not found; on again,

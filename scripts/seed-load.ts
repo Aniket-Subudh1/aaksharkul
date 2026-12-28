@@ -30,6 +30,7 @@ import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { Term } from '@/lib/models/term';
 import { User } from '@/lib/models/user';
+import { VideoPackage } from '@/lib/models/video-package';
 import { Workspace } from '@/lib/models/workspace';
 import { BRAND } from '@/lib/schemas/common';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
@@ -52,6 +53,9 @@ import { packPaper } from '@/worker/jobs/pack-paper';
 // M21 T21 (§12.6): `--store` puts ten courses on sale in each of the 200 teachers' workspaces, each with eight lessons
 // and three reviews, opens the store (the platform's settings; the gateway's keys are the server's), and writes their
 // addresses to tests/load/.store.json for tests/load/store.js.
+//
+// M22 (§12.5): the lessons of a class play one video of an hour, whose lists are there for tests/load/video.js; its
+// pieces are not in any storage, and nothing asks for them.
 const { values } = parseArgs({
   options: {
     sessions: { type: 'string' },
@@ -74,6 +78,8 @@ const SHAPE: { kind: WorkspaceKind; count: number; students: number }[] = [
 const PER_STUDENT = 5;
 const CLASS_SIZE = 500;
 const LESSONS = 8;
+const LESSON_SEC = 3_600;
+const QUALITIES = [240, 360, 480];
 const CLASSES_HELD = 4;
 const ENGAGED_DAYS = 14;
 const AUDIT_PER_STUDENT = 6;
@@ -110,6 +116,19 @@ async function insert(model: Target, workspaceId: Types.ObjectId | null, total: 
 const now = new Date();
 const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000);
 const later = new Date(now.getTime() + 90 * 86_400_000);
+// The lists of an hour-long video, as the video tool writes them: 600 pieces of 6 seconds in each quality.
+const videoLists = {
+  master: `#EXTM3U\n#EXT-X-VERSION:7\n${QUALITIES.map((h) => `#EXT-X-STREAM-INF:BANDWIDTH=${h * 1_500}\n${h}p.m3u8\n`).join('')}`,
+  rungs: QUALITIES.map((h, i) => ({
+    name: `${h}p`,
+    text: [
+      ...['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-TARGETDURATION:6', '#EXT-X-PLAYLIST-TYPE:VOD'],
+      `#EXT-X-MAP:URI="init_${i}.mp4"`,
+      ...Array.from({ length: LESSON_SEC / 6 }, (_, n) => `#EXTINF:6.000000,\n${h}p-${n}.m4s`),
+      ...['#EXT-X-ENDLIST', ''],
+    ].join('\n'),
+  })),
+};
 const ids = (n: number) => Array.from({ length: n }, () => new Types.ObjectId());
 
 // One workspace: its owner (who teaches every class), a programme, a term, a course, the classes and their students.
@@ -181,11 +200,21 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
         title: `Lesson ${(i % LESSONS) + 1}`,
         published: true,
         preview: false,
-        durationSec: 600,
+        fileKey: `${id}/lesson-video/load/${c}.mp4`,
+        stream: { ladder: 'v1', status: 'ready', heights: QUALITIES },
+        durationSec: LESSON_SEC,
         createdAt: now,
         updatedAt: now,
       };
     });
+    await insert(VideoPackage, workspaceId, classCount, (c) => ({
+      fileKey: `${id}/lesson-video/load/${c}.mp4`,
+      ladder: 'v1',
+      prefix: `${id}/lesson-video/load/${c}-hls-v1/`,
+      ...videoLists,
+      bytes: 200_000_000,
+      createdAt: now,
+    }));
 
     const studentIds = ids(students);
     await insert(User, null, students, (i) => ({
@@ -239,7 +268,7 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
         lessonId: lessonIds[c]?.[j % 4],
         offeringId: classIds[c],
         studentId: studentIds[Math.floor(j / (PER_STUDENT * 4))],
-        watchedSec: done ? 600 : 240,
+        watchedSec: LESSON_SEC * (done ? 1 : 0.4),
         progressPct: done ? 100 : 40,
         completedAt: done ? daysAgo(j % 20) : null,
         lastBeaconAt: daysAgo(j % 20),
@@ -347,7 +376,11 @@ if (SESSIONS > 0) {
         { studentId: { $in: members.map((m) => m.userId) }, status: 'active' },
         { studentId: 1, offeringId: 1 },
       ).lean();
-      return { members, enrolments };
+      const lessons = await Lesson.find(
+        { offeringId: { $in: enrolments.map((e) => e.offeringId) }, order: 0 },
+        { offeringId: 1 },
+      ).lean();
+      return { members, enrolments, lessons };
     });
     const accounts = await User.find(
       { _id: { $in: found.members.map((m) => m.userId) } },
@@ -355,13 +388,18 @@ if (SESSIONS > 0) {
     ).lean();
     const host = `${place.slug}.${new URL(env().APP_URL).hostname}`;
     for (const account of accounts) {
+      const offeringIds = found.enrolments
+        .filter((e) => e.studentId.equals(account._id))
+        .map((e) => String(e.offeringId));
+      const lesson = found.lessons.find((l) => String(l.offeringId) === offeringIds[0]);
       sessions.push({
         host,
         cookie: await sealData(
           { uid: String(account._id), sv: account.sessionVersion, h: host, at: Date.now() },
           { password: env().SESSION_PASSWORD, ttl: ADDRESS_SESSION_SEC },
         ),
-        offeringIds: found.enrolments.filter((e) => e.studentId.equals(account._id)).map((e) => String(e.offeringId)),
+        offeringIds,
+        lessonId: String(lesson?._id),
       });
     }
     if (sessions.length >= SESSIONS) break;
