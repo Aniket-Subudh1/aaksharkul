@@ -335,29 +335,22 @@ M21 owns the page and its large preview modal (address `?preview=<lessonId>`, UX
 
 | Function | Input | Output | Access and errors | Notes |
 |---|---|---|---|---|
-| `getLesson(offeringId, lessonId)` (changed) | ids | `LessonDetail` without `lowKey`/`transcode`, with `stream: { status, heights } \| null` and, for `learn`, `watermark: string` | unchanged (`offeringAccess`; learners see published lessons) | For `learn` it reads the account's `phone` (M19's `users.phone`) beside the lesson; `watermarkText` (§10.5) |
+| `getLesson(offeringId, lessonId)` (changed) | ids | `LessonDetail` without `lowKey`/`transcode`, with `stream: { status, heights } \| null` and `watermark: string \| null` (a learner's video only) | unchanged (`contentAccess`; learners see published lessons) | |
 | `getContent` / `readLessonTree` (changed) | ids | `transcode` replaced by `stream` status | unchanged | The cached tree projects `stream.status` |
-| `getPlayback(viewer \| null, lessonId)` | `lessonId` (`objectId`) | `{ workspaceId, lessonId, offeringId, who: 'learner' \| 'staff' \| 'preview', fileKey, version, heights, durationSec, devicesAtOnce: number \| null, watermark: string \| null }` | In the viewer's workspace: `teach`/`assist`/`oversee` → `staff`; `learn` and published → `learner`. Otherwise, signed in or not, M21's `previewFor(lessonId)` (published, `preview: true`, the run of a published listing of an active workspace; it finds the workspace as M21's public reads do) → `preview`, read inside `withWorkspace` of that workspace. Otherwise `notFound()`. Also `notFound()` when `stream.status` is not `ready` | `devicesAtOnce` from `getSettings('video')` for learners only. Reads: lesson (projection), `offeringAccess` (memoized), settings (cached), phone (learners only) |
-| `registerPlayback(userId, playbackId, limit, now)` | UUID, 1–5, `Date` | `'ok' \| 'stopped'` | none (callers checked access); workspace from scope | Redis: `vp:stop` check; `ZADD NX`; `SET vp:hb PX 90000`; read the set and its heartbeats in one pipeline; `playbacksToStop` (§10.4); `ZREM` and `SET vp:stop … PX 43200000` for the stopped; `EXPIRE` the set 12 h |
-| `touchPlayback(userId, playbackId, limit, now)` | as above | `'ok' \| 'stopped'` | none | Stopped → `'stopped'`; not a member any more (it lapsed while paused) → `registerPlayback` (a resumed device counts as the newest); else renew `vp:hb` |
-| `playbackStopped(playbackId)` | UUID | boolean | none | `EXISTS vp:stop:<id>` |
-| `packageFor(fileKey, version)` | key, number | `{ master, rungs, prefix }` or null | none; called after `getPlayback` | One read by the unique index |
-
-`registerPlayback` and `touchPlayback` take the workspace from the scope (M19 `lib/tenancy.ts`) for their key. Redis keys follow `02-ARCHITECTURE.md` §7.6: what leaves a request carries the workspace.
+| `getPlayback(viewer \| null, lessonId)` | id | `{ workspaceId, as: 'learner' \| 'staff' \| 'preview', fileKey, ladder, heights }` or null | In the viewer's workspace, by their part in the course (`contentRole`, the rule behind `contentAccess`, which answers null instead of "not found"): anyone who teaches, runs, builds or oversees it → `staff`; `learn`, published, not hidden by the platform and their paid access not over → `learner`. Otherwise, signed in or not, `previewFor(lessonId)` (M21) → `preview`. Null too while `stream.status` is not `ready` | Asked for every list a player loads |
+| `playlistOf(playback, name)` | the playback's workspace, file and ladder; `master` or `240p` … | `{ prefix, text }` or null | none; after `getPlayback` | One read by the unique index, of that list alone |
+| `watermarkOf(viewer)` | the viewer | the text (§10.5) | the viewer's own account | The number is shown to its owner alone, so it does not wait for `phoneShared` |
+| `startPlayback(workspaceId, userId, playbackId)` | ids, a UUID | `'ok' \| 'stopped'` | after `getPlayback`, for a learner | The limit is the workspace's `video` setting. Three trips to the server's own Redis: whether it was stopped and who plays; who was heard from; the change (`playbacksToStop`, §10.4). Whoever is stopped is logged (`video.stopped`) |
+| `keepPlaying(playbackId)` | a UUID | `'ok' \| 'stopped'` | none: it touches no record, and the id cannot be guessed | One trip. One that fell silent for 90 s starts again as the newest. An id nobody knows answers `ok`: it was started over 12 hours ago and its links are over |
 
 ### 8.2 Tickets — `lib/auth/tokens.ts` (changed)
 
-`sealVideoTicket(ticket)` and `openVideoTicket(sealed)`: iron-session `sealData`/`unsealData` with `SESSION_PASSWORD`, like the reset and mobile tokens (`02-ARCHITECTURE.md` §8.2). Schema `VideoTicket` in `lib/schemas/video.ts`:
-
-```ts
-{ purpose: 'video-start' | 'video-media', uid: objectId | null, sv: number | null, ws: objectId,
-  lessonId: objectId, pid: uuid | null, version: number, exp: number /* ms */ }
-```
+`sealVideoTicket(ticket, ttlSec)` and `openVideoTicket(sealed)`: iron-session `sealData`/`unsealData` with `SESSION_PASSWORD`, like the reset and mobile tokens (`02-ARCHITECTURE.md` §8.2); the seal carries its own end. Schema `VideoTicket` in `lib/schemas/video.ts`; `learner` is `{ uid, sv, pid }`, the account, its session version and the playback:
 
 | Purpose | Made by | Lives | Carries |
 |---|---|---|---|
-| `video-start` | the app's stream route (§8.6) | 5 minutes | `uid`, `sv`, `ws`, `lessonId`, a new `pid` |
-| `video-media` | the master playlist | `segmentExpirySec(last segment's start)` (§10.3), at most 12 h | as the viewer and playback it was made for. For any preview (signed in or not) `uid`, `sv` and `pid` are null: a preview needs no identity, and a visitor previewing another workspace's course has no membership there |
+| `video-start` | the app's stream route (§8.6) | 5 minutes | `workspaceId`, `lessonId`, `learner` |
+| `video-media` | the master playlist | `segmentExpirySec(last segment's start)` (§10.3), at most 12 h | `workspaceId`, `lessonId`, the `ladder` the video was opened in, and `learner` for a learner. Staff send their session with every request, and a preview is nobody's |
 
 ### 8.3 Route handlers
 

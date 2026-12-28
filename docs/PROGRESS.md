@@ -4546,3 +4546,21 @@ The milestone brought in line with the plan the owner approved that day (D33), a
 - Two rules broken on purpose (what was made for a replaced video kept; the hourly look's jobs before uploads): the two tests that hold them failed.
 - Two real workers side by side on this Mac's own services, as on the two servers: the second leaves the first's schedulers alone, and both stop when told.
 - `npx vitest run --project unit` passed; types, eslint and prettier clean. `bash -n` on both server scripts; neither has been run on a server.
+
+### 2026-12-28 · M22/T5 · Claude Code
+
+**Created** — `lib/data/video.ts`: who may play a video and as whom, one list of a package, the watermark's text, the device limit.
+
+**Changed** — `lib/auth/access.ts` (`contentRole`: the same rule as `contentAccess`, answering null), `lib/auth/tokens.ts` and `lib/schemas/video.ts` (the sealed tickets), `lib/data/content.ts` (a learner's lesson carries its watermark), `lib/data/store-public.ts` (`previewFor` says in which workspace the video is, and its state), `app/api/previews/[lessonId]/route.ts`; tests: `video`, `isolation`, `store-public`; M22 §8.1 and §8.2.
+
+**Not done** — Nothing serves a list yet: that is T6.
+
+**Assumptions** — A learner's number moves over their own picture whether or not they share it with the workspace: nobody else is shown it. A recording they pass on shows it, which is its purpose (VID-04).
+
+**Open questions** — none.
+
+**Verification**
+- `npx vitest run --project integration tests/integration/video.test.ts` → 12 passed: teacher, student, outsider and visitor before and after publishing; access that ended, a lesson the platform hid, a video not made yet; another workspace's video and its lists; a free preview on sale and taken off; a ticket changed or out of time; three devices, one silent for a while, a workspace whose number is 1, and another workspace's videos not counted.
+- Every other integration file that touches access, tickets or lessons (15 files, 219 tests), the unit tests of the rules, types and eslint pass.
+- Two rules broken on purpose (access that ended still plays; a reloaded playback counts as new): the tests that hold them failed.
+- Found by the tests: asking for a quality a video does not have failed with an error instead of "not found".

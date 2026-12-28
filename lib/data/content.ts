@@ -16,6 +16,7 @@ import {
 import { hasModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
+import { watermarkOf } from '@/lib/data/video';
 import { db } from '@/lib/db';
 import { attendancePct } from '@/lib/domain/attendance';
 import { Lesson } from '@/lib/models/lesson';
@@ -195,6 +196,8 @@ export type LessonDetail = {
   durationSec: number | null;
   // M22: the video's package and the qualities it has.
   stream: { status: StreamStatus; heights: number[] } | null;
+  // M22 (VID-04): what moves over a learner's picture.
+  watermark: string | null;
   url: string | null;
   frameKey: string | null;
   thumbKey: string | null;
@@ -268,15 +271,17 @@ export async function getLesson(offeringId: string, lessonId: string): Promise<L
   const lesson = await readLesson(await workspaceInScope(), offeringId, lessonId);
   if (!lesson || (learn && !lesson.published)) notFound();
   await db();
-  const [own, anyProgress, ended] = await Promise.all([
+  const [own, anyProgress, ended, watermark] = await Promise.all([
     learn
       ? LessonProgress.findOne({ lessonId, studentId: viewer.id }, { progressPct: 1, completedAt: 1 }).lean()
       : null,
     learn ? null : LessonProgress.exists({ lessonId }),
     learn ? accessEnded(viewer.id, offeringId) : null,
+    learn && lesson.kind === 'video' ? watermarkOf(viewer) : null,
   ]);
   return {
     ...lesson,
+    watermark,
     ...(ended && {
       description: null,
       fileKey: null,

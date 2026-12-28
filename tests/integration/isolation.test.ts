@@ -73,6 +73,7 @@ import * as testHome from '@/lib/data/test-home';
 import * as testLinks from '@/lib/data/test-links';
 import * as testPeople from '@/lib/data/test-people';
 import * as users from '@/lib/data/users';
+import * as video from '@/lib/data/video';
 import * as workspaces from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { istDayKey } from '@/lib/domain/time';
@@ -1240,6 +1241,13 @@ const TABLE: Record<string, Entry> = {
   'users.changeOwnPassword': { skip: 'changes the viewer’s own account, which no workspace owns (profile.test.ts)' },
   'users.revokeOwnSessions': { skip: 'changes the viewer’s own account, which no workspace owns (profile.test.ts)' },
   'users.unlinkOwnGithub': { skip: 'changes the viewer’s own account, which no workspace owns (profile.test.ts)' },
+  'video.getPlayback': { b: async (c) => video.getPlayback(await viewer(), id(c.B.lesson)) },
+  'video.playlistOf': { skip: 'reads the package of a playback getPlayback allowed, where that says (video.test.ts)' },
+  'video.watermarkOf': { a: async () => video.watermarkOf(await viewer()) },
+  'video.startPlayback': {
+    skip: 'an account’s playing devices, in Redis by workspace: reads no record (video.test.ts)',
+  },
+  'video.keepPlaying': { skip: 'an account’s playing devices, in Redis by workspace: reads no record (video.test.ts)' },
   'workspaces.createWorkspaceFor': { skip: 'makes a new workspace (workspaces.test.ts)' },
   'workspaces.enterWorkspace': { a: (c) => workspaces.enterWorkspace(id(c.shared), c.B.slug), own: true },
   'workspaces.getWorkspaceName': {
@@ -1338,6 +1346,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   'test-links': testLinks,
   'test-people': testPeople,
   users,
+  video,
   workspaces,
 };
 

@@ -8,6 +8,6 @@ export async function GET(_request: Request, context: RouteContext<'/api/preview
   if (!file) return new Response(null, { status: 404 });
   return new Response(null, {
     status: 302,
-    headers: { Location: await presignDownload(file.key, file.name), 'Cache-Control': 'public, max-age=300' },
+    headers: { Location: await presignDownload(file.fileKey, file.name), 'Cache-Control': 'public, max-age=300' },
   });
 }

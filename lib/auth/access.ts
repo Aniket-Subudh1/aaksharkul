@@ -197,10 +197,9 @@ export async function accessEnded(studentId: string, offeringId: string): Promis
   return until && until.getTime() <= Date.now() ? until : null;
 }
 
-export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess> => {
-  requireOn(viewer, 'courses');
-  const offering = await offeringFacts(offeringId);
-  if (!offering) notFound();
+const offeringRole = cache(async (viewer: Viewer, offeringId: string): Promise<OfferingAccess | null> => {
+  const offering = viewerHas(viewer, 'courses') ? await offeringFacts(offeringId) : null;
+  if (!offering) return null;
   if (offering.facultyIds.some((id) => id.equals(viewer.staffId))) return 'teach';
   // M18: the scope checks and the viewer's enrolment are asked for together.
   // Students see only active or completed offerings, though they are enrolled while it is still a draft.
@@ -213,9 +212,11 @@ export const offeringAccess = cache(async (viewer: Viewer, offeringId: string): 
   // Offerings created before M14 have no assistantIds (a lean read applies no default).
   if ((offering.assistantIds ?? []).some((id) => id.equals(viewer.staffId))) return 'assist';
   if (views) return 'oversee';
-  if (enrolled) return 'learn';
-  notFound();
+  return enrolled ? 'learn' : null;
 });
+
+export const offeringAccess = async (viewer: Viewer, offeringId: string): Promise<OfferingAccess> =>
+  (await offeringRole(viewer, offeringId)) ?? notFound();
 
 // The class's set-up and its marks (the course plan, enrolments, rubric marks, publishing results, the cover): whoever
 // teaches it or runs it. M14: a teaching assistant is refused here.
@@ -238,11 +239,11 @@ export async function requireInstructor(viewer: Viewer, offeringId: string): Pro
 // answers them as `offeringAccess` does, not found. Ask this only where building happens.
 export type ContentAccess = OfferingAccess | 'build';
 
-export const contentAccess = cache(async (viewer: Viewer, offeringId: string): Promise<ContentAccess> => {
-  requireOn(viewer, 'courses');
-  if (viewer.permissions.has('courses.build')) {
+// Null for whoever has no part in the course, for a caller with something else to offer them (a free preview).
+export const contentRole = cache(async (viewer: Viewer, offeringId: string): Promise<ContentAccess | null> => {
+  if (viewerHas(viewer, 'courses') && viewer.permissions.has('courses.build')) {
     const offering = await offeringFacts(offeringId);
-    if (!offering) notFound();
+    if (!offering) return null;
     const tied = [...offering.facultyIds, ...(offering.assistantIds ?? [])].some((id) => id.equals(viewer.staffId));
     if (
       !tied &&
@@ -252,8 +253,11 @@ export const contentAccess = cache(async (viewer: Viewer, offeringId: string): P
       return 'build';
     }
   }
-  return offeringAccess(viewer, offeringId);
+  return offeringRole(viewer, offeringId);
 });
+
+export const contentAccess = async (viewer: Viewer, offeringId: string): Promise<ContentAccess> =>
+  (await contentRole(viewer, offeringId)) ?? notFound();
 
 export const builds = (access: ContentAccess): boolean => access === 'build' || instructs(access);
 

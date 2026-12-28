@@ -290,17 +290,19 @@ export async function coverFor(listingId: string): Promise<string | null> {
   return (await onSale(listingId))?.coverKey ?? null;
 }
 
-// The file a free preview plays: a published lesson marked as one, of the run a page on sale sells.
-export async function previewFor(lessonId: string): Promise<{ key: string; name: string } | null> {
+// The video a free preview plays: a published lesson marked as one, of the run a page on sale sells.
+export async function previewFor(lessonId: string) {
   if (!isValidObjectId(lessonId)) return null;
   await db();
   return acrossWorkspaces(async () => {
     const lesson = await Lesson.findOne(
       { _id: lessonId, published: true, preview: true, hiddenByPlatform: null },
-      { workspaceId: 1, offeringId: 1, fileKey: 1, fileName: 1 },
+      { workspaceId: 1, offeringId: 1, fileKey: 1, fileName: 1, stream: 1 },
     ).lean();
     if (!lesson?.fileKey) return null;
     const sold = await Listing.exists({ workspaceId: lesson.workspaceId, offeringId: lesson.offeringId, ...ON_SALE });
-    return sold ? { key: lesson.fileKey, name: lesson.fileName ?? 'preview.mp4' } : null;
+    if (!sold) return null;
+    const { fileKey, fileName, stream } = lesson;
+    return { workspaceId: String(lesson.workspaceId), fileKey, name: fileName ?? 'preview.mp4', stream };
   });
 }

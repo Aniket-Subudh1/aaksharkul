@@ -7,6 +7,7 @@ import { env } from '@/lib/env';
 import { log } from '@/lib/log';
 import { User } from '@/lib/models/user';
 import { CODE_FIRST, mailQueue } from '@/lib/queue';
+import { VideoTicket } from '@/lib/schemas/video';
 
 // M07: `github` is the 10-minute state of linking a GitHub account (T4). M16 (MOB-03 on
 // 26 Nov 2026): `github-app` is the same state started from the mobile app, whose browser has no LMS cookie.
@@ -43,14 +44,18 @@ export async function queueResetLink(user: { id: string; name: string; email: st
 }
 
 // An invalid, tampered or expired token is an expected outcome, reported as null.
-export async function readToken(token: string, purposes: readonly TokenPurpose[]): Promise<TokenData | null> {
+async function open<S extends z.ZodType>(schema: S, token: string): Promise<z.infer<S> | null> {
   try {
-    const parsed = TokenData.safeParse(await unsealData(token, { password: env().SESSION_PASSWORD }));
-    return parsed.success && purposes.includes(parsed.data.purpose) ? parsed.data : null;
+    return schema.safeParse(await unsealData(token, { password: env().SESSION_PASSWORD })).data ?? null;
   } catch (error) {
     log.debug('token rejected', { error });
     return null;
   }
+}
+
+export async function readToken(token: string, purposes: readonly TokenPurpose[]): Promise<TokenData | null> {
+  const data = await open(TokenData, token);
+  return data && purposes.includes(data.purpose) ? data : null;
 }
 
 // Setting a password bumps sessionVersion, so a used (or superseded) link no longer matches its user.
@@ -59,3 +64,9 @@ export async function isTokenCurrent(data: TokenData): Promise<boolean> {
   const user = await User.exists({ _id: data.uid, sessionVersion: data.sv, status: { $in: ['active', 'invited'] } });
   return user !== null;
 }
+
+// M22: a ticket that opens one lesson's video, for as long as its maker says.
+export const sealVideoTicket = (ticket: VideoTicket, ttlSec: number): Promise<string> =>
+  sealData(ticket, { password: env().SESSION_PASSWORD, ttl: ttlSec });
+
+export const openVideoTicket = (sealed: string): Promise<VideoTicket | null> => open(VideoTicket, sealed);
