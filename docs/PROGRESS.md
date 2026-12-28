@@ -4813,3 +4813,15 @@ The milestone brought in line with the plan the owner approved that day (D34), a
 - `batches.test.ts` (27): the dates as stored; names; who may make, change, see and sell; the phases against `runPhase`; a limited person's list, search, panel, reset link and PIN; an account of another workspace neither shown nor counted; the page moved between batches.
 - Broken on purpose, 18 ways, each seen by a test: among them the limit ignoring the run, dropped students reached, another workspace's people counted, a reset link for anyone, a batch that ended or is a draft put on sale, and every run renamed.
 - Not looked at in a browser: nothing on screen changed but the person panel's line of batches, which nobody has yet.
+
+### 2026-12-28 · M21, a free preview taken off from the Selling tab · Claude Code
+
+Found while reading for M23 T4: on a course's Selling tab, **Remove** beside a free preview was refused every time ("Please correct the highlighted fields."), and so was its Undo. The form sent the course's id as `id`; `setLessonPreview` reads `offeringId`. The same switch in a lesson's menu always worked.
+
+**Changed** — `components/selling.tsx`: both send `offeringId`, the batch the page sells.
+
+**Not done** — It is on the live site until the next push.
+
+**Assumptions**, **Open questions** — None.
+
+**Verification** — `npx tsc --noEmit`, `npx eslint`: clean. `batches.test.ts` takes a preview off with the fields the form now sends. The button itself was not pressed in a browser; T14's journeys will.

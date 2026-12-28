@@ -234,10 +234,10 @@ export async function Selling({
                         undo={{
                           message: `“${lesson.title}” is no longer a free preview.`,
                           action: setLessonPreview,
-                          fields: { id, lessonId: lesson.id, preview: 'true' },
+                          fields: { offeringId: tab.sells?.id ?? id, lessonId: lesson.id, preview: 'true' },
                         }}
                       >
-                        <input type="hidden" name="id" value={id} />
+                        <input type="hidden" name="offeringId" value={tab.sells?.id ?? id} />
                         <input type="hidden" name="lessonId" value={lesson.id} />
                         <input type="hidden" name="preview" value="false" />
                       </ActionForm>
