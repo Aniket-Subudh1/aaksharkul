@@ -145,8 +145,8 @@ Words in quotes are the exact words on screen. "Types" counts what a person ente
 ### J1 · A teacher adds a video lesson (types: 1, the title; chooses 1 file)
 
 1. On the course's content, the teacher opens "Add a video lesson" (M20's modal), types the title, drops the MP4 and presses "Add lesson". The upload works as today.
-2. The lesson row shows the label "Preparing…". On the lesson's page, the Video section reads "Preparing your video for streaming. This takes a few minutes. You can leave this page."
-3. A few minutes later (without reloading if the page is open: `AutoRefresh` every 20 s while preparing) the section reads "Ready to stream in 3 qualities, up to 480p." (4 and 720p where the workspace turned 720p on). The frame becomes the thumbnail as before.
+2. The lesson row shows the label "Preparing…". On the lesson's page, the Video section reads "Preparing your video for streaming. A long video can take longer than its own length. You can leave this page."
+3. When it is ready (without reloading if the page is open: `AutoRefresh` every 20 s while preparing) the section reads "Ready to stream in 3 qualities, up to 480p." (4 and 720p where the workspace turned 720p on). The frame becomes the thumbnail as before.
 4. If it failed: "We could not prepare this video. Replace it with an MP4 file exported again from your editor." and the existing "Replace" button.
 
 ### J2 · A learner on an Android phone with mobile data (types: 0)
@@ -282,7 +282,7 @@ Patterns and controls follow `04-UX.md`; each line names the rule it applies. No
 | State | What shows | Main button (UX-25) |
 |---|---|---|
 | Not started | Poster; nothing loads until Play | big Play ("Play") |
-| Preparing (`stream` absent or `pending`) | Poster and "This video is being prepared. It will play here in a few minutes."; `AutoRefresh` every 20 s | none |
+| Preparing (`stream` absent or `pending`) | Poster and "This video is being prepared" / "It will play here as soon as it is ready."; `AutoRefresh` every 20 s | none |
 | Failed (`stream.status: 'failed'`) | "This video can't be played right now. Your teacher can fix it by uploading it again." | none |
 | Playing | Video, bar, moving watermark (§10.5) | — |
 | Stopped by the device limit | "Playing on another device" / "Your account started a video on another phone or computer, so it stopped here. Your course allows N devices at a time." (N from the setting; "1 device" in the singular) | "Watch here" |
@@ -290,6 +290,7 @@ Patterns and controls follow `04-UX.md`; each line names the rule it applies. No
 | Loading failed (kept from today) | "This video could not be played." / "Check your connection, then try again." | "Try again" |
 
 - **Gear menu (UX-15, UX-16):** today's six speed buttons in a grid and the HD/Data saver pair (`video-player.tsx:796-838`) look and act like pills. They become a menu. The first level has two rows, "Speed" with its value and "Quality" with its value ("Auto (480p)" while Auto plays 480p). Each opens its list in the same popover, one level down, with a "Back" row. Every option is a radio menu item with a check on the chosen one (`role="menuitemradio"`, `aria-checked`). Quality lists "Auto" first, then each rung from high to low with its data per hour (§10.2), the lowest also named "Data saver". With one rung only, the Quality row is not shown.
+- **As drawn (T8, waiting for the owner):** the menu is dark and opens under the gear, over the page, so the picture stays in view while a quality is chosen; in full screen it opens above. The Quality list says "data an hour" once, in its Back row, and each quality its amount ("480p", "0.3 GB"; "240p, data saver", "0.1 GB"). A notice lies on the picture blurred and darkened, with one mark above its words. The watermark is white at 78 % with a thin dark outline instead of a shadow: on a white slide a shadow smudged it.
 - **Controls (UX-30):** with a touch pointer every control and menu row is at least 44×44 px (today `size-9`, 36 px, `video-player.tsx:213`).
 - **Full screen:** where `document.fullscreenEnabled`, the player's own box goes full screen, as today, so the watermark stays. On an iPhone (element full screen is "only available on iPad, not on iPhone", MDN compatibility data), "Full screen" fills the window with the player instead of calling `webkitEnterFullscreen`, which would show the video without the watermark (`video-player.tsx:470-473` goes).
 - **No mini window:** the button is removed and the video carries `disablePictureInPicture` and `disableRemotePlayback` whenever a watermark shows (a picture-in-picture window or a TV would show the video without it).
@@ -300,7 +301,7 @@ Patterns and controls follow `04-UX.md`; each line names the rule it applies. No
 - **Pattern:** the existing page; the "Video" section is read-only (UX-01, UX-03) with "Replace" opening the existing modal (UX-04).
 - **Who:** `teach`, `assist`; `oversee` sees it without "Replace" (UX-03).
 - **Stage:** live, as today.
-- **The Video section** shows the file name, length and size (as today) and, instead of the phone-copy line (`page.tsx:312-321`), one of: "Preparing your video for streaming. This takes a few minutes. You can leave this page." · "Ready to stream in N qualities, up to 720p." (N and the top from `stream.heights`; "1 quality, 180p" for a small source) · "We could not prepare this video. Replace it with an MP4 file exported again from your editor." `AutoRefresh` (20 s) runs while it is preparing.
+- **The Video section** shows the file name, length and size (as today) and, instead of the phone-copy line (`page.tsx:312-321`), one of: "Preparing your video for streaming. A long video can take longer than its own length. You can leave this page." · "Ready to stream in N qualities, up to 720p." (N and the top from `stream.heights`; "1 quality, 180p" for a small source) · "We could not prepare this video. Replace it with an MP4 file exported again from your editor." `AutoRefresh` (20 s) runs while it is preparing.
 - **The "Replace the video" modal** keeps its one file field (UX §3: a drop area). Its description becomes "The new video is prepared for streaming again. The old file is removed." Its main button stays "Replace".
 - **Preview:** the same player (§7.1) with `lessonId` withheld, so no progress, no watermark and no limit. It plays the package, never the original (VID-06).
 
@@ -609,7 +610,7 @@ With neither a phone nor an e-mail, the ID: `Ravi Kumar`, `S014` → `Ravi Kumar
 | 5 | 0 | 5 | 88 %, 50 % |
 | 5 | 1 | 0 | 12 %, 14 % |
 
-Display: an element inside the player's box, above the video and under the controls; `pointer-events-none`, `aria-hidden`, `select-none`; white at 55 % opacity with a dark shadow so it reads on light slides and dark video; size `clamp(12px, 2.4cqw, 20px)` from the player's container. It changes place in one step, with a 150 ms fade only when the system allows motion (`04-UX.md` §4). It shows from the first Play on, over playing and paused video, not over the notices of §7.1.
+Display: an element inside the player's box, above the video and under the controls; `pointer-events-none`, `aria-hidden`, `select-none`; white at 78 % opacity with a thin dark outline so it reads on light slides and dark video; size `clamp(12px, 2.4cqw, 20px)` from the player's container. It changes place in one step, with a 150 ms fade only when the system allows motion (`04-UX.md` §4). It shows from the first Play on, over playing and paused video, not over the notices of §7.1.
 
 ### 10.6 Keys and the probe
 

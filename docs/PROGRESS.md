@@ -4597,3 +4597,17 @@ The milestone brought in line with the plan the owner approved that day (D33), a
 **Open questions** — none.
 
 **Verification** — `npx vitest run --project integration tests/integration/mobile-routes.test.ts tests/integration/mobile-api.test.ts` passed: the address, its ticket and the watermark; an outsider, a lesson that is no video and a video not ready answer 404. What the ticket opens is in `video-routes.test.ts`. Types and eslint clean.
+
+### 2026-12-28 · M22/T8 · Claude Code
+
+**Created** — Mock-ups for the owner, on a private canvas: https://claude.ai/artifact/8uPWSC5QfnwDjKF8dr8LDE. 36 boards on two pages. Students: a lesson playing, the menu, speed, quality, full screen, playing on another device, being prepared, the three other notices, a free preview. Teachers: a lesson being prepared, the three states of a video, the list of lessons, Settings → Video and its window. Each at 1440 and 390 wide, the main ones at 834 too; full screen on a laptop, a tablet and a phone held sideways. They are the app's own pages from a throwaway local database with only the video parts drawn in, and each part names the design it follows.
+
+**Changed** — M22 J1, §7.1 and §7.2: words that promised "a few minutes" (an hour of video takes longer than an hour to prepare), and what the drawings settle that the file left open.
+
+**Not done** — The player itself (T9) and Settings → Video (T10): they wait for the owner's yes.
+
+**Assumptions** — none.
+
+**Open questions** — For the owner: the look of the player, its menu under the picture, its notices and Settings → Video.
+
+**Verification** — Every board was drawn from its own file and looked at, for text cut off or running past its box: none. The canvas itself was not opened from here: it is private to the owner.
