@@ -81,3 +81,12 @@ test('an address nobody has says so, and names nobody', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'This address is not in use' })).toBeVisible();
   await expect(page.getByLabel('E-mail', { exact: true })).toHaveCount(0);
 });
+
+test('a school that does not sell opens on its sign-in, and has nothing on sale to show', async ({ page }) => {
+  // The University of the seed has no store (M21 §7.1): its own address is still the way in for its students.
+  await page.goto(`${SCHOOL}/`);
+  await expect(page).toHaveURL(`${SCHOOL}/login`);
+  await expect(page.getByRole('heading', { name: 'Sign in to Demo University' })).toBeVisible();
+  await page.goto(`${SCHOOL}/c/anything`);
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+});

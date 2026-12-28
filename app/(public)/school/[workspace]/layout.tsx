@@ -1,6 +1,5 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Lockup, PoweredBy } from '@/components/lockup';
 import { PublicFoot } from '@/components/public-foot';
@@ -43,7 +42,9 @@ export default function SchoolLayout({ children, params }: LayoutProps<'/school/
 async function Whose({ params }: Pick<LayoutProps<'/school/[workspace]'>, 'params'>) {
   await connection();
   const found = await getWorkspaceStore((await params).workspace, 1);
-  if (!found) notFound();
+  // A workspace that does not sell has no public page to wear its name: the page itself sends its visitor to the
+  // sign-in, or says there is nothing here. Not found, said here, would win over that.
+  if (!found) return null;
   const { kind, brand } = found.workspace;
   return (
     <Link href="/" prefetch={false} className="flex min-w-0 items-center gap-2.5">
