@@ -383,6 +383,52 @@ test('J12 and J13: a complaint is acknowledged by e-mail, and a report gets its 
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
 });
 
+test('a video on sale can be watched before buying, until its teacher takes that back', async ({ browser }) => {
+  const teacher = await sellerPage(browser);
+  const course = await openCourse(teacher, 'Waves and optics');
+  const title = `Ripples ${run}`;
+  await teacher.goto(`${course}/content`);
+  await teacher.getByRole('link', { name: 'Add a video' }).click();
+  const add = teacher.getByRole('dialog', { name: 'Add a video' });
+  await add.getByLabel('Title').fill(title);
+  await add.locator('input[type=file][accept*="video"]').setInputFiles('tests/e2e/fixtures/lecture.mp4');
+  await expect(add.getByText(/· Uploaded/)).toBeVisible({ timeout: 30_000 });
+  await add.getByRole('button', { name: 'Add lesson' }).click();
+  await expect(add).toBeHidden();
+  const menu = teacher.getByRole('button', { name: `Actions for ${title}` });
+  await menu.click();
+  await teacher.getByRole('menuitem', { name: 'Publish' }).click();
+  const row = teacher
+    .getByRole('listitem')
+    .filter({ hasText: title })
+    .filter({ hasNot: teacher.getByRole('listitem') });
+  await expect(row.getByText('Published')).toBeVisible();
+  await expect(teacher.getByRole('menu')).toHaveCount(0);
+
+  // Made one from the lesson's menu, it opens for anyone on the page that sells, once the worker has prepared it.
+  await menu.click();
+  await teacher.getByRole('menuitem', { name: 'Make free preview' }).click();
+  await expect(teacher.getByText(`Anyone can now watch “${title}” before buying.`, { exact: true })).toBeVisible();
+  const visitor = await (await browser.newContext()).newPage();
+  const watch = visitor.getByRole('listitem').filter({ hasText: title }).getByRole('link', { name: 'Free preview' });
+  await expect(async () => {
+    await visitor.goto(`${SHOP}/c/waves-and-optics`);
+    await expect(watch).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 90_000 });
+
+  // Taken back on the Selling tab, which lists it.
+  await teacher.goto(`${course}/selling`);
+  const listed = teacher.getByRole('listitem').filter({ hasText: title });
+  await listed.getByRole('button', { name: 'Remove' }).click();
+  await expect(teacher.getByText(`“${title}” is no longer a free preview.`, { exact: true })).toBeVisible();
+  await expect(teacher.getByText('No free previews. Pick a short lesson that shows how you teach.')).toBeVisible();
+  await expect(async () => {
+    await visitor.goto(`${SHOP}/c/waves-and-optics`);
+    await expect(visitor.getByRole('listitem').filter({ hasText: title })).toBeVisible({ timeout: 1_000 });
+    await expect(watch).toHaveCount(0, { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+});
+
 test('STO-15: where there are only tests, a series is put on sale and bought, and nothing speaks of courses', async ({
   browser,
 }) => {

@@ -981,7 +981,8 @@ const SEARCH_CAP = 2_000;
 
 // M23 (INS-01): the roster of a run of more than MAX_ENROLLMENTS students, whose workspace therefore has none of the
 // modules that read a whole class: no attendance, no engagement. The database pages it, the latest to join first, and
-// counts it. A word is looked up as People looks it up: whole words of a name, an e-mail in full, an ID.
+// counts it. A word is looked up as People looks it up: whole words of a name, an e-mail in full, an ID; those who
+// match best come first, as thousands may share one of the words.
 async function largeRoster(offeringId: string, page: number, { q, status }: RosterFilter): Promise<Roster> {
   const word = q?.trim();
   const found = word
@@ -998,12 +999,14 @@ async function largeRoster(offeringId: string, page: number, { q, status }: Rost
     ...(status === 'finished' && { completedAt: FINISHED }),
     ...(found && { studentId: { $in: found.map((member) => member.userId) } }),
   };
+  const from = (page - 1) * pageSize;
+  const listed = Enrollment.find(matching, { studentId: 1, status: 1, completedAt: 1 });
+  const place = new Map(found?.map((member, i) => [String(member.userId), i]));
+  const placeOf = (enrolment: { studentId: Types.ObjectId }) => place.get(String(enrolment.studentId)) ?? SEARCH_CAP;
   const [enrolments, total, active, finished, dropped, learned] = await Promise.all([
-    Enrollment.find(matching, { studentId: 1, status: 1, completedAt: 1 })
-      .sort({ _id: -1 })
-      .skip((page - 1) * pageSize)
-      .limit(pageSize)
-      .lean(),
+    found
+      ? listed.lean().then((all) => all.sort((a, b) => placeOf(a) - placeOf(b)).slice(from, from + pageSize))
+      : listed.sort({ _id: -1 }).skip(from).limit(pageSize).lean(),
     Enrollment.countDocuments(matching),
     Enrollment.countDocuments({ offeringId, status: 'active' }),
     Enrollment.countDocuments({ offeringId, status: 'active', completedAt: FINISHED }),

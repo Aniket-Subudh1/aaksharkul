@@ -35,6 +35,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
+  // On GitHub each failure is also a note on the run, which can be read without signing in to its log.
+  reporter: process.env.CI ? [['list'], ['github']] : 'list',
   use: {
     baseURL: 'http://localhost:3100',
     trace: 'retain-on-failure',

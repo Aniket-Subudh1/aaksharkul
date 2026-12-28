@@ -238,6 +238,12 @@ describe('a run of more than a thousand students', () => {
     expect((await listRoster(id, 1, { q: ` ${people[7].email.toUpperCase()} ` })).rows.map((row) => row.name)).toEqual([
       'Student 7',
     ]);
+    // Whoever matches best comes first, not the last to join: over a thousand others are called Student too.
+    const called = await listRoster(id, 1, { q: 'Student 777' });
+    expect([called.rows[0].name, called.rows.length, called.total]).toEqual(['Student 777', first.rows.length, 1_009]);
+    const next = (await listRoster(id, 2, { q: 'Student 777' })).rows.map((row) => row.name);
+    expect(next).toHaveLength(first.rows.length);
+    expect(next.filter((name) => called.rows.some((row) => row.name === name))).toEqual([]);
     expect((await listRoster(id, 1, { q: 'nobody' })).total).toBe(0);
     // Someone of the workspace who is not in this batch.
     const other = await makeUser({ name: 'Asha Elsewhere' });

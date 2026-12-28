@@ -505,7 +505,7 @@ Learner: **Start here** or **Resume** with the next step; "4 of 12 steps done"; 
 
 ### 7.8 Announcements — a section on the Overview, a side panel, a modal
 
-- Section **Announcements**: teacher help "Post a notice. Students see it here and get it by e-mail."; learner help "Notices from your teacher." The three newest: title, "Asha Rao · 3 Feb, 10:30 AM", the first two lines of the message; **See all announcements** opens a side panel (`SidePanel`, `?announcements=1`, UX-12, UX-14) with all of them, 10 a page, newest first.
+- Section **Announcements**: teacher help "Students get it here and by e-mail."; learner help "Notices from your teacher." The three newest: title, "Asha Rao · 3 Feb, 10:30 AM", the first two lines of the message; **See all announcements** opens a side panel (`SidePanel`, `?announcements=1`, UX-12, UX-14) with all of them, 10 a page, newest first.
 - **Post announcement** (outline button in the section; teachers and assistants): modal, medium. Fields: **Title** (text box, 3–120), **Message** (rich text: writing is an exception to UX-01). Button **Post announcement**. Errors beside fields; "Post at most 10 announcements a day in one course." at the top.
 - Row ⋮ (author, teachers): **Delete** → removed with "Announcement deleted. **Undo**" (8 s).
 - A notice in the bell opens the course with the panel open on that announcement (`?announcement=<id>`).

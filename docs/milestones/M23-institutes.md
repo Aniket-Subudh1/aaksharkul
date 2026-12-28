@@ -356,7 +356,7 @@ The free limit (D34), the lock, the refund before a sold place is taken away and
 
 | Reader | In a run of more than 1,000 students |
 |---|---|
-| `listRoster` | the database pages it, the latest to join first, and counts it from indexes alone. A search looks people up as People does (whole words of a name, a whole e-mail, an ID), at most the 2,000 who match best. A run of up to 1,000 is read as before |
+| `listRoster` | the database pages it, the latest to join first, and counts it from indexes alone. A search looks people up as People does (whole words of a name, a whole e-mail, an ID), at most the 2,000 who match best, and the best first (T14). A run of up to 1,000 is read as before |
 | `readProgressRows`, `/api/exports/course-progress` | read and sent a thousand students at a time, in the order they joined; up to 1,000 it is by name, as before |
 | `recomputeCompletion` | a thousand learners at a time |
 | `withHandIns`, `learnedThisWeek` | counted by the database |
@@ -634,14 +634,13 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 
 ### 15.3 End to end (Playwright)
 
-- `batches.spec.ts`: J1, J2, J3 (a 50-row file and its failure panel), J4 with a second browser, J5.
+- `batches.spec.ts`, three journeys in the fixtures' institute: a batch made from an earlier one, joined by its link in a second browser and closed by its end date, with Profile's reminder setting (J1, J2, J4, J9); sixty addresses added by the worker, the one it could not add named, and a test given to that batch and taken by one of them (J3, J8); someone at the front desk limited to one batch, who sees it and its students alone (J5).
 - `two-languages.spec.ts`: J10: a quiz written in English and Hindi, taken in Hindi with a reload and a change of language on the way, marked once and read in both.
-- `batches.spec.ts` also: J8, a test given to a batch and taken by one of its students (T14).
-- `ux.spec.ts` (M20): `/batches`, the batch's People tab, each M23 modal opened at 1366×768 and 360×800.
+- `ux.spec.ts` (M20): a role of its own, the owner of an institute, opens `/batches`, a batch's pages and each M23 modal at 1366×768 and 360×800.
 
 ### 15.4 Load (k6)
 
-- `tests/load/big-batch.js`: one run of 20,000 students in the load database (`seed-load.ts --batch 20000`); teachers open People (search and paging), Live and Overview at 20 requests a second beside `pages.js` at 300: p95 under 800 ms, errors under 0.5 %.
+- `tests/load/big-batch.js`: one run of 20,000 students in the load database (`seed-load.ts --batch 20000`). Those who run it open People (by page and by name), its Overview, the batches and its tests at 20 requests a second, beside the students' pages of `pages.js` at 300, half of them this batch's: p95 under 800 ms for each kind, errors under 0.5 %. Live is not opened: a workspace with live classes holds 1,000 a batch until M23b.
 
 ## 16. Acceptance criteria
 
@@ -653,8 +652,8 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 | AC-M23-04 | Copying a batch's lessons gives the same keys; deleting a lesson in either batch never removes a file the other uses; both deleted, the files go within the release delay | integration |
 | AC-M23-05 | A copied lesson's video, notes and thumbnail open for a student of the copy and not for a student of neither | integration on `/api/files` |
 | AC-M23-06 | A 10,000-row CSV is checked in the action (row errors, all or nothing) and processed in the worker with correct counts and up to 200 failure lines | integration; manual J3 |
-| AC-M23-07 | A run holds up to 50,000 students (1,000 with engagement, projects, evaluation or outcomes on); People, Live, Overview and the attendance sheet page; no action reads a whole roster | integration; `big-batch.js` |
-| AC-M23-13 | A test and a series given to a batch are taken by its students alone, and places for a batch of 50,000 equal M20b §10.4 | integration; e2e `series` |
+| AC-M23-07 | A run holds up to 50,000 students (1,000 with engagement, projects, evaluation or outcomes on); People, Overview and the lists read a page at a time; no action reads a whole roster (Live and the attendance sheet of a larger batch: M23b) | integration; `big-batch.js` |
+| AC-M23-13 | A test and a series given to a batch are taken by its students alone, and places for a batch of 50,000 equal M20b §10.4 | integration; e2e `batches` (a test) |
 | AC-M23-14 | Reminders: in-app 15 minutes before a class and when a test opens; one morning e-mail per learner per batch on days with items; the stop link works without signing in | integration; Mailpit |
 | AC-M23-15 | Every M23 screen follows 04-UX: details read-only with Edit; New and Edit in modals of at most 8 fields that do not scroll at 1366×768; rows open side panels; controls as §7 (dropdowns, date pickers, checkboxes, drop area; no pill chooses anything); one main button named by its action; main content and button visible without scrolling at 1366×768 and 360×800 | `ux.spec.ts`; checklist step 8 |
 | AC-M23-16 | The load bar holds with a 20,000-student batch | k6 output in `PROGRESS.md` |

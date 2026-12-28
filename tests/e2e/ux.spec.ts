@@ -319,6 +319,18 @@ const ROLES: [string, (page: Page) => Promise<string>, RegExp | null, string?][]
     null,
   ],
   ['the superadmin', byPassword('platform@seed.example.test', /platform|home/, '/platform'), null],
+  // M23: the seed's Evening Coding Club, an institute, whose courses run in batches.
+  [
+    'the owner of an institute',
+    async (page) => {
+      await byPassword('faculty2@seed.example.test', /home/, '/home')(page);
+      await page.goto('/switch?w=evening-coding-club&next=/home');
+      await page.waitForURL(/\/home$/);
+      return '/home';
+    },
+    null,
+    '/switch?w=demo-university&next=/home',
+  ],
   // M20b: the seed's Sunday Mock Tests, made for tests alone.
   [
     'a teacher where there are only tests',

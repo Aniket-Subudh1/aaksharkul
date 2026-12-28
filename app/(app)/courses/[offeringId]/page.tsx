@@ -482,7 +482,7 @@ function Announcements({
     <Section
       icon={<PageIcon name="notifications" className="size-8" />}
       title="Announcements"
-      description={canPost ? 'Post a notice. Students see it here and get it by e-mail.' : 'Notices from your teacher.'}
+      description={canPost ? 'Students get it here and by e-mail.' : 'Notices from your teacher.'}
       action={
         canPost && (
           <FormDialog

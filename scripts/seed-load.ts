@@ -54,6 +54,10 @@ import { packPaper } from '@/worker/jobs/pack-paper';
 // and three reviews, opens the store (the platform's settings; the gateway's keys are the server's), and writes their
 // addresses to tests/load/.store.json for tests/load/store.js.
 //
+// M23 T14 (§15.4): `--batch <n>` gives the first Institute a course with one batch of n students: 40 lessons, of which
+// each student has begun four, and three tests given to the batch. It writes tests/load/.batch.json for
+// tests/load/big-batch.js: the batch, its owner's session on the main site, and the sessions of 2,000 of its students.
+//
 // M22 (§12.5): the lessons of a class play one video of an hour, whose lists are there for tests/load/video.js; its
 // pieces are not in any storage, and nothing asks for them.
 const { values } = parseArgs({
@@ -62,11 +66,15 @@ const { values } = parseArgs({
     exam: { type: 'string' },
     opens: { type: 'string' },
     store: { type: 'boolean' },
+    batch: { type: 'string' },
   },
 });
 const SESSIONS = Number(values.sessions ?? 0);
 const EXAM = Number(values.exam ?? 0);
 const STORE = values.store === true;
+const BATCH = Number(values.batch ?? 0);
+const BATCH_LESSONS = 40;
+const BATCH_SESSIONS = 2_000;
 const EXAM_OPENS_MIN = Number(values.opens ?? 3);
 const EXAM_MIN = 10;
 const EXAM_QUESTIONS = 200;
@@ -130,6 +138,49 @@ const videoLists = {
   })),
 };
 const ids = (n: number) => Array.from({ length: n }, () => new Types.ObjectId());
+
+// Students' accounts and memberships in one workspace, and their ids. `tag` tells them from every other's.
+async function insertStudents(
+  workspaceId: Types.ObjectId,
+  {
+    roleId,
+    addedBy,
+    tag,
+    roll,
+    count,
+  }: { roleId: Types.ObjectId; addedBy: unknown; tag: string; roll: string; count: number },
+): Promise<Types.ObjectId[]> {
+  const studentIds = ids(count);
+  const person = (i: number) => ({
+    name: `Load Student ${tag}-${i}`,
+    email: `load-${tag.replace(' ', '-')}-${i}@load.test`,
+  });
+  await insert(User, null, count, (i) => ({
+    _id: studentIds[i],
+    ...person(i),
+    status: 'active',
+    sessionVersion: 1,
+    platformRoles: [],
+    createdAt: now,
+    updatedAt: now,
+  }));
+  await insert(Membership, workspaceId, count, (i) => ({
+    userId: studentIds[i],
+    ...person(i),
+    roleIds: [roleId],
+    candidate: false,
+    phoneShared: false,
+    reminderEmails: true,
+    status: 'active',
+    rollNo: `${roll}${String(i).padStart(6, '0')}`,
+    scope: { schoolIds: [], departmentIds: [], batchIds: [] },
+    addedBy,
+    lastUsedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  }));
+  return studentIds;
+}
 
 // One workspace: its owner (who teaches every class), a programme, a term, a course, the classes and their students.
 async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
@@ -216,32 +267,13 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
       createdAt: now,
     }));
 
-    const studentIds = ids(students);
-    await insert(User, null, students, (i) => ({
-      _id: studentIds[i],
-      name: `Load Student ${kind} ${n}-${i}`,
-      email: `load-${kind}-${n}-${i}@load.test`,
-      status: 'active',
-      sessionVersion: 1,
-      platformRoles: [],
-      createdAt: now,
-      updatedAt: now,
-    }));
-    await insert(Membership, workspaceId, students, (i) => ({
-      userId: studentIds[i],
-      name: `Load Student ${kind} ${n}-${i}`,
-      email: `load-${kind}-${n}-${i}@load.test`,
-      roleIds: [studentRole._id],
-      candidate: false,
-      phoneShared: false,
-      status: 'active',
-      rollNo: `L${String(i).padStart(6, '0')}`,
-      scope: { schoolIds: [], departmentIds: [], batchIds: [] },
+    const studentIds = await insertStudents(workspaceId, {
+      roleId: studentRole._id,
       addedBy: owner._id,
-      lastUsedAt: now,
-      createdAt: now,
-      updatedAt: now,
-    }));
+      tag: `${kind} ${n}`,
+      roll: 'L',
+      count: students,
+    });
     // Student i is in classes i, i+1, … (mod the count), so every class has the same number of students.
     const classOf = (i: number, k: number) => (i + k) % classCount;
     await insert(Enrollment, workspaceId, students * PER_STUDENT, (j) => ({
@@ -349,8 +381,8 @@ async function seedWorkspace(kind: WorkspaceKind, n: number, students: number) {
 
 await db();
 const seeded = Boolean(await User.exists({ email: /^load-owner-/ }));
-if (seeded && SESSIONS === 0 && EXAM === 0 && !STORE) {
-  console.error('This database already has the load data. Pass --sessions <n>, --exam <n> or --store.');
+if (seeded && SESSIONS === 0 && EXAM === 0 && BATCH === 0 && !STORE) {
+  console.error('This database already has the load data. Pass --sessions <n>, --exam <n>, --batch <n> or --store.');
   process.exit(1);
 }
 if (!seeded) {
@@ -359,55 +391,152 @@ if (!seeded) {
   }
 }
 
-if (SESSIONS > 0) {
-  // Round the workspaces, so the k6 run signs in as students of many of them; each session is for its address.
-  const places = await Workspace.find({ name: /^Load / }, { slug: 1 })
-    .sort({ _id: 1 })
-    .lean();
-  const perPlace = Math.max(1, Math.ceil(SESSIONS / places.length));
-  const sessions = [];
-  for (const place of places) {
-    const found = await withWorkspace(String(place._id), async () => {
-      const members = await Membership.find({ candidate: false, rollNo: { $exists: true } }, { userId: 1 })
-        .sort({ _id: 1 })
-        .limit(perPlace)
-        .lean();
-      const enrolments = await Enrollment.find(
-        { studentId: { $in: members.map((m) => m.userId) }, status: 'active' },
-        { studentId: 1, offeringId: 1 },
-      ).lean();
-      const lessons = await Lesson.find(
-        { offeringId: { $in: enrolments.map((e) => e.offeringId) }, order: 0 },
-        { offeringId: 1 },
-      ).lean();
-      return { members, enrolments, lessons };
-    });
-    const accounts = await User.find(
-      { _id: { $in: found.members.map((m) => m.userId) } },
-      { sessionVersion: 1 },
+// The sealed sessions of some students of a workspace, each for its address, with the runs they are in.
+async function sessionsOf(place: { _id: Types.ObjectId; slug: string }, rollNo: Row, count: number) {
+  const { members, enrolments, lessons } = await withWorkspace(String(place._id), async () => {
+    const members = await Membership.find({ candidate: false, rollNo }, { userId: 1 })
+      .sort({ _id: 1 })
+      .limit(count)
+      .lean();
+    const enrolments = await Enrollment.find(
+      { studentId: { $in: members.map((m) => m.userId) }, status: 'active' },
+      { studentId: 1, offeringId: 1 },
     ).lean();
-    const host = `${place.slug}.${new URL(env().APP_URL).hostname}`;
-    for (const account of accounts) {
-      const offeringIds = found.enrolments
-        .filter((e) => e.studentId.equals(account._id))
-        .map((e) => String(e.offeringId));
-      const lesson = found.lessons.find((l) => String(l.offeringId) === offeringIds[0]);
-      sessions.push({
+    const lessons = await Lesson.find(
+      { offeringId: { $in: enrolments.map((e) => e.offeringId) }, order: 0 },
+      { offeringId: 1 },
+    ).lean();
+    return { members, enrolments, lessons };
+  });
+  const accounts = await User.find({ _id: { $in: members.map((m) => m.userId) } }, { sessionVersion: 1 }).lean();
+  const host = `${place.slug}.${new URL(env().APP_URL).hostname}`;
+  const runsOf = Map.groupBy(enrolments, (e) => String(e.studentId));
+  const firstOf = new Map(lessons.map((l) => [String(l.offeringId), String(l._id)]));
+  return Promise.all(
+    accounts.map(async (account) => {
+      const offeringIds = (runsOf.get(String(account._id)) ?? []).map((e) => String(e.offeringId));
+      return {
         host,
         cookie: await sealData(
           { uid: String(account._id), sv: account.sessionVersion, h: host, at: Date.now() },
           { password: env().SESSION_PASSWORD, ttl: ADDRESS_SESSION_SEC },
         ),
         offeringIds,
-        lessonId: String(lesson?._id),
-      });
-    }
+        lessonId: firstOf.get(offeringIds[0] ?? ''),
+      };
+    }),
+  );
+}
+
+if (SESSIONS > 0) {
+  // Round the workspaces, so the k6 run signs in as students of many of them.
+  const places = await Workspace.find({ name: /^Load / }, { slug: 1 })
+    .sort({ _id: 1 })
+    .lean();
+  const perPlace = Math.max(1, Math.ceil(SESSIONS / places.length));
+  const sessions = [];
+  for (const place of places) {
+    sessions.push(...(await sessionsOf(place, { $regex: '^L' }, perPlace)));
     if (sessions.length >= SESSIONS) break;
   }
   writeFileSync('tests/load/.sessions.json', JSON.stringify(sessions.slice(0, SESSIONS)));
   console.log(
     `tests/load/.sessions.json: ${Math.min(SESSIONS, sessions.length)} sessions over ${places.length} workspaces`,
   );
+}
+if (BATCH > 0) {
+  const place = await Workspace.findOne({ name: 'Load institute 0' }, { slug: 1, ownerId: 1 }).lean();
+  if (!place) throw new Error('The load data has no Institute: run this script without --batch first.');
+  const title = `Load batch of ${BATCH}`;
+  const roll = `B${BATCH}-`;
+  const offeringId = await withWorkspace(String(place._id), async () => {
+    const made = await Offering.findOne({ title }, { _id: 1 }).lean();
+    if (made) return made._id;
+    const role = await Role.findOne({ preset: 'student' }, { _id: 1 }).lean();
+    if (!role) throw new Error('Load institute 0 has no Student role');
+    const nothing = { theory: 0, practice: 0, project: 0 };
+    const course = await Course.create({ title: 'Load course in batches', credits: nothing, status: 'active' });
+    const [run, moduleId, lessonIds] = [new Types.ObjectId(), new Types.ObjectId(), ids(BATCH_LESSONS)];
+    await insert(Lesson, place._id, BATCH_LESSONS, (i) => ({
+      _id: lessonIds[i],
+      offeringId: run,
+      moduleId,
+      order: i,
+      kind: 'link',
+      title: `Lesson ${i + 1}`,
+      url: 'https://example.org/lesson',
+      published: true,
+      preview: false,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    const studentIds = await insertStudents(place._id, {
+      roleId: role._id,
+      addedBy: place.ownerId,
+      tag: `batch ${BATCH}`,
+      roll,
+      count: BATCH,
+    });
+    await insert(Enrollment, place._id, BATCH, (i) => ({
+      offeringId: run,
+      studentId: studentIds[i],
+      status: 'active',
+      createdAt: daysAgo(i % 100),
+      updatedAt: now,
+    }));
+    await insert(LessonProgress, place._id, BATCH * 4, (j) => ({
+      lessonId: lessonIds[j % 4],
+      offeringId: run,
+      studentId: studentIds[Math.floor(j / 4)],
+      watchedSec: 0,
+      progressPct: 100,
+      completedAt: daysAgo(j % 20),
+      lastBeaconAt: daysAgo(j % 20),
+      createdAt: now,
+      updatedAt: now,
+    }));
+    for (const n of [1, 2, 3]) {
+      await Assessment.create({
+        offeringId: null,
+        ownerIds: [place.ownerId],
+        mode: 'written_test',
+        title: `Batch test ${n}`,
+        opensAt: daysAgo(3 - 2 * n),
+        closesAt: later,
+        durationMin: 60,
+        status: 'published',
+        maxMarks: 1,
+        items: [
+          { type: 'numeric', prompt: { type: 'doc', content: [] }, maxMarks: 1, answer: { value: 8, tolerance: 0 } },
+        ],
+        givenTo: { batchIds: [run] },
+        createdBy: place.ownerId,
+      });
+    }
+    // Last, so that a run of this script that stopped part-way is seen to have made no batch.
+    await Offering.create({
+      _id: run,
+      courseId: course._id,
+      title,
+      category: 'skill',
+      facultyIds: [place.ownerId],
+      credits: nothing,
+      modules: [{ _id: moduleId, title: 'Module 1', order: 0 }],
+      startsOn: daysAgo(100),
+      endsOn: later,
+      status: 'active',
+    });
+    return run;
+  });
+  const owner = await User.findById(place.ownerId, { sessionVersion: 1 }).lean();
+  if (!owner) throw new Error('Load institute 0 has no owner');
+  const cookie = await sealData(
+    { uid: String(owner._id), sv: owner.sessionVersion, ws: String(place._id) },
+    { password: env().SESSION_PASSWORD, ttl: ADDRESS_SESSION_SEC },
+  );
+  const students = await sessionsOf(place, { $regex: `^${roll}` }, BATCH_SESSIONS);
+  writeFileSync('tests/load/.batch.json', JSON.stringify({ offeringId, title, owner: cookie, students }));
+  console.log(`tests/load/.batch.json: ${title}, its owner and ${students.length} of its students`);
 }
 if (EXAM > 0) {
   const university = await Workspace.findOne({ name: 'Load university 0' }, { _id: 1 }).lean();

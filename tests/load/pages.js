@@ -32,10 +32,10 @@ export const options = {
   thresholds: { http_req_duration: ['p(95)<800'], http_req_failed: ['rate<0.005'], checks: ['rate>0.995'] },
 };
 
-const pick = (list) => list[Math.floor(Math.random() * list.length)];
+export const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
-export default function openPage() {
-  const session = pick(sessions);
+// One of the pages this student opens most.
+export function openAs(session) {
   const course = `/courses/${pick(session.offeringIds)}`;
   const [name, path] = pick([
     ['home', '/home'],
@@ -55,4 +55,8 @@ export default function openPage() {
     'the page came back': (r) => r.status === 200,
     'signed in': (r) => typeof r.body === 'string' && !r.body.includes('<title>Sign in</title>'),
   });
+}
+
+export default function openPage() {
+  openAs(pick(sessions));
 }

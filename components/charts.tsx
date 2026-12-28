@@ -495,14 +495,18 @@ export function StatTile({
   trend?: ReactNode;
 }) {
   return (
-    <section className="surface grid gap-3.5 px-5 py-4.5">
-      <h2 className="text-muted-foreground text-sm font-medium">{label}</h2>
-      <div className="flex items-end justify-between gap-3">
+    // On a phone what changed stands beside the label where there is room, so that the page's main button stays on the
+    // first screen (UX-21).
+    <section className="surface flex flex-wrap items-baseline justify-between gap-x-3 gap-y-3.5 px-5 py-4.5 sm:grid sm:items-stretch sm:justify-normal">
+      <h2 className="text-muted-foreground text-sm font-medium max-sm:-order-2">{label}</h2>
+      <div className="flex items-end justify-between gap-3 max-sm:basis-full">
         <span className="text-[2rem] leading-none font-semibold tracking-[-0.045em] tabular-nums">{value}</span>
         {trend}
       </div>
       {change && (
-        <span className={cn('text-[0.8125rem] font-semibold', down ? 'text-destructive' : 'text-up')}>{change}</span>
+        <span className={cn('text-[0.8125rem] font-semibold max-sm:-order-1', down ? 'text-destructive' : 'text-up')}>
+          {change}
+        </span>
       )}
     </section>
   );
