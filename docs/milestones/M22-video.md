@@ -319,7 +319,7 @@ Patterns and controls follow `04-UX.md`; each line names the rule it applies. No
 
 | Field | Control (UX §3, UX-15) | Label and hint (UX-17, UX-20) | Errors (UX-19) |
 |---|---|---|---|
-| `devicesAtOnce` | Text box with the number keypad (`inputMode="numeric"`, not `type="number"`) and the unit "devices" beside it; filled with the current value | "Devices at once"; hint "From 1 to 5. When a learner starts one more, the one they started first stops." | "Use 1 to 5 devices." / "Use whole devices." / "Enter a number of devices." (from `whole()`, `lib/schemas/settings.ts`) |
+| `devicesAtOnce` | Text box with the number keypad (`inputMode="numeric"`, not `type="number"`) and the unit "devices" beside it; filled with the current value | "Devices at once"; hint "From 1 to 5. When a learner starts one more, the one they started first stops." | As it is typed: "Write a number from 1 to 5." / "Write a whole number.", as every number box says it. From the server: "Use 1 to 5 devices." / "Use whole devices." / "Enter a number of devices." (from `whole()`, `lib/schemas/settings.ts`) |
 | `hd` | A check box, as the settings' other yes-or-no values | "Make videos in 720p too"; hint "Videos already uploaded are made again in the background and keep playing meanwhile." | none |
 
   Buttons: "Save changes" (main, UX-25) and "Cancel"; Esc closes and asks "Discard your changes?" if a value changed (UX-08). After saving: the section shows the new values and "Saved." (UX-26). Two fields, so it fits 1366×768 and 360×800 without scrolling (UX-05).

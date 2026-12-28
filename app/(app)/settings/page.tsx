@@ -53,6 +53,7 @@ const SECTIONS: readonly SectionItem[] = [
   { key: 'workspace', label: 'Workspace', icon: 'settings', show: (viewer) => <WorkspaceSection viewer={viewer} /> },
   { key: 'brand', label: 'Your brand', icon: 'globe', show: (viewer) => <BrandSection viewer={viewer} /> },
   setting('lessons', 'lessons', () => <SettingsSection name="lessons" icon="lessons" />),
+  setting('video', 'video', () => <SettingsSection name="video" icon="video" />),
   setting('attendance', 'live', () => <SettingsSection name="attendance" icon="live" />),
   setting('codeRunner', 'code', () => <SettingsSection name="codeRunner" icon="code" />),
   setting('proctoring', 'proctoring', () => <SettingsSection name="proctoring" icon="proctoring" />),

@@ -4645,3 +4645,17 @@ The owner approved the drawings of T8 as they are ("build the player and setting
   - Leaving the lesson stops the video and saves the place; coming back starts there.
   - A free preview signed out, with no watermark. A teacher's own view, with none either and nothing counted.
   - A class recording, one MP4: plays, changes speed, and goes on at the same place and speed after a link that failed.
+
+### 2026-12-28 · M22/T10 · Claude Code
+
+**Changed** — `app/(app)/settings/page.tsx`: the section **Video**, after Lessons; its fields and its rules came with T2. `app/(app)/settings/forms.tsx`: a value of one reads as one ("1 device", "1 day"), in every section. M22 §7.4: the words a wrong number is refused with.
+
+**Not done** — none.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+- On a production build against the throwaway local database, as the workspace's owner, in Chrome at 1440 and 390 wide, beside the approved drawings: text until **Edit**; the window fits without scrolling; Esc closes it and the focus is back on **Edit**; 7 devices refused in words; 1 device and 720p saved and shown as "1 device" and "On"; put back to 2 and off.
+- `workspace-settings.test.ts` holds the values, the limits and the audit line of a save. Types and eslint clean.

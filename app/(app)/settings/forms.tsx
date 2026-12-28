@@ -220,7 +220,9 @@ const FORMS: { [K in FormKey]: Form<K> } = {
 };
 
 const inUnit = (value: unknown, unit?: string) =>
-  typeof value === 'number' ? `${value.toLocaleString('en-IN')}${unit ? `\u00a0${unit}` : ''}` : null;
+  typeof value === 'number'
+    ? `${value.toLocaleString('en-IN')}${unit ? `\u00a0${value === 1 ? unit.replace(/s$/, '') : unit}` : ''}`
+    : null;
 
 export async function SettingsSection<K extends FormKey>({ name, icon }: { name: K; icon: PageIconName }) {
   const page = await getSettingsPage(name);
