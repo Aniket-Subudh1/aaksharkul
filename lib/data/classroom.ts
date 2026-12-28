@@ -136,7 +136,6 @@ export async function listMyOfferings(
       courseId: 1,
       termId: 1,
       departmentId: 1,
-      batchId: 1,
       section: 1,
       credits: 1,
       modules: 1,

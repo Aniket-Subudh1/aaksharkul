@@ -4,9 +4,11 @@ import { refresh } from 'next/cache';
 import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
+import { peopleInScope, requireWhole } from '@/lib/auth/access';
 import { workspaceUrl } from '@/lib/auth/address';
 import { forgetPinTries } from '@/lib/auth/learner-sign-in';
 import { askMove } from '@/lib/auth/move';
+import { viewerHas } from '@/lib/auth/modules';
 import { verifyPassword } from '@/lib/auth/password';
 import type { Viewer } from '@/lib/auth/session';
 import { queueResetLink } from '@/lib/auth/tokens';
@@ -15,7 +17,7 @@ import { addMembersByEmail, countNew, enqueueInvitations } from '@/lib/data/invi
 import { canTeach, presetRoles } from '@/lib/data/members';
 import { standingPurchase } from '@/lib/data/orders';
 import { passOwnership } from '@/lib/data/ownership';
-import { holdingOf, holdingOfViewer, mayActOn, roleOptions, schoolsOfDepartments } from '@/lib/data/people';
+import { holdingOf, holdingOfViewer, mayActOn, mayReset, roleOptions, schoolsOfDepartments } from '@/lib/data/people';
 import { giveIds, makeStudents, type GivenId } from '@/lib/data/student-ids';
 import { db, isDuplicateKey } from '@/lib/db';
 import { formatCsvErrors, parseMembersCsv } from '@/lib/domain/csv';
@@ -29,6 +31,7 @@ import { Batch } from '@/lib/models/batch';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
+import { Offering } from '@/lib/models/offering';
 import { Program } from '@/lib/models/program';
 import { Role } from '@/lib/models/role';
 import { School } from '@/lib/models/school';
@@ -106,21 +109,28 @@ async function rolesNamed(roleIds: string[]) {
 const needsScope = (role: { preset?: PresetKey | null }) => Boolean(role.preset && PRESETS[role.preset].scope);
 const SCOPE_LATER = 'Add them with another role first, then give this one in Edit roles, where you choose its part.';
 
-// The person acted on: a member, not the viewer, and one the viewer may change.
-async function changeable(viewer: Viewer, userId: string) {
+// Who is added belongs to the whole workspace, not to the part someone looks after (M23): that is the batch's own list.
+const ADDING = 'add people to all of it. Add students to one of your batches instead';
+
+// The person acted on: a member the viewer's membership reaches, not the viewer, and one they may change, or, with
+// `mayReset`, help to sign in again.
+async function changeable(viewer: Viewer, userId: string, may = mayActOn) {
   if (userId === viewer.id) throw new AppError('FORBIDDEN', 'You cannot change yourself here.');
-  const [member, holding] = await Promise.all([
+  const [reached, member, holding] = await Promise.all([
+    peopleInScope(viewer, [userId]),
     Membership.findOne(
       { userId },
       { name: 1, email: 1, loginId: 1, status: 1, endsAt: 1, moved: 1, roleIds: 1, scope: 1 },
     ).lean(),
     holdingOf(userId),
   ]);
-  if (!member || !holding) throw new AppError('NOT_FOUND', 'This person is not in this workspace.');
+  if (!member || !holding || !reached.has(userId)) {
+    throw new AppError('NOT_FOUND', 'This person is not in this workspace.');
+  }
   // Their records went to another account; this one only goes on saying whose files are whose (§8.11).
   if (member.moved) throw new AppError('CONFLICT', `${member.name} was moved to ${member.moved.email}.`);
   if (holding.owner) throw new AppError('FORBIDDEN', 'The owner of the workspace can only hand it over.');
-  if (!(await mayActOn(viewer, { ...holding, userId }))) {
+  if (!(await may(viewer, { ...holding, userId }))) {
     throw new AppError('FORBIDDEN', `Only someone with the same permissions can change ${member.name}.`);
   }
   return member;
@@ -146,6 +156,7 @@ async function heirFor(
 // J2 steps 2 and 3: e-mails and one role. An e-mail new to the platform becomes an account waiting to be finished;
 // someone already here is left as they are.
 export const addMembers = action({ input: AddMembersInput, can: 'members.manage' }, async (input, viewer) => {
+  requireWhole(viewer, ADDING);
   await db();
   const [role] = await rolesNamed([input.roleId]);
   if (!role) throw invalid({ roleId: ['Choose a role of this workspace.'] });
@@ -175,6 +186,7 @@ export type IdSheet = ReturnType<typeof sheetOf>['sheet'];
 
 // J2 step 5: students without an e-mail, who sign in with an ID and a PIN.
 export const makeIds = action({ input: MakeIdsInput, can: 'members.manage' }, async ({ names }, viewer) => {
+  requireWhole(viewer, ADDING);
   const parsed = parseIdLines(names);
   if ('error' in parsed) throw invalid({ names: [parsed.error] });
   await db();
@@ -195,7 +207,7 @@ export const makeIds = action({ input: MakeIdsInput, can: 'members.manage' }, as
 // it, stops working now, and a lock from too many wrong tries is lifted.
 export const giveNewPin = action({ input: MemberRef, can: 'members.reset' }, async ({ memberId }, viewer) => {
   await db();
-  const member = await changeable(viewer, memberId);
+  const member = await changeable(viewer, memberId, mayReset);
   const [student] = await presetRoles('student');
   if (!student || !member.roleIds.some((id) => id.equals(student))) {
     throw new AppError('CONFLICT', 'Only a student signs in with an ID and a PIN.');
@@ -223,6 +235,7 @@ export const giveNewPin = action({ input: MemberRef, can: 'members.reset' }, asy
 // J2 step 4: a CSV of e-mails, names and roles; nothing is saved until every row is right. People already here are left
 // as they are.
 export const importMembers = action({ input: ImportMembersInput, can: 'members.manage' }, async ({ file }, viewer) => {
+  requireWhole(viewer, ADDING);
   const { kind } = here(viewer);
   const parsed = parseMembersCsv(await file.text(), IMPORT_ROWS[kind]);
   if (!parsed.ok) throw csvRejected(formatCsvErrors(parsed.errors));
@@ -300,7 +313,8 @@ export const importMembers = action({ input: ImportMembersInput, can: 'members.m
   return { message: addedMessage(userIds.length, adding.filter((r) => known.has(r.email)).length, already.size) };
 });
 
-// J5: a person's roles, and for a Dean or a Head of department the schools or departments they are limited to.
+// J5: a person's roles, and for a Dean or a Head of department the schools or departments they are limited to. M23 (J5):
+// anyone else may be limited to batches; while the workspace runs none, a limit already there stays.
 export const changeMemberRoles = action(
   { input: ChangeMemberRolesInput, can: 'members.manage' },
   async (input, viewer) => {
@@ -311,18 +325,27 @@ export const changeMemberRoles = action(
     const scope = {
       schoolIds: presets.has('dean') ? input['schoolIds[]'] : [],
       departmentIds: presets.has('hod') ? input['departmentIds[]'] : [],
-      batchIds: [],
+      batchIds: viewerHas(viewer, 'batches') ? input['batchIds[]'] : member.scope.batchIds.map(String),
     };
+    if (presets.has('admin') && scope.batchIds.length > 0) {
+      throw invalid({
+        'batchIds[]': ['An Admin runs the whole workspace. Take the batches away, or choose another role.'],
+      });
+    }
     if (presets.has('dean') && scope.schoolIds.length === 0) throw invalid({ 'schoolIds[]': ['Choose their school.'] });
     if (presets.has('hod') && scope.departmentIds.length === 0) {
       throw invalid({ 'departmentIds[]': ['Choose their department.'] });
     }
-    const [schools, departments] = await Promise.all([
+    const [schools, departments, batches] = await Promise.all([
       School.countDocuments({ _id: { $in: scope.schoolIds } }),
       Department.countDocuments({ _id: { $in: scope.departmentIds } }),
+      Offering.countDocuments({ _id: { $in: scope.batchIds } }),
     ]);
     if (schools !== scope.schoolIds.length || departments !== scope.departmentIds.length) {
       throw invalid({ 'roleIds[]': ['Choose schools and departments of this workspace.'] });
+    }
+    if (viewerHas(viewer, 'batches') && batches !== new Set(scope.batchIds).size) {
+      throw invalid({ 'batchIds[]': ['Choose batches of this workspace.'] });
     }
     await requireCovers(viewer, { permissions: grantsOf(roles), scope }, 'these roles');
     const lastDay = member.endsAt ? lastDayOf(member.endsAt) : undefined;
@@ -464,7 +487,7 @@ export const removeMember = action({ input: RemoveMemberInput, can: 'members.man
 // J5: a password reset link, at most three an hour for one person.
 export const sendMemberReset = action({ input: MemberRef, can: 'members.reset' }, async ({ memberId }, viewer) => {
   await db();
-  const member = await changeable(viewer, memberId);
+  const member = await changeable(viewer, memberId, mayReset);
   await limit('member-reset', String(member._id), 3, HOUR);
   const user = await User.findById(memberId, { name: 1, email: 1, status: 1, sessionVersion: 1 }).lean();
   if (!user) throw new AppError('NOT_FOUND', 'This person is not in this workspace.');

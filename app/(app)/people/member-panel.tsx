@@ -42,7 +42,7 @@ export async function MemberPanel({
   const here = viewer.workspace?.name ?? '';
   const structure = viewer.workspace?.modules.includes('structure') ?? false;
   const manages = person.changeable && viewer.permissions.has('members.manage');
-  const may = person.changeable && viewer.permissions.has('members.reset');
+  const may = person.resettable && viewer.permissions.has('members.reset');
   const resets = may && person.email !== null;
   const studies = person.student && (person.status === 'active' || person.status === 'invited');
   const pins = may && studies;
@@ -56,7 +56,7 @@ export async function MemberPanel({
   // Chosen at first to take over (J5): whoever is acting, when they can teach.
   const me = teaches ? [{ id: viewer.id, name: viewer.name, detail: viewer.email ?? '', staff: true }] : [];
   const { details } = person;
-  const limits = [...person.schools, ...person.departments].map((x) => x.name);
+  const limits = [...person.schools, ...person.departments, ...person.batches].map((x) => x.name);
   return (
     <>
       {/* M21 (STO-17): pausing a student who paid is not a way round a refund. */}

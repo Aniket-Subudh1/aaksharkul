@@ -121,6 +121,8 @@ export const ChangeMemberRolesInput = z.object({
   ),
   'schoolIds[]': ids(WORKSPACE_LIMITS.scopeIds, `Choose at most ${WORKSPACE_LIMITS.scopeIds} schools.`),
   'departmentIds[]': ids(WORKSPACE_LIMITS.scopeIds, `Choose at most ${WORKSPACE_LIMITS.scopeIds} departments.`),
+  // M23 (INS-01): the batches they look after, of those the workspace runs; none is every one.
+  'batchIds[]': ids(WORKSPACE_LIMITS.scopeIds, `Choose at most ${WORKSPACE_LIMITS.scopeIds} batches.`),
   // An empty box is no last day.
   lastDay: z.preprocess((value) => value || undefined, istDate.optional()),
 });

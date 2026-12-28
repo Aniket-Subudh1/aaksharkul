@@ -1,6 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { Types } from 'mongoose';
+import { can } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
 import { db } from '@/lib/db';
 import { contactOf } from '@/lib/domain/student-id';
@@ -12,10 +13,12 @@ import { GROUP_LIMITS } from '@/lib/schemas/workspace';
 
 export type GroupRow = { id: string; name: string; people: number };
 
-// M20b: whoever makes or runs tests reads them too, to give a test or a second chance to a group.
+// M20b: whoever makes or runs tests reads them too, to give a test or a second chance to a group. M23: someone who sees
+// the people of a part of the workspace does not: a group holds people of all of it.
 export async function listGroups(): Promise<GroupRow[]> {
   const viewer = await requireViewer('member');
-  const reads = (['members.view', 'tests.create', 'tests.manage'] as const).some((p) => viewer.permissions.has(p));
+  const tests = (['tests.create', 'tests.manage'] as const).some((p) => viewer.permissions.has(p));
+  const reads = tests || can(viewer, 'members.view', {});
   if (!reads) notFound();
   await db();
   const groups = await Group.find({}, { name: 1 })
@@ -41,7 +44,7 @@ export async function listGroupMembers(
   groupId: string,
   page: number,
 ): Promise<{ name: string; rows: GroupMember[]; total: number }> {
-  await requireViewer('members.view');
+  if (!can(await requireViewer('members.view'), 'members.view', {})) notFound();
   await db();
   const group = Types.ObjectId.isValid(groupId) ? await Group.findById(groupId, { name: 1 }).lean() : null;
   if (!group) notFound();

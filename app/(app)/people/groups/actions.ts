@@ -4,6 +4,7 @@ import { refresh } from 'next/cache';
 import mongoose from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
+import { requireWhole } from '@/lib/auth/access';
 import { presetRoles } from '@/lib/data/members';
 import { db, isDuplicateKey } from '@/lib/db';
 import { cleanLoginId } from '@/lib/domain/student-id';
@@ -16,6 +17,8 @@ import { AddToGroupInput, GROUP_LIMITS, GroupRef, SaveGroupInput, TakeFromGroupI
 // M20 (SMP-15): groups of students, kept by whoever manages the workspace's people. A group is a list to write to and
 // give tests to; it gives no permission and no access to a course.
 
+// M23: a group holds people of the whole workspace.
+const DOING = 'change its groups';
 const counted = (n: number) => `${n.toLocaleString('en-IN')} ${n === 1 ? 'student' : 'students'}`;
 
 async function groupNamed(groupId: string) {
@@ -25,6 +28,7 @@ async function groupNamed(groupId: string) {
 }
 
 export const saveGroup = action({ input: SaveGroupInput, can: 'members.manage' }, async ({ groupId, name }, viewer) => {
+  requireWhole(viewer, DOING);
   await db();
   const before = groupId ? await groupNamed(groupId) : null;
   if (!before && (await Group.countDocuments({})) >= GROUP_LIMITS.perWorkspace) {
@@ -57,6 +61,7 @@ export const saveGroup = action({ input: SaveGroupInput, can: 'members.manage' }
 
 // Its people stay; only the list goes.
 export const deleteGroup = action({ input: GroupRef, can: 'members.manage' }, async ({ groupId }, viewer) => {
+  requireWhole(viewer, DOING);
   await db();
   const group = await groupNamed(groupId);
   const people = await Membership.distinct('userId', { groupIds: group._id });
@@ -77,6 +82,7 @@ export const deleteGroup = action({ input: GroupRef, can: 'members.manage' }, as
 export const addToGroup = action(
   { input: AddToGroupInput, can: 'members.manage' },
   async ({ groupId, people, 'memberIds[]': memberIds }, viewer) => {
+    requireWhole(viewer, DOING);
     await db();
     const group = await groupNamed(groupId);
     const students = { $in: await presetRoles('student') };
@@ -145,6 +151,7 @@ export const addToGroup = action(
 export const takeFromGroup = action(
   { input: TakeFromGroupInput, can: 'members.manage' },
   async ({ groupId, memberId }, viewer) => {
+    requireWhole(viewer, DOING);
     await db();
     const group = await groupNamed(groupId);
     const taken = await mongoose.connection.transaction(async (session) => {

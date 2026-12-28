@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Email } from '@/lib/schemas/auth';
-import { istDateTime, objectId } from '@/lib/schemas/common';
+import { blankIsMissing, istDateTime, objectId } from '@/lib/schemas/common';
 import { ASSESSMENT_LIMITS, ASSESSMENT_MODES, ExtendAttempts } from '@/lib/schemas/assessment';
 
 // M04b (TP-01–TP-03): standalone tests, share links and guest registration.
@@ -17,9 +17,6 @@ export const TEST_LIMITS = {
   code: 40,
   named: 500,
 } as const;
-
-const blankIsMissing = <T extends z.ZodType>(schema: T) =>
-  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
 const title = z.string().trim().min(3, 'Use at least 3 characters.').max(160, 'Use at most 160 characters.');
 

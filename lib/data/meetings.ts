@@ -1,7 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types } from 'mongoose';
-import { can, roomAccess, scopeFilter, type RoomRole } from '@/lib/auth/access';
+import { peopleInScope, roomAccess, type RoomRole } from '@/lib/auth/access';
 import { meetingPassHolder } from '@/lib/auth/meeting-pass';
 import { linkHolderOf, meetingLinkUrl } from '@/lib/auth/meeting-link';
 import { requireModule } from '@/lib/auth/modules';
@@ -57,32 +57,27 @@ const CANDIDATE_FIELDS = { userId: 1, name: 1, email: 1, rollNo: 1, loginId: 1, 
 
 const holds = (p: Candidate, granting: Types.ObjectId[]) => p.roleIds.some((id) => granting.some((r) => r.equals(id)));
 
-// Whom a host may invite — other hosts, and the people they can already see: everyone for whoever sees the
-// workspace's people, those inside their scope for whoever oversees or runs courses (a head of department their
-// department's, a dean their school's), and those enrolled in the classes they teach.
+// Whom a host may invite — other hosts, and the people they can already see: those their membership reaches for whoever
+// sees the workspace's people, oversees or runs its courses (everyone, a head of department their department's, someone
+// limited to batches those of them), and those enrolled in the classes they teach.
 async function invitable(viewer: Viewer, people: Candidate[], hosts: Types.ObjectId[]): Promise<Candidate[]> {
-  if (can(viewer, 'members.view', {})) return people;
   const others = people.filter((p) => !holds(p, hosts)).map((p) => p.userId);
   if (others.length === 0) return people;
   const staff = new Types.ObjectId(viewer.staffId);
-  const [teaches, ...reach] = await Promise.all([
+  const sees = (['members.view', 'courses.view', 'courses.manage'] as const).some((p) => viewer.permissions.has(p));
+  const [teaches, seen] = await Promise.all([
     Offering.find({ $or: [{ facultyIds: staff }, { assistantIds: staff }] }, { _id: 1 }).lean(),
-    scopeFilter(viewer, 'courses.view'),
-    scopeFilter(viewer, 'courses.manage'),
+    sees ? peopleInScope(viewer, others) : [],
   ]);
-  const [taught, ...seen] = await Promise.all([
+  const taught =
     teaches.length > 0
-      ? Enrollment.distinct('studentId', {
+      ? await Enrollment.distinct('studentId', {
           offeringId: { $in: teaches.map((o) => o._id) },
           studentId: { $in: others },
           status: 'active',
         })
-      : [],
-    ...reach.flatMap((filter) =>
-      filter ? [Membership.distinct('userId', { userId: { $in: others }, ...filter })] : [],
-    ),
-  ]);
-  const ok = new Set([...taught, ...seen.flat()].map(String));
+      : [];
+  const ok = new Set([...taught.map(String), ...seen]);
   return people.filter((p) => holds(p, hosts) || ok.has(String(p.userId)));
 }
 

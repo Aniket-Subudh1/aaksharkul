@@ -163,8 +163,8 @@ All collections below are tenant-owned (M19 plugin `tenantScoped`): `workspaceId
 
 | Field | Type | Default | Limits and meaning |
 |---|---|---|---|
-| `title` | String | — | For a batch, the batch's name as typed ("JEE 2027 · Evening"), 2–120 characters, unique among the runs of one course (checked in the action, not by index, because University runs share titles across terms) |
-| `startsOn` | Date | null | The IST day the batch starts, stored as that day's midnight IST (`istDateToDate`); set for every run created with `batches` on |
+| `title` | String | — | For a batch, the batch's name as typed ("JEE 2027 · Evening"), 2–160 characters (as long as a course's, which a first run carries), unique among the runs of one course, capitals aside (checked in `createRun` and `updateRun`, not by index, because University runs share titles across terms) |
+| `startsOn` | Date | null | The IST day the batch starts, stored as that day's midnight IST (`istDateToDate`); set by **New batch** and, where `batches` is on, by **New course** (today). A university's classes have none: their term has dates |
 | `endsOn` | Date | null | The IST day it ends (inclusive), ≥ `startsOn`; null means it does not end |
 
 Indexes added: `{ courseId: 1, startsOn: -1, _id: -1 }` (a course's batches, newest first; the copy dropdown); `{ workspaceId: 1, startsOn: -1, _id: -1 }` (the batches page). The unique index counts only runs that name a term since M20, so a course may have any number of batches; "one open run per course" without `batches` is kept by M20's create path, which makes only one.
@@ -230,15 +230,23 @@ Without `batches`, a course keeps its one open run (M20); invites and reminders 
 | Action | Needs |
 |---|---|
 | See the batches page | `courses.view`, `courses.manage` or `batches.manage`; or teaching any run (sees those) |
-| Create a batch | `batches.manage`, **unscoped** (a new batch is outside every scope) |
-| Edit a batch's name and dates | `batches.manage` within scope, or teaching the run |
+| Create a batch | `batches.manage`, **unscoped** (a new batch is outside every scope): `requireWhole` |
+| Edit a batch's name and dates | `requireKeeper`: `batches.manage` within scope, or leading the run (its teacher, or `courses.manage` within scope) |
+| Create a course, add people to the workspace, change its groups | M19's and M20's permissions, **unscoped** (`requireWhole`) |
 | Change a batch's teachers | `courses.manage` within scope (M19 §6.4) |
 | Copy lessons into a batch | teaching or assisting the target run, or `courses.manage` within scope; and reaching the source run (teach, assist or oversee) |
 | Invite, join link, add students from another batch | `batches.manage` within scope, or teaching the run; the source run must be reachable |
 | Give a test or a series to a batch | `tests.manage`, or its maker, for a batch within reach; results as M20b §6 |
-| Choose which batch the course page sells | `store.manage`, unscoped |
+| Choose which batch the course page sells | `store.manage`, unscoped, by someone who leads the batch (M21's `sellableFor`) |
+| See a person in **People**, their panel | `members.view`, for the people in reach (below) |
+| Send a reset link, give a new PIN | `members.reset`, for someone in reach whose roles give nothing (a student), or no more than one's own (M19 `covers`) |
+| Suspend, remove, change roles or details | `members.manage` and M19's `covers`, for someone in reach. A student belongs to the whole workspace, so someone limited to batches does none of it |
 
-"Within scope" is M19's `can(viewer, permission, { batchId: offeringId })`, which passes when the membership's `scope.batchIds` is empty or holds the run (`inScope`, M19 §10.2). Lists use `scopeFilter(viewer, permission)`, which M23 extends: a batch scope becomes `{ _id: { $in: batchIds } }` on runs.
+"Within scope" is M19's `can(viewer, permission, { batchId: offeringId })`, which passes when the membership's `scope.batchIds` is empty or holds the run (`inScope`, M19 §10.2). Lists use `scopeFilter(viewer, permission)`, which M23 extends: a batch scope becomes `{ _id: { $in: batchIds } }` on runs. `batchIds` never means a university's intake (`offerings.batchId`).
+
+**The people in reach** of a limited membership (`peopleReach`, `peopleInScope`, `lib/auth/access.ts`): the active students, the teachers and the assistants of its batches, and the members of its departments. **People** lists them, the newest account first, from the batches' enrolments; a search looks through the 2,000 closest matches. Their panel names only the courses of those batches. The meeting picker finds them too. The workspace's groups are not shown: they hold people of all of it.
+
+**Edit roles** (`changeMemberRoles`) takes `batchIds[]`, at most 20. An Admin cannot be limited. While `batches` is off the form does not ask, and a limit already there stays.
 
 ### 6.3 Presets in an Institute
 
@@ -299,14 +307,17 @@ Inputs are Zod schemas in `lib/schemas/runs.ts` (batches, copy, invites). Every 
 
 | Function | Input | Output · errors | Access · audit · tags · jobs |
 |---|---|---|---|
-| `listRuns` (DAL) | `{ q?, courseId?, phase?: 'soon'\|'running'\|'ended', page }` | `{ rows: RunRow[], total }`; 25 a page | `requireModule('batches')`; `scopeFilter(viewer, 'courses.view')` ∪ runs taught; query on `{ status, startsOn, _id }` or `{ courseId, startsOn, _id }` |
-| `getRunFacts` (DAL) | `offeringId` | dates, students, teachers, joining state | `offeringAccess` ≠ `learn` |
-| `createRun` | `{ courseId, title (2–120), startsOn: istDate, endsOn?: istDate }` | `{ next: '/courses/<id>' }` · VALIDATION (dates, name taken), NOT_FOUND course | `can: 'batches.manage'` and the membership unscoped (FORBIDDEN "Ask an administrator to create batches."); copies M20's run defaults; teachers: the creator if they teach, else none; audit `offering.created` |
-| `updateRun` | `{ offeringId, title, startsOn, endsOn? }` | — · VALIDATION (dates, name taken); dates may move either way, and live classes or tests already set outside them are kept | `can(viewer, 'batches.manage', { batchId })` or teaches; audit `offering.dates_changed` before/after; `updateTag(cacheTags.classroom(id))` |
+| `listRuns` (DAL) | `{ q?, courseId?, phase?: 'soon'\|'running'\|'ended', page }` | `{ rows: RunRow[], total }`; 10 a page, the latest to start first, runs without a first day last | `requireModule('batches')`; `scopeFilter` of `courses.view`, `courses.manage` and `batches.manage`, and the runs taught or assisted in; not found for someone none of them reaches (a student), except whoever may create courses. Words are looked for in the batch's name and in its course's |
+| `getRunFacts` (DAL) | `offeringId` | a `RunRow` with `joining` (`open`, `ended`, `full`), `limit`, `joinOpen`, and `sale` (`here`, `elsewhere`, `none`; null for whoever may not choose) | the rule of the list |
+| `listRunCourses` (DAL) | — | `{ id, title, runs }[]`, for the filter and **New batch** (`runs` + 1 numbers the next) | the rule of the list; every course not archived for whoever sees every batch; at most 500 |
+| `createRun` | `{ courseId, title, startsOn, endsOn? }` | `{ next, offeringId }`: the batch, or `/batches?batch=<id>` for someone who cannot open a course (the front desk) · VALIDATION beside its field (dates, name taken, "Choose a course.") | `can: 'batches.manage'`, unscoped; not beside `structure`; M20's run defaults (`newRun`); its teacher is whoever makes it if they may teach, else none; audit `offering.created` |
+| `updateRun` | `{ offeringId, title, startsOn, endsOn? }` | — · VALIDATION (dates, name taken); dates move either way, and live classes or tests already set outside them are kept | `requireKeeper`; not beside `structure`; audit `offering.dates_changed` before and after, nothing when nothing changed; `updateTag(cacheTags.classroom(id))` |
 
-`createRun` checks the name among the course's runs (`{ courseId, title }`, collation strength 2) and refuses `endsOn < startsOn`. Both write in one document; no transaction.
+**Renaming a course** (`renameCourse`, M20) takes along the runs still called like it; a batch with a name of its own keeps it.
 
-**Which batch a course page sells.** M21's listing names the one run a purchase enrols into (`listings.offeringId`, M21 §5.1). M23 adds `sellBatch({ offeringId })` (`can: 'store.manage'`, unscoped): the run must belong to the listing's course and its `joinState` be `open` (§10.1); it sets `listings.offeringId`, audits `listing.batch_changed` before/after, and expires M21's public tags. The batch's Overview shows "Sold on the course page" or **Sell this batch**. When the sold batch ends or fills, checkout refuses with M21's "full" path and the course page says "No batch is open for joining right now." A buyer choosing among several open batches is §19 Q11.
+**Which batch a course page sells.** A course has one page (M21), and `listings.offeringId` names the run a purchase enrols into. `sellBatch({ offeringId })` (`app/(app)/courses/[offeringId]/selling/actions.ts`) moves it: `store.manage`, unscoped, by someone who leads the batch; the page exists; the batch still takes students (`assertRoom`), and students can open it if the page is on sale. It audits `listing.batch_changed` before and after and expires M21's public tags. The page then shows the new batch's outline, free previews and cover, or no cover: a picture belongs to one batch, which may delete it. The page's title is the course's, never a batch's. An order placed before is given the batch it was placed for (`orders.offeringId`).
+
+The **Selling** tab is the same from every batch: its price, its previews and whether it can go on sale are those of the batch it sells, which `SellingTab.sells` names. When that batch ends or fills, checkout refuses with M21's messages; the course page's own line, "No batch is open for joining right now.", comes with T11. A buyer choosing among several open batches is §19 Q11; someone in one batch who buys the next, Q14.
 
 ### 8.2 Large runs — `lib/data/enrolment.ts` (new), `lib/data/classroom.ts`, `lib/data/completion.ts`, `lib/data/assessments.ts`, `worker/jobs/mail.ts`
 
@@ -630,3 +641,4 @@ A person signs off each step in `PROGRESS.md`.
 | Q10 | Which modes count as a series' tests? | @dev | Settled in M20b §10.4: `written_test`, `coding_test`, `lab_test` | — |
 | Q11 | A course with several open batches: should the course page let a buyer choose one (M21 sells one run per listing, `listings.offeringId`, and leaves "more than one run sold per course" to M23)? | @owner | Not now: `sellBatch` (§8.1) moves the course page to the next batch in one click. A choice at checkout adds a field to M21's checkout, order and refund; build it when an institute sells two batches of one course at once | Nothing in M23 |
 | Q13 | A second language for a section's title and passage: a comprehension question in Hindi needs its passage in Hindi | @owner | Yes, right after M23 if teachers write such tests. Until then a passage can hold both languages, one under the other | Nothing in M23 |
+| Q14 | Someone in one batch of a course opens its page while another batch is on sale: may they buy that one too? | @owner | Yes, as built: a student repeating the year buys the next batch. The other answer, refusing while any batch of theirs still runs, needs every batch to have a last day | Nothing |

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { istDateTime, objectId, richText } from '@/lib/schemas/common';
+import { blankIsMissing, istDateTime, objectId, richText } from '@/lib/schemas/common';
 import { BLOOM_LEVELS } from '@/lib/schemas/structure';
 import { UploadedFile } from '@/lib/schemas/uploads';
 
@@ -157,8 +157,6 @@ export const RUN_STATUSES = [
 export type RunStatus = (typeof RUN_STATUSES)[number];
 
 const title = z.string().trim().min(3, 'Use at least 3 characters.').max(160, 'Use at most 160 characters.');
-const blankIsMissing = <T extends z.ZodType>(schema: T) =>
-  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 const list = <T extends z.ZodType>(item: T, max: number) =>
   z.preprocess((value) => value ?? [], z.array(item).max(max));
 const closesAfterOpening = (input: { opensAt: string; closesAt: string }) => input.opensAt < input.closesAt;

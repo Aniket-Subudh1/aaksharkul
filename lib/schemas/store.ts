@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Email } from '@/lib/schemas/auth';
-import { istDate, objectId, RichTextDoc, richText } from '@/lib/schemas/common';
+import { blankIsMissing, istDate, objectId, RichTextDoc, richText } from '@/lib/schemas/common';
 import { whole } from '@/lib/schemas/settings';
 import { SLUG_PATTERN } from '@/lib/schemas/workspace';
 
@@ -120,8 +120,6 @@ export const INDIAN_STATES: Record<StateCode, string> = {
   WB: 'West Bengal',
 };
 
-const blankIsMissing = <T extends z.ZodType>(schema: T) =>
-  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 const most = (max: number) => `Use at most ${max.toLocaleString('en-IN')} characters.`;
 const reason = (max: number) => z.string().trim().min(1, 'Give a reason.').max(max, most(max));
 const personName = z.string().trim().min(2, 'Enter a name.').max(STORE_LIMITS.name, most(STORE_LIMITS.name));
@@ -177,6 +175,8 @@ export const SaveListing = z
   });
 
 export const PublishListing = z.object({ ...ListingRef.shape, acceptTerms: z.stringbool().default(false) });
+// M23 (INS-01, §8.1): the batch of its course that the course's page sells from now on.
+export const SellBatch = z.object({ offeringId: objectId });
 export const SetLessonPreview = z.object({ offeringId: objectId, lessonId: objectId, preview: z.stringbool() });
 
 // STO-07.

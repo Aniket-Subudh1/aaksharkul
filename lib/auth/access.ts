@@ -12,6 +12,7 @@ import { Course } from '@/lib/models/course';
 import { Department } from '@/lib/models/department';
 import { Enrollment } from '@/lib/models/enrollment';
 import { LiveSession } from '@/lib/models/live-session';
+import { Membership } from '@/lib/models/membership';
 import { Offering } from '@/lib/models/offering';
 import { Submission } from '@/lib/models/submission';
 import { TestGrant } from '@/lib/models/test-grant';
@@ -25,6 +26,7 @@ import type { Permission } from '@/lib/schemas/permissions';
 // sees it through `courses.view` without changing it. `learn`: enrolled.
 export type OfferingAccess = 'teach' | 'manage' | 'assist' | 'oversee' | 'learn';
 
+// `batchId` is a run of a course (M23), what an institute calls a batch; never a university's intake (`Batch`).
 export type Place = { schoolId?: string | null; departmentId?: string | null; batchId?: string | null };
 
 // M20 (SMP-01): a record of a module the workspace does not have is not found, as one the viewer has no right to.
@@ -41,25 +43,32 @@ export function can(viewer: Viewer, permission: Permission, where?: Place): bool
   return where === undefined || !viewer.membership || inScope(viewer.membership.scope, where);
 }
 
+// M23 (INS-01): for what lies in no department and no batch: making a course or a batch, adding people to the
+// workspace, its groups, which batch its course pages sell. A membership limited to a part of it is refused.
+export function requireWhole(viewer: Viewer, doing: string): void {
+  if (viewer.membership && !isUnscoped(viewer.membership.scope)) {
+    throw new AppError('FORBIDDEN', `You look after a part of this workspace, so you cannot ${doing}.`);
+  }
+}
+
 const schoolOf = cache(async (departmentId: string): Promise<string | null> => {
   await db();
   const department = await Department.findById(departmentId, { schoolId: 1 }).lean();
   return department?.schoolId ? String(department.schoolId) : null;
 });
 
-// A run's place in the academic structure. M20: a course made by New course has none, so only an unscoped membership
-// reaches it.
-type RunPlace = { departmentId?: Types.ObjectId | string | null; batchId?: Types.ObjectId | string | null };
+// Where a run lies: itself, as the batch a scope may name (M23), and its department, which a course made by New course
+// has none of. A class about to be made has no id yet.
+type RunPlace = { _id?: Types.ObjectId; departmentId?: Types.ObjectId | string | null };
 
-// `can` for a course run: its department, that department's school (read only when the scope names schools) and its
-// batch.
+// `can` for a course run: itself, its department, and that department's school (read only when the scope names schools).
 export async function canAtRun(viewer: Viewer, permission: Permission, run: RunPlace): Promise<boolean> {
   if (!viewer.permissions.has(permission)) return false;
   const scope = viewer.membership?.scope;
   if (!scope || isUnscoped(scope)) return true;
   const departmentId = run.departmentId ? String(run.departmentId) : null;
   const schoolId = departmentId && scope.schoolIds.length > 0 ? await schoolOf(departmentId) : null;
-  return inScope(scope, { departmentId, batchId: run.batchId ? String(run.batchId) : null, schoolId });
+  return inScope(scope, { departmentId, batchId: run._id ? String(run._id) : null, schoolId });
 }
 
 // The departments a scope reaches: its own and those of its schools (at most a few hundred, one bounded read).
@@ -73,12 +82,11 @@ async function departmentsOf(scope: Scope): Promise<Types.ObjectId[]> {
   return [...named, ...ofSchools.map((d) => d._id)];
 }
 
-// What a scoped permission reaches, as a filter on the department and batch that offerings and memberships both
-// record: everything for an unscoped membership, the scope's departments and batches otherwise, and null without the
-// permission or when the scope reaches nothing.
+// The runs a scoped permission reaches, as a filter on them: every one for an unscoped membership, otherwise those of
+// the scope's departments and those it names, and null without the permission or when the scope reaches nothing.
 export type ScopeFilter = {
   departmentId?: Types.ObjectId;
-  $or?: ({ departmentId: { $in: Types.ObjectId[] } } | { batchId: { $in: Types.ObjectId[] } })[];
+  $or?: ({ departmentId: { $in: Types.ObjectId[] } } | { _id: { $in: Types.ObjectId[] } })[];
 };
 
 export const scopeFilter = cache(async (viewer: Viewer, permission: Permission): Promise<ScopeFilter | null> => {
@@ -86,10 +94,10 @@ export const scopeFilter = cache(async (viewer: Viewer, permission: Permission):
   const scope = viewer.membership?.scope;
   if (!scope || isUnscoped(scope)) return {};
   const departments = await departmentsOf(scope);
-  const batches = scope.batchIds.map((id) => new Types.ObjectId(id));
+  const runs = scope.batchIds.map((id) => new Types.ObjectId(id));
   const or = [
     ...(departments.length > 0 ? [{ departmentId: { $in: departments } }] : []),
-    ...(batches.length > 0 ? [{ batchId: { $in: batches } }] : []),
+    ...(runs.length > 0 ? [{ _id: { $in: runs } }] : []),
   ];
   return or.length > 0 ? { $or: or } : null;
 });
@@ -104,7 +112,7 @@ export const scopeDepartments = cache(async (viewer: Viewer, permission: Permiss
 
 // For a list of runs: whether the viewer oversees or runs each one (`courses.view` or `courses.manage` in scope),
 // without a read per run.
-export async function overseer(viewer: Viewer): Promise<(run: RunPlace) => boolean> {
+export async function overseer(viewer: Viewer): Promise<(run: RunPlace & { _id: Types.ObjectId }) => boolean> {
   const [views, manages] = await Promise.all([
     scopeDepartments(viewer, 'courses.view'),
     scopeDepartments(viewer, 'courses.manage'),
@@ -112,10 +120,48 @@ export async function overseer(viewer: Viewer): Promise<(run: RunPlace) => boole
   if (!viewer.permissions.has('courses.view') && !viewer.permissions.has('courses.manage')) return () => false;
   if (views === null || manages === null) return () => true;
   const departments = new Set([...views, ...manages]);
-  const batches = new Set(viewer.membership?.scope.batchIds);
-  return (run) =>
-    Boolean(run.departmentId && departments.has(String(run.departmentId))) ||
-    Boolean(run.batchId && batches.has(String(run.batchId)));
+  const runs = new Set(viewer.membership?.scope.batchIds);
+  return (run) => Boolean(run.departmentId && departments.has(String(run.departmentId))) || runs.has(String(run._id));
+}
+
+// M23 (INS-01, §6.2): the people a limited membership reaches: the active students, the teachers and the assistants of
+// the runs it names, and the members of its departments. Null for one that reaches everybody.
+export type PeopleReach = { runs: Types.ObjectId[]; staff: Types.ObjectId[]; departments: Types.ObjectId[] };
+
+export const peopleReach = cache(async (viewer: Viewer): Promise<PeopleReach | null> => {
+  const scope = viewer.membership?.scope;
+  if (!scope || isUnscoped(scope)) return null;
+  await db();
+  const runs = scope.batchIds.map((id) => new Types.ObjectId(id));
+  const [departments, theirs] = await Promise.all([
+    departmentsOf(scope),
+    runs.length > 0 ? Offering.find({ _id: { $in: runs } }, { facultyIds: 1, assistantIds: 1 }).lean() : [],
+  ]);
+  return { runs, departments, staff: theirs.flatMap((run) => [...run.facultyIds, ...(run.assistantIds ?? [])]) };
+});
+
+// Those of these accounts that the viewer's membership reaches. What it may do to them is the caller's to check.
+export async function peopleInScope(
+  viewer: Viewer,
+  userIds: readonly (string | Types.ObjectId)[],
+): Promise<Set<string>> {
+  const asked = userIds.map(String);
+  const reach = await peopleReach(viewer);
+  if (!reach) return new Set(asked);
+  const [students, members] = await Promise.all([
+    reach.runs.length > 0
+      ? Enrollment.distinct('studentId', {
+          offeringId: { $in: reach.runs },
+          studentId: { $in: asked },
+          status: 'active',
+        })
+      : [],
+    reach.departments.length > 0
+      ? Membership.distinct('userId', { userId: { $in: asked }, departmentId: { $in: reach.departments } })
+      : [],
+  ]);
+  const reached = new Set([...students, ...members, ...reach.staff].map(String));
+  return new Set(asked.filter((id) => reached.has(id)));
 }
 
 // M14 (ROL-03), M19: what a report covers. An unscoped viewer picks any department or none (all); a scope of schools
@@ -165,7 +211,6 @@ export const offeringFacts = cache(async (offeringId: string) => {
     facultyIds: 1,
     assistantIds: 1,
     departmentId: 1,
-    batchId: 1,
     section: 1,
     credits: 1,
     coverKey: 1,
@@ -224,6 +269,14 @@ export const leads = (access: ContentAccess): boolean => access === 'teach' || a
 
 export async function requireTeach(viewer: Viewer, offeringId: string): Promise<void> {
   if (!leads(await offeringAccess(viewer, offeringId))) notFound();
+}
+
+// M23 (INS-01, §6.2): a batch's name, dates and students, and its join link: whoever leads it, and someone who holds
+// `batches.manage` over it, who reads nothing else of it: no lesson, no mark.
+export async function requireKeeper(viewer: Viewer, offeringId: string): Promise<void> {
+  const offering = viewerHas(viewer, 'courses') ? await offeringFacts(offeringId) : null;
+  if (offering && (await canAtRun(viewer, 'batches.manage', offering))) return;
+  await requireTeach(viewer, offeringId);
 }
 
 // M14 (ROL-04): the class's day-to-day work — lessons, live classes and attendance, assessments and grading, projects,

@@ -5,7 +5,9 @@ import { notFound } from 'next/navigation';
 import mongoose from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
+import { requireWhole } from '@/lib/auth/access';
 import { cacheTags } from '@/lib/cache-tags';
+import { assertRoom } from '@/lib/data/enrolment';
 import { sellableFor, type Sellable } from '@/lib/data/listings';
 import { getPlatformSetting, getStoreState } from '@/lib/data/platform-settings';
 import { db, isDuplicateKey } from '@/lib/db';
@@ -14,8 +16,9 @@ import { istDayKey } from '@/lib/domain/time';
 import { AppError } from '@/lib/errors';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
+import { Offering } from '@/lib/models/offering';
 import { Workspace } from '@/lib/models/workspace';
-import { ListingRef, PublishListing, SaveListing, SetLessonPreview } from '@/lib/schemas/store';
+import { ListingRef, PublishListing, SaveListing, SellBatch, SetLessonPreview } from '@/lib/schemas/store';
 import { workspaceInScope } from '@/lib/tenancy';
 
 // M21 (STO-01, STO-15, STO-16; J1): the page that sells a course, a test or a series. The same four actions serve
@@ -95,12 +98,16 @@ export const publishListing = action(
     }
     const listing = await Listing.findOne(
       { itemId: thing.itemId },
-      { pricing: 1, price: 1, access: 1, status: 1, publishedAt: 1 },
+      { pricing: 1, price: 1, access: 1, status: 1, publishedAt: 1, offeringId: 1 },
     ).lean();
     if (!listing || !validPrice(listing.pricing, listing.price)) {
       throw new AppError('VALIDATION', `Set a price or make the ${word} free first.`);
     }
-    if (!thing.live) {
+    // M23: what must be open is the batch the page sells, whichever of the course's it is published from.
+    const live = listing.offeringId
+      ? Boolean(await Offering.exists({ _id: listing.offeringId, status: 'active' }))
+      : thing.live;
+    if (!live) {
       throw new AppError(
         'CONFLICT',
         item === 'course' ? 'Publish the course first (Overview → Publish course).' : `Publish the ${word} first.`,
@@ -175,6 +182,45 @@ export const unpublishListing = action(
       if (changed.modifiedCount === 0) return;
       await writeAudit(
         { actorId: viewer.id, action: 'listing.unpublished', ...entry(thing, String(listing._id)) },
+        session,
+      );
+    });
+    await expire(String(listing._id));
+  },
+);
+
+// M23 (INS-01, §8.1): a course has one page, and it sells one of its batches at a time. From now on a purchase leads into
+// this one; whoever bought another keeps it, and an order placed before is given what it was placed for. The outline,
+// the previews and the picture on the page are the new batch's.
+export const sellBatch = action(
+  { input: SellBatch, can: 'store.manage', module: ['store', 'batches'] },
+  async ({ offeringId }, viewer) => {
+    requireWhole(viewer, 'choose what its course pages sell');
+    const thing = await sellableFor(viewer, { item: 'course', id: offeringId });
+    const listing = await Listing.findOne({ itemId: thing.itemId }, { offeringId: 1, status: 1 }).lean();
+    if (!listing) throw new AppError('CONFLICT', "Set the course's price first, on its Selling tab.");
+    if (listing.offeringId?.equals(offeringId)) return;
+    if (listing.status === 'published' && !thing.live) {
+      throw new AppError('CONFLICT', 'Publish this batch first: its page is on sale.');
+    }
+    await assertRoom(offeringId, { known: [], strangers: 1, now: new Date() });
+    await mongoose.connection.transaction(async (session) => {
+      await Listing.updateOne(
+        { _id: listing._id },
+        {
+          $set: { offeringId, ...(thing.coverKey && { coverKey: thing.coverKey }) },
+          ...(!thing.coverKey && { $unset: { coverKey: 1 } }),
+        },
+        { session },
+      );
+      await writeAudit(
+        {
+          actorId: viewer.id,
+          action: 'listing.batch_changed',
+          ...entry(thing, String(listing._id)),
+          before: { offeringId: listing.offeringId ? String(listing.offeringId) : null },
+          after: { offeringId },
+        },
         session,
       );
     });

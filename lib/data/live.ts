@@ -687,7 +687,7 @@ export async function listTodaysLiveSessions(): Promise<TodayClass[]> {
   // Students see classes of active courses only; nobody schedules on any other.
   const offerings = await Offering.find(
     { $or: scope, status: 'active' },
-    { title: 1, facultyIds: 1, assistantIds: 1, departmentId: 1, batchId: 1 },
+    { title: 1, facultyIds: 1, assistantIds: 1, departmentId: 1 },
   )
     .limit(overseen.length > 0 ? 500 : 100)
     .lean();

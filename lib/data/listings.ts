@@ -11,6 +11,7 @@ import { db } from '@/lib/db';
 import { accessFrom } from '@/lib/domain/store';
 import { slugFromName } from '@/lib/domain/workspace';
 import { Assessment } from '@/lib/models/assessment';
+import { Course } from '@/lib/models/course';
 import { Lesson } from '@/lib/models/lesson';
 import { Listing } from '@/lib/models/listing';
 import { Offering } from '@/lib/models/offering';
@@ -21,7 +22,8 @@ import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
 // M21 (STO-01, STO-15): what a page that sells is of, for someone who may sell it. A course is named by its run, and
 // whoever teaches or runs it sells it; a test on its own and a series by whoever manages them. `live` says whether
-// students can already open the thing: a page goes on sale only then.
+// students can already open the thing: a page goes on sale only then. M23: a course has one page, whichever of its
+// batches it is asked from, and the page carries the course's title, not a batch's.
 export type Sellable = {
   item: SaleItem;
   itemId: string;
@@ -38,12 +40,13 @@ export async function sellableFor(viewer: Viewer, ref: { item: SaleItem; id: str
     await db();
     const run = await Offering.findById(ref.id, { courseId: 1, title: 1, coverKey: 1, status: 1 }).lean();
     if (!run) notFound();
+    const course = await Course.findById(run.courseId, { title: 1 }).lean();
     return {
       item: 'course',
       itemId: String(run.courseId),
       courseId: String(run.courseId),
       offeringId: ref.id,
-      title: run.title,
+      title: course?.title ?? run.title,
       coverKey: run.coverKey ?? null,
       live: run.status === 'active',
     };
@@ -80,6 +83,9 @@ export type SellingTab = {
   slug: string;
   link: string;
   previews: { id: string; title: string; durationSec: number | null }[];
+  // M23: the batch of the course that the page sells (the one asked from, until there is a page), whose lessons these are;
+  // null for a test and a series.
+  sells: { id: string; title: string } | null;
 };
 
 export async function getSellingTab(ref: { item: SaleItem; id: string }): Promise<SellingTab> {
@@ -87,11 +93,15 @@ export async function getSellingTab(ref: { item: SaleItem; id: string }): Promis
   await requireModule('store');
   const thing = await sellableFor(await requireViewer('store.manage'), ref);
   await db();
-  const [listing, previews, workspace, store, policies, fees] = await Promise.all([
-    Listing.findOne({ itemId: thing.itemId }).lean(),
+  const listing = await Listing.findOne({ itemId: thing.itemId }).lean();
+  const [run, previews, workspace, store, policies, fees] = await Promise.all([
     // Only a course has lessons to show before buying.
+    ref.item === 'course' ? Offering.findById(listing?.offeringId ?? ref.id, { title: 1, status: 1 }).lean() : null,
     ref.item === 'course'
-      ? Lesson.find({ offeringId: ref.id, preview: true, published: true }, { title: 1, durationSec: 1 })
+      ? Lesson.find(
+          { offeringId: listing?.offeringId ?? ref.id, preview: true, published: true },
+          { title: 1, durationSec: 1 },
+        )
           .sort({ order: 1 })
           .limit(50)
           .lean()
@@ -105,7 +115,7 @@ export async function getSellingTab(ref: { item: SaleItem; id: string }): Promis
   const slug = listing?.slug ?? slugFromName(thing.title) ?? '';
   return {
     title: thing.title,
-    live: thing.live,
+    live: run ? run.status === 'active' : thing.live,
     workspace: { slug: workspace.slug, name: workspace.name },
     storeOpen: store.open,
     asksTerms: workspace.teacherTerms?.version !== policies.teachers.version,
@@ -134,6 +144,7 @@ export async function getSellingTab(ref: { item: SaleItem; id: string }): Promis
       title: lesson.title,
       durationSec: lesson.durationSec ?? null,
     })),
+    sells: run && { id: String(run._id), title: run.title },
   };
 }
 

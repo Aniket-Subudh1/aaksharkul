@@ -1,15 +1,12 @@
 import { z } from 'zod';
 import { ASSESSMENT_LIMITS, DIFFICULTIES, ItemInput } from '@/lib/schemas/assessment';
-import { objectId } from '@/lib/schemas/common';
+import { blankIsMissing, objectId } from '@/lib/schemas/common';
 import { BLOOM_LEVELS, csvFile } from '@/lib/schemas/structure';
 
 // M04b (TP-05): the question bank. A course's bank is reached through an offering of it (whoever teaches the offering
 // edits its course's bank); without an offering it is the viewer's own bank, for their standalone tests, or with
 // `shared` the workspace's (M20b, TST-03).
 export const BANK_LIMITS = { perBank: 5000, csvRows: 500, pick: 100, draft: 20 } as const;
-
-const blankIsMissing = <T extends z.ZodType>(schema: T) =>
-  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
 // A form says `shared=true`; without it, the viewer's own bank.
 const shared = z.preprocess((value) => value === true || value === 'true', z.boolean()).optional();

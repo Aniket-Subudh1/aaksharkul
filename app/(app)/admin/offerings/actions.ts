@@ -85,7 +85,7 @@ export const createOfferings = action(
       throw new AppError('VALIDATION', `Set the department of ${program.code} first, on its programme page.`);
     }
     // M14 (ROL-02), M19: a scoped `courses.manage` (a head of department) offers courses inside its scope only.
-    if (!(await canAtRun(viewer, 'courses.manage', { departmentId, batchId: batch._id }))) {
+    if (!(await canAtRun(viewer, 'courses.manage', { departmentId }))) {
       throw new AppError('FORBIDDEN', `${program.code} belongs to another department.`);
     }
     if (!(await CurriculumEntry.exists({ programId: program._id, courseId: course._id }))) {
@@ -193,7 +193,7 @@ export const updateOfferingFaculty = action(
   { input: UpdateOfferingFaculty, can: 'courses.manage', module: 'structure' },
   async ({ offeringId, 'faculty[]': ids, otherFaculty }, viewer) => {
     await db();
-    const offering = await Offering.findById(offeringId, { departmentId: 1, batchId: 1, facultyIds: 1 }).lean();
+    const offering = await Offering.findById(offeringId, { departmentId: 1, facultyIds: 1 }).lean();
     if (!offering || !(await canAtRun(viewer, 'courses.manage', offering))) {
       throw new AppError('NOT_FOUND', 'Offering not found.');
     }
@@ -223,7 +223,7 @@ export const setOfferingStatus = action(
   { input: SetOfferingStatus, can: 'courses.manage', module: 'structure' },
   async ({ offeringId, status }, viewer) => {
     await db();
-    const current = await Offering.findById(offeringId, { departmentId: 1, batchId: 1 }).lean();
+    const current = await Offering.findById(offeringId, { departmentId: 1 }).lean();
     if (!current || !(await canAtRun(viewer, 'courses.manage', current))) {
       throw new AppError('NOT_FOUND', 'Offering not found.');
     }
@@ -262,7 +262,6 @@ export const deleteOffering = action(
       status: 1,
       coverKey: 1,
       departmentId: 1,
-      batchId: 1,
     }).lean();
     if (!offering || !(await canAtRun(viewer, 'courses.manage', offering))) {
       throw new AppError('NOT_FOUND', 'Offering not found.');

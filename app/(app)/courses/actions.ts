@@ -7,7 +7,7 @@ import { notFound } from 'next/navigation';
 import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
-import { canAtRun, requireTeach } from '@/lib/auth/access';
+import { canAtRun, requireTeach, requireWhole } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import type { Viewer } from '@/lib/auth/session';
 import { getCourseChecklist } from '@/lib/data/classroom';
@@ -16,10 +16,12 @@ import { addMembersByEmail } from '@/lib/data/invitations';
 import { assertHandRoom, byHand } from '@/lib/data/hand-limit';
 import { presetRoles, rolesGranting } from '@/lib/data/members';
 import { standingPurchase } from '@/lib/data/orders';
+import { newRun } from '@/lib/data/runs';
 import { notify } from '@/lib/data/notify';
 import { db } from '@/lib/db';
 import { formatCsvErrors, parseEnrollmentCsv, type CsvError } from '@/lib/domain/csv';
 import { activeOn } from '@/lib/domain/membership';
+import { istDateToDate, istDayKey } from '@/lib/domain/time';
 import { parseKey } from '@/lib/domain/uploads';
 import { wordsFor } from '@/lib/domain/words';
 import { AppError, csvRejected } from '@/lib/errors';
@@ -47,34 +49,25 @@ import { workspaceInScope } from '@/lib/tenancy';
 const CATALOGUE_OWNS = 'In this workspace, courses are set up from the catalogue.';
 
 // M20 (SMP-02): a course from its title alone. In one transaction, the course and its one run: a draft with no code,
-// credits or term, taught by whoever made it, with a first module and its join link open. They open it next.
+// credits or term, taught by whoever made it, with a first module and its join link open. They open it next. M23: where
+// courses run in batches, that run is the first of them and starts today.
 export const createCourse = action(
   { input: CreateCourse, can: 'courses.create', module: 'courses' },
   async ({ title }, viewer) => {
     if (viewerHas(viewer, 'structure')) throw new AppError('CONFLICT', CATALOGUE_OWNS);
+    requireWhole(viewer, 'make a course');
     await db();
     const courseId = new Types.ObjectId();
-    const offeringId = new Types.ObjectId();
-    const moduleId = new Types.ObjectId();
+    const first = newRun({
+      courseId,
+      title,
+      facultyIds: [viewer.staffId],
+      ...(viewerHas(viewer, 'batches') && { startsOn: istDateToDate(istDayKey(new Date())) }),
+    });
+    const { _id: offeringId, modules } = first;
     await mongoose.connection.transaction(async (session) => {
       await Course.create([{ _id: courseId, title, status: 'draft' }], { session });
-      await Offering.create(
-        [
-          {
-            _id: offeringId,
-            courseId,
-            title,
-            category: 'skill',
-            facultyIds: [viewer.staffId],
-            credits: { theory: 0, practice: 0, project: 0 },
-            modules: [{ _id: moduleId, title: 'Module 1', order: 0 }],
-            status: 'draft',
-            joinToken: randomBytes(18).toString('base64url'),
-            joinOpen: true,
-          },
-        ],
-        { session },
-      );
+      await Offering.create([first], { session });
       await writeAudit(
         {
           actorId: viewer.id,
@@ -88,7 +81,7 @@ export const createCourse = action(
       );
     });
     // Where files chosen with the title become its first lessons.
-    return { next: `/courses/${String(offeringId)}`, offeringId: String(offeringId), moduleId: String(moduleId) };
+    return { next: `/courses/${String(offeringId)}`, offeringId: String(offeringId), moduleId: String(modules[0]._id) };
   },
 );
 
@@ -104,35 +97,39 @@ async function copyToListing(
   updateTag(cacheTags.market());
 }
 
-// M20: the course and its runs take the new title together.
+// M20: the course takes the new title, and M23: with it the runs still called like it. A batch with a name of its own
+// keeps that.
 export const renameCourse = action(
   { input: RenameCourse, can: 'member', module: 'courses' },
   async ({ offeringId, title }, viewer) => {
     if (viewerHas(viewer, 'structure')) throw new AppError('CONFLICT', CATALOGUE_OWNS);
     await requireTeach(viewer, offeringId);
     await db();
-    const offering = await Offering.findById(offeringId, { courseId: 1, title: 1 }).lean();
-    if (!offering) notFound();
-    if (offering.title === title) return refresh();
+    const offering = await Offering.findById(offeringId, { courseId: 1 }).lean();
+    const course = offering && (await Course.findById(offering.courseId, { title: 1 }).lean());
+    if (!course) notFound();
+    if (course.title === title) return refresh();
+    const named = { courseId: course._id, title: course.title };
+    const following = await Offering.distinct('_id', named);
     await mongoose.connection.transaction(async (session) => {
-      await Course.updateOne({ _id: offering.courseId }, { $set: { title } }, { session });
-      await Offering.updateMany({ courseId: offering.courseId }, { $set: { title } }, { session });
+      await Course.updateOne({ _id: course._id }, { $set: { title } }, { session });
+      await Offering.updateMany(named, { $set: { title } }, { session });
       await writeAudit(
         {
           actorId: viewer.id,
           action: 'course.updated',
           entity: 'course',
-          entityId: String(offering.courseId),
+          entityId: String(course._id),
           offeringId,
-          before: { title: offering.title },
+          before: { title: course.title },
           after: { title },
         },
         session,
       );
     });
-    await copyToListing({ itemId: offering.courseId }, { $set: { title } });
-    updateTag(cacheTags.classroom(offeringId));
-    updateTag(cacheTags.course(String(offering.courseId)));
+    await copyToListing({ itemId: course._id }, { $set: { title } });
+    for (const id of following) updateTag(cacheTags.classroom(String(id)));
+    updateTag(cacheTags.course(String(course._id)));
     refresh();
   },
 );
@@ -581,7 +578,6 @@ export const setOfferingAssistants = action(
       facultyIds: 1,
       assistantIds: 1,
       departmentId: 1,
-      batchId: 1,
     }).lean();
     if (!offering) throw new AppError('NOT_FOUND', 'Offering not found.');
     const teaches = offering.facultyIds.some((id) => id.equals(viewer.staffId));

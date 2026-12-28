@@ -64,6 +64,7 @@ import * as recordings from '@/lib/data/recordings';
 import * as results from '@/lib/data/results';
 import * as reviews from '@/lib/data/reviews';
 import * as roles from '@/lib/data/roles';
+import * as runs from '@/lib/data/runs';
 import * as series from '@/lib/data/series';
 import * as settings from '@/lib/data/settings';
 import * as sittings from '@/lib/data/sittings';
@@ -1002,6 +1003,7 @@ const TABLE: Record<string, Entry> = {
     },
   },
   'people.mayActOn': { skip: 'decides on a holding already read in scope (people.test.ts)' },
+  'people.mayReset': { skip: 'decides on a holding already read in scope (batches.test.ts)' },
   'people.getMember': {
     a: (c) => people.getMember(id(c.A.student)),
     b: (c) => people.getMember(id(c.B.student)),
@@ -1010,6 +1012,16 @@ const TABLE: Record<string, Entry> = {
   'people.getMemberPlaces': { a: () => people.getMemberPlaces() },
   'people.getJoining': { a: () => people.getJoining() },
   'people.getHandStanding': { a: () => people.getHandStanding() },
+  'runs.newRun': { skip: pure },
+  'runs.listRuns': {
+    a: () => runs.listRuns({ page: 1 }),
+    b: (c) => runs.listRuns({ courseId: id(c.B.offering.courseId), page: 1 }),
+  },
+  'runs.getRunFacts': {
+    a: (c) => runs.getRunFacts(id(c.A.offering)),
+    b: (c) => runs.getRunFacts(id(c.B.offering)),
+  },
+  'runs.listRunCourses': { a: () => runs.listRunCourses() },
   'enrolment.roomFor': {
     a: (c) => enrolment.roomFor(c.A.offering._id, { known: [c.A.student._id], now: new Date() }),
     b: (c) => enrolment.roomFor(c.B.offering._id, { known: [c.shared._id], now: new Date() }),
@@ -1357,6 +1369,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   results,
   reviews,
   roles,
+  runs,
   series,
   settings,
   sittings,

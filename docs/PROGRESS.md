@@ -32,7 +32,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
 | M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models), T6 (the platform's settings, the gate, a complaint) and T7 (a page saved, put on sale and taken off, free previews; the public reads and the routes for covers and previews) done 27 Dec 2026. The mock-ups of the new pages came before any screen: their second version was approved by the owner on 27 Dec 2026 (https://claude.ai/artifact/L1JhuXjrZBNa3XkyVfaVN6). T5 (the payment adapter) done 27 Dec 2026, checked in test mode with the keys of a test account the owner lent for now. T8 (coupons, the marketplace's link, the checkout's server side, an order placed and given) done 27 Dec 2026. T9 (a payment confirmed by the browser, the webhook or the sweep; paid once, given once) done 27 Dec 2026. T10 (the tax invoice and the credit note, numbered without a gap, and the receipt) done 27 Dec 2026. T11 (refunds: by the learner in the window, by the superadmin, and by itself for a full course) done 27 Dec 2026. T12 (the bank account, sealed; the weekly run of payouts and its bank file; what Earnings reads) done 27 Dec 2026. T13 (reviews from whoever learns by an order, held, reported and hidden; the page's rating) done 27 Dec 2026. T14 (a certificate for whoever finishes a course, checked at `/v/<code>`) done 27 Dec 2026. T15 (the public pages: the marketplace, a workspace's page, the page that sells, the policies and Contact) done 27 Dec 2026. T16 (the checkout page and the page that takes the payment) done 27 Dec 2026. T17 (the Selling tab, free previews, the checklist's selling steps, the join link of a course that is sold) done 27 Dec 2026. T18 (Earnings: sales with their charts, payouts and the bank account, coupons) done 27 Dec 2026. T19 (the learner's Purchases with invoices and refunds, the rating window, the certificate on the course's own page) done 27 Dec 2026. T20 (the console's Selling: Orders, Payouts, Complaints and reviews, Settings) done 27 Dec 2026. T20b (access that ends on its day, the week's notice before it, and the limit of 100 students added by hand) done 27 Dec 2026. T20c (reporting a page and what the superadmin does about a report; a paid student refunded before being taken out; suspending with the students kept or refunded; the workspace's own refund) done 27 Dec 2026. T20d (buying for someone else, and the student's own tick that shares their phone number) done 27 Dec 2026. T20e (a test and a series put on sale from their own pages, which T17 had left open) done 27 Dec 2026. A public page now follows a change at once in every web process (a fault left by T15, found while proving). T21, the proof (the selling journeys in a browser, every new screen measured, the load test at 300 requests a second, the whole integration suite), done 28 Dec 2026. Left: the owner's walk of §17, on his own gateway account. Before the first paid sale: Q-P1, Q-P2, and Aaksharkul's own gateway account with its webhook (M21 Q38) |
 | M22 Video delivery and protection | In progress | Started 28 Dec 2026 on a plan the owner approved that day (D33): one release instead of three, as no video exists on the live site. The rules and the server first (T0 to T7), then mock-ups, approved by the owner the same day (T8), the player (T9), Settings → Video (T10) and the proof (T11): built and live since 28 Dec 2026 (`7d382cd`), with a worker for video on the live-class server. Open: a first real video on the live site, and the owner's walk of §17 on real phones |
-| M23 Institutes | In progress: T0 to T3 | Started 28 Dec 2026; the plan approved that day (D34) |
+| M23 Institutes | In progress: T0 to T4 | Started 28 Dec 2026; the plan approved that day (D34) |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | Not started | |
 | M25 Own domain and site builder | Not started | |
@@ -112,6 +112,8 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
 | UX Q1 | A teacher's Home on a phone was 1.9 screens with one thing waiting and about 2.3 with five (UX-22) | @owner | Settled 27 Dec 2026 ("This too complete"): built that day, see the log. On a phone **Waiting for you** shows one and folds the rest, and **Your week** lists the day's next event with the rest one tap further; a wider screen is as it was | — |
+| M23 Q13 | A second language for a section's title and passage | @owner | Yes, right after M23 if teachers write such tests; until then a passage can hold both languages | — |
+| M23 Q14 | Someone in one batch of a course opens its page while another batch is on sale: may they buy that one too? | @owner | Yes, as built: a student repeating the year buys the next batch | — |
 
 ## 4. Assumptions
 
@@ -4781,3 +4783,33 @@ The milestone brought in line with the plan the owner approved that day (D34), a
 - `large-runs.test.ts`: each way in, full and ended; six people after two last places, of whom two get them; 1,010 students through the list, its search, its counts, the file and completion; the counts read no student.
 - Broken on purpose, each seen by a test: the wait for the last place, the end date, a held place counted twice, completion and the file stopping after their first part, a notice told again.
 - `tests/integration/run-models.test.ts` (T2) reads across workspaces and was missing from the list in `lib/tenancy.test.ts`, whose test failed until it was added here.
+
+### 2026-12-28 · M23/T4 · Claude Code
+
+**Created** — `lib/data/runs.ts` (`listRuns`, `getRunFacts`, `listRunCourses`, `newRun`), `app/(app)/batches/actions.ts` (`createRun`, `updateRun`), `tests/integration/batches.test.ts`.
+
+**Changed**
+- `lib/auth/access.ts`: a batch in a person's scope is a run of a course, no longer a university's intake; `requireWhole`, `requireKeeper`, `peopleReach`, `peopleInScope`. With it `lib/data/{live,classroom,meetings}.ts` and `app/(app)/admin/offerings/actions.ts`.
+- People limited to batches: `lib/data/people.ts` (the list, the panel, `mayReset`, the batches to choose from), `app/(app)/people/actions.ts` (`batchIds[]` in Edit roles; adding people, a reset link, a new PIN), `app/(app)/people/member-panel.tsx` (names the batches; shows the two sign-in buttons by the new rule), `lib/data/groups.ts` and `app/(app)/people/groups/actions.ts`.
+- `app/(app)/courses/actions.ts`: a first run starts today where courses run in batches; renaming a course leaves batches with a name of their own.
+- Selling: `sellBatch` in `app/(app)/courses/[offeringId]/selling/actions.ts`; `lib/data/listings.ts` (the page has the course's title; the tab's previews and "can go on sale" are of the batch sold; `sells`).
+- `lib/schemas/{runs,store,workspace}.ts`. `blankIsMissing`, written out in four schema files, is now in `lib/schemas/common.ts`.
+- `tests/integration/isolation.test.ts`, `docs/02-ARCHITECTURE.md` (§9.4), `docs/03-ENGINEERING.md` (§4, audited actions), `docs/milestones/M23-institutes.md` (§5.1, §6.2, §8.1, §19 Q14), this file.
+
+**Not done** — No screen yet: the Batches page, the batch picker in Edit roles, the Batch section with **Sell this batch**, and the course page's line when no batch is open come with T11, after the mock-ups. Until then someone limited to batches would still see **New course**, **Add people** and the Groups tab, which refuse them. The front desk can keep a batch, but the People tab of a batch does not open for them: T6 lets them add its students, T11 the tab.
+
+**Assumptions**
+- A limit covers everything that is only about people: a dean or a head of department who also holds `members.view` now sees their departments' people in **People**, where they saw everyone's (01 §7.4).
+- Someone limited to batches may help a student sign in again, but not suspend or remove them or change their roles: the student may be in other batches too.
+- The search in **People** of someone limited looks through the 2,000 closest matches of the workspace.
+- A batch's name may be as long as a course's (160), not 120: a first run carries the course's.
+- `createRun` and `updateRun` are refused beside the academic structure, where Course offerings make and name classes (M24 decides).
+
+**Open questions** — M23 Q14: buying the next batch while in another.
+
+**Verification**
+- `npx tsc --noEmit`, `npx eslint` on the changed files: clean. Unit tests: 1,842 pass.
+- The whole integration suite in four parts: 90 files, 1,170 tests, all pass.
+- `batches.test.ts` (27): the dates as stored; names; who may make, change, see and sell; the phases against `runPhase`; a limited person's list, search, panel, reset link and PIN; an account of another workspace neither shown nor counted; the page moved between batches.
+- Broken on purpose, 18 ways, each seen by a test: among them the limit ignoring the run, dropped students reached, another workspace's people counted, a reset link for anyone, a batch that ended or is a draft put on sale, and every run renamed.
+- Not looked at in a browser: nothing on screen changed but the person panel's line of batches, which nobody has yet.
