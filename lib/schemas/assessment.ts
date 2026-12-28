@@ -126,6 +126,7 @@ export const ASSESSMENT_LIMITS = {
   runLimit: 30,
   // M20b: who a standalone test is given to, who helps with it, what was put right and who gets a second chance.
   givenGroups: 20,
+  givenBatches: 20,
   helpers: 50,
   corrections: 50,
   chances: 50,

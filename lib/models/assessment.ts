@@ -14,7 +14,10 @@ import {
   RELEASE_RULES,
   RESULT_LIMITS,
 } from '@/lib/schemas/assessment';
+import { LANGUAGES } from '@/lib/schemas/languages';
 import { BLOOM_LEVELS } from '@/lib/schemas/structure';
+
+const LANGUAGE_CODES = Object.keys(LANGUAGES);
 
 const optionSchema = new Schema({
   text: { type: String, required: true, trim: true, maxlength: ASSESSMENT_LIMITS.optionText },
@@ -84,6 +87,41 @@ const codeSchema = new Schema(
   { _id: false },
 );
 
+// M23 (INS-07): the same question in a second language. `first` names the language of the question's own text. The key,
+// the marks and the marking stay the question's: an option and a pair are named by their ids. A blank's accepted answers
+// are one list, in both languages.
+const secondSchema = new Schema(
+  {
+    first: { type: String, enum: LANGUAGE_CODES, required: true },
+    language: { type: String, enum: LANGUAGE_CODES, required: true },
+    prompt: { type: Schema.Types.Mixed, required: true },
+    explanation: { type: Schema.Types.Mixed, default: null },
+    options: {
+      type: [
+        {
+          _id: false,
+          optionId: { type: Schema.Types.ObjectId, required: true },
+          text: { type: String, required: true, trim: true, maxlength: ASSESSMENT_LIMITS.optionText },
+        },
+      ],
+      default: undefined,
+    },
+    template: { type: String, maxlength: ASSESSMENT_LIMITS.template, default: undefined },
+    pairs: {
+      type: [
+        {
+          _id: false,
+          pairId: { type: Schema.Types.ObjectId, required: true },
+          left: { type: String, required: true, trim: true, maxlength: ASSESSMENT_LIMITS.pairText },
+          right: { type: String, required: true, trim: true, maxlength: ASSESSMENT_LIMITS.pairText },
+        },
+      ],
+      default: undefined,
+    },
+  },
+  { _id: false },
+);
+
 // One question, as an assessment holds it, as the bank holds it (lib/models/bank-item.ts) and as an attempt's paper
 // keeps a copy of it (lib/models/submission.ts).
 export const itemDefinition = {
@@ -108,6 +146,7 @@ export const itemDefinition = {
   // matching: each pair is a left side and its right side; the runner shuffles the right sides.
   pairs: { type: [pairSchema], default: undefined },
   code: { type: codeSchema, default: undefined },
+  second: { type: secondSchema, default: undefined },
 };
 
 const itemSchema = new Schema({
@@ -148,8 +187,8 @@ const sectionSchema = new Schema({
 });
 
 // M20b (TST-02): who a standalone test or a series is given to without a link. `everyone` is every active member with
-// the Student role; at most ASSESSMENT_LIMITS.givenGroups groups. People chosen by name are rows of `testgrants`.
-// `batchIds` waits for M23.
+// the Student role; at most ASSESSMENT_LIMITS.givenGroups groups, and since M23 (INS-05) givenBatches runs of courses,
+// for whoever is enrolled in one. People chosen by name are rows of `testgrants`.
 export const givenToDefinition = {
   type: new Schema(
     {
@@ -333,6 +372,8 @@ const assessmentSchema = new Schema(
     dueNotifiedAt: { type: Date, default: null },
     // M20b (TST-08): set when the notice of the day before was sent (the same sweep, at six in the evening).
     reminderSentAt: { type: Date, default: null },
+    // M23 (INS-06): when those who can take it were told that it opened; cleared when its opening moves.
+    openNotifiedAt: { type: Date, default: null },
     createdBy: { type: Schema.Types.ObjectId, required: true },
   },
   { timestamps: true },
@@ -342,6 +383,8 @@ tenantScoped(assessmentSchema);
 assessmentSchema.index({ offeringId: 1, status: 1, closesAt: 1 });
 assessmentSchema.index({ offeringId: 1, mode: 1 });
 assessmentSchema.index({ status: 1, closesAt: 1 });
+// M23 (INS-06): the tests that just opened and those that open on a day, in every workspace.
+assessmentSchema.index({ status: 1, opensAt: 1 });
 // deleteCo asks whether any question is tagged with the CO.
 assessmentSchema.index({ 'items.coIds': 1 });
 // The Tests page: a member of staff's standalone tests, the latest closing first (M04b). An admin's list of every
@@ -358,6 +401,7 @@ assessmentSchema.index(
   { partialFilterExpression: { 'givenTo.everyone': true } },
 );
 assessmentSchema.index({ workspaceId: 1, 'givenTo.groupIds': 1, closesAt: -1 });
+assessmentSchema.index({ workspaceId: 1, 'givenTo.batchIds': 1, closesAt: -1 });
 assessmentSchema.index({ workspaceId: 1, helperIds: 1, closesAt: -1 });
 assessmentSchema.index({ workspaceId: 1, offeringId: 1, closesAt: -1 });
 // M20b (TST-06): the tests someone has a second chance at, by name or by one of their groups.

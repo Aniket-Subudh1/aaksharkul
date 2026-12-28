@@ -295,7 +295,7 @@ Built in M19 (WSP-07, WSP-08). Research: `research/2026-12-notes/multi-tenant-ar
 | `complaints` (M21) | A complaint or a report is made to the platform, by anyone, signed in or not, and worked by the superadmin; it names a workspace when the order or the page tells it |
 | `platformSettings` (M21) | The seller's details, the tax, the rules, the fees and the policies are the platform's own; `settings` belongs to a workspace |
 
-Everything else is tenant-owned, including `memberships` and `roles` (M19), settings, and M21's `listings`, `orders`, `coupons`, `earnings`, `payouts`, `payoutAccounts` and `reviews`, and M22's `videoPackages`; the marketplace reads published listings across workspaces through the allow-listed DAL (§7.4).
+Everything else is tenant-owned, including `memberships` and `roles` (M19), settings, and M21's `listings`, `orders`, `coupons`, `earnings`, `payouts`, `payoutAccounts` and `reviews`, M22's `videoPackages` and M23's `runinvites`; the marketplace reads published listings across workspaces through the allow-listed DAL (§7.4).
 
 A platform-wide collection is read only through DAL functions that filter by the account or by public status. The superadmin console reads them freely.
 

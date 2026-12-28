@@ -93,6 +93,8 @@ const membershipSchema = new Schema(
     addedBy: { type: Schema.Types.ObjectId, required: true },
     // M21 (STO-20, D23): the person agreed that this workspace sees their phone number.
     phoneShared: { type: Boolean, required: true, default: false },
+    // M23 (INS-06): whether this workspace reminds the person by e-mail; the link in such an e-mail turns it off.
+    reminderEmails: { type: Boolean, required: true, default: true },
   },
   { timestamps: true },
 );

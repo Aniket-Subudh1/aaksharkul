@@ -83,6 +83,15 @@ lessonSchema.index(
   { workspaceId: 1, fileKey: 1 },
   { partialFilterExpression: { fileKey: { $gt: '' } }, name: 'workspaceId_1_fileKey_1_set' },
 );
+// M23 (INS-02): batches share files, so a picture's and a note's lessons are found by the file too.
+lessonSchema.index(
+  { workspaceId: 1, thumbKey: 1 },
+  { partialFilterExpression: { thumbKey: { $gt: '' } }, name: 'workspaceId_1_thumbKey_1_set' },
+);
+lessonSchema.index(
+  { workspaceId: 1, 'attachments.key': 1 },
+  { partialFilterExpression: { 'attachments.key': { $gt: '' } }, name: 'workspaceId_1_attachments.key_1_set' },
+);
 
 export type LessonDoc = InferSchemaType<typeof lessonSchema>;
 export const Lesson: Model<LessonDoc> = mongoose.models.Lesson ?? mongoose.model('Lesson', lessonSchema);

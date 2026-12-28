@@ -37,6 +37,8 @@ const liveSessionSchema = new Schema(
     // `ls-<sessionId>`: the live engine's room.
     roomName: { type: String, required: true },
     attendanceMode: { type: String, enum: ATTENDANCE_MODES, required: true },
+    // M23 (INS-06): when its students were told that it starts soon; cleared when it moves.
+    soonNotifiedAt: { type: Date, default: null },
     // Set once derived attendance is written.
     finalizedAt: { type: Date, default: null },
     // M03c T2: what students may do in the room; a host turns each off and on while the class runs.
@@ -136,6 +138,8 @@ const liveSessionSchema = new Schema(
 tenantScoped(liveSessionSchema);
 liveSessionSchema.index({ offeringId: 1, scheduledStart: -1 });
 liveSessionSchema.index({ status: 1, scheduledEnd: 1 });
+// M23 (INS-06): the classes about to start and those of a day, in every workspace.
+liveSessionSchema.index({ status: 1, scheduledStart: 1 });
 // The hourly sweep's "ended but not finalized".
 liveSessionSchema.index({ status: 1, finalizedAt: 1 });
 liveSessionSchema.index({ roomName: 1 }, { unique: true });

@@ -56,7 +56,8 @@ const enrollmentSchema = new Schema(
 tenantScoped(enrollmentSchema);
 enrollmentSchema.index({ offeringId: 1, studentId: 1 }, { unique: true });
 enrollmentSchema.index({ studentId: 1, status: 1 });
-enrollmentSchema.index({ offeringId: 1, status: 1 });
+// A run's students, and since M23 (INS-01) a page of them, the latest first.
+enrollmentSchema.index({ offeringId: 1, status: 1, _id: -1 });
 // Looked up at /v/<code> before the workspace is known: a random code, unique on the platform.
 enrollmentSchema.index(
   { 'certificate.code': 1 },

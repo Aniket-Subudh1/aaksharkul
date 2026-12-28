@@ -45,6 +45,10 @@ const offeringSchema = new Schema(
     // `ugc` for a credit course, `skill` for a non-credit one (A-55), from the credits copied below.
     category: { type: String, enum: CATEGORIES, required: true },
     title: { type: String, required: true, trim: true },
+    // M23 (INS-01): the first and the last day of a batch, each as that day's midnight in India (istDateToDate). The
+    // last day still runs; without one it does not end. A run from before batches has neither.
+    startsOn: { type: Date, default: null },
+    endsOn: { type: Date, default: null },
     facultyIds: { type: [Schema.Types.ObjectId], required: true },
     // M14 (ROL-04): teaching assistants, at most MAX_ASSISTANTS faculty accounts (SetOfferingAssistants).
     assistantIds: { type: [Schema.Types.ObjectId], default: [] },
@@ -85,6 +89,9 @@ offeringSchema.index(
   { joinToken: 1 },
   { unique: true, partialFilterExpression: { joinToken: { $gt: '' } }, name: 'joinToken_1_set' },
 );
+// M23: a course's batches, and the workspace's, the latest to start first.
+offeringSchema.index({ courseId: 1, startsOn: -1, _id: -1 });
+offeringSchema.index({ workspaceId: 1, startsOn: -1, _id: -1 });
 offeringSchema.index({ facultyIds: 1, status: 1 });
 // A teaching assistant's courses (M14).
 offeringSchema.index({ assistantIds: 1, status: 1 });

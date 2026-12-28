@@ -36,6 +36,7 @@ import { ProjectReview } from '@/lib/models/project-review';
 import { ProjectTask } from '@/lib/models/project-task';
 import { Role } from '@/lib/models/role';
 import { RubricMark } from '@/lib/models/rubric-mark';
+import { RunInvite } from '@/lib/models/run-invite';
 import { School } from '@/lib/models/school';
 import { SeriesResult } from '@/lib/models/series-result';
 import { Setting } from '@/lib/models/setting';
@@ -84,6 +85,8 @@ const retired: Readonly<Record<string, readonly string[]>> = {
   // M20 (§5.2, §5.3): a course's code and a class's term are optional, so their unique indexes count only the set ones.
   Course: ['workspaceId_1_code_1'],
   Offering: ['courseId_1_termId_1_batchId_1_section_1'],
+  // M23: the same keys with `_id` behind them.
+  Enrollment: ['offeringId_1_status_1'],
   Project: ['workspaceId_1_repo.owner_1_repo.name_1'],
   Submission: ['certificateCode_1'],
   TestFile: ['key_1'],
@@ -111,6 +114,7 @@ const models = [
   LessonProgress,
   Offering,
   Enrollment,
+  RunInvite,
   LiveSession,
   PollAnswer,
   Attendance,

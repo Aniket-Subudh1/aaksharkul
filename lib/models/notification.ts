@@ -37,6 +37,10 @@ export const NOTIFICATION_KINDS = [
   'certificate.issued',
   // M21 (STO-16): what a learner bought for a time closes in a week.
   'access.ending',
+  // M23 (INS-06, INS-03): a class starts soon; a test opened; a file of students was added.
+  'live.soon',
+  'test.open',
+  'students.added',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -70,6 +74,9 @@ export const NOTICE_MODULES: Record<NotificationKind, readonly ModuleKey[]> = {
   'test.corrected': ['tests'],
   'certificate.issued': ['store'],
   'access.ending': ['store'],
+  'live.soon': ['live'],
+  'test.open': ['assessments', 'tests'],
+  'students.added': ['courses'],
 };
 
 const notificationSchema = new Schema(

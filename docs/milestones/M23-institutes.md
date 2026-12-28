@@ -161,63 +161,56 @@ All collections below are tenant-owned (M19 plugin `tenantScoped`): `workspaceId
 
 ### 5.1 `offerings` (changed, `lib/models/offering.ts`)
 
-| Field | Type | Required | Default | Limits and meaning |
-|---|---|---|---|---|
-| `title` | String | yes | — | For a batch, the batch's name as typed ("JEE 2027 · Evening"), 2–120 characters, unique among the runs of one course (checked in the action, not by index, because University runs share titles across terms) |
-| `startsOn` | Date | no | — | The IST day the batch starts, stored as that day's midnight IST (`istDateToDate`); set for every run created with `batches` on |
-| `endsOn` | Date | no | — | The IST day it ends (inclusive), ≥ `startsOn`; absent means "no end date" |
+| Field | Type | Default | Limits and meaning |
+|---|---|---|---|
+| `title` | String | — | For a batch, the batch's name as typed ("JEE 2027 · Evening"), 2–120 characters, unique among the runs of one course (checked in the action, not by index, because University runs share titles across terms) |
+| `startsOn` | Date | null | The IST day the batch starts, stored as that day's midnight IST (`istDateToDate`); set for every run created with `batches` on |
+| `endsOn` | Date | null | The IST day it ends (inclusive), ≥ `startsOn`; null means it does not end |
 
-Indexes added: `{ courseId: 1, startsOn: -1, _id: -1 }` (a course's batches, newest first; the copy dropdown); `{ status: 1, startsOn: -1, _id: -1 }` (the batches page). Changed: M20 keeps the unique `{ workspaceId, courseId, termId, batchId, section }`, which "keeps one open run per course when all four are null" (M20 §5.3); that would forbid a second batch. It becomes partial on `{ termId: { $type: 'objectId' } }` (University runs, as before), and "one open run per course" without `batches` is kept by M20's create path, which makes only one.
+Indexes added: `{ courseId: 1, startsOn: -1, _id: -1 }` (a course's batches, newest first; the copy dropdown); `{ workspaceId: 1, startsOn: -1, _id: -1 }` (the batches page). The unique index counts only runs that name a term since M20, so a course may have any number of batches; "one open run per course" without `batches` is kept by M20's create path, which makes only one.
 
 Invariants: `endsOn ≥ startsOn`; a run whose `endsOn` is before today (IST) takes no new enrolments (§10.1).
 
 ### 5.2 `lessons` (changed, `lib/models/lesson.ts`)
 
-No new field. Indexes added so a file is found by its key across runs: `{ fileKey: 1 }` partial on `fileKey: { $type: 'string' }`, `{ thumbKey: 1 }` partial likewise, `{ 'attachments.key': 1 }`. They serve the file route (§8.4) and the release check (§10.2). M22's packaging fields follow `fileKey` (§19 Q9).
+No new field. A file is found by its key across runs: M22's `{ workspaceId, fileKey }`, and new, partial likewise on a value being there, `{ workspaceId, thumbKey }` and `{ workspaceId, 'attachments.key' }`. They serve the file route (§8.4) and the release check (§10.2).
 
 ### 5.3 `enrollments` (changed, `lib/models/enrollment.ts`)
 
-| Field | Type | Required | Default | Meaning |
-|---|---|---|---|---|
-| `source` | String | no | — | M21's field (`invite` · `link` · `checkout` · `copy` · `single` · `csv`); M23 adds it to the People list's filter |
-
-Index `{ offeringId: 1, status: 1 }` (`:33`) becomes `{ offeringId: 1, status: 1, _id: -1 }` (the roster newest first, paged, §8.2). Invariant: one row per run and student (`:31`).
+`source` is M21's field (`invite` · `link` · `checkout` · `copy` · `single` · `csv`). Index `{ offeringId: 1, status: 1 }` becomes `{ offeringId: 1, status: 1, _id: -1 }` (the roster newest first, paged, §8.2); the old one is on the retired list of `scripts/sync-indexes.ts`. Invariant: one row per run and student.
 
 ### 5.4 `runinvites` (new, `lib/models/run-invite.ts`)
 
-One bulk invite into one run.
+One file of students being added to one run (`RUN_INVITE`, `lib/schemas/runs.ts`).
 
-| Field | Type | Required | Default | Limits and meaning |
-|---|---|---|---|---|
-| `offeringId` | ObjectId → offerings | yes | — | |
-| `source` | String | yes | — | `list` · `csv` · `run` (students of another run) |
-| `fromOfferingId` | ObjectId | no | — | for `run` |
-| `rows` | Number | yes | — | 1–10,000 people to process |
-| `chunks`, `chunksDone` | Number | yes | —, 0 | jobs of 500 rows |
-| `added`, `already`, `invited`, `failed` | Number | yes | 0 | `$inc` by each chunk; `invited` counts new accounts among `added` |
-| `failures` | [{ row: Number, email: String, reason: String }] | yes | `[]` | at most 200 (`$slice: 200`); the count is in `failed` |
-| `status` | String | yes | `'running'` | `running` · `done` |
-| `by` | ObjectId → users | yes | — | |
-| `expiresAt` | Date | yes | created + 90 days | TTL: the document and its failure lines go |
-| timestamps | | | | |
+| Field | Type | Default | Limits and meaning |
+|---|---|---|---|
+| `offeringId` | ObjectId → offerings | — | |
+| `rows` | Number | — | 1–10,000 people to add |
+| `chunks` | Number | — | jobs of 500 rows |
+| `done` | [Number] | `[]` | the chunks handled, by number, so one run again is counted once |
+| `added`, `already`, `invited`, `failed` | Number | 0 | `invited` counts new accounts among `added` |
+| `failures` | [{ row, person, reason }] | `[]` | the first 200; all are counted in `failed` |
+| `finishedAt` | Date | null | set with the last chunk |
+| `by` | ObjectId → users | — | |
+| `expiresAt` | Date | — | made + 90 days; TTL: the document and its failure lines go |
 
-Indexes: `{ offeringId: 1, _id: -1 }` (the People tab's latest invite); `{ expiresAt: 1 }` TTL. Rows themselves travel in the job payloads, never in this document (03 §2.3 S3).
+Indexes: `{ offeringId: 1, _id: -1 }` (the People page's latest); `{ expiresAt: 1 }` TTL. Rows themselves travel in the job payloads, never in this document (03 §2.3 S3).
 
 ### 5.8 Questions in two languages (changed: `itemDefinition`, `lib/models/assessment.ts`)
 
-`second`: `{ language, prompt, options: [{ optionId, text }], explanation, template, pairs: [{ pairId, left, right }] }`, optional; every text has the limits of its first. The key, the marks and the marking are the question's own: an answer names options by id, so the language it was read in changes nothing. `papers` (M20b §5.2) keeps both texts. `seriesresults` is M20b's.
+`second`, optional: `{ first, language, prompt, options: [{ optionId, text }], explanation, template, pairs: [{ pairId, left, right }] }`. `first` names the language of the question's own text and `language` that of this one, from `LANGUAGES` (`lib/schemas/languages.ts`: English and the 22 of the Eighth Schedule), so the switch can name both. Every text has the limits of its first. The key, the marks and the marking are the question's own: an answer names options by id, so the language it was read in changes nothing. A blank's accepted answers stay one list, in both languages. The bank, a test and a drawn paper (M20b §5.2) share the definition, so all keep both texts.
 
-### 5.9 `memberships` (changed, M19's `lib/models/membership.ts`)
+### 5.9 `memberships` (changed, `lib/models/membership.ts`)
 
-| Field | Type | Required | Default | Meaning |
-|---|---|---|---|---|
-| `reminderEmails` | Boolean | yes | `true` | the morning reminder e-mail of §10.6; the stop link sets it `false` |
+`reminderEmails` (Boolean, `true`): the reminder e-mails of §10.6. The stop link sets it `false`; a membership from before M23 has no value, which reads as on.
 
 ### 5.10 Other changes
 
-- `notifications.kind` gains `live.soon`, `test.open`, `run.added`, `invite.done` (20 kinds).
-- `assessments` and `testseries` gain the index `{ workspaceId: 1, 'givenTo.batchIds': 1 }`, and `assessments` the index `{ offeringId: 1, opensAt: 1, _id: 1 }` (the schedule order of §7.2 and the morning e-mail's "tests opening today").
-- `lib/schemas/structure.ts`: `MAX_ENROLLMENTS` (1,000) stays for runs of a workspace with `evaluation`, `outcomes`, `projects` or `engagement` on; `MAX_RUN_STUDENTS = 50_000` otherwise (§10.1).
+- `livesessions.soonNotifiedAt` and `assessments.openNotifiedAt` (Date, null): when the students were told; cleared when the start or the opening moves. Indexes `{ status: 1, scheduledStart: 1 }` and `{ status: 1, opensAt: 1 }`: the check of §8.7 reads every workspace.
+- `notifications.kind` gains `live.soon`, `test.open` and `students.added`.
+- `assessments` gain the index `{ workspaceId: 1, 'givenTo.batchIds': 1, closesAt: -1 }`, `testseries` `{ workspaceId: 1, 'givenTo.batchIds': 1 }`; at most 20 batches each (`ASSESSMENT_LIMITS.givenBatches`).
+- `lib/schemas/structure.ts`: `MAX_ENROLLMENTS` (1,000) and `MAX_RUN_STUDENTS` (50,000), §10.1.
 
 ## 6. Permissions and modules
 
@@ -616,6 +609,4 @@ A person signs off each step in `PROGRESS.md`.
 | Q8 | Copy a batch's **tests** with its lessons, dates moved by the gap between start dates? | @owner | Yes, as a Could after M23: it makes re-running a test series one step | Nothing |
 | Q10 | Which modes count as a series' tests? | @dev | Settled in M20b §10.4: `written_test`, `coding_test`, `lab_test` | — |
 | Q11 | A course with several open batches: should the course page let a buyer choose one (M21 sells one run per listing, `listings.offeringId`, and leaves "more than one run sold per course" to M23)? | @owner | Not now: `sellBatch` (§8.1) moves the course page to the next batch in one click. A choice at checkout adds a field to M21's checkout, order and refund; build it when an institute sells two batches of one course at once | Nothing in M23 |
-
-
-
+| Q13 | A second language for a section's title and passage: a comprehension question in Hindi needs its passage in Hindi | @owner | Yes, right after M23 if teachers write such tests. Until then a passage can hold both languages, one under the other | Nothing in M23 |

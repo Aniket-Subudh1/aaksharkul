@@ -43,10 +43,11 @@ const testSeriesSchema = new Schema(
 );
 
 tenantScoped(testSeriesSchema);
-// The Series tab, newest first; "may this person take this test through a series?"; the series of a student's groups.
+// The Series tab, newest first; "may this person take this test through a series?"; the series of a student's groups and batches.
 testSeriesSchema.index({ workspaceId: 1, status: 1, _id: -1 });
 testSeriesSchema.index({ workspaceId: 1, testIds: 1 });
 testSeriesSchema.index({ workspaceId: 1, 'givenTo.groupIds': 1 });
+testSeriesSchema.index({ workspaceId: 1, 'givenTo.batchIds': 1 });
 
 export type TestSeriesDoc = InferSchemaType<typeof testSeriesSchema>;
 export const TestSeries: Model<TestSeriesDoc> =
