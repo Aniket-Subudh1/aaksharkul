@@ -18,11 +18,13 @@ import { publishAssessmentRecord } from '@/lib/data/assessments';
 import { settleCompletion } from '@/lib/data/completion';
 import { addEngagement } from '@/lib/data/engagement';
 import { notify } from '@/lib/data/notify';
+import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { stepWindow } from '@/lib/domain/attempts';
 import { isPermutation } from '@/lib/domain/order';
 import { assessmentPath } from '@/lib/domain/test-links';
-import { fileUuid, parseKey, sanitizeFileName } from '@/lib/domain/uploads';
+import { parseKey, sanitizeFileName } from '@/lib/domain/uploads';
+import { ladderNow } from '@/lib/domain/video';
 import { AppError } from '@/lib/errors';
 import { formatDate } from '@/lib/format';
 import { deleteObjects } from '@/lib/integrations/storage';
@@ -31,7 +33,7 @@ import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LessonQuestion } from '@/lib/models/lesson-question';
 import { Offering } from '@/lib/models/offering';
-import { mediaQueue, queueCourseCompletion } from '@/lib/queue';
+import { queueCourseCompletion, queuePackage, queuePackageCleanup } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
 import {
   AnswerQuestion,
@@ -102,13 +104,9 @@ const notesOf = (files: UploadedFile[], offeringId: string, viewerId: string) =>
     return { key: note.fileKey, fileName: note.fileName, size: note.size };
   });
 
-// One job per file: a replaced video gets a job of its own, never the finished one of the file before.
-function queueMedia(lessonId: string, fileKey: string) {
-  return mediaQueue().add(
-    'transcodeLesson',
-    { lessonId, fileKey },
-    { jobId: `transcode-${lessonId}-${fileUuid(fileKey)}` },
-  );
+// M22 (VID-01): a new video waits for its package, made by what the workspace asks for now.
+async function newStream() {
+  return { ladder: ladderNow((await getSettings('video')).hd), status: 'pending' as const, heights: [] };
 }
 
 async function teachLesson(viewer: Viewer, offeringId: string, lessonId: string) {
@@ -327,13 +325,10 @@ export const createLesson = action({ input: CreateLesson, can: 'member', module:
         'video[]': ['This video could not be read. Export it again as MP4 and upload that file.'],
       });
     }
-    const lesson = await Lesson.create({
-      ...base,
-      ...ownUpload(file, 'lesson-video', input.offeringId, viewer.id),
-      durationSec: file.durationSec,
-      transcode: 'pending',
-    });
-    await queueMedia(String(lesson._id), lesson.fileKey ?? '');
+    const own = ownUpload(file, 'lesson-video', input.offeringId, viewer.id);
+    const stream = await newStream();
+    await Lesson.create({ ...base, ...own, durationSec: file.durationSec, stream });
+    await queuePackage({ fileKey: own.fileKey, ladder: stream.ladder });
   }
   updateTag(cacheTags.content(input.offeringId));
   refresh();
@@ -370,13 +365,14 @@ export const updateLesson = action({ input: UpdateLesson, can: 'member', module:
 });
 
 // A document can always be swapped. A video only until a student has watched any of it: their seconds watched belong
-// to the old file (A-82). The new video gets a new frame and phone copy; the old objects go once the write is done.
+// to the old file (A-82). The new video gets a new frame and a package of its own; the old objects go once the write is
+// done, the old package later.
 export const replaceLessonFile = action(
   { input: ReplaceLessonFile, can: 'member', module: 'courses' },
   async (input, viewer) => {
     const lesson = await teachLesson(viewer, input.offeringId, input.lessonId);
     if (lesson.kind === 'link') throw new AppError('VALIDATION', 'A link lesson has no file. Edit its link instead.');
-    const old = [lesson.fileKey, lesson.lowKey, lesson.frameKey].flatMap((key) => (key ? [key] : []));
+    const old = [lesson.fileKey, lesson.frameKey].flatMap((key) => (key ? [key] : []));
     if (lesson.kind === 'document') {
       const file = input['document[]'][0];
       if (!file) throw new AppError('VALIDATION', 'Upload the PDF first.', { 'document[]': ['Upload the PDF first.'] });
@@ -397,11 +393,13 @@ export const replaceLessonFile = action(
         );
       }
       const next = ownUpload(file, 'lesson-video', input.offeringId, viewer.id);
+      const stream = await newStream();
       await Lesson.updateOne(
         { _id: lesson._id },
-        { $set: { ...next, durationSec: file.durationSec, transcode: 'pending' }, $unset: { lowKey: 1, frameKey: 1 } },
+        { $set: { ...next, durationSec: file.durationSec, stream }, $unset: { frameKey: 1 } },
       );
-      await queueMedia(String(lesson._id), next.fileKey);
+      await queuePackage({ fileKey: next.fileKey, ladder: stream.ladder });
+      if (lesson.fileKey) await queuePackageCleanup(lesson.fileKey);
     }
     await deleteObjects(old);
     updateTag(cacheTags.content(input.offeringId));
@@ -510,7 +508,7 @@ export const deleteLesson = action(
     await db();
     const lesson = await Lesson.findOne(
       { _id: lessonId, offeringId },
-      { title: 1, published: 1, assessmentId: 1, fileKey: 1, lowKey: 1, frameKey: 1, thumbKey: 1, attachments: 1 },
+      { title: 1, published: 1, assessmentId: 1, kind: 1, fileKey: 1, frameKey: 1, thumbKey: 1, attachments: 1 },
     ).lean();
     if (!lesson) throw new AppError('NOT_FOUND', 'Lesson not found.');
     if (lesson.published) throw new AppError('CONFLICT', 'Unpublish the lesson before deleting it.');
@@ -540,9 +538,10 @@ export const deleteLesson = action(
       );
     });
     await deleteObjects([
-      ...[lesson.fileKey, lesson.lowKey, lesson.frameKey, lesson.thumbKey].flatMap((key) => (key ? [key] : [])),
+      ...[lesson.fileKey, lesson.frameKey, lesson.thumbKey].flatMap((key) => (key ? [key] : [])),
       ...(lesson.attachments ?? []).map((a) => a.key),
     ]);
+    if (lesson.kind === 'video' && lesson.fileKey) await queuePackageCleanup(lesson.fileKey);
     updateTag(cacheTags.content(offeringId));
     refresh();
   },

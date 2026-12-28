@@ -24,7 +24,8 @@ beforeAll(async () => {
   }
   Object.assign(process.env, {
     APP_URL: 'http://localhost:3000',
-    REDIS_URL: 'redis://localhost:6379/1',
+    // Its own for each when parts of the suite run at the same time.
+    REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://localhost:6379/1',
     SESSION_PASSWORD: 'test-session-password-at-least-32-chars',
     S3_ENDPOINT: 'http://localhost:9000',
     S3_REGION: 'us-east-1',

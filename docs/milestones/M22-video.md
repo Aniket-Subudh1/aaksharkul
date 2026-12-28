@@ -378,40 +378,42 @@ No audit entry: nothing is written to a record. A stopped playback is logged (`l
 
 | Action | Change |
 |---|---|
-| `createLesson` (video) | Sets `stream: { version: LADDER_VERSION, status: 'pending', heights: [] }` instead of `transcode`; queues `media/packageLesson` with no priority (new uploads first) |
+| `createLesson` (video) | Sets `stream: { ladder: ladderNow(hd), status: 'pending' }` instead of `transcode`; queues `media/packageLesson` with no priority (new uploads first) |
 | `replaceLessonFile` (video) | The same for the new file; queues `media/deletePackage` for the old file's packages (delay 12 h) instead of deleting `lowKey` |
 | `deleteLesson` | Also queues `media/deletePackage` for the lesson's file (delay 12 h, the same job). The job keeps a package that another lesson still holds (M23's shared files) |
 
 Their access checks, audit (`lesson.deleted`), `updateTag(cacheTags.content(offeringId))` and `refresh()` are unchanged. The settings action (M20's `saveSettings`) handles key `video` like any key: Zod by the key's schema, audit `settings.updated`, tag `settings:<workspaceId>:video`.
 
-### 8.5 Worker jobs — `worker/jobs/media.ts`
+### 8.5 Worker jobs — `worker/jobs/media.ts`, `worker/jobs/compute.ts`
 
-Payloads in `lib/schemas/jobs.ts`, each with `workspaceId`; the M19 job wrapper runs each inside `withWorkspace`. The queue's defaults stay (5 tries, exponential from 30 s; `lib/queue.ts:103-114`); concurrency stays 1 per process.
+Payloads in `lib/schemas/jobs.ts`; `lib/queue.ts` stamps `workspaceId` and the worker runs each there. The media queue's defaults stay (5 tries, exponential from 30 s); one video at a time per process.
 
 | Job | Payload | Id | Priority | Does |
 |---|---|---|---|---|
-| `packageLesson` (replaces `transcodeLesson`) | `{ workspaceId, fileKey, version }` | `pack-<workspaceId>-<file uuid>-v<version>` (one job per file, however many lessons share it) | none from an upload; 10 from the backfill | Steps below |
-| `packageSweep` (scheduler, `20 * * * *`, Asia/Kolkata) | `{}` | scheduler | — | `acrossWorkspaces`: `Lesson.distinct('workspaceId', NEEDS)` (reads only workspace ids, `02-ARCHITECTURE.md` §7.4); adds one `packageWorkspace` per id |
-| `packageWorkspace` | `{ workspaceId }` | `packws-<workspaceId>-<IST hour key>` | 10 | Finds at most 20 lessons matching `NEEDS` in the workspace (`_id` order), takes their distinct `fileKey`s and adds `packageLesson` for each with priority 10. A job id already present is ignored, so a waiting or failed one is not added twice |
-| `deletePackage` | `{ workspaceId, fileKey }` | `delpkg-<workspaceId>-<file uuid>-<ms>` | none; delay 12 h, so playbacks in flight finish | If a lesson of the workspace still holds `fileKey`, deletes only the packages of older versions than that lesson's `stream.version`; otherwise every package of the file. For each: `packageKeys(package)` in chunks of 1,000 (`DeleteObject` is free on R2), then the document |
+| `media/packageLesson` (replaces `transcodeLesson`) | `{ fileKey, ladder }` | `pack-<file uuid>-<ladder>`: one job per file, however many lessons share it | none from an upload, which BullMQ takes first; 10 from the sweep | Steps below |
+| `media/deletePackage` | `{ fileKey }` | `unpack-<file uuid>-<ms>` | none; 12 h later, so playbacks in flight finish | Every package of the file whose ladder no lesson plays or waits for: its files (`packageKeys`), then its document |
+| `compute/packageSweep` (scheduler, `20 * * * *`, Asia/Kolkata) | `{}` | one a workspace a run, as every sweep (`forEachWorkspace`) | none | Lessons that wait (`stream.status: 'pending'`) and, where 720p is on, ready ones of another ladder: `queuePackage` for each, behind new uploads. A job already known is left alone, so nothing is added twice and a failed remake is not tried for ever; one that ended while its lesson still waits makes way for a new one |
+| `compute/expireTags` | `{ tags }` | none | none | `expireTags(tags)`. The marks of the site's cache are in the main server's own Redis, which the machine that makes videos cannot reach, so its worker asks this way |
 
-`NEEDS` = `{ kind: 'video', fileKey: { $exists: true }, $or: [{ 'stream.version': { $exists: false } }, { 'stream.version': { $lt: LADDER_VERSION } }] }`. A lesson that failed at the current version is not taken again; the teacher replaces it.
+A failed lesson is not taken again; the teacher replaces the file. A new ladder (VID-07) is a new name in `VIDEO_LADDERS` and its line in the sweep.
 
 `packageLesson`, in order:
 
-1. Find a video lesson holding `fileKey` (`Lesson.exists({ kind: 'video', fileKey })`, index `{ workspaceId, fileKey }`, partial on string keys, the one M23 also needs); none (replaced or deleted meanwhile) → return.
-2. `downloadToFile(fileKey)` to a temporary folder (an original already in IA costs its retrieval fee once).
-3. Poster and probe in one call: `FRAME_ARGS` with `-loglevel info` and `-vf showinfo,scale=640:-2`; `parseProbe(stderr)` (§10.6). No size → throw (the input is not a video). Upload the frame as today when the lesson has no `frameKey`.
-4. `ladderFor(width, height)` and `packageArgs(…)` (§10.1); one ffmpeg run into `<tmp>/hls/`.
-5. Read `master.m3u8` and each `<rung>.m3u8`; every URI they name must exist on disk, else throw.
-6. Upload each named file to `prefix + uri`, content type `video/mp4`, eight at a time (`uploadFromFile`).
-7. Upsert `videoPackages` by `{ fileKey, version }` (`$setOnInsert`), so a retry is harmless.
-8. `Lesson.updateMany({ kind: 'video', fileKey }, { $set: { stream: { version, status: 'ready', heights } } })`, so every lesson sharing the file is ready at once. No match (the video was replaced meanwhile) → delete what step 6 uploaded and the document; return.
-9. `archiveOriginal(fileKey)` (§9.1, VID-08). This step is added in T12 (Release C): until Release B the old player still streams originals, and IA would charge a retrieval on every view (§13).
-10. `expireTags` with `content:<offeringId>` of every run whose lessons step 8 changed (read their `offeringId`s first, at most the 300 lessons a run holds).
-11. When the file has a package of an older version: `deletePackage` with a 12-hour delay.
+1. No video lesson holds `fileKey` (replaced or deleted meanwhile): nothing to do.
+2. A package of this file and ladder is there (a worker stopped after step 7): go on at step 8.
+3. Download the original to a temporary folder, on the disk (`TMPDIR`: a server's `/tmp` is in memory).
+4. The thumbnail and the picture's size in one run (`FRAME_ARGS`, `parseProbe`); no picture → throw. The thumbnail is uploaded and shown at once.
+5. `rungsFor(width, height, ladder)` and `packageArgs(…)` (§10.1); one ffmpeg run, at the lowest priority.
+6. Upload every file the lists name (`packageKeys`), eight at a time; one that is missing throws.
+7. Save the `videoPackages` document with the lists and the size.
+8. Every lesson that holds the file becomes `ready` with its heights, and its pages are told (`expireTags`). If none holds it any more, what was made is deleted, files first.
+9. The file has a package of another ladder: `deletePackage` in 12 h, and nothing more, as steps 10 and 11 were done the first time.
+10. `archiveOriginal(fileKey)` (§9.1, VID-08).
+11. A draft's uploader is told it is ready.
 
-After the last failed try (the `failed` handler, as `media.ts:89-103` does today): `Lesson.updateMany({ kind: 'video', fileKey, 'stream.status': { $ne: 'ready' } }, { $set: { stream: { version, status: 'failed', heights: [] } } })` and expire the same tags.
+After the last failed try, lessons that still wait become `failed`; one that plays by another ladder keeps playing.
+
+**Where it runs** (§12.4): the live-class server, whose worker serves `media` alone (`WORKER_QUEUES`); the main server's serves the others. Only a worker that serves a queue registers its schedulers, since another may lack the settings that say which there are.
 
 ### 8.6 The student app — `app/api/mobile/v1/**`
 

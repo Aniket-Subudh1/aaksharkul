@@ -399,11 +399,11 @@ function Editor({
               {lesson.kind === 'video' && (
                 <p className="text-muted-foreground flex items-start gap-2 text-xs">
                   <DeviceMobileIcon className="mt-px size-4 shrink-0" />
-                  {lesson.transcode === 'ready'
-                    ? 'A lighter copy for phones is ready.'
-                    : lesson.transcode === 'failed'
-                      ? 'A lighter copy for phones could not be made. Students still get the original.'
-                      : 'The thumbnail and a lighter copy for phones are being made. This takes a few minutes.'}
+                  {lesson.stream?.status === 'ready'
+                    ? `Ready to stream in ${lesson.stream.heights.length} ${lesson.stream.heights.length === 1 ? 'quality' : 'qualities'}, up to ${Math.max(...lesson.stream.heights)}p.`
+                    : lesson.stream?.status === 'failed'
+                      ? 'We could not prepare this video. Replace it with an MP4 file exported again from your editor.'
+                      : 'Preparing your video for streaming. A long video can take longer than its own length. You can leave this page.'}
                 </p>
               )}
               {watched && (
@@ -443,7 +443,7 @@ function Editor({
               <LessonThumb
                 kind={lesson.kind}
                 thumb={thumb}
-                processing={lesson.kind === 'video' && lesson.transcode === 'pending'}
+                processing={lesson.stream?.status === 'pending'}
                 className="w-36"
               />
               <div className="grid gap-2 text-sm">
@@ -452,7 +452,7 @@ function Editor({
                     ? 'Your picture.'
                     : lesson.frameKey
                       ? 'A frame from the video.'
-                      : lesson.kind === 'video' && lesson.transcode === 'pending'
+                      : lesson.stream?.status === 'pending'
                         ? 'A frame from the video appears once it is processed.'
                         : lesson.kind === 'video'
                           ? 'This video has no frame yet. Upload a picture instead.'
@@ -615,12 +615,7 @@ function Preview({ lesson }: { lesson: LessonDetail }) {
   if (lesson.kind === 'video' && lesson.fileKey) {
     return (
       <section className="surface overflow-hidden p-2">
-        <VideoPlayer
-          src={fileSrc(lesson.fileKey)}
-          lowSrc={lesson.transcode === 'ready' && lesson.lowKey ? fileSrc(lesson.lowKey) : null}
-          poster={poster ? fileSrc(poster) : undefined}
-          title={lesson.title}
-        />
+        <VideoPlayer src={fileSrc(lesson.fileKey)} poster={poster ? fileSrc(poster) : undefined} title={lesson.title} />
       </section>
     );
   }
@@ -811,7 +806,6 @@ function Player({
             <VideoPlayer
               lessonId={preview ? undefined : lesson.id}
               src={fileSrc(video)}
-              lowSrc={lesson.transcode === 'ready' && lesson.lowKey ? fileSrc(lesson.lowKey) : null}
               poster={poster ? fileSrc(poster) : undefined}
               title={lesson.title}
             />

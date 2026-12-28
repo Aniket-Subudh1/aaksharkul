@@ -290,19 +290,17 @@ export async function coverFor(listingId: string): Promise<string | null> {
   return (await onSale(listingId))?.coverKey ?? null;
 }
 
-// The file a free preview plays: a published lesson marked as one, of the run a page on sale sells. The smaller copy
-// where the worker has made it.
+// The file a free preview plays: a published lesson marked as one, of the run a page on sale sells.
 export async function previewFor(lessonId: string): Promise<{ key: string; name: string } | null> {
   if (!isValidObjectId(lessonId)) return null;
   await db();
   return acrossWorkspaces(async () => {
     const lesson = await Lesson.findOne(
       { _id: lessonId, published: true, preview: true, hiddenByPlatform: null },
-      { workspaceId: 1, offeringId: 1, fileKey: 1, fileName: 1, lowKey: 1, transcode: 1 },
+      { workspaceId: 1, offeringId: 1, fileKey: 1, fileName: 1 },
     ).lean();
-    const key = lesson && (lesson.transcode === 'ready' && lesson.lowKey ? lesson.lowKey : lesson.fileKey);
-    if (!lesson || !key) return null;
+    if (!lesson?.fileKey) return null;
     const sold = await Listing.exists({ workspaceId: lesson.workspaceId, offeringId: lesson.offeringId, ...ON_SALE });
-    return sold ? { key, name: lesson.fileName ?? 'preview.mp4' } : null;
+    return sold ? { key: lesson.fileKey, name: lesson.fileName ?? 'preview.mp4' } : null;
   });
 }

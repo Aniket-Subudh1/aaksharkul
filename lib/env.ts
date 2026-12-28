@@ -16,6 +16,13 @@ const Env = z
     // M18b (SPD-05): a Redis beside the server for what a click needs (rate limits, cache marks, spent links, the app's
     // sign-outs). Every web process and the worker must reach the same one. Without it, REDIS_URL.
     REDIS_FAST_URL: z.string().min(1).optional(),
+    // M22 (VID-01): the queues a worker serves, by name. Making videos is heavy, so it runs on another machine than the
+    // site: there `media`, here the others. Without it, all of them.
+    WORKER_QUEUES: z
+      .string()
+      .default('mail,media,sync,compute')
+      .transform((names) => names.split(',').map((name) => name.trim()))
+      .pipe(z.array(z.enum(['mail', 'media', 'sync', 'compute']))),
     SESSION_PASSWORD: z.string().min(32),
     S3_ENDPOINT: z.url(),
     S3_REGION: z.string().default('auto'),

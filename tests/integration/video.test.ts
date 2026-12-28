@@ -37,6 +37,13 @@ describe('what is kept of a video', () => {
     await Lesson.create({ ...lesson, order: 3, kind: 'link', url: 'https://example.test' });
     const plan = JSON.stringify(await Lesson.find({ kind: 'video', fileKey: 'a/one.mp4' }).explain('queryPlanner'));
     expect(plan).toContain('"indexName":"workspaceId_1_fileKey_1_set"');
+    // The hourly look (`packageSweep`), with 720p on.
+    const waiting = { 'stream.status': 'pending' } as const;
+    const without = { 'stream.status': 'ready', 'stream.ladder': { $ne: 'v1hd' } } as const;
+    const looked = Lesson.find({ kind: 'video', $or: [waiting, without] });
+    const sweep = JSON.stringify(await looked.explain('queryPlanner'));
+    expect(sweep).toContain('"indexName":"workspaceId_1_kind_1_stream.status_1_stream.ladder_1"');
+    expect(sweep).not.toContain('COLLSCAN');
     expect((await Lesson.findOne({ fileKey: 'a/one.mp4' }).lean())?.stream).toEqual({
       ladder: 'v1',
       status: 'pending',

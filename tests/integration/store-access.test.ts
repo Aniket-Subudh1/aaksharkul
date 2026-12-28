@@ -227,7 +227,7 @@ describe('a course bought for a time (§10.13)', () => {
         expect([
           closed.fileKey,
           closed.fileName,
-          closed.lowKey,
+          closed.stream,
           closed.frameKey,
           closed.description,
           closed.notes,

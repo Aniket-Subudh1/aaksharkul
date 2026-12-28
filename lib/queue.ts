@@ -3,6 +3,7 @@ import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import { jobModules } from '@/lib/domain/modules';
 import { istDayKey } from '@/lib/domain/time';
+import { fileUuid } from '@/lib/domain/uploads';
 import { env } from '@/lib/env';
 import { hasEdge } from '@/lib/integrations/edge';
 import { Workspace } from '@/lib/models/workspace';
@@ -12,9 +13,11 @@ import type {
   AttainmentJob,
   CourseCertificateJob,
   CourseCompletionJob,
+  DeletePackageJob,
   DraftQuestionsJob,
   EngagementNightlyJob,
   EngagementSnapshotJob,
+  ExpireTagsJob,
   FinalizeLiveJob,
   GithubNightlyJob,
   GithubProjectJob,
@@ -28,9 +31,10 @@ import type {
   MailJob,
   MakeTestFileJob,
   MailSend,
-  MediaJob,
   MoveRecordsJob,
   ActivityDayJob,
+  PackageLessonJob,
+  PackageSweepJob,
   ProctorRetentionJob,
   PushJob,
   PushSend,
@@ -83,8 +87,9 @@ class TenantQueue<D, N extends string> extends Queue<D, void, N> {
 }
 
 type MailQueue = TenantQueue<MailData, MailName>;
-type MediaName = (typeof JOB_NAMES.media)[number];
-type MediaQueue = TenantQueue<MediaJob, MediaName>;
+export type MediaName = (typeof JOB_NAMES.media)[number];
+export type MediaData = PackageLessonJob | DeletePackageJob;
+type MediaQueue = TenantQueue<MediaData, MediaName>;
 type SyncData = GithubProjectJob | GithubNightlyJob;
 type SyncName = (typeof JOB_NAMES.sync)[number];
 type SyncQueue = TenantQueue<SyncData, SyncName>;
@@ -112,6 +117,8 @@ type ComputeData =
   | EngagementSnapshotJob
   | EngagementNightlyJob
   | CourseCompletionJob
+  | PackageSweepJob
+  | ExpireTagsJob
   | StoreFulfilJob
   | StoreSweepJob
   | StoreInvoiceJob
@@ -163,7 +170,7 @@ export function mailQueue(): MailQueue {
 }
 
 export function mediaQueue(): MediaQueue {
-  globalForQueue.media ??= new TenantQueue<MediaJob, MediaName>('media', {
+  globalForQueue.media ??= new TenantQueue<MediaData, MediaName>('media', {
     connection: redis(),
     defaultJobOptions: {
       attempts: 5,
@@ -173,6 +180,32 @@ export function mediaQueue(): MediaQueue {
     },
   });
   return globalForQueue.media;
+}
+
+// M22 (VID-01, VID-07): one job for a file and a ladder, however many lessons hold the file. A new upload's goes before
+// every one the sweep adds (`behind`). An id that is known already adds nothing, so a job that ended while its lesson
+// still waits makes way first; one that failed for a video that plays by another ladder stays failed.
+export async function queuePackage(job: PackageLessonJob, behind?: { waiting: boolean }): Promise<void> {
+  const jobId = `pack-${fileUuid(job.fileKey)}-${job.ladder}`;
+  if (behind) {
+    const known = await mediaQueue().getJob(jobId);
+    if (known && ((await known.isCompleted()) || (behind.waiting && (await known.isFailed())))) await known.remove();
+  }
+  await mediaQueue().add('packageLesson', job, { jobId, ...(behind && { priority: 10 }) });
+}
+
+// The packages of a file a lesson no longer plays, after twelve hours: by then every link handed out has run out.
+export async function queuePackageCleanup(file: string): Promise<void> {
+  await mediaQueue().add(
+    'deletePackage',
+    { fileKey: file },
+    { jobId: `unpack-${fileUuid(file)}-${Date.now()}`, delay: 12 * 60 * 60 * 1000 },
+  );
+}
+
+// `expireTags` for the machine that makes videos, which cannot reach the marks of the site's cache.
+export async function queueExpireTags(tags: string[]): Promise<void> {
+  if (tags.length > 0) await computeQueue().add('expireTags', { tags });
 }
 
 // Reads from other systems: GitHub (M07).

@@ -3,7 +3,8 @@
 # the newest commit on GitHub main: builds it in a release of its own while the running one serves, syncs the database
 # indexes, switches `current` to it, then restarts the worker and the two web processes one at a time, each waited for,
 # so Caddy always has one to send pages to. If a web process is not healthy within a minute the previous release comes
-# back. Last, the edge is cleared of what keeps its name from build to build. Two releases are kept.
+# back. Last, the edge is cleared of what keeps its name from build to build. Two releases are kept. The live server has
+# the worker alone, for videos (M22): there nothing is built, and the database and the edge are the main server's.
 set -euo pipefail
 exec 9>/run/aaksharkul-deploy.lock
 flock -n 9 || exit 0
@@ -12,6 +13,7 @@ repo=$base/repo
 cache=/var/cache/aaksharkul
 settings=/etc/aaksharkul/app.env
 webs=(3100 3101)
+[ -f /etc/systemd/system/aaksharkul-worker.service.d/video.conf ] && webs=()
 as_lms() { runuser -u lms -- env npm_config_cache="$cache/npm" XDG_CACHE_HOME="$cache" "$@"; }
 with_settings() { as_lms bash -c "set -a; . $settings; exec $*"; }
 [ -d "$repo" ] || as_lms git clone -q --bare https://github.com/Aniket-Subudh1/aaksharkul.git "$repo"
@@ -33,6 +35,8 @@ restart() {
     systemctl restart "aaksharkul-web@$port"
     healthy "$port" || return 1
   done
+  sleep 5
+  systemctl -q is-active aaksharkul-worker
 }
 fail() {
   echo "$sha" >"$base/failed"
@@ -46,13 +50,15 @@ as_lms mkdir -p "$release"
 as_lms git -C "$repo" archive "$sha" | as_lms tar -x -C "$release"
 cd "$release"
 as_lms env MONGOMS_DISABLE_POSTINSTALL=1 npm ci --no-audit --no-fund --loglevel=error || fail "npm ci"
-# The one host of static files is written into the pages when they are built; nothing else of the settings is read.
-asset_url=$(sed -n 's/^NEXT_PUBLIC_ASSET_URL=//p' "$settings")
-as_lms env NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=3072 ${asset_url:+NEXT_PUBLIC_ASSET_URL="$asset_url"} \
-  npm run build || fail "build"
-as_lms cp -r .next/static .next/standalone/.next/
-as_lms cp -r public .next/standalone/
-with_settings node_modules/.bin/tsx --conditions=react-server scripts/sync-indexes.ts >/dev/null || fail "index sync"
+if [ ${#webs[@]} -gt 0 ]; then
+  # The one host of static files is written into the pages when they are built; nothing else of the settings is read.
+  asset_url=$(sed -n 's/^NEXT_PUBLIC_ASSET_URL=//p' "$settings")
+  as_lms env NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=3072 ${asset_url:+NEXT_PUBLIC_ASSET_URL="$asset_url"} \
+    npm run build || fail "build"
+  as_lms cp -r .next/static .next/standalone/.next/
+  as_lms cp -r public .next/standalone/
+  with_settings node_modules/.bin/tsx --conditions=react-server scripts/sync-indexes.ts >/dev/null || fail "index sync"
+fi
 ln -sfn "$release" "$base/current"
 if ! restart; then
   { [ -d "$base/releases/$running" ] && ln -sfn "$base/releases/$running" "$base/current" && restart; } ||
@@ -60,6 +66,8 @@ if ! restart; then
   fail "health check"
 fi
 rm -f "$base/failed"
-with_settings node_modules/.bin/tsx --conditions=react-server scripts/clear-edge.ts || echo "deployed $sha, but the edge was not cleared" >&2
+if [ ${#webs[@]} -gt 0 ]; then
+  with_settings node_modules/.bin/tsx --conditions=react-server scripts/clear-edge.ts || echo "deployed $sha, but the edge was not cleared" >&2
+fi
 echo "deployed $sha"
 ls -1dt "$base"/releases/* | tail -n +3 | xargs -r rm -rf

@@ -7,13 +7,14 @@ live classes, `/etc/livekit/livekit.yaml`). How to deploy is below; which server
 
 | File | Installed as | What it is |
 |---|---|---|
-| `bootstrap.sh` | run from a copy of the repository | Firewall, SSH by key only, the journal capped, swap, Redis, Caddy with the layer-4 module; then Node, the app's user and folders, the services and the deploy timer. `--live` sets up the live server instead: LiveKit behind Caddy, nothing of the app |
-| `deploy.sh` | `/usr/local/bin/aaksharkul-deploy` | Every minute: builds the newest commit on GitHub `main` beside the running release, syncs the indexes, restarts the worker and the web processes one at a time, goes back if one is unhealthy, clears the edge |
+| `bootstrap.sh` | run from a copy of the repository | Firewall, SSH by key only, the journal capped, swap, Redis, Caddy with the layer-4 module; then Node, the app's user and folders, the services and the deploy timer. `--live` sets up the live server instead: LiveKit behind Caddy and, where `/etc/aaksharkul/app.env` is there, the worker that makes videos with its own deploy timer |
+| `deploy.sh` | `/usr/local/bin/aaksharkul-deploy` | Every minute: builds the newest commit on GitHub `main` beside the running release, syncs the indexes, restarts the worker and the web processes one at a time, goes back if one is unhealthy, clears the edge. On the live server it only fetches the code and restarts the worker |
 | `caddy.json` | `/etc/caddy/caddy.json` on the main server | Port 443 for the main site, `www.` sent to it, and the addresses, read by name (layer 4) so that another name can be sent elsewhere; addresses' certificates on demand, asked of `/api/address/known`; Cloudflare's ranges (cloudflare.com/ips), from which alone a visitor's address is believed; the two web processes behind one name, with health checks |
 | `caddy.live.json` | `/etc/caddy/caddy.json` on the live server | Port 443 for `live.` (LiveKit's signalling, 7880) and `turn.` (its relay over TLS, 5349), told apart by name; Caddy holds both certificates; port 80 for their renewal |
 | `caddy.service.d/json.conf` | `/etc/systemd/system/caddy.service.d/` | Caddy reads the JSON above instead of a Caddyfile |
 | `units/aaksharkul-web@.service` | `/etc/systemd/system/` | One web process per port: `aaksharkul-web@3100`, `aaksharkul-web@3101` |
-| `units/aaksharkul-worker.service` | `/etc/systemd/system/` | The job worker |
+| `units/aaksharkul-worker.service` | `/etc/systemd/system/` | The job worker. Its temporary files are on the disk (`/tmp` is in memory) and go when it stops |
+| `units/aaksharkul-worker.service.d/video.conf` | the same folder's `aaksharkul-worker.service.d/`, on the live server only | That worker serves `media` alone and takes the processor time live classes leave. The file also tells `deploy.sh` that this server has no site |
 | `units/aaksharkul-deploy.{service,timer}` | `/etc/systemd/system/` | The deploy, every minute |
 | `units/aaksharkul-copy.{service,timer}` | `/etc/systemd/system/` | A copy of the database every six hours to the bucket of copies (`scripts/db-copy.ts`) |
 | `units/aaksharkul-copy-check.{service,timer}` | `/etc/systemd/system/` | Every Sunday, the newest copy restored into a temporary MongoDB and counted (`scripts/db-copy-check.ts`) |
@@ -35,8 +36,8 @@ are in Cloudflare R2 (`aaksharkul-files`), sent and fetched by presigned address
 
 | Server | Runs | Names |
 |---|---|---|
-| main | Caddy, the two web processes, the worker, the deploy timer, the database's copies; Redis, idle since 21 Dec 2026, when the queues moved to an Aiven Valkey (M19b Q9) | `aaksharkul.com`, `www.`, `*.aaksharkul.com` |
-| live | LiveKit and its TURN relay behind Caddy; Redis for LiveKit | `live.`, `turn.aaksharkul.com` ("DNS only") |
+| main | Caddy, the two web processes, the worker (every queue but `media`: `WORKER_QUEUES=mail,sync,compute`), the deploy timer, the database's copies; Redis, idle since 21 Dec 2026, when the queues moved to an Aiven Valkey (M19b Q9) | `aaksharkul.com`, `www.`, `*.aaksharkul.com` |
+| live | LiveKit and its TURN relay behind Caddy; Redis for LiveKit; the worker that makes videos (M22) | `live.`, `turn.aaksharkul.com` ("DNS only") |
 
 The server that ran all of these until 20 Dec 2026 no longer answers. Their addresses, SSH users and keys, and what is
 set on each, are in `infra/servers.local.md`.
@@ -52,12 +53,13 @@ When the owner says "deploy", any agent does this, from the owner's laptop:
 3. Follow it on the main server (its SSH command is in `infra/servers.local.md`): `sudo journalctl -fu
    aaksharkul-deploy`. It ends with `deployed <commit>`. On `deploy of <commit> failed: <step>` the previous release
    still runs and `/opt/aaksharkul/failed` names the commit: read the log, fix, commit, push again.
-4. Check: `curl -s https://aaksharkul.com/api/health` answers `"ok":true`, and a page opens through the site.
+4. Check: `curl -s https://aaksharkul.com/api/health` answers `"ok":true`, and a page opens through the site. The live
+   server deploys the same commit to its own worker: `systemctl is-active aaksharkul-worker` there, and its log.
 5. Report the commit deployed and what was checked.
 
 A push changes the app only. A change in this folder is put on a server by "Changing what runs" below: when the owner
 says "deploy" after such a change, do that too, on the server the file belongs to (the live server for `caddy.live.json`,
-`livekit.example.yaml`, `units/livekit.service` and the `--live` part of `bootstrap.sh`), and check the live server with
+`livekit.example.yaml`, `units/livekit.service`, `video.conf` and the `--live` part of `bootstrap.sh`), and check the live server with
 `curl -s https://live.aaksharkul.com`, which answers `OK`. Never print a value from `/etc/aaksharkul/*.env` or
 `/etc/livekit/livekit.yaml`: read names, or yes and no.
 
@@ -70,6 +72,11 @@ says "deploy" after such a change, do that too, on the server the file belongs t
    production values. For the live server instead, `mkdir -p /etc/livekit` and write `/etc/livekit/livekit.yaml` from
    `livekit.example.yaml`, its key pair that of `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` in the main server's
    `app.env`, copied from server to server, never printed.
+   For the live server to make videos as well, write `/etc/aaksharkul/app.env` there: `MONGODB_URI`, `REDIS_URL` and the
+   `S3_` lines as the main server has them, copied the same way, and `S3_ARCHIVE_CLASS=STANDARD_IA`. The settings
+   are checked as a whole when the worker starts, so the others `lib/env.ts` requires (`APP_URL`, `SESSION_PASSWORD`,
+   `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM`, `LIVEKIT_`) are written too, with made-up values: making a video uses none of
+   them, and this server need not hold them. MongoDB Atlas and the queues' Redis must let its address in.
 3. `git clone https://github.com/Aniket-Subudh1/aaksharkul.git /root/aaksharkul && /root/aaksharkul/infra/bootstrap.sh`
    (`--live` on the live server).
 4. The main server's first deploy starts within two minutes: `journalctl -fu aaksharkul-deploy`. It ends with

@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { objectId } from '@/lib/schemas/common';
 import { INVOICE_KINDS } from '@/lib/schemas/store';
+import { VIDEO_LADDERS } from '@/lib/schemas/video';
 
 // M20 (SMP-01): every job by its queue. The queues' name types come from here (`lib/queue.ts`), and the module
 // registry says which modules run each one (`MODULE_PARTS`, `lib/schemas/modules.ts`), so no job runs without a module.
 export const JOB_NAMES = {
   mail: ['send', 'fanout', 'push', 'pushSend'],
-  media: ['transcodeLesson'],
+  media: ['packageLesson', 'deletePackage'],
   sync: ['githubProject', 'githubNightly'],
   compute: [
     'finalizeLiveSession',
@@ -34,6 +35,8 @@ export const JOB_NAMES = {
     'engagementSnapshot',
     'engagementNightly',
     'courseCompletion',
+    'packageSweep',
+    'expireTags',
     'storeFulfil',
     'storeSweep',
     'storeInvoice',
@@ -106,10 +109,21 @@ export type PushJob = z.infer<typeof PushJob>;
 export const PushSend = z.object({ tokens: z.array(z.string().min(1).max(200)).min(1).max(100), notice: PushNotice });
 export type PushSend = z.infer<typeof PushSend>;
 
-// `media/transcodeLesson` (M02 T8b): the 480p data-saver copy of a lecture video.
-// `fileKey` is the file the job was queued for: a video replaced meanwhile keeps its own frame and copy.
-export const MediaJob = z.object({ lessonId: objectId, fileKey: z.string().min(1).max(500) });
-export type MediaJob = z.infer<typeof MediaJob>;
+// `media/packageLesson` (M22, VID-01): a video file cut into short pieces in several qualities, for every lesson that
+// holds it. `media/deletePackage`: the packages of a file that no lesson plays any more.
+const fileKey = z.string().min(1).max(500);
+export const PackageLessonJob = z.object({ fileKey, ladder: z.enum(VIDEO_LADDERS) });
+export type PackageLessonJob = z.infer<typeof PackageLessonJob>;
+export const DeletePackageJob = z.object({ fileKey });
+export type DeletePackageJob = z.infer<typeof DeletePackageJob>;
+// `compute/packageSweep` (M22, VID-07): hourly, the videos whose package is missing or not what the workspace asks for.
+export const PackageSweepJob = z.object({});
+export type PackageSweepJob = z.infer<typeof PackageSweepJob>;
+
+// `compute/expireTags` (M22): what a video's making changed on a page. The cache's marks are kept beside the site, out of
+// reach of the machine that makes videos, so the worker there asks the one here.
+export const ExpireTagsJob = z.object({ tags: z.array(z.string().min(1).max(200)).min(1).max(100) });
+export type ExpireTagsJob = z.infer<typeof ExpireTagsJob>;
 
 // `compute/finalizeLiveSession` and the hourly `compute/liveSweep` (M03): derived attendance for a class.
 export const FinalizeLiveJob = z.object({ sessionId: objectId });

@@ -25,6 +25,7 @@ import { RichTextDoc } from '@/lib/schemas/common';
 import { MAX_LESSONS, type LessonKind } from '@/lib/schemas/content';
 import { withWorkspace, workspaceInScope } from '@/lib/tenancy';
 
+type StreamStatus = 'pending' | 'ready' | 'failed';
 export type ContentLesson = {
   id: string;
   kind: LessonKind;
@@ -34,7 +35,8 @@ export type ContentLesson = {
   // The picture shown for the lesson: the teacher's upload, else the worker's video frame (M03b).
   thumb: string | null;
   notes: number;
-  transcode: 'pending' | 'ready' | 'failed' | null;
+  // M22 (VID-01): a video's package; null for what is no video.
+  stream: StreamStatus | null;
   // M20 (SMP-07): a quiz step's quiz, which is where the step opens.
   assessmentId: string | null;
   // M21 (STO-01): anyone may watch it on the course's page before buying.
@@ -81,7 +83,7 @@ export async function readLessonTree(workspaceId: string, offeringId: string) {
           durationSec: 1,
           thumbKey: 1,
           frameKey: 1,
-          transcode: 1,
+          stream: 1,
           attachments: 1,
           assessmentId: 1,
           preview: 1,
@@ -108,7 +110,7 @@ export async function readLessonTree(workspaceId: string, offeringId: string) {
         thumb: lesson.thumbKey ?? lesson.frameKey ?? null,
         // Lessons saved before M03b have no `attachments` (a lean read applies no default).
         notes: lesson.attachments?.length ?? 0,
-        transcode: lesson.transcode ?? null,
+        stream: lesson.stream?.status ?? null,
         assessmentId: lesson.assessmentId ? String(lesson.assessmentId) : null,
         // M21: a free preview on the course's page (STO-01); hidden by the platform after a report (STO-21).
         preview: lesson.preview === true,
@@ -159,7 +161,7 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
         durationSec: lesson.durationSec,
         thumb: lesson.thumb,
         notes: lesson.notes,
-        transcode: lesson.transcode,
+        stream: lesson.stream,
         assessmentId: lesson.assessmentId,
         preview: lesson.preview,
         hidden: lesson.hidden,
@@ -191,8 +193,8 @@ export type LessonDetail = {
   fileName: string | null;
   size: number | null;
   durationSec: number | null;
-  lowKey: string | null;
-  transcode: 'pending' | 'ready' | 'failed' | null;
+  // M22: the video's package and the qualities it has.
+  stream: { status: StreamStatus; heights: number[] } | null;
   url: string | null;
   frameKey: string | null;
   thumbKey: string | null;
@@ -225,8 +227,7 @@ async function readLesson(workspaceId: string, offeringId: string, lessonId: str
         fileName: 1,
         size: 1,
         durationSec: 1,
-        lowKey: 1,
-        transcode: 1,
+        stream: 1,
         url: 1,
         frameKey: 1,
         thumbKey: 1,
@@ -246,8 +247,7 @@ async function readLesson(workspaceId: string, offeringId: string, lessonId: str
       fileName: lesson.fileName ?? null,
       size: lesson.size ?? null,
       durationSec: lesson.durationSec ?? null,
-      lowKey: lesson.lowKey ?? null,
-      transcode: lesson.transcode ?? null,
+      stream: lesson.stream ? { status: lesson.stream.status, heights: lesson.stream.heights } : null,
       url: lesson.url ?? null,
       frameKey: lesson.frameKey ?? null,
       thumbKey: lesson.thumbKey ?? null,
@@ -282,7 +282,7 @@ export async function getLesson(offeringId: string, lessonId: string): Promise<L
       fileKey: null,
       fileName: null,
       size: null,
-      lowKey: null,
+      stream: null,
       url: null,
       frameKey: null,
       notes: [],

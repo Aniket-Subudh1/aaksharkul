@@ -594,13 +594,13 @@ function LessonRow({
             },
           },
   ];
-  const working = lesson.transcode === 'pending';
+  const working = lesson.stream === 'pending';
   const text = (
     <>
       <span className="line-clamp-2 text-[0.9375rem] leading-snug font-medium">{lesson.title}</span>
       <span className="text-muted-foreground text-[0.8125rem]">
         {!lesson.published && <span className="sm:hidden">{lesson.hidden ? 'Hidden by Aaksharkul' : 'Draft'} · </span>}
-        {working ? 'Getting it ready for phones' : meta(lesson)}
+        {working ? 'Preparing…' : meta(lesson)}
         {seen && lesson.published && seen.opened > 0 && ` · ${seen.opened} opened, ${seen.done} finished`}
       </span>
     </>

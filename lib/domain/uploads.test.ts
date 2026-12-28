@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildKey, derivedKey, extFor, fileUuid, frameAtSec, lessonTitle, parseKey, sanitizeFileName } from './uploads';
+import { buildKey, extFor, fileUuid, frameAtSec, frameKeyOf, lessonTitle, parseKey, sanitizeFileName } from './uploads';
 
 const ctx = '507f1f77bcf86cd799439011';
 const uid = '507f191e810c19729de860ea';
@@ -18,10 +18,9 @@ describe('uploads', () => {
     );
   });
 
-  it('parses a key and its data-saver copy back into workspace, purpose, context and user', () => {
+  it('parses a key and its frame back into workspace, purpose, context and user', () => {
     const owner = { workspaceId: ws, purpose: 'lesson-video', contextId: ctx, userId: uid };
     expect(parseKey(`${ws}/lesson-video/${ctx}/${uid}/abc-123.mp4`)).toEqual(owner);
-    expect(parseKey(`${ws}/lesson-video/${ctx}/${uid}/abc-123-480p.mp4`)).toEqual(owner);
     expect(parseKey(`${ws}/lesson-video/${ctx}/${uid}/abc-123-frame.jpg`)).toEqual(owner);
     expect(parseKey(`${ws}/lesson-thumb/${ctx}/${uid}/abc-123.jpg`)).toEqual({ ...owner, purpose: 'lesson-thumb' });
   });
@@ -35,10 +34,9 @@ describe('uploads', () => {
     [`${'a'.repeat(200)}.mp4`, 'a'.repeat(160)],
   ])('names a lesson after its file: %s', (file, title) => expect(lessonTitle(file)).toBe(title));
 
-  it('names the worker files beside the original and finds the upload id', () => {
+  it('names the frame beside the original and finds the upload id', () => {
     const key = `lesson-video/${ctx}/${uid}/abc-123.webm`;
-    expect(derivedKey(key, '-480p.mp4')).toBe(`lesson-video/${ctx}/${uid}/abc-123-480p.mp4`);
-    expect(derivedKey(key, '-frame.jpg')).toBe(`lesson-video/${ctx}/${uid}/abc-123-frame.jpg`);
+    expect(frameKeyOf(key)).toBe(`lesson-video/${ctx}/${uid}/abc-123-frame.jpg`);
     expect(fileUuid(key)).toBe('abc-123');
     expect(extFor('image/webp')).toBe('webp');
   });

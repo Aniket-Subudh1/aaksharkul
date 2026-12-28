@@ -1,125 +1,179 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { constants, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Worker, type Job } from 'bullmq';
 import ffmpegPath from 'ffmpeg-static';
 import { Redis } from 'ioredis';
-import { cacheTags, expireTags } from '@/lib/cache-tags';
+import { cacheTags } from '@/lib/cache-tags';
 import { notify } from '@/lib/data/notify';
-import { derivedKey, frameAtSec, parseKey } from '@/lib/domain/uploads';
-import { deleteObjects, downloadToFile, uploadFromFile } from '@/lib/integrations/storage';
+import { frameAtSec, frameKeyOf, parseKey } from '@/lib/domain/uploads';
+import { packageArgs, packageKeys, packagePrefix, parseProbe, rungsFor } from '@/lib/domain/video';
+import { archiveOriginal, deleteObjects, downloadToFile, uploadFromFile } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
-import { Lesson } from '@/lib/models/lesson';
-import { MediaJob } from '@/lib/schemas/jobs';
+import { Lesson, type LessonDoc } from '@/lib/models/lesson';
+import { VideoPackage } from '@/lib/models/video-package';
+import { queueExpireTags, queuePackageCleanup, type MediaData, type MediaName } from '@/lib/queue';
+import { DeletePackageJob, PackageLessonJob } from '@/lib/schemas/jobs';
 import { inJobWorkspace } from '@/lib/tenancy';
 import { runInWorkspace } from '@/worker/gate';
 
-// NFR-07, ADR-19: H.264 Main, yuv420p, ~0.7 Mbps cap, moov atom first, so phones on mobile data start quickly.
-const ARGS = (input: string, output: string) => [
-  ...['-loglevel', 'error', '-y', '-i', input, '-vf', 'scale=-2:480'],
-  ...['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-profile:v', 'main', '-preset', 'veryfast', '-crf', '28'],
-  ...['-maxrate', '700k', '-bufsize', '1400k', '-c:a', 'aac', '-b:a', '64k', '-ac', '1', '-movflags', '+faststart'],
-  output,
-];
+const UPLOADS_AT_ONCE = 8;
 
-// The thumbnail: one frame, 640 px wide, a tenth into the video (M03b).
+// The thumbnail: one frame, 640 px wide, a tenth into the video (M03b). What the tool prints on the way says how large
+// the picture is and whether there is sound.
 const FRAME_ARGS = (input: string, output: string, atSec: number) => [
-  ...['-loglevel', 'error', '-y', '-ss', String(atSec), '-i', input],
-  ...['-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', output],
+  ...['-hide_banner', '-loglevel', 'info', '-y', '-ss', String(atSec), '-i', input],
+  ...['-frames:v', '1', '-vf', 'showinfo,scale=640:-2', '-q:v', '4', output],
 ];
 
-function ffmpeg(args: string[]): Promise<void> {
+// Answers what the tool printed. It takes a processor for as long as the video lasts and more, so it runs behind
+// everything else on its machine.
+function ffmpeg(args: string[]): Promise<string> {
   const binary = ffmpegPath;
   if (!binary) return Promise.reject(new Error('ffmpeg-static has no binary for this platform.'));
   return new Promise((resolve, reject) => {
     const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_LOW);
     let stderr = '';
     child.stderr.on('data', (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString()).slice(-4000);
+      stderr = (stderr + chunk.toString()).slice(-40_000);
     });
     child.on('error', reject);
     child.on('close', (code) =>
-      code === 0 ? resolve() : reject(new Error(stderr.trim() || `ffmpeg exited with ${code}`)),
+      code === 0 ? resolve(stderr) : reject(new Error(stderr.trim().slice(-4000) || `ffmpeg exited with ${code}`)),
     );
   });
 }
 
-// Every write names the file the job was made for. If the teacher replaced the video meanwhile, nothing is written
-// and what this job uploaded is deleted, so the new video keeps its own frame and copy.
-async function keep(lessonId: string, fileKey: string, fields: Record<string, string>, uploaded: string) {
-  const lesson = await Lesson.findOneAndUpdate(
-    { _id: lessonId, fileKey },
-    { $set: fields },
-    { projection: { offeringId: 1, title: 1, published: 1 } },
-  ).lean();
-  if (!lesson) await deleteObjects([uploaded]);
-  // M18 T2: the lesson tree is cached, and this changes what it shows of the lesson (its frame, its copy, its state).
-  else await expireTags([cacheTags.content(String(lesson.offeringId))]);
-  return lesson;
+// M18 T2: the lesson tree is cached, and a job here changes what it shows of a lesson: its frame, its state.
+const refreshPages = (lessons: { offeringId: unknown }[]) =>
+  queueExpireTags([...new Set(lessons.map(({ offeringId }) => cacheTags.content(String(offeringId))))]);
+
+// Every write goes to the lessons that hold the file the job was made for. If the teacher replaced the video meanwhile
+// there is none, and the answer is empty.
+async function keep(fileKey: string, fields: Partial<Pick<LessonDoc, 'frameKey' | 'stream'>>) {
+  const holds = { kind: 'video', fileKey } as const;
+  await Lesson.updateMany(holds, { $set: fields });
+  const lessons = await Lesson.find(holds, { offeringId: 1, title: 1, published: 1 }).limit(100).lean();
+  await refreshPages(lessons);
+  return lessons;
 }
 
 // A draft whose video is ready is told to whoever uploaded it, with the way to publish it.
-async function tellUploader(fileKey: string, lesson: NonNullable<Awaited<ReturnType<typeof keep>>>) {
+async function tellUploader(fileKey: string, lessons: Awaited<ReturnType<typeof keep>>) {
   const owner = parseKey(fileKey);
-  if (!owner || lesson.published) return;
+  const lesson = lessons.find((one) => !one.published);
+  if (!owner || !lesson) return;
   const lessonId = String(lesson._id);
   const name = lesson.title.length > 120 ? `${lesson.title.slice(0, 119)}…` : lesson.title;
   await notify([owner.userId], {
     kind: 'video.ready',
-    title: `${name} is ready to watch on phones.`,
+    title: `${name} is ready to watch.`,
     href: `/courses/${String(lesson.offeringId)}/content/${lessonId}`,
     lessonId,
   });
 }
 
-async function transcodeLesson({ lessonId, fileKey }: MediaJob): Promise<void> {
-  const lesson = await Lesson.findOne({ _id: lessonId, fileKey }, { kind: 1, durationSec: 1 }).lean();
-  if (!lesson || lesson.kind !== 'video') return;
-  // Both share the original's prefix, so /api/files authorizes them by the same rule (T8b).
-  const frameKey = derivedKey(fileKey, '-frame.jpg');
-  const lowKey = derivedKey(fileKey, '-480p.mp4');
-  const dir = await mkdtemp(join(tmpdir(), 'lms-transcode-'));
+// The thumbnail first, as it is quick; then every quality in one pass, whose pieces go beside the original.
+async function makePackage({ fileKey, ladder }: PackageLessonJob, durationSec: number) {
+  const dir = await mkdtemp(join(tmpdir(), 'lms-video-'));
   try {
-    const input = join(dir, 'original');
-    const frame = join(dir, 'frame.jpg');
-    const output = join(dir, 'low.mp4');
-    await downloadToFile(fileKey, input);
-    await ffmpeg(FRAME_ARGS(input, frame, frameAtSec(lesson.durationSec ?? 0)));
+    const [input, frame, pieces] = [join(dir, 'original'), join(dir, 'frame.jpg'), join(dir, 'pieces')];
+    await Promise.all([mkdir(pieces), downloadToFile(fileKey, input)]);
+    const probe = parseProbe(await ffmpeg(FRAME_ARGS(input, frame, frameAtSec(durationSec))));
+    if (!probe) throw new Error('There is no picture in this file.');
+    const frameKey = frameKeyOf(fileKey);
     await uploadFromFile(frameKey, frame, 'image/jpeg');
-    if (!(await keep(lessonId, fileKey, { frameKey }, frameKey))) return;
-    await ffmpeg(ARGS(input, output));
-    await uploadFromFile(lowKey, output, 'video/mp4');
-    const ready = await keep(lessonId, fileKey, { lowKey, transcode: 'ready' }, lowKey);
-    if (ready) await tellUploader(fileKey, ready);
+    if ((await keep(fileKey, { frameKey })).length === 0) return void (await deleteObjects([frameKey]));
+
+    const { width, height, audio } = probe;
+    const heights = rungsFor(width, height, ladder);
+    await ffmpeg(packageArgs({ input, dir: pieces, rungs: heights, portrait: height > width, audio }));
+    const read = (name: string) => readFile(join(pieces, name), 'utf8');
+    const prefix = packagePrefix(fileKey, ladder);
+    const master = await read('master.m3u8');
+    const rungs = await Promise.all(heights.map(async (h) => ({ name: `${h}p`, text: await read(`${h}p.m3u8`) })));
+    const keys = packageKeys({ prefix, rungs });
+    let bytes = 0;
+    for (let i = 0; i < keys.length; i += UPLOADS_AT_ONCE) {
+      const sizes = await Promise.all(
+        keys.slice(i, i + UPLOADS_AT_ONCE).map(async (key) => {
+          const piece = join(pieces, key.slice(prefix.length));
+          await uploadFromFile(key, piece, 'video/mp4');
+          return (await stat(piece)).size;
+        }),
+      );
+      bytes += sizes.reduce((sum, size) => sum + size, 0);
+    }
+    await VideoPackage.create({ fileKey, ladder, prefix, master, rungs, bytes });
+    return { prefix, rungs };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-export function startMediaWorker(redisUrl: string): Worker<MediaJob, void, 'transcodeLesson'> {
-  const worker = new Worker<MediaJob, void, 'transcodeLesson'>(
-    'media',
-    (job: Job<MediaJob, void, 'transcodeLesson'>) =>
-      runInWorkspace('transcodeLesson', job.data, () => transcodeLesson(MediaJob.parse(job.data))),
-    // CPU-bound: one transcode at a time per worker instance.
-    { connection: new Redis(redisUrl, { maxRetriesPerRequest: null }), concurrency: 1 },
+// M22 (VID-01): the lessons play the new package only once it is whole; until then they wait, or play the one they had.
+// A try that comes after a crash finds what was made and only finishes.
+async function packageLesson(job: PackageLessonJob): Promise<void> {
+  const { fileKey, ladder } = job;
+  const lesson = await Lesson.findOne({ kind: 'video', fileKey }, { durationSec: 1 }).lean();
+  if (!lesson) return;
+  const made =
+    (await VideoPackage.findOne({ fileKey, ladder }, { prefix: 1, rungs: 1 }).lean()) ??
+    (await makePackage(job, lesson.durationSec ?? 0));
+  if (!made) return;
+  const heights = made.rungs.map(({ name }) => Number.parseInt(name, 10));
+  const lessons = await keep(fileKey, { stream: { ladder, status: 'ready', heights } });
+  if (lessons.length === 0) {
+    await deleteObjects(packageKeys(made));
+    await VideoPackage.deleteOne({ fileKey, ladder });
+    return;
+  }
+  // A video made again was told, and its original moved, the first time.
+  if (await VideoPackage.exists({ fileKey, ladder: { $ne: ladder } })) return queuePackageCleanup(fileKey);
+  await archiveOriginal(fileKey);
+  await tellUploader(fileKey, lessons);
+}
+
+// What lessons play, or wait for, stays; every other package of the file goes, its pieces first.
+async function deletePackage({ fileKey }: DeletePackageJob): Promise<void> {
+  const played = await Lesson.distinct('stream.ladder', { kind: 'video', fileKey });
+  for (const old of await VideoPackage.find({ fileKey, ladder: { $nin: played } }).lean()) {
+    await deleteObjects(packageKeys(old));
+    await VideoPackage.deleteOne({ _id: old._id });
+  }
+}
+
+type MediaWorkerJob = Job<MediaData, void, MediaName>;
+
+const run = (job: MediaWorkerJob) =>
+  runInWorkspace(job.name, job.data, () =>
+    job.name === 'deletePackage'
+      ? deletePackage(DeletePackageJob.parse(job.data))
+      : packageLesson(PackageLessonJob.parse(job.data)),
   );
+
+export function startMediaWorker(redisUrl: string): Worker<MediaData, void, MediaName> {
+  const worker = new Worker<MediaData, void, MediaName>('media', run, {
+    connection: new Redis(redisUrl, { maxRetriesPerRequest: null }),
+    // One video at a time: it takes all the processor there is.
+    concurrency: 1,
+    // A deploy stops a worker in the middle of a video, which the next one starts again; several may come in a row.
+    maxStalledCount: 5,
+  });
   worker.on('failed', (job, error) => {
     log.error('job failed', { queue: 'media', id: job?.id, attemptsMade: job?.attemptsMade, error });
-    const payload = MediaJob.safeParse(job?.data);
-    // After the last retry the lesson records that it has no data-saver copy; the original still plays.
+    const payload = PackageLessonJob.safeParse(job?.data);
     if (!job || !payload.success || job.attemptsMade < (job.opts.attempts ?? 1)) return;
-    const { lessonId, fileKey } = payload.data;
-    inJobWorkspace(job.data, () =>
-      Lesson.findOneAndUpdate(
-        { _id: lessonId, fileKey },
-        { $set: { transcode: 'failed' } },
-        { projection: { offeringId: 1 } },
-      ).lean(),
-    )
-      .then((lesson) => (lesson ? expireTags([cacheTags.content(String(lesson.offeringId))]) : undefined))
-      .catch((cause: unknown) => log.error('transcode failure not recorded', { lessonId, error: cause }));
+    // After the last try the teacher is asked for another file; a video that plays by another ladder keeps playing.
+    const { fileKey } = payload.data;
+    inJobWorkspace(job.data, async () => {
+      const waiting = { kind: 'video', fileKey, 'stream.status': 'pending' } as const;
+      const lessons = await Lesson.find(waiting, { offeringId: 1 }).limit(100).lean();
+      await Lesson.updateMany(waiting, { $set: { 'stream.status': 'failed' } });
+      await refreshPages(lessons);
+    }).catch((cause: unknown) => log.error('video failure not recorded', { fileKey, error: cause }));
   });
   return worker;
 }

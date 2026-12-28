@@ -19,7 +19,6 @@ export const GET = studentRoute(async (_session, _request, { offeringId, lessonI
     title: lesson.title,
     description: lesson.description,
     file: lesson.fileKey ? { key: lesson.fileKey, fileName: lesson.fileName ?? 'file', size: lesson.size ?? 0 } : null,
-    lowKey: lesson.lowKey,
     durationSec: lesson.durationSec,
     url: lesson.url,
     posterKey: lesson.thumbKey ?? lesson.frameKey,

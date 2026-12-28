@@ -312,12 +312,8 @@ describe('the page of one thing (STO-02)', () => {
     const preview = await getPreview(new Request('http://localhost:3000/'), ask(intro._id));
     expect(preview.status).toBe(302);
     expect(preview.headers.get('location')).toContain('a/intro.mp4');
-    // The smaller copy, once the worker has made it.
-    await Lesson.updateOne(
-      { _id: intro._id },
-      { $set: { lowKey: 'a/intro-480.mp4', transcode: 'ready', fileName: 'Intro.mp4' } },
-    );
-    expect(await previewFor(String(intro._id))).toEqual({ key: 'a/intro-480.mp4', name: 'Intro.mp4' });
+    await Lesson.updateOne({ _id: intro._id }, { $set: { fileName: 'Intro.mp4' } });
+    expect(await previewFor(String(intro._id))).toEqual({ key: 'a/intro.mp4', name: 'Intro.mp4' });
 
     const paid = await Lesson.findOne({ offeringId: run._id, title: 'Speed and velocity' }).lean();
     expect(await previewFor(String(paid?._id))).toBeNull();

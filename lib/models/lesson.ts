@@ -24,9 +24,6 @@ const lessonSchema = new Schema(
     contentType: { type: String },
     size: { type: Number, min: 1 },
     durationSec: { type: Number, min: 1 },
-    // The 480p data-saver copy (ADR-19); the original always plays, `failed` only means there is no copy.
-    lowKey: { type: String },
-    transcode: { type: String, enum: ['pending', 'ready', 'failed'] },
     // M22 (VID-01): the video in pieces, as made for the file above. `heights` are its qualities. While it is made again
     // by another ladder this names the one that plays; it changes only once the new one is whole.
     stream: {

@@ -4516,3 +4516,33 @@ The milestone brought in line with the plan the owner approved that day (D33), a
 - On R2 the object moved to `STANDARD_IA` and the link made before still opened it.
 - 600 links, an hour of video in one quality, in 10 ms on this Mac.
 - `npx vitest run --project unit lib/integrations` → 75 passed; types and eslint clean.
+
+### 2026-12-28 · M22/T4 · Claude Code
+
+**Created** — `infra/units/aaksharkul-worker.service.d/video.conf`.
+
+**Changed**
+- The job: `worker/jobs/media.ts` (`packageLesson` and `deletePackage` in place of `transcodeLesson`), `worker/jobs/compute.ts` (`packageSweep`, `expireTags`), `worker/index.ts`, `lib/queue.ts`, `lib/schemas/jobs.ts`, `lib/schemas/modules.ts`, `lib/env.ts` and `.env.example` (`WORKER_QUEUES`).
+- What reads or starts it: `app/(app)/courses/[offeringId]/content/` (`actions.ts`, `page.tsx`, `[lessonId]/page.tsx`), `lib/data/content.ts`, `lib/data/store-public.ts`, `app/api/files/[...key]/route.ts`, `app/api/mobile/v1/courses/[offeringId]/content/[lessonId]/route.ts`, `lib/domain/uploads.ts` and its test. `lowKey` and `transcode` are gone from `lib/models/lesson.ts`.
+- The servers: `infra/bootstrap.sh`, `infra/deploy.sh`, `infra/units/aaksharkul-worker.service`, `infra/README.md`. Nothing is on a server yet.
+- Tests: `media-worker` (written anew), `content`, `video`, `store-public`, `store-access`; `tests/setup.ts` takes `TEST_REDIS_URL`, so the suite can run in parts at the same time.
+- Documents: 02 §11 and §12.2, 03 (§1, the jobs, files, tests and environment tables), M22 §8.4 and §8.5.
+
+**Found while building, and settled**
+- The marks of the site's cache are in the main server's own Redis, out of reach of the server that makes videos: a finished video would have stayed "Preparing" on the page for up to an hour. That worker asks the main one by a job (`expireTags`).
+- A worker with no settings for the edge service took away the job that brings in handed-in tests. Two workers would have fought over it, so each registers only the schedulers of the queues it serves.
+- `/tmp` on both servers is in memory, 2 GB: the worker's temporary files go to the disk.
+- On those servers a process's priority counts only within its own service, so ffmpeg at the lowest priority would still have taken half from live classes. The service itself is given the least (`CPUWeight=idle`).
+- The recorded size of a package was wrong when several files were uploaded at once; the test found it.
+
+**Not done** — Until the player changes (T9) it plays the original only, and `/api/files` still serves it. The live server has no worker yet: it is set up at the deploy, with the owner's word (`infra/README.md`, "A new server"), and the main server then gets `WORKER_QUEUES=mail,sync,compute`.
+
+**Assumptions** — A video whose package failed for 720p, while it plays without, is not tried again by itself; the teacher can replace the file.
+
+**Open questions** — none.
+
+**Verification**
+- `npx vitest run --project integration`, in four parts at the same time → 1,102 passed. New in `media-worker.test.ts`: a lecture in four qualities, each piece opened and decoded on its own; upright, silent and tiny videos; a file that is no video; one replaced before and during the work; a worker stopped half-way; two lessons with one file; the hourly look in two workspaces, behind new uploads; a video made again for 720p while the old one plays, and the old one's pieces removed later.
+- Two rules broken on purpose (what was made for a replaced video kept; the hourly look's jobs before uploads): the two tests that hold them failed.
+- Two real workers side by side on this Mac's own services, as on the two servers: the second leaves the first's schedulers alone, and both stop when told.
+- `npx vitest run --project unit` passed; types, eslint and prettier clean. `bash -n` on both server scripts; neither has been run on a server.

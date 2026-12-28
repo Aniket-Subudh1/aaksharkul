@@ -46,7 +46,7 @@ Install exact versions (`npm install --save-exact`). Before you use an API you h
 | `qrcode` | 1.5.4 | QR codes | `components/assessment-builder.tsx` (server), `worker/jobs/test-files.ts` | `await QRCode.toString(text, { type: 'svg', margin: 1 })`. Never in a browser bundle. |
 | `read-excel-file` | 9.3.20 | Reads the spreadsheet of students in the browser (M20 T16) | `…/people/add-students.tsx` | `readSheet` from `read-excel-file/web-worker`, imported when a file is first chosen; that build reads in place and starts no worker, so the content policy allows it. The file itself is never sent. |
 | `pdfkit`, `write-excel-file` | 0.17.2, 4.1.1 | Scorecards, certificates and reports; the Excel export of results; tax invoices and credit notes (M21) | `worker/jobs/test-files.ts`, `worker/jobs/store.ts`; what both draw with is in `worker/pdf.ts` | The built-in fonts print Windows-1252 only: text goes through `pdfSafe` (`lib/domain/test-files.ts`). `import writeXlsxFile from 'write-excel-file/node'`; dates are written as IST text. |
-| `ffmpeg-static` | 5.3.0 | A lesson's frame and its 480p copy | `worker/jobs/media.ts` | Spawned as a process, never linked; its install script is approved in `allowScripts`. Keep `-pix_fmt yuv420p -profile:v main -movflags +faststart`: phones cannot play some sources without them. |
+| `ffmpeg-static` | 5.3.0 | A lesson's frame and its video in pieces, in every quality (M22) | `worker/jobs/media.ts` | Spawned as a process, never linked; its install script is approved in `allowScripts`. The arguments are `packageArgs` (`lib/domain/video.ts`). Keep `-pix_fmt yuv420p -profile:v main`: phones cannot play some sources without them. |
 | `@uiw/react-codemirror`, `@codemirror/lang-cpp`, `@codemirror/lang-java`, `@codemirror/lang-javascript`, `@codemirror/lang-python`, `@codemirror/lang-sql` | 4.25.12, 6.0.3, 6.0.2, 6.2.5, 6.2.1, 6.10.0 | Code editor; the last three colour the languages M20d added (SQL in SQLite's dialect) | `components/code-editor.tsx` | |
 | `@dnd-kit/core`, `@dnd-kit/sortable` | 6.3.1, 10.0.0 | Reordering, with a keyboard sensor | `components/sortable-list.tsx` | Give `DndContext` an `id` from `useId()`. |
 | `recharts`, `react-is` | 3.10.1, 19.3.0 | Charts | `components/ui/chart.tsx`, `components/bar-chart.tsx` | Client only: a Server Component that imports `BarChart` ships Recharts with its page. `Cell` is deprecated: colour a bar with `shape`. Never run `shadcn add chart`. |
@@ -359,7 +359,7 @@ The server builds the key, `<workspaceId>/<purpose>/<contextId>/<userId>/<uuid>.
 
 | Purpose | Who may upload | Types | Max | Who may download (`/api/files`) |
 |---|---|---|---|---|
-| `lesson-video` | `requireInstructor` on the class | MP4, WebM | 2 GB | Staff of the class; its learners once the lesson is published. The 480p copy and frame follow the video |
+| `lesson-video` | `requireInstructor` on the class | MP4, WebM | 2 GB | Staff of the class; its learners once the lesson is published. The frame follows the video |
 | `lesson-doc` | `requireInstructor` | PDF | 50 MB | The same (a lesson's file or its notes) |
 | `lesson-thumb` | `requireInstructor` | JPEG, PNG, WebP | 2 MB, cropped to 1280 × 720 | The same |
 | `offering-cover` | `requireTeach` | JPEG, PNG, WebP | 2 MB, 1600 × 640 | Whoever reaches the class |
@@ -390,7 +390,8 @@ Queues, their jobs and the schedulers: `02-ARCHITECTURE.md` §11. Concurrency pe
 | `mail/send` | `mail-<ref>`: `mail-reset-<userId>-<minute>`, `mail-invite-<userId>-<minute>`, `mail-otp-<otpId>-<ms>`, `mail-test-invite-<linkId>-<base64url email>-<day>`, `mail-plan-<offeringId>-<version>-<studentId>`, `mail-meeting-…` per recipient |
 | `mail/fanout` | `<kind>-<id>[-<version>]`, such as `invitation-<firstUserId>-<minute>`; M20's `announce-<announcementId>`, whose e-mails are `mail-ann-<announcementId>-<studentId>`; M20b's `test-given-<assessmentId>-<time>`, whose e-mails are `mail-test-given-<assessmentId>-<userId>`, `test-chance-<chanceId>`, which sends no e-mail, and `test-tomorrow-<assessmentId>`, whose e-mails are `mail-test-tomorrow-<assessmentId>-<userId>` |
 | `mail/push`, `mail/pushSend` | none; then `push-<pushJobId>-<n>` |
-| `media/transcodeLesson` | `transcode-<lessonId>-<file uuid>`: a replaced video is a new job |
+| `media/packageLesson`, `media/deletePackage` (M22) | `pack-<file uuid>-<ladder>`, one however many lessons hold the file, behind new uploads (priority 10) when the hourly `compute/packageSweep` adds it; `unpack-<file uuid>-<ms>`, 12 hours after a lesson stopped playing the file or the ladder |
+| `compute/expireTags` (M22) | none: the cache marks a worker away from the site cannot reach |
 | `compute/finalizeLiveSession`, `compute/gradeCode` | `live-final-<sessionId>`, `code-<submissionId>` |
 | `compute/testStats`, `internalMarks`, `attainment`, `courseCompletion` (M20), `remark`, `seriesSummary` (M20b), `packPaper` (M20c); `sync/githubProject` | `stats-<assessmentId>`, `ce-<offeringId>`, `att-<offeringId>`, `completion-<offeringId>`, `remark-<assessmentId>`, `series-<seriesId>`, `pack-<assessmentId>`; `gh-<projectId>` (work it out again). A test that draws from a bank is also packed ten minutes before it opens: `pack-<assessmentId>-<opensAt ms>`. A teacher's minutes, message or end (M20c) is packed without the five seconds' wait |
 | `compute/storeFulfil`, `compute/storeSweep`, `compute/storeInvoice` (M21) | `fulfil-<workspaceId>-<orderId>`; `storeSweep-<workspaceId>-<quarter hour>`, one a workspace a run; `refund-<workspaceId>-<orderId>` (`compute/storeRefund`); `payouts-<day>` (`compute/storePayouts`, the platform's own job, one try), whose e-mails are `mail-payout-<payoutId>`, and a bank change's `mail-bank-<workspaceId>-<ms>-<userId>`; `invoice-<workspaceId>-<orderId>` and `credit-<workspaceId>-<orderId>`, whose e-mails are `mail-receipt-<orderId>` and `mail-refund-<orderId>`; an order one person paid for another gets `mail-gift-<orderId>` to the learner when it is fulfilled. A failed invoice job is tried again when it is asked for again; `cert-<workspaceId>-<enrollmentId>` (`compute/courseCertificate`, asked for once, when the course is finished), whose e-mail is `mail-cert-<enrollmentId>` |
@@ -409,7 +410,7 @@ Every job added inside a workspace carries `workspaceId` (stamped by `lib/queue.
 
 ### 4.6 Notification kinds — `lib/models/notification.ts`, `notify` in `lib/data/notify.ts`
 
-`notify(userIds, { kind, title, href, lessonId? })` drops repeats, inserts in chunks of 1,000, sets `expiresAt` 90 days ahead (a TTL index) and queues one `mail/push` per 500 recipients. Results and grade sheets are in-app notices only. The bell opens the newest eight in a panel (UX-13): `listRecentNotifications`, read once per request in the shell's live `Bell` region with the number unread, which is counted on its own only for someone with eight or more. `/notifications` searches the older ones. A kind's name and picture are a row of `NOTICE` (`components/notification-list.tsx`), and the modules it comes from a row of `NOTICE_MODULES` (`lib/models/notification.ts`); a new kind needs both. Where a workspace has no courses, its notices whose every module needs courses (`aboutCourses`, `lib/domain/modules.ts`) are left out of the bell, the page and the count (M20b Q8). `video.ready` goes to whoever uploaded a draft lesson's video once its copy for phones is made (`worker/jobs/media.ts`), and the notice itself can publish that lesson.
+`notify(userIds, { kind, title, href, lessonId? })` drops repeats, inserts in chunks of 1,000, sets `expiresAt` 90 days ahead (a TTL index) and queues one `mail/push` per 500 recipients. Results and grade sheets are in-app notices only. The bell opens the newest eight in a panel (UX-13): `listRecentNotifications`, read once per request in the shell's live `Bell` region with the number unread, which is counted on its own only for someone with eight or more. `/notifications` searches the older ones. A kind's name and picture are a row of `NOTICE` (`components/notification-list.tsx`), and the modules it comes from a row of `NOTICE_MODULES` (`lib/models/notification.ts`); a new kind needs both. Where a workspace has no courses, its notices whose every module needs courses (`aboutCourses`, `lib/domain/modules.ts`) are left out of the bell, the page and the count (M20b Q8). `video.ready` goes to whoever uploaded a draft lesson's video once it is ready to stream (`worker/jobs/media.ts`), and the notice itself can publish that lesson.
 
 | Kind | To | When | `href` |
 |---|---|---|---|
@@ -791,7 +792,7 @@ From M19: a tab, menu item or field of a module that is off does not appear (`01
 
 - `04-UX.md` sets the bar: WCAG 2.2 AA (UX-31), targets of 44 px and never under 24 px, 16 px input text on a phone (UX-30), one scrolling area with wide tables scrolling in their own frame (UX-24), from 360 px wide (its §4).
 - In code: `Field` gives each control its visible label (UX-17) with errors as text below it; Radix menus and dialogs handle focus and `Esc`; `aria-live="polite"` carries the attempt timer's minutes and autosave state, `role="alert"` form errors; every sortable row also moves from its menu.
-- Slow connections: pages are server-rendered HTML; uploads show progress and can be retried; videos stream from storage with `preload="metadata"` and a 480p copy.
+- Slow connections: pages are server-rendered HTML; uploads show progress and can be retried; videos stream from storage with `preload="metadata"`, in the quality the connection can carry (M22).
 
 ## 7. Testing
 
@@ -815,7 +816,7 @@ An agent's report is a claim; a test run or a person's walkthrough is the verifi
 
 ### 7.3 Integration tests
 
-- `vitest.config.ts` aliases `@` and `server-only`; `tests/setup.ts` runs first; files run one at a time; hooks may take 120 s. With `TEST_MONGODB_URI` the setup uses a fresh `lms_test_<pid>` database on that replica set, else a `mongodb-memory-server` replica set; it sets every required env var to test values and flushes Redis database 1.
+- `vitest.config.ts` aliases `@` and `server-only`; `tests/setup.ts` runs first; files run one at a time, since each empties the tests' Redis database; the suite may run in parts at the same time (`vitest run --project integration --shard=1/4`), each with a Redis database of its own in `TEST_REDIS_URL`; hooks may take 120 s. With `TEST_MONGODB_URI` the setup uses a fresh `lms_test_<pid>` database on that replica set, else a `mongodb-memory-server` replica set; it sets every required env var to test values and flushes Redis database 1.
 - `tests/next-request.ts` stands in for one browser (cookies, IP, or the app's bearer token) and mocks `next/headers`, `connection()` and `next/cache`; `switchBrowser(cookies, ip)` changes browser. `tests/factories.ts` is the one shared helper file: `makeUser`, `makeCourse`, `makeProgram`, `makeOffering`, `makeAssessment`, `enroll`, `signInAs` (a real sealed session), `viewerOf`, `form`.
 - Adapters are mocked with `vi.mock('@/lib/integrations/<name>', …)`; nothing calls a real vendor. A 404 from an access helper is a rejection whose digest is `NEXT_HTTP_ERROR_FALLBACK;404`.
 - **Required in every milestone:** for each new DAL read, a viewer with access gets the data and one without gets a 404 or nothing. For each new action: bad input gives VALIDATION, the wrong role FORBIDDEN, another class's id a 404, and success writes what the milestone says, with the audit entry §5.5 requires. From M19: each also proves another workspace's data never appears.
@@ -880,6 +881,7 @@ One schema, `lib/env.ts`, for the web process, the worker and scripts. A new var
 | `S3_REGION` | no | `auto` | `auto` for R2; `us-east-1` for RustFS |
 | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | yes | | A private bucket; a key that reads and writes only it |
 | `S3_FORCE_PATH_STYLE` | no | `false` | `true` for RustFS |
+| `WORKER_QUEUES` | no | `mail,media,sync,compute` | M22: the queues a worker serves and whose schedulers it registers. The main server: `mail,sync,compute`; the live server's worker: `media` |
 | `S3_ARCHIVE_CLASS` | no | — | M22 (VID-08): `STANDARD_IA`, the class a video's original moves to once its pieces are made. Set where the store has it (R2); without it originals stay as stored |
 | `SMTP_HOST`, `SMTP_PORT`, `MAIL_FROM` | yes | | The sending domain needs SPF and DKIM; Mailpit locally |
 | `SMTP_SECURE`; `SMTP_USER`, `SMTP_PASSWORD` | no | `false`; none | Mailpit needs no login |
@@ -897,7 +899,7 @@ One schema, `lib/env.ts`, for the web process, the worker and scripts. A new var
 | `PAYMENTS_API` | no | the gateway's | Only the browser tests set it, to `tests/e2e/fake-gateway.ts`, which stands in for the payment gateway (M21 T21) |
 | `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, `error` |
 
-Scripts also read `SEED_PASSWORD` (commented in `.env.example`) and `E2E_PASSWORD`; tests read `TEST_MONGODB_URI`.
+Scripts also read `SEED_PASSWORD` (commented in `.env.example`) and `E2E_PASSWORD`; tests read `TEST_MONGODB_URI` and `TEST_REDIS_URL`.
 
 ### 8.3 Local development
 

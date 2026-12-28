@@ -1,248 +1,370 @@
-import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { QueueEvents } from 'bullmq';
 import ffmpegPath from 'ffmpeg-static';
 import { Redis } from 'ioredis';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cacheTags, TAG_KEY } from '@/lib/cache-tags';
+import { env } from '@/lib/env';
+import { parseProbe } from '@/lib/domain/video';
+import { Lesson } from '@/lib/models/lesson';
+import { Notification } from '@/lib/models/notification';
+import { Setting } from '@/lib/models/setting';
+import { VideoPackage } from '@/lib/models/video-package';
+import { Workspace } from '@/lib/models/workspace';
+import { computeQueue, mailQueue, mediaQueue, nearRedis, queuePackage, redis } from '@/lib/queue';
+import { SETTINGS } from '@/lib/schemas/settings';
+import type { VideoLadder } from '@/lib/schemas/video';
+import { withWorkspace } from '@/lib/tenancy';
+import { startComputeWorker } from '@/worker/jobs/compute';
+import { startMediaWorker } from '@/worker/jobs/media';
 import { newId, TEST_WORKSPACE_ID } from '../factories';
 
 const objects = new Map<string, Buffer>();
 const deleted: string[] = [];
+const archived: string[] = [];
+let downloads = 0;
+let onUpload: ((key: string) => Promise<void>) | undefined;
 
 vi.mock('@/lib/integrations/storage', () => ({
   downloadToFile: async (key: string, path: string) => {
+    downloads += 1;
     const file = objects.get(key);
     if (!file) throw new Error(`Missing object ${key}`);
     await writeFile(path, file);
   },
   uploadFromFile: async (key: string, path: string) => {
     objects.set(key, await readFile(path));
+    await onUpload?.(key);
   },
   deleteObjects: async (keys: string[]) => {
     deleted.push(...keys);
+    for (const key of keys) objects.delete(key);
+  },
+  archiveOriginal: async (key: string) => {
+    archived.push(key);
   },
 }));
 
-type Loaded = {
-  Notification: typeof import('@/lib/models/notification').Notification;
-  mailQueue: typeof import('@/lib/queue').mailQueue;
-  mediaQueue: typeof import('@/lib/queue').mediaQueue;
-  redis: typeof import('@/lib/queue').redis;
-  Lesson: typeof import('@/lib/models/lesson').Lesson;
-};
-
-let worker: ReturnType<typeof import('@/worker/jobs/media').startMediaWorker>;
+let media: ReturnType<typeof startMediaWorker>;
+let compute: ReturnType<typeof startComputeWorker>;
 let events: QueueEvents;
-let m: Loaded;
+let computeEvents: QueueEvents;
 
-async function exec(args: string[]): Promise<{ code: number | null; stderr: string }> {
-  const binary = ffmpegPath;
-  if (!binary) throw new Error('ffmpeg-static is unavailable');
-  return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = '';
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stderr }));
+function tool(args: string[]): string {
+  if (!ffmpegPath) throw new Error('ffmpeg-static is unavailable');
+  const { status, stderr } = spawnSync(ffmpegPath, args, { encoding: 'utf8' });
+  if (status !== 0) throw new Error(stderr);
+  return stderr;
+}
+
+function inFolder<T>(work: (dir: string) => T): T {
+  const dir = mkdtempSync(join(tmpdir(), 'lms-test-'));
+  try {
+    return work(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const clip = (size: string, seconds: number, sound = true) =>
+  inFolder((dir) => {
+    const path = join(dir, 'clip.mp4');
+    tool([
+      ...['-loglevel', 'error', '-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=30`],
+      ...(sound ? ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-c:a', 'aac'] : []),
+      ...['-t', String(seconds), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path],
+    ]);
+    return readFileSync(path);
+  });
+
+const piece = (key: string) => objects.get(key) ?? Buffer.alloc(0);
+
+// The file that opens a quality and one piece of it, decoded as a player would.
+const decode = (...keys: string[]) =>
+  inFolder((dir) => {
+    const path = join(dir, 'piece.mp4');
+    writeFileSync(path, Buffer.concat(keys.map(piece)));
+    return parseProbe(tool(['-hide_banner', '-i', path, '-vf', 'showinfo', '-f', 'null', '-']));
+  });
+
+const keyOf = (name: string, userId = newId()) =>
+  `${TEST_WORKSPACE_ID}/lesson-video/${newId()}/${userId}/${name}-${newId()}.mp4`;
+
+async function addLesson(fileKey: string, over: Partial<Parameters<typeof Lesson.create>[0]> = {}) {
+  return Lesson.create({
+    ...{ offeringId: newId(), moduleId: newId(), order: 1, kind: 'video', title: 'Lecture', published: true },
+    ...{ fileKey, fileName: 'a.mp4', contentType: 'video/mp4', size: 1, durationSec: 13 },
+    stream: { ladder: 'v1', status: 'pending' },
+    ...over,
   });
 }
 
-async function generateFixture(): Promise<Buffer> {
-  const workdir = await mkdtemp(join(tmpdir(), 'aaksharkul-fixture-'));
-  const path = join(workdir, 'fixture.mp4');
-  try {
-    const result = await exec([
-      '-loglevel',
-      'error',
-      '-y',
-      '-f',
-      'lavfi',
-      '-i',
-      'testsrc=size=640x360:rate=24',
-      '-f',
-      'lavfi',
-      '-i',
-      'sine=frequency=880:sample_rate=44100',
-      '-t',
-      '3',
-      '-c:v',
-      'libx264',
-      '-pix_fmt',
-      'yuv420p',
-      '-c:a',
-      'aac',
-      path,
-    ]);
-    if (result.code !== 0) throw new Error(result.stderr);
-    return await readFile(path);
-  } finally {
-    await rm(workdir, { recursive: true, force: true });
-  }
+async function make(fileKey: string, ladder: VideoLadder = 'v1', attempts = 1) {
+  const job = await mediaQueue().add('packageLesson', { fileKey, ladder }, { attempts });
+  await job.waitUntilFinished(events);
 }
 
-async function decodeVideo(buffer: Buffer): Promise<string> {
-  const workdir = await mkdtemp(join(tmpdir(), 'aaksharkul-verify-'));
-  const path = join(workdir, 'video.mp4');
-  try {
-    await writeFile(path, buffer);
-    const playable = await exec(['-v', 'error', '-i', path, '-f', 'null', '-']);
-    expect(playable.code).toBe(0);
-    const details = await exec(['-hide_banner', '-i', path]);
-    return details.stderr;
-  } finally {
-    await rm(workdir, { recursive: true, force: true });
-  }
-}
+const lessonOf = (id: unknown) => Lesson.findById(id).lean();
+const packages = (fileKey: string) => VideoPackage.find({ fileKey }).sort({ ladder: 1 }).lean();
+const piecesOf = (fileKey: string) =>
+  [...objects.keys()].filter((key) => key.startsWith(fileKey.slice(0, -4) + '-hls'));
 
 beforeAll(async () => {
-  const { env } = await import('@/lib/env');
-  const { db } = await import('@/lib/db');
-  const { startMediaWorker } = await import('@/worker/jobs/media');
-  m = {
-    ...(await import('@/lib/queue')),
-    ...(await import('@/lib/models/lesson')),
-    ...(await import('@/lib/models/notification')),
-  };
-  await db();
-  await m.Lesson.createCollection();
-  worker = startMediaWorker(env().REDIS_URL);
-  events = new QueueEvents('media', { connection: new Redis(env().REDIS_URL, { maxRetriesPerRequest: null }) });
-  await events.waitUntilReady();
+  await Promise.all([Lesson.createIndexes(), VideoPackage.createIndexes()]);
+  media = startMediaWorker(env().REDIS_URL);
+  compute = startComputeWorker(env().REDIS_URL);
+  const connection = () => new Redis(env().REDIS_URL, { maxRetriesPerRequest: null });
+  events = new QueueEvents('media', { connection: connection() });
+  computeEvents = new QueueEvents('compute', { connection: connection() });
+  await Promise.all([events.waitUntilReady(), computeEvents.waitUntilReady()]);
+});
+
+beforeEach(() => {
+  objects.clear();
+  deleted.length = 0;
+  archived.length = 0;
+  downloads = 0;
+  onUpload = undefined;
 });
 
 afterAll(async () => {
-  await Promise.all([worker.close(), events.close(), m.mediaQueue().close(), m.mailQueue().close()]);
-  await m.redis().quit();
+  await Promise.all([media.close(), compute.close(), events.close(), computeEvents.close()]);
+  await Promise.all([mediaQueue().close(), computeQueue().close(), mailQueue().close()]);
+  await Promise.all([redis().quit(), nearRedis().quit()]);
 });
 
-describe('media worker', () => {
-  it('takes a JPEG frame, creates a playable 480p copy and marks the lesson ready', async () => {
-    const key = `lesson-video/${newId()}/${newId()}/fixture.mp4`;
-    objects.set(key, await generateFixture());
-    const lesson = await m.Lesson.create({
-      offeringId: newId(),
-      moduleId: newId(),
-      order: 1,
-      kind: 'video',
-      title: 'Lecture',
-      published: true,
-      fileKey: key,
-      fileName: 'fixture.mp4',
-      contentType: 'video/mp4',
-      size: objects.get(key)?.byteLength ?? 1,
-      durationSec: 3,
-      transcode: 'pending',
+describe('a video made into pieces (VID-01)', () => {
+  it('cuts a lecture into four qualities of six seconds, keeps a frame, and moves the original away', async () => {
+    const fileKey = keyOf('lecture');
+    objects.set(fileKey, clip('1280x720', 13));
+    const lesson = await addLesson(fileKey);
+    await make(fileKey, 'v1hd');
+
+    expect((await lessonOf(lesson._id))?.stream).toEqual({
+      ladder: 'v1hd',
+      status: 'ready',
+      heights: [240, 360, 480, 720],
     });
+    const [pack] = await packages(fileKey);
+    expect(pack.prefix).toBe(`${fileKey.slice(0, -4)}-hls-v1hd/`);
+    expect([...pack.master.matchAll(/BANDWIDTH=(\d+)/g)].map((match) => match[1])).toEqual([
+      ...['275000', '495000', '737000', '1540000'],
+    ]);
+    const names = [240, 360, 480, 720].flatMap((h, i) => [
+      ...[`init_${i}.mp4`, `${h}p-0.m4s`, `${h}p-1.m4s`, `${h}p-2.m4s`],
+    ]);
+    expect(piecesOf(fileKey).sort()).toEqual(names.map((name) => pack.prefix + name).sort());
+    expect(pack.bytes).toBe(piecesOf(fileKey).reduce((sum, key) => sum + piece(key).length, 0));
+    // The second piece opens on its own: a quality can change there.
+    expect(decode(`${pack.prefix}init_0.mp4`, `${pack.prefix}240p-1.m4s`)).toEqual({
+      ...{ width: 426, height: 240, audio: true },
+    });
+    expect(decode(`${pack.prefix}init_3.mp4`, `${pack.prefix}720p-2.m4s`)).toMatchObject({ width: 1280, height: 720 });
 
-    const job = await m.mediaQueue().add('transcodeLesson', { lessonId: String(lesson._id), fileKey: key });
-    await job.waitUntilFinished(events);
+    const frameKey = (await lessonOf(lesson._id))?.frameKey ?? '';
+    expect(frameKey).toBe(fileKey.replace('.mp4', '-frame.jpg'));
+    expect(piece(frameKey).subarray(0, 2).toString('hex')).toBe('ffd8');
+    expect(archived).toEqual([fileKey]);
+    expect(deleted).toEqual([]);
+    // The page is told by the worker beside the site, which alone reaches the marks of its cache.
+    const mark = `${TAG_KEY}${cacheTags.content(String(lesson.offeringId))}`;
+    await vi.waitFor(async () => expect(await nearRedis().exists(mark)).toBe(1));
+  });
 
-    const saved = await m.Lesson.findById(lesson._id).lean();
-    expect(saved?.transcode).toBe('ready');
-    expect(saved?.lowKey).toBe(key.replace(/\.mp4$/, '-480p.mp4'));
-    expect(saved?.frameKey).toBe(key.replace(/\.mp4$/, '-frame.jpg'));
-    const frame = saved?.frameKey ? objects.get(saved.frameKey) : undefined;
-    // A JPEG starts with FF D8.
-    expect(frame?.subarray(0, 2).toString('hex')).toBe('ffd8');
-    const low = saved?.lowKey ? objects.get(saved.lowKey) : undefined;
-    if (!low) throw new Error('No data-saver copy was uploaded.');
-    const details = await decodeVideo(low);
-    expect(details).toMatch(/x480[,\s]/);
-    expect(details).toMatch(/h264 \(Main\)/);
+  it('keeps a portrait video upright and a silent one silent, in three qualities without 720p', async () => {
+    const fileKey = keyOf('phone');
+    objects.set(fileKey, clip('720x1280', 3, false));
+    const lesson = await addLesson(fileKey);
+    await make(fileKey);
+    expect((await lessonOf(lesson._id))?.stream).toMatchObject({ status: 'ready', heights: [240, 360, 480] });
+    const { prefix } = (await packages(fileKey))[0];
+    expect(decode(`${prefix}init_2.mp4`, `${prefix}480p-0.m4s`)).toEqual({ width: 480, height: 854, audio: false });
+  });
+
+  it('never makes a small video larger', async () => {
+    const fileKey = keyOf('small');
+    objects.set(fileKey, clip('320x180', 2));
+    const lesson = await addLesson(fileKey, { durationSec: 2 });
+    await make(fileKey, 'v1hd');
+    expect((await lessonOf(lesson._id))?.stream?.heights).toEqual([180]);
+    expect(piecesOf(fileKey)).toHaveLength(2);
   });
 
   // M20 (T18): the notice that can publish the lesson.
-  it('tells whoever uploaded it when a draft lesson’s video is ready, and nobody when it is published already', async () => {
-    const [offeringId, userId] = [newId(), newId()];
-    const upload = async (file: string, published: boolean) => {
-      const key = `${TEST_WORKSPACE_ID}/lesson-video/${offeringId}/${userId}/${file}.mp4`;
-      objects.set(key, await generateFixture());
-      const lesson = await m.Lesson.create({
-        ...{ offeringId, moduleId: newId(), order: 1, kind: 'video', title: 'Past tense', published },
-        ...{ fileKey: key, fileName: 'a.mp4', contentType: 'video/mp4', size: 1, durationSec: 3, transcode: 'pending' },
-      });
-      const job = await m.mediaQueue().add('transcodeLesson', { lessonId: String(lesson._id), fileKey: key });
-      await job.waitUntilFinished(events);
-      return lesson;
-    };
-    const draft = await upload('draft', false);
-    await upload('out', true);
-    const told = await m.Notification.find({ userId }).lean();
+  it('tells whoever uploaded it when a draft’s video is ready, and nobody when it is published already', async () => {
+    const userId = newId();
+    const small = clip('320x180', 2);
+    const [draftKey, outKey] = [keyOf('draft', userId), keyOf('out', userId)];
+    objects.set(draftKey, small).set(outKey, small);
+    const draft = await addLesson(draftKey, { title: 'Past tense', published: false });
+    await addLesson(outKey);
+    await make(draftKey);
+    await make(outKey);
+    const told = await Notification.find({ userId }).lean();
     expect(told).toHaveLength(1);
     expect(told[0]).toMatchObject({
       kind: 'video.ready',
-      title: 'Past tense is ready to watch on phones.',
-      href: `/courses/${offeringId}/content/${String(draft._id)}`,
+      title: 'Past tense is ready to watch.',
+      href: `/courses/${String(draft.offeringId)}/content/${String(draft._id)}`,
     });
     expect(String(told[0].lessonId)).toBe(String(draft._id));
   });
 
-  it('marks the lesson failed after a corrupt input and leaves the original object intact', async () => {
-    const key = `lesson-video/${newId()}/${newId()}/corrupt.mp4`;
-    objects.set(key, Buffer.from('not a real mp4'));
-    const lesson = await m.Lesson.create({
-      offeringId: newId(),
-      moduleId: newId(),
-      order: 1,
-      kind: 'video',
-      title: 'Broken lecture',
-      published: true,
-      fileKey: key,
-      fileName: 'corrupt.mp4',
-      contentType: 'video/mp4',
-      size: objects.get(key)?.byteLength ?? 1,
-      durationSec: 3,
-      transcode: 'pending',
-    });
+  it('readies every lesson that holds the file, by one package', async () => {
+    const fileKey = keyOf('shared');
+    objects.set(fileKey, clip('320x180', 2));
+    const both = [await addLesson(fileKey), await addLesson(fileKey, { order: 2 })];
+    await make(fileKey);
+    for (const { _id } of both) expect((await lessonOf(_id))?.stream?.status).toBe('ready');
+    expect(await packages(fileKey)).toHaveLength(1);
+  });
+});
 
-    const job = await m
-      .mediaQueue()
-      .add(
-        'transcodeLesson',
-        { lessonId: String(lesson._id), fileKey: key },
-        { attempts: 1, jobId: `corrupt-${lesson._id}` },
-      );
-    await expect(job.waitUntilFinished(events)).rejects.toThrow();
-    await vi.waitFor(async () => {
-      expect((await m.Lesson.findById(lesson._id).lean())?.transcode).toBe('failed');
-    });
-    expect(objects.get(key)?.byteLength).toBeGreaterThan(0);
-    expect((await m.Lesson.findById(lesson._id).lean())?.lowKey ?? null).toBeNull();
+describe('what can go wrong', () => {
+  it('says so on the lesson after the last try, and leaves the original alone', async () => {
+    const fileKey = keyOf('corrupt');
+    objects.set(fileKey, Buffer.from('not a real mp4'));
+    const lesson = await addLesson(fileKey);
+    await expect(make(fileKey)).rejects.toThrow();
+    await vi.waitFor(async () => expect((await lessonOf(lesson._id))?.stream?.status).toBe('failed'));
+    expect(objects.has(fileKey)).toBe(true);
+    expect([archived, await packages(fileKey)]).toEqual([[], []]);
   });
 
-  it('leaves a lesson alone when its video was replaced before the job ran, and a failure marks only that file', async () => {
-    const old = `lesson-video/${newId()}/${newId()}/old.mp4`;
-    const current = `lesson-video/${newId()}/${newId()}/current.mp4`;
-    objects.set(old, Buffer.from('not a real mp4'));
-    const lesson = await m.Lesson.create({
-      offeringId: newId(),
-      moduleId: newId(),
-      order: 1,
-      kind: 'video',
-      title: 'Replaced lecture',
-      published: false,
-      fileKey: current,
-      fileName: 'current.mp4',
-      contentType: 'video/mp4',
-      size: 1,
-      durationSec: 3,
-      transcode: 'pending',
+  it('does nothing for a video that was replaced before its turn', async () => {
+    const old = keyOf('old');
+    const lesson = await addLesson(keyOf('current'));
+    await make(old);
+    expect(downloads).toBe(0);
+    expect((await lessonOf(lesson._id))?.stream?.status).toBe('pending');
+  });
+
+  it('takes away what it made for a video replaced while it worked', async () => {
+    const fileKey = keyOf('replaced');
+    const current = keyOf('current');
+    objects.set(fileKey, clip('320x180', 2));
+    const lesson = await addLesson(fileKey);
+    onUpload = async (key) => {
+      if (key.endsWith('.m4s')) await Lesson.updateOne({ _id: lesson._id }, { $set: { fileKey: current } });
+    };
+    await make(fileKey);
+    expect([piecesOf(fileKey), await packages(fileKey), archived]).toEqual([[], [], []]);
+    expect((await lessonOf(lesson._id))?.stream?.status).toBe('pending');
+  });
+
+  it('finishes what a stopped worker had made, without making it again', async () => {
+    const fileKey = keyOf('stopped');
+    const lesson = await addLesson(fileKey);
+    const rungs = [{ name: '240p', text: '#EXTINF:6,\n240p-0.m4s\n' }];
+    await VideoPackage.create({ fileKey, ladder: 'v1', prefix: 'p/', master: '#EXTM3U', rungs, bytes: 1 });
+    await make(fileKey);
+    expect(downloads).toBe(0);
+    expect((await lessonOf(lesson._id))?.stream).toEqual({ ladder: 'v1', status: 'ready', heights: [240] });
+    expect(archived).toEqual([fileKey]);
+  });
+});
+
+const setHd = (hd: boolean) =>
+  Setting.updateOne(
+    { key: 'video' },
+    { $set: { value: SETTINGS.video.schema.parse({ hd }), updatedBy: newId() } },
+    { upsert: true },
+  );
+const sweep = async () => {
+  const job = await computeQueue().add('packageSweep', {});
+  await job.waitUntilFinished(computeEvents);
+};
+const queued = async () => (await mediaQueue().getJobs(['waiting', 'prioritized'])).map((job) => job.id ?? '').sort();
+
+describe('the hourly look for videos to make (VID-07)', () => {
+  const idOf = (fileKey: string, ladder: VideoLadder) => `pack-${fileKey.split('/').at(-1)?.slice(0, -4)}-${ladder}`;
+
+  beforeEach(async () => {
+    await Lesson.deleteMany({});
+    await media.pause();
+    await mediaQueue().drain(true);
+  });
+
+  it('queues what waits without a job once, behind new uploads, and leaves what is ready or failed', async () => {
+    const [lost, ready, failed, upload] = [keyOf('lost'), keyOf('ready'), keyOf('failed'), keyOf('upload')];
+    await addLesson(lost);
+    await addLesson(ready, { stream: { ladder: 'v1', status: 'ready', heights: [240] } });
+    await addLesson(failed, { stream: { ladder: 'v1', status: 'failed' } });
+    // Another workspace's is its own to queue.
+    const other = await Workspace.create({
+      ...{ name: 'Other', slug: `other-${newId()}`, kind: 'individual', status: 'active' },
+      ...{ modules: ['core', 'courses'], ownerId: newId(), createdBy: newId() },
     });
-    const job = await m
-      .mediaQueue()
-      .add(
-        'transcodeLesson',
-        { lessonId: String(lesson._id), fileKey: old },
-        { attempts: 1, jobId: `stale-${lesson._id}` },
-      );
-    await job.waitUntilFinished(events);
-    const saved = await m.Lesson.findById(lesson._id).lean();
-    expect(saved?.transcode).toBe('pending');
-    expect(saved?.frameKey ?? null).toBeNull();
-    expect(saved?.lowKey ?? null).toBeNull();
+    const theirs = keyOf('theirs');
+    await withWorkspace(String(other._id), () => addLesson(theirs));
+    await sweep();
+    expect(await queued()).toEqual([idOf(lost, 'v1')]);
+    await sweep();
+    expect(await queued()).toHaveLength(1);
+
+    await queuePackage({ fileKey: upload, ladder: 'v1' });
+    const order: string[] = [];
+    const note = ({ jobId }: { jobId: string }) => order.push(jobId);
+    events.on('active', note);
+    media.resume();
+    await vi.waitFor(() => expect(order).toEqual([idOf(upload, 'v1'), idOf(lost, 'v1')]));
+    events.off('active', note);
+    await withWorkspace(String(other._id), sweep);
+    await vi.waitFor(async () => expect(await mediaQueue().getJob(idOf(theirs, 'v1'))).toBeTruthy());
+  });
+
+  it('queues a video again whose job ended while it still waited', async () => {
+    const fileKey = keyOf('ended');
+    media.resume();
+    await queuePackage({ fileKey, ladder: 'v1' });
+    await vi.waitFor(async () =>
+      expect(await (await mediaQueue().getJob(idOf(fileKey, 'v1')))?.isCompleted()).toBe(true),
+    );
+    await media.pause();
+    await addLesson(fileKey);
+    await sweep();
+    expect(await queued()).toEqual([idOf(fileKey, 'v1')]);
+    media.resume();
+  });
+
+  it('makes a ready video again once 720p is turned on, which plays as it is until then', async () => {
+    const fileKey = keyOf('again');
+    objects.set(fileKey, clip('1280x720', 2));
+    const lesson = await addLesson(fileKey, { published: false });
+    media.resume();
+    await make(fileKey);
+    const old = piecesOf(fileKey);
+    await media.pause();
+    await sweep();
+    expect(await queued()).toEqual([]);
+    await setHd(true);
+    await sweep();
+    expect(await queued()).toEqual([idOf(fileKey, 'v1hd')]);
+    expect((await lessonOf(lesson._id))?.stream).toMatchObject({ ladder: 'v1', status: 'ready' });
+    media.resume();
+    await vi.waitFor(
+      async () => expect((await lessonOf(lesson._id))?.stream).toMatchObject({ ladder: 'v1hd', status: 'ready' }),
+      { timeout: 10_000 },
+    );
+    await setHd(false);
+    // Moved and told once, the first time; the old package goes later, by a job of its own.
+    await vi.waitFor(async () => expect(await mediaQueue().getDelayedCount()).toBe(1));
+    expect(archived).toEqual([fileKey]);
+    expect(await Notification.countDocuments({ lessonId: lesson._id })).toBe(1);
+
+    const [cleanup] = await mediaQueue().getDelayed();
+    await cleanup.promote();
+    await cleanup.waitUntilFinished(events);
+    expect(deleted.sort()).toEqual(old.sort());
+    expect((await packages(fileKey)).map(({ ladder }) => ladder)).toEqual(['v1hd']);
+
+    await Lesson.deleteOne({ _id: lesson._id });
+    const last = await mediaQueue().add('deletePackage', { fileKey });
+    await last.waitUntilFinished(events);
+    expect([piecesOf(fileKey), await packages(fileKey)]).toEqual([[], []]);
   });
 });

@@ -10,6 +10,7 @@ import {
   uncorrected,
   type Score,
 } from '@/lib/data/attempts';
+import { expireTags } from '@/lib/cache-tags';
 import { rollUpPlatformDay, rollUpWorkspaceDay } from '@/lib/data/activity';
 import { recomputeAttainment } from '@/lib/data/attainment';
 import { recomputeCompletion } from '@/lib/data/completion';
@@ -32,6 +33,7 @@ import { plainText } from '@/lib/domain/rich-text';
 import { roundHalfUp } from '@/lib/domain/round';
 import { similarPairs } from '@/lib/domain/similarity';
 import { assessmentPath } from '@/lib/domain/test-links';
+import { ladderNow } from '@/lib/domain/video';
 import { draftQuestions } from '@/lib/integrations/ai';
 import { closeRoom, muteMicrophone, roomPeople, setRights, tell } from '@/lib/integrations/live';
 import { runProgram } from '@/lib/integrations/code-runner';
@@ -45,6 +47,7 @@ import { Attendance } from '@/lib/models/attendance';
 import { BankItem } from '@/lib/models/bank-item';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
+import { Lesson } from '@/lib/models/lesson';
 import { LiveSession } from '@/lib/models/live-session';
 import { Offering } from '@/lib/models/offering';
 import { Setting } from '@/lib/models/setting';
@@ -59,6 +62,7 @@ import {
   forEachWorkspace,
   queueAttainment,
   queueEngagementSnapshot,
+  queuePackage,
   queueInternalMarks,
   queueLiveFinalize,
   queueSeriesSummary,
@@ -75,6 +79,7 @@ import {
   DraftQuestionsJob,
   EngagementNightlyJob,
   EngagementSnapshotJob,
+  ExpireTagsJob,
   FinalizeLiveJob,
   GradeCodeJob,
   GradeSheetsJob,
@@ -84,6 +89,7 @@ import {
   LiveSweepJob,
   LockOfferingJob,
   MakeTestFileJob,
+  PackageSweepJob,
   ProctorRetentionJob,
   MoveRecordsJob,
   ActivityDayJob,
@@ -131,6 +137,8 @@ type ComputeData =
   | LiveSweepJob
   | LiveControlJob
   | AssessmentSweepJob
+  | PackageSweepJob
+  | ExpireTagsJob
   | ProctorRetentionJob
   | GradeCodeJob
   | TestStatsJob
@@ -977,6 +985,24 @@ async function engagementNightly(now: Date): Promise<void> {
   log.info('engagement snapshots queued', { offerings: queued });
 }
 
+// The hourly scheduler `packageSweep` (M22, VID-07): videos that wait with no job to make them, and, where 720p was
+// turned on, those made without it, which play as they are until the new ones are whole.
+async function packageSweep(): Promise<void> {
+  const stored = await Setting.findOne({ key: 'video' }, { value: 1 }).lean();
+  const { hd } = SETTINGS.video.schema.parse(stored?.value ?? {});
+  const ladder = ladderNow(hd);
+  const waiting = { 'stream.status': 'pending' } as const;
+  const without = { 'stream.status': 'ready', 'stream.ladder': { $ne: ladder } } as const;
+  const lessons = Lesson.find({ kind: 'video', $or: hd ? [waiting, without] : [waiting] }, { fileKey: 1, stream: 1 })
+    .lean()
+    .cursor();
+  for await (const { fileKey, stream } of lessons) {
+    if (!fileKey || !stream) continue;
+    const first = stream.status === 'pending';
+    await queuePackage({ fileKey, ladder: first ? stream.ladder : ladder }, { waiting: first });
+  }
+}
+
 // M19: the scheduled sweeps run once per active workspace; a scheduler's own run (no workspace) adds those jobs.
 const SWEEPS: ReadonlySet<ComputeName> = new Set([
   'liveSweep',
@@ -985,6 +1011,7 @@ const SWEEPS: ReadonlySet<ComputeName> = new Set([
   'internalMarksNightly',
   'engagementNightly',
   'activityDay',
+  'packageSweep',
 ]);
 
 async function run(job: Job<ComputeData, void, ComputeName>): Promise<void> {
@@ -1085,6 +1112,11 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
       job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
     );
   }
+  if (job.name === 'packageSweep') {
+    PackageSweepJob.parse(job.data);
+    return packageSweep();
+  }
+  if (job.name === 'expireTags') return expireTags(ExpireTagsJob.parse(job.data).tags);
   LiveSweepJob.parse(job.data);
   return liveSweep(new Date());
 }

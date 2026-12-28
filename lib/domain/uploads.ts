@@ -46,9 +46,9 @@ export function parseKey(key: string): KeyOwner | null {
   return { workspaceId: match[1], purpose: purpose.data, contextId: match[3], userId: match[4] };
 }
 
-// The worker's files sit beside the original under its prefix, so /api/files authorizes them by its rule.
-export function derivedKey(fileKey: string, suffix: '-480p.mp4' | '-frame.jpg'): string {
-  return fileKey.replace(/\.[a-z\d]+$/i, suffix);
+// The worker's thumbnail of a video sits beside it under its prefix, so /api/files authorizes it by its rule.
+export function frameKeyOf(fileKey: string): string {
+  return fileKey.replace(/\.[a-z\d]+$/i, '-frame.jpg');
 }
 
 // The upload's own id: the last part of its key without the extension. One media job per file.

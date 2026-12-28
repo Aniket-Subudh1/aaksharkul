@@ -155,7 +155,7 @@ export const MODULE_PARTS: Record<ModuleKey, ModuleParts> = {
     menu: ['/courses'],
     tabs: ['overview', 'content', 'people'],
     settings: ['lessons', 'video'],
-    jobs: ['transcodeLesson', 'courseCompletion'],
+    jobs: ['packageLesson', 'deletePackage', 'packageSweep', 'expireTags', 'courseCompletion'],
   },
   assessments: {
     menu: [],

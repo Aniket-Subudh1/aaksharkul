@@ -2,8 +2,8 @@
 # M19b (EDG-08): makes a fresh Ubuntu 24.04 or later, or Debian 13, server (as root) an Aaksharkul server, or brings an
 # existing one back in line: firewall, SSH by key only, a capped journal, swap for the build, Redis, Caddy with the
 # layer-4 module; then Node, the app's user and folders, two web processes, the worker and the deploy timer. `--live`
-# makes the live server instead: LiveKit and its relay behind Caddy, nothing of the app. Every step checks first, so
-# it can be run again at any time. Read infra/README.md first.
+# makes the live server instead: LiveKit and its relay behind Caddy and, once it has the settings, the worker that makes
+# videos (M22). Every step checks first, so it can be run again at any time. Read infra/README.md first.
 set -euo pipefail
 NODE_VERSION=24.22.0
 # MongoDB's dump tools, and its server for the weekly restore check only (never run as a service); the same version as
@@ -63,7 +63,7 @@ fi
 install -D -m 644 "$here/caddy.service.d/json.conf" /etc/systemd/system/caddy.service.d/json.conf
 
 # The live server: LiveKit (get.livekit.io installs it into /usr/local/bin), its settings readable by it alone, and
-# Caddy in front of its signalling and its relay. Nothing of the app runs here.
+# Caddy in front of its signalling and its relay.
 if $live; then
   command -v livekit-server >/dev/null || curl -sSL https://get.livekit.io | bash
   id livekit >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin livekit
@@ -76,10 +76,15 @@ if $live; then
   systemctl enable caddy livekit
   systemctl restart livekit
   systemctl reload-or-restart caddy
-  echo "done. LiveKit: journalctl -fu livekit; its certificates: journalctl -fu caddy"
-  exit 0
+  echo "LiveKit: journalctl -fu livekit; its certificates: journalctl -fu caddy"
+  if [ ! -f /etc/aaksharkul/app.env ]; then
+    echo "done. No videos are made here: there is no /etc/aaksharkul/app.env"
+    exit 0
+  fi
+  WEBS=()
+else
+  install -m 644 "$here/caddy.json" /etc/caddy/caddy.json
 fi
-install -m 644 "$here/caddy.json" /etc/caddy/caddy.json
 
 # Node, from nodejs.org.
 if [ "$(/usr/local/bin/node -v 2>/dev/null)" != "v$NODE_VERSION" ]; then
@@ -88,13 +93,14 @@ if [ "$(/usr/local/bin/node -v 2>/dev/null)" != "v$NODE_VERSION" ]; then
     tar -xJ -C /usr/local --strip-components=1
 fi
 
-# MongoDB's tools and server from MongoDB's own downloads, for the database's copies (scripts/db-copy*.ts).
+# MongoDB's tools and server from MongoDB's own downloads, for the database's copies (scripts/db-copy*.ts), which only the
+# main server makes.
 arch=$(uname -m)
-if [ "$(mongodump --version 2>/dev/null | head -1)" != "mongodump version: $TOOLS_VERSION" ]; then
+if ! $live && [ "$(mongodump --version 2>/dev/null | head -1)" != "mongodump version: $TOOLS_VERSION" ]; then
   curl -fsSL "https://fastdl.mongodb.org/tools/db/mongodb-database-tools-ubuntu2404-$arch-$TOOLS_VERSION.tgz" |
     tar -xz -C /usr/local --strip-components=1 --wildcards '*/bin/*'
 fi
-if [ "$(mongod --version 2>/dev/null | head -1)" != "db version v$MONGOD_VERSION" ]; then
+if ! $live && [ "$(mongod --version 2>/dev/null | head -1)" != "db version v$MONGOD_VERSION" ]; then
   curl -fsSL "https://fastdl.mongodb.org/linux/mongodb-linux-$arch-ubuntu2404-$MONGOD_VERSION.tgz" |
     tar -xz -C /usr/local --strip-components=1 --wildcards '*/bin/mongod'
 fi
@@ -108,7 +114,10 @@ chmod 640 /etc/aaksharkul/app.env
 
 # The services and the deploy. The single web unit of before M19b gives way to one per port.
 install -m 755 "$here/deploy.sh" /usr/local/bin/aaksharkul-deploy
-install -m 644 "$here"/units/aaksharkul-* /etc/systemd/system/
+install -m 644 "$here"/units/aaksharkul-*.{service,timer} /etc/systemd/system/
+if $live; then
+  install -D -m 644 -t /etc/systemd/system/aaksharkul-worker.service.d "$here/units/aaksharkul-worker.service.d/video.conf"
+fi
 if [ -f /etc/systemd/system/aaksharkul-web.service ]; then
   systemctl disable --now aaksharkul-web.service
   rm /etc/systemd/system/aaksharkul-web.service

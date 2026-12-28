@@ -478,11 +478,11 @@ Built in M20 (SMP-01). Research: `multi-tenant-architecture-and-roles.md` §5.
 | Queue | Jobs | Concurrency per process | Producers |
 |---|---|---|---|
 | `mail` | `send`, `fanout`, `push`, `pushSend` | 10 | sign-in and sign-up codes, invitations, notices, announcements (M20), receipts (M21) |
-| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep`, `storeInvoice`, `storeRefund`, `storePayouts` (M21; the platform's own, in no workspace), `courseCertificate` (M21; only where the workspace has `store`) | 4 | actions, schedulers, webhooks |
+| `compute` | `finalizeLiveSession`, `liveSweep`, `liveControl`, `assessmentSweep`, `proctorRetention`, `gradeCode`, `testStats`, `moveRecords`, `makeTestFile`, `draftQuestions`, `internalMarks`, `internalMarksNightly`, `lockOffering`, `gradeSheets`, `attainment`, `engagementSnapshot`, `engagementNightly`, `activityDay` (a sweep, every 30 minutes), `platformDay` (at :10 and :40), `remark`, `seriesSummary` (M20b), `packageSweep`, `expireTags` (M22), `packPaper`, `takenOut`, `ingestSittings` (M20c), `storeFulfil`, `storeSweep`, `storeInvoice`, `storeRefund`, `storePayouts` (M21; the platform's own, in no workspace), `courseCertificate` (M21; only where the workspace has `store`) | 4 | actions, schedulers, webhooks |
 | `sync` | `githubProject`, `githubNightly` | 2, and at most one new job a second | actions, scheduler |
-| `media` | `transcodeLesson` (packaging for streaming in M22) | 1, CPU-bound; scale by adding processes | lesson upload |
+| `media` | `packageLesson`, `deletePackage` (M22) | 1, CPU-bound; a machine other than the site's serves it (`WORKER_QUEUES`), and more machines serve it faster | lesson upload, `packageSweep` |
 
-Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/Kolkata`:
+Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/Kolkata`, by a worker that serves their queue:
 
 | Scheduler | Pattern | What it does (from M19, once per active workspace with the module on) | Module |
 |---|---|---|---|
@@ -492,6 +492,7 @@ Schedulers, registered by `worker/index.ts` with `upsertJobScheduler` in `Asia/K
 | `internalMarksNightly` | `0 2 * * *` | recomputes internal marks as a safety net | `evaluation` |
 | `engagementNightly` | `30 2 * * *` | snapshots engagement for every active run | `engagement` |
 | `githubNightly` | `30 1 * * *` | syncs every active GitHub project | `projects` |
+| `packageSweep` (M22) | `20 * * * *` | queues the videos that wait with no job to make them, and those to make again after 720p is turned on, behind new uploads | `courses` |
 | `storeSweep` (M21) | `*/15 * * * *` | the orders a payment's confirmation never reached: asks the gateway about one that waits (at a quarter hour, 1, 6, 24 and 48 hours, and once more before giving it up at 72), and gives one that was paid and not given; a sale given over an hour ago that still has no invoice is queued for one, and a refund the gateway has not confirmed in an hour is asked about, or sent again if it never was. Its own run reads only the ids of the workspaces that have such an order, and queues a job for each | `core`: a learner who paid is given what they bought whatever the workspace sells by then |
 | `ingestSittings` (M20c) | every 5 s, only where the edge service is set up | brings in the tests handed in at the edge; one run for all workspaces, which asks Cloudflare's queue only while a packed test has opened and is not settled | `core` |
 
@@ -515,7 +516,7 @@ Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and si
 
 ### 12.2 Recorded video
 
-- **Today:** the media worker (`worker/jobs/media.ts`) makes one 480p MP4 and a poster frame per upload; the player (`components/video-player.tsx`) is a native `<video>` with an hd/low switch and a progress beacon every 30 s.
+- **Today:** the media worker (`worker/jobs/media.ts`) makes a poster frame and the pieces of every quality per upload (M22 T4); the player (`components/video-player.tsx`) is a native `<video>` that plays the original until M22 T9, with a progress beacon every 30 s.
 - **M22 (VID-01–08):** each video is packaged as adaptive streaming (HLS) at 240p, 360p and 480p, with 720p when the workspace turns it on (D30), on R2; playlists come from our server and pieces from R2's own address, both only by links that expire (D33); a moving watermark shows the learner's name and phone; a workspace limits how many devices play at once; no downloadable file of a paid video is exposed; originals move to cheaper storage; between saves of progress a video that plays touches only the server's own Redis (VID-11). Research: an hour of lecture costs a learner about Rs 2 at 480p and Rs 0.8 at 240p on mobile data, and R2 delivery costs about $0.0013 per learner a month against $0.36 on Stream or Mux (`video-live-and-hosting-cost.md` §1, §6).
 
 ### 12.3 Live classes

@@ -8,6 +8,9 @@ User=lms
 Group=lms
 WorkingDirectory=/opt/aaksharkul/current
 EnvironmentFile=/etc/aaksharkul/app.env
+# On the disk, and gone when the worker stops: /tmp is in memory, and a lecture may be 2 GB.
+PrivateTmp=yes
+Environment=TMPDIR=/var/tmp
 ExecStart=/opt/aaksharkul/current/node_modules/.bin/tsx --conditions=react-server worker/index.ts
 Restart=on-failure
 RestartSec=5

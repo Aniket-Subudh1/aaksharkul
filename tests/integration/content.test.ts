@@ -214,7 +214,7 @@ describe('a lesson opened', () => {
 describe('/api/files', () => {
   it('serves an unpublished lesson to its teacher only, then to enrolled students once published (AC-M02-05)', async () => {
     const w = await world();
-    const draft = await lesson(w, { published: false, lowKey: undefined });
+    const draft = await lesson(w, { published: false });
     const key = draft.fileKey ?? '';
 
     await signInAs(w.student);
@@ -225,10 +225,9 @@ describe('/api/files', () => {
     expect(teacher.headers.get('location')).toBe(`https://storage.test/get/${key}`);
     expect(presignDownload).toHaveBeenLastCalledWith(key, 'lecture.mp4');
 
-    await Lesson.updateOne({ _id: draft._id }, { $set: { published: true, lowKey: key.replace('.mp4', '-480p.mp4') } });
+    await Lesson.updateOne({ _id: draft._id }, { $set: { published: true } });
     await signInAs(w.student);
     expect((await get(key)).status).toBe(302);
-    expect((await get(key.replace('.mp4', '-480p.mp4'))).status).toBe(302);
     await signInAs(w.outsider);
     expect((await get(key)).status).toBe(404);
     expect((await get(`${key}x`)).status).toBe(404);
@@ -290,13 +289,13 @@ describe('createLesson', () => {
       fileName: 'Week 1 intro.mp4',
       durationSec: 754,
       published: false,
-      transcode: 'pending',
+      stream: { ladder: 'v1', status: 'pending' },
     });
     expect(saved?.description).toBeUndefined();
     expect(saved?.attachments).toMatchObject([{ key: note, fileName: 'Slides.pdf', size: 99 }]);
-    expect(await mediaQueue().getJob(`transcode-${saved?._id}-${fileUuid(key)}`)).toMatchObject({
-      name: 'transcodeLesson',
-      data: { lessonId: String(saved?._id), fileKey: key },
+    expect(await mediaQueue().getJob(`pack-${fileUuid(key)}-v1`)).toMatchObject({
+      name: 'packageLesson',
+      data: { fileKey: key, ladder: 'v1' },
     });
   });
 
@@ -366,14 +365,17 @@ describe('deleteLesson', () => {
     const published = await lesson(w);
     const opened = await lesson(w, { published: false });
     await LessonProgress.create({ lessonId: opened._id, offeringId: w.offering._id, studentId: w.student._id });
-    const draft = await lesson(w, { published: false, lowKey: 'lesson-video/x/y/z-480p.mp4' });
+    const draft = await lesson(w, { published: false });
     const ref = (id: unknown) => form({ offeringId: w.offeringId, lessonId: String(id) });
 
     expect(await deleteLesson(ref(published._id))).toMatchObject({ ok: false, code: 'CONFLICT' });
     expect(await deleteLesson(ref(opened._id))).toMatchObject({ ok: false, code: 'CONFLICT' });
     expect(await deleteLesson(ref(draft._id))).toMatchObject({ ok: true });
     expect(await Lesson.exists({ _id: draft._id })).toBeNull();
-    expect(deleteObjects).toHaveBeenLastCalledWith([draft.fileKey, 'lesson-video/x/y/z-480p.mp4']);
+    expect(deleteObjects).toHaveBeenLastCalledWith([draft.fileKey]);
+    // Its pieces go later: whoever is watching one gets to the end of it.
+    const later = await mediaQueue().getDelayed();
+    expect(later.map((job) => [job.name, job.data.fileKey])).toContainEqual(['deletePackage', draft.fileKey]);
     const full = await lesson(w, {
       published: false,
       frameKey: 'lesson-video/x/y/f-frame.jpg',
@@ -665,8 +667,8 @@ describe('lesson media (M03b)', () => {
     await signInAs(w.faculty);
     const pdf = await lesson(w, { kind: 'document', fileKey: 'lesson-doc/a/b/old.pdf', durationSec: undefined });
     const video = await lesson(w, {
-      lowKey: 'lesson-video/a/b/old-480p.mp4',
       frameKey: 'lesson-video/a/b/old-frame.jpg',
+      stream: { ladder: 'v1', status: 'ready', heights: [240, 360] },
     });
     const ref = (id: unknown, field: string, value: string) =>
       form({ offeringId: w.offeringId, lessonId: String(id), [field]: value });
@@ -678,10 +680,11 @@ describe('lesson media (M03b)', () => {
     expect(await replaceLessonFile(ref(video._id, 'video[]', next))).toMatchObject({ ok: true });
     const saved = await Lesson.findById(video._id).lean();
     const key = JSON.parse(next).key;
-    expect(saved).toMatchObject({ fileKey: key, durationSec: 300, transcode: 'pending' });
-    expect(saved?.lowKey ?? null).toBeNull();
+    expect(saved).toMatchObject({ fileKey: key, durationSec: 300 });
+    // The heights of the old file went with it.
+    expect(saved?.stream).toEqual({ ladder: 'v1', status: 'pending', heights: [] });
     expect(saved?.frameKey ?? null).toBeNull();
-    expect(await mediaQueue().getJob(`transcode-${video._id}-${fileUuid(key)}`)).toBeTruthy();
+    expect(await mediaQueue().getJob(`pack-${fileUuid(key)}-v1`)).toBeTruthy();
 
     await LessonProgress.create({
       lessonId: video._id,
