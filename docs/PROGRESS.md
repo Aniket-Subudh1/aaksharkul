@@ -4466,3 +4466,19 @@ The milestone brought in line with the plan the owner approved that day (D33), a
 - The live site was asked for counts only: no video lesson, no saved lesson progress, no phone of the student app.
 - From the owner's Airtel line: R2's own address answers from Kolkata in 7 ms, an address of ours at Cloudflare from Marseille in 164 ms.
 - Making a video was timed on the live-class server while it was idle, with two openly licensed lectures (Wikimedia Commons) and a made-up clip: M22 §12.4. An hour takes 1¼ to 1½ hours, and a page's work beside it 1.8 times as long, so it will not run on the main server. The folder used there was removed.
+
+### 2026-12-28 · M22/T1 · Claude Code
+
+**Created** — `lib/domain/video.ts` and `lib/domain/video.test.ts`: the qualities by the picture's short side, the video tool's arguments, what it says of a file, a playlist's pieces and their links' lives, the device limit, the watermark's text and places. `lib/schemas/video.ts`: the names of the two ladders.
+
+**Changed from the milestone file** (corrected there in T0) — Each quality is shrunk from the one above it, 15 % less work. A list names its pieces by their file alone, so a folder per quality would have made every quality's first piece `0.m4s` in storage: they are `240p-0.m4s` in one folder. A version and a yes or no for 720p always went together: one name, `v1` or `v1hd`, does for both.
+
+**Not done** — none.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+- `npx vitest run --project unit lib/domain/video.test.ts` → 57 passed: every table of §10 worked by hand.
+- The arguments run for real on this Mac (ffmpeg 6.0): a lecture, a phone held upright, a silent clip, a real talk and a 180-line one. Every piece a list names was there, and each list ends where its video does.
