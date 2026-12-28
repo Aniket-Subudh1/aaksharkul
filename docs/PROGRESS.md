@@ -32,7 +32,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
 | M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models), T6 (the platform's settings, the gate, a complaint) and T7 (a page saved, put on sale and taken off, free previews; the public reads and the routes for covers and previews) done 27 Dec 2026. The mock-ups of the new pages came before any screen: their second version was approved by the owner on 27 Dec 2026 (https://claude.ai/artifact/L1JhuXjrZBNa3XkyVfaVN6). T5 (the payment adapter) done 27 Dec 2026, checked in test mode with the keys of a test account the owner lent for now. T8 (coupons, the marketplace's link, the checkout's server side, an order placed and given) done 27 Dec 2026. T9 (a payment confirmed by the browser, the webhook or the sweep; paid once, given once) done 27 Dec 2026. T10 (the tax invoice and the credit note, numbered without a gap, and the receipt) done 27 Dec 2026. T11 (refunds: by the learner in the window, by the superadmin, and by itself for a full course) done 27 Dec 2026. T12 (the bank account, sealed; the weekly run of payouts and its bank file; what Earnings reads) done 27 Dec 2026. T13 (reviews from whoever learns by an order, held, reported and hidden; the page's rating) done 27 Dec 2026. T14 (a certificate for whoever finishes a course, checked at `/v/<code>`) done 27 Dec 2026. T15 (the public pages: the marketplace, a workspace's page, the page that sells, the policies and Contact) done 27 Dec 2026. T16 (the checkout page and the page that takes the payment) done 27 Dec 2026. T17 (the Selling tab, free previews, the checklist's selling steps, the join link of a course that is sold) done 27 Dec 2026. T18 (Earnings: sales with their charts, payouts and the bank account, coupons) done 27 Dec 2026. T19 (the learner's Purchases with invoices and refunds, the rating window, the certificate on the course's own page) done 27 Dec 2026. T20 (the console's Selling: Orders, Payouts, Complaints and reviews, Settings) done 27 Dec 2026. T20b (access that ends on its day, the week's notice before it, and the limit of 100 students added by hand) done 27 Dec 2026. T20c (reporting a page and what the superadmin does about a report; a paid student refunded before being taken out; suspending with the students kept or refunded; the workspace's own refund) done 27 Dec 2026. T20d (buying for someone else, and the student's own tick that shares their phone number) done 27 Dec 2026. T20e (a test and a series put on sale from their own pages, which T17 had left open) done 27 Dec 2026. A public page now follows a change at once in every web process (a fault left by T15, found while proving). T21, the proof (the selling journeys in a browser, every new screen measured, the load test at 300 requests a second, the whole integration suite), done 28 Dec 2026. Left: the owner's walk of §17, on his own gateway account. Before the first paid sale: Q-P1, Q-P2, and Aaksharkul's own gateway account with its webhook (M21 Q38) |
 | M22 Video delivery and protection | In progress | Started 28 Dec 2026 on a plan the owner approved that day (D33): one release instead of three, as no video exists on the live site. The rules and the server first (T0 to T7), then mock-ups, approved by the owner the same day (T8), the player (T9), Settings → Video (T10) and the proof (T11): built and live since 28 Dec 2026 (`7d382cd`), with a worker for video on the live-class server. Open: a first real video on the live site, and the owner's walk of §17 on real phones |
-| M23 Institutes | In progress: T0 to T9 | Started 28 Dec 2026; the plan approved that day (D34) |
+| M23 Institutes | In progress: T0 to T10 | Started 28 Dec 2026; the plan approved that day (D34). The server side is complete (T1 to T9); the mock-ups (T10) wait for the owner's yes, and the screens (T11 to T13) for that |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | Not started | |
 | M25 Own domain and site builder | Not started | |
@@ -115,6 +115,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M23 Q13 | A second language for a section's title and passage | @owner | Yes, right after M23 if teachers write such tests; until then a passage can hold both languages | — |
 | M23 Q14 | Someone in one batch of a course opens its page while another batch is on sale: may they buy that one too? | @owner | Yes, as built: a student repeating the year buys the next batch | — |
 | M23 Q15 | A lesson hidden after a report stays shown where it was copied before, in other batches. Hide its copies too? | @owner | Yes: a report about a video is about the video | — |
+| M23 T10 | The mock-ups of M23's screens (https://claude.ai/artifact/UnyExTE3aRLHjFwbFey6D3), with two choices: the second language named in its own letters (हिन्दी), and the stop page of the reminder e-mails asking once before it stops them | @owner | Yes to the screens as drawn, and to both | T11, T12, T13 |
 
 ## 4. Assumptions
 
@@ -4977,3 +4978,31 @@ Found while reading for M23 T4: on a course's Selling tab, **Remove** beside a f
 - 46 rules broken on purpose one at a time: a test failed for 45. The other, a page of students that starts with the last one of the page before, sends nobody a second e-mail, as its job already exists.
 - The two searches of every workspace, over 3,000 tests: each read only the tests it returned (`status_1_opensAt_1`, `status_1_closesAt_1`).
 - The headers were read from a message the mail library built, not from one Amazon sent. Not tried: a real mailbox's Unsubscribe button, a phone's notice, and a batch of more than 501 students.
+
+### 2026-12-29 · M23/T10 · Claude Code
+
+**Created** — The mock-ups, on a private canvas: https://claude.ai/artifact/UnyExTE3aRLHjFwbFey6D3. 58 boards on four pages, at the widths of a laptop, a tablet and a phone (some at two of the three, one at a laptop's alone):
+- **Batches:** the list, one batch at the side, New batch and Edit, a batch's own page, and the same page while another batch is sold.
+- **Lessons and students:** a batch without lessons, Copy lessons, thousands from a spreadsheet, the list while it is being added, what came of it with the rows that failed, everyone from another batch.
+- **Tests in two languages:** batches in **Who takes it**, a question in two languages, what the student sees.
+- **People and reminders:** a person limited to batches, the morning e-mail, stopping it, the setting in Profile.
+
+Each new part names the published design it follows, beside it on the canvas.
+
+**Changed** — This file (§1, §3). No code: the screens were drafted in a copy outside the repository, with the app's own components and made-up sample data in a local database, and photographed there.
+
+**Not done**
+- The drafts are not the screens. T11 to T13 build them here with their server calls, rules and tests.
+- Not drawn: a second language for a blank's sentence, pairs to match, steps to order and an explanation. They follow the same two columns.
+
+**Assumptions**
+- §7.2 gives the People tab a section for adding many and another for the join link. The **Add students** window approved on 18 Dec 2026 already holds both, so the mock-ups add **Another batch** to it, and one line in People for a list being added.
+- The list of batches shows those running or still to start first and the ended ones last, the newest start first in each.
+
+**Open questions** — M23 T10: the owner's yes, with its two choices.
+
+**Verification**
+- Every board was opened as it was sent and looked at. The screens behind them were measured at 1440, 834 and 390 wide: no page scrolls sideways.
+- Tried in the copy: a student's answer stays chosen when the language changes and after a reload; the stop page's button turns the e-mails off.
+- `npx tsc --noEmit` in the copy: clean. No lint, unit or integration test was run on the drafts.
+- Not tried: a real phone or tablet, and the canvas in the owner's own browser.
