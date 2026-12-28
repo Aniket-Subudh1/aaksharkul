@@ -42,6 +42,8 @@ async function openPerson(page: Page, email: string, name: string) {
   await page.goto('/people');
   await page.getByLabel('Search people', { exact: true }).fill(email);
   await page.getByLabel('Search people', { exact: true }).press('Enter');
+  // The newest person is on the full list too: the link opened must be the search's, which the panel closes back to.
+  await expect(page).toHaveURL(/[?&]q=/);
   await page.getByRole('link', { name }).click();
   const panel = page.getByRole('dialog', { name, exact: true });
   await expect(panel).toBeVisible();

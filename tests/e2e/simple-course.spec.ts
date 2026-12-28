@@ -642,7 +642,7 @@ test('a question under a lesson, a notice to a group, and the course and a test 
 
   // The seeded quiz tried as a student: handed in, marked, and no hand-in added.
   await teacher.goto(`${course}/assessments`);
-  const quiz = (await teacher.locator('main a[href*="/assessments/"]').first().getAttribute('href')) ?? '';
+  const quiz = (await teacher.getByRole('link', { name: 'Outcomes quiz (seeded)' }).getAttribute('href')) ?? '';
   const paper = quiz.replace(/\/edit$/, '');
   await teacher.goto(`${paper}/grade`);
   const rows = teacher.locator('main tbody tr');

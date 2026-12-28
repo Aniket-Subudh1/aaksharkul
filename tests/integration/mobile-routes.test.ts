@@ -354,17 +354,19 @@ describe('an assessment (M16d)', () => {
   it('lists it, starts, saves, hands in, and keeps the result back until it is published', async () => {
     const list = await (await courseAssessments(call(token, '/a'), params({ offeringId: w.offeringId }))).json();
     expect(list.items[0]).toMatchObject({ id: w.aid, offeringId: w.offeringId, mine: { status: 'not_started' } });
-    // M23 (INS-05): a test on its own, given to the run, is among them without a course, as in the list of tests.
+    // M23 (INS-05): a test on its own, given to the run, is among them without a course, as in the list of tests:
+    // those not over yet, the first to open first.
     const own = await makeAssessment({
       offeringId: null,
       mode: 'written_test',
+      opensAt: new Date(Date.now() + 3_600_000),
       closesAt: new Date(Date.now() + 86_400_000),
       givenTo: { batchIds: [new Types.ObjectId(w.offeringId)] },
     });
     const both = await (await courseAssessments(call(token, '/a'), params({ offeringId: w.offeringId }))).json();
     expect(both.items.map((item: { id: string; offeringId: string | null }) => [item.id, item.offeringId])).toEqual([
-      [String(own._id), null],
       [w.aid, w.offeringId],
+      [String(own._id), null],
     ]);
     await Assessment.deleteOne({ _id: own._id });
     const lobby = await (await assessmentPage(call(token), params({ assessmentId: w.aid }))).json();
