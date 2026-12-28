@@ -449,7 +449,17 @@ describe('who reaches a meeting', () => {
 
   it('starts from 15 minutes before for a host, tells the people from the LMS, and gives each a token in their role', async () => {
     const w = await world();
-    const id = await schedule(w, slot(new Date(Date.now() + 10 * MIN)));
+    const id = await schedule(w);
+    // Moved past the form, which takes only a meeting that ends the day it starts: this runs late in the evening too.
+    await LiveSession.updateOne(
+      { _id: id },
+      {
+        $set: {
+          scheduledStart: new Date(Date.now() + 10 * MIN),
+          scheduledEnd: new Date(Date.now() + 70 * MIN),
+        },
+      },
+    );
     await signInAs(w.taught);
     await expect(startMeeting({ meetingId: id })).rejects.toThrow(NOT_FOUND);
     expect((await getMeetingRoom(id)).join).toBeNull();
