@@ -10,8 +10,8 @@ import {
   CaretDownIcon,
   CheckCircleIcon,
   CheckIcon,
+  CircleNotchIcon,
   ClockIcon,
-  DeviceMobileIcon,
   EyeIcon,
   EyeSlashIcon,
   FilePdfIcon,
@@ -25,6 +25,8 @@ import {
   TrashIcon,
   UploadSimpleIcon,
   VideoCameraIcon,
+  VideoCameraSlashIcon,
+  WarningCircleIcon,
 } from '@phosphor-icons/react/ssr';
 import type { Icon } from '@phosphor-icons/react';
 import { z } from 'zod';
@@ -45,6 +47,7 @@ import {
   updateLesson,
 } from '../actions';
 import { ActionForm, Field, FieldErrors } from '@/components/action-form';
+import { AutoRefresh } from '@/components/auto-refresh';
 import { FileUpload } from '@/components/file-upload';
 import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
@@ -60,7 +63,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Textarea } from '@/components/ui/textarea';
-import { VideoPlayer } from '@/components/video-player';
+import { VideoNotice, VideoPlayer } from '@/components/video-player';
 import { PageNav } from '@/components/data-table';
 import {
   getContent,
@@ -111,10 +114,11 @@ async function LessonView({
   const { offeringId, lessonId } = await params;
   const { questions: page, question, as } = Search.parse(await searchParams);
   // M18: a student's progress is asked for beside the rest (it is null for anyone else, at no extra read).
-  const [lesson, content, { completePct }, progress] = await Promise.all([
+  const [lesson, content, { completePct }, { devicesAtOnce }, progress] = await Promise.all([
     getLesson(offeringId, lessonId),
     getContent(offeringId),
     getSettings('lessons'),
+    getSettings('video'),
     getMyProgress(offeringId),
   ]);
   // M20 (SMP-07): a quiz between lessons has pages of its own; a link to the step leads there.
@@ -132,7 +136,7 @@ async function LessonView({
         >
           You are seeing this as a student. Nothing you do here is kept.
         </p>
-        <Player lesson={lesson} content={content} completePct={completePct} pct={0} questions={null} preview />
+        <Player lesson={lesson} content={content} completePct={completePct} pct={0} questions={null} />
       </>
     );
   }
@@ -173,6 +177,7 @@ async function LessonView({
         lesson={lesson}
         content={content}
         completePct={completePct}
+        devicesAtOnce={devicesAtOnce}
         pct={progress && progress.published > 0 ? (100 * progress.completed) / progress.published : 0}
         questions={questions}
       />
@@ -364,7 +369,7 @@ function Editor({
                     title={lesson.kind === 'video' ? 'Replace the video' : 'Replace the PDF'}
                     description={
                       lesson.kind === 'video'
-                        ? 'The new video gets its own thumbnail and phone copy. The old file is removed.'
+                        ? 'The new video is prepared for streaming again. The old file is removed.'
                         : 'Students get the new PDF from now on. The old file is removed.'
                     }
                     action={replaceLessonFile}
@@ -396,16 +401,7 @@ function Editor({
                   </span>
                 </div>
               </div>
-              {lesson.kind === 'video' && (
-                <p className="text-muted-foreground flex items-start gap-2 text-xs">
-                  <DeviceMobileIcon className="mt-px size-4 shrink-0" />
-                  {lesson.stream?.status === 'ready'
-                    ? `Ready to stream in ${lesson.stream.heights.length} ${lesson.stream.heights.length === 1 ? 'quality' : 'qualities'}, up to ${Math.max(...lesson.stream.heights)}p.`
-                    : lesson.stream?.status === 'failed'
-                      ? 'We could not prepare this video. Replace it with an MP4 file exported again from your editor.'
-                      : 'Preparing your video for streaming. A long video can take longer than its own length. You can leave this page.'}
-                </p>
-              )}
+              {lesson.kind === 'video' && <Prepared stream={lesson.stream} />}
               {watched && (
                 <p className="text-muted-foreground text-xs">
                   Students have started watching, so the video cannot be replaced. Add a new lesson instead.
@@ -610,12 +606,83 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+// What became of the file a teacher uploaded.
+function Prepared({ stream }: Pick<LessonDetail, 'stream'>) {
+  const line = 'text-muted-foreground flex items-start gap-2 text-sm [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0';
+  if (stream?.status === 'ready') {
+    const count = stream.heights.length;
+    return (
+      <p className={line}>
+        <CheckCircleIcon weight="fill" className="text-success" />
+        {`Ready to stream in ${count} ${count === 1 ? 'quality' : 'qualities'}, up to ${Math.max(...stream.heights)}p.`}
+      </p>
+    );
+  }
+  if (stream?.status === 'failed') {
+    return (
+      <p className={cn(line, 'text-destructive')}>
+        <WarningCircleIcon weight="fill" />
+        We could not prepare this video. Replace it with an MP4 file exported again from your editor.
+      </p>
+    );
+  }
+  return (
+    <p className={line}>
+      <CircleNotchIcon className="text-brand-ink animate-spin motion-reduce:animate-none" />
+      Preparing your video for streaming. A long video can take longer than its own length. You can leave this page.
+    </p>
+  );
+}
+
+// The video where it plays, or why it does not yet. `devicesAtOnce` is a learner's: with it the player saves their
+// progress and counts their devices.
+function LessonVideo({ lesson, unit, devicesAtOnce }: { lesson: LessonDetail; unit?: string; devicesAtOnce?: number }) {
+  const picture = lesson.thumbKey ?? lesson.frameKey;
+  const poster = picture ? fileSrc(picture) : undefined;
+  if (lesson.stream?.status === 'ready') {
+    return (
+      <VideoPlayer
+        key={lesson.fileKey}
+        lessonId={devicesAtOnce === undefined ? undefined : lesson.id}
+        src={`/api/video/${lesson.id}/master.m3u8`}
+        poster={poster}
+        title={lesson.title}
+        unit={unit}
+        durationSec={lesson.durationSec}
+        heights={lesson.stream.heights}
+        watermark={lesson.watermark}
+        devicesAtOnce={devicesAtOnce}
+      />
+    );
+  }
+  const failed = lesson.stream?.status === 'failed';
+  return (
+    <div className="relative aspect-video overflow-hidden rounded-lg bg-black">
+      {!failed && <AutoRefresh seconds={20} />}
+      {/* eslint-disable-next-line @next/next/no-img-element -- a redirect to storage; next/image would proxy the bytes */}
+      {poster && <img src={poster} alt="" className="size-full scale-108 object-cover blur-md" />}
+      {failed ? (
+        <VideoNotice
+          icon={<VideoCameraSlashIcon />}
+          title="This video can’t be played right now"
+          text={devicesAtOnce ? 'Your teacher can fix it by uploading it again.' : 'Replace it with a new file.'}
+        />
+      ) : (
+        <VideoNotice
+          icon={<CircleNotchIcon className="animate-spin motion-reduce:animate-none" />}
+          title="This video is being prepared"
+          text="It will play here as soon as it is ready."
+        />
+      )}
+    </div>
+  );
+}
+
 function Preview({ lesson }: { lesson: LessonDetail }) {
-  const poster = lesson.thumbKey ?? lesson.frameKey;
   if (lesson.kind === 'video' && lesson.fileKey) {
     return (
       <section className="surface overflow-hidden p-2">
-        <VideoPlayer src={fileSrc(lesson.fileKey)} poster={poster ? fileSrc(poster) : undefined} title={lesson.title} />
+        <LessonVideo lesson={lesson} />
       </section>
     );
   }
@@ -646,31 +713,27 @@ function Player({
   completePct,
   pct,
   questions,
-  preview = false,
+  devicesAtOnce,
 }: {
   lesson: LessonDetail;
   content: Content;
   completePct: number;
   pct: number;
   questions: ReactNode;
-  // Seen by whoever teaches as a student would: drafts are marked, and nothing is kept.
-  preview?: boolean;
+  // A student's. Without it whoever teaches sees the page as a student would: drafts are marked, and nothing is kept.
+  devicesAtOnce?: number;
 }) {
   const { offeringId } = content;
+  const preview = devicesAtOnce === undefined;
   const base = `/courses/${offeringId}/content`;
   const as = preview ? '?as=student' : '';
   const { previous, next, unit, moduleIndex, inModule } = position(content, lesson.id);
-  const poster = lesson.thumbKey ?? lesson.frameKey;
-  const video = lesson.kind === 'video' && lesson.fileKey;
+  const place = unit && `Module ${moduleIndex + 1} · Lesson ${inModule + 1}`;
   const lessons = content.modules.flatMap((m) => m.lessons);
   const heading = (dark: boolean) => (
     <div className="flex items-start justify-between gap-3">
       <div className="grid min-w-0 gap-1">
-        {unit && (
-          <p className={cn('text-[0.8125rem]', dark ? 'text-white/70' : 'text-muted-foreground')}>
-            Module {moduleIndex + 1} · Lesson {inModule + 1}
-          </p>
-        )}
+        {place && <p className={cn('text-[0.8125rem]', dark ? 'text-white/70' : 'text-muted-foreground')}>{place}</p>}
         <h1 className="text-[1.1875rem] leading-snug font-medium text-balance">{lesson.title}</h1>
       </div>
       <nav aria-label="Lessons" className="flex shrink-0 gap-2">
@@ -800,15 +863,10 @@ function Player({
       </details>
 
       <div className="grid min-w-0 gap-4.5">
-        {video ? (
+        {lesson.kind === 'video' && lesson.fileKey ? (
           <section aria-label={lesson.title} className="bg-foreground grid gap-4 rounded-2xl p-3 text-white sm:p-5">
             {heading(true)}
-            <VideoPlayer
-              lessonId={preview ? undefined : lesson.id}
-              src={fileSrc(video)}
-              poster={poster ? fileSrc(poster) : undefined}
-              title={lesson.title}
-            />
+            <LessonVideo lesson={lesson} unit={place} devicesAtOnce={devicesAtOnce} />
           </section>
         ) : (
           <section aria-label={lesson.title} className="surface grid gap-5 p-5">
@@ -904,7 +962,7 @@ function Player({
                 label: 'Status',
                 value: lesson.completedAt
                   ? 'Done'
-                  : video
+                  : lesson.kind === 'video'
                     ? `${formatPct(Math.floor(lesson.progressPct))} watched`
                     : 'Not done yet',
               },
@@ -916,7 +974,7 @@ function Player({
               </div>
             ))}
           </dl>
-          {video && !lesson.completedAt && (
+          {lesson.kind === 'video' && !lesson.completedAt && (
             <p className="text-muted-foreground text-[0.8125rem]">
               It counts as done at {formatPct(completePct)} watched; skipped parts do not count.
             </p>

@@ -4611,3 +4611,37 @@ The milestone brought in line with the plan the owner approved that day (D33), a
 **Open questions** — For the owner: the look of the player, its menu under the picture, its notices and Settings → Video.
 
 **Verification** — Every board was drawn from its own file and looked at, for text cut off or running past its box: none. The canvas itself was not opened from here: it is private to the owner.
+
+### 2026-12-28 · M22/T9 · Claude Code
+
+The owner approved the drawings of T8 as they are ("build the player and settings as drawn").
+
+**Created** — `app/api/video/[lessonId]/picture/route.ts` (a free preview's picture), `hls-light.d.ts` (the types `hls.js/light` does not ship).
+
+**Changed** — `components/video-player.tsx` (written again: pieces through `hls.js`, the menu of speed and quality, the watermark, the notices, new links in place of refused ones, an iPhone's filled window), `components/ui/dropdown-menu.tsx` (`container`, so the menu opens inside a full screen), the lesson page and the list of lessons, a course page's free preview, `app/api/files/[...key]/route.ts` (a lesson's video is served to no one), `lib/data/store-public.ts`; `hls.js` 1.7.5 in `package.json`; tests: `content`, `mobile-routes`, `store-access`, `store-public` and the browser journey `content.spec.ts`; 02 §12.2, 03 §1.2, §1.4, §4.3, §4.4, §6.3, §6.4, §6.7, M21 §7, M22 §7.1, §7.5, §8.3, §9.3, §10.5.
+
+**Removed** — `app/api/previews/[lessonId]/route.ts`, which led to a whole file.
+
+**Not done**
+- Not tried in Firefox (it does not start on this Mac) nor on a real iPhone or Android phone. The iPhone's filled window was tried in WebKit with element full screen turned off. All three are in the walk of M22 §17.
+- The changed browser journey is run with the whole browser suite in T11.
+
+**Assumptions**
+- The picture route is not in the milestone's list. The approved drawing shows a free preview's picture before Play, and nothing served it to a visitor.
+- A video marked as a free preview is offered on the course page once it is ready, not before.
+- The watermark's nine places are measured on the picture, not on the black around it, where it could be cropped away.
+- At most a minute is loaded ahead. A lost connection is tried again for about two minutes before the notice.
+- The mini window stays for class recordings, which carry no watermark.
+
+**Open questions** — none.
+
+**Verification**
+- Unit tests 1,795 passed; `content`, `store-access`, `store-public`, `mobile-routes`, `isolation` and `permissions` 79 passed, `video-routes` and `video` passed before them; types and eslint clean.
+- On a production build of this code against a throwaway local database, in Chrome at 1440, 834 and 390 wide and in WebKit at 1440 and 390:
+  - First picture 0.5 to 0.8 s after Play; nothing loaded before it; no `.mp4` asked for. A phone starts at 240p and stops at 480p, 720p when chosen; a change of quality shows in about 6 s. The watermark moves every 10 s and stays in full screen.
+  - Three devices: the first stops within 22 s with its notice, and "Watch here" stops the next one instead.
+  - A piece's link refused: new links after one refusal, at the same place. Refused again within the minute: the notice, and "Try again" plays on.
+  - 12 s without a connection: a wait and no notice, playing again 2.6 s after it returns.
+  - Leaving the lesson stops the video and saves the place; coming back starts there.
+  - A free preview signed out, with no watermark. A teacher's own view, with none either and nothing counted.
+  - A class recording, one MP4: plays, changes speed, and goes on at the same place and speed after a link that failed.

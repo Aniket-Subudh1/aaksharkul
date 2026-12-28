@@ -600,8 +600,14 @@ function LessonRow({
       <span className="line-clamp-2 text-[0.9375rem] leading-snug font-medium">{lesson.title}</span>
       <span className="text-muted-foreground text-[0.8125rem]">
         {!lesson.published && <span className="sm:hidden">{lesson.hidden ? 'Hidden by Aaksharkul' : 'Draft'} · </span>}
-        {working ? 'Preparing…' : meta(lesson)}
-        {seen && lesson.published && seen.opened > 0 && ` · ${seen.opened} opened, ${seen.done} finished`}
+        {meta(lesson)}
+        {working && <span className="text-brand-ink font-semibold"> · Preparing…</span>}
+        {lesson.stream === 'failed' && <span className="text-destructive font-semibold"> · Could not prepare</span>}
+        {seen &&
+          lesson.published &&
+          seen.opened > 0 &&
+          (lesson.stream === null || lesson.stream === 'ready') &&
+          ` · ${seen.opened} opened, ${seen.done} finished`}
       </span>
     </>
   );

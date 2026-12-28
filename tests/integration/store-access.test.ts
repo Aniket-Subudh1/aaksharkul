@@ -208,7 +208,7 @@ describe('a course bought for a time (§10.13)', () => {
         notes: [{ key: noteKey, fileName: 'notes.pdf' }],
       });
       expect(await getLesson(w.oid, rid)).toMatchObject({ ended: null, url: 'https://example.org/read' });
-      expect([await served(video.fileKey ?? ''), await served(noteKey)]).toEqual([302, 302]);
+      expect(await served(noteKey)).toBe(302);
       expect((await watch()).status).toBe(204);
       expect(await askQuestion(form({ lessonId: rid, text: 'What is a frame of reference?' }))).toMatchObject({
         ok: true,
@@ -233,7 +233,7 @@ describe('a course bought for a time (§10.13)', () => {
           closed.notes,
         ]).toEqual([null, null, null, null, null, []]);
         expect(await getLesson(w.oid, rid)).toMatchObject({ ended: END, url: null });
-        expect([await served(video.fileKey ?? ''), await served(noteKey)]).toEqual([404, 404]);
+        expect(await served(noteKey)).toBe(404);
         expect((await watch()).status).toBe(404);
         expect(await completeLesson(form({ offeringId: w.oid, lessonId: rid }))).toMatchObject({
           code: 'CLOSED',
@@ -258,7 +258,7 @@ describe('a course bought for a time (§10.13)', () => {
       expect(await getLesson(w.oid, vid)).toMatchObject({ ended: null, fileKey: video.fileKey });
       await signInAs(added);
       expect(await getLesson(w.oid, vid)).toMatchObject({ ended: null, fileKey: video.fileKey });
-      expect(await served(video.fileKey ?? '')).toBe(302);
+      expect(await served(noteKey)).toBe(302);
     });
   });
 

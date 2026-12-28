@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { GET as getPicture } from '@/app/api/video/[lessonId]/picture/route';
 import { GET as getCover } from '@/app/api/covers/[listingId]/route';
-import { GET as getPreview } from '@/app/api/previews/[lessonId]/route';
 import { setUses } from '@/app/(app)/settings/actions';
 import { setWorkspaceListings } from '@/lib/data/listings';
 import {
@@ -216,7 +216,8 @@ describe('the page of one thing (STO-02)', () => {
         durationSec: 600,
         ...over,
       });
-    const intro = await lesson(first, 1, 'What is motion?', { preview: true, fileKey: 'a/intro.mp4' });
+    const stream = { ladder: 'v1', status: 'ready', heights: [240, 360, 480] };
+    const intro = await lesson(first, 1, 'What is motion?', { preview: true, fileKey: 'a/intro.mp4', stream });
     await lesson(first, 2, 'Speed and velocity', { fileKey: 'a/speed.mp4' });
     await lesson(first, 3, 'Not ready', { published: false });
     await lesson(second, 1, 'Taken down', { hiddenByPlatform: { reason: 'Copied', at: new Date() } });
@@ -243,7 +244,7 @@ describe('the page of one thing (STO-02)', () => {
     });
 
   it('shows the course’s published lessons by module, its teachers and its newest reviews', async () => {
-    const { page, teacher } = await coursePage();
+    const { page, teacher, intro } = await coursePage();
     for (let i = 1; i <= 12; i++) await post(page, i);
     await post(page, 13, { status: 'held', text: 'Call 98765 43210' });
     await post(page, 14, { status: 'hidden' });
@@ -267,6 +268,9 @@ describe('the page of one thing (STO-02)', () => {
         },
       ],
     });
+    // M22: a free preview is offered once its video can play.
+    await Lesson.updateOne({ _id: intro._id }, { $set: { 'stream.status': 'pending' } });
+    expect((await getCoursePage(here, page.slug))?.page.outline[0].lessons[0].preview).toBe(false);
     expect(found?.page.reviews.map((review) => review.text)).toEqual(
       [12, 11, 10, 9, 8, 7, 6, 5, 4, 3].map((i) => `Review ${i}`),
     );
@@ -308,13 +312,16 @@ describe('the page of one thing (STO-02)', () => {
     expect((await getCover(new Request('http://localhost:3000/'), ask(newId()))).status).toBe(404);
     expect((await getCover(new Request('http://localhost:3000/'), ask('nonsense'))).status).toBe(404);
 
-    const playing = { workspaceId: TEST_WORKSPACE_ID, fileKey: 'a/intro.mp4' };
-    expect(await previewFor(String(intro._id))).toMatchObject({ ...playing, name: 'preview.mp4' });
-    const preview = await getPreview(new Request('http://localhost:3000/'), ask(intro._id));
-    expect(preview.status).toBe(302);
-    expect(preview.headers.get('location')).toContain('a/intro.mp4');
-    await Lesson.updateOne({ _id: intro._id }, { $set: { fileName: 'Intro.mp4' } });
-    expect(await previewFor(String(intro._id))).toMatchObject({ ...playing, name: 'Intro.mp4' });
+    const playing = { workspaceId: TEST_WORKSPACE_ID, fileKey: 'a/intro.mp4', stream: { status: 'ready' } };
+    expect(await previewFor(String(intro._id))).toMatchObject({ ...playing, picture: null });
+    // M22: the picture it shows before it plays is there for anyone too.
+    const picture = () => getPicture(new Request('http://localhost:3000/'), ask(intro._id));
+    expect((await picture()).status).toBe(404);
+    await Lesson.updateOne({ _id: intro._id }, { $set: { frameKey: 'a/intro-frame.jpg' } });
+    const shown = await picture();
+    expect(shown.status).toBe(302);
+    expect(shown.headers.get('location')).toContain('a/intro-frame.jpg');
+    expect(shown.headers.get('cache-control')).toBe('public, max-age=300');
 
     const paid = await Lesson.findOne({ offeringId: run._id, title: 'Speed and velocity' }).lean();
     expect(await previewFor(String(paid?._id))).toBeNull();
@@ -327,7 +334,7 @@ describe('the page of one thing (STO-02)', () => {
     await Listing.updateOne({ _id: page._id }, { $set: { status: 'draft' } });
     expect(await previewFor(String(intro._id))).toBeNull();
     expect(await coverFor(String(page._id))).toBeNull();
-    expect((await getPreview(new Request('http://localhost:3000/'), ask(intro._id))).status).toBe(404);
+    expect((await picture()).status).toBe(404);
   });
 });
 

@@ -8,7 +8,7 @@
 | Modules | none added. `courses` gates lessons, playback and the new `video` settings group; `store` gates preview playback (M21) |
 | Permissions | none added. `workspace.settings` edits the Video section; inside a course, access stays record-based (`offeringAccess`) |
 | Collections | new: `videoPackages`. Changed: `lessons` (`stream` in place of `lowKey` and `transcode`); settings (+ key `video`) |
-| Routes | new: `GET /api/video/[lessonId]/[playlist]` (master and media playlists); `POST /api/video/playing` ("still playing"); `GET /api/mobile/v1/courses/[offeringId]/content/[lessonId]/stream` (the app's start of playback). Changed: `GET /api/files/[...key]`, `GET /api/mobile/v1/courses/[offeringId]/content/[lessonId]`, the lesson page and the content list under `app/(app)/courses/[offeringId]/content/**`, the settings page (M20), the preview modal of M21's course page (`/c/<page>` on a workspace's address). Removed: M21's `GET /api/previews/[lessonId]` (it redirects to an MP4; M21 §7 says "M22 replaces it with its expiring HLS links") |
+| Routes | new: `GET /api/video/[lessonId]/[playlist]` (master and media playlists); `GET /api/video/[lessonId]/picture` (a free preview's picture); `POST /api/video/playing` ("still playing"); `GET /api/mobile/v1/courses/[offeringId]/content/[lessonId]/stream` (the app's start of playback). Changed: `GET /api/files/[...key]`, `GET /api/mobile/v1/courses/[offeringId]/content/[lessonId]`, the lesson page and the content list under `app/(app)/courses/[offeringId]/content/**`, the settings page (M20), the preview modal of M21's course page (`/c/<page>` on a workspace's address). Removed: M21's `GET /api/previews/[lessonId]` (it redirects to an MP4; M21 §7 says "M22 replaces it with its expiring HLS links") |
 | Packages | added: `hls.js` **1.7.5** (Apache-2.0), imported only as `hls.js/light`, on the first press of Play. Reason: desktop Firefox and Edge have no native HLS and desktop Chrome only from version 142, and native HLS gives a page no way to choose a quality (VID-02). It goes into `03-ENGINEERING.md` §1.2 and out of §1.4 in T9's commit |
 | Env vars | `S3_ARCHIVE_CLASS` (optional: `STANDARD_IA` where the store has it, as R2 does; a store without it refuses the class); `WORKER_QUEUES` (optional: the queues a worker serves; all of them without it) |
 | Components | none added; `video-player` changes (its inventory row in `03-ENGINEERING.md` §6.4 is rewritten in T9); `AutoRefresh` gains one call site |
@@ -290,10 +290,10 @@ Patterns and controls follow `04-UX.md`; each line names the rule it applies. No
 | Loading failed (kept from today) | "This video could not be played." / "Check your connection, then try again." | "Try again" |
 
 - **Gear menu (UX-15, UX-16):** today's six speed buttons in a grid and the HD/Data saver pair (`video-player.tsx:796-838`) look and act like pills. They become a menu. The first level has two rows, "Speed" with its value and "Quality" with its value ("Auto (480p)" while Auto plays 480p). Each opens its list in the same popover, one level down, with a "Back" row. Every option is a radio menu item with a check on the chosen one (`role="menuitemradio"`, `aria-checked`). Quality lists "Auto" first, then each rung from high to low with its data per hour (§10.2), the lowest also named "Data saver". With one rung only, the Quality row is not shown.
-- **As drawn (T8, waiting for the owner):** the menu is dark and opens under the gear, over the page, so the picture stays in view while a quality is chosen; in full screen it opens above. The Quality list says "data an hour" once, in its Back row, and each quality its amount ("480p", "0.3 GB"; "240p, data saver", "0.1 GB"). A notice lies on the picture blurred and darkened, with one mark above its words. The watermark is white at 78 % with a thin dark outline instead of a shadow: on a white slide a shadow smudged it.
+- **As drawn (T8, approved by the owner on 28 Dec 2026):** the menu is dark and opens under the gear, over the page, so the picture stays in view while a quality is chosen; in full screen it opens above. The Quality list says "data an hour" once, in its Back row, and each quality its amount ("480p", "0.3 GB"; "240p, data saver", "0.1 GB"). A notice lies on the picture blurred and darkened, with one mark above its words. The watermark is white at 78 % with a thin dark outline instead of a shadow: on a white slide a shadow smudged it.
 - **Controls (UX-30):** with a touch pointer every control and menu row is at least 44×44 px (today `size-9`, 36 px, `video-player.tsx:213`).
 - **Full screen:** where `document.fullscreenEnabled`, the player's own box goes full screen, as today, so the watermark stays. On an iPhone (element full screen is "only available on iPad, not on iPhone", MDN compatibility data), "Full screen" fills the window with the player instead of calling `webkitEnterFullscreen`, which would show the video without the watermark (`video-player.tsx:470-473` goes).
-- **No mini window:** the button is removed and the video carries `disablePictureInPicture` and `disableRemotePlayback` whenever a watermark shows (a picture-in-picture window or a TV would show the video without it).
+- **No mini window for a lesson:** the button stays for a class recording alone, and the video carries `disablePictureInPicture` and `disableRemotePlayback` whenever a watermark shows (a picture-in-picture window or a TV would show the video without it).
 - **Empty and error states:** as in the table; no stack text, no vendor text.
 
 ### 7.2 Lesson page, teacher view (and the preview)
@@ -326,7 +326,7 @@ Patterns and controls follow `04-UX.md`; each line names the rule it applies. No
 
 ### 7.5 The public course page's preview (M21)
 
-M21 owns the page and its large preview modal (address `?preview=<lessonId>`, UX-14). M22 changes only what plays inside it: M21's native `<video controls>` from `/api/previews/<lessonId>` (an MP4) becomes `VideoPlayer` with `src="/api/video/<lessonId>/master.m3u8"`, the same player as a lesson (§7.1), started by its Play button. That address holds no ticket and no personal data, so the page stays cacheable as M21 designs it. A preview has no watermark and no device limit: it is free to everyone, VID-04 names the learner, and personal text would stop the page being cacheable. The modal fits 1366×768 and 360×800 with the player and its bar visible (UX-05, UX-21).
+M21 owns the page and its large preview modal (address `?preview=<lessonId>`, UX-14). M22 changes only what plays inside it: M21's native `<video controls>` from `/api/previews/<lessonId>` (an MP4) becomes `VideoPlayer` with `src="/api/video/<lessonId>/master.m3u8"`, the same player as a lesson (§7.1), started by its Play button. Before Play it shows the video's frame, from `/api/video/<lessonId>/picture`, as the approved drawing does. The lesson is offered as a preview once its video is ready. That address holds no ticket and no personal data, so the page stays cacheable as M21 designs it. A preview has no watermark and no device limit: it is free to everyone, VID-04 names the learner, and personal text would stop the page being cacheable. The modal fits 1366×768 and 360×800 with the player and its bar visible (UX-05, UX-21).
 
 ## 8. Server
 
@@ -363,6 +363,8 @@ M21 owns the page and its large preview modal (address `?preview=<lessonId>`, UX
 | `<h>p.m3u8` | `k`: the `video-media` ticket | 1. `k` must open and name this lesson. 2. The viewer: the ticket's `session`, else `getViewer()`. 3. Limit `video-playlist`. 4. `getPlayback` again: access is checked at every list. 5. A learner: the ticket must carry a playback (a preview's does not), and `keepPlaying` says whether it was stopped. 6. `playlistOf` in the ticket's ladder. 7. Every piece becomes a link of `presignMany`, for `segmentExpirySec(its start)`; the file that opens the quality (`EXT-X-MAP`) as long as the last piece, since it may be asked for again and holds no picture | 200; 403; 404; 429 |
 
 **New `POST /api/video/playing?p=<playback id>`** (VID-11): `keepPlaying`, answering `{ playback: 'ok' \| 'stopped' }`, or 400. Every 30 s from a learner's player. No session, no database and no limit: one trip to the server's own Redis, and an id nobody can guess that says nothing to whoever has it.
+
+**New `GET /api/video/[lessonId]/picture`** (T9): the frame of a free preview, for anyone, answered as a cover is (`302`, public for five minutes); `404` for any other lesson, whose frame is a file of its course.
 
 **`POST /api/beacon` is unchanged:** it saves progress, now less often (T9).
 
@@ -469,6 +471,13 @@ Not a vendor API (it runs in the browser and calls our routes and R2), so it liv
 **API to use**, from `docs/API.md` and `README.md` of the project's repository (fetched 16 Dec 2026). **T9's first step re-reads each name in `node_modules/hls.js/dist/hls.d.ts` after install:** `Hls.isSupported()`; `new Hls({ startLevel, capLevelToPlayerSize, maxBufferLength })` (defaults: `startLevel` undefined, `capLevelToPlayerSize` false, `maxBufferLength` 30 s, `abrEwmaDefaultEstimate` 500,000, `preferManagedMediaSource` false, meaning "ManagedMediaSource will only be used as a fallback when MediaSource is undefined"); `hls.loadSource(url)`; `hls.attachMedia(video)`; `hls.startLoad(startPosition)`; `hls.levels`; `hls.currentLevel` (−1 is Auto); `hls.nextLevel`; `hls.autoLevelCapping` (default −1, none); `hls.destroy()`; events `Hls.Events.MANIFEST_PARSED`, `LEVEL_SWITCHED`, `ERROR` with `{ type, details, fatal, response: { code } }`; details `MANIFEST_LOAD_ERROR` (fatal), `LEVEL_LOAD_ERROR` (fatal), `FRAG_LOAD_ERROR`. Support: "Safari for iOS 17.1+ since HLS version 1.5.0 using Managed Media Source", "Chrome for Android 5+", "Safari for iPadOS 13+".
 
 **Native HLS** (caniuse, fetched 16 Dec 2026): Safari 6+, iOS Safari 3.2+, Samsung Internet 4+, Chrome desktop only from 142, Edge desktop not at all (79–159), Firefox desktop not at all. That is why the package is needed. A one-article report of the Chrome 142 rollout was not confirmed by Google's notes.
+
+**Found in the installed 1.7.5 (T9).** Every name above is as written. Also:
+- `hls.js/light` ships no types; `hls-light.d.ts` at the root gives it the package's own. This build starts no worker.
+- `maxBufferLength` is only the least it reads ahead: on a light quality it goes on for ten minutes (`maxMaxBufferLength`, 600). Set to 60 s, or a learner who leaves after a minute has paid for ten.
+- A request with no answer at all counts as final at once. Ours are tried again (`shouldRetry`), 3 times before the first picture and 20 times while something shows, so a gap in the connection is a wait and not a notice.
+- A refused piece (403, a link that ended) is asked for again with growing pauses for about 30 s before it is `fatal`. The player asks for new links at the first refusal instead, once a minute at most.
+- With `navigator.onLine` false it waits for the connection by itself.
 
 **Which path:** `Hls.isSupported()` → `hls.js`. Else `video.canPlayType('application/vnd.apple.mpegurl')` → native, with "Auto" only (an iPhone below iOS 17.1). Else the "cannot play" state (§7.1).
 
@@ -610,7 +619,7 @@ With neither a phone nor an e-mail, the ID: `Ravi Kumar`, `S014` → `Ravi Kumar
 | 5 | 0 | 5 | 88 %, 50 % |
 | 5 | 1 | 0 | 12 %, 14 % |
 
-Display: an element inside the player's box, above the video and under the controls; `pointer-events-none`, `aria-hidden`, `select-none`; white at 78 % opacity with a thin dark outline so it reads on light slides and dark video; size `clamp(12px, 2.4cqw, 20px)` from the player's container. It changes place in one step, with a 150 ms fade only when the system allows motion (`04-UX.md` §4). It shows from the first Play on, over playing and paused video, not over the notices of §7.1.
+Display: an element inside the player's box, above the video and under the controls; the nine places are measured on the picture itself, not on the black beside an upright video or around a phone's full screen, where cropping would remove the text; `pointer-events-none`, `aria-hidden`, `select-none`; white at 78 % opacity with a thin dark outline so it reads on light slides and dark video; size `clamp(12px, 2.4cqw, 20px)` from the player's container. It changes place in one step, with a 150 ms fade only when the system allows motion (`04-UX.md` §4). It shows from the first Play on, over playing and paused video, not over the notices of §7.1.
 
 ### 10.6 Keys and the probe
 

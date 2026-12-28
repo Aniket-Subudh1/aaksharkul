@@ -214,8 +214,9 @@ describe('a lesson opened', () => {
 describe('/api/files', () => {
   it('serves an unpublished lesson to its teacher only, then to enrolled students once published (AC-M02-05)', async () => {
     const w = await world();
-    const draft = await lesson(w, { published: false });
-    const key = draft.fileKey ?? '';
+    const user = String(w.faculty._id);
+    const key = buildKey(TEST_WORKSPACE_ID, 'lesson-doc', w.offeringId, user, 'd1', 'application/pdf');
+    const draft = await lesson(w, { kind: 'document', published: false, fileKey: key, fileName: 'notes.pdf' });
 
     await signInAs(w.student);
     expect((await get(key)).status).toBe(404);
@@ -223,7 +224,7 @@ describe('/api/files', () => {
     const teacher = await get(key);
     expect(teacher.status).toBe(302);
     expect(teacher.headers.get('location')).toBe(`https://storage.test/get/${key}`);
-    expect(presignDownload).toHaveBeenLastCalledWith(key, 'lecture.mp4');
+    expect(presignDownload).toHaveBeenLastCalledWith(key, 'notes.pdf');
 
     await Lesson.updateOne({ _id: draft._id }, { $set: { published: true } });
     await signInAs(w.student);
@@ -762,6 +763,16 @@ describe('lesson media (M03b)', () => {
     await Lesson.updateOne({ _id: draft._id }, { $set: { published: true } });
     await signInAs(w.student);
     for (const key of [frame, thumb, note]) expect((await get(key)).status).toBe(302);
+  });
+
+  // M22 (VID-06): it plays from its pieces alone.
+  it('serves the video a teacher uploaded to no one, its teacher included', async () => {
+    const w = await world();
+    const video = await lesson(w);
+    for (const who of [w.student, w.faculty, w.outsider]) {
+      await signInAs(who);
+      expect((await get(video.fileKey ?? '')).status).toBe(404);
+    }
   });
 
   // M20b: a file is of its page's module, and so is a beacon.

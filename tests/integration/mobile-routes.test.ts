@@ -81,6 +81,7 @@ const w = {
   moduleId: newId(),
   docLessonId: '',
   videoKey: '',
+  noteKey: '',
   videoLessonId: '',
   sessionId: '',
   aid: '',
@@ -144,6 +145,7 @@ beforeAll(async () => {
     crypto.randomUUID(),
     'video/mp4',
   );
+  w.noteKey = w.videoKey.replace('lesson-video', 'lesson-doc').replace('.mp4', '.pdf');
   const [video, reading] = await Lesson.create([
     {
       offeringId: offering._id,
@@ -157,6 +159,7 @@ beforeAll(async () => {
       size: 1_000,
       durationSec: 100,
       stream: { ladder: 'v1', status: 'ready', heights: [240, 360, 480] },
+      attachments: [{ key: w.noteKey, fileName: 'notes.pdf', size: 5 }],
       published: true,
     },
     {
@@ -318,11 +321,12 @@ describe('home and courses (M16b)', () => {
     await Lesson.updateOne({ _id: w.videoLessonId }, { $set: { 'stream.status': 'ready' } });
   });
 
-  it('gives a file’s URL through the web’s download check, and none to an outsider', async () => {
-    const res = await fileUrl(call(token, `/files/url?key=${encodeURIComponent(w.videoKey)}`));
-    expect(await res.json()).toMatchObject({ contentType: 'video/mp4', fileName: 'lecture.mp4' });
-    const other = await fileUrl(call(w.outsiderToken, `/files/url?key=${encodeURIComponent(w.videoKey)}`));
-    expect(other.status).toBe(404);
+  it('gives a file’s URL through the web’s download check, none to an outsider and none of a video', async () => {
+    const ask = (from: string, key: string) => fileUrl(call(from, `/files/url?key=${encodeURIComponent(key)}`));
+    const res = await ask(token, w.noteKey);
+    expect(await res.json()).toMatchObject({ contentType: 'application/pdf', fileName: 'notes.pdf' });
+    expect((await ask(w.outsiderToken, w.noteKey)).status).toBe(404);
+    expect((await ask(token, w.videoKey)).status).toBe(404);
   });
 });
 

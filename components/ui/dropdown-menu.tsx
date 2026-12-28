@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { cn } from '@/lib/cn';
-// Local change from shadcn 4.21.4: Phosphor icons.
+// Local change from shadcn 4.21.4: Phosphor icons; `container`, for a menu inside a full screen.
 import { CaretRightIcon, CheckIcon, CircleIcon } from '@phosphor-icons/react';
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui';
 
@@ -21,10 +21,12 @@ function DropdownMenuTrigger({ ...props }: React.ComponentProps<typeof DropdownM
 function DropdownMenuContent({
   className,
   sideOffset = 4,
+  container,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Content> &
+  Pick<React.ComponentProps<typeof DropdownMenuPrimitive.Portal>, 'container'>) {
   return (
-    <DropdownMenuPrimitive.Portal>
+    <DropdownMenuPrimitive.Portal container={container}>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}

@@ -138,10 +138,11 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
   }
 
   if (owner.purpose === 'lesson-video' || owner.purpose === 'lesson-doc' || owner.purpose === 'lesson-thumb') {
-    // A video's frame shares its prefix and rule (T8b); a lesson's notes are lesson-doc uploads.
+    // M22 (VID-06): the video a teacher uploaded is served to no one, only the frame made from it, which shares its
+    // prefix; it plays from its pieces (/api/video). A lesson's notes are lesson-doc uploads.
     const match =
       owner.purpose === 'lesson-video'
-        ? [{ fileKey: key }, { frameKey: key }]
+        ? [{ frameKey: key }]
         : owner.purpose === 'lesson-doc'
           ? [{ fileKey: key }, { 'attachments.key': key }]
           : [{ thumbKey: key }];

@@ -121,12 +121,12 @@ test('faculty builds a module, reorders it from the keyboard and publishes a vid
     .first()
     .click();
   await expect(student.getByRole('heading', { name: title })).toBeVisible();
+  // The page looks again every 20 s while the video is being prepared; its Play then takes the notice's place.
+  await student.getByRole('button', { name: 'Play', exact: true }).first().click({ timeout: 90_000 });
   const video = student.locator('video');
-  await video.evaluate((v: HTMLVideoElement) => {
-    v.muted = true;
-    return v.play();
-  });
-  await student.waitForTimeout(5_000);
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 })
+    .toBeGreaterThan(4);
   await video.evaluate((v: HTMLVideoElement) => v.pause());
   // The pause sends the progress beacon in the background; reload until the saved progress shows.
   await expect(async () => {

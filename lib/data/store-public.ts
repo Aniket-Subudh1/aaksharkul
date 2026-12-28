@@ -227,7 +227,11 @@ async function readCoursePage(workspaceId: string, slug: string): Promise<Course
       outline: (tree?.modules ?? []).flatMap((module) => {
         const lessons = tree?.lessons
           .filter((lesson) => lesson.moduleId === module.id && lesson.published && !lesson.hidden)
-          .map(({ id, kind, title, durationSec, preview }) => ({ id, kind, title, durationSec, preview }));
+          // A free preview is a video, offered once it can play.
+          .map(({ id, kind, title, durationSec, preview, stream }) => ({
+            ...{ id, kind, title, durationSec },
+            preview: preview && stream === 'ready',
+          }));
         return lessons?.length ? [{ title: module.title, lessons }] : [];
       }),
       teachers: teachers.map((teacher) => teacher.name),
@@ -297,12 +301,13 @@ export async function previewFor(lessonId: string) {
   return acrossWorkspaces(async () => {
     const lesson = await Lesson.findOne(
       { _id: lessonId, published: true, preview: true, hiddenByPlatform: null },
-      { workspaceId: 1, offeringId: 1, fileKey: 1, fileName: 1, stream: 1, durationSec: 1 },
+      { workspaceId: 1, offeringId: 1, fileKey: 1, frameKey: 1, thumbKey: 1, stream: 1, durationSec: 1 },
     ).lean();
     if (!lesson?.fileKey) return null;
     const sold = await Listing.exists({ workspaceId: lesson.workspaceId, offeringId: lesson.offeringId, ...ON_SALE });
     if (!sold) return null;
-    const { fileKey, fileName, stream, durationSec } = lesson;
-    return { workspaceId: String(lesson.workspaceId), fileKey, name: fileName ?? 'preview.mp4', stream, durationSec };
+    const { fileKey, stream, durationSec } = lesson;
+    const picture = lesson.thumbKey ?? lesson.frameKey ?? null;
+    return { workspaceId: String(lesson.workspaceId), fileKey, picture, stream, durationSec };
   });
 }

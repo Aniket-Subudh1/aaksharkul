@@ -244,7 +244,7 @@ async function OnSale({ params }: Pick<PageProps<'/school/[workspace]/c/[slug]'>
         <div className="min-w-44">{buy}</div>
       </div>
       <Suspense>
-        <PreviewPlayer previews={lessons.filter((lesson) => lesson.preview && lesson.kind === 'video')} />
+        <PreviewPlayer previews={lessons.filter((lesson) => lesson.preview)} />
       </Suspense>
     </>
   );
@@ -286,7 +286,7 @@ function Module({ n, module, folded }: { n: number; module: CoursePage['outline'
             <Icon aria-hidden="true" className="text-muted-foreground size-4.5 shrink-0" />
             <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 py-1.5">
               <span className="min-w-0 flex-[1_1_10.5rem] text-[0.9375rem]">{lesson.title}</span>
-              {lesson.preview && lesson.kind === 'video' && (
+              {lesson.preview && (
                 <NewLink
                   href={`?preview=${lesson.id}`}
                   className="text-brand-ink inline-flex min-h-6 items-center gap-1.5 text-[0.8125rem] font-semibold whitespace-nowrap underline underline-offset-2"
