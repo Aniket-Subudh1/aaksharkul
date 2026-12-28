@@ -2,26 +2,39 @@
 
 | | |
 |---|---|
-| Depends on | M19 (workspaces, memberships with `scope.batchIds`, `action({ input, can })`, `can(viewer, permission, { batchId })`, the tenant plugin, per-workspace jobs and storage keys), M20 (the module registry, runs without the university chain, "Add students" by e-mail, the join link per run, quiz steps, `tests/e2e/ux.spec.ts`), M20b (test series with their results, `givenTo.batchIds`, second chances), M21 (course listing, checkout, enrolment on payment, `enrollments.source`, the limit of students by hand), M22 (the HLS player, expiring links, watermark and device limit; broadcast viewers use it) |
-| Requirements | INS-01, INS-02, INS-03, INS-04, INS-05, INS-06, INS-07 (Should) (01-PRODUCT §12.5) |
-| Decisions | D1, D3, D4, D5, D6, D10, D11, D12, D13, D15 (01-PRODUCT §3) |
-| Modules | `batches` built (off · on · on for Individual · Institute · University, 01 §6.3); `live` changed (broadcast for large classes); `tests` changed (a test or a series given to a batch, test reminders); `assessments` (two languages) |
+| Depends on | M19 (workspaces, memberships with `scope.batchIds`, `action({ input, can })`, `can(viewer, permission, { batchId })`, the tenant plugin, per-workspace jobs and storage keys), M20 (the module registry, runs without the university chain, "Add students" by e-mail, the join link per run, quiz steps, `tests/e2e/ux.spec.ts`), M20b (test series with their results, `givenTo.batchIds`, second chances), M21 (course listing, checkout, enrolment on payment, `enrollments.source`, the limit of students by hand), M22 (the HLS player, expiring links, watermark and device limit) |
+| Requirements | INS-01, INS-02, INS-03, INS-05, INS-06, INS-07 (Should) (01-PRODUCT §12.5) |
+| Decisions | D34 (large live classes later; the free limit stays; one batch on sale at a time), D1, D3, D4, D5, D6, D10, D11, D12, D13, D15 (01-PRODUCT §3) |
+| Modules | `batches` built (off · on · on for Individual · Institute · University, 01 §6.3); `tests` changed (a test or a series given to a batch, test reminders); `assessments` (two languages) |
 | Permissions | none added; `batches.manage` (01 §7.2) gets its first use; batch scope applied to `batches.manage`, `courses.manage`, `courses.view`, `members.view`, `members.reset`, `reports.view` |
-| Collections | new: `runinvites`, `livequestions` · changed: `testseries` and standalone `assessments` (`givenTo.batchIds` is used), questions (`second`), `offerings` (dates; its unique index made partial), `lessons`, `enrollments`, `livesessions`, `attendances`, `assessments` (an index), `memberships`, `notifications` (kinds); `listings` (M21) is written, not changed |
-| Routes | new: `app/(app)/batches/page.tsx`, `app/(app)/courses/[offeringId]/results/page.tsx`, `app/(auth)/r/[token]/page.tsx` · changed: the run's Overview, Content, People, Live and Assessments tabs, the class room page `app/(room)/courses/[offeringId]/live/[sessionId]/room/page.tsx`, `app/api/beacon/route.ts`, `app/api/files/[...key]/route.ts`, `app/api/webhooks/live/route.ts` · removed: — |
-| Packages | — (the HLS player is M22's) |
-| Env vars | — (`LIVEKIT_EGRESS=on` is already required for recording and is now required for broadcast) |
-| Components | `broadcast-view` (`BroadcastView`, client boundary: player, hand, question box, beacons; 03 §6.4 client-boundary exception) |
+| Collections | new: `runinvites` · changed: `offerings` (dates), `lessons` (indexes), `enrollments` (index), `livesessions` and `assessments` ("already reminded" marks), questions (`second`), `testseries` and standalone `assessments` (`givenTo.batchIds` is used), `memberships` (`reminderEmails`), `notifications` (kinds); `listings` (M21) is written, not changed |
+| Routes | new: `app/(app)/batches/page.tsx`, `app/(auth)/r/[token]/` · changed: the run's Overview, Content, People and Selling pages, the test and question screens, `app/api/files/[...key]/route.ts` |
+| Packages | — |
+| Env vars | — |
+| Components | — |
 
-> **Changed on 17 Dec 2026** (the plan "Cheap by design", `01-PRODUCT.md` D25 to D30). Live classes and meetings are a paid extra (D27): `live` is on request for every kind, priced above its measured cost (`PROGRESS.md` Q-P11), and its servers are outside the base cost. INS-04 is built within it. One RoomComposite egress reserves 2 to 6 cores a class; before INS-04 is built a two-day trial decides whether a small relay that copies the teacher's stream into HLS, without encoding it again, replaces it (02 §12.3). The relay ships only if a class needs under a tenth of a core, the delay is under 15 seconds, and it plays on Android, iPhone and desktop.
+> **Settled on 28 Dec 2026, before the work started** (`01-PRODUCT.md` D34; the plan the owner approved that day). This file was written on 16 Dec, before M20 to M22 were built. Where a section below disagrees, this list wins until the task that builds the section corrects it in its own commit; file and line numbers below are of 16 Dec.
+>
+> - **Large live classes (INS-04) are a step of their own,** `M23b-broadcast.md`, begun when a school wants to pay for live classes. Its sections were moved there word for word, under the same numbers, so a number missing here is there.
+> - **How many a run holds (§10.1):** 50,000, or 1,000 while the workspace has internal marks, outcomes, projects, engagement **or live classes** on, because those read a whole class at once. Turning one of them on is refused while a run is larger.
+> - **One shared write enrols (§8.2).** Six places wrote enrolments by themselves, one of them after a payment. From T3 every one goes through `enrol`, which checks the room and the end date. A buyer whose payment lands after a batch filled or ended is refunded by itself, as for a full course before.
+> - **After the end date** nobody joins by link, file or sale. A teacher may still add one person by hand.
+> - **The free limit stays (D34):** 100 students added by hand, for every kind, raised for one workspace by the superadmin. It is checked before a file is sent to the worker.
+> - **Sharing files (§8.3, §8.4) comes before copying.** Five actions deleted a lesson's file at once, and `/api/files` let in only the run named in the file's key. Both change first. M22 already prepares one video for every lesson that holds it.
+> - **Adding by file (§8.4a) is the People page's spreadsheet tab,** not a second form: it reads the file in the browser as now, sends up to 10,000 rows in groups of 500, and shows progress and the rows that failed.
+> - **Places (§10.5):** `rankAll` compared everyone with everyone, billions of comparisons for 50,000 students. It sorts once; its results and its cases stay.
+> - **A person limited to batches (§6):** `scope.batchIds` holds run ids. Until now nothing set it, it was compared with a university's yearly intake, and People ignored it.
+> - **A test or a series given to batches:** "who may take this" is written in several places (`lib/auth/access.ts`, `lib/data/{assessments,series,members,test-people}.ts`, two actions). All learn batches in one commit.
+> - **Renaming a course** renames only the runs still called like the course.
+> - **Reminders (§8.7, §10.6) come from one check every five minutes,** which claims what it announces, not from a delayed job per class and test. The 7 AM e-mail leaves out a test already announced by M20b's e-mail of the evening before; the stop link silences both.
+> - **Not built:** the batch's **Results** tab of §7.2 (no requirement asks for it, and a series has its results since M20b); `scripts/migrate-run-index.ts` (the run's unique index is partial since M20).
 
 ## 1. Goal
 
 A coaching or training institute runs the same course for many groups at once: a morning and an evening batch, a Hindi and an English batch, this year's and next year's. After M23 an Institute workspace creates a **batch** of a course with a name and dates, fills it with the lessons of an earlier batch in one step (the video files are shared, never copied), adds a few thousand students from a CSV file or a join link, and lets a person look after only the batches they are given.
 
-A teacher can then hold a live class for a batch of any size up to 50,000 students. Small classes stay an interactive room as today. A class whose batch has more than 150 students is **broadcast**: the teacher and up to four people brought on stage are in the LiveKit room, and everyone else watches the room as a streaming video from R2 about ten seconds behind, raises a hand, asks a question in writing, and is counted present from what their player reports. Delivery costs about $2 per 1,000 viewer-hours against $4 on the media server at 360p (§12).
 
-A test or a **test series** (M20b) is given to a batch in one step, and its results, with each student's place, hold for a batch of 50,000. A question can be asked in two languages, and the student switches between them. Learners are reminded of live classes and tests in the app, on the student app and by one morning e-mail on days that have something. WhatsApp waits for the owner (§19 Q4).
+A test or a **test series** (M20b) is given to a batch in one step, and its results, with each student's place, hold for a batch of 50,000. A question can be asked in two languages, and the student switches between them. Learners are reminded of live classes and tests in the app, on the student app and by one morning e-mail on days that have something. Live classes for thousands of viewers are M23b. WhatsApp waits for the owner (§19 Q4).
 
 ## 2. Grounding
 
@@ -33,22 +46,14 @@ A test or a **test series** (M20b) is given to a batch in one step, and its resu
 | R1, D3 | Lakhs of users, cheaply, proved by load tests | Runs up to 50,000 students; every roster read pages; fan-outs move to the worker; a k6 test on a 20,000-student batch (§15) |
 | D1 | Records live | Attendance, viewer counts, results and series standings are read live (`await connection()`) |
 | D12, D13 | Platform is the seller; 5 % own link, 20 % marketplace | A batch is sold through M21's checkout as its course; an institute's own gateway is §19 Q1 |
-| D15 | Free deterrents | Broadcast viewers watch through M22's player: expiring links, watermark, device limit |
 | `creator-and-coaching-market.md` §4 | Institutes need batches with dates, live batches, test series without caps; Learnyst caps mock tests at 50/100/200 by plan; Testbook sets the bar at 1,50,000+ mocks | No plan limit on tests or series; a workspace may have any number (M20b) |
 | same §5 | PW full-year JEE batches Rs 4,500–5,200; Hindi-medium Rs 1,999 against about Rs 4,800 | Hindi and English batches differ in price, so each language is its own course (price lives on the course, M21); batches of one course differ by dates and teachers |
 | same §4 | TagMango includes WhatsApp automation; Exly sells WhatsApp pay-per-use | WhatsApp is wanted by institutes; it is the workspace's own cost (01 §10.2) |
-| `video-live-and-hosting-cost.md` §3 | LiveKit benchmark, 16 cores: 3,000 viewers of one 720p publisher at 92 % CPU; 150-person video meeting at 85 %; HLS from R2 $0.00065 per viewer-hour (4 s segments); self-hosted SFU $0.004 (360p) and $0.008 (720p) per viewer-hour; plain HLS 10–30 s behind | Classes over 150 students broadcast (§10.3); broadcast uses 2 s segments for about 10 s of delay at $0.0013 of reads per viewer-hour (§12) |
-| same §3 | "For a class above a few hundred viewers, send one composed stream through LiveKit Egress to HLS segments on R2 … Students who need to speak can be promoted to WebRTC" | One RoomComposite egress per broadcast; a hand raised, then "Bring on stage" |
-| same §3 | Default live video to 360p or 480p on mobile | One 480p rendition at about 0.66 Mbit/s: 0.30 GB an hour, Rs 2.1 at Rs 6.95 per GB (note §1) |
 | same §5 | WhatsApp in India: marketing Rs 0.8631, utility Rs 0.115 per message (3P); one marketing message per learner costs more than all infrastructure; SES $0.10 per 1,000 e-mails | E-mail and in-app by default, at most one reminder e-mail per learner per batch per day; WhatsApp only through the workspace's account |
 | `payments-tax-and-law-india.md` §8 | Option (c): the teacher's or institute's own gateway, platform bills a fee; no section 52 TCS; suits institutes | §19 Q1 for the owner |
 | `product-and-usability-evidence.md` §2 | Cohort courses 53.4 % completion against 41.9 % self-paced (vendor, observational); first two weeks critical; paying learners finish | Batches with dates are the cohort form; reminders cover the first weeks' classes and tests |
 | same §2, §6 | Nudges: effects an order of magnitude smaller at scale (Kizilcec 2020); nudge engines out (01 §10.2) | Reminders are factual (time and link), never motivational messages or streaks |
 | Research report "Release 2" | P1: decide how institutes pay before building; batches; HLS above a few hundred viewers with stage; test series without caps; WhatsApp utility reminders billed to the workspace | §19 Q1, Q4 |
-| LiveKit docs (fetched 16 Dec 2026) | Egress: "at least 4 CPUs and 4 GB of memory" per instance; "RoomComposite egress can use anywhere between 2-6 CPUs"; the Helm notes say each instance records one room at a time. Outputs: `live_playlist_name` "when provided, we'll generate a playlist containing only the last few segments" | One egress instance per concurrent broadcast (§12.3) |
-| LiveKit egress source, `pkg/pipeline/sink` (fetched 16 Dec 2026) | Live playlist window `defaultLivePlaylistWindow = 5`; the full playlist is `EVENT` type, never drops a segment, and gets `#EXT-X-ENDLIST` on close; the live playlist is uploaded after each segment | Viewers read the 5-segment live playlist; the recording is an MP4 from the same egress, and the segments are deleted a day later |
-| Cloudflare R2 docs (fetched 16 Dec 2026) | 1 write per second per object key; download bandwidth 100 Gbps per account by default, throttled beyond; presigned URLs 1 s to 7 days, reusable, S3 API domain only | Playlists rewritten every 2 s stay under the key limit; 100 Gbps ÷ 0.66 Mbit/s ≈ 150,000 concurrent viewers per account (§12.3) |
-| hls.js API docs (fetched) | `liveSyncDurationCount` default 3 target durations behind the live edge | The delay arithmetic of §10.4, if M22's player is hls.js |
 | Meta template docs (fetched) | "Template messages are the only type of message that can be sent to WhatsApp users outside of a customer service window"; categories authentication, marketing, utility; templates must be `APPROVED` | A reminder by WhatsApp needs an approved utility template per workspace (§19 Q4) |
 
 Facts from the code:
@@ -62,9 +67,6 @@ Facts from the code:
 - A run holds at most 1,000 enrolments (`MAX_ENROLLMENTS`, `lib/schemas/structure.ts:415`), and several readers load the whole roster on that promise: `listRoster` (`lib/data/classroom.ts:697-709`), `getClassProgress` (`:971-1015`), `getAttendanceSheet` (`lib/data/live.ts:577-591`), `getRecordsGrid` (`lib/data/assessments.ts:1668-1702`).
 - Fan-outs run in the request: `tellStudents` (`app/(app)/courses/[offeringId]/live/actions.ts:67-74`), the published-assessment notice (`app/(app)/courses/[offeringId]/assessments/actions.ts:755-762`), results (`lib/data/results.ts:196-202`).
 - `finalizeLiveSession` derives attendance for the whole roster in one transaction (`worker/jobs/compute.ts:112-176`; `distinct` at `:130`, one `bulkWrite` at `:169`).
-- Presence comes only from the engine's webhooks, for enrolled students (`app/api/webhooks/live/route.ts:25-56`); the live beacon adds focus time to a row the webhook made (`app/api/beacon/route.ts:114-144`), limited to 120 beacons per 10 minutes per person (`:157-163`).
-- The live adapter records with one RoomComposite egress to MP4 (`lib/integrations/live.ts:183-207`); recordings are a bounded array on the session (`lib/models/live-session.ts:72-83`, `MAX_RECORDINGS = 20`). Every student may publish a camera (`lib/integrations/live.ts:74-84`).
-- Installed `livekit-server-sdk` 2.19.1 accepts `EncodedOutputs { file?, stream?, segments?, images? }` in `startRoomCompositeEgress` (`node_modules/livekit-server-sdk/dist/EgressClient.d.ts:85-90`, `:113`); `@livekit/protocol` 1.51.0 defines `SegmentedFileOutput { protocol, filenamePrefix, playlistName, livePlaylistName, segmentDuration, filenameSuffix, disableManifest, output }` (`node_modules/@livekit/protocol/src/gen/livekit_egress_pb.d.ts:923`), `HLS_PROTOCOL = 1`, `EncodingOptions` (width default 1920, height 1080, framerate 30, video bitrate 4500, audio 128, `keyFrameInterval` "segment duration for segmented output") and `EgressInfo.segmentResults`.
 - Notices: `notify()` inserts in-app rows in chunks of 1,000 and queues push in jobs of 500 (`lib/data/notify.ts:10-28`); 16 kinds (`lib/models/notification.ts:4-22`). E-mail fan-out pages users 500 at a time with per-recipient job ids (`worker/jobs/mail.ts:98-110`). The 24-hour due reminder runs in the hourly sweep (`worker/jobs/compute.ts:242-279`).
 - Tests: a course assessment belongs to a run (`lib/models/assessment.ts:146`); a run holds at most 200 (`ASSESSMENT_LIMITS.perOffering`, `lib/schemas/assessment.ts:91`); `testStats` writes `rank` and `percentile` on each counted attempt (`worker/jobs/compute.ts:516-541`). Standalone tests reach outsiders through `TestLink` and `TestGrant` (`lib/models/test-link.ts:6-25`, `lib/models/test-grant.ts:4-13`).
 - CSV: `readCsv(text, maxRows)` takes a row limit (`lib/domain/csv.ts:17-47`, default 5,000 at `:13`); files post inside the action up to 2 MB (`lib/schemas/structure.ts:99-102`, `next.config.ts` `bodySizeLimit: '2mb'`); imports are all or nothing (`app/(app)/admin/users/actions.ts:117-213`).
@@ -79,7 +81,6 @@ Facts from the code:
 | INS-01 | A batch is a run with a name, start and end dates, its own teachers and students; the batches list; dates that close joining and move a batch to "Past"; batch-scoped memberships; runs up to 50,000 students (§10.1) |
 | INS-02 | "Copy lessons from another batch" of the same course: modules, lessons and quiz steps; files shared by key and deleted only when no lesson holds them |
 | INS-03 | Invite students into a batch from a list of e-mails or a CSV file of up to 10,000 rows, processed in the worker with a result per row; the batch's join link with the batch's rules; "Add students from another batch" |
-| INS-04 | Broadcast for classes over 150 students: egress to HLS on R2, playback through M22's player, raise a hand, bring on stage, written questions, attendance from player beacons, an MP4 recording from the same egress |
 | INS-05 | A test or a test series given to a batch; places across a batch of 50,000 |
 | INS-06 | Reminders: in the app and the student app 15 minutes before a live class and when a test opens; one morning e-mail per batch on days with a class or a test; a one-click stop for reminder e-mails. WhatsApp not built (§19 Q4) |
 | INS-07 | A question, its options and its explanation in a second language; a switch for the student (Should) |
@@ -88,13 +89,11 @@ Facts from the code:
 
 | Not built | Why |
 |---|---|
+| Large live classes by broadcast (INS-04) | M23b (D34) |
 | WhatsApp sending | Should item; waits for §19 Q4 (per-workspace credentials, Meta onboarding, phone consent). The platform never pays for it (01 §10.2) |
 | Payment into an institute's own gateway | §19 Q1; D12 makes the platform the seller |
 | Part-payment, EMI, fee reminders, bundles, subscriptions | 01 §8 "Not at launch"; 01 §10.2 |
 | Access that ends after a batch ends ("validity") | §19 Q2; learners keep their records (§10.1) |
-| One live class shared by several batches | Not asked for; a batch of up to 50,000 covers large classes |
-| A second broadcast rendition (720p or 240p) | Doubles encoder cost; §19 Q5 |
-| Chat among broadcast viewers, polls for viewers, breakout rooms in broadcast | Forums and chat are little used (`product-and-usability-evidence.md` §2, §6); questions go to the teacher only |
 | Copying tests with a batch's lessons | Not in INS-02; §19 Q8 |
 | Leaderboards across a series shown to learners | 01 §10.2 (badges and leaderboards out); a learner sees their own rank only |
 | Parents' view, offline downloads, Hindi interface | 01 §10.2 |
@@ -138,21 +137,6 @@ Words on screen are exact. "Field" counts what a person types or picks. Every Ne
 
 1. The admin opens the person from **People** (M19 side panel) → **Edit roles** → role **Support**, **Limit to batches**: search with checkboxes; chosen batches listed below with **Remove** (UX §3, at most 20). **Save changes**.
 2. The support person sees in **Batches** only their two batches, in **People** only the members of those batches, and can **Send password reset link** to them. Anything else is not found.
-
-### J6 · A broadcast class, the teacher's side
-
-1. The class page of a batch with 2,340 students says before the start: "This class will be broadcast: students watch from their browser about 10 seconds behind, raise a hand to speak, and send questions in writing." (decided at the start, §10.3).
-2. **Start class** opens the room as today. Within about 20 seconds the top bar shows "Broadcasting · 1,912 watching". The room's side panel has **People** (hosts and people on stage), **Hands** and **Questions**.
-3. **Hands**: newest last, each "Riya Sharma · 2 min ago" with **Bring on stage**; at most four on stage ("The stage is full. Send someone back first."). On stage: **Send back**.
-4. **Questions**: unanswered first, 25 at a time, each with **Mark answered**.
-5. **End class for everyone** ends the room and the broadcast; "The recording appears on the class page in a minute or two."
-
-### J7 · A broadcast class, the learner's side (0 fields to watch, 1 to ask)
-
-1. The notice "Starts in 15 minutes: Rotational motion (JEE 2027 · Evening)" opens the class page; **Join class** opens the room tab.
-2. The player starts low on a phone (M22), with the moving watermark; under it: **Raise hand**, a text area "Ask a question" (up to 300 characters) with **Send question**, and "You are watching about 10 seconds behind the class."
-3. Hand raised: "Your hand is up. The teacher may bring you on stage." with **Lower hand**. Brought on stage: "You are invited to speak" with **Join the stage** (one main button) and **Not now**. On stage, the room shows with the microphone on and "You are on stage. Everyone watching can hear you." and **Leave the stage**.
-4. Errors: "Wait half a minute before sending another question." · "The class has ended." · "We lost the stream. Reconnecting…" (the player asks for a fresh link once).
 
 ### J8 · A series for a batch (typed: 0)
 
@@ -219,46 +203,6 @@ One bulk invite into one run.
 
 Indexes: `{ offeringId: 1, _id: -1 }` (the People tab's latest invite); `{ expiresAt: 1 }` TTL. Rows themselves travel in the job payloads, never in this document (03 §2.3 S3).
 
-### 5.5 `livesessions` (changed, `lib/models/live-session.ts`)
-
-| Field | Type | Required | Default | Limits and meaning |
-|---|---|---|---|---|
-| `delivery` | String | no | — | `room` · `broadcast`; set when the class starts (§10.3); absent before |
-| `broadcast` | sub-document | no | — | only for `broadcast` |
-| `broadcast.status` | String | yes | `'starting'` | `starting` · `live` · `ended` · `failed` |
-| `broadcast.attempt` | Number | yes | 1 | 1–5; each attempt writes under its own prefix |
-| `broadcast.egressId` | String | yes | `''` | the running egress |
-| `broadcast.prefix` | String | yes | — | `<workspaceId>/live-broadcast/<sessionId>/<attempt>` |
-| `broadcast.liveAt`, `broadcast.endedAt` | Date | no | — | first segment seen; end |
-| `broadcast.stage` | [ObjectId] | yes | `[]` | people brought on stage, at most 4 (`MAX_STAGE`) |
-| `broadcast.hands` | [{ userId: ObjectId, at: Date }] | yes | `[]` | raised hands, at most 200 (`$slice: -200`), one per person |
-| `broadcast.cleanedAt` | Date | no | — | when the segments were deleted, a day after the end (§8.7) |
-| `finalizingAt` | Date | no | — | the finalize job's claim (§8.7) |
-| `finalizedUpTo` | ObjectId | no | — | the last enrolment `_id` whose attendance is written; a retry resumes after it |
-
-Indexes: none added (the session is read by id and room name, `:134-142`). The broadcast's recording is an ordinary M03c `recordings[]` row (MP4, `live-recording` purpose): the same egress writes it beside the segments (§9.1), so recordings keep one format and one player.
-
-### 5.6 `attendances` (changed, `lib/models/attendance.ts`)
-
-| Field | Type | Required | Default | Meaning |
-|---|---|---|---|---|
-| `lastSeenAt` | Date | no | — | the last broadcast beacon accepted |
-
-`presence[].sid` for a broadcast stretch is `hls-<ms of its first beacon>`; at most 50 entries kept (`$slice: -50`, as the webhook does, `app/api/webhooks/live/route.ts:30`). Index added: `{ sessionId: 1, lastSeenAt: 1 }` ("watching now", §8.5).
-
-### 5.7 `livequestions` (new, `lib/models/live-question.ts`)
-
-| Field | Type | Required | Default | Limits |
-|---|---|---|---|---|
-| `sessionId` | ObjectId → livesessions | yes | — | |
-| `userId` | ObjectId → users | yes | — | the asker, an active student of the run |
-| `text` | String | yes | — | 1–300 characters, trimmed, plain text |
-| `answeredAt`, `answeredBy` | Date, ObjectId | no | — | |
-| `expiresAt` | Date | yes | created + 90 days | TTL, like notifications (`lib/models/notification.ts:38`) |
-| timestamps | | | | |
-
-Indexes: `{ sessionId: 1, answeredAt: 1, _id: 1 }` (the host's list, unanswered first); `{ sessionId: 1, userId: 1, _id: -1 }` (a learner's own questions and the per-class limit); `{ expiresAt: 1 }` TTL. At most 20 questions per person per class (§11).
-
 ### 5.8 Questions in two languages (changed: `itemDefinition`, `lib/models/assessment.ts`)
 
 `second`: `{ language, prompt, options: [{ optionId, text }], explanation, template, pairs: [{ pairId, left, right }] }`, optional; every text has the limits of its first. The key, the marks and the marking are the question's own: an answer names options by id, so the language it was read in changes nothing. `papers` (M20b §5.2) keeps both texts. `seriesresults` is M20b's.
@@ -273,8 +217,6 @@ Indexes: `{ sessionId: 1, answeredAt: 1, _id: 1 }` (the host's list, unanswered 
 
 - `notifications.kind` gains `live.soon`, `test.open`, `run.added`, `invite.done` (20 kinds).
 - `assessments` and `testseries` gain the index `{ workspaceId: 1, 'givenTo.batchIds': 1 }`, and `assessments` the index `{ offeringId: 1, opensAt: 1, _id: 1 }` (the schedule order of §7.2 and the morning e-mail's "tests opening today").
-- `lib/schemas/uploads.ts` gains the purpose `live-broadcast`: written by LiveKit Egress only, never uploaded by a browser; types `application/vnd.apple.mpegurl` and `video/mp2t`; read through M22's player (§8.5).
-- `lib/schemas/live.ts`: `BROADCAST_FROM = 150`, `MAX_STAGE = 4`, `BROADCAST_BEACON_SEC = 60`, `SEGMENT_SEC = 2`.
 - `lib/schemas/structure.ts`: `MAX_ENROLLMENTS` (1,000) stays for runs of a workspace with `evaluation`, `outcomes`, `projects` or `engagement` on; `MAX_RUN_STUDENTS = 50_000` otherwise (§10.1).
 
 ## 6. Permissions and modules
@@ -284,11 +226,11 @@ Indexes: `{ sessionId: 1, answeredAt: 1, _id: 1 }` (the host's list, unanswered 
 | Key | Gates |
 |---|---|
 | `batches` | The **Batches** menu item and page; more than one run per course; the batch dates; "Copy from another batch"; "Add students from another batch"; the batch scope picker on a membership; the word "Batch" (01 §6.4) |
-| `live` | Broadcast, stage, questions, broadcast beacons, live reminders; the `startBroadcast` and `liveReminder` jobs |
+| `live` | Live reminders |
 | `tests` | Giving a test or a series to a batch, test reminders |
 | `core` | Bulk invites, the join link, the morning e-mail and its stop link |
 
-Without `batches`, a course keeps its one open run (M20); invites, broadcast and reminders still work on that run. `requireModule('batches')` guards every function marked "batches" in §8.
+Without `batches`, a course keeps its one open run (M20); invites and reminders still work on that run. `requireModule('batches')` guards every function marked "batches" in §8.
 
 ### 6.2 Permissions
 
@@ -300,8 +242,6 @@ Without `batches`, a course keeps its one open run (M20); invites, broadcast and
 | Change a batch's teachers | `courses.manage` within scope (M19 §6.4) |
 | Copy lessons into a batch | teaching or assisting the target run, or `courses.manage` within scope; and reaching the source run (teach, assist or oversee) |
 | Invite, join link, add students from another batch | `batches.manage` within scope, or teaching the run; the source run must be reachable |
-| Host, stage, questions (host side) | the room's host (`roomAccess`, `lib/auth/access.ts:144-159`) |
-| Raise a hand, ask, broadcast beacon | an active student of the run (`offeringAccess` = `learn`) |
 | Give a test or a series to a batch | `tests.manage`, or its maker, for a batch within reach; results as M20b §6 |
 | Choose which batch the course page sells | `store.manage`, unscoped |
 
@@ -341,17 +281,7 @@ Pattern and control for each, by 04-UX §2–§3. Lists are 10 rows a page (04-U
   - **Join link:** read-only link, **Copy link**, switch **Link is on**, **Make a new link** (confirm). For a sold batch: "This batch is sold. Share its course page instead."
   - **Latest invite:** progress or result line; **Show the N rows** opens a side panel of failures.
   - Header buttons: **Invite students** (main), **Add students from another batch** (secondary). Modals: "Invite students" (text area, one e-mail per line, optional; CSV drop area with sample; main **Invite students**); "Add students from another batch" (Batch dropdown; main **Add students**).
-- **Live tab:** unchanged list; each upcoming class shows "Broadcast" or "Room" as a label from the current student count (§10.3).
 - **Assessments tab** (Institute word "Tests"): the existing list with a **Schedule** order (opens first, upcoming at the top) as the default for learners.
-- **Results tab** — `app/(app)/courses/[offeringId]/results/page.tsx` (tab, live): shown when the run has two or more published tests. Learner: four tiles (Overall, Rank, Tests taken, Best) and a table (Test, Date, Marks, %, Rank) of released tests, 25 a page. Teacher: search box, table (Rank, Name, Overall %, Taken, Best, Last 5 as numbers), 25 a page; a row opens a side panel with that learner's tests. Empty: "Results appear here once a test's results are out." Computed at: "Worked out 4 minutes ago".
-
-### 7.3 The class room — `app/(room)/courses/[offeringId]/live/[sessionId]/room/page.tsx` (full screen, a UX-01 exception)
-
-- **Host, broadcast class:** `LiveRoom` as today, top bar "Broadcasting · N watching" (refreshed with the room's own 30 s refresh); side panel tabs within the room: People, **Hands**, **Questions** (lists with the buttons of J6). While the broadcast starts: "Starting the broadcast… students see the class in about 20 seconds." Failure: banner "The broadcast stopped. Trying again (2 of 5)…" then "We could not start the broadcast. Students cannot watch. End the class and schedule it again, or ask your administrator." The **Record** button is replaced by "Broadcast classes are recorded."
-- **Student, broadcast class, not on stage:** `BroadcastView` (client): M22's player on the live source, watermark, **Raise hand** / **Lower hand**, text area "Ask a question" with **Send question**, "Your questions" (their own, with "Answered" labels), the delay line. Invitation to the stage: a bar at the top "You are invited to speak" with **Join the stage** and **Not now** (no modal over the player).
-- **Student on stage:** `LiveRoom` as a participant, microphone allowed, with **Leave the stage**.
-- **Before, after, cancelled:** the existing `RoomNotice` states (`room/page.tsx:92-173`).
-- **Stage:** live (`await connection()`), as today (`room/page.tsx:33-35`).
 
 ### 7.4 Stop reminder e-mails — `app/(auth)/r/[token]/page.tsx` (page, no sign-in)
 
@@ -370,7 +300,7 @@ A read-only section "Reminder e-mails" listing the person's workspaces with On o
 
 ## 8. Server
 
-Inputs are Zod schemas in `lib/schemas/runs.ts` (batches, copy, invites), and `lib/schemas/live.ts` (broadcast). Every action uses `action({ input, can }, run)` (M19), runs inside the viewer's workspace, expires the actor's `screens` tag, and checks the record inside `run`. Every DAL function begins with `requireViewer()` and the record check. Job payloads carry `workspaceId`; job ids contain it.
+Inputs are Zod schemas in `lib/schemas/runs.ts` (batches, copy, invites). Every action uses `action({ input, can }, run)` (M19), runs inside the viewer's workspace, expires the actor's `screens` tag, and checks the record inside `run`. Every DAL function begins with `requireViewer()` and the record check. Job payloads carry `workspaceId`; job ids contain it.
 
 ### 8.1 Batches — `lib/data/runs.ts`, `app/(app)/batches/actions.ts`
 
@@ -394,10 +324,8 @@ Inputs are Zod schemas in `lib/schemas/runs.ts` (batches, copy, invites), and `l
 | `enrol(rows)` | `lib/data/enrolment.ts` | the one shared write: upsert `Enrollment` active with `source`, re-activate a dropped one; returns counts. Used by the actions above and the invite job (02 §4.1: action and job) |
 | `listRoster` | `lib/data/classroom.ts:697-709` | pages enrolments newest first (`skip`/`limit` 25) and joins the page's memberships for name and e-mail; search: membership text search (M19 §5.2 index) limited to 200 matches, intersected with the run's enrolments; the engagement filters stay for runs of up to 1,000 |
 | `getClassProgress` | `:971-1015` | for a run over 1,000 students, the buckets come from `$group` over `lessonprogresses` by student (index `{ offeringId, … }`) without the whole-roster `distinct`; students with no row count as not started from the enrolment count |
-| `getAttendanceSheet` | `lib/data/live.ts:577-591` | pages enrolments in join order, keeping its 100 a page (`SHEET_PAGE_SIZE`, a marking grid), then reads those memberships and attendance rows; sorted by roll number only when `structure` is on (M24) |
 | `getRecordsGrid` | `lib/data/assessments.ts:1668-1702` | pages enrolments like `listRoster` |
 | Fan-outs | `live/actions.ts:67-74`, `assessments/actions.ts:755-762`, `lib/data/results.ts:196-202` | call `queueRunNotice({ offeringId, kind, title, href, refId })` instead of reading the roster; the job pages enrolments 1,000 at a time into `notify()` |
-| `finalizeLiveSession` | `worker/jobs/compute.ts:112-176` | §8.7 |
 
 ### 8.3 Copying lessons — `app/(app)/courses/[offeringId]/content/actions.ts`, `lib/data/content.ts`
 
@@ -428,30 +356,6 @@ The CSV and the list post inside the action as today's imports do (`next.config.
 
 For `lesson-video`, `lesson-doc` and `lesson-thumb`, find the lessons that hold the key in the workspace (`Lesson.find({ $or: match }, { offeringId, published, fileKey, fileName, attachments }).limit(50)`, on the new indexes), not the one run named in the key. Allow staff of any of their runs (`reach(viewer, { _id: { $in: runIds } })`), or a student enrolled in a run whose copy is published. The file name comes from the lesson that allowed it. The key's workspace must be the viewer's (M19). The 302 and `Cache-Control` are unchanged.
 
-### 8.5 Broadcast — `lib/data/broadcast.ts`, `app/(room)/actions.ts`, `app/(app)/courses/[offeringId]/live/actions.ts`
-
-| Function | Input | Does | Access · audit · jobs |
-|---|---|---|---|
-| `startSession` (changed, `live/actions.ts`) | as today | counts active students; sets `delivery` by `deliveryFor` (§10.3); for `broadcast` also `broadcast: { status: 'starting', attempt: 1, prefix, stage: [], hands: [] }` in the same update | as today; the class-start notice goes through `queueRunNotice` |
-| webhook `joined` (changed, `app/api/webhooks/live/route.ts:45-56`) | event | in a broadcast class: a host's join with `broadcast.status = 'starting'` and no `egressId` queues `liveControl { op: 'startBroadcast', sessionId, attempt }`; a non-host identity not in `broadcast.stage` is removed (`removeFromRoom`); identities that are not account ids, such as the egress's own, are ignored as today (`app/api/webhooks/live/route.ts:115`) | signed webhook |
-| webhook egress events | event | `parseWebhook` returns `{ type: 'broadcast', roomName, egressId, status, recording }` for an egress with segment outputs (§9); `active` → `broadcast.status = 'live'`, `liveAt`; `failed` while the class is live and `attempt < 5` → `attempt + 1`, new prefix, a new recording row, queue `startBroadcast`; `failed` at 5 → `broadcast.status = 'failed'`; `complete` → `ended`, and `recordingEnded` (`lib/data/recordings.ts:7-24`) settles the MP4 row as for any recording; queue `cleanBroadcast` a day later | `withWorkspace` from the session's room name (M19 §5.5) |
-| `getBroadcastPlayback` (DAL) | `{ sessionId, fromSegment? }` | `{ playlist, segments: { name, url }[] ≤ 300, expiresAt, beaconSec, delaySec: 10 }`: a presigned link to `<prefix>/live.m3u8` (the class's remaining length plus 30 min) and links to the next 300 segment names, signed with M22's `presignMany` (`lib/integrations/storage.ts`, M22 §9) (§19 Q9) | `offeringAccess` = `learn`, not removed, not on stage, class live and `broadcast.status = 'live'`; else `null`; rate `broadcast-links` 20 a minute per person |
-| `raiseHandToSpeak` / `lowerMyHand` | `{ sessionId }` | `$push` `{ userId, at }` with `$slice: -200` where no hand of theirs is up / `$pull`; `tell(roomName, 'stage', 'hands')` | learner of the run; rate `hand` 10 a minute |
-| `myStage` (DAL) | `sessionId` | `{ hand: boolean, invited: boolean }`; polled every 5 s **only while the hand is up** | learner |
-| `bringOnStage` | `{ sessionId, userId }` | person must have a hand up; stage < 4 else CONFLICT "The stage is full. Send someone back first."; moves them from `hands` to `stage` | `requireRoomHost`; audit `live.stage_added` |
-| `sendBackFromStage` | `{ sessionId, userId }` | `$pull` from `stage`; `removeFromRoom`; the person's page returns to the player | host, or the person themselves; audit `live.stage_removed` when a host does it |
-| `roomToken` (changed, `app/(room)/actions.ts:465-497`) | as today | in a broadcast class a student gets a token only while in `stage` | as today |
-| `askQuestion` | `{ sessionId, text (1–300) }` | inserts a `livequestions` row | learner; rate `question` 1 per 30 s; 20 per person per class (CONFLICT "You have sent 20 questions in this class.") |
-| `listQuestions` (DAL) | `{ sessionId, page }` | unanswered first, 25 a page, with names from memberships | host |
-| `markAnswered` | `{ questionId }` | sets `answeredAt`, `answeredBy` | host of its session |
-| `watchingNow` (DAL) | `sessionId` | `Attendance.countDocuments({ sessionId, lastSeenAt: { $gte: now − 150 s } })` on `{ sessionId, lastSeenAt }` | host |
-
-Not audited: hands and questions (not records, like polls, `app/(room)/actions.ts:308-311`).
-
-### 8.6 Broadcast beacon — `app/api/beacon/route.ts`
-
-`Beacon` (`lib/schemas/content.ts:100-107`) gains `{ kind: 'broadcast', sessionId, focusedSec: 0–120 }`, sent every 60 s by `BroadcastView` while the live player is mounted, and once on `pagehide`. The handler (within the existing `beacon` limit, `route.ts:157-163`): session live with `delivery = 'broadcast'`; the viewer has an active enrolment in its run (else 404); read the attendance row (`presence`, `lastSeenAt`, `lastFocusAt`, `updatedAt`); apply `extendPresence` and `acceptFocusBeacon` (§10.4); write with the optimistic check on `updatedAt` and one retry (the pattern of `storeVideo`, `route.ts:34-80`); `$setOnInsert` the run and `source: 'derived'`. Engagement counters as for live focus (`:139-141`). Returns 204. Never cached (D1).
-
 ### 8.7 Jobs — `lib/queue.ts`, `lib/schemas/jobs.ts`, `worker/jobs/compute.ts`, `worker/jobs/mail.ts`
 
 | Job | Queue | Payload | Id | Does |
@@ -461,43 +365,21 @@ Not audited: hands and questions (not records, like polls, `app/(room)/actions.t
 | `liveReminder` | compute | `{ workspaceId, sessionId, startMs }` | `remind-live-<ws>-<sessionId>-<startMs>` | delayed to `startMs − 15 min` when scheduled or moved; if the class is still `scheduled` at `startMs`, queue `runNotice` kind `live.soon` |
 | `testReminder` | compute | `{ workspaceId, assessmentId, opensMs }` | `remind-test-<ws>-<assessmentId>-<opensMs>` | delayed to `opensAt` when published or moved; if still published with that `opensAt`, `runNotice` kind `test.open` |
 | `reminderDigest` (scheduler, `0 7 * * *` IST, one job per workspace with `live` or `assessments` on) | compute | `{ workspaceId, day }` | `digest-<ws>-<day>` | finds the day's scheduled classes and tests opening or closing that day (indexes `{ offeringId, scheduledStart }`, `{ status, closesAt }`, plus `{ offeringId, opensAt }` added by §5) grouped by run; one `runNotice` per run with `email` |
-| `startBroadcast` (`liveControl` op) | compute | `{ workspaceId, sessionId, attempt }` | none (as other controls, 3 tries 10 s apart) | claims `broadcast.egressId` empty and `attempt` equal; pushes a `recordings[]` row `{ key: buildKey('live-recording', …), status: 'recording', by: <first host> }` (at most `MAX_RECORDINGS`); `live.startBroadcast(roomName, prefix, recordingKey)`; stores `egressId` on both; tells hosts (`tell(…, 'stage', 'broadcast')`) |
-| `cleanBroadcast` | compute | `{ workspaceId, sessionId }` | `clean-<ws>-<sessionId>` | 24 h after the end: `deletePrefix(prefix)` for each attempt's prefix (the segments and playlists, never the MP4); sets `broadcast.cleanedAt` |
 | `releaseFiles` | compute | `{ workspaceId, keys ≤ 20 }` | `release-<ws>-<uuid>-<ms>` | §10.2: deletes each key family no lesson holds; a video's packages through M22's `media/deletePackage` (M22 §8) |
 | `seriesSummary` (M20b, changed) | compute | as M20b | `series-<seriesId>` | reads the students of the batches it is given to; streams the counted attempts; writes 1,000 rows at a time, so 50,000 students stay inside one job's memory |
-| `finalizeLiveSession` (changed) | compute | as today | as today | claims with `finalizingAt`, then pages active enrolments 1,000 at a time; each page's attendance writes, engagement and the cursor `finalizedUpTo` commit in one transaction; at the end sets `finalizedAt`. A retry resumes after the cursor, so nothing is counted twice |
 
 `worker/index.ts` registers `reminderDigest`. The worker's wrapper skips a job whose module is off (02 §11). `notify()` (`lib/data/notify.ts:6`, `KEEP_MS` 90 days) keeps `live.soon` and `test.open` for 7 days (§12.3).
 
 ### 8.8 Error codes used
 
-VALIDATION (input, limits, dates), FORBIDDEN (scoped person creating a batch), NOT_FOUND, CONFLICT (full batch, stage full, name taken, ended batch: "This batch has ended."), CLOSED ("The class has ended.", "The broadcast is not running."), RATE_LIMITED, INTEGRATION ("The live-class service did not answer. Try again in a moment.", from the adapter).
+VALIDATION (input, limits, dates), FORBIDDEN (scoped person creating a batch), NOT_FOUND, CONFLICT (full batch, name taken, ended batch: "This batch has ended."), RATE_LIMITED.
 
 ## 9. Integrations
 
-### 9.1 LiveKit — `lib/integrations/live.ts`
-
-Checked against the installed `livekit-server-sdk` 2.19.1 and `@livekit/protocol` 1.51.0 types (§2) and the egress source (fetched). New and changed exports:
-
-```ts
-// One RoomComposite egress, two outputs from one encode: HLS (2 s segments, a 5-segment live playlist) and the MP4 recording.
-export async function startBroadcast(roomName: string, prefix: string, recordingKey: string): Promise<string | null>;
-// Webhook events: an egress with segment outputs is a broadcast; its file output is its recording.
-export type LiveEvent = … | { type: 'broadcast'; roomName: string; at: Date; egressId: string; status: 'active' | 'complete' | 'failed'; recording: Recording };
-export type RoomTopic = 'notice' | 'controls' | 'poll' | 'breakout' | 'board' | 'stage';
-```
-
-`startBroadcast` calls `egressService().startRoomCompositeEgress(roomName, { file: new EncodedFileOutput({ fileType: EncodedFileType.MP4, filepath: recordingKey, output }), segments: new SegmentedFileOutput({ protocol: SegmentedFileProtocol.HLS_PROTOCOL, filenamePrefix: `${prefix}/seg`, playlistName: 'index.m3u8', livePlaylistName: 'live.m3u8', segmentDuration: 2, output }) }, { layout: 'speaker', encodingOptions: new EncodingOptions({ width: 854, height: 480, framerate: 24, videoBitrate: 600, audioBitrate: 64, keyFrameInterval: 2 }) })`, where `output` is the `S3Upload` that `startRecording` builds (`:183-207`), and returns `info.egressId` or `null` when the room is not open (the `request()` wrapper, `:62-70`). The SDK sends `EncodedOutputs` as `fileOutputs` and `segmentOutputs` of one request (`node_modules/livekit-server-sdk/dist/EgressClient.js:222-234`). `recordingOf` (`:247-257`) reads the request's `fileOutputs` and `fileResults`, so it serves the broadcast's recording too; `parseWebhook` marks the event `broadcast` when `info.request.value.segmentOutputs` is not empty.
-
-**Verify first (step 1 of T7):** on the local LiveKit and RustFS, start one broadcast and list the bucket. Confirm (a) how `filenamePrefix` and `playlistName` combine into object keys (the egress source builds storage paths from a storage directory and the playlist file name), (b) that `live.m3u8` holds the last five segments and is rewritten after each, (c) the `videoBitrate` unit (kbit/s, as the 4500 default suggests), (d) the events and statuses the webhook sends for a segmented egress, and (e) the CPU one 480p broadcast uses on the egress host. The deprecated `output` field of `SegmentedFileOutput` is the one the installed SDK and today's recording use; the docs' `StorageConfig` replacement is not adopted here. If any of (a)–(d) differs, change only this adapter.
-
-### 9.2 M22's player and links
-
-M22 plays lessons through `GET /api/video/[lessonId]/[playlist]` with sealed tickets and deletes a video's packages with `media/deletePackage` (M22 §8). A broadcast is not a lesson and its playlist changes every 2 s, so M23 needs from M22's player a live source that does not pass through the web processes on every playlist refresh (10,000 viewers refreshing every 2 s would be 5,000 requests a second), plus the watermark and the device limit. The recommended scheme (batches of presigned links, `getBroadcastPlayback` in §8.5) is §19 Q9; no package is added.
-
 ### 9.3 Storage — `lib/integrations/storage.ts`
 
-`deleteObjects` (`:74-89`) serves the release job. New: `deletePrefix(prefix: string): Promise<number>` pages `ListObjectsV2Command` (1,000 keys a page, `@aws-sdk/client-s3` 3.1149.0, installed) and deletes each page with `deleteObjects`; it refuses a prefix that does not start with a workspace id and `/live-broadcast/`. A two-hour class has 3,600 segments: 4 list and 4 delete requests. The broadcast's objects are written by Egress with the platform's S3 key (as recording does).
+`deleteObjects` serves the release job; nothing is added.
+
 
 ### 9.4 Mail — `lib/integrations/mail.ts`
 
@@ -554,36 +436,6 @@ Why 50,000: the press figure for the largest Indian classes is 60,000–100,000 
 
 Why a delay of 10 minutes before the check: a copy reads the source's lessons, then commits; a deletion committed between the read and the commit would otherwise remove a file the copy is about to hold. A copy takes under a second; the job re-reads the lessons when it runs.
 
-### 10.3 Room or broadcast — `lib/domain/live.ts`
-
-`deliveryFor(activeStudents, egressOn)` → `'broadcast'` when `activeStudents > BROADCAST_FROM` (150) and egress is set up, else `'room'`. Decided once, when the class starts; a class never switches while running.
-
-| activeStudents | egressOn | delivery |
-|---|---|---|
-| 40 | yes | room |
-| 150 | yes | room |
-| 151 | yes | broadcast |
-| 2,340 | yes | broadcast |
-| 2,340 | no | room, and the class page warns "Broadcast is not set up on this server. A room this large may not hold everyone." |
-
-Why 150 and automatic: LiveKit's own benchmark puts a 150-person video meeting at 85 % of a 16-core server (`video-live-and-hosting-cost.md` §3), and every student in a room may publish a camera (`lib/integrations/live.ts:74-84`), so a room above that size cannot stay interactive on one node; a broadcast costs about half as much per viewer-hour as the room even at 1,000 viewers (§12.2). Teachers do not choose: they would need to understand SFU and HLS to choose well (R3). Whether a teacher may force a broadcast for a smaller class is §19 Q6.
-
-### 10.4 Presence from the player — `lib/domain/attendance.ts`
-
-`extendPresence(presence, now, { gapSec: 150, beaconSec: 60 })`: among entries whose `sid` starts `hls-`, take the latest; if `now − leftAt ≤ gapSec`, set its `leftAt` to `now`; else append `{ sid: 'hls-<now ms>', joinedAt: now − beaconSec, leftAt: now }`. A beacon older than the latest `leftAt` changes nothing. Webhook entries are untouched. The gap allows one lost beacon (2.5 × 60 s).
-
-| presence before (hls entries) | now | after |
-|---|---|---|
-| none | 10:00:00 | [09:59:00–10:00:00] |
-| [09:59:00–10:00:00] | 10:01:00 | [09:59:00–10:01:00] |
-| [09:59:00–10:01:00] | 10:03:30 | [09:59:00–10:03:30] (gap 150 s) |
-| [09:59:00–10:03:30] | 10:07:00 | [09:59:00–10:03:30], [10:06:00–10:07:00] (gap 210 s) |
-| [09:59:00–10:07:00] | 10:05:00 | unchanged (late beacon) |
-
-`deriveAttendance` (`lib/domain/attendance.ts:7-31`) then works unchanged. A class 10:00–11:00 with the 75 % threshold (`liveThresholdPct`, 03 §4.7): presence [09:59–10:41] and [10:44–11:00] gives 2,460 + 960 = 3,420 s, 95 %, present; [10:00–10:30] gives 1,800 s, 50 %, absent. Focus time uses `acceptFocusBeacon` (`lib/domain/ranges.ts:48-59`): at most real time plus 5 s and 120 s per beacon.
-
-**Delay a viewer sees** (to be measured, §17): egress encoding about 1 s (unmeasured) + one 2 s segment + upload about 1 s + the player starting 3 target durations behind the live edge (hls.js default `liveSyncDurationCount` 3 × 2 s = 6 s) ≈ **10 s**. With 4 s segments it would be about 1 + 4 + 1 + 12 = 18 s at half the reads (§12.2). The note puts plain HLS at 10–30 s.
-
 ### 10.5 Places in a series
 
 M20b §10.4, unchanged: `lib/domain/series.ts`. Here it is run for 50,000 students (§12.1, §15.4).
@@ -614,19 +466,15 @@ M20b §10.4, unchanged: `lib/domain/series.ts`. Here it is run for 50,000 studen
 | 10,001 data rows | error row 0: "The file has more than 10,000 rows. Split it into smaller files." |
 | `email,phone` / `a@x.com,98…` | ok, with `unused: ['phone']` |
 
-`beaconSecFor(watching)`: 60 s up to 10,000 people watching, 120 s above (the playback answer carries it, and `gapSec` is 2.5 times it). Vectors: 1 → 60; 10,000 → 60; 10,001 → 120.
 
 ## 11. Security, privacy and abuse
 
 - **Scoping.** Every new collection is tenant-owned. Every function checks the run (`offeringAccess`, `roomAccess`) and, for batch staff, `can(viewer, permission, { batchId })`; lists use `scopeFilter`. A scoped person creating a batch is refused (FORBIDDEN). The file route now finds lessons by key but only inside the viewer's workspace (M19's key prefix check stays), and only allows a run the viewer reaches.
-- **Broadcast access.** The live playlist link is issued per viewer by M22's function, after the enrolment check, and expires (VID-03); the watermark names the viewer (VID-04). A student a host removed (`removed`, `lib/models/live-session.ts:47-54`) gets no playback and no stage. In a broadcast class the room admits only hosts and people on stage: a join by anyone else is removed by the webhook (§8.5), so a token kept from before cannot fill the room.
-- **Recording consent.** Broadcast classes are always recorded; the stage invitation and the stage bar say "Everyone watching can hear you, and the class is recorded." Whether this needs a line in the privacy notice is M26's DPDP work (LCH-04).
-- **Rate limits** (`lib/rate-limit.ts`): `hand` 10 a minute per person; `question` 1 per 30 s per person, and 20 per person per class (a count on `livequestions`); `invite-ws` (M19) counts new people invited; `beacon` stays 120 per 10 minutes per person (a broadcast sends 10); `stage-poll` 20 a minute per person for `myStage`.
+- **Rate limits** (`lib/rate-limit.ts`): `invite-ws` (M19) counts new people invited.
 - **Spam through invites.** An invitation names a workspace a stranger chose; M19's `invite-ws` limit (Institute 10,000 a day) caps it, and the superadmin sees invite counts (M19 console).
-- **Personal data.** A CSV's rows live only in the job payloads (removed with completed jobs, `removeOnComplete`) and in up to 200 failure lines, kept on the invite document, which is deleted 90 days after it is made (TTL `expiresAt`, §5.4). Phone numbers are never taken from a CSV: an account's phone is its owner's (M19 §5.4). Questions are deleted after 90 days (TTL).
-- **Forged beacons.** A script can keep a student "present" without watching, exactly as an open tab can today; presence never grows faster than real time, needs an active enrolment and a live broadcast, and a teacher can mark attendance by hand (audited, `live/actions.ts` `markAttendance`).
+- **Personal data.** A CSV's rows live only in the job payloads (removed with completed jobs, `removeOnComplete`) and in up to 200 failure lines, kept on the invite document, which is deleted 90 days after it is made (TTL `expiresAt`, §5.4). Phone numbers are never taken from a CSV: an account's phone is its owner's (M19 §5.4).
 - **Stop link.** The reminder stop token is `sealData({ mid: membershipId, purpose: 'reminders' })` with no expiry (the RFC 8058 one-click link must keep working); it changes only that one membership's `reminderEmails`, never signs anyone in, and shows only the workspace's name.
-- **Secrets.** None new. The egress gets the bucket's key in the request, as recording does (`lib/integrations/live.ts:184-198`).
+- **Secrets.** None new.
 
 ## 12. Performance and cost
 
@@ -638,38 +486,11 @@ M20b §10.4, unchanged: `lib/domain/series.ts`. Here it is run for 50,000 studen
 | People tab, any size | 1 page of enrolments + 1 `$in` of 25 memberships + 1 count; search: 1 text search (≤ 200) + 1 `$in` on enrolments |
 | Copy lessons | 2 run reads + 1 lesson read (≤ 300) + 1 insert, 1 update, 1 audit (transaction) |
 | File request | 1 lesson `find` on a key index (≤ 50) + the reach check, as today |
-| Broadcast beacon | 1 session read (by id) + 1 enrolment `exists` + 1 attendance read and 1 write |
-| Host's "watching now" | 1 count on `{ sessionId, lastSeenAt }`, at most every 30 s |
-| A series' results, teacher | 1 page of `seriesresults` on `{ seriesId, rank, _id }` + 25 memberships |
 
 Load bar unchanged (02 §15.2): 300 requests a second with p95 under 800 ms, now with a 20,000-student batch in the load database (§15.4).
 
-### 12.2 Cost per 1,000-viewer hour of broadcast
-
-One class, 1,000 viewers, one hour, 2 s segments, 480p at 0.66 Mbit/s:
-
-| Line | Arithmetic | $ |
-|---|---|---|
-| Segment reads | 3,600 s ÷ 2 s = 1,800 per viewer × 1,000 = 1.8 M | |
-| Live playlist reads | about one per segment: 1.8 M | |
-| R2 Class B | 3.6 M × $0.36 per million (`video-live-and-hosting-cost.md` §1) | 1.30 |
-| Egress encoder | one 4 vCPU CPU-Optimized node, $84 a month (note §4), busy 100 hours a month (the note's assumption, §6) | 0.84 |
-| R2 Class A writes | 1,800 segments + 1,800 live and 1,800 full playlist uploads = 5,400 × $4.50 per million | 0.02 |
-| LiveKit room | teacher, up to 4 on stage, the egress: about 6 connections | ≈ 0.01 |
-| Egress (data out of R2) | free | 0 |
-| **Total** | | **≈ 2.17**, $0.0022 per viewer-hour |
-
-Against the same 1,000 viewers on the room (note §3): $4.00 at 360p, $8.00 at 720p; LiveKit Cloud Scale $44; Cloudflare Stream Live $60; 100ms $72. At 10,000 viewers: reads $12.96 + encoder $0.84 + writes $0.02 = $13.82, $0.0014 per viewer-hour. The room is cheaper below about 320 viewers (0.87 + 0.0013 N = 0.004 N), so between 150 and 320 students broadcast is chosen for capacity and order, not cost. With 4 s segments the reads halve ($0.65) at about 18 s of delay instead of 10 (§10.4). The encoder line is the note's unverified sizing; LiveKit says a RoomComposite uses 2–6 CPUs; T7 measures it.
-
-The MP4 recording costs storage only: 0.30 GB per class-hour × $0.015 per GB-month = $0.0045 a month ($0.0056 from 2027 at $0.0185); it comes from the same encode, so it adds no encoder. The segments (another 0.30 GB) live one day. A learner's data: 0.30 GB an hour, Rs 2.1 at Rs 6.95 per GB (note §1).
-
 ### 12.3 Capacity
 
-- **Encoders:** one egress instance per concurrent broadcast (LiveKit: one room per instance, at least 4 CPUs and 4 GB). Ten concurrent broadcasts need ten instances; the platform's live dashboard (M26, LCH-07) shows them. When none is free the start job retries and the host sees "Starting the broadcast…" then the failure banner (§7.3).
-- **R2 bandwidth:** 100 Gbps per account by default ÷ 0.66 Mbit/s ≈ 150,000 concurrent viewers across the platform before R2 throttles; raising it is a request to Cloudflare (R2 limits page).
-- **R2 write rate:** each playlist key is written every 2 s, under R2's one write per second per key.
-- **Playback links:** each viewer asks for 300 segment links every 10 minutes: 10,000 viewers make 17 requests a second, each signing 300 links with M22's `presignMany` in about 0.6 ms (M22 §2.3, measured), about 0.01 of a core in all.
-- **Beacons:** 10,000 viewers at 60 s = 167 requests a second; 50,000 at 120 s = 417. Each is one session read, one `exists` and one write; T14's k6 run measures it beside the page load.
 - **Notices:** in-app rows for reminder kinds (`live.soon`, `test.open`) expire after 7 days instead of 90 (`notify` takes the keep time from the kind): a 50,000-student batch with a daily class writes 100,000 reminder rows a day; at 7 days that is 0.7 M rows instead of 9 M.
 - **E-mail:** at most one reminder e-mail per learner per batch per day with something on it: a batch with a daily class costs 30 × $0.10 ÷ 1,000 = $0.003 per learner-month (SES, note §5), against the model's $0.0004 for 4 e-mails (02 §15.3). The stop link lowers it.
 - **Worker:** a 10,000-row invite is 20 jobs of 500; a 50,000-student finalize is 50 transactions of 1,000; a series of 50 tests for 50,000 learners streams 2.5 M counted attempts once per results release.
@@ -677,57 +498,47 @@ The MP4 recording costs storage only: 0.30 GB per class-hour × $0.015 per GB-mo
 ## 13. Migration and rollout
 
 - **Existing data.** Runs made before M23 have no dates: they show "No dates" and behave as `running` with no end. University runs (M24) are unaffected; `batches` stays off for Individual. Recordings stay MP4. No document is rewritten.
-- **Indexes.** `npm run db:indexes` builds the new indexes, including the three lesson key indexes over existing lessons (one entry per lesson file; built online). Run it before the web deploy (03 §8.5). The run's unique index changes shape (§5.1), and `scripts/sync-indexes.ts` never drops an index: T1 adds `scripts/migrate-run-index.ts`, which drops the old unique index and builds the partial one, refuses to run when two runs would break the new one, and is run once per environment before T4 ships (recorded in `PROGRESS.md`).
+- **Indexes.** `npm run db:indexes` builds the new ones over what exists, online. It runs on the server before the web starts, as in every deploy (03 §8.5).
 - **Deletes.** From T5 every lesson file deletion goes through the release job; an object kept by mistake costs storage only, while an object deleted by mistake loses a lesson, so the delay errs toward keeping.
-- **Order of release.** T1–T3 (models, rules, large runs) can ship alone and change nothing visible. T4–T6 and T11 (batches, copy, invites, screens) ship together. T7–T8 and T12 (broadcast) ship once Egress runs in production (`LIVEKIT_EGRESS=on`) and T7's measurements are recorded. T9–T10 and T13 last.
-- **Switching back.** Batches: the superadmin turns `batches` off for a workspace (its runs stay, M20). Broadcast: setting `BROADCAST_FROM` to 50,000 in `lib/schemas/live.ts` and deploying makes every class a room again; a class already broadcasting ends normally. Reminders: the scheduler and delayed jobs can be removed by reverting T10; nothing else reads them.
+- **Order of release.** One release. T5 releases files through the worker before copying exists, so no copy can lose a file.
+- **Switching back.** The superadmin turns `batches` off for a workspace: its runs stay (M20). Reminders: reverting T9 stops them; nothing else reads their marks.
 
 ## 14. Tasks
 
 Database → backend → frontend → tests. One commit per task on `main`. Before T1, read 02 §6–§7, 03 §2–§4, 04-UX, M19 §5–§6 and §10, and the M20–M22 files for the names this file assumes (§19 Q9–Q11).
 
-| # | Task | Files | Done when | Commit |
-|---|---|---|---|---|
-| T1 | Models and schemas | `lib/models/{offering,lesson,enrollment,live-session,attendance,notification}.ts`, M19's `lib/models/membership.ts`; new `lib/models/{run-invite,live-question}.ts`; `lib/schemas/{runs,live,content,jobs,uploads,structure}.ts`; `scripts/sync-indexes.ts` list | §5 exactly; `npm run db:indexes` creates every index; the model-list test (M19) passes | `M23(models): batch dates, invites, broadcast and questions` |
-| T2 | Pure rules | `lib/domain/{runs,live,reminders}.ts`, `lib/domain/attendance.ts` (`extendPresence`), `lib/domain/uploads.ts` (`familyOf`, `toDelete`), `lib/domain/csv.ts` (`parseInviteCsv`), each with its test | every vector of §10 passes | `M23(domain): batch phases, presence from the player` |
-| T3 | Large runs | `lib/data/enrolment.ts` (new: `assertRoom`, `enrol`), `lib/data/{classroom,live,assessments,results,notify}.ts`, `app/(app)/courses/actions.ts`, `app/(app)/courses/[offeringId]/{live,assessments}/actions.ts`, `worker/jobs/{compute,mail}.ts`, `lib/queue.ts` (`queueRunNotice`), M19's `platformSetModules` | §8.2 and §8.7 `runNotice`, `finalizeLiveSession`; a 20,000-student run's People, Live and Overview open under 800 ms p95 locally | `M23(scale): page every roster and fan out notices in the worker` |
-| T4 | Batches server | `lib/data/runs.ts`, `app/(app)/batches/actions.ts`, `lib/auth/access.ts` (`scopeFilter` for batches) | §8.1; scope rules of §6 | `M23(batches): create, date and scope batches` |
-| T5 | Shared files and copying | `lib/data/content.ts` (`releaseLessonFiles`), `app/(app)/courses/[offeringId]/content/actions.ts` (`copyLessons`, five delete sites), `app/api/files/[...key]/route.ts`, `worker/jobs/media.ts` (or M22's packaging job), `worker/jobs/compute.ts` (`releaseFiles`) | §8.3, §8.4, §10.2 | `M23(copy): copy a batch's lessons and share their files safely` |
-| T6 | Invites and joining | `app/(app)/courses/[offeringId]/people/actions.ts`, `worker/jobs/compute.ts` (`runInvite`), M20's join action, `lib/domain/email-templates.ts` ("added to batch"), `public/samples/invite-students.csv` | §8.4a; a 10,000-row file finishes in the worker with the right counts | `M23(invites): invite thousands into a batch by file, list or link` |
-| T7 | Live adapter | `lib/integrations/live.ts`, `lib/integrations/live.test.ts` | step 1: the five checks of §9.1 run on local LiveKit and RustFS and recorded in `PROGRESS.md` with the CPU measured; then `startBroadcast`, the `broadcast` webhook event, topic `stage` | `M23(egress): broadcast a room as HLS to the bucket` |
-| T8 | Broadcast server | `lib/data/broadcast.ts`, `app/(room)/actions.ts`, `app/(app)/courses/[offeringId]/live/actions.ts`, `app/api/webhooks/live/route.ts`, `app/api/beacon/route.ts`, `lib/data/live.ts`, `lib/data/recordings.ts`, `worker/jobs/compute.ts` (`startBroadcast` op) | §8.5, §8.6; a 200-student class broadcasts locally | `M23(broadcast): stage, questions and attendance for broadcast viewers` |
-| T9 | Tests and series for a batch; two languages | `lib/auth/access.ts` (`batchIds` in `assessmentAccess`), `lib/data/{assessments,series,test-people}.ts`, `worker/jobs/compute.ts` (`seriesSummary` at 50,000), `lib/models/assessment.ts` (`second`), `lib/data/papers.ts` | a test given to a batch is taken by its students alone; places for 50,000 in one run | `M23(tests): give a test or a series to a batch, in two languages` |
-| T10 | Reminders | `worker/jobs/compute.ts` (`liveReminder`, `testReminder`, `reminderDigest`), `worker/index.ts`, `lib/queue.ts`, the schedule and publish actions, `lib/integrations/mail.ts` (`headers`), `lib/schemas/jobs.ts` (`MailSend.headers`), `lib/domain/email-templates.ts`, `app/(auth)/r/[token]/{page.tsx,actions.ts}` | §8.7, §10.6; Mailpit shows one e-mail per batch on a day with items, none on an empty day | `M23(reminders): remind learners of classes and tests` |
-| T11 | Batch screens | `app/(app)/batches/page.tsx`, the run's Overview, Content and People pages, `components/app-nav.tsx` (menu item by module) | §7.1–§7.2, 04-UX checks pass | `M23(screens): batches, copy, invites and join link` |
-| T12 | Live screens | `components/broadcast-view.tsx` (new), `components/live-room.tsx` (Hands, Questions, broadcast status), the room page, the Live tab labels | §7.3 on a phone and a laptop | `M23(live): watch, raise a hand and ask in a broadcast` |
-| T13 | Tests, language and profile screens | **Who takes it** (M20b), the batch's Tests tab, the question's modal, the runner's switch, M19's profile section | J8, J10, §7.5 | `M23(tests-screens): batches on a test, and a second language` |
-| T14 | End-to-end and load | `tests/e2e/{batches,broadcast,series}.spec.ts`, `tests/e2e/ux.spec.ts` (M23's pages), `tests/load/{broadcast-beacon,big-batch}.js`, `scripts/seed-load.ts` | §15 green; numbers in `PROGRESS.md` | `M23(tests): journeys and load for institutes` |
-| T15 | Documents | `docs/02-ARCHITECTURE.md` (§11 jobs, §12.3, §17 ADR-31 detail), `docs/03-ENGINEERING.md` (§4.4 purpose, §4.5 jobs, §4.6 kinds, §4.8 CSV, §5.3 limits, §5.5 audit, §6.4 `broadcast-view`), `docs/PROGRESS.md` | every contract changed here is written there | `M23(docs): record the institute contracts` |
-
-Notes:
-
-- **T3** goes first among the backend tasks because T6 and T8 rely on runs above 1,000. If M21 already lifted the cap for sold runs, keep only what it did not do and say so in `PROGRESS.md`.
-- **T1** also adds `scripts/migrate-run-index.ts` (§13) and `deletePrefix` needs nothing new installed.
-- **T5:** M22 replaces `transcodeLesson` with `packageLesson`, whose step 8 writes `stream` with `Lesson.updateOne({ _id, fileKey }, …)` and whose failure handler does the same (M22 §8). Both become `Lesson.updateMany({ fileKey }, …)` and expire `content:<offeringId>` for each run touched, so a copy made while its video is being packaged becomes ready with it. M22's `deleteLesson` queues `media/deletePackage` at once; from T5 that goes through `releaseFiles`, which queues `deletePackage` only for a family no lesson holds.
-- **T7** is the only task that may change a vendor call. If the checks show the egress cannot write keys under one prefix, or reports segment results differently, change the adapter's interface and this file, not the callers.
-- **T8:** the start of a broadcast must not block `startSession`; the egress starts from the job after the first host joins (a RoomComposite needs an open room, `lib/integrations/live.ts:181-182`).
-- **T11–T13:** each modal and panel uses the one modal and side panel of 03 §6 (UX-33); M20's `ux.spec.ts` gets the new pages added to its list.
+| # | Task | Main files |
+|---|---|---|
+| T0 | Documents: D34, INS-04 to M23b, the list above | `docs/` |
+| T1 | Rules as pure functions with hand-worked cases: a batch's phase, joining, its limit, which files may go, reminder times, the day's items; `rankAll` | `lib/domain/{runs,reminders}.ts` (new), `uploads.ts`, `results.ts` |
+| T2 | Data: a run's `startsOn` and `endsOn`; `runinvites`; a question's `second`; `reminderEmails`; the "already reminded" marks; the indexes | `lib/models/**`, `lib/schemas/**` |
+| T3 | Large runs: `enrol`; lists read page by page; notices to a whole run sent by the worker; the limits | `lib/data/enrolment.ts` (new), `classroom.ts`, `assessments.ts`, `results.ts`, `completion.ts`, `orders.ts`, `checkout.ts`, `join.ts`, `courses/actions.ts`, `worker/jobs/**` |
+| T4 | Batches: create, edit, list; a person limited to batches; **Sell this batch** | `lib/data/runs.ts`, `app/(app)/batches/actions.ts` (new), `lib/auth/access.ts`, `lib/data/people.ts`, `people/actions.ts`, `selling/actions.ts` |
+| T5 | Shared files, then **Copy from another batch** | `content/actions.ts`, `lib/data/content.ts`, `app/api/files/[...key]/route.ts`, `worker/jobs/compute.ts` |
+| T6 | Adding thousands: rows in groups of 500 through the worker, progress, the rows that failed; the join link after the end | `people/actions.ts`, `lib/data/invitations.ts`, `worker/jobs/**` |
+| T7 | A test or a series for batches; places for 50,000 | `lib/auth/access.ts`, `lib/data/{assessments,series,members,test-people}.ts`, `tests/actions.ts`, `tests/series/actions.ts`, `worker/jobs/{compute,series-summary,taken-out}.ts` |
+| T8 | Two languages, server side: the bank, the paper, the edge service, results and the student app's API | `lib/models/assessment.ts`, `lib/data/{questions,papers}.ts`, `lib/schemas/sitting.ts`, `edge/**` |
+| T9 | Reminders and the stop link | `worker/**`, `lib/integrations/mail.ts`, `lib/domain/email-templates.ts`, `app/(auth)/r/[token]/` (new) |
+| T10 | **Mock-ups**, approved by the owner before T11: Batches and its forms, a batch's Overview, Copy lessons, adding thousands with progress, batches in **Who takes it**, a question in two languages and the student's switch, reminder settings; phone, tablet, laptop | — |
+| T11 | Batch screens | `app/(app)/batches/page.tsx` (new), the run's Overview, Content, People and Selling pages, `components/app-nav.tsx` |
+| T12 | Test and language screens | `components/who-takes-dialog.tsx`, `question-dialog.tsx`, `assessment-runner.tsx`, `app/(attempt)/take/take.tsx`, results pages |
+| T13 | Reminder settings in Profile, and the stop page | `app/(app)/profile/`, `app/(auth)/r/[token]/page.tsx` |
+| T14 | Browser journeys and the load test | `tests/e2e/batches.spec.ts`, `tests/load/big-batch.js` (new), `scripts/seed-load.ts` |
 
 ## 15. Tests
 
 ### 15.1 Unit (Vitest, beside the code)
 
-Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and `toDelete`, `deliveryFor`, `extendPresence` with `deriveAttendance`, `reminderAt`, `dayItems`, `parseInviteCsv`, `beaconSecFor`. The adapter's `startBroadcast` request shape and `parseWebhook` for a segmented egress, against a mocked SDK (`lib/integrations/live.test.ts`).
+Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and `toDelete`, `reminderAt`, `dayItems`, `parseInviteCsv`.
 
 ### 15.2 Integration (Vitest, MongoDB, Redis; adapters mocked)
 
-- **Isolation (M19 rule):** every new DAL function (`listRuns`, `getRunFacts`, `getLatestInvite`, `getBroadcastPlayback`, `myStage`, `listQuestions`, `watchingNow`, the series readers) called by a member of workspace A never returns a record of workspace B with the same course codes, e-mails and batch names; the file route refuses a key of B.
+- **Isolation (M19 rule):** every new DAL function (`listRuns`, `getRunFacts`, `getLatestInvite`, the series readers) called by a member of workspace A never returns a record of workspace B with the same course codes, e-mails and batch names; the file route refuses a key of B.
 - **Batches:** create with a scoped membership → FORBIDDEN; dates out of order → VALIDATION; scoped Support lists only their batches' people and resets only them.
 - **Copy:** 84 lessons copied with the same keys; the target's limits enforced; deleting the source lesson leaves the object (release job run with the copy present) and the copy's student downloads it through `/api/files`; deleting both copies deletes the family after the job.
 - **Media:** a copy made with `transcode: 'pending'` becomes ready when the job finishes.
 - **Invites:** a 1,200-row file makes 3 jobs; counts add up; an ended batch, a full batch and the `invite-ws` limit refuse; a repeat of the same file adds nobody (`already`).
 - **Large runs:** with 20,000 enrolments, `listRoster` reads 25 rows; `tellStudents` no longer reads the roster in the action; finalize writes 20,000 rows in 20 transactions and, interrupted after 7, resumes without counting engagement twice.
-- **Broadcast:** `startSession` with 151 students sets `broadcast`; a non-stage participant's join is removed; `bringOnStage` beyond 4 → CONFLICT; questions over 20 → CONFLICT; a beacon from a non-enrolled user → 404; 3 beacons a minute apart extend one presence entry; a 4-minute gap opens a second; finalize marks present at 75 %.
 - **Tests for a batch:** given to batch B, its students may take it and those of another batch may not; leaving the batch before starting ends it; a series for two batches ranks both together.
 - **Two languages:** the paper carries both, the key is one, and the marks are the same whichever was read; a question without a second text shows its first.
 - **Reminders:** a class moved after scheduling replaces its reminder job; the digest sends one e-mail per learner per batch with items and none to a learner whose `reminderEmails` is false; the stop token turns it off and on.
@@ -735,14 +546,12 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 ### 15.3 End to end (Playwright)
 
 - `batches.spec.ts`: J1, J2, J3 (a 50-row file and its failure panel), J4 with a second browser, J5.
-- `broadcast.spec.ts`: with `BROADCAST_FROM` lowered by the e2e seed to 2 students, a teacher starts a class, a student's player starts (fake media), raises a hand, is brought on stage, speaks, is sent back; a question reaches the teacher; after the end the recording plays. Requires LiveKit with Egress in CI (03 §7.6); where Egress is absent the spec skips with a message, and the manual checklist covers it.
 - `series.spec.ts`: J8 and J10.
-- `ux.spec.ts` (M20): `/batches`, the batch's People and Results tabs, each M23 modal opened at 1366×768 and 360×800.
+- `ux.spec.ts` (M20): `/batches`, the batch's People tab, each M23 modal opened at 1366×768 and 360×800.
 
 ### 15.4 Load (k6)
 
 - `tests/load/big-batch.js`: one run of 20,000 students in the load database (`seed-load.ts --batch 20000`); teachers open People (search and paging), Live and Overview at 20 requests a second beside `pages.js` at 300: p95 under 800 ms, errors under 0.5 %.
-- `tests/load/broadcast-beacon.js`: 10,000 virtual viewers sending a broadcast beacon every 60 s (167 a second) for 10 minutes beside `pages.js`: same bar; record the database's write latency.
 
 ## 16. Acceptance criteria
 
@@ -755,15 +564,10 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 | AC-M23-05 | A copied lesson's video, notes and thumbnail open for a student of the copy and not for a student of neither | integration on `/api/files` |
 | AC-M23-06 | A 10,000-row CSV is checked in the action (row errors, all or nothing) and processed in the worker with correct counts and up to 200 failure lines | integration; manual J3 |
 | AC-M23-07 | A run holds up to 50,000 students (1,000 with engagement, projects, evaluation or outcomes on); People, Live, Overview and the attendance sheet page; no action reads a whole roster | integration; `big-batch.js` |
-| AC-M23-08 | A class of a batch over 150 active students starts as a broadcast; viewers watch through M22's player within 30 s of the teacher joining; the delay is under 15 s | manual stopwatch; e2e |
-| AC-M23-09 | A viewer with a raised hand can be brought on stage (at most 4), is heard in the broadcast, and is sent back | e2e `broadcast` |
-| AC-M23-10 | A viewer's written question reaches the hosts' Questions list; limits hold | integration; e2e |
-| AC-M23-11 | Broadcast viewers get attendance from beacons and the 75 % rule; the sheet and counts are live | integration; manual |
-| AC-M23-12 | A broadcast class ends with its MP4 recording on the class page, as any recorded class; its segments are gone from the bucket a day later | manual; integration (`cleanBroadcast`) |
 | AC-M23-13 | A test and a series given to a batch are taken by its students alone, and places for a batch of 50,000 equal M20b §10.4 | integration; e2e `series` |
 | AC-M23-14 | Reminders: in-app 15 minutes before a class and when a test opens; one morning e-mail per learner per batch on days with items; the stop link works without signing in | integration; Mailpit |
-| AC-M23-15 | Every M23 screen follows 04-UX: details read-only with Edit; New and Edit in modals of at most 8 fields that do not scroll at 1366×768; rows open side panels; controls as §7 (dropdowns, date pickers, checkboxes, drop area; no pill chooses anything); one main button named by its action; main content and button visible without scrolling at 1366×768 and 360×800 | `ux.spec.ts`; checklist step 12 |
-| AC-M23-16 | The load bar holds with a 20,000-student batch and 10,000 broadcast viewers' beacons | k6 output in `PROGRESS.md` |
+| AC-M23-15 | Every M23 screen follows 04-UX: details read-only with Edit; New and Edit in modals of at most 8 fields that do not scroll at 1366×768; rows open side panels; controls as §7 (dropdowns, date pickers, checkboxes, drop area; no pill chooses anything); one main button named by its action; main content and button visible without scrolling at 1366×768 and 360×800 | `ux.spec.ts`; checklist step 8 |
+| AC-M23-16 | The load bar holds with a 20,000-student batch | k6 output in `PROGRESS.md` |
 | AC-M23-17 | Isolation: no M23 function returns another workspace's record | `npm run test:integration` |
 
 ## 17. Validation checklist
@@ -776,28 +580,19 @@ A person signs off each step in `PROGRESS.md`.
 4. Invite a CSV of 1,000 test addresses (`example.com`) with three broken rows: see the row errors; fix, upload; watch the progress; open the failure panel; read one invitation and one "added" e-mail in Mailpit.
 5. Open the join link in a private window, sign up and join; turn the link off and try again; make a new link and check the old one fails.
 6. Give a Support person two batches; sign in as them; they see only those batches' people and can send a reset link only to them.
-7. Seed a batch above 150 students; start a class; time from **Start class** to a phone's player showing the teacher (target under 30 s) and the delay with a stopwatch on screen (target under 15 s; write both down).
-8. On a phone on mobile data, watch 10 minutes; note the data used against 0.30 GB an hour; check the watermark and that the page warns nothing breaks when the tab sleeps and wakes.
-9. Raise a hand, get brought on stage, speak; confirm others hear it in the broadcast; send back; ask three questions, see them answered.
-10. End the class; check attendance: a viewer who watched 50 of 60 minutes is present, one who watched 20 is absent; play the recording.
-11. Give a three-test series to a batch, release results; compare the places with a hand calculation by M20b §10.4. Read one test in Hindi, then in English.
-12. **UX (04-UX):** on every M23 screen at 1366×768 and on a 360×800 phone: details are text with **Edit** (UX-01, UX-02); New batch, Edit batch, Copy lessons, Invite students and Add students are modals that do not scroll (UX-04, UX-05); rows open side panels (UX-12); dates use date pickers, courses and batches use dropdowns, the copy option and reminder settings are checkboxes, the CSV is a drop area, and no pill is clickable (UX-15, UX-16); one main button per screen named by its action (UX-25); the main content and button show without scrolling (UX-21); dropping a student offers Undo (UX-27); empty states say what to do (UX-28).
-13. Check Mailpit on a day with a class: one "Today in <batch>" e-mail; click the stop link signed out; no e-mail the next day; in-app reminders still arrive.
-14. Read the k6 results and T7's egress CPU figure in `PROGRESS.md`.
+7. Give a three-test series to a batch, release results; compare the places with a hand calculation by M20b §10.4. Read one test in Hindi, then in English.
+8. **UX (04-UX):** on every M23 screen at 1366×768 and on a 360×800 phone: details are text with **Edit** (UX-01, UX-02); New batch, Edit batch, Copy lessons, Invite students and Add students are modals that do not scroll (UX-04, UX-05); rows open side panels (UX-12); dates use date pickers, courses and batches use dropdowns, the copy option and reminder settings are checkboxes, the CSV is a drop area, and no pill is clickable (UX-15, UX-16); one main button per screen named by its action (UX-25); the main content and button show without scrolling (UX-21); dropping a student offers Undo (UX-27); empty states say what to do (UX-28).
+9. Check Mailpit on a day with a class: one "Today in <batch>" e-mail; click the stop link signed out; no e-mail the next day; in-app reminders still arrive.
+10. Read the k6 results in `PROGRESS.md`.
 
 ## 18. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Egress capacity: a RoomComposite takes 2–6 CPUs and one instance per broadcast; many institutes at 7 PM | Size egress hosts from T7's measurement; the start job retries and the host is told; the superadmin sees failed starts; LCH-07 shows the cost per workspace |
-| An egress fails mid-class | Up to five restarts under new prefixes; players ask for a fresh source after 20 s of no segments; the earlier attempts' playlists stay as recordings |
-| The delay is longer than 15 s on real networks | 2 s segments; measured in step 7; M22's player may lower `liveSyncDurationCount` to 2 if stalls stay rare |
-| M22's links need a web request per playlist refresh | Named in §19 Q9 before T8 starts; 10,000 viewers would be 5,000 requests a second |
 | A file deleted while another batch uses it | Reference check in the job, after a delay, on indexed keys; integration tests; deletes err toward keeping |
 | Whole-roster reads left somewhere | §8.2's list from a code search of `Enrollment.distinct` and `MAX_ENROLLMENTS`; the 1,000 limit stays where module readers need it; `big-batch.js` |
 | Reminder e-mail cost and spam complaints in big batches | One per batch per day; one-click stop; List-Unsubscribe headers; in-app reminders free |
 | Notification rows grow with big batches | 7-day life for reminder kinds |
-| Recording people on stage without consent | The stage invitation says so; privacy notice in M26 |
 | A course sells the wrong batch, or one that ended | `sellBatch` accepts only an open batch of the listing's course; checkout refuses an ended or full one; join links refuse sold batches (§8.1, §8.4a) |
 | Two meanings of "batch" in code | New code says "run"; §19 Q7 renames the university model in M24 |
 
@@ -809,14 +604,10 @@ A person signs off each step in `PROGRESS.md`.
 | Q2 | Should a learner lose access some time after a batch ends ("validity", common in coaching)? | @owner | No by default: records and results stay the learner's, and ending access needs published terms (payments note §5). If institutes ask, add "Access ends N days after the batch ends" per batch as a Could | Nothing; M23 keeps access |
 | Q3 | Is 50,000 students per batch enough, and should a bulk invite file be 10,000 rows (M19's `invite-ws` gives an Institute 10,000 new invitations a day)? | @owner | Yes to both; a larger group is split into batches; the superadmin may raise `invite-ws` for one workspace | Nothing |
 | Q4 | **WhatsApp reminders** through the workspace's own account (INS-06 Should): build the adapter now or wait? | @owner | Wait. It needs per-workspace credentials stored encrypted (today every secret is an environment variable, 03 §5.6), Meta onboarding per workspace (a pasted token or becoming a Meta Tech Provider for embedded sign-up), approved utility templates, and learners' phone numbers with their opt-in (accounts' phones are optional, M19 §5.4). E-mail and in-app are built | INS-06's WhatsApp half, recorded as not built |
-| Q5 | Add a second broadcast rendition (720p for laptops or 240p for weak phones)? | @owner, @dev | No at launch: each rendition is another egress (2–6 CPUs). Revisit with T7's CPU figure and learners' complaints | Nothing |
-| Q6 | May a teacher force a broadcast for a class under 150, or a room above it? | @owner | No: automatic keeps the choice out of teachers' hands (R3); `BROADCAST_FROM` is one constant | Nothing |
 | Q7 | Two meanings of "batch": the university intake (`lib/models/batch.ts`) and the institute's batch (a run) | @dev (M24) | Rename the university model to `Intake` in M24 (collection `intakes`, `Membership.batchId` → `intakeId`, `listBatchesForSelect` → `listIntakesForSelect`). `Membership.scope.batchIds` (M19) keeps run ids. M23's new code says "run" everywhere except the module key, the permission key and screen words | Nothing in M23 |
 | Q8 | Copy a batch's **tests** with its lessons, dates moved by the gap between start dates? | @owner | Yes, as a Could after M23: it makes re-running a test series one step | Nothing |
-| Q9 | **M22** plays a lesson through `GET /api/video/[lessonId]/[playlist]`, re-checking access with a sealed ticket each time the media playlist is read (M22 §8). A live playlist read through that route every 2 s would be 5,000 web requests a second for 10,000 viewers. How does a broadcast viewer reach `<prefix>/live.m3u8` and its segments? | @dev (M22, M23) | Read from R2 directly, with links issued in batches: one presigned link to `live.m3u8` valid for the class's length plus 30 minutes (R2 allows 1 s to 7 days, reusable), and, because the playlist names segments relatively and a relative name loses a link's signature, the player's loader asks `getBroadcastPlayback` for links to the next 300 numbered segment names (10 minutes at 2 s) before it needs them: 10,000 viewers make about 17 requests a second instead of 5,000. Issued per viewer after the enrolment check, with M22's watermark and device limit. A link shared during the class works until it expires; the watermark names its owner. To verify in T8 step 1: segment names follow `filenameSuffix: INDEX`. M22's `getPlayback` already authorizes by the lesson's run, so copied lessons play | T8, T12 |
 | Q10 | Which modes count as a series' tests? | @dev | Settled in M20b §10.4: `written_test`, `coding_test`, `lab_test` | — |
 | Q11 | A course with several open batches: should the course page let a buyer choose one (M21 sells one run per listing, `listings.offeringId`, and leaves "more than one run sold per course" to M23)? | @owner | Not now: `sellBatch` (§8.1) moves the course page to the next batch in one click. A choice at checkout adds a field to M21's checkout, order and refund; build it when an institute sells two batches of one course at once | Nothing in M23 |
-| Q12 | How do institutes that **sell nothing** through the platform pay for live broadcast, storage and e-mail (research report, open questions)? | @owner | Do not block M23. Show each workspace's cost first (LCH-07, M26), then set a per-active-learner price for workspaces whose sales do not cover it | Nothing in M23 |
 
 
 

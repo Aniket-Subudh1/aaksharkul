@@ -32,7 +32,8 @@ Built in this order (01 §11, decision D11). Each depends on the ones before it.
 | M20d | `milestones/M20d-runner.md` | Learners' code compiled and run by our own service on Cloudflare, which sleeps when nobody runs code, in six languages; Judge0 gone. Independent of M20b and M20c | Done (27 Dec 2026); live that day. The owner's walk of its §17 is open |
 | M21 | `milestones/M21-store.md` | Pages for courses, tests and series, and the marketplace; checkout with the platform as seller; invoices, coupons, refunds, earnings, payouts, reviews, certificates, legal pages, reports and takedown | In progress: started 27 Dec 2026 |
 | M22 | `milestones/M22-video.md` | Adaptive streaming from R2, expiring links, the watermark, the device limit | In progress: started 28 Dec 2026 |
-| M23 | `milestones/M23-institutes.md` | Batches with dates, bulk invites, large live classes by broadcast, a series for a batch, reminders | Not started |
+| M23 | `milestones/M23-institutes.md` | Batches with dates, an earlier batch's lessons in a new one, thousands of students from a file, a test or a series for a batch, two languages, reminders | In progress: started 28 Dec 2026 |
+| M23b | `milestones/M23b-broadcast.md` | A live class for thousands, broadcast as video. Independent of M24 and later; begun when a school wants to pay for live classes (D34) | Not started |
 | M24 | `milestones/M24-university.md` | Structure, internal marks and outcomes as modules with a short setup; 11 POs; 80/20 attainment; the attendance rule as a setting; APAAR; exports | Not started |
 | M25 | `milestones/M25-sites.md` | The paid add-on: the workspace's own domain, the site builder publishing to R2, our name removed | Not started |
 | M26 | `milestones/M26-launch.md` | Isolation and load on the real servers; backups and monitoring; DPDP duties before 13 May 2027; the UX audit; published commitments | Not started |

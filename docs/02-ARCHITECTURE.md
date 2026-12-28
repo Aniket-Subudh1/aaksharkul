@@ -13,7 +13,7 @@ A section marked with a milestone (for example "M19") describes a design that mi
         ┌────────────────────────┐        ┌──────────────────────┐        ┌──────────────────────┐
         │ Cloudflare: DNS, TLS,  │        │ Cloudflare R2        │◄───────│ LiveKit (self-hosted) │
         │ CDN, firewall          │        │ files, video (HLS),  │ egress │ live classes,         │
-        └──────────┬─────────────┘        │ backups, sites (M25) │ (M23)  │ meetings              │
+        └──────────┬─────────────┘        │ backups, sites (M25) │ (M23b) │ meetings              │
                    ▼                      └──────────▲───────────┘        └──────────┬────────────┘
         ┌────────────────────────┐   presign         │                               │ webhooks
         │ web: Next.js 16.4      │───────────────────┘                               │
@@ -44,7 +44,7 @@ One web application and one worker, from one repository, on flat-priced servers 
 | Cloudflare R2 (any S3-compatible store; RustFS locally) | Uploaded files, video, recordings, certificates and invoices, copies of the database (M19b, M26), packed test papers and sealed answer sheets (M20c), published sites (M25) | Provider-managed; **no egress charge** | Durable |
 | Cloudflare CDN | Scripts, styles, fonts, the live room's background-blur engine and pages that are the same for everyone (M19b, §6.5) | Provider-managed; **traffic is not charged** | A cache: everything in it can be made again |
 | Edge service (M20c) | `edge/`: one Cloudflare Worker, a Durable Object for each sitting and each test, one queue (§12.5) | Provider-managed, paid per use | A sitting's answers until they are marked, and 30 days after |
-| LiveKit, self-hosted | Live classes and meetings in the browser, a paid extra (D27); egress to recordings and, from M23, to HLS broadcasts | More nodes; a room lives on one node | Ephemeral |
+| LiveKit, self-hosted | Live classes and meetings in the browser, a paid extra (D27); egress to recordings and, from M23b, to HLS broadcasts | More nodes; a room lives on one node | Ephemeral |
 | Code runner of our own (M20d) | `runner/`: one Cloudflare Worker and containers holding a sandbox and the tools of six languages, asleep when idle (§12.6). Compiles and runs learners' code (`lab` module) | Provider-managed, paid per second of use | None |
 | SMTP relay | Outbound e-mail | Provider | — |
 | Payment gateway (M21) | Checkout, payment confirmation, refunds | Provider | — |
@@ -523,7 +523,7 @@ Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and si
 
 - **A paid extra (D27).** `live` is off until the superadmin turns it on; its servers are paid from its price and are not in the base cost of §15.
 - **Interactive classes and meetings** run on self-hosted LiveKit (SFU). Attendance comes from who was present, through signed webhooks (`finalizeLiveSession`). Recordings are RoomComposite egress to MP4 on R2.
-- **Large one-to-many classes (M23, INS-04)** are broadcast: LiveKit egress writes HLS to R2 and viewers watch it like a recorded video, while the teacher and anyone brought on to speak stay in the room. LiveKit's published benchmark is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only (`video-live-and-hosting-cost.md` §3). The egress reserves 2 to 6 cores a class; a small relay that copies the teacher's stream into HLS without encoding it again may replace it, decided by a trial in M23.
+- **Large one-to-many classes (M23b, INS-04; not built)** are broadcast: LiveKit egress writes HLS to R2 and viewers watch it like a recorded video, while the teacher and anyone brought on to speak stay in the room. LiveKit's published benchmark is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only (`video-live-and-hosting-cost.md` §3). The egress reserves 2 to 6 cores a class; a small relay that copies the teacher's stream into HLS without encoding it again may replace it, decided by a trial, M23b's first task.
 
 ### 12.4 Sites (M25)
 
@@ -557,7 +557,7 @@ Only the adapter imports the vendor's SDK or calls its URL (AGENTS.md law 8). If
 | Object storage | `storage.ts` | `@aws-sdk/client-s3` and the presigner; R2 in production, RustFS locally | first build |
 | E-mail | `mail.ts` | `nodemailer` over SMTP | first build |
 | Push to the student app | `push.ts` | Expo's push service over `fetch`; the platform holds no Firebase credential | first build |
-| Live classes | `live.ts` | `livekit-server-sdk` against self-hosted LiveKit; egress to MP4, and to HLS from M23 | first build |
+| Live classes | `live.ts` | `livekit-server-sdk` against self-hosted LiveKit; egress to MP4, and to HLS from M23b | first build |
 | Code runner | `code-runner.ts` | Our service in `runner/` over `fetch`, one request a program (until M20d: Judge0) | first build; M20d |
 | GitHub | `github.ts` | `octokit`: an App installation and OAuth for linking an account | first build |
 | AI | `ai.ts` | `openai`, structured output; suggestions only, a person always confirms | first build |
@@ -690,7 +690,7 @@ Numbers are kept from the first build so that older references stay true. A deci
 | ADR-28 | **On the main site the active workspace lives in the session and links carry `?w=<slug>`** (M19). Amended 17 Dec 2026 by ADR-35: students come through their workspace's address, which names it by host | People who teach in several workspaces switch from the menu (D14). Every route and link keeps its path; the static shared shell stays one per route (§6.2). The research's worry about a session-held workspace (two tabs, Slack's lesson) is met by the tab guards in §8.4 and by "My learning" reading across workspaces | A path prefix `/w/<slug>/…` (every route and link changes, and the cross-workspace pages still need an escape); one account per workspace |
 | ADR-29 | **The platform is the seller; an append-only ledger in paise; manual payouts behind the payment adapter** (M21) | D12, D13: automatic splitting is closed below Rs 40 lakh of turnover; the ledger makes every rupee traceable | Pooling learners' money for teachers (unlicensed aggregation); auto-split from day one |
 | ADR-30 | **Video as an HLS ladder (240p–480p, 720p by choice) on R2, reached by expiring links to R2's own address** (M22, D33) | Adapts to weak connections (W9) and makes casual downloading harder (D15), at R2's read price | Managed video services (about 270 times the delivery cost at scale); one MP4 per quality; pieces cached behind our own domain (from an Airtel line through Marseille, 164 ms against 7 ms) |
-| ADR-31 | **Large live classes broadcast as HLS from R2 through LiveKit egress** (M23). Amended 17 Dec 2026: live is a paid extra (D27), and a relay that copies the stream may replace the egress | SFU capacity is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only | Everyone on the SFU; a paid streaming service |
+| ADR-31 | **Large live classes broadcast as HLS from R2 through LiveKit egress** (M23b; not built). Amended 17 Dec 2026: live is a paid extra (D27), and a relay that copies the stream may replace the egress | SFU capacity is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only | Everyone on the SFU; a paid streaming service |
 | ADR-32 | **Free deterrents before DRM** (D15, M22) | DRM costs about $100 a month and still cannot stop screen recording; expiring links, streaming segments, a watermark and a device limit are free and trace leaks | DRM at launch |
 | ADR-33 | **E-mail and in-app notices by default; WhatsApp only through a workspace's own account** | E-mail is almost free; a marketing WhatsApp per learner would cost more than all infrastructure (§15.3) | Platform-paid SMS or WhatsApp |
 | ADR-34 | **Workspace sites as static pages rendered from React templates and published to R2** (D14, M25) | Cheap to serve; no per-site server | A server-rendered page per site; customers' own code on our domain |

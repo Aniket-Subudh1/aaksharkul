@@ -33,7 +33,7 @@ Each request is quoted from the owner's messages of 16 Dec 2026 (R11 and R12: 17
 
 ## 3. Decisions
 
-Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec; D32: 27 Dec; D33: 28 Dec), in answer to the questions shown. Where he wrote his own answer it is quoted in full. A milestone that implements a decision cites its number.
+Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec; D32: 27 Dec; D33 and D34: 28 Dec), in answer to the questions shown. Where he wrote his own answer it is quoted in full. A milestone that implements a decision cites its number.
 
 | # | Question | Decision | What it means |
 |---|---|---|---|
@@ -70,6 +70,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec; D32: 27 Dec;
 | D31 | Who runs a learner's code? | A code runner of our own "where it can use cloudflare architecture to execute the code", "very very and real cheap"; "the system design should be top notch research about it , so it would cost us pennies to run it" (19 Dec 2026) | Learners' code is compiled and run by a small service of ours on Cloudflare: an open-source sandbox in containers that are paid for by the second, sleep when nobody runs code and open in number with the load. Judge0 goes. A trial on Cloudflare decides first (M20d) |
 | D32 | How do the app's pages reach a visitor? | "everything loads so slow"; of three ways shown with their measurements he chose "Go direct now" (27 Dec 2026) | Straight to our server. Behind Cloudflare's free plan a click from his Airtel line went through France and took about 0.5 s; straight to the server in Mumbai it takes 0.06 s. Cloudflare stays where it earns its place: the tests' edge service, on an address of its own, and R2. The shield in front of the app, and a test started while our server is down, are given up knowingly. This replaces EDG-01 and sets EDG-02's CDN aside until traffic asks for it |
 | D33 | How does a lesson's video reach a student, and who chooses its limits? | The plan of M22, approved on 28 Dec 2026; "Workspace owner, free" and "2 devices" of the choices shown | Straight from R2's own address, by links that expire. From his Airtel line that address answers from Kolkata in 7 ms, and an address of ours at Cloudflare from Marseille in 164 ms, so D29's caching of video at the edge waits until R2's reads cost about $1,000 a month. 720p is off until a workspace's Owner or Admin turns it on, free for now. Two devices play at once unless the workspace says otherwise, from 1 to 5. Lesson progress is saved by our server a quarter as often, not by the edge service |
+| D34 | What does the institute milestone hold, and what do its schools pay? | Three choices shown on 28 Dec 2026; he took the recommended one each time: "Later, on its own", "Keep 100, you raise it", "Sell one batch at a time" | Very large live classes (INS-04) leave M23 for a step of their own, M23b, begun when a school wants to pay for live classes; until then a batch in a workspace with live classes holds 1,000. The 100 students added by hand for free (D22) hold for institutes too, and the superadmin raises the number for one workspace. A course page sells one batch at a time and moves to another in one click; a buyer does not choose a batch |
 
 ## 4. Who it is for, and what the research says each needs
 
@@ -162,7 +163,7 @@ A module is a group of features that can be given to a workspace (R5). With a mo
 | `core` | The workspace | People and groups, roles, the brand, settings, notices, notifications, the activity log | always | always | always | yes; split from `courses` in M20 |
 | `courses` | Courses | Courses, lessons (video, PDF, link), students in a course, join links, announcements, questions under a lesson, the course checklist | on, or off with "Only tests" | on | on | yes; reshaped in M20 |
 | `assessments` | Quizzes and assignments | Quizzes, assignments, the question bank, grading with a simple score | on | on | on | yes |
-| `live` | Live classes | Live classes, meetings, attendance from who was present, recordings; broadcast for large classes | on request (paid) | on request (paid) | on request (paid) | yes; a paid extra from M20 (D27); broadcast in M23 |
+| `live` | Live classes | Live classes, meetings, attendance from who was present, recordings; broadcast for large classes later | on request (paid) | on request (paid) | on request (paid) | yes; a paid extra from M20 (D27); broadcast in M23b |
 | `tests` | Tests | Tests for chosen people, groups or anyone with a link; the shared question bank; test series; scorecards and test certificates | on, or off with "Only courses" | on | on | yes; reshaped in M20b |
 | `store` | Selling | Price, a page for each course, test or series, checkout, coupons, own-link tracking, earnings, reviews, course certificates | on | on | off | M21 |
 | `batches` | Batches | A course run for a group of students, with dates; bulk invites; a series given to a batch | off | on | on | M23 |
@@ -394,7 +395,8 @@ Built in this order (D11). Each milestone has its own file in `milestones/`.
 | M20d | **The code runner** | Learners' code compiled and run by our own service on Cloudflare, which costs nothing while nobody runs code; Judge0 gone. Independent of M20b and M20c |
 | M21 | **Store and marketplace** | Pages for courses, tests and series, and the marketplace; checkout with the platform as seller; orders and invoices; coupons and own-link tracking; refunds; earnings and payouts; reviews; course certificates; the legal pages; reports and takedown |
 | M22 | **Video delivery and protection** | Adaptive streaming from R2; expiring links; the moving watermark; a limit on simultaneous sign-ins |
-| M23 | **Institutes** | Batches with dates; bulk invites; large live classes by broadcast; a series for a batch; questions in two languages |
+| M23 | **Institutes** | Batches with dates; an earlier batch's lessons in a new one; thousands of students from a file; a test or a series for a batch; questions in two languages; reminders |
+| M23b | **Large live classes** | A class for thousands, broadcast as video; begun when a school wants to pay for live classes (D34) |
 | M24 | **University pack** | Structure, internal marks and outcomes as modules with a short setup; programme outcomes configurable (11 by default); 80/20 attainment; the attendance rule as a setting; the APAAR id; exports that assume no format |
 | M25 | **Own domain and site builder** | The paid add-on: the workspace's own domain, template pages published to R2, our name removed |
 | M26 | **Hardening and launch** | Load and isolation proved on the real servers; backups and monitoring; DPDP duties in place before 13 May 2027; support and payout commitments published |
@@ -575,8 +577,8 @@ One line per requirement; the milestone file holds the detail and the acceptance
 |---|---|---|
 | INS-01 | Batches: a run of a course for a group, with start and end dates, its own teachers and students | Must |
 | INS-02 | A new batch can copy the modules and lessons of another batch of the same course (files are shared, not copied) | Must |
-| INS-03 | Bulk invites from a CSV file, and a join link per batch | Must |
-| INS-04 | Live classes for large audiences: the class is broadcast as streaming video; a learner can be brought on to speak | Must |
+| INS-03 | Up to 10,000 students added to a batch from one file, and a join link per batch | Must |
+| INS-04 | Live classes for large audiences: the class is broadcast as streaming video; a learner can be brought on to speak. A step of its own, M23b (D34) | Must |
 | INS-05 | A test series (TST-07) given to a batch, with ranks across a batch of 50,000 | Must |
 | INS-06 | Live and test reminders by e-mail and in the app; WhatsApp only through the workspace's own account | Should |
 | INS-07 | A question in two languages, with a switch for the student | Should |
