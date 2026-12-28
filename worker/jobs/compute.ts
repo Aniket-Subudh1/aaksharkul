@@ -33,6 +33,7 @@ import { plainText } from '@/lib/domain/rich-text';
 import { roundHalfUp } from '@/lib/domain/round';
 import { similarPairs } from '@/lib/domain/similarity';
 import { assessmentPath } from '@/lib/domain/test-links';
+import { filesToDelete } from '@/lib/domain/uploads';
 import { ladderNow } from '@/lib/domain/video';
 import { draftQuestions } from '@/lib/integrations/ai';
 import { closeRoom, muteMicrophone, roomPeople, setRights, tell } from '@/lib/integrations/live';
@@ -91,6 +92,7 @@ import {
   MakeTestFileJob,
   PackageSweepJob,
   ProctorRetentionJob,
+  ReleaseFilesJob,
   MoveRecordsJob,
   ActivityDayJob,
   PackPaperJob,
@@ -1003,6 +1005,17 @@ async function packageSweep(): Promise<void> {
   }
 }
 
+// `compute/releaseFiles` (M23, INS-02): of the files a lesson let go, those that no lesson of the workspace holds any
+// more. A video's pieces go by `media/deletePackage`, which asks the same.
+async function releaseFiles({ keys }: ReleaseFilesJob): Promise<void> {
+  const held = await Promise.all([
+    Lesson.distinct('fileKey', { fileKey: { $in: keys } }),
+    Lesson.distinct('thumbKey', { thumbKey: { $in: keys } }),
+    Lesson.distinct('attachments.key', { 'attachments.key': { $in: keys } }),
+  ]);
+  await deleteObjects(filesToDelete(keys, held.flat()));
+}
+
 // M19: the scheduled sweeps run once per active workspace; a scheduler's own run (no workspace) adds those jobs.
 const SWEEPS: ReadonlySet<ComputeName> = new Set([
   'liveSweep',
@@ -1117,6 +1130,7 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
     return packageSweep();
   }
   if (job.name === 'expireTags') return expireTags(ExpireTagsJob.parse(job.data).tags);
+  if (job.name === 'releaseFiles') return releaseFiles(ReleaseFilesJob.parse(job.data));
   LiveSweepJob.parse(job.data);
   return liveSweep(new Date());
 }

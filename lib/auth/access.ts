@@ -102,6 +102,20 @@ export const scopeFilter = cache(async (viewer: Viewer, permission: Permission):
   return or.length > 0 ? { $or: or } : null;
 });
 
+// The runs the viewer teaches or assists in, and those that any of these permissions reaches, as a filter on runs; `{}`
+// for every run of the workspace.
+export async function runsOf(viewer: Viewer, permissions: readonly Permission[]) {
+  const filters = await Promise.all(permissions.map((permission) => scopeFilter(viewer, permission)));
+  if (filters.some((filter) => filter && !filter.$or)) return {};
+  return {
+    $or: [
+      { facultyIds: viewer.staffId },
+      { assistantIds: viewer.staffId },
+      ...filters.flatMap((filter) => filter?.$or ?? []),
+    ],
+  };
+}
+
 // The departments a permission reaches: null for the whole workspace, otherwise the scope's (none without it).
 export const scopeDepartments = cache(async (viewer: Viewer, permission: Permission): Promise<string[] | null> => {
   if (!viewer.permissions.has(permission)) return [];

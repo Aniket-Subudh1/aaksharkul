@@ -39,6 +39,7 @@ import type {
   PushJob,
   PushSend,
   PackPaperJob,
+  ReleaseFilesJob,
   RemarkJob,
   SeriesSummaryJob,
   StoreFulfilJob,
@@ -119,6 +120,7 @@ type ComputeData =
   | CourseCompletionJob
   | PackageSweepJob
   | ExpireTagsJob
+  | ReleaseFilesJob
   | StoreFulfilJob
   | StoreSweepJob
   | StoreInvoiceJob
@@ -235,6 +237,14 @@ export function computeQueue(): ComputeQueue {
     },
   });
   return globalForQueue.compute;
+}
+
+// M23 (INS-02): the files a lesson let go, ten minutes later. Batches share files, so only those that no lesson holds by
+// then are deleted, and a copy being made from the lesson as it let them go holds them by then.
+export async function queueRelease(keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  const jobId = `release-${fileUuid(keys[0])}-${Date.now()}`;
+  await computeQueue().add('releaseFiles', { keys }, { jobId, delay: 10 * 60_000 });
 }
 
 // Finalize a class once it has ended. A failed job keeps its id and BullMQ ignores a new job with that id, so a

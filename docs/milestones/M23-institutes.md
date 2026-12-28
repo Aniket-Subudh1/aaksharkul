@@ -234,7 +234,7 @@ Without `batches`, a course keeps its one open run (M20); invites and reminders 
 | Edit a batch's name and dates | `requireKeeper`: `batches.manage` within scope, or leading the run (its teacher, or `courses.manage` within scope) |
 | Create a course, add people to the workspace, change its groups | M19's and M20's permissions, **unscoped** (`requireWhole`) |
 | Change a batch's teachers | `courses.manage` within scope (M19 §6.4) |
-| Copy lessons into a batch | teaching or assisting the target run, or `courses.manage` within scope; and reaching the source run (teach, assist or oversee) |
+| Copy lessons into a batch | teaching or assisting the target run, or `courses.manage` within scope; and reading the source run's lessons as staff (teach, run, assist or oversee) |
 | Invite, join link, add students from another batch | `batches.manage` within scope, or teaching the run; the source run must be reachable |
 | Give a test or a series to a batch | `tests.manage`, or its maker, for a batch within reach; results as M20b §6 |
 | Choose which batch the course page sells | `store.manage`, unscoped, by someone who leads the batch (M21's `sellableFor`) |
@@ -353,16 +353,20 @@ The free limit (D34), the lock, the refund before a sold place is taken away and
 
 ### 8.3 Copying lessons — `app/(app)/courses/[offeringId]/content/actions.ts`, `lib/data/content.ts`
 
-`copyLessons` — `can: 'member'`; input `{ offeringId, fromOfferingId, publish: z.stringbool() }`.
+`copyLessons` — `can: 'member'`, modules `courses` and `batches`; input `{ offeringId, fromOfferingId, publish }`.
 
-1. `requireInstructor(viewer, offeringId)` or `can(viewer, 'courses.manage', { batchId: offeringId })`; `offeringAccess(viewer, fromOfferingId)` must not throw and be `teach`, `assist` or `oversee`. Both runs must have the same `courseId` and differ (VALIDATION "Choose another batch of this course.").
-2. Read the source's modules and lessons (≤ 40 and ≤ 300) and the target's counts; refuse past the limits (J2 messages).
-3. In one transaction: `$push` the copied modules (new `_id`s, `order` after the target's last); `insertMany` the lessons with new `_id`s, the new `moduleId`s, `order` kept, every file field copied **as the same key** (`fileKey`, `fileName`, `contentType`, `size`, `durationSec`, `frameKey`, `thumbKey`, `attachments`, and M22's `stream`, or `lowKey` and `transcode` before M22's T12), `published` = `publish`, `publishedAt` = now when published. A quiz step (M20: lesson `kind: 'quiz'` with `assessmentId`, unique per workspace) gets a new draft copy of its quiz (questions, sections and settings; no attempts, links or results) and an unpublished step pointing to it, whatever the checkbox says (a published quiz step cannot be unpublished, M20); the message adds "3 quizzes were copied as drafts: publish them from their builder." Audit `content.copied` `{ from, modules, lessons, quizzes }`. M22's packages are found by `fileKey` (M22 §5.1), so a copied video plays its package with no work.
-4. `updateTag(cacheTags.content(offeringId))`; `refresh()`.
+1. `requireInstructor(viewer, offeringId)`; `offeringAccess(viewer, fromOfferingId)` anything but `learn`; both of one course and not the same run (VALIDATION on `fromOfferingId`: "Choose another batch of this course.").
+2. Everything else is one transaction on both runs, so two copies at once come one after the other. It reads the source's modules and its lessons, without those the platform hid after a report (M21, STO-21), which a copy would bring back. Refused beside the dropdown: "That batch has no lessons yet.", and past the limits "This would make 312 lessons. A batch holds 300. Remove some first.", "This would make 44 modules. A batch holds 40.", "This would make 201 assessments. A batch holds 200."
+3. The modules go after the target's last, under new ids. A new batch's own "Module 1", the only one and with nothing in it, gives way to them.
+4. The lessons get new ids and their new modules, keep their order, and hold every file **by the same key**, a video's package with it (`stream`; found by `fileKey`, M22 §5.1). `published` is `publish`. A free preview is not copied: it is chosen again for the batch that is sold.
+5. A quiz step gets a draft of its own with the quiz's questions and settings and nothing of who took it, open as long as a new one, and stays a draft whatever `publish` says: a published quiz step cannot be unpublished (M20). Marking put right after the quiz was taken (M20b) is not copied, as the questions are; its titles come back in `corrected`, to be checked before they are published.
+6. Audit `content.copied` `{ from, modules, lessons, quizzes, published }`; `updateTag(cacheTags.content(offeringId))`; `refresh()`.
 
-Output `{ modules, lessons }`. Runs in under a second (one insert of at most 300 small documents), so it stays in the request (03 §2.3 S7).
+Output `{ modules, lessons, quizzes, corrected }`; `lessons` counts the quizzes too. It stays in the request (03 §2.3 S7): one insert of at most 300 small documents, and one more for each quiz.
 
-**Files are shared, not copied.** Every place that deleted a lesson's objects at once calls `releaseLessonFiles(keys)` instead (`lib/data/content.ts`), which adds `compute/releaseFiles` `{ workspaceId, keys }` with a 10-minute delay and job id `release-<workspaceId>-<first key's uuid>-<ms>`. The job (§8.7) deletes only keys that no lesson holds then. Callers: `replaceLessonFile` (`content/actions.ts:325`), `setLessonThumb` (`:334`), `clearLessonThumb` (`:344`), `removeLessonNote` (`:372`), `deleteLesson` (`:422-425`). Why delayed: a copy that read a lesson before its deletion committed may commit its own reference afterwards; ten minutes is far longer than any copy (§10.2).
+`listCopySources(offeringId)` (`lib/data/content.ts`): the course's other batches whose lessons the viewer reads and that have any, `{ id, title, startsOn, lessons }`, the latest to start first, at most 100.
+
+**Files are shared, not copied.** The five actions that deleted a lesson's files at once (`replaceLessonFile`, `setLessonThumb`, `clearLessonThumb`, `removeLessonNote`, `deleteLesson`) call `queueRelease(keys)` (`lib/queue.ts`): `compute/releaseFiles` ten minutes later, which deletes only what no lesson holds then (§10.2). Why delayed: a copy that read a lesson before its deletion committed may commit its own reference afterwards; ten minutes is far longer than any copy.
 
 ### 8.4a Invites and joining — `app/(app)/courses/[offeringId]/people/actions.ts`, `lib/domain/csv.ts`
 
@@ -376,9 +380,9 @@ Output `{ modules, lessons }`. Runs in under a second (one insert of at most 300
 
 The CSV and the list post inside the action as today's imports do (`next.config.ts` 2 MB; 03 §4.8); 10,000 rows of `email,name` are about 450 KB. Parsing and checking 10,000 rows is pure and takes well under a second; every write runs in the worker.
 
-### 8.4 The file route — `app/api/files/[...key]/route.ts:74-95`
+### 8.4 The file route — `app/api/files/[...key]/route.ts`
 
-For `lesson-video`, `lesson-doc` and `lesson-thumb`, find the lessons that hold the key in the workspace (`Lesson.find({ $or: match }, { offeringId, published, fileKey, fileName, attachments }).limit(50)`, on the new indexes), not the one run named in the key. Allow staff of any of their runs (`reach(viewer, { _id: { $in: runIds } })`), or a student enrolled in a run whose copy is published. The file name comes from the lesson that allowed it. The key's workspace must be the viewer's (M19). The 302 and `Cache-Control` are unchanged.
+A lesson's file is authorized by the lessons that hold it, in the viewer's workspace, not by the run its key names (`lessonWith`): for whoever teaches, assists in, runs or oversees any of their runs; for a student of a run that is not a draft, where such a lesson is published and, but for its picture, the access they paid for still runs. Every lesson that holds a file names it alike, so the name comes from any of them. Each look is on an index: a frame is found by its video's key (`videoKeysOf`), and a PDF first as a lesson's file, then as a note, because MongoDB uses neither index when asked for both at once. The key's workspace must be the viewer's (M19). The 302 and `Cache-Control` are unchanged.
 
 ### 8.7 Jobs — `lib/queue.ts`, `lib/schemas/jobs.ts`, `worker/jobs/compute.ts`, `worker/jobs/mail.ts`
 
@@ -389,7 +393,7 @@ For `lesson-video`, `lesson-doc` and `lesson-thumb`, find the lessons that hold 
 | `liveReminder` | compute | `{ workspaceId, sessionId, startMs }` | `remind-live-<ws>-<sessionId>-<startMs>` | delayed to `startMs − 15 min` when scheduled or moved; if the class is still `scheduled` at `startMs`, queue `runNotice` kind `live.soon` |
 | `testReminder` | compute | `{ workspaceId, assessmentId, opensMs }` | `remind-test-<ws>-<assessmentId>-<opensMs>` | delayed to `opensAt` when published or moved; if still published with that `opensAt`, `runNotice` kind `test.open` |
 | `reminderDigest` (scheduler, `0 7 * * *` IST, one job per workspace with `live` or `assessments` on) | compute | `{ workspaceId, day }` | `digest-<ws>-<day>` | finds the day's scheduled classes and tests opening or closing that day (indexes `{ offeringId, scheduledStart }`, `{ status, closesAt }`, plus `{ offeringId, opensAt }` added by §5) grouped by run; one `runNotice` per run with `email` |
-| `releaseFiles` | compute | `{ workspaceId, keys ≤ 20 }` | `release-<ws>-<uuid>-<ms>` | §10.2: deletes each key family no lesson holds; a video's packages through M22's `media/deletePackage` (M22 §8) |
+| `releaseFiles` | compute | `{ workspaceId, keys ≤ 20 }` | `release-<ws>-<uuid>-<ms>` | §10.2: deletes what no lesson of the workspace holds; a video's packages go by M22's `media/deletePackage`, which asks the same (M22 §8) |
 | `seriesSummary` (M20b, changed) | compute | as M20b | `series-<seriesId>` | reads the students of the batches it is given to; streams the counted attempts; writes 1,000 rows at a time, so 50,000 students stay inside one job's memory |
 
 `worker/index.ts` registers `reminderDigest`. The worker's wrapper skips a job whose module is off (02 §11). `notify()` (`lib/data/notify.ts:6`, `KEEP_MS` 90 days) keeps `live.soon` and `test.open` for 7 days (§12.3).
@@ -516,8 +520,8 @@ M20b §10.4, unchanged: `lib/domain/series.ts`. `rankAll` (`lib/domain/results.t
 |---|---|
 | Batches page | 1 count + 1 page of runs (`{ status, startsOn, _id }` or `{ courseId, startsOn, _id }`) + 1 `$group` of active enrolment counts for the 25 runs (`{ workspaceId, offeringId, status, _id }`) |
 | People tab, over 1,000 students | 1 page of enrolments, 1 `$in` of its memberships and 5 counts read from indexes alone; search: 1 text search (≤ 2,000) + 1 `$in` on enrolments |
-| Copy lessons | 2 run reads + 1 lesson read (≤ 300) + 1 insert, 1 update, 1 audit (transaction) |
-| File request | 1 lesson `find` on a key index (≤ 50) + the reach check, as today |
+| Copy lessons | 2 run reads + 1 lesson read (≤ 300) + 2 counts + 1 insert, 1 update, 1 audit, and 1 insert for each quiz (transaction) |
+| File request | 2 lesson reads on a key index (3 for a PDF) + the reach check; for a student 1 more |
 
 Load bar unchanged (02 §15.2): 300 requests a second with p95 under 800 ms, now with a 20,000-student batch in the load database (§15.4).
 
@@ -642,3 +646,4 @@ A person signs off each step in `PROGRESS.md`.
 | Q11 | A course with several open batches: should the course page let a buyer choose one (M21 sells one run per listing, `listings.offeringId`, and leaves "more than one run sold per course" to M23)? | @owner | Not now: `sellBatch` (§8.1) moves the course page to the next batch in one click. A choice at checkout adds a field to M21's checkout, order and refund; build it when an institute sells two batches of one course at once | Nothing in M23 |
 | Q13 | A second language for a section's title and passage: a comprehension question in Hindi needs its passage in Hindi | @owner | Yes, right after M23 if teachers write such tests. Until then a passage can hold both languages, one under the other | Nothing in M23 |
 | Q14 | Someone in one batch of a course opens its page while another batch is on sale: may they buy that one too? | @owner | Yes, as built: a student repeating the year buys the next batch. The other answer, refusing while any batch of theirs still runs, needs every batch to have a last day | Nothing |
+| Q15 | A lesson hidden after a report (M21, STO-21) is hidden in its own batch. Copies made of it before, with the same video or PDF, stay where they are. Should hiding one hide them all? | @owner | Yes: a report about a video is about the video. Hiding and showing would then go by the file, across the workspace | Nothing; copying already leaves a hidden lesson behind |

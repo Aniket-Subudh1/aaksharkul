@@ -37,6 +37,7 @@ export const JOB_NAMES = {
     'courseCompletion',
     'packageSweep',
     'expireTags',
+    'releaseFiles',
     'storeFulfil',
     'storeSweep',
     'storeInvoice',
@@ -127,6 +128,10 @@ export type PackageSweepJob = z.infer<typeof PackageSweepJob>;
 // reach of the machine that makes videos, so the worker there asks the one here.
 export const ExpireTagsJob = z.object({ tags: z.array(z.string().min(1).max(200)).min(1).max(100) });
 export type ExpireTagsJob = z.infer<typeof ExpireTagsJob>;
+
+// `compute/releaseFiles` (M23, INS-02): the files a lesson let go: its own, its frame, its picture and its notes.
+export const ReleaseFilesJob = z.object({ keys: z.array(fileKey).min(1).max(20) });
+export type ReleaseFilesJob = z.infer<typeof ReleaseFilesJob>;
 
 // `compute/finalizeLiveSession` and the hourly `compute/liveSweep` (M03): derived attendance for a class.
 export const FinalizeLiveJob = z.object({ sessionId: objectId });

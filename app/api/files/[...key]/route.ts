@@ -1,16 +1,16 @@
-import type { Types } from 'mongoose';
-import { accessEnded, enrolledOfferingIds, scopeFilter } from '@/lib/auth/access';
+import type { QueryFilter, Types } from 'mongoose';
+import { accessEnded, enrolledOfferingIds, runsOf } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import { getViewer, inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { isPayoutFile } from '@/lib/data/platform-store';
 import { db } from '@/lib/db';
 import { assessmentModule } from '@/lib/domain/modules';
-import { parseKey, sanitizeFileName, type KeyOwner } from '@/lib/domain/uploads';
+import { parseKey, sanitizeFileName, videoKeysOf, type KeyOwner } from '@/lib/domain/uploads';
 import { presignDownload } from '@/lib/integrations/storage';
 import { Course } from '@/lib/models/course';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Invoice } from '@/lib/models/invoice';
-import { Lesson } from '@/lib/models/lesson';
+import { Lesson, type LessonDoc } from '@/lib/models/lesson';
 import { LiveSession } from '@/lib/models/live-session';
 import { Assessment } from '@/lib/models/assessment';
 import { Membership } from '@/lib/models/membership';
@@ -21,20 +21,41 @@ import { withWorkspace } from '@/lib/tenancy';
 
 const missing = () => new Response(null, { status: 404 });
 
-// The offeringAccess rules for "some offering matching `filter`": staff who teach, assist in, run or oversee it, or a
-// student enrolled in it once it is no longer a draft. Route handlers answer 404 themselves instead of calling
-// notFound().
-async function reach(viewer: Viewer, filter: { _id: string } | { courseId: Types.ObjectId | string }) {
-  const scopes = await Promise.all([scopeFilter(viewer, 'courses.view'), scopeFilter(viewer, 'courses.manage')]);
-  if (scopes.some((scope) => scope && !scope.$or)) return 'staff';
-  const staff = [
-    { facultyIds: viewer.staffId },
-    { assistantIds: viewer.staffId },
-    ...scopes.flatMap((scope) => scope?.$or ?? []),
-  ];
-  if (await Offering.exists({ ...filter, $or: staff })) return 'staff';
+// The offeringAccess rules for "some run of these": staff who teach, assist in, run or oversee it, or a student enrolled
+// in it once it is no longer a draft. Route handlers answer 404 themselves instead of calling notFound().
+type Runs = { _id: Types.ObjectId | string | { $in: Types.ObjectId[] } } | { courseId: Types.ObjectId | string };
+
+async function works(viewer: Viewer, runs: Runs): Promise<boolean> {
+  const own = await runsOf(viewer, ['courses.view', 'courses.manage']);
+  return !own.$or || Boolean(await Offering.exists({ ...runs, ...own }));
+}
+
+async function studies(viewer: Viewer, runs: Runs): Promise<boolean> {
   const enrolled = await enrolledOfferingIds(viewer.id);
-  if (await Offering.exists({ $and: [filter, { _id: { $in: enrolled } }], status: { $ne: 'draft' } })) return 'student';
+  return Boolean(await Offering.exists({ $and: [runs, { _id: { $in: enrolled } }], status: { $ne: 'draft' } }));
+}
+
+async function reach(viewer: Viewer, runs: Runs) {
+  if (await works(viewer, runs)) return 'staff';
+  return (await studies(viewer, runs)) ? 'student' : null;
+}
+
+// M23 (INS-02): batches share their files, so a lesson's file is for whoever works in any run with a lesson that holds
+// it, and for a student of a run where such a lesson is published. The answer is a lesson that names the file; every
+// one that holds it names it alike. M21 (STO-16): a lesson's video and files close with the access a student paid for;
+// its picture stays (`closes`).
+async function lessonWith(viewer: Viewer, holds: QueryFilter<LessonDoc>, closes: boolean) {
+  const [lesson, runs] = await Promise.all([
+    Lesson.findOne(holds, { fileKey: 1, fileName: 1, attachments: 1 }).lean(),
+    Lesson.distinct('offeringId', holds),
+  ]);
+  if (!lesson) return null;
+  if (await works(viewer, { _id: { $in: runs } })) return lesson;
+  const enrolled = await enrolledOfferingIds(viewer.id);
+  for (const run of await Lesson.distinct('offeringId', { ...holds, published: true, offeringId: { $in: enrolled } })) {
+    if ((await studies(viewer, { _id: run })) && !(closes && (await accessEnded(viewer.id, String(run)))))
+      return lesson;
+  }
   return null;
 }
 
@@ -140,23 +161,17 @@ async function serve(viewer: Viewer, key: string, owner: KeyOwner): Promise<Resp
   if (owner.purpose === 'lesson-video' || owner.purpose === 'lesson-doc' || owner.purpose === 'lesson-thumb') {
     // M22 (VID-06): the video a teacher uploaded is served to no one, only the frame made from it, which shares its
     // prefix; it plays from its pieces (/api/video). A lesson's notes are lesson-doc uploads.
-    const match =
+    const holds: QueryFilter<LessonDoc> =
       owner.purpose === 'lesson-video'
-        ? [{ frameKey: key }]
+        ? { fileKey: { $in: videoKeysOf(key) }, frameKey: key }
         : owner.purpose === 'lesson-doc'
-          ? [{ fileKey: key }, { 'attachments.key': key }]
-          : [{ thumbKey: key }];
-    const lesson = await Lesson.findOne(
-      { offeringId: owner.contextId, $or: match },
-      { published: 1, fileKey: 1, fileName: 1, attachments: 1 },
-    ).lean();
+          ? // One or the other: asked for both at once, the database uses the index of neither.
+            (await Lesson.exists({ fileKey: key }))
+            ? { fileKey: key }
+            : { 'attachments.key': key }
+          : { thumbKey: key };
+    const lesson = await lessonWith(viewer, holds, owner.purpose !== 'lesson-thumb');
     if (!lesson) return missing();
-    const who = await reach(viewer, { _id: owner.contextId });
-    if (who === null || (who === 'student' && !lesson.published)) return missing();
-    // M21 (STO-16): a lesson's video and files close with the access a student paid for; its picture stays.
-    if (who === 'student' && owner.purpose !== 'lesson-thumb' && (await accessEnded(viewer.id, owner.contextId))) {
-      return missing();
-    }
     const name =
       // Lessons saved before M03b have no `attachments` (a lean read applies no default).
       (lesson.attachments ?? []).find((a) => a.key === key)?.fileName ??

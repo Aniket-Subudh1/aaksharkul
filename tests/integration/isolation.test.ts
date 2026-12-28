@@ -587,6 +587,10 @@ const TABLE: Record<string, Entry> = {
     a: (c) => content.getContent(id(c.A.offering)),
     b: (c) => content.getContent(id(c.B.offering)),
   },
+  'content.listCopySources': {
+    a: (c) => content.listCopySources(id(c.A.offering)),
+    b: (c) => content.listCopySources(id(c.B.offering)),
+  },
   'content.getLesson': {
     a: (c) => content.getLesson(id(c.A.offering), id(c.A.lesson)),
     b: async (c) => [

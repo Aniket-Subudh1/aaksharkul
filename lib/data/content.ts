@@ -11,14 +11,17 @@ import {
   contentAccess,
   enrolledOfferingIds,
   offeringFacts,
+  requireInstructor,
+  runsOf,
   type ContentAccess,
 } from '@/lib/auth/access';
-import { hasModule, viewerHas } from '@/lib/auth/modules';
+import { hasModule, requireModule, viewerHas } from '@/lib/auth/modules';
 import { requireViewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { watermarkOf } from '@/lib/data/video';
 import { db } from '@/lib/db';
 import { attendancePct } from '@/lib/domain/attendance';
+import { istDayKey } from '@/lib/domain/time';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Offering } from '@/lib/models/offering';
@@ -182,6 +185,38 @@ export const getContent = cache(async (offeringId: string): Promise<Content> => 
     modules: learn ? modules.filter((m) => m.lessons.length > 0) : modules,
   };
 });
+
+// `startsOn` is YYYY-MM-DD in India; null for a batch without a first day. `lessons` counts its quizzes too.
+export type CopySource = { id: string; title: string; startsOn: string | null; lessons: number };
+
+// The hundred batches of a course that started last are offered to copy from.
+const SOURCES = 100;
+
+// M23 (INS-02, J2): the other batches of a run's course that have lessons, for whoever may copy into the run: those
+// whose lessons the viewer reads, the latest to start first.
+export async function listCopySources(offeringId: string): Promise<CopySource[]> {
+  const viewer = await requireViewer('member');
+  await requireModule('batches');
+  await requireInstructor(viewer, offeringId);
+  const [run, own] = await Promise.all([offeringFacts(offeringId), runsOf(viewer, ['courses.view', 'courses.manage'])]);
+  if (!run) notFound();
+  const others = await Offering.find(
+    { courseId: run.courseId, _id: { $ne: run._id }, ...own },
+    { title: 1, startsOn: 1 },
+  )
+    .sort({ startsOn: -1, _id: -1 })
+    .limit(SOURCES)
+    .lean();
+  const counts = await Lesson.aggregate<{ _id: Types.ObjectId; n: number }>([
+    { $match: { offeringId: { $in: others.map((other) => other._id) } } },
+    { $group: { _id: '$offeringId', n: { $sum: 1 } } },
+  ]);
+  const countOf = new Map(counts.map((row) => [String(row._id), row.n]));
+  return others.flatMap(({ _id, title, startsOn }) => {
+    const lessons = countOf.get(String(_id)) ?? 0;
+    return lessons > 0 ? [{ id: String(_id), title, startsOn: startsOn ? istDayKey(startsOn) : null, lessons }] : [];
+  });
+}
 
 export type LessonDetail = {
   id: string;

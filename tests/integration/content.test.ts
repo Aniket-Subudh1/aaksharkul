@@ -45,7 +45,7 @@ import { Setting } from '@/lib/models/setting';
 import { TestFile } from '@/lib/models/test-file';
 import { Workspace } from '@/lib/models/workspace';
 import { XLSX_TYPE } from '@/lib/schemas/assessment';
-import { mailQueue, mediaQueue, redis } from '@/lib/queue';
+import { computeQueue, mailQueue, mediaQueue, redis } from '@/lib/queue';
 import {
   enroll,
   form,
@@ -58,12 +58,11 @@ import {
   TEST_WORKSPACE_ID,
 } from '../factories';
 
-const { presignUpload, presignDownload, deleteObjects } = vi.hoisted(() => ({
+const { presignUpload, presignDownload } = vi.hoisted(() => ({
   presignUpload: vi.fn(async (key: string) => `https://storage.test/put/${key}`),
   presignDownload: vi.fn(async (key: string) => `https://storage.test/get/${key}`),
-  deleteObjects: vi.fn(async (keys: string[]) => void keys),
 }));
-vi.mock('@/lib/integrations/storage', () => ({ presignUpload, presignDownload, deleteObjects }));
+vi.mock('@/lib/integrations/storage', () => ({ presignUpload, presignDownload }));
 
 const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
 const doc = (text: string) =>
@@ -79,7 +78,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await Promise.all([mailQueue().close(), mediaQueue().close()]);
+  await Promise.all([mailQueue().close(), mediaQueue().close(), computeQueue().close()]);
   await redis().quit();
 });
 
@@ -129,6 +128,12 @@ const get = (key: string) =>
   download(new Request(`http://localhost:3000/api/files/${key}`), { params: Promise.resolve({ key: key.split('/') }) });
 const send = (body: unknown) =>
   beacon(new Request('http://localhost:3000/api/beacon', { method: 'POST', body: JSON.stringify(body) }));
+// M23: the files a lesson let go wait ten minutes for the worker (copy-lessons.test.ts).
+const letGo = async () =>
+  (await computeQueue().getDelayed())
+    .filter((job) => job.name === 'releaseFiles')
+    .map((job) => ('keys' in job.data ? [job.data.keys, job.opts.delay] : []));
+const later = (...keys: unknown[]) => [keys, 10 * 60_000];
 const progressOf = (lessonId: Types.ObjectId, studentId: Types.ObjectId) =>
   LessonProgress.findOne({ lessonId, studentId }).lean();
 
@@ -373,10 +378,10 @@ describe('deleteLesson', () => {
     expect(await deleteLesson(ref(opened._id))).toMatchObject({ ok: false, code: 'CONFLICT' });
     expect(await deleteLesson(ref(draft._id))).toMatchObject({ ok: true });
     expect(await Lesson.exists({ _id: draft._id })).toBeNull();
-    expect(deleteObjects).toHaveBeenLastCalledWith([draft.fileKey]);
+    expect(await letGo()).toContainEqual(later(draft.fileKey));
     // Its pieces go later: whoever is watching one gets to the end of it.
-    const later = await mediaQueue().getDelayed();
-    expect(later.map((job) => [job.name, job.data.fileKey])).toContainEqual(['deletePackage', draft.fileKey]);
+    const unpack = await mediaQueue().getDelayed();
+    expect(unpack.map((job) => [job.name, job.data.fileKey])).toContainEqual(['deletePackage', draft.fileKey]);
     const full = await lesson(w, {
       published: false,
       frameKey: 'lesson-video/x/y/f-frame.jpg',
@@ -384,12 +389,9 @@ describe('deleteLesson', () => {
       attachments: [{ key: 'lesson-doc/x/y/n.pdf', fileName: 'n.pdf', size: 1 }],
     });
     expect(await deleteLesson(ref(full._id))).toMatchObject({ ok: true });
-    expect(deleteObjects).toHaveBeenLastCalledWith([
-      full.fileKey,
-      'lesson-video/x/y/f-frame.jpg',
-      'lesson-thumb/x/y/t.jpg',
-      'lesson-doc/x/y/n.pdf',
-    ]);
+    expect(await letGo()).toContainEqual(
+      later(full.fileKey, 'lesson-video/x/y/f-frame.jpg', 'lesson-thumb/x/y/t.jpg', 'lesson-doc/x/y/n.pdf'),
+    );
     expect(await AuditLog.findOne({ action: 'lesson.deleted', entityId: draft._id }).lean()).toMatchObject({
       before: { title: 'Lecture' },
     });
@@ -675,7 +677,7 @@ describe('lesson media (M03b)', () => {
       form({ offeringId: w.offeringId, lessonId: String(id), [field]: value });
 
     expect(await replaceLessonFile(ref(pdf._id, 'document[]', upload(w, 'lesson-doc')))).toMatchObject({ ok: true });
-    expect(deleteObjects).toHaveBeenLastCalledWith(['lesson-doc/a/b/old.pdf']);
+    expect(await letGo()).toContainEqual(later('lesson-doc/a/b/old.pdf'));
 
     const next = upload(w, 'lesson-video', { durationSec: 300 });
     expect(await replaceLessonFile(ref(video._id, 'video[]', next))).toMatchObject({ ok: true });
@@ -686,6 +688,7 @@ describe('lesson media (M03b)', () => {
     expect(saved?.stream).toEqual({ ladder: 'v1', status: 'pending', heights: [] });
     expect(saved?.frameKey ?? null).toBeNull();
     expect(await mediaQueue().getJob(`pack-${fileUuid(key)}-v1`)).toBeTruthy();
+    expect(await letGo()).toContainEqual(later(video.fileKey, 'lesson-video/a/b/old-frame.jpg'));
 
     await LessonProgress.create({
       lessonId: video._id,
@@ -719,8 +722,11 @@ describe('lesson media (M03b)', () => {
     const thumb = upload(w, 'lesson-thumb');
     expect(await setLessonThumb(form({ ...ref, 'thumb[]': thumb }))).toMatchObject({ ok: true });
     expect((await Lesson.findById(target._id).lean())?.thumbKey).toBe(JSON.parse(thumb).key);
+    const second = upload(w, 'lesson-thumb');
+    expect(await setLessonThumb(form({ ...ref, 'thumb[]': second }))).toMatchObject({ ok: true });
+    expect(await letGo()).toContainEqual(later(JSON.parse(thumb).key));
     expect(await clearLessonThumb(form(ref))).toMatchObject({ ok: true });
-    expect(deleteObjects).toHaveBeenLastCalledWith([JSON.parse(thumb).key]);
+    expect(await letGo()).toContainEqual(later(JSON.parse(second).key));
     expect((await Lesson.findById(target._id).lean())?.thumbKey ?? null).toBeNull();
 
     const three = [1, 2, 3].map(() => upload(w, 'lesson-doc'));
@@ -733,7 +739,7 @@ describe('lesson media (M03b)', () => {
     expect(saved?.attachments).toHaveLength(3);
     const first = saved?.attachments[0];
     expect(await removeLessonNote(form({ ...ref, noteId: String(first?._id) }))).toMatchObject({ ok: true });
-    expect(deleteObjects).toHaveBeenLastCalledWith([first?.key]);
+    expect(await letGo()).toContainEqual(later(first?.key));
     expect((await Lesson.findById(target._id).lean())?.attachments).toHaveLength(2);
   });
 

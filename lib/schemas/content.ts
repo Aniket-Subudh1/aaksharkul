@@ -33,6 +33,13 @@ export const ModuleRef = z.object({ offeringId: objectId, moduleId: objectId });
 export const CreateQuizStep = z.object({ offeringId: objectId, moduleId: objectId, title: courseTitle });
 export const SetModulePublished = z.object({ ...ModuleRef.shape, published: z.stringbool() });
 
+// M23 (INS-02): another batch's modules, lessons and quizzes, into this one.
+export const CopyLessons = z.object({
+  offeringId: objectId,
+  fromOfferingId: objectId,
+  publish: z.stringbool().default(false),
+});
+
 // A drag or a Move menu sends the whole new order; the action checks it is the same members (lib/domain/order.ts).
 const ids = (max: number) => z.array(objectId).min(1).max(max);
 export const ReorderModules = z.object({ offeringId: objectId, 'ids[]': ids(40) });

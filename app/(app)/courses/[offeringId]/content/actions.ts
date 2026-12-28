@@ -18,6 +18,7 @@ import { publishAssessmentRecord } from '@/lib/data/assessments';
 import { settleCompletion } from '@/lib/data/completion';
 import { addEngagement } from '@/lib/data/engagement';
 import { notify } from '@/lib/data/notify';
+import { recountMarks } from '@/lib/data/questions';
 import { getSettings } from '@/lib/data/settings';
 import { db, isDuplicateKey } from '@/lib/db';
 import { stepWindow } from '@/lib/domain/attempts';
@@ -27,13 +28,12 @@ import { parseKey, sanitizeFileName } from '@/lib/domain/uploads';
 import { ladderNow } from '@/lib/domain/video';
 import { AppError } from '@/lib/errors';
 import { formatDate } from '@/lib/format';
-import { deleteObjects } from '@/lib/integrations/storage';
 import { Assessment } from '@/lib/models/assessment';
 import { Lesson } from '@/lib/models/lesson';
 import { LessonProgress } from '@/lib/models/lesson-progress';
 import { LessonQuestion } from '@/lib/models/lesson-question';
 import { Offering } from '@/lib/models/offering';
-import { queueCourseCompletion, queuePackage, queuePackageCleanup } from '@/lib/queue';
+import { queueCourseCompletion, queuePackage, queuePackageCleanup, queueRelease } from '@/lib/queue';
 import { limit } from '@/lib/rate-limit';
 import {
   AnswerQuestion,
@@ -41,6 +41,7 @@ import {
   QUESTION_LIMITS,
   QuestionRef,
   AddLessonNotes,
+  CopyLessons,
   CreateLesson,
   LessonNoteRef,
   LessonRef,
@@ -293,6 +294,146 @@ export const createQuizStep = action(
   },
 );
 
+// What a copied lesson takes with it. A free preview is chosen again for the batch that is sold.
+const COPIED_LESSON = {
+  _id: 0,
+  moduleId: 1,
+  order: 1,
+  kind: 1,
+  title: 1,
+  description: 1,
+  fileKey: 1,
+  fileName: 1,
+  contentType: 1,
+  size: 1,
+  durationSec: 1,
+  stream: 1,
+  url: 1,
+  frameKey: 1,
+  thumbKey: 1,
+  attachments: 1,
+  assessmentId: 1,
+} as const;
+
+// A quiz's questions and settings; nothing of who took it.
+const COPIED_QUIZ = {
+  mode: 1,
+  countsToward: 1,
+  title: 1,
+  instructions: 1,
+  items: 1,
+  sections: 1,
+  maxMarks: 1,
+  durationMin: 1,
+  attemptsAllowed: 1,
+  attemptPolicy: 1,
+  shuffleItems: 1,
+  shuffleOptions: 1,
+  proctoring: 1,
+  results: 1,
+  corrections: 1,
+} as const;
+
+// A new batch's own first part, which nobody has touched (`newRun`).
+const untouched = (part: { title: string; summary?: string | null }) => part.title === 'Module 1' && !part.summary;
+
+// M23 (INS-02, J2): the modules, lessons and quizzes of another batch of the course, after what this one has. The files
+// are shared, not copied: one goes only once no lesson holds it (`queueRelease`). A quiz comes as a draft of its own,
+// whatever is asked for the lessons, as it cannot be taken back once published. A lesson the platform hid stays behind.
+// `lessons` counts the quizzes too; `corrected` names those whose marking was put right after they were taken (M20b),
+// which the copy does not have: its questions are as they were first written.
+export const copyLessons = action(
+  { input: CopyLessons, can: 'member', module: ['courses', 'batches'] },
+  async ({ offeringId, fromOfferingId, publish }, viewer) => {
+    await requireInstructor(viewer, offeringId);
+    const refuse = (message: string) => new AppError('VALIDATION', message, { fromOfferingId: [message] });
+    const another = 'Choose another batch of this course.';
+    if (offeringId === fromOfferingId || (await offeringAccess(viewer, fromOfferingId)) === 'learn')
+      throw refuse(another);
+    const now = new Date();
+    const copied = await mongoose.connection.transaction(async (session) => {
+      const target = await Offering.findById(offeringId, { courseId: 1, modules: 1 }).session(session).lean();
+      const source = await Offering.findById(fromOfferingId, { courseId: 1, modules: 1 }).session(session).lean();
+      if (!target || !source?.courseId.equals(target.courseId)) throw refuse(another);
+      const lessons = await Lesson.find({ offeringId: fromOfferingId, hiddenByPlatform: null }, COPIED_LESSON)
+        .sort({ moduleId: 1, order: 1 })
+        .limit(MAX_LESSONS)
+        .session(session)
+        .lean();
+      if (lessons.length === 0) throw refuse('That batch has no lessons yet.');
+      const quizIds = lessons.flatMap((lesson) => lesson.assessmentId ?? []);
+      const held = await Lesson.countDocuments({ offeringId }).session(session);
+      const tests = await Assessment.countDocuments({ offeringId }).session(session);
+      const own = held === 0 && target.modules.length === 1 && target.modules.every(untouched) ? [] : target.modules;
+      for (const [sum, most, what, more] of [
+        [held + lessons.length, MAX_LESSONS, 'lessons', ' Remove some first.'],
+        [own.length + source.modules.length, MAX_MODULES, 'modules', ''],
+        [tests + quizIds.length, ASSESSMENT_LIMITS.perOffering, 'assessments', ''],
+      ] as const) {
+        if (sum > most) throw refuse(`This would make ${sum} ${what}. A batch holds ${most}.${more}`);
+      }
+
+      const last = Math.max(0, ...own.map((part) => part.order));
+      const parts = source.modules
+        .toSorted((x, y) => x.order - y.order)
+        .map(({ _id, title, summary }, i) => ({
+          from: String(_id),
+          part: { _id: new Types.ObjectId(), title, order: last + 1 + i, ...(summary && { summary }) },
+        }));
+      const partOf = new Map(parts.map(({ from, part }) => [from, part._id]));
+      await Offering.updateOne(
+        { _id: offeringId },
+        { $set: { modules: [...own, ...parts.map(({ part }) => part)] } },
+        { session },
+      );
+
+      const quizOf = new Map<string, Types.ObjectId>();
+      const corrected: string[] = [];
+      const quizzes = Assessment.find({ _id: { $in: quizIds } }, COPIED_QUIZ)
+        .session(session)
+        .lean()
+        .cursor();
+      for await (const { _id, corrections, results, ...quiz } of quizzes) {
+        const copy = new Types.ObjectId();
+        const made = { ...quiz, _id: copy, offeringId, ...stepWindow(now), createdBy: viewer.id };
+        await Assessment.create([{ ...made, results: { ...results, setBy: viewer.id } }], { session });
+        quizOf.set(String(_id), copy);
+        if (corrections?.length) {
+          // A question left out counts again.
+          await recountMarks(String(copy), session);
+          corrected.push(quiz.title);
+        }
+      }
+
+      const steps = lessons.flatMap(({ moduleId, assessmentId, ...lesson }) => {
+        const part = partOf.get(String(moduleId));
+        const quiz = quizOf.get(String(assessmentId)) ?? null;
+        if (!part || (lesson.kind === 'quiz' && !quiz)) return [];
+        const published = publish && lesson.kind !== 'quiz';
+        const step = { ...lesson, offeringId, moduleId: part, assessmentId: quiz, published };
+        return [published ? { ...step, publishedAt: now } : step];
+      });
+      await Lesson.insertMany(steps, { session });
+      const counts = { modules: parts.length, lessons: steps.length, quizzes: quizOf.size };
+      await writeAudit(
+        {
+          actorId: viewer.id,
+          action: 'content.copied',
+          entity: 'offering',
+          entityId: offeringId,
+          offeringId,
+          after: { from: fromOfferingId, ...counts, published: publish },
+        },
+        session,
+      );
+      return { ...counts, corrected };
+    });
+    updateTag(cacheTags.content(offeringId));
+    refresh();
+    return copied;
+  },
+);
+
 export const createLesson = action({ input: CreateLesson, can: 'member', module: 'courses' }, async (input, viewer) => {
   await requireBuilder(viewer, input.offeringId);
   await db();
@@ -365,8 +506,8 @@ export const updateLesson = action({ input: UpdateLesson, can: 'member', module:
 });
 
 // A document can always be swapped. A video only until a student has watched any of it: their seconds watched belong
-// to the old file (A-82). The new video gets a new frame and a package of its own; the old objects go once the write is
-// done, the old package later.
+// to the old file (A-82). The new video gets a new frame and a package of its own; the old file goes later, unless
+// another batch's lesson holds it (M23), and so does the old package.
 export const replaceLessonFile = action(
   { input: ReplaceLessonFile, can: 'member', module: 'courses' },
   async (input, viewer) => {
@@ -401,7 +542,7 @@ export const replaceLessonFile = action(
       await queuePackage({ fileKey: next.fileKey, ladder: stream.ladder });
       if (lesson.fileKey) await queuePackageCleanup(lesson.fileKey);
     }
-    await deleteObjects(old);
+    await queueRelease(old);
     updateTag(cacheTags.content(input.offeringId));
     refresh();
   },
@@ -413,7 +554,7 @@ export const setLessonThumb = action(
     const lesson = await teachLesson(viewer, input.offeringId, input.lessonId);
     const thumbKey = ownUpload(input['thumb[]'][0], 'lesson-thumb', input.offeringId, viewer.id).fileKey;
     await Lesson.updateOne({ _id: lesson._id }, { $set: { thumbKey } });
-    if (lesson.thumbKey) await deleteObjects([lesson.thumbKey]);
+    if (lesson.thumbKey) await queueRelease([lesson.thumbKey]);
     updateTag(cacheTags.content(input.offeringId));
     refresh();
   },
@@ -426,7 +567,7 @@ export const clearLessonThumb = action(
     const lesson = await teachLesson(viewer, input.offeringId, input.lessonId);
     if (!lesson.thumbKey) return;
     await Lesson.updateOne({ _id: lesson._id }, { $unset: { thumbKey: 1 } });
-    await deleteObjects([lesson.thumbKey]);
+    await queueRelease([lesson.thumbKey]);
     updateTag(cacheTags.content(input.offeringId));
     refresh();
   },
@@ -460,7 +601,7 @@ export const removeLessonNote = action(
     const note = (lesson.attachments ?? []).find((a) => a._id.equals(input.noteId));
     if (!note) throw new AppError('NOT_FOUND', 'That note is already gone.');
     await Lesson.updateOne({ _id: lesson._id }, { $pull: { attachments: { _id: input.noteId } } });
-    await deleteObjects([note.key]);
+    await queueRelease([note.key]);
     updateTag(cacheTags.content(input.offeringId));
     refresh();
   },
@@ -537,7 +678,7 @@ export const deleteLesson = action(
         session,
       );
     });
-    await deleteObjects([
+    await queueRelease([
       ...[lesson.fileKey, lesson.frameKey, lesson.thumbKey].flatMap((key) => (key ? [key] : [])),
       ...(lesson.attachments ?? []).map((a) => a.key),
     ]);

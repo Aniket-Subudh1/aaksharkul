@@ -2,7 +2,7 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 import { notFound } from 'next/navigation';
 import { isValidObjectId, Types, type QueryFilter } from 'mongoose';
-import { can, canAtRun, scopeFilter } from '@/lib/auth/access';
+import { can, canAtRun, runsOf } from '@/lib/auth/access';
 import { requireModule } from '@/lib/auth/modules';
 import { requireViewer, type Viewer } from '@/lib/auth/session';
 import { roomFor } from '@/lib/data/enrolment';
@@ -46,18 +46,8 @@ async function reader(): Promise<{ viewer: Viewer; reach: QueryFilter<OfferingDo
   const viewer = await requireViewer('member');
   await requireModule('batches');
   await db();
-  const filters = await Promise.all(
-    (['courses.view', 'courses.manage', 'batches.manage'] as const).map((p) => scopeFilter(viewer, p)),
-  );
-  if (filters.some((filter) => filter && !filter.$or)) return { viewer, reach: {} };
-  const reach = {
-    $or: [
-      { facultyIds: viewer.staffId },
-      { assistantIds: viewer.staffId },
-      ...filters.flatMap((filter) => filter?.$or ?? []),
-    ],
-  };
-  if (!viewer.permissions.has('courses.create') && !(await Offering.exists(reach))) notFound();
+  const reach = await runsOf(viewer, ['courses.view', 'courses.manage', 'batches.manage']);
+  if (reach.$or && !viewer.permissions.has('courses.create') && !(await Offering.exists(reach))) notFound();
   return { viewer, reach };
 }
 

@@ -51,6 +51,11 @@ export function frameKeyOf(fileKey: string): string {
   return fileKey.replace(/\.[a-z\d]+$/i, '-frame.jpg');
 }
 
+// The keys a frame's video may have, as a lesson is found by its video's key and not by its frame's.
+export function videoKeysOf(frameKey: string): string[] {
+  return ['mp4', 'webm'].map((ext) => frameKey.replace(/-frame\.jpg$/, `.${ext}`));
+}
+
 // The upload's own id: the last part of its key without the extension. One media job per file.
 export function fileUuid(key: string): string {
   return key.slice(key.lastIndexOf('/') + 1).replace(/\.[a-z\d]+$/i, '');

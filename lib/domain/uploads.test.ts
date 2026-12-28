@@ -9,6 +9,7 @@ import {
   lessonTitle,
   parseKey,
   sanitizeFileName,
+  videoKeysOf,
 } from './uploads';
 
 const ctx = '507f1f77bcf86cd799439011';
@@ -47,6 +48,8 @@ describe('uploads', () => {
   it('names the frame beside the original and finds the upload id', () => {
     const key = `lesson-video/${ctx}/${uid}/abc-123.webm`;
     expect(frameKeyOf(key)).toBe(`lesson-video/${ctx}/${uid}/abc-123-frame.jpg`);
+    expect(videoKeysOf(frameKeyOf(key))).toContain(key);
+    expect(videoKeysOf(frameKeyOf(key.replace('webm', 'mp4')))).toContain(key.replace('webm', 'mp4'));
     expect(fileUuid(key)).toBe('abc-123');
     expect(extFor('image/webp')).toBe('webp');
   });

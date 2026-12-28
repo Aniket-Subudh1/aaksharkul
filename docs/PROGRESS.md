@@ -32,7 +32,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
 | M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models), T6 (the platform's settings, the gate, a complaint) and T7 (a page saved, put on sale and taken off, free previews; the public reads and the routes for covers and previews) done 27 Dec 2026. The mock-ups of the new pages came before any screen: their second version was approved by the owner on 27 Dec 2026 (https://claude.ai/artifact/L1JhuXjrZBNa3XkyVfaVN6). T5 (the payment adapter) done 27 Dec 2026, checked in test mode with the keys of a test account the owner lent for now. T8 (coupons, the marketplace's link, the checkout's server side, an order placed and given) done 27 Dec 2026. T9 (a payment confirmed by the browser, the webhook or the sweep; paid once, given once) done 27 Dec 2026. T10 (the tax invoice and the credit note, numbered without a gap, and the receipt) done 27 Dec 2026. T11 (refunds: by the learner in the window, by the superadmin, and by itself for a full course) done 27 Dec 2026. T12 (the bank account, sealed; the weekly run of payouts and its bank file; what Earnings reads) done 27 Dec 2026. T13 (reviews from whoever learns by an order, held, reported and hidden; the page's rating) done 27 Dec 2026. T14 (a certificate for whoever finishes a course, checked at `/v/<code>`) done 27 Dec 2026. T15 (the public pages: the marketplace, a workspace's page, the page that sells, the policies and Contact) done 27 Dec 2026. T16 (the checkout page and the page that takes the payment) done 27 Dec 2026. T17 (the Selling tab, free previews, the checklist's selling steps, the join link of a course that is sold) done 27 Dec 2026. T18 (Earnings: sales with their charts, payouts and the bank account, coupons) done 27 Dec 2026. T19 (the learner's Purchases with invoices and refunds, the rating window, the certificate on the course's own page) done 27 Dec 2026. T20 (the console's Selling: Orders, Payouts, Complaints and reviews, Settings) done 27 Dec 2026. T20b (access that ends on its day, the week's notice before it, and the limit of 100 students added by hand) done 27 Dec 2026. T20c (reporting a page and what the superadmin does about a report; a paid student refunded before being taken out; suspending with the students kept or refunded; the workspace's own refund) done 27 Dec 2026. T20d (buying for someone else, and the student's own tick that shares their phone number) done 27 Dec 2026. T20e (a test and a series put on sale from their own pages, which T17 had left open) done 27 Dec 2026. A public page now follows a change at once in every web process (a fault left by T15, found while proving). T21, the proof (the selling journeys in a browser, every new screen measured, the load test at 300 requests a second, the whole integration suite), done 28 Dec 2026. Left: the owner's walk of §17, on his own gateway account. Before the first paid sale: Q-P1, Q-P2, and Aaksharkul's own gateway account with its webhook (M21 Q38) |
 | M22 Video delivery and protection | In progress | Started 28 Dec 2026 on a plan the owner approved that day (D33): one release instead of three, as no video exists on the live site. The rules and the server first (T0 to T7), then mock-ups, approved by the owner the same day (T8), the player (T9), Settings → Video (T10) and the proof (T11): built and live since 28 Dec 2026 (`7d382cd`), with a worker for video on the live-class server. Open: a first real video on the live site, and the owner's walk of §17 on real phones |
-| M23 Institutes | In progress: T0 to T4 | Started 28 Dec 2026; the plan approved that day (D34) |
+| M23 Institutes | In progress: T0 to T5 | Started 28 Dec 2026; the plan approved that day (D34) |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | Not started | |
 | M25 Own domain and site builder | Not started | |
@@ -114,6 +114,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | UX Q1 | A teacher's Home on a phone was 1.9 screens with one thing waiting and about 2.3 with five (UX-22) | @owner | Settled 27 Dec 2026 ("This too complete"): built that day, see the log. On a phone **Waiting for you** shows one and folds the rest, and **Your week** lists the day's next event with the rest one tap further; a wider screen is as it was | — |
 | M23 Q13 | A second language for a section's title and passage | @owner | Yes, right after M23 if teachers write such tests; until then a passage can hold both languages | — |
 | M23 Q14 | Someone in one batch of a course opens its page while another batch is on sale: may they buy that one too? | @owner | Yes, as built: a student repeating the year buys the next batch | — |
+| M23 Q15 | A lesson hidden after a report stays shown where it was copied before, in other batches. Hide its copies too? | @owner | Yes: a report about a video is about the video | — |
 
 ## 4. Assumptions
 
@@ -4825,3 +4826,32 @@ Found while reading for M23 T4: on a course's Selling tab, **Remove** beside a f
 **Assumptions**, **Open questions** — None.
 
 **Verification** — `npx tsc --noEmit`, `npx eslint`: clean. `batches.test.ts` takes a preview off with the fields the form now sends. The button itself was not pressed in a browser; T14's journeys will.
+
+### 2026-12-29 · M23/T5 · Claude Code
+
+**Created** — `tests/integration/copy-lessons.test.ts`.
+
+**Changed**
+- Files, before copying: `queueRelease` (`lib/queue.ts`), the job `releaseFiles` (`worker/jobs/compute.ts`, `lib/schemas/{jobs,modules}.ts`), the five actions of `app/(app)/courses/[offeringId]/content/actions.ts` that deleted a lesson's files at once; `app/api/files/[...key]/route.ts`; `videoKeysOf` (`lib/domain/uploads.ts` and its test).
+- Copying: `copyLessons` in the same actions file, `CopyLessons` (`lib/schemas/content.ts`), `listCopySources` (`lib/data/content.ts`).
+- `runsOf` (`lib/auth/access.ts`): the runs a person teaches, assists in or oversees, written once for the file route, `lib/data/runs.ts` and `listCopySources`.
+- `tests/integration/{content,isolation}.test.ts`, `docs/02-ARCHITECTURE.md` (§5.3, §11, §12.1), `docs/03-ENGINEERING.md` (jobs, audited actions), `docs/milestones/M23-institutes.md` (§6.2, §8.3, §8.4, §8.7, §12.1, §19 Q15), this file.
+
+**Not done** — No screen yet: **Copy from another batch** comes with T11, after the mock-ups.
+
+**Assumptions**
+- A new batch's own empty "Module 1" gives way to the copied modules; one that was renamed, or holds a lesson, stays.
+- With **Publish the copied lessons now** every copied lesson is published, those that were drafts in the other batch too. Quizzes stay drafts.
+- A free preview is not copied, and a lesson the platform hid after a report stays behind.
+- A quiz whose marking was put right after it was taken is copied as it was first written; the action names such quizzes, so the screen can ask the teacher to check them.
+- Copying the same batch twice adds its lessons twice. The screen will say how many lessons the batch already has.
+- A picture or PDF that a lesson no longer uses now stays in storage ten minutes longer.
+
+**Open questions** — M23 Q15: hiding a lesson's copies with it.
+
+**Verification**
+- `npx tsc --noEmit`, `npx eslint` on the changed files: clean. Unit tests: 1,842 pass.
+- `copy-lessons.test.ts`: 12 tests, with the real worker running the release job and storage replaced by a list. The files touching this (`content`, `isolation`, `batches`, `media-worker`, `video`, `quiz-steps`, `modules`, `classroom`, `large-runs`, `store-public`, `store-access`, `mobile-routes`): all pass. The whole integration suite was not run again; it runs before the deploy.
+- 20 rules broken on purpose one at a time (a held file deleted, files deleted at once, drafts and ended access served, a hidden lesson copied, a quiz published, a student copying, each limit): a test failed each time.
+- Found by looking at the database's plan: asked for a PDF as a lesson's file or a note at once, MongoDB read every lesson of the workspace. It is asked in two steps now, and a test holds each look to its index.
+- Not tried: a real file in R2, and copying a batch of 300 lessons with many quizzes, whose time is measured in T14.
