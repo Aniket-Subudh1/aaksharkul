@@ -1202,6 +1202,10 @@ const TABLE: Record<string, Entry> = {
   'reminders.setReminderEmails': {
     skip: 'the one membership a sealed link names, in the workspace it names (reminders.test.ts)',
   },
+  'reminders.listOwnReminders': { a: () => reminders.listOwnReminders(), own: true },
+  'reminders.saveOwnReminders': {
+    skip: 'the person’s own memberships, at an address that one alone (reminders.test.ts)',
+  },
   'results.givenText': { skip: pure },
   'results.rulesOf': { skip: pure },
   'results.correctText': { skip: pure },

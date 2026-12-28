@@ -7,6 +7,7 @@ import {
   askEmailChange,
   changePassword,
   confirmOwnEmail,
+  saveReminderEmails,
   sharePhone,
   signOutEverywhere,
   startGithubLink,
@@ -25,6 +26,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { emailEditOf, pendingEmailChange, type EmailEdit } from '@/lib/auth/email-change';
 import { requireViewer } from '@/lib/auth/session';
+import { listOwnReminders } from '@/lib/data/reminders';
 import { getGithubLink, getPhoneSharing } from '@/lib/data/users';
 import { formatDate, initials } from '@/lib/format';
 import { contactOf } from '@/lib/domain/student-id';
@@ -58,12 +60,13 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
   const viewer = await requireViewer('account');
   const { github: result, change } = Search.parse(await searchParams);
   // A student's commits in a project repository count as theirs once GitHub is linked.
-  const [github, emailEdit, pending, phone] = await Promise.all([
+  const [github, emailEdit, pending, phone, reminders] = await Promise.all([
     viewer.membership?.presets.includes('student') ? getGithubLink() : null,
     emailEditOf(viewer),
     change ? pendingEmailChange(viewer, change) : null,
     // M21 (STO-20, D23): at a workspace's address, whether it may see the number its student gave when buying.
     getPhoneSharing(),
+    listOwnReminders(),
   ]);
   return (
     <>
@@ -163,6 +166,46 @@ async function Profile({ searchParams }: { searchParams: PageProps<'/profile'>['
                 ? `${phone.school} can see your number, so they can reach you.`
                 : `${phone.school} cannot see your number.`}
             </p>
+          </Section>
+        )}
+
+        {reminders.length > 0 && (
+          <Section
+            icon={<PageIcon name="envelope" className="size-8" />}
+            title="Reminder e-mails"
+            description="One e-mail in the morning, on a day with a class or a test."
+            action={
+              <FormDialog
+                trigger={
+                  <Button variant="outline" size="sm">
+                    Edit
+                  </Button>
+                }
+                icon={<PageIcon name="envelope" className="size-8" />}
+                title="Reminder e-mails"
+                description="One e-mail in the morning, on a day with a class or a test. Reminders in the app stay on."
+                action={saveReminderEmails}
+                submitLabel="Save changes"
+                successMessage="Saved."
+              >
+                {reminders.map(({ id, workspace, on }) => (
+                  <label key={id} className="flex items-start gap-3 text-[0.9375rem]">
+                    <input type="hidden" name="shown[]" value={id} />
+                    <Checkbox name="on[]" value={id} defaultChecked={on} className="mt-0.5" />
+                    {workspace} can e-mail me reminders
+                  </label>
+                ))}
+              </FormDialog>
+            }
+          >
+            <dl className="divide-y border-t text-[0.9375rem]">
+              {reminders.map(({ id, workspace, on }) => (
+                <div key={id} className="flex items-center justify-between gap-4 pt-4 not-last:pb-4">
+                  <dt className="min-w-0 wrap-anywhere">{workspace}</dt>
+                  <dd className="font-medium">{on ? 'On' : 'Off'}</dd>
+                </div>
+              ))}
+            </dl>
           </Section>
         )}
 

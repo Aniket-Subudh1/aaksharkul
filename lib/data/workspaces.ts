@@ -153,6 +153,8 @@ export type MyWorkspace = {
   listed: boolean;
   // M20b (Q8): whether it runs courses; where it does not, what is about courses is not shown.
   courses: boolean;
+  // M23 (INS-06): whether it may e-mail them reminders.
+  reminderEmails: boolean;
 };
 
 // M19 (WSP-03, §10.3): the active workspaces an account is an active member of, the one used last first. Read once per
@@ -162,7 +164,7 @@ export const workspacesOf = cache(async (userId: string): Promise<MyWorkspace[]>
   return acrossWorkspaces(async () => {
     const memberships = await Membership.find(
       { userId, ...activeOn(new Date()) },
-      { workspaceId: 1, roleIds: 1, candidate: 1 },
+      { workspaceId: 1, roleIds: 1, candidate: 1, reminderEmails: 1 },
     )
       .sort({ lastUsedAt: -1 })
       .limit(100)
@@ -189,6 +191,7 @@ export const workspacesOf = cache(async (userId: string): Promise<MyWorkspace[]>
         learns: roleIds.some((id) => roleOf.get(id)?.preset === 'student'),
         listed: visibleInSwitcher({ candidate: m.candidate, roleIds }, (id) => roleOf.get(id)?.preset),
         courses: space.modules.includes('courses'),
+        reminderEmails: m.reminderEmails !== false,
       };
     });
   });

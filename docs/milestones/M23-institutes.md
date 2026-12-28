@@ -155,7 +155,7 @@ In the question's modal, **Add a second language** opens the same text fields on
 1. 10 to 15 minutes before a class: in-app and push "Starts at 6:00 PM: <class> (<batch>)".
 2. When a test opens: "Open now, until 11 Jan 2027, 1:00 PM: <test> (<batch>)".
 3. At 7:00 AM IST on a day with a class or a test opening or closing in a batch: one e-mail "Today in JEE 2027 · Evening" listing them with times and links, and **Stop reminder e-mails from Sharma Classes**.
-4. The stop link opens a page with no sign-in: "Reminder e-mails from Sharma Classes are off." with **Turn them back on**. In-app reminders continue.
+4. The stop link opens a page with no sign-in that asks once: "Stop reminder e-mails from Sharma Classes?" with **Stop these e-mails**; then "Reminder e-mails from Sharma Classes are off" with **Turn them back on**. In-app reminders continue. The mailbox's own Unsubscribe stops them without the page.
 
 ## 5. Data model
 
@@ -297,11 +297,11 @@ As built in T11 from the mock-ups the owner approved on 29 Dec 2026.
 
 ### 7.4 Stop reminder e-mails — `app/(auth)/r/[token]/page.tsx` (page, no sign-in)
 
-Shows "Reminder e-mails from <workspace> are off." and the line "You still see reminders in the app." Main button **Turn them back on** (then "Reminder e-mails are on again."). An invalid or old token: "This link no longer works. Change reminder e-mails from your profile." Live.
+Opening it changes nothing, as mail filters open every link of an e-mail. While they are on: "Stop reminder e-mails from <workspace>?" and **Stop these e-mails**. While they are off: "Reminder e-mails from <workspace> are off", the line "You still see your reminders in the app." and **Turn them back on** (then "Reminder e-mails are on again." above the button that stops them). A link that is not ours, or of a membership that is gone: "This link no longer works", "Change reminder e-mails from your profile." and **Open your profile**. Live.
 
 ### 7.5 Profile (M19) — one checkbox per workspace
 
-A read-only section "Reminder e-mails" listing the person's workspaces with On or Off; **Edit** opens a modal of checkboxes (UX §3: several of a few), **Save changes**.
+A read-only section "Reminder e-mails" listing the workspaces the person learns or takes a test in, each On or Off; **Edit** opens a modal with a checkbox for each, "<workspace> can e-mail me reminders", **Save changes**. At a workspace's address it holds that one alone (02 §8.5). Not there for someone with no such workspace, or without an e-mail (an ID and a PIN).
 
 ### 7.6 Words by kind
 
@@ -560,7 +560,7 @@ The two e-mails that remind (the morning's, and M20b's of the evening before a t
 - **Rate limits** (`lib/rate-limit.ts`): `invite-ws` (M19) counts new people invited.
 - **Spam through invites.** An invitation names a workspace a stranger chose; M19's `invite-ws` limit (Institute 10,000 a day) caps it, and the superadmin sees invite counts (M19 console).
 - **Personal data.** A CSV's rows live only in the job payloads (removed with completed jobs, `removeOnComplete`) and in up to 200 failure lines, kept on the invite document, which is deleted 90 days after it is made (TTL `expiresAt`, §5.4). Phone numbers are never taken from a CSV: an account's phone is its owner's (M19 §5.4).
-- **Stop link.** The token is `sealData({ purpose: 'reminders', workspaceId, membershipId })` with no expiry, as someone may press Unsubscribe in an old e-mail (`sealStop`, `openStop` in `lib/auth/tokens.ts`). It changes only that one membership's `reminderEmails`, never signs anyone in, and shows only the workspace's name. Only a `POST` to `/api/reminders/<token>`, or a button of the page, changes anything: mail filters open every link of an e-mail, so opening this one must not.
+- **Stop link.** The token is `sealData({ purpose: 'reminders', workspaceId, membershipId })` with no expiry, as someone may press Unsubscribe in an old e-mail (`sealStop`, `openStop` in `lib/auth/tokens.ts`; `getReminderEmails`, `setReminderEmails` in `lib/data/reminders.ts`). It changes only that one membership's `reminderEmails`, never signs anyone in, and shows only the workspace's name. Only a `POST` to `/api/reminders/<token>`, or a button of the page, changes anything: mail filters open every link of an e-mail, so opening this one must not. Profile's setting (`listOwnReminders`, `saveOwnReminders`) writes the signed-in person's own memberships alone, only those its form showed, and at a workspace's address only that one's.
 - **Secrets.** None new.
 
 ## 12. Performance and cost
@@ -630,7 +630,7 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 - **Large runs:** with 20,000 enrolments, `listRoster` reads 25 rows; `tellStudents` no longer reads the roster in the action; finalize writes 20,000 rows in 20 transactions and, interrupted after 7, resumes without counting engagement twice.
 - **Tests for a batch:** given to batch B, its students may take it and those of another batch may not; leaving the batch before starting ends it; a series for two batches ranks both together, someone in both once; one by one (`assessmentAccess`) and all at once (`takersAmong`) give the same people; the batches offered, in their order and within the giver's reach; how many can take a test, each once; a learner's schedule across two pages (`batch-tests.test.ts`, `sittings.test.ts`).
 - **Two languages** (`two-languages.test.ts`, `pack.test.ts`, `sittings.test.ts`): the paper carries both, the key is one, and the marks are the same whichever was read; nothing in the second text, nor its order, tells an answer; the bank, a copy and a drawn paper keep it. That a question without one shows its first is a pure rule (`lib/domain/languages.test.ts`).
-- **Reminders** (`reminders.test.ts`): a class or a test is told once, and again after it moved; not one that was called off, closed, is no longer due, or of a module that is off; a suspended workspace reminds nobody, and no workspace is given another's. The morning e-mail goes once per learner per batch with items, past the first 500 too, and not to a learner whose `reminderEmails` is false. The link and the mailbox's own button turn it off without a session, and on again; opening it changes nothing.
+- **Reminders** (`reminders.test.ts`): a class or a test is told once, and again after it moved; not one that was called off, closed, is no longer due, or of a module that is off; a suspended workspace reminds nobody, and no workspace is given another's. The morning e-mail goes once per learner per batch with items, past the first 500 too, and not to a learner whose `reminderEmails` is false. The link and the mailbox's own button turn it off without a session, and on again; opening it changes nothing. Profile lists the places a person learns or is a guest at, not where they teach, and changes nobody else's and no place the form did not show.
 
 ### 15.3 End to end (Playwright)
 

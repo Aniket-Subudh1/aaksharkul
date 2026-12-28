@@ -2,11 +2,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { sealData } from 'iron-session';
 import type { AnyKeys, Types } from 'mongoose';
 import { changeReminderEmails } from '@/app/(auth)/r/[token]/actions';
+import { saveReminderEmails } from '@/app/(app)/profile/actions';
 import { publishAssessment, updateAssessmentSettings } from '@/app/(app)/courses/[offeringId]/assessments/actions';
 import { updateSession } from '@/app/(app)/courses/[offeringId]/live/actions';
 import { GET, POST } from '@/app/api/reminders/[token]/route';
 import { createToken, sealStop } from '@/lib/auth/tokens';
-import { getReminderEmails } from '@/lib/data/reminders';
+import { getReminderEmails, listOwnReminders } from '@/lib/data/reminders';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { istDayKey, parseIstLocal } from '@/lib/domain/time';
 import { env } from '@/lib/env';
@@ -17,6 +18,7 @@ import { LiveSession, type LiveSessionDoc } from '@/lib/models/live-session';
 import { Membership } from '@/lib/models/membership';
 import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
+import { Role } from '@/lib/models/role';
 import { TestGrant } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
@@ -35,6 +37,7 @@ import {
   makeUser,
   newId,
   signInAs,
+  signInAtAddress,
   TEST_WORKSPACE_ID,
 } from '../factories';
 
@@ -560,6 +563,91 @@ describe('the link that stops reminders', () => {
     expect((await Membership.findById(member?._id).lean())?.reminderEmails).toBe(true);
     await Membership.deleteOne({ _id: member?._id });
     expect((await press(token)).status).toBe(404);
+  });
+});
+
+describe('the setting on Profile', () => {
+  const FIRST = { id: TEST_WORKSPACE_ID, workspace: 'Test workspace' };
+  const school = (id: string) => withWorkspace(id, () => Membership.find().lean());
+  // The form as it is sent: a hidden field for each workspace shown, a box for each ticked.
+  const save = (shown: string[], on: string[]) => {
+    const fields = new FormData();
+    for (const id of shown) fields.append('shown[]', id);
+    for (const id of on) fields.append('on[]', id);
+    return saveReminderEmails(fields);
+  };
+
+  it('names every place the person learns at, and turns each on or off by itself', async () => {
+    const owner = await makeUser({ presets: ['owner'] });
+    const open = (name: string) =>
+      createWorkspaceFor({ id: String(owner._id), name: owner.name, email: owner.email }, name, 'institute');
+    const [learnt, guest, taught, joined] = [
+      await open('Learnt at'),
+      await open('A guest of'),
+      await open('Taught at'),
+      await open('Joined later'),
+    ];
+    const student = await makeUser();
+    const other = await makeUser();
+    const join = (place: { id: string }, preset: 'student' | 'teacher' | null, user = student) =>
+      withWorkspace(place.id, async () => {
+        const role = preset && (await Role.findOne({ preset }, { _id: 1 }).lean());
+        await Membership.create({
+          userId: user._id,
+          name: user.name,
+          email: user.email,
+          roleIds: role ? [role._id] : [],
+          candidate: preset === null,
+          addedBy: owner._id,
+        });
+      });
+    await join(learnt, 'student');
+    await join(learnt, 'student', other);
+    await join(guest, null);
+    await join(taught, 'teacher');
+    const LEARNT = { id: learnt.id, workspace: 'Learnt at' };
+    const GUEST = { id: guest.id, workspace: 'A guest of' };
+    const mine = async () => new Map((await listOwnReminders()).map((row) => [row.id, row]));
+
+    await signInAs(student);
+    // Not where they teach: reminders go to those who learn.
+    expect(await mine()).toEqual(new Map([FIRST, LEARNT, GUEST].map((place) => [place.id, { ...place, on: true }])));
+    // One joined while the form stood open is left as it is; one never shown is not touched.
+    await join(joined, 'student');
+    expect(await save([FIRST.id, learnt.id, guest.id], [guest.id])).toMatchObject({ ok: true });
+    const after = await mine();
+    expect([FIRST.id, learnt.id, guest.id, joined.id].map((id) => after.get(id)?.on)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+    // Somebody else's stays on, there and everywhere.
+    const there = await school(learnt.id);
+    expect(there.find((one) => one.userId.equals(other._id))?.reminderEmails).toBe(true);
+
+    // At one school's address: that school alone, whatever the form says.
+    await signInAtAddress(student, learnt.slug);
+    expect(await listOwnReminders()).toEqual([{ ...LEARNT, on: false }]);
+    expect(await save([learnt.id, guest.id], [learnt.id])).toMatchObject({ ok: true });
+    expect(await listOwnReminders()).toEqual([{ ...LEARNT, on: true }]);
+    await signInAs(student);
+    expect((await mine()).get(guest.id)?.on).toBe(true);
+  });
+
+  it('is what the morning goes by, and is not there for someone without an e-mail', async () => {
+    const student = await makeUser();
+    const run = await batch('Profile');
+    await enroll(run._id, student._id);
+    await liveClass(run._id, 'One', at('12:00'));
+    await signInAs(student);
+    await save([TEST_WORKSPACE_ID], []);
+    await digest();
+    expect(sent()).toEqual([]);
+
+    const { user } = await makeIdStudent();
+    await signInAs(user);
+    expect(await listOwnReminders()).toEqual([]);
   });
 });
 

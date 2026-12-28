@@ -171,6 +171,11 @@ export const SuspendInput = z.object({
 export const AskTransferInput = z.object({ workspaceId: objectId, email: Email, reason });
 // M23 (INS-06): the page behind the stop link of a reminder e-mail.
 export const ReminderEmailsInput = z.object({ token: z.string().min(1).max(2_000), on: z.stringbool() });
+// The same on Profile: the workspaces the form showed, and those of them that are ticked.
+export const OwnRemindersInput = z.object({
+  'shown[]': ids(100, 'Reload the page and try again.'),
+  'on[]': ids(100, 'Reload the page and try again.'),
+});
 export const KeepWorkspaceInput = z.object({ token: z.string().min(1).max(2_000) });
 export const TransferOwnershipInput = z.object({
   memberId: objectId,
