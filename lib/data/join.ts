@@ -1,7 +1,7 @@
 import 'server-only';
 import { notFound } from 'next/navigation';
 import type { Types } from 'mongoose';
-import { offeringAccess } from '@/lib/auth/access';
+import { requireKeeper } from '@/lib/auth/access';
 import { workspaceUrl } from '@/lib/auth/address';
 import { getViewer, requireViewer } from '@/lib/auth/session';
 import { roomFor } from '@/lib/data/enrolment';
@@ -23,11 +23,10 @@ import { acrossWorkspaces, withWorkspace } from '@/lib/tenancy';
 
 export type JoinLink = { url: string | null; open: boolean; draft: boolean };
 
-// For the People tab: whoever teaches the course, or runs it (`courses.manage` in scope). No link before the first.
+// For whoever fills the run: it is led, or kept (`requireKeeper`). No link before the first.
 export async function getJoinLink(offeringId: string): Promise<JoinLink> {
   const viewer = await requireViewer('member');
-  const access = await offeringAccess(viewer, offeringId);
-  if (access !== 'teach' && access !== 'manage') notFound();
+  await requireKeeper(viewer, offeringId);
   await db();
   const offering = await Offering.findById(offeringId, { joinToken: 1, joinOpen: 1, status: 1 }).lean();
   if (!offering || !viewer.workspace) notFound();

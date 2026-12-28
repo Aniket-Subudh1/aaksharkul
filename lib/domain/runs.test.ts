@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODULE_KEYS } from '@/lib/schemas/modules';
-import { enrolmentLimit, joinState, runPhase, WHOLE_CLASS_MODULES } from './runs';
+import { enrolmentLimit, inviteState, joinState, runPhase, WHOLE_CLASS_MODULES } from './runs';
 
 describe('runPhase', () => {
   it.each([
@@ -34,13 +34,31 @@ describe('joinState', () => {
   });
 });
 
+describe('inviteState', () => {
+  const now = new Date('2027-01-05T10:00:00Z');
+  const at = (time: string) => new Date(`2027-01-05T${time}Z`);
+
+  it('runs while it moves, and has stopped after half an hour of standing still', () => {
+    expect(inviteState({ finishedAt: null, updatedAt: at('09:59:58') }, now)).toBe('running');
+    expect(inviteState({ finishedAt: null, updatedAt: at('09:30:00') }, now)).toBe('running');
+    expect(inviteState({ finishedAt: null, updatedAt: at('09:29:59') }, now)).toBe('stopped');
+  });
+
+  it('has finished for good, however long ago', () => {
+    expect(inviteState({ finishedAt: at('04:00:00'), updatedAt: at('04:00:00') }, now)).toBe('finished');
+  });
+});
+
 describe('enrolmentLimit', () => {
   it('is 50,000 with no module that reads a whole class', () => {
     expect(enrolmentLimit(['core', 'courses', 'batches'])).toBe(50_000);
     const others = MODULE_KEYS.filter((key) => !WHOLE_CLASS_MODULES.some((whole) => whole === key));
     expect(enrolmentLimit(others)).toBe(50_000);
   });
-  it.each(['structure', 'evaluation', 'outcomes', 'projects', 'engagement', 'live'] as const)('is 1,000 with %s', (key) => {
-    expect(enrolmentLimit(['core', 'courses', key])).toBe(1000);
-  });
+  it.each(['structure', 'evaluation', 'outcomes', 'projects', 'engagement', 'live'] as const)(
+    'is 1,000 with %s',
+    (key) => {
+      expect(enrolmentLimit(['core', 'courses', key])).toBe(1000);
+    },
+  );
 });

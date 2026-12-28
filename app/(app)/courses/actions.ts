@@ -7,14 +7,14 @@ import { notFound } from 'next/navigation';
 import mongoose, { Types } from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
-import { canAtRun, requireTeach, requireWhole } from '@/lib/auth/access';
+import { canAtRun, requireKeeper, requireTeach, requireWhole } from '@/lib/auth/access';
 import { viewerHas } from '@/lib/auth/modules';
 import type { Viewer } from '@/lib/auth/session';
 import { getCourseChecklist } from '@/lib/data/classroom';
-import { assertRoom, enrol, noRoom } from '@/lib/data/enrolment';
+import { assertRoom, assertUnlocked, enrol, noRoom } from '@/lib/data/enrolment';
 import { addMembersByEmail } from '@/lib/data/invitations';
 import { assertHandRoom, byHand } from '@/lib/data/hand-limit';
-import { presetRoles, rolesGranting } from '@/lib/data/members';
+import { presetRoles, rolesGranting, studentsWithIds } from '@/lib/data/members';
 import { standingPurchase } from '@/lib/data/orders';
 import { newRun } from '@/lib/data/runs';
 import { notify } from '@/lib/data/notify';
@@ -180,34 +180,12 @@ export const publishCourse = action(
   },
 );
 
-// Whom the typed IDs or roll numbers name, among this workspace's students. Roll numbers are stored as typed, and are
-// usually written in capitals.
-async function studentsWithIds(ids: string[]): Promise<Map<string, Types.ObjectId>> {
-  if (ids.length === 0) return new Map();
-  const capitals = ids.map((id) => id.toUpperCase());
-  const found = await Membership.find(
-    {
-      ...activeOn(new Date()),
-      roleIds: { $in: await presetRoles('student') },
-      $or: [{ loginId: { $in: capitals } }, { rollNo: { $in: [...ids, ...capitals] } }],
-    },
-    { userId: 1, loginId: 1, rollNo: 1 },
-  ).lean();
-  return new Map(
-    found.flatMap((m) =>
-      ids
-        .filter((id) => [m.loginId, m.rollNo?.toUpperCase()].includes(id.toUpperCase()))
-        .map((id) => [id, m.userId] as const),
-    ),
-  );
-}
-
 // M20 (SMP-05): what the course knows of those in the list, before anyone is added: in it already, teaching it, or an ID
 // that is nobody's. Someone by e-mail whom nobody here knows is simply new, and is not in the answer.
 export const checkStudents = action(
   { input: AddStudents, can: 'member', module: 'courses' },
   async ({ offeringId, people: { emails, ids } }, viewer): Promise<Record<string, Known>> => {
-    await requireTeach(viewer, offeringId);
+    await requireKeeper(viewer, offeringId);
     await db();
     const [offering, members, byId] = await Promise.all([
       Offering.findById(offeringId, { facultyIds: 1 }).lean(),
@@ -238,9 +216,9 @@ export const checkStudents = action(
 export const addStudents = action(
   { input: AddStudents, can: 'member', module: 'courses' },
   async ({ offeringId, people: { emails, ids } }, viewer) => {
-    await requireTeach(viewer, offeringId);
+    await requireKeeper(viewer, offeringId);
     await db();
-    await requireUnlocked(offeringId);
+    await assertUnlocked(offeringId);
     const [student] = await presetRoles('student');
     const offering = await Offering.findById(offeringId, { title: 1, facultyIds: 1 }).lean();
     if (!student || !offering) throw new AppError('INTERNAL', 'This workspace cannot take students right now.');
@@ -295,7 +273,11 @@ export const addStudents = action(
       const fresh = new Set(invited.map(String));
       await notify(
         joining.map(String).filter((id) => !fresh.has(id)),
-        { kind: 'course.enrolled', title: `You were added to ${offering.title}`, href: `/courses/${offeringId}` },
+        {
+          kind: 'course.enrolled',
+          title: `You were added to ${offering.title}`.slice(0, 160),
+          href: `/courses/${offeringId}`,
+        },
       );
       await queueInternalMarks(offeringId);
       updateTag(cacheTags.classroom(offeringId));
@@ -309,7 +291,7 @@ export const addStudents = action(
 export const setJoinLink = action(
   { input: SetJoinLink, can: 'member', module: 'courses' },
   async ({ offeringId, open }, viewer) => {
-    await requireTeach(viewer, offeringId);
+    await requireKeeper(viewer, offeringId);
     await db();
     const offering = await Offering.findById(offeringId, { joinToken: 1, joinOpen: 1 }).lean();
     if (!offering) notFound();
@@ -341,7 +323,7 @@ export const setJoinLink = action(
 export const newJoinLink = action(
   { input: OfferingRef, can: 'member', module: 'courses' },
   async ({ offeringId }, viewer) => {
-    await requireTeach(viewer, offeringId);
+    await requireKeeper(viewer, offeringId);
     await db();
     await mongoose.connection.transaction(async (session) => {
       const changed = await Offering.updateOne(
@@ -366,14 +348,6 @@ export const newJoinLink = action(
   },
 );
 
-// Marks locked for the offering freeze its enrolment.
-async function requireUnlocked(offeringId: string) {
-  const offering = await Offering.findById(offeringId, { lockedAt: 1 }).lean();
-  if (!offering) throw new AppError('NOT_FOUND', 'Course offering not found.');
-  if (offering.lockedAt)
-    throw new AppError('LOCKED', 'Marks are locked for this offering, so enrollment cannot change.');
-}
-
 // M20 (SMP-13): a run is named for the workspace's kind: a course, a batch or a class.
 const runWord = (viewer: Viewer) => wordsFor(viewer.workspace?.kind ?? 'university').run;
 
@@ -392,9 +366,9 @@ async function refundFirst(studentIds: readonly Types.ObjectId[], offeringId: st
 export const changeEnrollments = action(
   { input: ChangeEnrollments, can: 'member', module: 'courses' },
   async ({ offeringId, file }, viewer) => {
-    await requireTeach(viewer, offeringId);
+    await requireKeeper(viewer, offeringId);
     await db();
-    await requireUnlocked(offeringId);
+    await assertUnlocked(offeringId);
 
     const parsed = parseEnrollmentCsv(await file.text());
     if (!parsed.ok) throw csvRejected(formatCsvErrors(parsed.errors));
@@ -522,9 +496,9 @@ export const clearOfferingCover = action(
 export const setEnrollmentStatus = action(
   { input: SetEnrollmentStatus, can: 'member', module: 'courses' },
   async ({ offeringId, enrollmentId, status }, viewer) => {
-    await requireTeach(viewer, offeringId);
+    await requireKeeper(viewer, offeringId);
     await db();
-    await requireUnlocked(offeringId);
+    await assertUnlocked(offeringId);
     const enrolment = await Enrollment.findOne({ _id: enrollmentId, offeringId }, { studentId: 1, status: 1 }).lean();
     if (!enrolment) throw new AppError('NOT_FOUND', 'That student is not in this class.');
     if (enrolment.status === status) return refresh();

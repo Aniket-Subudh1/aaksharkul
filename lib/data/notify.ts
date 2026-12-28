@@ -4,6 +4,8 @@ import { Notification, type NotificationKind } from '@/lib/models/notification';
 import { mailQueue } from '@/lib/queue';
 
 const KEEP_MS = 90 * 86_400_000;
+const MINUTE = 60_000;
+const INVITE_CHUNK = 500;
 
 // COM-03: one row per recipient, written in chunks. Actions and the worker's assessment sweep both call it, so this
 // file imports nothing from next/* or the session. MOB-08: each chunk also goes to its recipients' phones (`mail/push`).
@@ -25,4 +27,18 @@ export async function notify(
     pushes.push({ name: 'push' as const, data: { userIds: unique.slice(start, start + 500), notice: input } });
   }
   await mailQueue().addBulk(pushes);
+}
+
+// The e-mails to people added to a workspace go out through the worker, 500 a job, naming who added them: an invitation to someone new, "you
+// were added" to someone who has an account.
+export async function enqueueInvitations(userIds: string[], invitedBy: string): Promise<void> {
+  const bucket = Math.floor(Date.now() / MINUTE);
+  for (let i = 0; i < userIds.length; i += INVITE_CHUNK) {
+    const chunk = userIds.slice(i, i + INVITE_CHUNK);
+    await mailQueue().add(
+      'fanout',
+      { kind: 'invitation', userIds: chunk, invitedBy },
+      { jobId: `invitation-${chunk[0]}-${bucket}` },
+    );
+  }
 }

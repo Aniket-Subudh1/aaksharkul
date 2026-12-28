@@ -187,7 +187,7 @@ One file of students being added to one run (`RUN_INVITE`, `lib/schemas/runs.ts`
 |---|---|---|---|
 | `offeringId` | ObjectId → offerings | — | |
 | `rows` | Number | — | 1–10,000 people to add |
-| `chunks` | Number | — | jobs of 500 rows |
+| `chunks` | Number | — | groups of 500 rows |
 | `done` | [Number] | `[]` | the chunks handled, by number, so one run again is counted once |
 | `added`, `already`, `invited`, `failed` | Number | 0 | `invited` counts new accounts among `added` |
 | `failures` | [{ row, person, reason }] | `[]` | the first 200; all are counted in `failed` |
@@ -195,7 +195,7 @@ One file of students being added to one run (`RUN_INVITE`, `lib/schemas/runs.ts`
 | `by` | ObjectId → users | — | |
 | `expiresAt` | Date | — | made + 90 days; TTL: the document and its failure lines go |
 
-Indexes: `{ offeringId: 1, _id: -1 }` (the People page's latest); `{ expiresAt: 1 }` TTL. Rows themselves travel in the job payloads, never in this document (03 §2.3 S3).
+Indexes: `{ offeringId: 1, _id: -1 }` (the People page's latest); `{ expiresAt: 1 }` TTL. The rows travel in the job, never in this document (03 §2.3 S3).
 
 ### 5.8 Questions in two languages (changed: `itemDefinition`, `lib/models/assessment.ts`)
 
@@ -368,17 +368,16 @@ Output `{ modules, lessons, quizzes, corrected }`; `lessons` counts the quizzes 
 
 **Files are shared, not copied.** The five actions that deleted a lesson's files at once (`replaceLessonFile`, `setLessonThumb`, `clearLessonThumb`, `removeLessonNote`, `deleteLesson`) call `queueRelease(keys)` (`lib/queue.ts`): `compute/releaseFiles` ten minutes later, which deletes only what no lesson holds then (§10.2). Why delayed: a copy that read a lesson before its deletion committed may commit its own reference afterwards; ten minutes is far longer than any copy.
 
-### 8.4a Invites and joining — `app/(app)/courses/[offeringId]/people/actions.ts`, `lib/domain/csv.ts`
+### 8.4a Adding many, and joining — `app/(app)/courses/[offeringId]/people/actions.ts`, `lib/data/run-invites.ts`
 
 | Function | Input | Does | Access · audit · jobs |
 |---|---|---|---|
-| `inviteToRun` | `{ offeringId, emails?: string (≤ 100 lines), file?: csvFile }`, exactly one | parses with `parseInviteCsv` (§10.7) or the same rules per line; any bad row → `csvRejected(rows)` and nothing is queued; refuses an ended batch (CONFLICT "This batch has ended.") and a batch that cannot take the rows (`assertRoom`, CONFLICT "This batch has room for 812 more students; the file has 4,212."); counts the new e-mails against M19's `invite-ws` limit (RATE_LIMITED "Your workspace can invite 10,000 new people a day. Try the rest tomorrow."); creates the `runinvites` document and adds the chunk jobs in one `addBulk` | `can(viewer, 'batches.manage', { batchId })` or teaches the run; audit `run.invited` `{ rows, source }`; `refresh()` |
-| `addStudentsFromRun` | `{ offeringId, fromOfferingId }` | as above with `source: 'run'`: the job reads the source's active enrolments 500 at a time instead of rows from a file | the same, and the source reachable; audit `run.invited` |
-| `getLatestInvite` (DAL) | `offeringId` | the latest `runinvites` document, failures included | teach, assist or oversee |
-| M20's join (changed) | the run's join token | adds the rules of §10.1 (ended, full) and refuses a sold run (M21 sells it); `enrol` with `source: 'link'` | as M20 |
-| M20's link controls (changed) | `{ offeringId, on }`, `{ offeringId }` | turn on or off; make a new token (the old one stops) | as M20, plus `batches.manage` within scope |
+| `addStudentList` | `{ offeringId, people }`, a line for each row of the sheet: an e-mail address or an ID (`AddStudentList`, `lib/schemas/runs.ts`) | up to 10,000 people, each once at their first row, an empty row counted and passed over. A row that is no address refuses the whole list: "Row 3: “ravi@gmail” is not a full e-mail address." Then, before anyone is written to: the marks are not locked; no list of this run is still being added (CONFLICT); `assertRoom` ("This batch has ended.", "A batch holds at most 50,000 students, dropped ones included."); `assertHandRoom` (D34); the day's `invite-ws` limit, for those new to the workspace. Writes the `runinvites` document and queues one `runInvite`. Answers `{ people }` | `requireKeeper`; audit `run.invited` `{ inviteId, rows, source }` |
+| `addStudentsFromRun` | `{ offeringId, fromOfferingId }` | the same for everyone who learns in another batch now, up to 10,000, `source: 'copy'`; they stay there too | `requireKeeper` of both; module `batches`; the same audit |
+| `getLatestInvite` (DAL) | `offeringId` | the latest list: `running`, `stopped` (nothing moved for half an hour) or `finished`, how many people it names and how many were looked at, the counts, the first 200 rows that failed; null before the first | `requireKeeper` |
+| Join link, adding by hand, the university's file, dropping and taking back (M20, changed) | as M20 | the rules of §10.1 (T3); a sold run leads to its page (M21) | `requireKeeper`: beside whoever leads the run, `batches.manage` over it |
 
-The CSV and the list post inside the action as today's imports do (`next.config.ts` 2 MB; 03 §4.8); 10,000 rows of `email,name` are about 450 KB. Parsing and checking 10,000 rows is pure and takes well under a second; every write runs in the worker.
+The sheet is read in the browser, as before (`readPeopleSheet`), and only its people are sent: 10,000 addresses are about 250 KB, under the 2 MB a Server Action takes. Accepting 10,000 took 0.16 s on the development laptop and adding them 2.9 s, in a run that held 30,000.
 
 ### 8.4 The file route — `app/api/files/[...key]/route.ts`
 
@@ -388,7 +387,7 @@ A lesson's file is authorized by the lessons that hold it, in the viewer's works
 
 | Job | Queue | Payload | Id | Does |
 |---|---|---|---|---|
-| `runInvite` | compute | `{ workspaceId, inviteId, offeringId, chunk, rows: [{ row, email, name? }] ≤ 500 }` | `invite-<ws>-<inviteId>-<chunk>` | per row: find the account by e-mail (platform-wide) or create it `invited`; ensure the membership with the Student role (M19's shared write behind `addMembers`); `assertRoom`; `enrol`; collect e-mails: M19's invitation for new accounts, "added to <batch>" for existing; `$inc` counts and `$push` failures (`$slice: 200`) on the invite; the last chunk sets `done` and notifies the inviter (`invite.done`). Idempotent: an enrolled row counts as `already` |
+| `runInvite` | compute | `{ workspaceId, inviteId, offeringId, source, rows: [{ row, person, userId? }] ≤ 10,000 }` | `invite-<inviteId>`; removed as soon as it ends, either way, as its rows name people | 500 rows at a time (`worker/jobs/run-invite.ts`). A row fails with its reason: "This account is closed.", "Teaches this batch.", "No student here has this ID.", "Is not a student here any more." The others, in one transaction with the group's number, the counts and the failures: accounts and memberships (`makeMembers`), `enrol`, the audit entry `enrollment.changed`. Then as if added by hand: an invitation by e-mail to who is new, a notice to who has an account. What refuses the group by now (ended, locked, full, past what is free) is the reason of its rows. A run of the job after a failure goes on with the groups not done; after the last try the group that still fails is written as failed and the others are added. At the end `finishedAt`, and `students.added` to whoever sent the list |
 | `runNotice` | mail | `{ workspaceId, offeringId, kind, title, href, refId, email?: { subject, lines } }` | `notice-<ws>-<offeringId>-<kind>-<refId>` | pages active enrolments 1,000 at a time; `notify()` each page; with `email`, one `mail/send` per member whose `reminderEmails` is true, id `mail-<kind>-<refId>-<studentId>` |
 | `liveReminder` | compute | `{ workspaceId, sessionId, startMs }` | `remind-live-<ws>-<sessionId>-<startMs>` | delayed to `startMs − 15 min` when scheduled or moved; if the class is still `scheduled` at `startMs`, queue `runNotice` kind `live.soon` |
 | `testReminder` | compute | `{ workspaceId, assessmentId, opensMs }` | `remind-test-<ws>-<assessmentId>-<opensMs>` | delayed to `opensAt` when published or moved; if still published with that `opensAt`, `runNotice` kind `test.open` |
@@ -488,20 +487,19 @@ M20b §10.4, unchanged: `lib/domain/series.ts`. `rankAll` (`lib/domain/results.t
 
 `dayItems(day, classes, tests)`: the classes that start on the IST day, and the tests that open or close on it, each with the times that fall on the day, in their order. Vector, day 2027-01-11: a class at 2027-01-11 18:00 IST → in; at 2027-01-12 00:10 IST → out; a test 2027-01-11 10:00 to 13:00 → in once, with both times; a test 2027-01-04 to 2027-01-11 23:59 → in with its closing; a test open from 2027-01-10 to 2027-01-12 → out. A test that opens that day and was told the evening before (M20b, TST-08) → out; one told last week that closes that day → in. The caller passes only scheduled classes and published tests. A run with no item sends no e-mail.
 
-### 10.7 Invite rows — `lib/domain/csv.ts`
+### 10.7 The rows of a list — `lib/schemas/runs.ts`
 
-`parseInviteCsv(text)`: header row required; column `email` required, `name` optional (other columns ignored and named in the result: "Columns not used: phone, city"); at most 10,000 data rows (`readCsv(text, 10_000)`); e-mail trimmed and lower-cased, checked with `Email` (`lib/schemas/auth.ts`); name trimmed, up to 80 characters; an e-mail already in an earlier row is that row's error (`claim`, `:56-62`). All or nothing.
+`AddStudentList`, one line a row. Not built: `parseInviteCsv`, with its `name` column; the sheet has the one column it has had since M20, and a new student gives their name when they accept.
 
 | Input | Result |
 |---|---|
-| `email,name` / `Riya@Example.com,Riya Sharma` | `[{ row: 1, email: 'riya@example.com', name: 'Riya Sharma' }]` |
-| `email` / `asha@example.com` | `[{ row: 1, email: 'asha@example.com' }]` (the account's name is asked when they accept, M19 J3) |
-| `name` / `Riya` | error row 0: `Missing column "email".` |
-| `email` / `not-an-address` | error row 1: "This is not an e-mail address." |
-| `email` / `a@x.com` / `A@x.com` | error row 2: `Email "a@x.com" already appears in row 1.` |
-| 10,001 data rows | error row 0: "The file has more than 10,000 rows. Split it into smaller files." |
-| `email,phone` / `a@x.com,98…` | ok, with `unused: ['phone']` |
+| an empty line, `Asha@Example.com`, an empty line, `jee27-014` | `[{ row: 2, person: 'asha@example.com' }, { row: 4, person: 'JEE27-014' }]` |
+| `asha@example.com`, `ab1`, `ASHA@example.com` | rows 1 and 2; the third is the first again |
+| `asha@example.com`, an empty line, `ravi@gmail` | refused: "Row 3: “ravi@gmail” is not a full e-mail address." |
+| nothing but empty lines | refused: "Add at least one e-mail address." |
+| 10,001 people | refused: "A list has at most 10,000 people. Split it in two." |
 
+`inviteState(invite, now)` (`lib/domain/runs.ts`): `finished` once `finishedAt` is set; otherwise `running`, and `stopped` when nothing was written for more than 30 minutes (the job tries again within four).
 
 ## 11. Security, privacy and abuse
 
@@ -565,7 +563,7 @@ Database → backend → frontend → tests. One commit per task on `main`. Befo
 
 ### 15.1 Unit (Vitest, beside the code)
 
-Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and `toDelete`, `reminderAt`, `dayItems`, `parseInviteCsv`.
+Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and `toDelete`, `reminderAt`, `dayItems`, `AddStudentList`, `inviteState`.
 
 ### 15.2 Integration (Vitest, MongoDB, Redis; adapters mocked)
 
@@ -573,7 +571,7 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 - **Batches:** create with a scoped membership → FORBIDDEN; dates out of order → VALIDATION; scoped Support lists only their batches' people and resets only them.
 - **Copy:** 84 lessons copied with the same keys; the target's limits enforced; deleting the source lesson leaves the object (release job run with the copy present) and the copy's student downloads it through `/api/files`; deleting both copies deletes the family after the job.
 - **Media:** a copy made with `transcode: 'pending'` becomes ready when the job finishes.
-- **Invites:** a 1,200-row file makes 3 jobs; counts add up; an ended batch, a full batch and the `invite-ws` limit refuse; a repeat of the same file adds nobody (`already`).
+- **Invites:** a list of 1,200 is added in 3 groups; counts add up; an ended, locked or full batch, the free limit and the `invite-ws` limit refuse before anyone is written to; the same list again adds nobody (`already`); a job that fails half way, or runs twice at once, adds and tells nobody twice.
 - **Large runs:** with 20,000 enrolments, `listRoster` reads 25 rows; `tellStudents` no longer reads the roster in the action; finalize writes 20,000 rows in 20 transactions and, interrupted after 7, resumes without counting engagement twice.
 - **Tests for a batch:** given to batch B, its students may take it and those of another batch may not; leaving the batch before starting ends it; a series for two batches ranks both together.
 - **Two languages:** the paper carries both, the key is one, and the marks are the same whichever was read; a question without a second text shows its first.

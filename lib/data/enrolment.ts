@@ -17,6 +17,15 @@ import { workspaceInScope } from '@/lib/tenancy';
 
 type Id = string | Types.ObjectId;
 
+// Marks that are locked freeze who is in the class.
+export async function assertUnlocked(offeringId: Id): Promise<void> {
+  const offering = await Offering.findById(offeringId, { lockedAt: 1 }).lean();
+  if (!offering) throw new AppError('NOT_FOUND', 'Course offering not found.');
+  if (offering.lockedAt) {
+    throw new AppError('LOCKED', 'Marks are locked for this offering, so enrollment cannot change.');
+  }
+}
+
 type Asked = {
   // The accounts that would join, and how many more have no account yet.
   known: readonly Id[];

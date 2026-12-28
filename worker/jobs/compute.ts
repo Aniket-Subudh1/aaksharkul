@@ -93,6 +93,7 @@ import {
   PackageSweepJob,
   ProctorRetentionJob,
   ReleaseFilesJob,
+  RunInviteJob,
   MoveRecordsJob,
   ActivityDayJob,
   PackPaperJob,
@@ -128,6 +129,7 @@ import {
   storeSweepAll,
 } from '@/worker/jobs/store';
 import { moveRecords } from '@/worker/jobs/move-records';
+import { runInvite } from '@/worker/jobs/run-invite';
 import { packPaper } from '@/worker/jobs/pack-paper';
 import { takenOut } from '@/worker/jobs/taken-out';
 import { remark } from '@/worker/jobs/remark';
@@ -1131,6 +1133,9 @@ async function runIn(job: Job<ComputeData, void, ComputeName>): Promise<void> {
   }
   if (job.name === 'expireTags') return expireTags(ExpireTagsJob.parse(job.data).tags);
   if (job.name === 'releaseFiles') return releaseFiles(ReleaseFilesJob.parse(job.data));
+  if (job.name === 'runInvite') {
+    return runInvite(RunInviteJob.parse(job.data), job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
+  }
   LiveSweepJob.parse(job.data);
   return liveSweep(new Date());
 }

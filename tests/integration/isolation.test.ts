@@ -64,6 +64,7 @@ import * as recordings from '@/lib/data/recordings';
 import * as results from '@/lib/data/results';
 import * as reviews from '@/lib/data/reviews';
 import * as roles from '@/lib/data/roles';
+import * as runInvites from '@/lib/data/run-invites';
 import * as runs from '@/lib/data/runs';
 import * as series from '@/lib/data/series';
 import * as settings from '@/lib/data/settings';
@@ -792,6 +793,8 @@ const TABLE: Record<string, Entry> = {
   'members.canTeach': { b: (c) => members.canTeach(id(c.B.teacher)) },
   'members.asPerson': { skip: pure },
   'members.presetRoles': { a: () => members.presetRoles('student', 'teacher') },
+  'members.studentsWithIds': { a: () => members.studentsWithIds(['NOBODY']) },
+  'members.makeMembers': { skip: 'writes people into the workspace in scope (people.test.ts, run-invites.test.ts)' },
   'members.takersOf': {
     a: async (c) => Array.fromAsync(members.takersOf({ everyone: true }, { seriesId: c.A.series._id })),
     b: async (c) => Array.fromAsync(members.takersOf({ everyone: true }, { seriesId: c.B.series._id })),
@@ -807,7 +810,6 @@ const TABLE: Record<string, Entry> = {
   'invitations.countNew': {
     skip: 'counts the day’s new people of the workspace in scope; reads no record (people.test.ts)',
   },
-  'invitations.enqueueInvitations': { skip: 'queues e-mails for accounts its caller has just added (people.test.ts)' },
   'invitations.addMembersByEmail': {
     skip: 'writes people into the workspace in scope (people.test.ts, course-students.test.ts)',
   },
@@ -822,6 +824,7 @@ const TABLE: Record<string, Entry> = {
   'notifications.unreadCount': { a: () => notifications.unreadCount('everywhere'), own: true },
   'notifications.readNotification': { b: (c) => notifications.readNotification(id(c.B.notification), 'here') },
   'notifications.readAllNotifications': { a: () => notifications.readAllNotifications('here') },
+  'notify.enqueueInvitations': { skip: 'queues e-mails for accounts its caller has just added (people.test.ts)' },
   'notify.notify': { skip: 'called by actions and jobs with people they read in scope (classroom.test.ts)' },
   'offerings.listCurriculumForSelect': {
     a: (c) => offerings.listCurriculumForSelect(id(c.A.program)),
@@ -1026,6 +1029,11 @@ const TABLE: Record<string, Entry> = {
     b: (c) => runs.getRunFacts(id(c.B.offering)),
   },
   'runs.listRunCourses': { a: () => runs.listRunCourses() },
+  'run-invites.getLatestInvite': {
+    a: (c) => runInvites.getLatestInvite(id(c.A.offering)),
+    b: (c) => runInvites.getLatestInvite(id(c.B.offering)),
+  },
+  'enrolment.assertUnlocked': { b: (c) => enrolment.assertUnlocked(c.B.offering._id) },
   'enrolment.roomFor': {
     a: (c) => enrolment.roomFor(c.A.offering._id, { known: [c.A.student._id], now: new Date() }),
     b: (c) => enrolment.roomFor(c.B.offering._id, { known: [c.shared._id], now: new Date() }),
@@ -1373,6 +1381,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   results,
   reviews,
   roles,
+  'run-invites': runInvites,
   runs,
   series,
   settings,

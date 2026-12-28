@@ -19,6 +19,18 @@ export function joinState(phase: RunPhase, enrolled: number, limit: number): Joi
   return enrolled >= limit ? 'full' : 'open';
 }
 
+export type InviteState = 'running' | 'stopped' | 'finished';
+
+// How a list of students being added stands (INS-03). Its job tries again within four minutes, so one that has not moved
+// for half an hour has stopped.
+export function inviteState(
+  { finishedAt, updatedAt }: { finishedAt?: Date | null; updatedAt: Date },
+  now: Date,
+): InviteState {
+  if (finishedAt) return 'finished';
+  return now.getTime() - updatedAt.getTime() > 30 * 60_000 ? 'stopped' : 'running';
+}
+
 // The modules that read a whole class at once, which a run of tens of thousands would not survive.
 export const WHOLE_CLASS_MODULES = [
   'structure',

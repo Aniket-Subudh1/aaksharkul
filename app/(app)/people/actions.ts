@@ -1,7 +1,7 @@
 'use server';
 
 import { refresh } from 'next/cache';
-import mongoose, { Types } from 'mongoose';
+import mongoose from 'mongoose';
 import { action } from '@/lib/action';
 import { writeAudit } from '@/lib/audit';
 import { peopleInScope, requireWhole } from '@/lib/auth/access';
@@ -13,8 +13,9 @@ import { verifyPassword } from '@/lib/auth/password';
 import type { Viewer } from '@/lib/auth/session';
 import { queueResetLink } from '@/lib/auth/tokens';
 import { addBeside, putInPlace, takeOut, whatTheyHold } from '@/lib/data/handover';
-import { addMembersByEmail, countNew, enqueueInvitations } from '@/lib/data/invitations';
-import { canTeach, presetRoles } from '@/lib/data/members';
+import { addMembersByEmail, countNew } from '@/lib/data/invitations';
+import { canTeach, makeMembers, presetRoles } from '@/lib/data/members';
+import { enqueueInvitations } from '@/lib/data/notify';
 import { standingPurchase } from '@/lib/data/orders';
 import { passOwnership } from '@/lib/data/ownership';
 import { holdingOf, holdingOfViewer, mayActOn, mayReset, roleOptions, schoolsOfDepartments } from '@/lib/data/people';
@@ -265,33 +266,15 @@ export const importMembers = action({ input: ImportMembersInput, can: 'members.m
     await requireCovers(viewer, { permissions: grantsOf([role]), scope: WHOLE }, `the role ${role.name}`);
   }
   const emails = rows.map((r) => r.email);
-  const [accounts, members] = await Promise.all([
-    User.find({ email: { $in: emails } }, { email: 1, name: 1 }).lean(),
-    Membership.find({ email: { $in: emails } }, { email: 1 }).lean(),
-  ]);
+  const members = await Membership.find({ email: { $in: emails } }, { email: 1 }).lean();
   const already = new Set(members.map((m) => m.email));
   const adding = rows.filter((r) => !already.has(r.email));
   await countNew(viewer, 'invite-ws', adding.length);
-  const known = new Map(accounts.map((a) => [a.email, a]));
-  const userIds = await mongoose.connection.transaction(async (session) => {
-    const fresh = adding.filter((r) => !known.has(r.email));
-    const made = await User.insertMany(
-      fresh.map((r) => ({ name: r.name || r.email.slice(0, r.email.indexOf('@')), email: r.email, status: 'invited' })),
-      { session },
-    );
-    const idOf = new Map([
-      ...accounts.map((a): [string, Types.ObjectId] => [a.email ?? '', a._id]),
-      ...made.map((u): [string, Types.ObjectId] => [u.email ?? '', u._id]),
-    ]);
-    await Membership.insertMany(
-      adding.map((r) => ({
-        userId: idOf.get(r.email),
-        name: known.get(r.email)?.name ?? (r.name || r.email.slice(0, r.email.indexOf('@'))),
-        email: r.email,
-        roleIds: [r.role._id],
-        addedBy: viewer.id,
-      })),
-      { session },
+  const added = await mongoose.connection.transaction(async (session) => {
+    const made = await makeMembers(
+      adding.map(({ email, name, role }) => ({ email, name, roleId: role._id })),
+      viewer.id,
+      session,
     );
     await writeAudit(
       {
@@ -303,14 +286,14 @@ export const importMembers = action({ input: ImportMembersInput, can: 'members.m
       },
       session,
     );
-    return adding.flatMap((r) => {
-      const id = idOf.get(r.email);
-      return id ? [String(id)] : [];
-    });
+    return made;
   });
-  await enqueueInvitations(userIds, viewer.id);
+  await enqueueInvitations(
+    added.map((one) => String(one.id)),
+    viewer.id,
+  );
   refresh();
-  return { message: addedMessage(userIds.length, adding.filter((r) => known.has(r.email)).length, already.size) };
+  return { message: addedMessage(added.length, added.filter((one) => !one.invited).length, already.size) };
 });
 
 // J5: a person's roles, and for a Dean or a Head of department the schools or departments they are limited to. M23 (J5):

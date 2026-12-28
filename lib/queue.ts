@@ -41,6 +41,7 @@ import type {
   PackPaperJob,
   ReleaseFilesJob,
   RemarkJob,
+  RunInviteJob,
   SeriesSummaryJob,
   StoreFulfilJob,
   StoreInvoiceJob,
@@ -121,6 +122,7 @@ type ComputeData =
   | PackageSweepJob
   | ExpireTagsJob
   | ReleaseFilesJob
+  | RunInviteJob
   | StoreFulfilJob
   | StoreSweepJob
   | StoreInvoiceJob
@@ -245,6 +247,15 @@ export async function queueRelease(keys: string[]): Promise<void> {
   if (keys.length === 0) return;
   const jobId = `release-${fileUuid(keys[0])}-${Date.now()}`;
   await computeQueue().add('releaseFiles', { keys }, { jobId, delay: 10 * 60_000 });
+}
+
+// M23 (INS-03): a list of students into a run. Its rows name people, so the job goes as soon as it has ended, either way.
+export async function queueRunInvite(job: RunInviteJob): Promise<void> {
+  await computeQueue().add('runInvite', job, {
+    jobId: `invite-${job.inviteId}`,
+    removeOnComplete: true,
+    removeOnFail: true,
+  });
 }
 
 // Finalize a class once it has ended. A failed job keeps its id and BullMQ ignores a new job with that id, so a

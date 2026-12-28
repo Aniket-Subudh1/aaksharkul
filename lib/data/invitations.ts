@@ -2,19 +2,18 @@ import 'server-only';
 import mongoose, { type Types } from 'mongoose';
 import { writeAudit } from '@/lib/audit';
 import type { Viewer } from '@/lib/auth/session';
+import { makeMembers } from '@/lib/data/members';
+import { enqueueInvitations } from '@/lib/data/notify';
 import { db } from '@/lib/db';
 import { AppError } from '@/lib/errors';
 import { Membership } from '@/lib/models/membership';
-import { User } from '@/lib/models/user';
-import { mailQueue } from '@/lib/queue';
 import { tally } from '@/lib/rate-limit';
 import type { WorkspaceKind } from '@/lib/schemas/modules';
 
-// M19 (J3), moved here in M20 because a course adds students by e-mail too: people added to a workspace by e-mail, the
-// day's limit on them, and the e-mails that tell them. Never reached by the worker (the limit reads the request).
-const MINUTE = 60_000;
-const DAY = 24 * 60 * MINUTE;
-const INVITE_CHUNK = 500;
+// M19 (J3), moved here in M20 because a course adds students by e-mail too: people added to a workspace by e-mail while
+// someone waits, and the day's limit on them. Never reached by the worker, which writes with `makeMembers` what an
+// action has counted here.
+const DAY = 24 * 60 * 60_000;
 // M19 §11: invitations carry a name a stranger chose, so a workspace sends a limited number a day.
 const INVITES_A_DAY: Record<WorkspaceKind, number> = { individual: 100, institute: 10_000, university: 10_000 };
 // An account each, with no e-mail to check them by.
@@ -40,20 +39,6 @@ export async function countNew(viewer: Viewer, how: 'invite-ws' | 'ids-ws', peop
   );
 }
 
-// The e-mails go out through the worker, 500 people a job, naming who added them: an invitation to someone new, "you
-// were added" to someone who has an account.
-export async function enqueueInvitations(userIds: string[], invitedBy: string): Promise<void> {
-  const bucket = Math.floor(Date.now() / MINUTE);
-  for (let i = 0; i < userIds.length; i += INVITE_CHUNK) {
-    const chunk = userIds.slice(i, i + INVITE_CHUNK);
-    await mailQueue().add(
-      'fanout',
-      { kind: 'invitation', userIds: chunk, invitedBy },
-      { jobId: `invitation-${chunk[0]}-${bucket}` },
-    );
-  }
-}
-
 export type AddedPeople = {
   // Given a membership now, with an account they had or one made for them (`invited`).
   added: Types.ObjectId[];
@@ -70,27 +55,15 @@ export async function addMembersByEmail(
   roleId: Types.ObjectId,
 ): Promise<AddedPeople> {
   await db();
-  const [accounts, members] = await Promise.all([
-    User.find({ email: { $in: emails } }, { email: 1, name: 1 }).lean(),
-    Membership.find({ email: { $in: emails } }, { email: 1, userId: 1 }).lean(),
-  ]);
+  const members = await Membership.find({ email: { $in: emails } }, { email: 1, userId: 1 }).lean();
   const memberOf = new Map(members.map((m) => [m.email, m.userId]));
   const adding = emails.filter((email) => !memberOf.has(email));
   await countNew(viewer, 'invite-ws', adding.length);
-  const known = new Map(accounts.map((a) => [a.email, a]));
   const people = await mongoose.connection.transaction(async (session) => {
-    const made: { id: Types.ObjectId; name: string; email: string; invited: boolean }[] = [];
-    for (const email of adding) {
-      const account = known.get(email);
-      // Someone new gives their name when they accept; until then the list shows what comes before the @.
-      const name = account?.name ?? email.slice(0, email.indexOf('@'));
-      const id = account?._id ?? (await User.create([{ name, email, status: 'invited' }], { session }))[0]?._id;
-      if (!id) throw new AppError('INTERNAL', 'An account could not be made. Try again.');
-      made.push({ id, name, email, invited: !account });
-    }
-    await Membership.insertMany(
-      made.map(({ id, name, email }) => ({ userId: id, name, email, roleIds: [roleId], addedBy: viewer.id })),
-      { session },
+    const made = await makeMembers(
+      adding.map((email) => ({ email, roleId })),
+      viewer.id,
+      session,
     );
     for (const { id } of made) {
       await writeAudit(

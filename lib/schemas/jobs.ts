@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { objectId } from '@/lib/schemas/common';
+import { InviteRow, RUN_INVITE } from '@/lib/schemas/runs';
 import { INVOICE_KINDS } from '@/lib/schemas/store';
 import { VIDEO_LADDERS } from '@/lib/schemas/video';
 
@@ -38,6 +39,7 @@ export const JOB_NAMES = {
     'packageSweep',
     'expireTags',
     'releaseFiles',
+    'runInvite',
     'storeFulfil',
     'storeSweep',
     'storeInvoice',
@@ -132,6 +134,15 @@ export type ExpireTagsJob = z.infer<typeof ExpireTagsJob>;
 // `compute/releaseFiles` (M23, INS-02): the files a lesson let go: its own, its frame, its picture and its notes.
 export const ReleaseFilesJob = z.object({ keys: z.array(fileKey).min(1).max(20) });
 export type ReleaseFilesJob = z.infer<typeof ReleaseFilesJob>;
+
+// `compute/runInvite` (M23, INS-03): a list of students into a run. The rows travel here and are kept nowhere else.
+export const RunInviteJob = z.object({
+  inviteId: objectId,
+  offeringId: objectId,
+  source: z.enum(['csv', 'copy']),
+  rows: z.array(InviteRow).min(1).max(RUN_INVITE.rows),
+});
+export type RunInviteJob = z.infer<typeof RunInviteJob>;
 
 // `compute/finalizeLiveSession` and the hourly `compute/liveSweep` (M03): derived attendance for a class.
 export const FinalizeLiveJob = z.object({ sessionId: objectId });

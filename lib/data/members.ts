@@ -1,5 +1,5 @@
 import 'server-only';
-import type { QueryFilter, Types } from 'mongoose';
+import { Types, type ClientSession, type QueryFilter } from 'mongoose';
 import { db } from '@/lib/db';
 import { activeOn } from '@/lib/domain/membership';
 import { permissionsOf } from '@/lib/domain/permissions';
@@ -9,6 +9,7 @@ import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
 import { TestGrant, type TestGrantDoc } from '@/lib/models/test-grant';
 import { TestSeries } from '@/lib/models/test-series';
+import { User } from '@/lib/models/user';
 import { MODULE_KEYS } from '@/lib/schemas/modules';
 import type { Permission, PresetKey } from '@/lib/schemas/permissions';
 
@@ -35,6 +36,67 @@ export async function canTeach(userId: string): Promise<boolean> {
 export async function presetRoles(...presets: PresetKey[]): Promise<Types.ObjectId[]> {
   await db();
   return (await Role.find({ preset: { $in: presets } }, { _id: 1 }).lean()).map((role) => role._id);
+}
+
+// Whom the typed IDs or roll numbers name, among this workspace's students. Roll numbers are stored as typed, and are
+// usually written in capitals.
+export async function studentsWithIds(ids: readonly string[]): Promise<Map<string, Types.ObjectId>> {
+  if (ids.length === 0) return new Map();
+  const capitals = ids.map((id) => id.toUpperCase());
+  const found = await Membership.find(
+    {
+      ...activeOn(new Date()),
+      roleIds: { $in: await presetRoles('student') },
+      $or: [{ loginId: { $in: capitals } }, { rollNo: { $in: [...ids, ...capitals] } }],
+    },
+    { userId: 1, loginId: 1, rollNo: 1 },
+  ).lean();
+  const holder = new Map<string, Types.ObjectId>();
+  for (const { userId, loginId, rollNo } of found) {
+    for (const id of [loginId, rollNo?.toUpperCase()]) if (id) holder.set(id, userId);
+  }
+  return new Map(
+    ids.flatMap((id) => {
+      const userId = holder.get(id.toUpperCase());
+      return userId ? [[id, userId] as const] : [];
+    }),
+  );
+}
+
+export type NewMember = { id: Types.ObjectId; email: string; invited: boolean };
+
+// People into this workspace by e-mail, each with the account they have or one made for them (`invited`), inside the
+// caller's transaction. The caller leaves out whoever is a member already, and has checked the role, its own right to
+// give it and the day's limit; it tells them once they are written (`enqueueInvitations`).
+export async function makeMembers(
+  people: readonly { email: string; name?: string; roleId: Types.ObjectId }[],
+  addedBy: string,
+  session: ClientSession,
+): Promise<NewMember[]> {
+  if (people.length === 0) return [];
+  const emails = people.map((person) => person.email);
+  const accounts = await User.find({ email: { $in: emails } }, { email: 1, name: 1 }, { session }).lean();
+  const known = new Map(accounts.map((account) => [account.email, account]));
+  const made = people.map(({ email, name, roleId }) => {
+    const account = known.get(email);
+    return {
+      id: account?._id ?? new Types.ObjectId(),
+      // Someone new gives their name when they accept; until then the list shows what comes before the @.
+      name: account?.name ?? (name || email.slice(0, email.indexOf('@'))),
+      email,
+      roleIds: [roleId],
+      invited: !account,
+    };
+  });
+  await User.insertMany(
+    made.filter((one) => one.invited).map(({ id, name, email }) => ({ _id: id, name, email, status: 'invited' })),
+    { session },
+  );
+  await Membership.insertMany(
+    made.map(({ id, name, email, roleIds }) => ({ userId: id, name, email, roleIds, addedBy })),
+    { session },
+  );
+  return made.map(({ id, email, invited }) => ({ id, email, invited }));
 }
 
 // M20b (TST-02, TST-07): the accounts a test or a series is given to, 500 at a time: every student of the workspace
