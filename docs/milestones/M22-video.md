@@ -413,8 +413,9 @@ After the last failed try, lessons that still wait become `failed`; one that pla
 | Route | Change |
 |---|---|
 | `GET …/content/[lessonId]` | For a video: `file: null`, `lowKey` removed, new `stream: { status: 'pending' \| 'ready' \| 'failed', heights: number[] } \| null`. Documents keep `file` |
-| **New** `GET …/content/[lessonId]/stream` | `studentRoute`; `getPlayback`; a new `pid` (`crypto.randomUUID()`), `registerPlayback` (403 `FORBIDDEN` "This video is playing on another device." when stopped); answers `{ url: APP_URL + '/api/video/<lessonId>/master.m3u8?t=<video-start ticket>', playbackId, watermark, heights, devicesAtOnce, expiresAt }` |
-| `POST /beacon` | Unchanged re-export; the app sends `playbackId` and reads `{ playback }` (§8.3) |
+| **New** `GET …/content/[lessonId]/stream` | `studentRoute`, asked at each Play. `getLesson` decides who may; 404 unless the video is ready. Answers `{ url, playbackId, watermark, heights, devicesAtOnce }`: `url` is `APP_URL` + `/api/video/<lessonId>/master.m3u8?t=<video-start ticket>`, good for 5 minutes. The device is counted when it is opened; a playback another device replaced gets 403 at its next list |
+| `POST /api/video/playing?p=<playbackId>` | The app calls it every 30 s while the video plays (§8.3); on `stopped` it stops and says so |
+| `POST /beacon` | Unchanged: progress |
 | `GET /files/url` | Refuses video originals through `/api/files` (§8.3) |
 
 How the app plays HLS is the app's work; the options are in Q4. Until the app ships it, an old app version shows a video lesson without a file.

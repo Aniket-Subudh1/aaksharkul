@@ -4583,3 +4583,17 @@ The milestone brought in line with the plan the owner approved that day (D33), a
 - `npx vitest run --project integration tests/integration/video-routes.test.ts` → 9 passed: a student's lists and each link's life; outsiders, visitors and made-up addresses; a ticket changed, of another lesson, without the session, or after access ended; three devices; a teacher's draft; a free preview, whose ticket gives a student no way round the limit; the app's ticket alone, then signed out everywhere; a video made again while it plays; 61 starts.
 - The two compression handlers taken from `infra/caddy.json`, run in the server's own version of Caddy (2.11.9) on this Mac: an hour's list 287 KB → 25 KB; JSON as before; video untouched.
 - Types and eslint clean.
+
+### 2026-12-28 · M22/T7 · Claude Code
+
+**Created** — `app/api/mobile/v1/courses/[offeringId]/content/[lessonId]/stream/route.ts`.
+
+**Changed** — `app/api/mobile/v1/courses/[offeringId]/content/[lessonId]/route.ts` (a video has `stream` and no `file`), `tests/integration/mobile-routes.test.ts`, M22 §8.6.
+
+**Not done** — The app's own player is in its own repository. Until it has one, a phone shows a video lesson without its video. The live site had no phone of the app signed in on 28 Dec 2026, and no video lesson.
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification** — `npx vitest run --project integration tests/integration/mobile-routes.test.ts tests/integration/mobile-api.test.ts` passed: the address, its ticket and the watermark; an outsider, a lesson that is no video and a video not ready answer 404. What the ticket opens is in `video-routes.test.ts`. Types and eslint clean.

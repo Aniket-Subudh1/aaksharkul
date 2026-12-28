@@ -10,6 +10,7 @@ import { POST as signIn } from '@/app/api/mobile/v1/auth/sign-in/route';
 import { GET as courseAssessments } from '@/app/api/mobile/v1/courses/[offeringId]/assessments/route';
 import { POST as complete } from '@/app/api/mobile/v1/courses/[offeringId]/content/[lessonId]/complete/route';
 import { GET as lessonOf } from '@/app/api/mobile/v1/courses/[offeringId]/content/[lessonId]/route';
+import { GET as streamOf } from '@/app/api/mobile/v1/courses/[offeringId]/content/[lessonId]/stream/route';
 import { GET as contentOf } from '@/app/api/mobile/v1/courses/[offeringId]/content/route';
 import { GET as classPage } from '@/app/api/mobile/v1/courses/[offeringId]/live/[sessionId]/route';
 import { GET as liveTab } from '@/app/api/mobile/v1/courses/[offeringId]/live/route';
@@ -28,6 +29,7 @@ import { POST as submit } from '@/app/api/mobile/v1/submissions/[submissionId]/s
 import { POST as upload } from '@/app/api/mobile/v1/uploads/route';
 import { listMyOfferings } from '@/lib/data/classroom';
 import { hashPassword } from '@/lib/auth/password';
+import { openVideoTicket } from '@/lib/auth/tokens';
 import { db } from '@/lib/db';
 import { buildKey } from '@/lib/domain/uploads';
 import { Assessment } from '@/lib/models/assessment';
@@ -154,6 +156,7 @@ beforeAll(async () => {
       contentType: 'video/mp4',
       size: 1_000,
       durationSec: 100,
+      stream: { ladder: 'v1', status: 'ready', heights: [240, 360, 480] },
       published: true,
     },
     {
@@ -276,7 +279,8 @@ describe('home and courses (M16b)', () => {
       await lessonOf(call(token), params({ offeringId: w.offeringId, lessonId: w.videoLessonId }))
     ).json();
     expect(lesson).toMatchObject({
-      file: { key: w.videoKey, fileName: 'lecture.mp4' },
+      file: null,
+      stream: { status: 'ready', heights: [240, 360, 480] },
       prev: null,
       next: { id: w.docLessonId, title: 'Reading' },
     });
@@ -293,6 +297,25 @@ describe('home and courses (M16b)', () => {
       params({ offeringId: w.offeringId, lessonId: w.videoLessonId }),
     );
     expect(video.status).toBe(400);
+  });
+
+  it('gives a video as an address that opens for this student alone, while it is ready (M22)', async () => {
+    const at = params({ offeringId: w.offeringId, lessonId: w.videoLessonId });
+    const answer = await (await streamOf(call(token), at)).json();
+    expect(answer).toMatchObject({ heights: [240, 360, 480], devicesAtOnce: 2, playbackId: expect.any(String) });
+    expect(answer.watermark).toContain(' · ');
+    const url = new URL(answer.url);
+    expect([url.origin, url.pathname]).toEqual(['http://localhost:3000', `/api/video/${w.videoLessonId}/master.m3u8`]);
+    const ticket = await openVideoTicket(url.searchParams.get('t') ?? '');
+    expect(ticket).toMatchObject({ purpose: 'video-start', lessonId: w.videoLessonId, pid: answer.playbackId });
+    expect(ticket?.session).toMatchObject({ uid: String(w.studentId), ws: TEST_WORKSPACE_ID });
+
+    expect((await streamOf(call(w.outsiderToken), at)).status).toBe(404);
+    const reading = params({ offeringId: w.offeringId, lessonId: w.docLessonId });
+    expect((await streamOf(call(token), reading)).status).toBe(404);
+    await Lesson.updateOne({ _id: w.videoLessonId }, { $set: { 'stream.status': 'pending' } });
+    expect((await streamOf(call(token), at)).status).toBe(404);
+    await Lesson.updateOne({ _id: w.videoLessonId }, { $set: { 'stream.status': 'ready' } });
   });
 
   it('gives a file’s URL through the web’s download check, and none to an outsider', async () => {

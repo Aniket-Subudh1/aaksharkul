@@ -18,7 +18,12 @@ export const GET = studentRoute(async (_session, _request, { offeringId, lessonI
     kind: lesson.kind,
     title: lesson.title,
     description: lesson.description,
-    file: lesson.fileKey ? { key: lesson.fileKey, fileName: lesson.fileName ?? 'file', size: lesson.size ?? 0 } : null,
+    // M22 (VID-06): a video is played from its `stream` route, never from its file.
+    file:
+      lesson.fileKey && lesson.kind !== 'video'
+        ? { key: lesson.fileKey, fileName: lesson.fileName ?? 'file', size: lesson.size ?? 0 }
+        : null,
+    stream: lesson.stream,
     durationSec: lesson.durationSec,
     url: lesson.url,
     posterKey: lesson.thumbKey ?? lesson.frameKey,
