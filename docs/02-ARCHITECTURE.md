@@ -42,7 +42,7 @@ One web application and one worker, from one repository, on flat-priced servers 
 | MongoDB 8.0 on Atlas | All application data | Managed, three copies; raised a plan at a time (§15.4, D26); later, sharding on `{ workspaceId, _id }` (§7.8) | Durable |
 | Redis 8.6 | BullMQ queues, rate-limit counters, cache-tag expiry (§6.3), video playback sessions (M22) | A primary with a replica; `noeviction`, because queues are not a cache | Durable enough for queues |
 | Cloudflare R2 (any S3-compatible store; RustFS locally) | Uploaded files, video, recordings, certificates and invoices, copies of the database (M19b, M26), packed test papers and sealed answer sheets (M20c), published sites (M25) | Provider-managed; **no egress charge** | Durable |
-| Cloudflare CDN | Scripts, styles, fonts, the live room's background-blur engine and pages that are the same for everyone (M19b, §6.5); video and files from M22 | Provider-managed; **traffic is not charged** | A cache: everything in it can be made again |
+| Cloudflare CDN | Scripts, styles, fonts, the live room's background-blur engine and pages that are the same for everyone (M19b, §6.5) | Provider-managed; **traffic is not charged** | A cache: everything in it can be made again |
 | Edge service (M20c) | `edge/`: one Cloudflare Worker, a Durable Object for each sitting and each test, one queue (§12.5) | Provider-managed, paid per use | A sitting's answers until they are marked, and 30 days after |
 | LiveKit, self-hosted | Live classes and meetings in the browser, a paid extra (D27); egress to recordings and, from M23, to HLS broadcasts | More nodes; a room lives on one node | Ephemeral |
 | Code runner of our own (M20d) | `runner/`: one Cloudflare Worker and containers holding a sandbox and the tools of six languages, asleep when idle (§12.6). Compiles and runs learners' code (`lab` module) | Provider-managed, paid per second of use | None |
@@ -260,7 +260,6 @@ Cloudflare's CDN does not charge for traffic, so whatever it serves costs nothin
 | Scripts, styles, fonts, page icons and artwork (`/_next/static`) | Named by their content; one host for every address (`NEXT_PUBLIC_ASSET_URL`) | Never: a new build has new names |
 | The live room's background-blur engine and the whiteboard's fonts (`public/`) | `Cache-Control` and `Cache-Tag: deploy` from `next.config.ts` | By the deploy (`npm run edge:clear`) |
 | Pages that are the same for everyone: the store, a course's page, a workspace's page (M21); a workspace's site (M25) | Rendered with no read of a cookie or a header, from reads that are kept (§6.3). M21's two, a workspace's own page and a page that sells, are put together for each visit, and `proxy.ts` sends them `s-maxage=60` when the visitor is signed out: having Next keep the finished page cost about five times as much once there were more of them than its memory holds (M21 T21, `docs/PROGRESS.md`) | By the deploy; by tag when their data changes (M21) |
-| Video pieces and files (M22) | R2 behind the CDN, the link checked at the edge | With the file |
 | A test's paper, locked (M20c) | Packed once into R2, named by its contents | Never: a changed paper has a new name |
 | The page a test at the edge is taken on, `/take` (M20c) | One static page for everyone; the test is named after the `#`. `Cache-Tag: deploy` from `next.config.ts` | By the deploy |
 | A school's tab icon (M20c) | `/api/address/icon` sends on to it, with `max-age` of a day | After a day |
@@ -270,6 +269,7 @@ Rules:
 - **Never a record, and nothing about one person** (D1, §6.2): marks, attendance, attempts, orders, a name, a session. Such a page reads a cookie, so Next marks it private, and no rule of ours may override the origin's header. A browser test walks every signed-in route and fails on one that may be cached (EDG-04).
 - A static page writes nothing of a workspace or a person into itself (§6.1). What it needs from the request it reads in the browser or in its action.
 - **A route's frame loaded ahead of a click is the one piece of page data Next marks cacheable** (`s-maxage`, on routes without an id in their path). It must stay the same for everyone: `tests/e2e/edge.spec.ts` walks every page as two different people and fails if a frame differs, or if anything else is not private. Frames of routes with an id come with no `Cache-Control`, and the edge keeps nothing without one. Every frame carries `Cache-Tag: deploy` (`next.config.ts`), as `/take` does: it names its build's scripts, so a deploy clears it.
+- Video pieces and files do not pass here: they come from R2's own address by presigned links (D33), which from Indian lines is nearer than our domain at Cloudflare.
 - Next cannot clear a CDN. `lib/integrations/cdn.ts` does, and only it.
 - The cache key keeps the query string: Next tells a page from its data by `_rsc`.
 - What is shared inside a signed-in page (a course's outline, a lesson's text) stays in the server's memory (§6.3), not on the CDN: the page around it is one person's.
@@ -295,7 +295,7 @@ Built in M19 (WSP-07, WSP-08). Research: `research/2026-12-notes/multi-tenant-ar
 | `complaints` (M21) | A complaint or a report is made to the platform, by anyone, signed in or not, and worked by the superadmin; it names a workspace when the order or the page tells it |
 | `platformSettings` (M21) | The seller's details, the tax, the rules, the fees and the policies are the platform's own; `settings` belongs to a workspace |
 
-Everything else is tenant-owned, including `memberships` and `roles` (M19), settings, and M21's `listings`, `orders`, `coupons`, `earnings`, `payouts`, `payoutAccounts` and `reviews`; the marketplace reads published listings across workspaces through the allow-listed DAL (§7.4).
+Everything else is tenant-owned, including `memberships` and `roles` (M19), settings, and M21's `listings`, `orders`, `coupons`, `earnings`, `payouts`, `payoutAccounts` and `reviews`, and M22's `videoPackages`; the marketplace reads published listings across workspaces through the allow-listed DAL (§7.4).
 
 A platform-wide collection is read only through DAL functions that filter by the account or by public status. The superadmin console reads them freely.
 
@@ -511,12 +511,12 @@ Rules:
 
 ### 12.1 Files
 
-Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and size limits per purpose (03 §4.4, §5.4). Per-workspace storage is counted when a file is stored, because R2 offers no cheap count per prefix (M26, LCH-07). From M19b the store on the server is R2; from M22 a file is read through the CDN, its link checked at the edge (D29).
+Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and size limits per purpose (03 §4.4, §5.4). Per-workspace storage is counted when a file is stored, because R2 offers no cheap count per prefix (M26, LCH-07). From M19b the store on the server is R2, read by presigned links from its own address (D33).
 
 ### 12.2 Recorded video
 
 - **Today:** the media worker (`worker/jobs/media.ts`) makes one 480p MP4 and a poster frame per upload; the player (`components/video-player.tsx`) is a native `<video>` with an hd/low switch and a progress beacon every 30 s.
-- **M22 (VID-01–08):** each video is packaged as adaptive streaming (HLS) at 240p, 360p and 480p, with 720p when the workspace turns it on (D30), on R2; the pieces are cached at the edge once their links can be checked there (M22 Q9, brought forward by D29); playlists and segments are reached only by links that expire; a moving watermark shows the learner's name and phone; a workspace limits how many devices play at once; no downloadable file of a paid video is exposed; originals move to cheaper storage. Research: an hour of lecture costs a learner about Rs 2 at 480p and Rs 0.8 at 240p on mobile data, and R2 delivery costs about $0.0013 per learner a month against $0.36 on Stream or Mux (`video-live-and-hosting-cost.md` §1, §6).
+- **M22 (VID-01–08):** each video is packaged as adaptive streaming (HLS) at 240p, 360p and 480p, with 720p when the workspace turns it on (D30), on R2; playlists come from our server and pieces from R2's own address, both only by links that expire (D33); a moving watermark shows the learner's name and phone; a workspace limits how many devices play at once; no downloadable file of a paid video is exposed; originals move to cheaper storage; between saves of progress a video that plays touches only the server's own Redis (VID-11). Research: an hour of lecture costs a learner about Rs 2 at 480p and Rs 0.8 at 240p on mobile data, and R2 delivery costs about $0.0013 per learner a month against $0.36 on Stream or Mux (`video-live-and-hosting-cost.md` §1, §6).
 
 ### 12.3 Live classes
 
@@ -641,7 +641,7 @@ Prices are MongoDB's of 29 Sep 2026; India's were not found. Dedicated plans cha
 
 Atlas counts operations. A page made 16 to 36 of them, 23 on average (measured in M19b T0); after T1's cuts 10 to 29, 17 on average. Seven are shared by every page (the account, the workspace, the membership and its roles; the menu's three). At the research's peak of 460 pages a second for a million learners, Free's 100 a second is about 13,000 learners and Flex's 500 about 64,000 at 17 a page; at 12 a page, Flex is about 90,000. Any burst past the limit waits.
 
-What keeps us low on the ladder: tests and lesson progress never touch the database (M20c, M22); few database trips a page (EDG-10); lean indexes (they are 40 % of what Atlas counts in the load data, which is 29 KB a learner); and one rule: **MongoDB holds what is searched and summed; R2 holds what is only read back whole** (files, video, a sealed answer sheet, a closed term). Nothing Atlas-only is used, so leaving is a changed address and a copy.
+What keeps us low on the ladder: a test never touches the database while it is taken (M20c), and a lesson's progress is written every two minutes, not every half (M22); few database trips a page (EDG-10); lean indexes (they are 40 % of what Atlas counts in the load data, which is 29 KB a learner); and one rule: **MongoDB holds what is searched and summed; R2 holds what is only read back whole** (files, video, a sealed answer sheet, a closed term). Nothing Atlas-only is used, so leaving is a changed address and a copy.
 
 ## 16. Conventions
 
@@ -688,7 +688,7 @@ Numbers are kept from the first build so that older references stay true. A deci
 | ADR-27 | **Modules are entitlements stored on the workspace**; kinds are starting sets; only the superadmin changes them (M20) | One key gates data, menu, fields, settings and jobs; data survives a module being turned off | Plans hard-coded per kind; feature flags mixed with permissions |
 | ADR-28 | **On the main site the active workspace lives in the session and links carry `?w=<slug>`** (M19). Amended 17 Dec 2026 by ADR-35: students come through their workspace's address, which names it by host | People who teach in several workspaces switch from the menu (D14). Every route and link keeps its path; the static shared shell stays one per route (§6.2). The research's worry about a session-held workspace (two tabs, Slack's lesson) is met by the tab guards in §8.4 and by "My learning" reading across workspaces | A path prefix `/w/<slug>/…` (every route and link changes, and the cross-workspace pages still need an escape); one account per workspace |
 | ADR-29 | **The platform is the seller; an append-only ledger in paise; manual payouts behind the payment adapter** (M21) | D12, D13: automatic splitting is closed below Rs 40 lakh of turnover; the ledger makes every rupee traceable | Pooling learners' money for teachers (unlicensed aggregation); auto-split from day one |
-| ADR-30 | **Video as an HLS ladder (240p–720p) on R2, reached by expiring links** (M22) | Adapts to weak connections (W9) and makes casual downloading harder (D15), at R2's read price | Managed video services (about 270 times the delivery cost at scale); one MP4 per quality |
+| ADR-30 | **Video as an HLS ladder (240p–480p, 720p by choice) on R2, reached by expiring links to R2's own address** (M22, D33) | Adapts to weak connections (W9) and makes casual downloading harder (D15), at R2's read price | Managed video services (about 270 times the delivery cost at scale); one MP4 per quality; pieces cached behind our own domain (from an Airtel line through Marseille, 164 ms against 7 ms) |
 | ADR-31 | **Large live classes broadcast as HLS from R2 through LiveKit egress** (M23). Amended 17 Dec 2026: live is a paid extra (D27), and a relay that copies the stream may replace the egress | SFU capacity is about 3,000 subscribers on 16 cores; HLS from R2 costs reads only | Everyone on the SFU; a paid streaming service |
 | ADR-32 | **Free deterrents before DRM** (D15, M22) | DRM costs about $100 a month and still cannot stop screen recording; expiring links, streaming segments, a watermark and a device limit are free and trace leaks | DRM at launch |
 | ADR-33 | **E-mail and in-app notices by default; WhatsApp only through a workspace's own account** | E-mail is almost free; a marketing WhatsApp per learner would cost more than all infrastructure (§15.3) | Platform-paid SMS or WhatsApp |

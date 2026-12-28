@@ -438,6 +438,7 @@ Every key has a Zod schema with defaults; `getSettings(key)` returns `Schema.par
 | Key | Fields (default; range) |
 |---|---|
 | `lessons` | `completePct` (90): a lesson counts as done at this share watched |
+| `video` (M22) | `devicesAtOnce` (2; 1–5): how many devices play one learner's videos at once; `hd` (no): videos are made in 720p too |
 | `evaluation` | Theory parts: mid-terms 15 and 15, assignment 5, attendance 5, end-semester 60 (total 100). Attendance minimum 75 % and bands 90 → 5, 85 → 4, 80 → 3, 75 → 2. A practice rubric of six criteria totalling 50; project rubrics totalling 100. Copied onto each credit class when it is created |
 | `attendance` | `liveThresholdPct` (75): the share of a live class that counts as present |
 | `codeRunner` | `languages` (keys of the runner's six: `c`, `cpp`, `java`, `javascript`, `python`, `sql`; all six until a workspace unticks some, at least one; a list stored before M20d as `{ key, label, runnerId }` is read by its keys), `runCooldownSec` (3; 1–60) |

@@ -33,7 +33,7 @@ Each request is quoted from the owner's messages of 16 Dec 2026 (R11 and R12: 17
 
 ## 3. Decisions
 
-Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec), in answer to the questions shown. Where he wrote his own answer it is quoted in full. A milestone that implements a decision cites its number.
+Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec; D32: 27 Dec; D33: 28 Dec), in answer to the questions shown. Where he wrote his own answer it is quoted in full. A milestone that implements a decision cites its number.
 
 | # | Question | Decision | What it means |
 |---|---|---|---|
@@ -69,6 +69,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec), in answer t
 | D30 | Which video qualities are kept? | Approved with the plan of 17 Dec 2026 | 240p, 360p and 480p for every video; 720p when the workspace turns it on. Half of what a video hour stores is its 720p copy |
 | D31 | Who runs a learner's code? | A code runner of our own "where it can use cloudflare architecture to execute the code", "very very and real cheap"; "the system design should be top notch research about it , so it would cost us pennies to run it" (19 Dec 2026) | Learners' code is compiled and run by a small service of ours on Cloudflare: an open-source sandbox in containers that are paid for by the second, sleep when nobody runs code and open in number with the load. Judge0 goes. A trial on Cloudflare decides first (M20d) |
 | D32 | How do the app's pages reach a visitor? | "everything loads so slow"; of three ways shown with their measurements he chose "Go direct now" (27 Dec 2026) | Straight to our server. Behind Cloudflare's free plan a click from his Airtel line went through France and took about 0.5 s; straight to the server in Mumbai it takes 0.06 s. Cloudflare stays where it earns its place: the tests' edge service, on an address of its own, and R2. The shield in front of the app, and a test started while our server is down, are given up knowingly. This replaces EDG-01 and sets EDG-02's CDN aside until traffic asks for it |
+| D33 | How does a lesson's video reach a student, and who chooses its limits? | The plan of M22, approved on 28 Dec 2026; "Workspace owner, free" and "2 devices" of the choices shown | Straight from R2's own address, by links that expire. From his Airtel line that address answers from Kolkata in 7 ms, and an address of ours at Cloudflare from Marseille in 164 ms, so D29's caching of video at the edge waits until R2's reads cost about $1,000 a month. 720p is off until a workspace's Owner or Admin turns it on, free for now. Two devices play at once unless the workspace says otherwise, from 1 to 5. Lesson progress is saved by our server a quarter as often, not by the edge service |
 
 ## 4. Who it is for, and what the research says each needs
 
@@ -564,9 +565,9 @@ One line per requirement; the milestone file holds the detail and the acceptance
 | VID-06 | No downloadable file of a paid video is exposed to a learner | Must |
 | VID-07 | Existing videos are repackaged without a teacher doing anything | Must |
 | VID-08 | Originals are kept in cheaper storage for re-packaging only | Should |
-| VID-09 | Video pieces and files are cached at the edge, their links checked there (D29) | Should |
+| VID-09 | Video pieces reach a student from the nearest address R2 has, never through our domain while that is the longer way (D33). Caching them at the edge, their links checked there, comes when R2's reads cost about $1,000 a month (D29) | Should |
 | VID-10 | Pictures (covers, photos, logos) are sized once when uploaded and served from R2; the web server resizes none (D29) | Should |
-| VID-11 | Lesson progress goes through the edge service, not to the web server (D28) | Should |
+| VID-11 | A video that plays asks the database for nothing between saves: "still playing" is kept in the server's own Redis, and progress is saved after half a minute, then every two minutes, on pause, on leaving and at the end (D33; first asked for through the edge service, D28) | Should |
 
 ### 12.5 Institutes (M23)
 
