@@ -4409,3 +4409,18 @@ The owner gave the gateway's test keys to go on with (M21 Q38). With them a purc
 - 8 breaks of the new rules, each failing a test and then put back (one only after its test was sharpened).
 - `npx tsc --noEmit -p .` clean; eslint clean on what changed; a build with no database reachable passes.
 
+### 2026-12-28 · Deploy of M21 · Claude Code
+
+On the owner's word ("yes push it and deploy"), 37 commits up to `e4137f4` were pushed, and the gateway's three test settings were put on the main server.
+
+**Changed** — `next.config.ts` (`next build` no longer checks types), `docs/03-ENGINEERING.md` (§1.3), `tests/integration/store-access.test.ts` and `learning.test.ts` (each lost a race on GitHub's faster machine), this file.
+
+**Why** — The build's type check needs 3.0 GB (2.9 GB before M21); the main server builds beside the running site with 3.8 GB in all. It compiled in 5.2 minutes and then spent over 20 on the types, moving memory to disk, where the last two deploys spent 6.5. A deploy is cut off after 30 minutes and would then start over. `npm run typecheck` checks the same types before a push and on GitHub at every push.
+
+**Assumptions** — Nobody pushes without `npm run check`, as `infra/README.md` already asks: a type error is no longer stopped by the server.
+
+**Verification**
+- Before the push: `npm run lint`, `npm run typecheck`, `npm run build`, `npm run check:bundle` pass; unit 1,736 passed; the whole integration suite in four copies with a Redis number each: 7 tests in 3 files ran out of time with everything running at once, and the 3 files passed when run again alone.
+- The two tests: with the access ending five seconds later, the old file fails as on GitHub and the new one passes.
+- The settings: the gateway answered the server with them before they were written; the file's other 34 lines kept, the old file beside it (`app.env.before-payments`).
+

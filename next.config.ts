@@ -47,6 +47,9 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   // bullmq loads ioredis with a dynamic require that the bundler cannot follow.
   serverExternalPackages: ['bullmq', 'ioredis'],
+  // The types are checked by `npm run typecheck`, before every push and on GitHub at every push, never by the build: that
+  // check needs 3 GB of memory, and the server that builds has 3.8 GB in all and serves the site from it meanwhile.
+  typescript: { ignoreBuildErrors: true },
   // CSV imports (5,000 rows at most) post the file inside the action request; files themselves never do.
   // The icon package is a barrel of every icon; Next rewrites its imports to per-icon modules (lucide was on Next's default list, Phosphor is not).
   // M18: pages hold the current screen until the next one is ready and show no skeleton of their own, which
