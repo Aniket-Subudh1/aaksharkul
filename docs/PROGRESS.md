@@ -4564,3 +4564,22 @@ The milestone brought in line with the plan the owner approved that day (D33), a
 - Every other integration file that touches access, tickets or lessons (15 files, 219 tests), the unit tests of the rules, types and eslint pass.
 - Two rules broken on purpose (access that ended still plays; a reloaded playback counts as new): the tests that hold them failed.
 - Found by the tests: asking for a quality a video does not have failed with an error instead of "not found".
+
+### 2026-12-28 · M22/T6 · Claude Code
+
+**Created** — `app/api/video/[lessonId]/[playlist]/route.ts` (the lists), `app/api/video/playing/route.ts` ("still playing"), `tests/integration/video-routes.test.ts`.
+
+**Changed** — `lib/schemas/video.ts` (a ticket carries a session only for the student app), `lib/data/video.ts` and `lib/data/store-public.ts` (a playback knows its video's length, for how long its ticket lives), `infra/caddy.json` (compresses the lists), `tests/integration/video.test.ts`; 03 §4.3 and §5.3, M22 §8.3.
+
+**Changed from the milestone file** — A browser sends its session with every list, so its tickets name no account: an address copied from it opens nothing without that session. The file that opens a quality keeps its link as long as the last piece, because a player may ask for it again.
+
+**Not done** — `/api/files` still serves a lesson's original and `/api/previews` is still there: both go when the player changes (T9), so that main plays videos at every commit. `infra/caddy.json` goes to the main server with the deploy.
+
+**Assumptions** — Signed out, a network may start ten times as many videos as one account, since many phones share an address on mobile data.
+
+**Open questions** — none.
+
+**Verification**
+- `npx vitest run --project integration tests/integration/video-routes.test.ts` → 9 passed: a student's lists and each link's life; outsiders, visitors and made-up addresses; a ticket changed, of another lesson, without the session, or after access ended; three devices; a teacher's draft; a free preview, whose ticket gives a student no way round the limit; the app's ticket alone, then signed out everywhere; a video made again while it plays; 61 starts.
+- The two compression handlers taken from `infra/caddy.json`, run in the server's own version of Caddy (2.11.9) on this Mac: an hour's list 287 KB → 25 KB; JSON as before; video untouched.
+- Types and eslint clean.

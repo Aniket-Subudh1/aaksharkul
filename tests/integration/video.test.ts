@@ -89,7 +89,7 @@ describe('who may play a video (VID-03, VID-06)', () => {
     );
     const { _id, fileKey } = await video(run._id, { published: false });
     const id = String(_id);
-    const stream = { workspaceId: TEST_WORKSPACE_ID, fileKey, ladder: 'v1', heights: [240, 360] };
+    const stream = { workspaceId: TEST_WORKSPACE_ID, fileKey, ladder: 'v1', heights: [240, 360], durationSec: 60 };
     expect(await getPlayback(teaches, id)).toEqual({ ...stream, as: 'staff' });
     expect(await getPlayback(learns, id)).toBeNull();
     await Lesson.updateOne({ _id }, { $set: { published: true } });
@@ -165,8 +165,8 @@ describe('who may play a video (VID-03, VID-06)', () => {
 
 describe('a ticket', () => {
   const ticket = {
-    ...({ purpose: 'video-media', workspaceId: TEST_WORKSPACE_ID, lessonId: String(newId()), ladder: 'v1' } as const),
-    learner: { uid: String(newId()), sv: 1, pid: crypto.randomUUID() },
+    ...({ purpose: 'video-media', lessonId: String(newId()), ladder: 'v1', pid: crypto.randomUUID() } as const),
+    session: { uid: String(newId()), sv: 1, ws: TEST_WORKSPACE_ID },
   };
   it('opens as it was made, not once changed, and not once its time is over', async () => {
     const sealed = await sealVideoTicket(ticket, 600);

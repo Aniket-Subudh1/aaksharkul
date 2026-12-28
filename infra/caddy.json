@@ -146,6 +146,19 @@
                   "prefer": ["zstd", "gzip"]
                 },
                 {
+                  "handler": "encode",
+                  "encodings": {
+                    "zstd": {},
+                    "gzip": {}
+                  },
+                  "prefer": ["zstd", "gzip"],
+                  "match": {
+                    "headers": {
+                      "Content-Type": ["application/vnd.apple.mpegurl*"]
+                    }
+                  }
+                },
+                {
                   "handler": "reverse_proxy",
                   "headers": {
                     "request": {

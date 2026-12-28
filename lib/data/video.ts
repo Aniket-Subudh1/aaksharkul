@@ -21,14 +21,21 @@ export type Playback = {
   fileKey: string;
   ladder: VideoLadder;
   heights: number[];
+  durationSec: number;
 };
+
+const whatPlays = (
+  fileKey: string,
+  { ladder, heights }: { ladder: VideoLadder; heights: number[] },
+  durationSec?: number | null,
+) => ({ fileKey, ladder, heights, durationSec: durationSec ?? 0 });
 
 // In the viewer's own workspace, by the part they have in the course; null for whoever has none.
 async function ownPlayback(viewer: Viewer, workspaceId: string, lessonId: string): Promise<Playback | null> {
   await db();
   const lesson = await Lesson.findOne(
     { _id: lessonId, kind: 'video' },
-    { offeringId: 1, published: 1, hiddenByPlatform: 1, fileKey: 1, stream: 1 },
+    { offeringId: 1, published: 1, hiddenByPlatform: 1, fileKey: 1, stream: 1, durationSec: 1 },
   ).lean();
   if (!lesson?.fileKey || lesson.stream?.status !== 'ready') return null;
   const offeringId = String(lesson.offeringId);
@@ -37,8 +44,11 @@ async function ownPlayback(viewer: Viewer, workspaceId: string, lessonId: string
   const learns = role === 'learn';
   if (learns && (!lesson.published || lesson.hiddenByPlatform || (await accessEnded(viewer.id, offeringId))))
     return null;
-  const { fileKey, stream } = lesson;
-  return { workspaceId, as: learns ? 'learner' : 'staff', fileKey, ladder: stream.ladder, heights: stream.heights };
+  return {
+    workspaceId,
+    as: learns ? 'learner' : 'staff',
+    ...whatPlays(lesson.fileKey, lesson.stream, lesson.durationSec),
+  };
 }
 
 // VID-03: asked for every list a player loads, so access that ends, a lesson taken back and a video not ready yet stop
@@ -50,8 +60,7 @@ export async function getPlayback(viewer: Viewer | null, lessonId: string): Prom
   if (own) return own;
   const free = await previewFor(lessonId);
   if (free?.stream?.status !== 'ready') return null;
-  const { ladder, heights } = free.stream;
-  return { workspaceId: free.workspaceId, as: 'preview', fileKey: free.fileKey, ladder, heights };
+  return { workspaceId: free.workspaceId, as: 'preview', ...whatPlays(free.fileKey, free.stream, free.durationSec) };
 }
 
 // One list of a package, as the video tool wrote it: the qualities (`master`), or the pieces of one of them.
