@@ -42,6 +42,20 @@ const FORMS: { [K in FormKey]: Form<K> } = {
     saved: 'Saved. New progress follows this.',
     items: [{ name: 'completePct', label: 'Watched share that completes a video', unit: '%', range: [1, 100, 'any'] }],
   },
+  video: {
+    saved: 'Saved. Videos started from now on follow this.',
+    items: [
+      { name: 'devicesAtOnce', label: 'Devices at once', unit: 'devices', range: [1, 5] },
+      {
+        name: 'hd',
+        label: '720p',
+        text: (v) => (v.hd ? 'On' : 'Off'),
+        control: (page) => (
+          <TickBox name="hd" label="Make videos in 720p too" on={page.value.hd} hint={page.fieldHelp.hd} />
+        ),
+      },
+    ],
+  },
   attendance: {
     saved: 'Saved. Classes that end from now on follow this.',
     items: [
@@ -118,15 +132,7 @@ const FORMS: { [K in FormKey]: Form<K> } = {
         label: 'Show SGPA',
         text: (v) => (v.showSgpa ? 'Yes' : 'No'),
         control: (page) => (
-          <div className="grid gap-2">
-            <label className="flex items-center gap-3 text-sm font-medium">
-              {/* An unticked box sends nothing, which would read as "never set". */}
-              <input type="hidden" name="showSgpa" value="no" />
-              <Checkbox name="showSgpa" value="yes" defaultChecked={page.value.showSgpa} /> Show SGPA
-            </label>
-            <p className="text-muted-foreground text-xs leading-relaxed">{page.fieldHelp.showSgpa}</p>
-            <FieldErrors name="showSgpa" />
-          </div>
+          <TickBox name="showSgpa" label="Show SGPA" on={page.value.showSgpa} hint={page.fieldHelp.showSgpa} />
         ),
       },
     ],
@@ -309,6 +315,20 @@ function NumberField<K extends FormKey>({ page, item }: { page: SettingsPage<K>;
         defaultValue={String(page.value[item.name])}
       />
     </Field>
+  );
+}
+
+function TickBox({ name, label, on, hint }: { name: string; label: string; on: boolean; hint: string }) {
+  return (
+    <div className="grid gap-2">
+      <label className="flex items-center gap-3 text-sm font-medium">
+        {/* An unticked box sends nothing, which would read as "never set". */}
+        <input type="hidden" name={name} value="no" />
+        <Checkbox name={name} value="yes" defaultChecked={on} /> {label}
+      </label>
+      <p className="text-muted-foreground text-xs leading-relaxed">{hint}</p>
+      <FieldErrors name={name} />
+    </div>
   );
 }
 

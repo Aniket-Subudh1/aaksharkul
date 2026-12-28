@@ -1,6 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from 'mongoose';
 import { NO_ID, tenantScoped, workspaceKey } from '@/lib/models/tenant';
 import { LESSON_KINDS } from '@/lib/schemas/content';
+import { VIDEO_LADDERS } from '@/lib/schemas/video';
 
 // A PDF of notes beside the lesson (a lesson-doc upload); at most five per lesson (M03b).
 const attachmentSchema = new Schema({
@@ -26,6 +27,19 @@ const lessonSchema = new Schema(
     // The 480p data-saver copy (ADR-19); the original always plays, `failed` only means there is no copy.
     lowKey: { type: String },
     transcode: { type: String, enum: ['pending', 'ready', 'failed'] },
+    // M22 (VID-01): the video in pieces, as made for the file above. `heights` are its qualities. While it is made again
+    // by another ladder this names the one that plays; it changes only once the new one is whole.
+    stream: {
+      type: new Schema(
+        {
+          ladder: { type: String, enum: VIDEO_LADDERS, required: true },
+          status: { type: String, enum: ['pending', 'ready', 'failed'], required: true },
+          heights: { type: [Number], default: [] },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     url: { type: String, maxlength: 500 },
     // The worker's thumbnail of a video, a JPEG frame a tenth into it (`<uuid>-frame.jpg` beside the original, M03b).
     frameKey: { type: String },
@@ -65,6 +79,13 @@ lessonSchema.index(
 );
 // The course page's free previews.
 lessonSchema.index({ offeringId: 1, preview: 1 });
+
+// M22: the hourly look for videos to make, and which lessons hold a file (a range, as above).
+lessonSchema.index({ workspaceId: 1, kind: 1, 'stream.status': 1, 'stream.ladder': 1 });
+lessonSchema.index(
+  { workspaceId: 1, fileKey: 1 },
+  { partialFilterExpression: { fileKey: { $gt: '' } }, name: 'workspaceId_1_fileKey_1_set' },
+);
 
 export type LessonDoc = InferSchemaType<typeof lessonSchema>;
 export const Lesson: Model<LessonDoc> = mongoose.models.Lesson ?? mongoose.model('Lesson', lessonSchema);

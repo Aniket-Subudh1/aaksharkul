@@ -23,6 +23,7 @@ async function readStored(workspaceId: string, key: SettingsKey): Promise<unknow
 // One parser per key, so a generic key keeps its own value type (each later key adds a line).
 const PARSE: { [K in SettingsKey]: (stored: unknown) => SettingsValue<K> } = {
   lessons: (stored) => SETTINGS.lessons.schema.parse(stored ?? {}),
+  video: (stored) => SETTINGS.video.schema.parse(stored ?? {}),
   evaluation: (stored) => SETTINGS.evaluation.schema.parse(stored ?? {}),
   attendance: (stored) => SETTINGS.attendance.schema.parse(stored ?? {}),
   codeRunner: (stored) => SETTINGS.codeRunner.schema.parse(stored ?? {}),

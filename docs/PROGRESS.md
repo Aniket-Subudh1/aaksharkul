@@ -4482,3 +4482,19 @@ The milestone brought in line with the plan the owner approved that day (D33), a
 **Verification**
 - `npx vitest run --project unit lib/domain/video.test.ts` → 57 passed: every table of §10 worked by hand.
 - The arguments run for real on this Mac (ffmpeg 6.0): a lecture, a phone held upright, a silent clip, a real talk and a 180-line one. Every piece a list names was there, and each list ends where its video does.
+
+### 2026-12-28 · M22/T2 · Claude Code
+
+**Created** — `lib/models/video-package.ts` (the collection `videoPackages`), `tests/integration/video.test.ts`.
+
+**Changed** — `lib/models/lesson.ts` (`stream`, two indexes), `scripts/sync-indexes.ts`; the setting "Video" with "Devices at once" and "720p": `lib/schemas/settings.ts`, `lib/schemas/modules.ts`, `lib/data/settings.ts`, `app/(app)/settings/forms.tsx` (its form; the grades' tick box and this one are now one component), `tests/integration/workspace-settings.test.ts`.
+
+**Not done** — The setting's section is not on the page yet: it is shown to the owner first (T8, T10). `lowKey` and `transcode` go when nothing reads them (T4, T9).
+
+**Assumptions** — none.
+
+**Open questions** — none.
+
+**Verification**
+- `npx vitest run --project integration tests/integration/video.test.ts tests/integration/workspace-settings.test.ts` → 8 passed: one package a file and ladder, none seen from another workspace; the lessons of a file found through their index (`explain`); the setting saved as its form posts it, audited, and 7 devices refused beside the field.
+- `npx tsc --noEmit`, eslint on the files, and the unit suite (1,793) pass.

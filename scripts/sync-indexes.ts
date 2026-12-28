@@ -48,6 +48,7 @@ import { TestLink } from '@/lib/models/test-link';
 import { TestSeries } from '@/lib/models/test-series';
 import { TestStats } from '@/lib/models/test-stats';
 import { User } from '@/lib/models/user';
+import { VideoPackage } from '@/lib/models/video-package';
 import { Workspace } from '@/lib/models/workspace';
 import { Complaint } from '@/lib/models/complaint';
 import { Coupon } from '@/lib/models/coupon';
@@ -106,6 +107,7 @@ const models = [
   Course,
   CurriculumEntry,
   Lesson,
+  VideoPackage,
   LessonProgress,
   Offering,
   Enrollment,

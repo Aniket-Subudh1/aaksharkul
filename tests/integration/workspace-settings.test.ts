@@ -51,6 +51,27 @@ describe('Settings', () => {
     expect((await getSettingsPage('grading')).value.showSgpa).toBe(true);
   });
 
+  // M22 (VID-01, VID-05).
+  it('keeps how videos play: two devices without 720p until changed, and never more than five', async () => {
+    await signInAs(await makeUser({ presets: ['owner'] }));
+    expect((await getSettingsPage('video')).value).toEqual({ devicesAtOnce: 2, hd: false });
+    const save = (devicesAtOnce: string, ...hd: string[]) => {
+      const body = form({ key: 'video', devicesAtOnce });
+      for (const value of hd) body.append('hd', value);
+      return saveSettings(body);
+    };
+    expect(await save('1', 'no', 'yes')).toMatchObject({ ok: true });
+    expect((await getSettingsPage('video')).value).toEqual({ devicesAtOnce: 1, hd: true });
+    expect(await AuditLog.findOne({ entity: 'video_settings' }).sort({ _id: -1 }).lean()).toMatchObject({
+      action: 'settings.updated',
+      before: { devicesAtOnce: 2, hd: false },
+      after: { devicesAtOnce: 1, hd: true },
+    });
+    expect(await save('7', 'no')).toMatchObject({ fieldErrors: { devicesAtOnce: ['Use 1 to 5 devices.'] } });
+    expect(await save('2', 'no')).toMatchObject({ ok: true });
+    expect((await getSettingsPage('video')).value).toEqual({ devicesAtOnce: 2, hd: false });
+  });
+
   it('saves a section, and refuses one of a module that is off', async () => {
     await signInAs(await makeUser({ presets: ['owner'] }));
     expect(await saveSettings(form({ key: 'lessons', completePct: '80' }))).toEqual({ ok: true, data: undefined });

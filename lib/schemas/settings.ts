@@ -31,6 +31,11 @@ export const whole = (fallback: number, min: number, max: number, unit: string) 
     .min(min, `Use ${min} to ${max} ${unit}.`)
     .max(max, `Use ${min} to ${max} ${unit}.`)
     .default(fallback);
+// A check box posts `no` from the hidden field before it, and `yes` after it when ticked; a stored value is the boolean.
+const ticked = (fallback: boolean) =>
+  z
+    .preprocess((value) => (Array.isArray(value) ? value.includes('yes') : value === 'no' ? false : value), z.boolean())
+    .default(fallback);
 const weight = (fallback: number) =>
   z.coerce
     .number({ error: 'Enter a weight.' })
@@ -88,6 +93,17 @@ export const SETTINGS = {
     fieldHelp: {
       completePct:
         'A video is complete once a student has watched this share of it. Each second counts once, so replaying a part does not add to it. Documents and links are complete when the student marks them done.',
+    },
+  },
+  video: {
+    // M22 (VID-01, VID-05).
+    schema: z.object({ devicesAtOnce: whole(2, 1, 5, 'devices'), hd: ticked(false) }),
+    label: 'Video',
+    description: 'How the videos of your courses play for students.',
+    fieldHelp: {
+      devicesAtOnce:
+        'How many phones or computers can play this workspace’s videos at the same time for one student. When they start one more, the one they started first stops.',
+      hd: 'A sharper picture for board work and small text. Students use about twice the data when they choose it. Videos already uploaded are made again in the background and keep playing meanwhile.',
     },
   },
   evaluation: {
@@ -343,14 +359,7 @@ export const SETTINGS = {
         .max(4, 'Keep it to 4 characters, like Ab.')
         .default('Ab'),
       absentPoints: gradePoints.default(0),
-      // The check box posts `no` from the hidden field before it, and `yes` after it when ticked; a stored value is the
-      // boolean.
-      showSgpa: z
-        .preprocess(
-          (value) => (Array.isArray(value) ? value.includes('yes') : value === 'no' ? false : value),
-          z.boolean(),
-        )
-        .default(true),
+      showSgpa: ticked(true),
     }),
     label: 'Grades',
     description: 'How a course’s percentage becomes a grade and grade points.',
@@ -445,6 +454,7 @@ export const SETTINGS = {
 
 export const settingsKey = z.enum([
   'lessons',
+  'video',
   'evaluation',
   'attendance',
   'codeRunner',
