@@ -419,38 +419,46 @@ What the dates do, and why:
 | running | 50,000 | 50,000 | full |
 | running | 1,000 | 1,000 | full |
 
-`enrolmentLimit(modules)`: 1,000 when any of `evaluation`, `outcomes`, `projects`, `engagement` is on (their readers load a run's whole roster, bounded by `MAX_ENROLLMENTS`: `lib/data/internal-marks.ts:104`, `lib/data/attainment.ts:150`, `lib/data/projects.ts:107`, `lib/data/engagement.ts:103`), else 50,000. Vectors: `['core','live','batches']` → 50,000; `['core','engagement']` → 1,000; `['core','evaluation','outcomes']` → 1,000. M19's `platformSetModules` refuses to turn one of those four on while a run of the workspace holds more than 1,000 students ("<batch> has 4,212 students. Engagement works for batches of up to 1,000.").
+`enrolmentLimit(modules)`: 1,000 (`MAX_ENROLLMENTS`) when any of `WHOLE_CLASS_MODULES` is on, `evaluation`, `outcomes`, `projects`, `engagement` and `live`, whose readers load a whole class; else 50,000 (`MAX_RUN_STUDENTS`). Vectors: `['core','courses','batches']` → 50,000; each of the five → 1,000. The superadmin's switch refuses to turn one of the five on while a run of the workspace holds more than 1,000 ("<batch> has 4,212 students. Engagement works for batches of up to 1,000.").
 
 Why 50,000: the press figure for the largest Indian classes is 60,000–100,000 (`video-live-and-hosting-cost.md` §3, unverified), but every whole-run worker read below stays small at 50,000 (a `distinct` of 50,000 ids is about 1 MB of a 16 MB document), the finalize job pages it, and a larger batch can be split. §19 Q3.
 
 ### 10.2 Shared files — `lib/domain/uploads.ts`
 
-`familyOf(key)` = the upload's uuid (`fileUuid`, `:47-49`); derived objects (`-480p.mp4`, `-frame.jpg`, `:42-44`, and M22's renditions) share it. `toDelete(released, held)` → the released keys whose family no lesson still holds, each with its derived keys.
+`filesToDelete(released, held)` → the released keys whose upload no lesson still holds. A video's frame (`<uuid>-frame.jpg`) belongs to the video's upload, and stays or goes with it. The video's package is `media/deletePackage`'s (M22 §8).
 
 | released | still held by some lesson | deleted |
 |---|---|---|
-| `…/A.mp4`, `…/T.jpg` | `…/A.mp4` | `…/T.jpg` |
-| `…/A.mp4` | — | `…/A.mp4`, `…/A-480p.mp4`, `…/A-frame.jpg` (and M22's family) |
+| `…/A.mp4`, `…/A-frame.jpg`, `…/T.jpg` | `…/A.mp4` | `…/T.jpg` |
+| `…/A.mp4`, `…/A-frame.jpg` | — | both |
 | `…/N.pdf` (a note) | `…/N.pdf` (another batch's note) | — |
-| `…/A.mp4` | `…/A-frame.jpg` only | — (a family is kept while any of it is held) |
+| `…/A.mp4` | `…/A-frame.jpg` only | — |
 
 Why a delay of 10 minutes before the check: a copy reads the source's lessons, then commits; a deletion committed between the read and the commit would otherwise remove a file the copy is about to hold. A copy takes under a second; the job re-reads the lessons when it runs.
 
 ### 10.5 Places in a series
 
-M20b §10.4, unchanged: `lib/domain/series.ts`. Here it is run for 50,000 students (§12.1, §15.4).
+M20b §10.4, unchanged: `lib/domain/series.ts`. `rankAll` (`lib/domain/results.ts`) sorts once instead of comparing everyone with everyone, for 50,000 students (§12.1, §15.4).
 
 ### 10.6 Reminders — `lib/domain/reminders.ts`
 
-`reminderAt(start, now)` = `max(now, start − 15 min)`; a class scheduled less than 15 minutes ahead is announced at once; a class whose start has passed gets none.
+`reminderWindows(now)`: a check announces the classes that start after `now` and within 15 minutes, and the tests that opened in the hour up to `now`. The check runs every five minutes and claims what it announces, so a class is told 10 to 15 minutes ahead, one scheduled less than 15 minutes ahead at the next check, and one whose start has passed never.
 
-| start | now | reminder |
+| class starts | checked at | told |
 |---|---|---|
-| 18:00 | 09:00 | 17:45 |
-| 18:00 | 17:50 | 17:50 (now) |
-| 18:00 | 18:05 | none |
+| 18:00 | 17:44 | no |
+| 18:00 | 17:45 | yes |
+| 18:00 | 17:50 | yes |
+| 18:00 | 18:00 | no |
 
-`dayItems(classes, tests, day)`: classes whose `scheduledStart` falls on `day` (IST) and are `scheduled`; tests that are published and open or close on `day`. Vector, day 2027-01-11: class at 2027-01-11 18:00 IST → in; class at 2027-01-12 00:10 IST → out; test opening 2027-01-11 10:00 and closing 2027-01-11 13:00 → in once, as "10:00 AM – 1:00 PM"; test opening 2027-01-04 and closing 2027-01-11 23:59 → in as "closes 11:59 PM"; a cancelled class → out. A run with no item sends no e-mail.
+| test opens | checked at | told |
+|---|---|---|
+| 10:00 | 09:59 | no |
+| 10:00 | 10:00 | yes |
+| 10:00 | 10:59 | yes |
+| 10:00 | 11:00 | no |
+
+`dayItems(day, classes, tests)`: the classes that start on the IST day, and the tests that open or close on it, each with the times that fall on the day, in their order. Vector, day 2027-01-11: a class at 2027-01-11 18:00 IST → in; at 2027-01-12 00:10 IST → out; a test 2027-01-11 10:00 to 13:00 → in once, with both times; a test 2027-01-04 to 2027-01-11 23:59 → in with its closing; a test open from 2027-01-10 to 2027-01-12 → out. A test that opens that day and was told the evening before (M20b, TST-08) → out; one told last week that closes that day → in. The caller passes only scheduled classes and published tests. A run with no item sends no e-mail.
 
 ### 10.7 Invite rows — `lib/domain/csv.ts`
 

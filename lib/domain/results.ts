@@ -10,12 +10,15 @@ export function rankAll(
   const sorted = [...totals].sort((a, b) => b.total - a.total);
   const n = sorted.length;
   const out = new Map<string, { rank: number; percentile: number }>();
-  sorted.forEach((row) => {
-    const above = sorted.filter((other) => other.total > row.total).length;
-    const level = sorted.filter((other) => other.total === row.total).length;
-    const below = n - above - level;
-    out.set(row.id, { rank: above + 1, percentile: Math.round((100 * (below + 0.5 * level)) / n) });
-  });
+  // Once down the sorted list, a run of equal totals at a time.
+  for (let above = 0; above < n;) {
+    const { total } = sorted[above];
+    let end = above;
+    while (end < n && sorted[end].total === total) end++;
+    const percentile = Math.round((100 * (n - end + 0.5 * (end - above))) / n);
+    for (let i = above; i < end; i++) out.set(sorted[i].id, { rank: above + 1, percentile });
+    above = end;
+  }
   return out;
 }
 

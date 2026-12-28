@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { buildKey, extFor, fileUuid, frameAtSec, frameKeyOf, lessonTitle, parseKey, sanitizeFileName } from './uploads';
+import {
+  buildKey,
+  extFor,
+  filesToDelete,
+  fileUuid,
+  frameAtSec,
+  frameKeyOf,
+  lessonTitle,
+  parseKey,
+  sanitizeFileName,
+} from './uploads';
 
 const ctx = '507f1f77bcf86cd799439011';
 const uid = '507f191e810c19729de860ea';
@@ -71,5 +81,18 @@ describe('uploads', () => {
     const sanitized = sanitizeFileName(`${'a'.repeat(300)}.pdf`);
     expect(sanitized).toHaveLength(120);
     expect(sanitized.endsWith('.pdf')).toBe(true);
+  });
+
+  // M23 (INS-02).
+  it.each([
+    ['another lesson plays the video', ['A.mp4', 'A-frame.jpg', 'T.jpg'], ['A.mp4'], ['T.jpg']],
+    ['no lesson holds any of it', ['A.mp4', 'A-frame.jpg'], [], ['A.mp4', 'A-frame.jpg']],
+    ["the same notes are another batch's", ['N.pdf'], ['N.pdf'], []],
+    ['only the frame is still named', ['A.mp4'], ['A-frame.jpg'], []],
+    ['another lesson holds another file', ['A.mp4'], ['B.mp4'], ['A.mp4']],
+    ['a file let go twice', ['N.pdf', 'N.pdf'], [], ['N.pdf']],
+  ])('lets go of files when %s', (_, released, held, gone) => {
+    const key = (name: string) => `${ws}/lesson-video/${ctx}/${uid}/${name}`;
+    expect(filesToDelete(released.map(key), held.map(key))).toEqual(gone.map(key));
   });
 });

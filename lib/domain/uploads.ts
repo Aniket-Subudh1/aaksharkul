@@ -56,6 +56,14 @@ export function fileUuid(key: string): string {
   return key.slice(key.lastIndexOf('/') + 1).replace(/\.[a-z\d]+$/i, '');
 }
 
+// M23 (INS-02): lessons of several batches share their files. Of the files a lesson let go, those that no lesson holds
+// any more; a video's frame stays as long as the video does.
+export function filesToDelete(released: readonly string[], held: readonly string[]): string[] {
+  const family = (key: string) => fileUuid(key).replace(/-frame$/, '');
+  const kept = new Set(held.map(family));
+  return [...new Set(released)].filter((key) => !kept.has(family(key)));
+}
+
 // Where the thumbnail frame is taken: a tenth into the video, at least 1 s in, never past its last second.
 export function frameAtSec(durationSec: number): number {
   return Math.min(Math.max(1, Math.round(durationSec / 10)), Math.max(0, durationSec - 1));

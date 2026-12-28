@@ -32,6 +32,25 @@ describe('rankAll', () => {
   it('ranks a lone taker 1st at the 50th percentile', () => {
     expect(rankAll([{ id: 'a', total: 3 }]).get('a')).toEqual({ rank: 1, percentile: 50 });
   });
+  // M23: 500 takers over 41 totals, each compared with every other, as the definition says it.
+  it('agrees with counting who is above, level and below', () => {
+    const totals = Array.from({ length: 500 }, (_, i) => ({ id: String(i), total: ((i * 37) % 41) / 2 }));
+    const ranks = rankAll(totals);
+    expect(ranks.size).toBe(500);
+    for (const { id, total } of totals) {
+      const above = totals.filter((other) => other.total > total).length;
+      const level = totals.filter((other) => other.total === total).length;
+      const percentile = Math.round((100 * (500 - above - level + 0.5 * level)) / 500);
+      expect(ranks.get(id)).toEqual({ rank: above + 1, percentile });
+    }
+  });
+  it('places a batch of 50,000', () => {
+    const totals = Array.from({ length: 50_000 }, (_, i) => ({ id: String(i), total: i % 20_000 }));
+    const ranks = rankAll(totals);
+    // 10,000 to 19,999 twice each, so 20,000 people stand above the three with 9,999.
+    expect(ranks.get('19999')).toEqual({ rank: 1, percentile: 100 });
+    expect(ranks.get('9999')).toMatchObject({ rank: 20_001 });
+  });
 });
 
 describe('bandOf', () => {
