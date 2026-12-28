@@ -191,6 +191,7 @@ A sitting reports to its part of the room when it starts (nobody waits for that;
 - **A test that may no longer be taken at the edge** (made proctored, for example) has its room ended and its pack taken away.
 - **Words are packed as ready HTML** (T6), made by our server from the checked document as on today's page (`renderRichText`), so a phone loads no library to show them. The student app gets the same HTML from a pack.
 - **Lists whose stored order is the answer** (an ordering question's steps, the right sides of a matching one) are packed in the order of their ids, which says nothing.
+- **A question's second language** (M23) is packed beside its first, with its words as HTML too. A pack from before does not name it and is still read.
 - **Old files stay.** Each is named by its contents, and a student may hold an earlier one; nothing deletes them yet.
 
 **As built (T5).**

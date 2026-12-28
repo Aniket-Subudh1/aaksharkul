@@ -252,7 +252,19 @@ const objective = (): Item[] => {
       template: 'A ___ here',
       blanks: [{ accepted: ['word'] }],
     },
-    { _id: newId(), type: 'matching', prompt: doc('Match.'), maxMarks: 3, pairs },
+    {
+      _id: newId(),
+      type: 'matching',
+      prompt: doc('Match.'),
+      maxMarks: 3,
+      pairs,
+      second: {
+        first: 'en',
+        language: 'hi',
+        prompt: doc('मिलाइए।'),
+        pairs: pairs.map((pair) => ({ pairId: pair._id, left: `${pair.left} हिंदी`, right: `${pair.right} हिंदी` })),
+      },
+    },
     ordering('Order.'),
   ];
 };
@@ -474,12 +486,16 @@ describe('the ticket to a sitting', () => {
       })),
     );
     const shown = paper.map((item) => {
-      const { rubric, code, prompt, ...rest } = toStudentItem(item, ticket.submissionId, false);
+      const { rubric, code, prompt, second, ...rest } = toStudentItem(item, ticket.submissionId, false);
       expect([rubric, code]).toEqual([null, null]);
-      return { ...rest, prompt: prompt && renderRichText(prompt) };
+      return {
+        ...rest,
+        prompt: prompt && renderRichText(prompt),
+        second: second && { ...second, prompt: second.prompt && renderRichText(second.prompt) },
+      };
     });
     expect(itemsOf(packed, given, PaperOrder.parse(told), ticket.submissionId)).toEqual(shown);
-    expect(shown.some((item) => item.pairs)).toBe(true);
+    expect(shown.some((item) => item.pairs && item.second)).toBe(true);
     expect(shown[0].prompt).toMatch(/^<p>/);
   });
 

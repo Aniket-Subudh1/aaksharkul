@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { blankIsMissing, istDateTime, objectId, richText } from '@/lib/schemas/common';
+import { LANGUAGE_CODES, LANGUAGES } from '@/lib/schemas/languages';
 import { BLOOM_LEVELS } from '@/lib/schemas/structure';
 import { UploadedFile } from '@/lib/schemas/uploads';
 
@@ -288,16 +289,27 @@ const itemBase = {
   negativeMarks: z.coerce.number({ error: 'Enter a number.' }).min(0, 'Use 0 or more.').max(1000).default(0),
   partialCredit: z.stringbool().default(false),
   explanation: richText,
+  // M23 (INS-07): the same question in a second language, none while `secondLanguage` is blank. Its rows stand beside
+  // the first text's.
+  firstLanguage: blankIsMissing(z.enum(LANGUAGE_CODES, 'Pick from the languages shown.')),
+  secondLanguage: blankIsMissing(z.enum(LANGUAGE_CODES, 'Pick from the languages shown.')),
+  secondPrompt: richText,
+  secondExplanation: richText,
 };
+const sentence = z
+  .string()
+  .trim()
+  .max(ASSESSMENT_LIMITS.template, `Use at most ${ASSESSMENT_LIMITS.template} characters.`);
+const options = { 'option[]': optionRows, 'secondOption[]': optionRows.default([]) };
 
 const ItemFields = z.discriminatedUnion(
   'type',
   [
-    z.object({ ...itemBase, type: z.literal('mcq'), 'option[]': optionRows, correct: blankIsMissing(rowIndex) }),
+    z.object({ ...itemBase, ...options, type: z.literal('mcq'), correct: blankIsMissing(rowIndex) }),
     z.object({
       ...itemBase,
+      ...options,
       type: z.literal('msq'),
-      'option[]': optionRows,
       'correct[]': list(rowIndex, ASSESSMENT_LIMITS.options),
     }),
     z.object({ ...itemBase, type: z.literal('true_false'), truth: z.enum(['true', 'false'], 'Pick true or false.') }),
@@ -313,10 +325,8 @@ const ItemFields = z.discriminatedUnion(
     z.object({
       ...itemBase,
       type: z.literal('fill_blank'),
-      template: z
-        .string()
-        .trim()
-        .max(ASSESSMENT_LIMITS.template, `Use at most ${ASSESSMENT_LIMITS.template} characters.`),
+      template: sentence,
+      secondTemplate: sentence.default(''),
       'accepted[]': list(
         z
           .string()
@@ -325,8 +335,15 @@ const ItemFields = z.discriminatedUnion(
         ASSESSMENT_LIMITS.blanks,
       ),
     }),
-    z.object({ ...itemBase, type: z.literal('matching'), 'left[]': pairRows, 'right[]': pairRows }),
-    z.object({ ...itemBase, type: z.literal('ordering'), 'option[]': optionRows }),
+    z.object({
+      ...itemBase,
+      type: z.literal('matching'),
+      'left[]': pairRows,
+      'right[]': pairRows,
+      'secondLeft[]': pairRows.default([]),
+      'secondRight[]': pairRows.default([]),
+    }),
+    z.object({ ...itemBase, ...options, type: z.literal('ordering') }),
     z.object({ ...itemBase, type: z.literal('text'), ...rubricRows }),
     z.object({ ...itemBase, type: z.literal('file'), ...rubricRows }),
     // TP-09: the languages offered (from the codeRunner setting) and a starter for each; the limits; up to 15 tests,
@@ -408,14 +425,52 @@ const NO_PARTS: ItemParts = {
 
 // A blank in a fill-in-the-blanks sentence: three or more underscores.
 export const BLANK = /_{3,}/g;
+const blanksIn = (template: string) => template.match(BLANK)?.length ?? 0;
+
+type ItemFields = z.output<typeof ItemFields>;
+type Fail = (path: string, message: string) => never;
+
+// M23 (INS-07): the second text, whole: as many options, steps, pairs and blanks as the first has, in its order, so a
+// student who reads it answers the same question.
+function secondOf(input: ItemFields, fail: Fail) {
+  const { firstLanguage: first, secondLanguage: language, secondPrompt: prompt } = input;
+  if (!language) return null;
+  if (!first) return fail('firstLanguage', 'Pick the language the question itself is in.');
+  if (first === language) return fail('secondLanguage', 'Pick another language than the question’s own.');
+  if (!prompt) return fail('secondPrompt', `Write the question in ${LANGUAGES[language]}.`);
+  const columns =
+    input.type === 'matching'
+      ? [input['left[]'], input['right[]'], input['secondLeft[]'], input['secondRight[]']]
+      : 'option[]' in input
+        ? [input['option[]'], input['secondOption[]']]
+        : [];
+  const rows: string[][] = [];
+  for (let row = 0; row < Math.max(0, ...columns.map((column) => column.length)); row++) {
+    const texts = columns.map((column) => column[row] ?? '');
+    if (texts.every((text) => text === '')) continue;
+    if (texts.includes('')) {
+      const field = input.type === 'matching' ? 'secondLeft[]' : 'secondOption[]';
+      return fail(field, `Row ${row + 1}: write it in both languages.`);
+    }
+    rows.push(texts);
+  }
+  if (input.type === 'fill_blank' && blanksIn(input.secondTemplate) !== blanksIn(input.template)) {
+    return fail('secondTemplate', 'Give it as many blanks (___) as the first sentence, in the same order.');
+  }
+  return {
+    first,
+    language,
+    prompt,
+    explanation: input.secondExplanation,
+    options: 'option[]' in input ? rows.map(([, text]) => text) : null,
+    template: input.type === 'fill_blank' ? input.secondTemplate : null,
+    pairs: input.type === 'matching' ? rows.map(([, , left, right]) => ({ left, right })) : null,
+  };
+}
 
 // Rows become options, blanks, pairs and criteria. Negative marks and partial credit apply only where they mean
 // something.
-export const ItemInput = ItemFields.transform((input, ctx) => {
-  const fail = (path: string, message: string) => {
-    ctx.addIssue({ code: 'custom', path: [path], message });
-    return z.NEVER;
-  };
+function questionIn(input: ItemFields, fail: Fail) {
   const objective = OBJECTIVE_TYPES.some((type) => type === input.type);
   if (input.negativeMarks > input.maxMarks)
     return fail('negativeMarks', 'Take off no more than the question is worth.');
@@ -454,7 +509,7 @@ export const ItemInput = ItemFields.transform((input, ctx) => {
       return { ...base, options: rows, key: { ordered: true as const } };
     }
     case 'fill_blank': {
-      const count = input.template.match(BLANK)?.length ?? 0;
+      const count = blanksIn(input.template);
       if (count === 0) return fail('template', 'Mark each blank with three underscores: ___');
       if (count > ASSESSMENT_LIMITS.blanks) return fail('template', `Use at most ${ASSESSMENT_LIMITS.blanks} blanks.`);
       const blanks = Array.from({ length: count }, (_, i) => ({
@@ -540,6 +595,14 @@ export const ItemInput = ItemFields.transform((input, ctx) => {
       };
     }
   }
+}
+
+export const ItemInput = ItemFields.transform((input, ctx) => {
+  const fail: Fail = (path, message) => {
+    ctx.addIssue({ code: 'custom', path: [path], message });
+    return z.NEVER;
+  };
+  return { ...questionIn(input, fail), second: secondOf(input, fail) };
 });
 export type ItemInput = z.output<typeof ItemInput>;
 

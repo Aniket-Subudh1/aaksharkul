@@ -46,30 +46,45 @@ export const rulesOf = ({ results: r }: Pick<AssessmentDoc, 'results'>): ResultR
   bands: (r?.bands ?? []).map((band) => ({ label: band.label, minPct: band.minPct })),
 });
 
+// What an option, a step or a side of a pair says, by its id: in the question's second language where `texts` has it
+// (`SecondText`), else in its first.
+function wordsOf(item: PaperItem, texts: Record<string, string>) {
+  const own = new Map([
+    ...(item.options ?? []).map((option): [string, string] => [String(option._id), option.text]),
+    ...(item.pairs ?? []).flatMap((pair): [string, string][] => [
+      [String(pair._id), pair.left],
+      [String(pair.rightId), pair.right],
+    ]),
+  ]);
+  return (id: Types.ObjectId | string) => texts[String(id)] ?? own.get(String(id)) ?? '?';
+}
+
 // An answer in words, for the results page (TP-11) and the files made from it (TP-12). Written and uploaded answers say
 // what they are; code is called `code` ("Your code" to its writer).
-export function givenText(item: PaperItem, answer: StoredAnswer | undefined, code: string): string | null {
-  const option = (id: Types.ObjectId) => item.options?.find((o) => o._id.equals(id))?.text ?? '?';
+export function givenText(
+  item: PaperItem,
+  answer: StoredAnswer | undefined,
+  code: string,
+  texts: Record<string, string> = {},
+): string | null {
+  const word = wordsOf(item, texts);
   switch (item.type) {
     case 'mcq':
-      return answer?.optionId ? option(answer.optionId) : null;
+      return answer?.optionId ? word(answer.optionId) : null;
     case 'msq':
-      return answer?.optionIds?.length ? answer.optionIds.map(option).join(', ') : null;
+      return answer?.optionIds?.length ? answer.optionIds.map(word).join(', ') : null;
     case 'ordering':
-      return answer?.optionIds?.length ? answer.optionIds.map(option).join(' → ') : null;
+      return answer?.optionIds?.length ? answer.optionIds.map(word).join(' → ') : null;
     case 'true_false':
       return typeof answer?.truth === 'boolean' ? (answer.truth ? 'True' : 'False') : null;
     case 'numeric':
       return typeof answer?.value === 'number' ? String(answer.value) : null;
     case 'fill_blank':
       return answer?.texts?.some((text) => text.trim()) ? answer.texts.join(' · ') : null;
-    case 'matching': {
-      const right = new Map((item.pairs ?? []).map((pair) => [String(pair.rightId), pair.right]));
-      const left = new Map((item.pairs ?? []).map((pair) => [String(pair._id), pair.left]));
+    case 'matching':
       return answer?.matches?.length
-        ? answer.matches.map((m) => `${left.get(String(m.left))} → ${right.get(String(m.right))}`).join('; ')
+        ? answer.matches.map((m) => `${word(m.left)} → ${word(m.right)}`).join('; ')
         : null;
-    }
     case 'text': {
       const text = plainText(docOf(answer?.text)).trim();
       return text ? (text.length > 200 ? `${text.slice(0, 199)}…` : text) : null;
@@ -83,31 +98,30 @@ export function givenText(item: PaperItem, answer: StoredAnswer | undefined, cod
 
 // The right answer in words. M20b (TST-04): by the key that now holds, when the question was put right; a question
 // given to everyone or left out has no one right answer to show.
-export function correctText(item: PaperItem, correction: Correction | null = null): string | null {
+export function correctText(
+  item: PaperItem,
+  correction: Correction | null = null,
+  texts: Record<string, string> = {},
+): string | null {
   if (correction && correction.kind !== 'answer') return null;
   const keyed = withCorrection(gradableOf(item), correction);
   const key = keyed.answer;
-  const option = (id: string) => item.options?.find((o) => String(o._id) === id)?.text ?? '?';
+  const word = wordsOf(item, texts);
   switch (item.type) {
     case 'mcq':
-      return key?.optionId ? [key.optionId, ...(keyed.accept ?? [])].map(option).join(' or ') : null;
+      return key?.optionId ? [key.optionId, ...(keyed.accept ?? [])].map(word).join(' or ') : null;
     case 'msq':
-      return key?.optionIds?.length ? key.optionIds.map(option).join(', ') : null;
+      return key?.optionIds?.length ? key.optionIds.map(word).join(', ') : null;
     case 'ordering':
-      return key?.optionIds?.length ? key.optionIds.map(option).join(' → ') : null;
+      return key?.optionIds?.length ? key.optionIds.map(word).join(' → ') : null;
     case 'true_false':
       return typeof key?.truth === 'boolean' ? (key.truth ? 'True' : 'False') : null;
     case 'numeric':
       return typeof key?.value === 'number' ? `${key.value}${key.tolerance ? ` ± ${key.tolerance}` : ''}` : null;
     case 'fill_blank':
       return keyed.blanks ? keyed.blanks.map((blank) => blank.accepted[0] ?? '').join(' · ') : null;
-    case 'matching': {
-      const left = new Map((item.pairs ?? []).map((pair) => [String(pair._id), pair.left]));
-      const right = new Map((item.pairs ?? []).map((pair) => [String(pair.rightId), pair.right]));
-      return keyed.pairs
-        ? keyed.pairs.map((pair) => `${left.get(pair.id)} → ${right.get(pair.rightId)}`).join('; ')
-        : null;
-    }
+    case 'matching':
+      return keyed.pairs ? keyed.pairs.map((pair) => `${word(pair.id)} → ${word(pair.rightId)}`).join('; ') : null;
     case 'text':
     case 'code':
     case 'file':

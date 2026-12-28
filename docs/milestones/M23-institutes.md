@@ -404,6 +404,14 @@ A test holds these for its own line and for every published series that holds it
 
 A refund (M21) now tells the edge rooms, as leaving a batch does: whoever was refunded may hold a ticket that starts the test.
 
+### 8.6 Questions in two languages — `lib/schemas/assessment.ts`, `lib/data/{questions,papers,results,assessments}.ts`
+
+- **Saved with the question** (`saveItem`, `saveBankItem`; `ItemInput`): `firstLanguage`, `secondLanguage`, `secondPrompt`, `secondExplanation` and, by its kind, `secondOption[]`, `secondTemplate`, or `secondLeft[]` and `secondRight[]`, each row beside the first text's. While `secondLanguage` is blank the question has one language, and saving it so takes the second text away. Refused: the same language twice; a row written in one language alone ("Row 3: write it in both languages."); a sentence with more or fewer blanks than the first. The blanks are the same ones in the same order, as they share their accepted answers.
+- **What a student gets** (`toStudentItem`, `SecondText`): `second: { first, language, prompt, template, texts } | null`. `texts` holds the options, the steps and both sides of the pairs by the ids the first text's have, in the order of those ids, which says nothing. So the order of an attempt, the shuffles and the answers know nothing of languages. The same field reaches the preview, the student app and, with the words as ready HTML, a device from a pack or a draw (`PackedItem`). A paper packed before M23 has none and is read as before; the edge service passes it on without looking.
+- **Results** (`getAssessmentPage`, the student app): each question's `second` also has `given`, `correct` and `explanation` in that language, by the same rules as the first. Without an explanation of its own it has the first one's.
+- **The teacher** (`TeacherItem`) reads the second explanation too. A copy between a test and a bank, a drawn paper and a batch's copied quiz keep both texts (`questionOf`).
+- **In the first language alone:** the scorecard and the results file, AI suggestions of outcomes, the bank's search, an imported file of questions, a section's title and passage (§19 Q13), the criteria of a rubric, and the words True and False.
+
 ### 8.7 Jobs — `lib/queue.ts`, `lib/schemas/jobs.ts`, `worker/jobs/compute.ts`, `worker/jobs/mail.ts`
 
 | Job | Queue | Payload | Id | Does |
@@ -600,7 +608,7 @@ Every vector of §10: `runPhase`, `joinState`, `enrolmentLimit`, `familyOf` and 
 - **Invites:** a list of 1,200 is added in 3 groups; counts add up; an ended, locked or full batch, the free limit and the `invite-ws` limit refuse before anyone is written to; the same list again adds nobody (`already`); a job that fails half way, or runs twice at once, adds and tells nobody twice.
 - **Large runs:** with 20,000 enrolments, `listRoster` reads 25 rows; `tellStudents` no longer reads the roster in the action; finalize writes 20,000 rows in 20 transactions and, interrupted after 7, resumes without counting engagement twice.
 - **Tests for a batch:** given to batch B, its students may take it and those of another batch may not; leaving the batch before starting ends it; a series for two batches ranks both together, someone in both once; one by one (`assessmentAccess`) and all at once (`takersAmong`) give the same people (`batch-tests.test.ts`, `sittings.test.ts`).
-- **Two languages:** the paper carries both, the key is one, and the marks are the same whichever was read; a question without a second text shows its first.
+- **Two languages** (`two-languages.test.ts`, `pack.test.ts`, `sittings.test.ts`): the paper carries both, the key is one, and the marks are the same whichever was read; nothing in the second text, nor its order, tells an answer; the bank, a copy and a drawn paper keep it. That a question without one shows its first is the screen's (T12).
 - **Reminders:** a class moved after scheduling replaces its reminder job; the digest sends one e-mail per learner per batch with items and none to a learner whose `reminderEmails` is false; the stop token turns it off and on.
 
 ### 15.3 End to end (Playwright)

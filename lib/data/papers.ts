@@ -381,12 +381,13 @@ export async function buildPaper(
 // the answer stand in the order of their ids.
 function packed(item: AnyItem): PackedItem {
   const shown = toStudentItem(item, '', false);
-  const { prompt, options, pairs } = shown;
+  const { prompt, options, pairs, second } = shown;
   return PackedItem.parse({
     ...shown,
     prompt: prompt && renderRichText(prompt),
     options: options && item.type === 'ordering' ? inIdOrder(options, (step) => step.id) : options,
     pairs: pairs && { lefts: pairs.lefts, rights: inIdOrder(pairs.rights, (right) => right.id) },
+    second: second && { ...second, prompt: second.prompt && renderRichText(second.prompt) },
   });
 }
 

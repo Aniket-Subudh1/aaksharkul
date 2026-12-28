@@ -1,6 +1,32 @@
 // M23 (INS-07): the languages a question may be asked in: English and the 22 of the Constitution's Eighth Schedule, by
 // their BCP 47 codes, which a page puts on the text for screen readers and fonts.
-export const LANGUAGES = {
+export const LANGUAGE_CODES = [
+  'en',
+  'as',
+  'bn',
+  'brx',
+  'doi',
+  'gu',
+  'hi',
+  'kn',
+  'ks',
+  'kok',
+  'mai',
+  'ml',
+  'mni',
+  'mr',
+  'ne',
+  'or',
+  'pa',
+  'sa',
+  'sat',
+  'sd',
+  'ta',
+  'te',
+  'ur',
+] as const;
+export type Language = (typeof LANGUAGE_CODES)[number];
+export const LANGUAGES: Record<Language, string> = {
   en: 'English',
   as: 'Assamese',
   bn: 'Bengali',
@@ -24,5 +50,4 @@ export const LANGUAGES = {
   ta: 'Tamil',
   te: 'Telugu',
   ur: 'Urdu',
-} as const;
-export type Language = keyof typeof LANGUAGES;
+};

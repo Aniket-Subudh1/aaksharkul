@@ -11,6 +11,7 @@ import type { BankItemDoc } from '@/lib/models/bank-item';
 import { ASSESSMENT_LIMITS, type ItemInput, type ItemType } from '@/lib/schemas/assessment';
 import type { BankCsvRow } from '@/lib/schemas/bank';
 import type { RichTextDoc } from '@/lib/schemas/common';
+import type { Language } from '@/lib/schemas/languages';
 
 // M20b (TST-05): whether a test's questions, with those being added and without the one being replaced, still fit in
 // one document. Sizes are what MongoDB will store (BSON).
@@ -41,6 +42,7 @@ export function storedItem(input: ItemInput) {
     });
   }
   const options = input.options?.map((text) => ({ _id: randomId(), text }));
+  const pairs = input.pairs?.map((pair) => ({ _id: randomId(), rightId: randomId(), ...pair }));
   const key = input.key;
   let answer:
     | { optionId?: Types.ObjectId; optionIds?: Types.ObjectId[]; value?: number; tolerance?: number; truth?: boolean }
@@ -73,9 +75,18 @@ export function storedItem(input: ItemInput) {
     rubric,
     template: input.template ?? undefined,
     blanks: input.blanks?.map((blank) => ({ _id: new Types.ObjectId(), accepted: blank.accepted })),
-    pairs: input.pairs?.map((pair) => ({ _id: randomId(), rightId: randomId(), ...pair })),
+    pairs,
     code: input.code
       ? { ...input.code, testCases: input.code.testCases.map((test) => ({ _id: new Types.ObjectId(), ...test })) }
+      : undefined,
+    // M23 (INS-07): names the question's own options and pairs, so its key is this text's too.
+    second: input.second
+      ? {
+          ...input.second,
+          options: options && input.second.options?.map((text, i) => ({ optionId: options[i]._id, text })),
+          template: input.second.template ?? undefined,
+          pairs: pairs && input.second.pairs?.map((pair, i) => ({ pairId: pairs[i]._id, ...pair })),
+        }
       : undefined,
   };
 }
@@ -107,6 +118,7 @@ export function questionOf<
     blanks?: unknown;
     pairs?: unknown;
     code?: unknown;
+    second?: unknown;
   },
 >(doc: T) {
   return {
@@ -127,6 +139,7 @@ export function questionOf<
     blanks: doc.blanks,
     pairs: doc.pairs,
     code: doc.code,
+    second: doc.second,
   };
 }
 
@@ -161,6 +174,7 @@ export function csvItem(row: BankCsvRow, coIds: string[]): ItemInput {
     blanks: null,
     pairs: null,
     code: null,
+    second: null,
   };
 }
 
@@ -231,6 +245,17 @@ export const recountMarks = (assessmentId: string, session?: ClientSession) =>
 // An assessment's question, a paper's copy of one, or a bank's (M04b): the same fields.
 export type AnyItem = (AssessmentDoc['items'][number] | PaperItem | BankItemDoc) & { _id: Types.ObjectId };
 
+// M23 (INS-07): a question in its second language. `texts` are its options, its steps and both sides of its pairs, by the
+// ids the first text's have: they are shown in the first text's order, and an answer is the same in either.
+export type SecondText = {
+  // The languages of the question's own text and of this one.
+  first: Language;
+  language: Language;
+  prompt: RichTextDoc | null;
+  template: string | null;
+  texts: Record<string, string>;
+};
+
 export type StudentItem = {
   id: string;
   type: ItemType;
@@ -261,7 +286,32 @@ export type StudentItem = {
     samples: { id: string; input: string; expected: string }[];
     hidden: number;
   } | null;
+  second: SecondText | null;
 };
+
+// In the order of the ids, as `inIdOrder` says: the order they are stored in is the answer to some.
+function secondOf({ second, pairs }: AnyItem): SecondText | null {
+  if (!second) return null;
+  const texts = [
+    ...(second.options ?? []).map((option): [string, string] => [String(option.optionId), option.text]),
+    ...(pairs ?? []).flatMap((pair): [string, string][] => {
+      const same = second.pairs?.find((p) => p.pairId.equals(pair._id));
+      return same
+        ? [
+            [String(pair._id), same.left],
+            [String(pair.rightId), same.right],
+          ]
+        : [];
+    }),
+  ];
+  return {
+    first: second.first,
+    language: second.language,
+    prompt: docOf(second.prompt),
+    template: second.template ?? null,
+    texts: Object.fromEntries(inIdOrder(texts, ([id]) => id)),
+  };
+}
 
 // The only way a question reaches whoever takes it. No key, no accepted answers for a blank, nothing that pairs
 // a matching question's sides, no hidden test of a code question, no CO tags, and no rubric until results are published.
@@ -306,5 +356,6 @@ export function toStudentItem(item: AnyItem, seed: string, resultsPublished: boo
           hidden: item.code.testCases.filter((test) => test.hidden).length,
         }
       : null,
+    second: secondOf(item),
   };
 }

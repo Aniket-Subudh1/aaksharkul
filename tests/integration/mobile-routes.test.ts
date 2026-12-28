@@ -203,6 +203,12 @@ beforeAll(async () => {
           { _id: w.right, text: 'Right' },
         ],
         answer: { optionId: w.right },
+        second: {
+          first: 'en',
+          language: 'hi',
+          prompt: doc('एक चुनिए'),
+          options: [{ optionId: w.right, text: 'सही' }],
+        },
       },
     ],
   });
@@ -370,6 +376,8 @@ describe('an assessment (M16d)', () => {
     const attempt = await (await attemptOf(call(token), params({ assessmentId: w.aid }))).json();
     expect(attempt).toMatchObject({ submissionId, offeringId: w.offeringId, serverNow: expect.any(String) });
     expect(JSON.stringify(attempt)).not.toContain('"answer"');
+    const inHindi = { first: 'en', language: 'hi', template: null, texts: { [String(w.right)]: 'सही' } };
+    expect(attempt.items[0].second).toEqual({ ...inHindi, prompt: doc('एक चुनिए') });
 
     const saved = await saveAnswer(
       call(token, '', {

@@ -30,7 +30,7 @@ import {
   type PaperReader,
   type StoredPaper,
 } from '@/lib/data/papers';
-import { toStudentItem, type AnyItem, type StudentItem } from '@/lib/data/questions';
+import { toStudentItem, type AnyItem, type SecondText, type StudentItem } from '@/lib/data/questions';
 import { correctText, figuresOf, givenText, rulesOf, type ResultFigures, type ResultRules } from '@/lib/data/results';
 import { getSettings } from '@/lib/data/settings';
 import { awaitsSittings, countArrived, readPack, sittingsNow } from '@/lib/data/sittings';
@@ -674,7 +674,7 @@ function toStudentAssessment(doc: AssessmentRead): StudentAssessment {
   };
 }
 
-export type TeacherItem = Omit<StudentItem, 'pairs' | 'rubric'> & {
+export type TeacherItem = Omit<StudentItem, 'pairs' | 'rubric' | 'second'> & {
   coIds: string[];
   bloomLevel: BloomLevel | null;
   difficulty: Difficulty | null;
@@ -686,6 +686,7 @@ export type TeacherItem = Omit<StudentItem, 'pairs' | 'rubric'> & {
   // fill_blank: what each blank accepts; matching: the pairs as written (with the ids an answer names them by).
   blanks: string[][] | null;
   pairs: { id: string; rightId: string; left: string; right: string }[] | null;
+  second: (SecondText & { explanation: RichTextDoc | null }) | null;
   // A question a paper drew from the bank (M04b).
   drawn: boolean;
   // TP-09: every test of a code question, hidden ones included.
@@ -694,8 +695,10 @@ export type TeacherItem = Omit<StudentItem, 'pairs' | 'rubric'> & {
 
 export function teacherItemOf(item: AnyItem): TeacherItem {
   const key = item.answer;
+  const shown = toStudentItem(item, '', true);
   return {
-    ...toStudentItem(item, '', true),
+    ...shown,
+    second: shown.second && { ...shown.second, explanation: docOf(item.second?.explanation) },
     coIds: item.coIds.map(String),
     bloomLevel: item.bloomLevel ?? null,
     difficulty: item.difficulty ?? null,
@@ -1063,7 +1066,7 @@ export type MyResult = ResultFigures & {
   files: { scorecard: TestFileState; certificate: TestFileState | null };
   // When the test shows one and its results are out: the first places, and whether each is this person.
   leaderboard: { rank: number; name: string; total: number; you: boolean }[] | null;
-  items: (StudentItem & {
+  items: (Omit<StudentItem, 'second'> & {
     marks: number | null;
     comment: string | null;
     criteria: { criterion: string; marks: number | null; maxMarks: number }[] | null;
@@ -1073,6 +1076,8 @@ export type MyResult = ResultFigures & {
     // M20b (TST-04): the question was put right after the test: how, when and why, as its teacher wrote it.
     corrected: PutRight | null;
     explanation: RichTextDoc | null;
+    // M23 (INS-07): the same in the question's second language; its explanation is the first one's when it has none.
+    second: (SecondText & { given: string | null; correct: string | null; explanation: RichTextDoc | null }) | null;
   })[];
 };
 
@@ -1197,8 +1202,14 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
         items: paper.paper.map((raw) => {
           const item = toStudentItem(raw, String(paper._id), true);
           const score = paper.scores?.[item.id];
+          const answers = (texts?: SecondText['texts']) => ({
+            given: givenText(raw, paper.answers?.[item.id], 'Your code', texts),
+            correct: rules.showAnswers ? correctText(raw, correctionFor(raw, doc.corrections), texts) : null,
+          });
+          const explanation = rules.showExplanations ? docOf(raw.explanation) : null;
           return {
             ...item,
+            ...answers(),
             marks: score?.marks ?? null,
             comment: score?.comment ?? null,
             criteria: item.rubric
@@ -1208,10 +1219,13 @@ export async function getAssessmentPage(assessmentId: string): Promise<Assessmen
                   marks: score?.criteria?.find((c) => String(c.criterionId) === r.id)?.marks ?? null,
                 }))
               : null,
-            given: givenText(raw, paper.answers?.[item.id], 'Your code'),
-            correct: rules.showAnswers ? correctText(raw, correctionFor(raw, doc.corrections)) : null,
             corrected: putRight(raw, doc.corrections),
-            explanation: rules.showExplanations ? docOf(raw.explanation) : null,
+            explanation,
+            second: item.second && {
+              ...item.second,
+              ...answers(item.second.texts),
+              explanation: (rules.showExplanations && docOf(raw.second?.explanation)) || explanation,
+            },
           };
         }),
       };

@@ -143,6 +143,15 @@ describe('a paper packed for the edge', () => {
     right: `${left}!`,
   }));
   const coId = newId();
+  // M23 (INS-07): each in Hindi too, in the order it is stored in.
+  const second = (over: Item = {}) => ({
+    first: 'en',
+    language: 'hi',
+    prompt: doc('सवाल'),
+    explanation: doc('hush-why'),
+    ...over,
+  });
+  const hindi = (text: string) => `${text} हिंदी`;
   const everyKind = (): Item[] => [
     choice('One answer', { ...why, coIds: [coId] }),
     {
@@ -162,8 +171,16 @@ describe('a paper packed for the edge', () => {
       maxMarks: 1,
       template: 'A ___ here',
       blanks: [{ accepted: ['hush-blank'] }],
+      second: second({ template: 'यहाँ ___ है' }),
     },
-    { _id: newId(), type: 'matching', prompt: doc('Match.'), maxMarks: 4, pairs },
+    {
+      _id: newId(),
+      type: 'matching',
+      prompt: doc('Match.'),
+      maxMarks: 4,
+      pairs,
+      second: second({ pairs: pairs.map((p) => ({ pairId: p._id, left: hindi(p.left), right: hindi(p.right) })) }),
+    },
     {
       _id: newId(),
       type: 'ordering',
@@ -171,6 +188,7 @@ describe('a paper packed for the edge', () => {
       maxMarks: 4,
       options: steps,
       answer: { optionIds: steps.map((step) => step._id) },
+      second: second({ options: steps.map((step) => ({ optionId: step._id, text: hindi(step.text) })) }),
     },
     {
       _id: newId(),
@@ -195,13 +213,38 @@ describe('a paper packed for the edge', () => {
     expect(pack).toMatchObject({ v: 1, shuffleItems: false, shuffleOptions: true, sections: [] });
     expect(pack.items.map((item) => item.type)).toEqual(everyKind().map((item) => item.type));
     for (const secret of [...secrets, String(coId)]) expect(text).not.toContain(secret);
-    const fields = 'id maxMarks negativeMarks options pairs partialCredit prompt sectionId template type'.split(' ');
+    const fields = 'id maxMarks negativeMarks options pairs partialCredit prompt second sectionId template type'.split(
+      ' ',
+    );
     for (const item of JSON.parse(text).items) expect(Object.keys(item).toSorted()).toEqual(fields);
     // Nor does a list say its answer by its order.
     const ordering = pack.items.find((item) => item.type === 'ordering');
     expect(ordering?.options).toEqual(byId(steps.map((step) => ({ id: String(step._id), text: step.text }))));
     const matching = pack.items.find((item) => item.type === 'matching');
     expect(matching?.pairs?.rights).toEqual(byId(pairs.map((p) => ({ id: String(p.rightId), text: p.right }))));
+    // Its second language says the same and no more: each text by the id its first has, in the order of the ids.
+    const inHindi = { first: 'en', language: 'hi', prompt: '<p>सवाल</p>' };
+    expect(pack.items.find((item) => item.type === 'fill_blank')?.second).toEqual({
+      ...inHindi,
+      template: 'यहाँ ___ है',
+      texts: {},
+    });
+    for (const [item, first] of [
+      [ordering, steps.map((step) => [String(step._id), step.text])],
+      [
+        matching,
+        pairs.flatMap((p) => [
+          [String(p._id), p.left],
+          [String(p.rightId), p.right],
+        ]),
+      ],
+    ] as const) {
+      expect(item?.second).toMatchObject({ ...inHindi, template: null });
+      expect(Object.entries(item?.second?.texts ?? {})).toEqual(
+        first.map(([id, text]) => [id, hindi(text)]).toSorted(([a], [b]) => (a < b ? -1 : 1)),
+      );
+    }
+    expect(pack.items[0].second).toBeNull();
 
     // The keys stay with us, under the paper the pack names; and packing is no change to the test.
     const kept = await Paper.findById(pack.paperId).lean();

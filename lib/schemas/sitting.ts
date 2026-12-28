@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Answer, ASSESSMENT_LIMITS, DIFFICULTIES, OBJECTIVE_TYPES, PROCTOR_LIMITS } from '@/lib/schemas/assessment';
 import { objectId } from '@/lib/schemas/common';
+import { LANGUAGE_CODES } from '@/lib/schemas/languages';
 
 // M20c: a test taken at the edge. What the device, the edge service (`edge/`) and our server say to each other. Times
 // are milliseconds on the service's clock, never the device's.
@@ -50,6 +51,17 @@ export const PackedItem = z.object({
   options: z.array(Named).nullable(),
   template: z.string().nullable(),
   pairs: z.object({ lefts: z.array(Named), rights: z.array(Named) }).nullable(),
+  // M23 (INS-07): `SecondText` of lib/data/questions.ts. A paper packed before M23 does not name it.
+  second: z
+    .object({
+      first: z.enum(LANGUAGE_CODES),
+      language: z.enum(LANGUAGE_CODES),
+      prompt: z.string().nullable(),
+      template: z.string().nullable(),
+      texts: z.record(id, z.string()),
+    })
+    .nullable()
+    .default(null),
 });
 export type PackedItem = z.output<typeof PackedItem>;
 

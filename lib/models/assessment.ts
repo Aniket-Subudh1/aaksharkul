@@ -14,10 +14,8 @@ import {
   RELEASE_RULES,
   RESULT_LIMITS,
 } from '@/lib/schemas/assessment';
-import { LANGUAGES } from '@/lib/schemas/languages';
+import { LANGUAGE_CODES } from '@/lib/schemas/languages';
 import { BLOOM_LEVELS } from '@/lib/schemas/structure';
-
-const LANGUAGE_CODES = Object.keys(LANGUAGES);
 
 const optionSchema = new Schema({
   text: { type: String, required: true, trim: true, maxlength: ASSESSMENT_LIMITS.optionText },

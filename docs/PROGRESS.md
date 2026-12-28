@@ -32,7 +32,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20d The code runner | Done | Built on 27 Dec 2026 (T0 to T5) and live since 08:53 that day: the runner on Cloudflare, the app's side with deploy `2264bc9`. Open: the owner's walk of M20d §17 on the live site; Q5 |
 | M21 Store and marketplace | In progress | Started 27 Dec 2026 on the owner's word, with the selling numbers as recommended (Q-P3). The rules and the server first (T1 to T14), then mock-ups of the new pages before any screen (T15 to T20d). T1 (the money rule), T3 (the inputs), T2 (the rules), T4 (the models), T6 (the platform's settings, the gate, a complaint) and T7 (a page saved, put on sale and taken off, free previews; the public reads and the routes for covers and previews) done 27 Dec 2026. The mock-ups of the new pages came before any screen: their second version was approved by the owner on 27 Dec 2026 (https://claude.ai/artifact/L1JhuXjrZBNa3XkyVfaVN6). T5 (the payment adapter) done 27 Dec 2026, checked in test mode with the keys of a test account the owner lent for now. T8 (coupons, the marketplace's link, the checkout's server side, an order placed and given) done 27 Dec 2026. T9 (a payment confirmed by the browser, the webhook or the sweep; paid once, given once) done 27 Dec 2026. T10 (the tax invoice and the credit note, numbered without a gap, and the receipt) done 27 Dec 2026. T11 (refunds: by the learner in the window, by the superadmin, and by itself for a full course) done 27 Dec 2026. T12 (the bank account, sealed; the weekly run of payouts and its bank file; what Earnings reads) done 27 Dec 2026. T13 (reviews from whoever learns by an order, held, reported and hidden; the page's rating) done 27 Dec 2026. T14 (a certificate for whoever finishes a course, checked at `/v/<code>`) done 27 Dec 2026. T15 (the public pages: the marketplace, a workspace's page, the page that sells, the policies and Contact) done 27 Dec 2026. T16 (the checkout page and the page that takes the payment) done 27 Dec 2026. T17 (the Selling tab, free previews, the checklist's selling steps, the join link of a course that is sold) done 27 Dec 2026. T18 (Earnings: sales with their charts, payouts and the bank account, coupons) done 27 Dec 2026. T19 (the learner's Purchases with invoices and refunds, the rating window, the certificate on the course's own page) done 27 Dec 2026. T20 (the console's Selling: Orders, Payouts, Complaints and reviews, Settings) done 27 Dec 2026. T20b (access that ends on its day, the week's notice before it, and the limit of 100 students added by hand) done 27 Dec 2026. T20c (reporting a page and what the superadmin does about a report; a paid student refunded before being taken out; suspending with the students kept or refunded; the workspace's own refund) done 27 Dec 2026. T20d (buying for someone else, and the student's own tick that shares their phone number) done 27 Dec 2026. T20e (a test and a series put on sale from their own pages, which T17 had left open) done 27 Dec 2026. A public page now follows a change at once in every web process (a fault left by T15, found while proving). T21, the proof (the selling journeys in a browser, every new screen measured, the load test at 300 requests a second, the whole integration suite), done 28 Dec 2026. Left: the owner's walk of §17, on his own gateway account. Before the first paid sale: Q-P1, Q-P2, and Aaksharkul's own gateway account with its webhook (M21 Q38) |
 | M22 Video delivery and protection | In progress | Started 28 Dec 2026 on a plan the owner approved that day (D33): one release instead of three, as no video exists on the live site. The rules and the server first (T0 to T7), then mock-ups, approved by the owner the same day (T8), the player (T9), Settings → Video (T10) and the proof (T11): built and live since 28 Dec 2026 (`7d382cd`), with a worker for video on the live-class server. Open: a first real video on the live site, and the owner's walk of §17 on real phones |
-| M23 Institutes | In progress: T0 to T7 | Started 28 Dec 2026; the plan approved that day (D34) |
+| M23 Institutes | In progress: T0 to T8 | Started 28 Dec 2026; the plan approved that day (D34) |
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | Not started | |
 | M25 Own domain and site builder | Not started | |
@@ -4916,3 +4916,32 @@ Found while reading for M23 T4: on a course's Selling tab, **Remove** beside a f
 - The old and the new results job on the same 3,000 answer sheets, uneven on purpose: the same places, percentiles, analysis and leaderboard. Two takers level on marks at the edge of the upper or lower 27 % are no longer told apart by where they lie in the database, so a discrimination may differ there.
 - 50,000 students measured on the development laptop's own database (§10.5); not on the server.
 - Not tried: a browser, the student app itself, and a real test at the edge given to a batch.
+
+### 2026-12-29 · M23/T8 · Claude Code
+
+**Created** — `tests/integration/two-languages.test.ts`.
+
+**Changed**
+- The form of a question: `ItemInput` (`lib/schemas/assessment.ts`) takes the second text, row by row beside the first; `lib/schemas/languages.ts` lists the languages' codes, which `lib/models/assessment.ts` uses.
+- `lib/data/questions.ts`: `storedItem` names the second text's options and pairs by the question's own ids, `questionOf` copies it, `toStudentItem` gives it (`SecondText`).
+- `lib/schemas/sitting.ts` and `lib/data/papers.ts`: a packed question carries it, with its words as HTML. `edge/` is unchanged: it passes a question on as it is.
+- `lib/data/results.ts` (`givenText`, `correctText`) and `lib/data/assessments.ts`: a result in both languages, and the second explanation for the teacher. `app/(attempt)/take/take.tsx`: one line, so that the types hold until T12 shows it.
+- Tests: `lib/schemas/assessment.test.ts`, `lib/domain/pack.test.ts`, `tests/edge/sitting.test.ts`, `tests/integration/{mobile-routes,pack,run-models,sittings}.test.ts`. Documents: `docs/milestones/M23-institutes.md` (§8.6, §15.2), `docs/milestones/M20c-sittings.md` (§8), `docs/03-ENGINEERING.md` (§5.9), this file.
+
+**Not done**
+- No screen yet: **Add a second language** in the question's dialog, the student's switch and the results in the chosen language come with T12, after the mock-ups. Until then nobody can write a second text.
+- In the first language alone: the scorecard and the results file, the bank's search, an imported file of questions, AI suggestions, a section's passage (Q13), a rubric's criteria, and the words True and False.
+
+**Assumptions**
+- Every row of a question is written in both languages or it is not saved, so no student meets a half-translated question. An explanation may be missing: the first one's is shown.
+- A sentence with blanks has the same blanks in the same order in both languages, because they share their accepted answers. In Hindi the words often stand in another order, so the dialog will have to say this beside the field.
+- Which language a student read is not kept: the marks do not depend on it.
+- Two questions of one test may have different second languages. The screen decides how the switch names them (T10).
+
+**Open questions** — None new; Q13 stands.
+
+**Verification**
+- `npx tsc --noEmit` and `-p edge`, `npx eslint` on the changed files: clean. Unit tests: 1,861 pass. The edge service's tests: 27 pass.
+- `two-languages.test.ts`: 5 tests. The files touching this (`pack`, `sittings`, `build`, `assessments`, `results`, `ai-drafts`, `tests-own`, `code`, `build-and-preview`, `isolation`, `mobile-routes`, `mobile-api`, `run-models`, `copy-lessons`, `quiz-steps`, `exams`, `only-tests`, `series` and those named like them): all pass. The whole integration suite was not run again; it runs before the deploy.
+- 24 rules broken on purpose one at a time (the order of the ids given away, a text under the wrong id, an explanation shown against the test's rules, a copy that drops the second text, each refusal): a test failed each time.
+- Not tried: a browser, the student app itself, and a real test at the edge with such a question.

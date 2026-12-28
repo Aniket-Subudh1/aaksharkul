@@ -365,6 +365,7 @@ describe.concurrent('a test that draws from a bank', () => {
           options: [{ id: id(), text: 'Yes' }],
           template: null,
           pairs: null,
+          second: { first: 'en', language: 'hi', prompt: '<p>क्या?</p>', template: null, texts: {} },
         };
         return [item.id, { paperId: id(), item }];
       }),

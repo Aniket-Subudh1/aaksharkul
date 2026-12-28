@@ -75,8 +75,8 @@ describe('a question in two languages', () => {
     options,
     answer: { optionId: options[0]._id },
     second: {
-      first: 'en',
-      language: 'hi',
+      first: 'en' as const,
+      language: 'hi' as const,
       prompt: doc('F = ma में F क्या है?'),
       options: [
         { optionId: options[0]._id, text: 'बल' },

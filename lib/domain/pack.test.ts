@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PackedItem } from '@/lib/schemas/sitting';
+import { PackedItem } from '@/lib/schemas/sitting';
 import { itemsOf, lock, sitsAtEdge, unlock } from './pack';
 import { seededShuffle } from './shuffle';
 
@@ -54,6 +54,7 @@ describe('an attempt’s questions on the device', () => {
     options: named('one', 'two', 'three'),
     template: null,
     pairs: null,
+    second: null,
     ...over,
   });
 
@@ -73,6 +74,10 @@ describe('an attempt’s questions on the device', () => {
     const matching = item(A, { type: 'matching', options: null, pairs });
     const [shown] = itemsOf({ items: [matching] }, [], [{ id: A, order: null }], 'attempt-7');
     expect(shown.pairs).toEqual({ lefts: pairs.lefts, rights: seededShuffle(pairs.rights, `attempt-7:${A}:rights`) });
+  });
+  it('a paper packed before a question could have a second language is still read', () => {
+    const { second, ...before } = item(A);
+    expect(PackedItem.parse(before)).toEqual({ ...before, second });
   });
   it('a question that was not sent is a fault, never left out', () => {
     expect(() => itemsOf({ items: [] }, [], [{ id: A, order: null }], 'x')).toThrow('not in the paper');

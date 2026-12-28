@@ -478,6 +478,7 @@ async function openPaper({ kit, paper }: Ready, { paper: { key }, drawn }: Pick<
     items: mine.map((item) => ({
       ...item,
       prompt: null,
+      second: item.second && { ...item.second, prompt: null },
       rubric: null,
       code: null,
       runs: 0,

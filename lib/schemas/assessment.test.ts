@@ -111,6 +111,96 @@ describe('SaveItem, the M04b types (TP-06)', () => {
   });
 });
 
+describe('SaveItem, a second language (INS-07)', () => {
+  const hindi = { firstLanguage: 'en', secondLanguage: 'hi', secondPrompt: prompt };
+  const mcq = { ...base, type: 'mcq', 'option[]': ['Force', '', 'Mass'], correct: '0' };
+
+  it('takes each text beside its first, row by row, and leaves the key alone', () => {
+    const parsed = SaveItem.parse({
+      ...mcq,
+      ...hindi,
+      'secondOption[]': ['बल', '', 'द्रव्यमान'],
+      secondExplanation: prompt,
+    });
+    expect(parsed).toMatchObject({ options: ['Force', 'Mass'], key: { correct: [0] } });
+    expect(parsed.second).toEqual({
+      first: 'en',
+      language: 'hi',
+      prompt: JSON.parse(prompt),
+      explanation: JSON.parse(prompt),
+      options: ['बल', 'द्रव्यमान'],
+      template: null,
+      pairs: null,
+    });
+    const pairs = { type: 'matching', 'left[]': ['Force', '', 'Mass'], 'right[]': ['newton', '', 'kilogram'] };
+    const seconds = { 'secondLeft[]': ['बल', '', 'द्रव्यमान'], 'secondRight[]': ['न्यूटन', '', 'किलोग्राम'] };
+    expect(SaveItem.parse({ ...base, ...hindi, ...pairs, ...seconds }).second).toMatchObject({
+      options: null,
+      pairs: [
+        { left: 'बल', right: 'न्यूटन' },
+        { left: 'द्रव्यमान', right: 'किलोग्राम' },
+      ],
+    });
+    const blank = {
+      type: 'fill_blank',
+      template: '___ is ma.',
+      'accepted[]': ['F|बल'],
+      secondTemplate: '____ = ma है।',
+    };
+    const filled = SaveItem.parse({ ...base, ...hindi, ...blank });
+    expect(filled).toMatchObject({ blanks: [{ accepted: ['F', 'बल'] }], second: { template: '____ = ma है।' } });
+    // A question with no more than its words.
+    const truth = { ...base, ...hindi, type: 'true_false', truth: 'true' };
+    expect(SaveItem.parse(truth).second).toMatchObject({ options: null, template: null, pairs: null });
+  });
+
+  it('is none until its language is picked, whatever else was sent', () => {
+    expect(SaveItem.parse(mcq).second).toBeNull();
+    expect(SaveItem.parse({ ...mcq, ...hindi, secondLanguage: '', 'secondOption[]': ['बल'] }).second).toBeNull();
+  });
+
+  it.each([
+    ['no first language', { firstLanguage: '' }, 'firstLanguage: Pick the language the question itself is in.'],
+    ['the same twice', { firstLanguage: 'hi' }, 'secondLanguage: Pick another language than the question’s own.'],
+    ['one we do not know', { secondLanguage: 'fr' }, 'secondLanguage: Pick from the languages shown.'],
+    ['no question', { secondPrompt: '' }, 'secondPrompt: Write the question in Hindi.'],
+    [
+      'an option in the first alone',
+      { 'secondOption[]': ['बल', '', ''] },
+      'secondOption[]: Row 3: write it in both languages.',
+    ],
+    [
+      'an option in the second alone',
+      { 'secondOption[]': ['बल', 'भार', 'द्रव्यमान'] },
+      'secondOption[]: Row 2: write it in both languages.',
+    ],
+    [
+      'an option more than the first has',
+      { 'secondOption[]': ['बल', '', 'द्रव्यमान', 'भार'] },
+      'secondOption[]: Row 4: write it in both languages.',
+    ],
+    [
+      'a pair with a side missing',
+      {
+        type: 'matching',
+        'left[]': ['a', 'b'],
+        'right[]': ['1', '2'],
+        'secondLeft[]': ['क', 'ख'],
+        'secondRight[]': ['१'],
+      },
+      'secondLeft[]: Row 2: write it in both languages.',
+    ],
+    [
+      'a sentence with a blank less',
+      { type: 'fill_blank', template: '___ and ___', 'accepted[]': ['a', 'b'], secondTemplate: '___ और' },
+      'secondTemplate: Give it as many blanks (___) as the first sentence, in the same order.',
+    ],
+  ])('refuses %s', (_, over, message) => {
+    const both = { ...mcq, ...hindi, 'secondOption[]': ['बल', '', 'द्रव्यमान'] };
+    expect(issues(SaveItem.safeParse({ ...both, ...over }))).toEqual([message]);
+  });
+});
+
 describe('SaveItem, code (TP-09)', () => {
   const code = {
     ...base,
