@@ -299,6 +299,8 @@ describe('createGatewayOrder', () => {
     answer(400, RECORDED.refusal);
     const refused = createGatewayOrder({ ref: 'R1', amount: 0, workspaceId: 'w1' });
     await expect(refused).rejects.toThrow(UNAVAILABLE);
+    // What the gateway said goes along for our own screens; the sentence a buyer reads does not change.
+    await expect(refused).rejects.toMatchObject({ cause: expect.stringMatching(/./) });
     await expect(refused).rejects.toMatchObject({ code: 'INTEGRATION' });
     expect(logged.error).toHaveBeenCalledWith('payment gateway answered', {
       path: '/orders',

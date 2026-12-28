@@ -167,6 +167,22 @@ export async function storeSweep(now: Date): Promise<void> {
     const id = String(order._id);
     await each(() => (order.refund?.gatewayId ? checkRefund(id, now) : queueRefund(id)));
   }
+  // One the gateway refused is tried again at the same ages as a payment is asked about: most often our balance there
+  // was too low, and later sales have filled it. The mark stays for a person until it goes through.
+  const refused = await Order.find(
+    {
+      status: 'refunding',
+      problem: 'refund',
+      'refund.gatewayId': { $exists: false },
+      $or: ASK_AT.map((age) => ({
+        'refund.requestedAt': { $gt: new Date(at - age - SWEEP_MS), $lte: new Date(at - age) },
+      })),
+    },
+    { _id: 1 },
+  )
+    .limit(MOST)
+    .lean();
+  for (const order of refused) await each(() => queueRefund(String(order._id)));
   // A sale whose invoice a job never made is asked for again.
   const sold = await Order.find(
     {
@@ -201,7 +217,7 @@ export async function storeSweepAll(now: Date): Promise<void> {
       $or: [
         { status: 'created' },
         { status: 'paid', problem: { $exists: false } },
-        { status: 'refunding', problem: { $exists: false } },
+        { status: 'refunding' },
         { status: 'fulfilled', fulfilledAt: { $gt: new Date(now.getTime() - NO_INVOICE_UNTIL_MS) } },
       ],
     }),

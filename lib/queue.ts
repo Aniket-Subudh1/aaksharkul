@@ -334,10 +334,8 @@ export async function queueRefundWorkspace(job: RefundWorkspaceJob, run = 0): Pr
 export async function queueRefund(orderId: string): Promise<void> {
   const jobId = `refund-${await workspaceInScope()}-${orderId}`;
   const existing = await computeQueue().getJob(jobId);
-  if (existing && (await existing.isFailed())) {
-    await existing.retry('failed');
-    return;
-  }
+  // One that has run its tries, or was answered with a refund that failed later, makes way for a new one.
+  if (existing && ((await existing.isFailed()) || (await existing.isCompleted()))) await existing.remove();
   const data: StoreRefundJob = { orderId };
   await computeQueue().add('storeRefund', data, { jobId });
 }

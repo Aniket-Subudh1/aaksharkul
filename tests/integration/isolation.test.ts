@@ -898,6 +898,7 @@ const TABLE: Record<string, Entry> = {
   },
   'orders.settleRefund': { b: (c) => orders.settleRefund(id(c.B.order), 'processed', new Date()) },
   'orders.sendRefund': { b: (c) => orders.sendRefund(id(c.B.order), new Date(), true) },
+  'orders.resendRefund': { b: async (c) => orders.resendRefund(id(c.B.order), (await viewer()).id) },
   'orders.checkRefund': { b: (c) => orders.checkRefund(id(c.B.order), new Date()) },
   'orders.refundFromWebhook': {
     skip: 'the webhook’s: settles the refund the gateway names, on the order that holds it, in its own workspace (store-refunds.test.ts)',

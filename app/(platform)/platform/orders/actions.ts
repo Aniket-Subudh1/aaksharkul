@@ -2,7 +2,7 @@
 
 import { notFound } from 'next/navigation';
 import { platformAction } from '@/lib/action';
-import { addLedgerLine, declineRefundRequest, refundOrder } from '@/lib/data/orders';
+import { addLedgerLine, declineRefundRequest, refundOrder, resendRefund } from '@/lib/data/orders';
 import { findAnyOrder } from '@/lib/data/platform-store';
 import { db } from '@/lib/db';
 import { refundDeclinedEmail } from '@/lib/domain/email-templates';
@@ -11,7 +11,7 @@ import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { Workspace } from '@/lib/models/workspace';
 import { mailQueue } from '@/lib/queue';
-import { AddAdjustment, OrderReason, STORE_LIMITS } from '@/lib/schemas/store';
+import { AddAdjustment, OrderReason, OrderRef, STORE_LIMITS } from '@/lib/schemas/store';
 import { withWorkspace } from '@/lib/tenancy';
 
 // M21 (STO-09, STO-10): what the superadmin does with an order of any workspace. Each is written to that workspace's
@@ -31,6 +31,12 @@ export const refundAnyOrder = platformAction(OrderReason, async ({ ref, reason }
   await inIt(order.workspaceId, () =>
     refundOrder(order.id, { by: 'superadmin', actorId: viewer.id, reason }, new Date()),
   );
+});
+
+// A refund that did not go out, asked for again: the reason it was given for stands.
+export const resendAnyRefund = platformAction(OrderRef, async ({ ref }, viewer) => {
+  const order = await orderOf(ref);
+  await inIt(order.workspaceId, () => resendRefund(order.id, viewer.id));
 });
 
 // A learner's request that waited for a person, not granted: they are told why by e-mail.

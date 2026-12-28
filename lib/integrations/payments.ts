@@ -13,7 +13,12 @@ import type { CheckoutOptions } from './payments-browser';
 
 const ANSWER_MS = 10_000;
 
-const unavailable = () => new AppError('INTEGRATION', 'Payments are unavailable. Try again in a minute.');
+// `cause` is what the gateway said, where it answered at all: for our own screens, never for a buyer's.
+const unavailable = (cause?: string) => {
+  const error = new AppError('INTEGRATION', 'Payments are unavailable. Try again in a minute.');
+  error.cause = cause;
+  return error;
+};
 
 // Whether the gateway's key, its secret and its webhook secret are all set: the store stays closed without them.
 export function paymentsConfigured(): boolean {
@@ -94,12 +99,9 @@ async function ask<T>(
   const parsed = response.ok ? shape.safeParse(answer) : undefined;
   if (!parsed?.success) {
     const refusal = Refusal.safeParse(answer);
-    log.error('payment gateway answered', {
-      path,
-      status: response.status,
-      reason: refusal.success ? refusal.data.error.description : 'an answer not understood',
-    });
-    throw unavailable();
+    const reason = refusal.success ? refusal.data.error.description : 'an answer not understood';
+    log.error('payment gateway answered', { path, status: response.status, reason });
+    throw unavailable(reason);
   }
   return parsed.data;
 }
@@ -169,7 +171,8 @@ export async function listOrderPayments(gatewayOrderId: string): Promise<Gateway
 }
 
 // Asked again with the same key, the gateway answers with the same refund and sends the money once. A refund starts
-// `pending` and is `processed` some minutes later.
+// `pending` and is `processed` some minutes later. It is paid out of our balance at the gateway: with less there than
+// the refund, the gateway refuses it ("invalid request sent"), and the same request goes through once there is enough.
 export async function createRefund(input: {
   paymentId: string;
   amount: number;

@@ -761,26 +761,55 @@ export async function settleRefund(orderId: string, status: 'processed' | 'faile
   if (refunded) await queueInvoice(orderId, 'credit_note');
 }
 
+// A refund the gateway refused, or took and could not send, asked for again by a person (`actorId`).
+export async function resendRefund(orderId: string, actorId: string): Promise<void> {
+  await db();
+  await mongoose.connection.transaction(async (session) => {
+    const order = await Order.findOneAndUpdate(
+      { _id: orderId, status: 'refunding', problem: 'refund' },
+      { $unset: { problem: '', 'refund.error': '' } },
+      { session, projection: { ref: 1 } },
+    ).lean();
+    if (!order) throw new AppError('CONFLICT', 'This refund is on its way already.');
+    await writeAudit(
+      { actorId, action: 'order.refund_resent', entity: 'order', entityId: orderId, after: { ref: order.ref } },
+      session,
+    );
+  });
+  await queueRefund(orderId);
+}
+
 // Asks the gateway to send back what the order's payment took: the payment's own amount, under the order's number,
-// which the gateway knows again if it is asked twice. An order nothing was paid through the gateway for is settled
-// here. On the job's last try a failure keeps the order for a person.
+// which the gateway knows again if it is asked twice. A refund it took and could not send is asked for under a key of
+// its own, or the gateway would answer with that one. An order nothing was paid through the gateway for is settled
+// here. On the job's last try a failure keeps the order for a person, with what the gateway said.
 export async function sendRefund(orderId: string, now: Date, lastTry: boolean): Promise<void> {
   await db();
-  const order = await Order.findOne({ _id: orderId, status: 'refunding' }, { ref: 1, gateway: 1, refund: 1 }).lean();
-  if (!order || order.refund?.gatewayId) return;
+  const order = await Order.findOne(
+    { _id: orderId, status: 'refunding' },
+    { ref: 1, gateway: 1, refund: 1, problem: 1 },
+  ).lean();
+  if (!order) return;
+  const { gatewayId, status } = order.refund ?? {};
+  if (gatewayId && status !== 'failed') return;
+  const key = gatewayId ? `${order.ref}-${gatewayId.slice(-6)}` : order.ref;
   const paymentId = order.gateway?.paymentId;
   if (!paymentId) return settleRefund(orderId, 'processed', now);
   try {
     const payment = await getPayment(paymentId);
-    const refund = await createRefund({ paymentId, amount: payment.amount, key: order.ref });
+    const refund = await createRefund({ paymentId, amount: payment.amount, key });
     await Order.updateOne(
       { _id: orderId, status: 'refunding' },
-      { $set: { 'refund.gatewayId': refund.id, 'refund.status': refund.status }, $unset: { 'refund.error': '' } },
+      {
+        $set: { 'refund.gatewayId': refund.id, 'refund.status': refund.status },
+        $unset: { 'refund.error': '', ...(order.problem === 'refund' && { problem: '' }) },
+      },
     );
     if (refund.status !== 'pending') await settleRefund(orderId, refund.status, now);
   } catch (error) {
     if (lastTry) {
-      const message = error instanceof Error ? error.message.slice(0, 300) : 'The refund could not be sent.';
+      const said = error instanceof Error ? (typeof error.cause === 'string' ? error.cause : error.message) : '';
+      const message = said.slice(0, 300) || 'The refund could not be sent.';
       await Order.updateOne(
         { _id: orderId, status: 'refunding' },
         { $set: { problem: 'refund', 'refund.error': message } },

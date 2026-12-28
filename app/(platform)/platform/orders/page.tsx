@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { connection } from 'next/server';
 import { z } from 'zod';
-import { addAdjustment, declineRefund, refundAnyOrder } from './actions';
-import { Field } from '@/components/action-form';
+import { addAdjustment, declineRefund, refundAnyOrder, resendAnyRefund } from './actions';
+import { ActionForm, Field } from '@/components/action-form';
 import { AreaChart, StatTile } from '@/components/charts';
 import { Choice, FilterChoice } from '@/components/choice';
 import { ConsoleWindow, WindowForm } from '@/components/console-window';
@@ -346,7 +346,7 @@ function Aside({ order, at }: { order: AnyOrder; at: ((step: Step) => string) | 
             ? 'The gateway took an amount that is not the order’s. Nothing was given to the learner. Give the money back, or put it right with an adjustment.'
             : order.problem === 'full'
               ? 'The course was full when the payment came, so nothing was given. Its refund starts by itself.'
-              : 'The gateway refused the refund. Try it again, or pay it back by hand and add an adjustment.'}
+              : 'The gateway did not send the refund. Most often our balance there is less than the refund: add money to it on the gateway’s site, then send the refund again.'}
         </p>
       )}
       {order.asked && order.refund && (
@@ -357,6 +357,16 @@ function Aside({ order, at }: { order: AnyOrder; at: ((step: Step) => string) | 
       )}
       {at && (
         <div className="mt-auto grid gap-2 [&_a]:h-10.5 pointer-coarse:[&_a]:h-11">
+          {order.problem === 'refund' && order.status === 'refunding' && (
+            <ActionForm
+              action={resendAnyRefund}
+              submitLabel="Send refund again"
+              fullWidth
+              successMessage="Asked for again."
+            >
+              <input type="hidden" name="ref" value={order.ref} />
+            </ActionForm>
+          )}
           {refundable && (
             <Button asChild className="bg-foreground text-background hover:bg-foreground/90 w-full">
               <Link href={at('refund')} replace scroll={false}>

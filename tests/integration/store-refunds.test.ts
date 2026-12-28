@@ -4,7 +4,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { refundSale } from '@/app/(app)/earnings/actions';
 import { requestRefund } from '@/app/(app)/purchases/actions';
 import { placeOrder } from '@/app/(public)/school/[workspace]/c/[slug]/buy/actions';
-import { addAdjustment, declineRefund, refundAnyOrder } from '@/app/(platform)/platform/orders/actions';
+import {
+  addAdjustment,
+  declineRefund,
+  refundAnyOrder,
+  resendAnyRefund,
+} from '@/app/(platform)/platform/orders/actions';
 import { POST as webhook } from '@/app/api/webhooks/payments/route';
 import { fulfilOrder, markPaid, refundOrder, settleRefund } from '@/lib/data/orders';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
@@ -133,6 +138,12 @@ async function bought(over: { ago?: number; item?: 'course' | 'test' | 'series';
 }
 type Bought = Awaited<ReturnType<typeof bought>>;
 
+// The gateway's no, as the adapter tells of it: with what it said.
+const refused = () => {
+  const error = new AppError('INTEGRATION', 'Payments are unavailable. Try again in a minute.');
+  error.cause = 'invalid request sent';
+  return error;
+};
 const orderNow = (order: { _id: Types.ObjectId }) => Order.findById(order._id).lean();
 const lines = (order: { _id: Types.ObjectId }) => Earning.find({ orderId: order._id }).sort({ at: 1, _id: 1 }).lean();
 const audits = async (entityId: Types.ObjectId) =>
@@ -637,21 +648,83 @@ describe('when the gateway does not send the refund', () => {
     const order = await bought();
     await ask(order);
     gateway.payment.mockResolvedValue(order.paid);
-    gateway.refund.mockRejectedValue(new AppError('INTEGRATION', 'Payments are unavailable. Try again in a minute.'));
+    gateway.refund.mockRejectedValue(refused());
     await expect(storeRefund({ orderId: order.id }, new Date(), false)).rejects.toThrow('Payments are unavailable');
     expect((await orderNow(order))?.problem).toBeUndefined();
     await expect(storeRefund({ orderId: order.id }, new Date(), true)).rejects.toThrow('Payments are unavailable');
     expect(await orderNow(order)).toMatchObject({
       status: 'refunding',
       problem: 'refund',
-      refund: { error: 'Payments are unavailable. Try again in a minute.' },
+      refund: { error: 'invalid request sent' },
     });
-    // Tried again by hand later, it goes through and the mark stays for whoever looks.
+    // Tried again later, it goes through, and nothing is left for a person.
     gateway.refund.mockResolvedValue({ id: 'rfnd_SecondTime0001', status: 'processed' });
     await storeRefund({ orderId: order.id }, new Date(), false);
     const done = await orderNow(order);
     expect(done).toMatchObject({ status: 'refunded', refund: { gatewayId: 'rfnd_SecondTime0001' } });
     expect(done?.refund?.error).toBeUndefined();
+    expect(done?.problem).toBeUndefined();
+  });
+
+  it('is sent again by the superadmin, under the same key when it was refused and a new one when it was lost', async () => {
+    const order = await bought();
+    await ask(order);
+    gateway.payment.mockResolvedValue(order.paid);
+    const resend = () => resendAnyRefund(form({ ref: order.ref }));
+    await signInAs(superadmin);
+    // On its way still: there is nothing to send again.
+    expect(await resend()).toMatchObject({ code: 'CONFLICT', message: 'This refund is on its way already.' });
+    gateway.refund.mockRejectedValueOnce(refused());
+    await expect(storeRefund({ orderId: order.id }, new Date(), true)).rejects.toThrow();
+    await signInAs(await makeUser({ presets: ['owner'] }));
+    expect(await resend()).toMatchObject({ code: 'FORBIDDEN' });
+
+    await signInAs(superadmin);
+    await (await job('refund', order))?.remove();
+    expect(await resend()).toEqual({ ok: true, data: undefined });
+    expect(await job('refund', order)).toBeDefined();
+    expect(await orderNow(order)).toMatchObject({ status: 'refunding' });
+    expect((await orderNow(order))?.problem).toBeUndefined();
+    expect(await audits(order._id)).toContain('order.refund_resent');
+    await storeRefund({ orderId: order.id }, new Date(), false);
+    // The gateway has it now, and is not asked again while it is on its way.
+    await storeRefund({ orderId: order.id }, new Date(), false);
+    expect(gateway.refund.mock.calls.map(([sent]) => sent.key)).toEqual([order.ref, order.ref]);
+
+    // The gateway took it and then could not send it: its key would only answer with the lost one.
+    const lost = (await orderNow(order))?.refund?.gatewayId ?? '';
+    expect((await webhook(refundEvent('refund.failed', order, lost))).status).toBe(200);
+    expect(await resend()).toMatchObject({ ok: true });
+    gateway.refund.mockResolvedValueOnce({ id: 'rfnd_SentAnew0001', status: 'processed' });
+    await storeRefund({ orderId: order.id }, new Date(), false);
+    expect(gateway.refund.mock.calls.at(-1)?.[0].key).toBe(`${order.ref}-${lost.slice(-6)}`);
+    expect(await orderNow(order)).toMatchObject({ status: 'refunded', refund: { gatewayId: 'rfnd_SentAnew0001' } });
+    // Done: nothing is asked for a third time.
+    await storeRefund({ orderId: order.id }, new Date(), false);
+    expect(gateway.refund).toHaveBeenCalledTimes(3);
+    expect(await resend()).toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('is tried again by the sweep at an hour and six and not between, once the gateway has refused it', async () => {
+    const [hour, between, lost] = [await bought(), await bought(), await bought()];
+    for (const order of [hour, between, lost]) {
+      await ask(order);
+      await (await job('refund', order))?.remove();
+      await Order.updateOne({ _id: order._id }, { $set: { problem: 'refund', 'refund.error': 'no' } });
+    }
+    const since = (ms: number) => ({ $set: { 'refund.requestedAt': new Date(Date.now() - ms) } });
+    await Order.updateOne({ _id: hour._id }, since(HOUR + 5 * MINUTE));
+    await Order.updateOne({ _id: between._id }, since(3 * HOUR));
+    await Order.updateOne({ _id: lost._id }, since(HOUR + 5 * MINUTE));
+    await Order.updateOne(
+      { _id: lost._id },
+      { $set: { 'refund.gatewayId': 'rfnd_Lost0001', 'refund.status': 'failed' } },
+    );
+    await storeSweep(new Date());
+    expect(await job('refund', hour)).toBeDefined();
+    expect(await job('refund', between)).toBeUndefined();
+    // One the gateway took and lost waits for a person: a new one may only be asked for by them.
+    expect(await job('refund', lost)).toBeUndefined();
   });
 
   it('keeps the order for a person when the gateway says the refund failed', async () => {

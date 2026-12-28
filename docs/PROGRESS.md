@@ -103,7 +103,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q1–Q11 | The accountant's and counsel's confirmations (invoice format, rounding, place of supply, numbering, learners abroad, zero-amount orders, tax on payouts, the age gate, reverse charge, GST on the gateway fee, marketplace rules) | @owner | Book the review during M21 (with Q-P1) | the first paid sale; Q7 blocks every payout |
 | M21 Q12–Q18 | Own-link window, coupons at 5 %, hold after a bank change, the company bank's bulk format, refund window, payout day, price ceiling | @owner | Q12 (7 days), Q16's window (7 days) and Q17's schedule (weekly) settled 27 Dec 2026 with Q-P3. Still his, built as recommended until he says otherwise: any coupon counts (Q13); 72 h (Q14); a third refund in 90 days goes to a person (Q16); Monday (Q17); Rs 50,000 (Q18). Q15: the bank's format, to supply | Q15: the bank file's final format |
 | M21 Q24 | The store's policy editor as a full-screen editor, an addition to UX-06's list (UX-34) | @owner | Yes | M21 policy pages |
-| M21 Q38 | The payment adapter was checked with a lent test account: no webhook could be recorded, and a live sale needs an account in the seller's name | @owner | Open Aaksharkul's own Razorpay account; in its test mode add the webhook of M21 §19 Q38 and give its secret with the test keys | the first real sale; the proof of the webhook |
+| M21 Q38 | The gateway's account: the owner gave the test keys to go on with on 28 Dec 2026, and a purchase and a refund went through with them. No webhook has been recorded, and a live sale needs live keys of an account in the seller's name | @owner | Add the webhook of M21 §19 Q38 in the account's test mode; later, live keys. Keep money in the gateway's balance: refunds are paid out of it | the first real sale; the proof of the webhook |
 | M21 Q37 | The second mock-ups draw things §7 of the milestone does not name: on Earnings, a chart of the share week by week and "Where sales came from"; on the console's Orders, four figures, a chart of sales day by day and "Where sales came from"; on its Complaints, four figures; a console row opens a window in two halves where §7.4 says a side panel; the console's bar gains one item, Selling, with Orders, Payouts, Complaints and Settings under it; on a course's Selling tab, the card as learners will see it | @owner | Settled 27 Dec 2026 ("Yes continue and do whatever is the best"): yes to the look and to each addition; M21 §7.3, §7.4 and UX-12 changed to match; the sums come with T18 and T20 | — |
 | M21 Q36 | The marketplace's cards a page | @owner | Settled 27 Dec 2026: 12 a page on every device ("keep 12") | — |
 | M21 Q35 | A student moved to another e-mail (WSP-17) who bought something there | @owner | What they learn and their reviews go with them; the receipt and the right to a refund stay with the account that paid. Built so (M21 T4) | — |
@@ -4383,3 +4383,29 @@ Changed, because the proof found it: see below. Documents: `docs/milestones/M21-
 - **The load test** (`tests/load/store.js`, 2 web processes, 2,000 pages on sale over 200 workspaces, the database and k6 on the same laptop): 300 requests a second for ten minutes, 180,001 requests, 0 failed, every one the page that was asked for, p95 12 ms, p99 19 ms, longest 578 ms (bar: p95 under 800 ms, errors under 0.5 %), and again for three minutes on the final build, p95 15 ms; each process at about 0.7 of a core and 720 MB, level throughout (AC-M21-19). Before the public pages were changed the same run failed on two processes and on four: 12 % and 14 % of requests unanswered.
 - **The whole integration suite** once: 1,088 of 1,089 passed; the one is the meeting test named above. Run before the public pages were changed; `proxy.test.ts` was run again after.
 - `npx vitest run --project unit` → 1,736 passed. `npm run check:bundle` → 445 files, 8 names and 8 secret values, clean (AC-M21-21). `npx tsc --noEmit -p .` clean; `npx eslint` clean on what changed; a build with no database reachable passes.
+
+### 2026-12-28 · M21/T11 · Claude Code · a refund the gateway refuses
+
+The owner gave the gateway's test keys to go on with (M21 Q38). With them a purchase was made for the first time inside the gateway's own window, and its refund showed a fault of T11.
+
+**What was found** — The gateway pays a refund out of our balance with it, and refused this one: ₹389.58 was there, ₹399 was asked for. The app said "Payments are unavailable. Try again in a minute." of it, told the superadmin to try it again and gave no way to: the order was `refunding`, which `refundOrder` refuses, and the sweep left it alone, as it does what waits for a person. The learner had lost the course already.
+
+**Changed** — `lib/integrations/payments.ts` and its test (what the gateway said goes along as the error's `cause`), `lib/data/orders.ts` (`resendRefund`; `sendRefund` keeps the gateway's words, takes the mark off once it goes through, and uses a new key after a refund the gateway lost), `lib/queue.ts` (`queueRefund` makes way for a new job), `worker/jobs/store.ts` (the sweep asks again for a refused one at 15 minutes, 1, 6, 24 and 48 hours, and visits a workspace that has nothing else waiting), `app/(platform)/platform/orders/actions.ts` (`resendAnyRefund`) and `page.tsx` (**Send refund again**, and what to do about the balance), `tests/integration/store-refunds.test.ts`, `isolation.test.ts`, `docs/milestones/M21-store.md` (§8.2, §8.3, §8.4, §9.3, §11.7, §19 Q38), `docs/03-ENGINEERING.md` (§5.5), this file.
+
+**Not done**
+- No webhook has been recorded: it is added in the gateway's dashboard, to an address the site must already answer at (Q38). Until then the browser's return and the sweep confirm payments, and the sweep refunds.
+- **Send refund again** was not pressed against the gateway itself: its tests stand in for it. What the gateway does with the same request once the balance is enough was seen (below).
+- Cards and UPI were not tried in the window, nor a phone.
+
+**Assumptions**
+- A refund the gateway took and then could not send is only sent again by a person, never by the sweep: a second one is a new refund to the gateway.
+
+**Open questions** — none new; Q38 says what is left.
+
+**Verification**
+- The built app on a throwaway local database, a real browser, the gateway in test mode: a course of ₹399 paid by net banking (the test bank's **Success**), back at the checkout in 11 seconds, "You're in"; ledger ₹60.86 + ₹16.91 + ₹321.23 = ₹399, invoice made. The bank's **Failure**: nothing recorded as paid, the window open for another try. The learner's refund: refused at first, then, with a second payment in the balance, sent by the job's own next try: `refunded`, credit note CRN/26-27/000001, the e-mail, the ledger at zero, one refund at the gateway though the key was used six times.
+- The second payment's browser was cut off right after paying: the sweep found it at the next quarter hour, gave the course and had the invoice made.
+- `npx vitest run --project integration` on `store-refunds` (26, two new), `store-orders`, `store-console`, `store-ends`, `isolation`, `permissions` → 89 passed. `npx vitest run --project unit` → 1,736 passed. `tests/e2e/store.spec.ts` → 10 passed on this build, on a spare port.
+- 8 breaks of the new rules, each failing a test and then put back (one only after its test was sharpened).
+- `npx tsc --noEmit -p .` clean; eslint clean on what changed; a build with no database reachable passes.
+
