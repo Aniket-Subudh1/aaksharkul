@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { S3Client } from '@aws-sdk/client-s3';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const extra: { S3_ARCHIVE_CLASS?: string } = {};
 vi.mock('@/lib/env', () => ({
   env: () => ({
     S3_REGION: 'us-east-1',
@@ -9,10 +11,11 @@ vi.mock('@/lib/env', () => ({
     S3_ACCESS_KEY_ID: 'key',
     S3_SECRET_ACCESS_KEY: 'secret',
     LOG_LEVEL: 'error',
+    ...extra,
   }),
 }));
 
-const { presignDownload } = await import('./storage');
+const { archiveOriginal, presignDownload, presignMany } = await import('./storage');
 
 async function dispositionOf(fileName: string) {
   const url = new URL(await presignDownload('lesson-video/a/b/c.mp4', fileName));
@@ -45,5 +48,44 @@ describe('presignDownload', () => {
 
   it('names a file with nothing plain in it', async () => {
     expect(await dispositionOf('ପରୀକ୍ଷା')).toMatch(/^inline; filename="file"; filename\*=UTF-8''/);
+  });
+});
+
+describe('presignMany', () => {
+  it('signs each file for its own time, in the order asked', async () => {
+    const links = await presignMany([
+      { key: 'w/lesson-video/o/u/a-hls-v1/init_0.mp4', expiresIn: 600 },
+      { key: 'w/lesson-video/o/u/a-hls-v1/240p-1.m4s', expiresIn: 608 },
+    ]);
+    const [first, second] = links.map((link) => new URL(link));
+    expect(first.origin + first.pathname).toBe('http://storage.test/lms/w/lesson-video/o/u/a-hls-v1/init_0.mp4');
+    expect(second.pathname).toBe('/lms/w/lesson-video/o/u/a-hls-v1/240p-1.m4s');
+    expect([first, second].map((link) => link.searchParams.get('X-Amz-Expires'))).toEqual(['600', '608']);
+    const signatures = [first, second].map((link) => link.searchParams.get('X-Amz-Signature'));
+    expect(signatures[0]).toMatch(/^[\da-f]{64}$/);
+    expect(signatures[0]).not.toBe(signatures[1]);
+    expect(await presignMany([])).toEqual([]);
+  });
+});
+
+describe('archiveOriginal', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete extra.S3_ARCHIVE_CLASS;
+  });
+
+  it('moves a file to the cheaper class only where the store has one', async () => {
+    const send = vi.spyOn(S3Client.prototype, 'send').mockImplementation(async () => ({}));
+    await archiveOriginal('w/a.mp4');
+    expect(send).not.toHaveBeenCalled();
+    extra.S3_ARCHIVE_CLASS = 'STANDARD_IA';
+    await archiveOriginal('w/a.mp4');
+    expect(send.mock.calls[0][0].input).toEqual({
+      Bucket: 'lms',
+      Key: 'w/a.mp4',
+      CopySource: 'lms/w/a.mp4',
+      StorageClass: 'STANDARD_IA',
+      MetadataDirective: 'COPY',
+    });
   });
 });

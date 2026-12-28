@@ -4,13 +4,14 @@ import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
+  CopyObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { getSignedUrl, S3RequestPresigner } from '@aws-sdk/s3-request-presigner';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { log } from '@/lib/log';
@@ -107,6 +108,60 @@ export async function presignDownload(key: string, fileName: string): Promise<st
     );
   } catch (error) {
     integrationFailure('presignDownload', { key }, error);
+  }
+}
+
+let signer: { presigner: S3RequestPresigner; at: URL } | undefined;
+
+// M22 (VID-03): links to the many pieces of a video, each with its own life in seconds. `presignDownload` works out the
+// address and the rules of a request every time; here that is asked once, for a file that need not exist, and only the
+// signing is repeated. The keys are ours, made of characters an address may hold.
+export async function presignMany(items: { key: string; expiresIn: number }[]): Promise<string[]> {
+  try {
+    signer ??= {
+      presigner: new S3RequestPresigner({ ...s3().config }),
+      at: new URL(await getSignedUrl(s3(), new GetObjectCommand({ Bucket: env().S3_BUCKET, Key: '_' }))),
+    };
+    const { presigner, at } = signer;
+    const folder = at.pathname.slice(0, -1);
+    return await Promise.all(
+      items.map(async ({ key, expiresIn }) => {
+        const { path, query } = await presigner.presign(
+          {
+            method: 'GET',
+            protocol: at.protocol,
+            hostname: at.hostname,
+            path: folder + key,
+            headers: { host: at.host },
+            query: {},
+          },
+          { expiresIn },
+        );
+        return `${at.origin}${path}?${new URLSearchParams(Object.entries(query ?? {}).map(([k, v]) => [k, String(v)]))}`;
+      }),
+    );
+  } catch (error) {
+    integrationFailure('presignMany', { count: items.length }, error);
+  }
+}
+
+// M22 (VID-08): a video's original is read again only to cut it anew, so it moves to the class that costs less to keep,
+// where the store has one.
+export async function archiveOriginal(key: string): Promise<void> {
+  const { S3_BUCKET: Bucket, S3_ARCHIVE_CLASS: StorageClass } = env();
+  if (!StorageClass) return;
+  try {
+    await s3().send(
+      new CopyObjectCommand({
+        Bucket,
+        Key: key,
+        CopySource: `${Bucket}/${key}`,
+        StorageClass,
+        MetadataDirective: 'COPY',
+      }),
+    );
+  } catch (error) {
+    integrationFailure('archiveOriginal', { key }, error);
   }
 }
 

@@ -4498,3 +4498,21 @@ The milestone brought in line with the plan the owner approved that day (D33), a
 **Verification**
 - `npx vitest run --project integration tests/integration/video.test.ts tests/integration/workspace-settings.test.ts` → 8 passed: one package a file and ladder, none seen from another workspace; the lessons of a file found through their index (`explain`); the setting saved as its form posts it, audited, and 7 devices refused beside the field.
 - `npx tsc --noEmit`, eslint on the files, and the unit suite (1,793) pass.
+
+### 2026-12-28 · M22/T3 · Claude Code
+
+**Changed** — `lib/integrations/storage.ts` (`presignMany`, `archiveOriginal`) and its test, `lib/env.ts` and `.env.example` (`S3_ARCHIVE_CLASS`), `docs/03-ENGINEERING.md` (§8), `docs/milestones/M22-video.md` (§9.1).
+
+**Changed from the milestone file** — The address of a link is taken from one link the library makes, so the code has no rule of its own for R2 and for a local store. The cheaper class is a setting, because a local store refuses it.
+
+**Not done** — The setting is not on the servers yet; it goes there with the deploy (`S3_ARCHIVE_CLASS=STANDARD_IA`).
+
+**Assumptions** — A store that refuses the class was MinIO, on this Mac; RustFS, which `compose.yaml` and GitHub use, was not tried. With the setting left out neither is asked.
+
+**Open questions** — none.
+
+**Verification**
+- On real R2 and on the local store, one throwaway object of 20 bytes, deleted afterwards (`HeadObject`: not found): its link opened it, whole and in part; a link made for 2 seconds answered 403 after 3.5; the signature used for another file, and with a longer life written in, 403.
+- On R2 the object moved to `STANDARD_IA` and the link made before still opened it.
+- 600 links, an hour of video in one quality, in 10 ms on this Mac.
+- `npx vitest run --project unit lib/integrations` → 75 passed; types and eslint clean.
