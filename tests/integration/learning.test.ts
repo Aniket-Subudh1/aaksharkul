@@ -279,7 +279,11 @@ describe('notifications', () => {
       offeringId: String(offering._id),
       published: false,
     });
-    for (let i = 0; i < 9; i += 1) await notify(user._id, `Plan ${i}`);
+    // Each a second after the one before: two made in the same millisecond have no order.
+    for (let i = 0; i < 9; i += 1) {
+      const { _id } = await notify(user._id, `Plan ${i}`);
+      await Notification.collection.updateOne({ _id }, { $set: { createdAt: new Date(Date.now() + i * 1_000) } });
+    }
     const many = await listRecentNotifications();
     expect(many.rows.map((row) => row.title)).toEqual([8, 7, 6, 5, 4, 3, 2, 1].map((i) => `Plan ${i}`));
     expect(many.unread).toBe(10);

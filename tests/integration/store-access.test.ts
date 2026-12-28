@@ -54,6 +54,8 @@ const DAY = 86_400_000;
 // The last moment paid for: an hour from now, so a session made now still holds on either side of it.
 const END = new Date(Date.now() + 3_600_000);
 const ENDED = `Your access ended on ${formatDate(END)}.`;
+// The papers here stay open well past it: a paper that closes in the same second would be refused for that instead.
+const closesAt = new Date(END.getTime() + 24 * 3_600_000);
 
 // The clock at one moment, for what is asked inside.
 async function at<T>(moment: number, work: () => Promise<T>): Promise<T> {
@@ -297,7 +299,14 @@ describe('a course bought for a time (§10.13)', () => {
   it('lets an attempt that runs across the end be finished, and starts no other', async () => {
     const w = await boughtCourse();
     const quiz = (title: string) =>
-      makeAssessment({ offeringId: w.offering._id, title, items: [mcq()], maxMarks: 2, createdBy: w.teacher._id });
+      makeAssessment({
+        offeringId: w.offering._id,
+        title,
+        items: [mcq()],
+        maxMarks: 2,
+        closesAt,
+        createdBy: w.teacher._id,
+      });
     const [begun, untouched] = [await quiz('Quiz 1'), await quiz('Quiz 2')];
     const start = (id: Types.ObjectId) => startAttempt({ assessmentId: String(id), agree: 'true' });
     await signInAs(w.student);
@@ -328,6 +337,7 @@ describe('a test and a series bought for a time (§10.13)', () => {
         title,
         items: [mcq()],
         maxMarks: 2,
+        closesAt,
         createdBy: owner._id,
       });
     const [taken, untaken, inSeries] = [await test('Mock 1'), await test('Mock 2'), await test('Mock 3')];
