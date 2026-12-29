@@ -177,6 +177,13 @@ export function formatRupees(paise: number, exact = false): string {
   return `${paise < 0 ? '−' : ''}₹${figure}`;
 }
 
+const dollarFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
+// M22b: US cents, as what the platform itself pays for storage: `$0.90`, `$1,850.00`.
+export function formatDollars(cents: number): string {
+  return dollarFormat.format(cents / 100);
+}
+
 // `4.6`, `4.0`: a rating out of five, always with one decimal (M21 §10.9).
 export function formatRating(average: number): string {
   return average.toFixed(1);

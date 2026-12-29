@@ -3,9 +3,10 @@ import { connection } from 'next/server';
 import { platformRetryJob } from '../actions';
 import { ActionForm } from '@/components/action-form';
 import { requirePlatform } from '@/lib/auth/session';
-import { queueHealth, readProblems, type QueueName } from '@/lib/data/platform';
+import { allVideoBytes, queueHealth, readProblems, type QueueName } from '@/lib/data/platform';
 import { cn } from '@/lib/cn';
-import { formatDateTime } from '@/lib/format';
+import { accountStorageCents, FREE_BYTES } from '@/lib/domain/cost';
+import { formatBytes, formatDateTime, formatDollars } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Health' };
 
@@ -53,7 +54,12 @@ const JOB: Partial<Record<string, string>> = {
 export default async function HealthPage() {
   await connection();
   await requirePlatform();
-  const [{ queues, failed }, problems] = await Promise.all([queueHealth(), readProblems(new Date())]);
+  const [{ queues, failed }, problems, videoBytes] = await Promise.all([
+    queueHealth(),
+    readProblems(new Date()),
+    allVideoBytes(),
+  ]);
+  const videoCents = accountStorageCents(videoBytes);
   return (
     <>
       <section className="surface p-5">
@@ -99,6 +105,14 @@ export default async function HealthPage() {
           </section>
         ))}
       </div>
+      <section className="surface p-5">
+        <h2 className="font-semibold">Videos</h2>
+        <p className="text-muted-foreground mt-1 text-sm">
+          {videoBytes === 0
+            ? 'None yet.'
+            : `${formatBytes(videoBytes)} in storage${videoCents > 0 ? `, about ${formatDollars(videoCents)} a month` : ''}. The first ${formatBytes(FREE_BYTES)} are free.`}
+        </p>
+      </section>
       <section className="surface p-5">
         <header className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-semibold">Failed jobs</h2>

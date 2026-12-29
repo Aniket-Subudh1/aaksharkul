@@ -31,7 +31,7 @@ import {
   signIn,
 } from '@/lib/auth/session';
 import { listAudit } from '@/lib/data/audit';
-import { getWorkspace, listWorkspaces, queueHealth } from '@/lib/data/platform';
+import { allVideoBytes, getWorkspace, listWorkspaces, queueHealth } from '@/lib/data/platform';
 import { createWorkspaceFor } from '@/lib/data/workspaces';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
@@ -39,7 +39,9 @@ import { AuditLog } from '@/lib/models/audit-log';
 import { Enrollment } from '@/lib/models/enrollment';
 import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
+import { Upload } from '@/lib/models/upload';
 import { User } from '@/lib/models/user';
+import { VideoPackage } from '@/lib/models/video-package';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, forEachWorkspace, mailQueue, mediaQueue, syncQueue } from '@/lib/queue';
 import { PERMISSION_KEYS, PERMISSIONS, type PresetKey } from '@/lib/schemas/permissions';
@@ -103,6 +105,7 @@ describe('the console is the superadmin’s alone', () => {
     await expect(listWorkspaces({ page: 1 })).rejects.toMatchObject(NOT_FOUND);
     await expect(getWorkspace(school.id)).rejects.toMatchObject(NOT_FOUND);
     await expect(queueHealth()).rejects.toMatchObject(NOT_FOUND);
+    await expect(allVideoBytes()).rejects.toMatchObject(NOT_FOUND);
     const ref = { workspaceId: school.id, reason: 'just looking' };
     for (const tried of [
       platformEnter(form(ref)),
@@ -154,6 +157,31 @@ describe('workspaces (J8 steps 1 to 3)', () => {
       transfer: null,
     });
     expect(await getWorkspace('nonsense')).toBeNull();
+  });
+
+  // M22b (VID-14)
+  it('says what a workspace’s videos take, as sent and as watched, and what all of them do', async () => {
+    const [one, two] = [await makeSchool(), await makeSchool()];
+    await signInAs(await makeSuperadmin());
+    const before = await allVideoBytes();
+    const sent = (size: number, wholeAt: Date | null) =>
+      Upload.create({
+        ...{ key: `${newId()}.mp4`, offeringId: newId(), userId: newId(), mark: String(newId()), size, wholeAt },
+        ...{ fileName: 'Lecture.mp4', contentType: 'video/mp4', startedAt: new Date() },
+      });
+    await withWorkspace(one.id, async () => {
+      await sent(1_500_000_000, new Date());
+      // Still on its way: the store has only part of it.
+      await sent(9_000_000_000, null);
+      await VideoPackage.create({
+        ...{ fileKey: 'a.mp4', ladder: 'v1', prefix: 'a-hls-v1/', master: '#EXTM3U', rungs: [], bytes: 200_000_000 },
+      });
+    });
+    await withWorkspace(two.id, () => sent(300_000_000, new Date()));
+    expect((await getWorkspace(one.id))?.videoBytes).toBe(1_700_000_000);
+    expect((await getWorkspace(two.id))?.videoBytes).toBe(300_000_000);
+    expect((await getWorkspace((await makeSchool()).id))?.videoBytes).toBe(0);
+    expect((await allVideoBytes()) - before).toBe(2_000_000_000);
   });
 
   it('makes one for a customer, whose owner is invited', async () => {

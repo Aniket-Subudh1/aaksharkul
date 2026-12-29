@@ -29,6 +29,8 @@ uploadSchema.index({ workspaceId: 1, key: 1 }, { unique: true });
 uploadSchema.index({ workspaceId: 1, offeringId: 1, userId: 1, mark: 1 }, { unique: true });
 // The daily sweep: what no lesson took, oldest first.
 uploadSchema.index({ workspaceId: 1, takenAt: 1, startedAt: 1 });
+// How much they take (VID-14), added up from the index alone.
+uploadSchema.index({ workspaceId: 1, wholeAt: 1, size: 1 });
 
 export type UploadDoc = InferSchemaType<typeof uploadSchema>;
 export const Upload: Model<UploadDoc> = mongoose.models.Upload ?? mongoose.model('Upload', uploadSchema, 'uploads');

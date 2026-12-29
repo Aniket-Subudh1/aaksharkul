@@ -15,7 +15,10 @@ import { Membership } from '@/lib/models/membership';
 import { PlatformDay } from '@/lib/models/platform-day';
 import { Offering } from '@/lib/models/offering';
 import { Order } from '@/lib/models/order';
+import { NO_ID } from '@/lib/models/tenant';
+import { Upload } from '@/lib/models/upload';
 import { User } from '@/lib/models/user';
+import { VideoPackage } from '@/lib/models/video-package';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue, mediaQueue, syncQueue, workerReports } from '@/lib/queue';
 import { pageSize } from '@/lib/schemas/common';
@@ -53,6 +56,18 @@ async function countsOf(ids: Types.ObjectId[]) {
   );
   const by = (counts: Count[]) => new Map(counts.map((c) => [String(c._id), c.n]));
   return { members: by(members), courses: by(courses) };
+}
+
+// M22b (VID-14): what lesson videos take in storage, in the workspace in scope or across them all: the files as they were
+// sent, and the pieces that are watched. Naming the workspace, any of them, is what lets both use their index.
+async function videoBytes(): Promise<number> {
+  const any = { workspaceId: { $gt: NO_ID } };
+  const sum = (field: string) => ({ $group: { _id: null, bytes: { $sum: field } } });
+  const sums = await Promise.all([
+    Upload.aggregate<{ bytes: number }>([{ $match: { ...any, wholeAt: { $gt: new Date(0) } } }, sum('$size')]),
+    VideoPackage.aggregate<{ bytes: number }>([{ $match: any }, sum('$bytes')]),
+  ]);
+  return sums.flat().reduce((total, { bytes }) => total + bytes, 0);
 }
 
 const WEEKS = 12;
@@ -137,6 +152,8 @@ export type WorkspaceDetail = WorkspaceRow & {
   // M21 (STO-17): what its students paid for and still hold, which suspending may give back: the orders of the last
   // six months (5,000 at most are counted) with their sum, and how many older ones a person would look at.
   paid: { orders: number; amount: number; older: number };
+  // M22b (VID-14): what its lesson videos take in storage.
+  videoBytes: number;
 };
 
 // One workspace, for its window (`/platform/workspaces?workspace=<id>`). Null when there is none.
@@ -148,7 +165,7 @@ export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> 
   if (!w) return null;
   const today = istDayKey(new Date());
   const monday = Types.ObjectId.createFromTime(istDateToDate(weekOf(today)).getTime() / 1000);
-  const [{ members, courses }, people, trends, year, week, hand, running] = await Promise.all([
+  const [{ members, courses }, people, trends, year, week, hand, running, videos] = await Promise.all([
     countsOf([w._id]),
     User.find({ _id: { $in: [w.ownerId, w.transfer?.toUserId ?? w.ownerId] } }, { name: 1, email: 1 }).lean(),
     trendsOf([w._id], today),
@@ -167,6 +184,7 @@ export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> 
     ),
     withWorkspace(id, () => handStanding()),
     withWorkspace(id, () => runningOrders(new Date(), 5_000)),
+    withWorkspace(id, videoBytes),
   ]);
   const byDay = new Map(year.map((r) => [r.day, r.learners]));
   const busiest = Math.max(0, ...byDay.values());
@@ -198,6 +216,7 @@ export async function getWorkspace(id: string): Promise<WorkspaceDetail | null> 
     owner: { name: owner?.name ?? 'An account that is gone', email: owner?.email ?? null },
     hand,
     paid: { orders: running.orders.length, amount: running.amount, older: running.older },
+    videoBytes: videos,
     transfer: w.transfer
       ? {
           to: who(w.transfer.toUserId)?.name ?? 'An account that is gone',
@@ -318,6 +337,13 @@ export async function queueHealth(): Promise<QueueHealth> {
       ),
     ),
   };
+}
+
+// M22b (VID-14): what the lesson videos of all workspaces take in storage.
+export async function allVideoBytes(): Promise<number> {
+  await requirePlatform();
+  await db();
+  return acrossWorkspaces(videoBytes);
 }
 
 export type PlatformOverview = {

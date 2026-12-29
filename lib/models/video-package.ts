@@ -26,6 +26,8 @@ const videoPackageSchema = new Schema(
 
 tenantScoped(videoPackageSchema);
 videoPackageSchema.index({ workspaceId: 1, fileKey: 1, ladder: 1 }, { unique: true });
+// M22b (VID-14): how much they take, added up from the index alone, as the lists make a long record.
+videoPackageSchema.index({ workspaceId: 1, bytes: 1 });
 
 export type VideoPackageDoc = InferSchemaType<typeof videoPackageSchema>;
 export const VideoPackage: Model<VideoPackageDoc> =

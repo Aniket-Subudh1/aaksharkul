@@ -37,9 +37,10 @@ import { workspaceUrl } from '@/lib/auth/address';
 import { requirePlatform } from '@/lib/auth/session';
 import { getWorkspace, listWorkspaces, type WorkspaceDetail } from '@/lib/data/platform';
 import { calendarGrid, heatScaled, niceTicks } from '@/lib/domain/activity';
+import { storageCents } from '@/lib/domain/cost';
 import { istDayKey } from '@/lib/domain/time';
 import { cn } from '@/lib/cn';
-import { formatDate, formatRupees, initials } from '@/lib/format';
+import { formatBytes, formatDate, formatDollars, formatRupees, initials } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 import { KIND_MODULES, MODULE_KEYS, MODULE_NAMES, WORKSPACE_KINDS, type ModuleKey } from '@/lib/schemas/modules';
 import { WORKSPACE_LIMITS, WORKSPACE_STATUSES } from '@/lib/schemas/workspace';
@@ -183,7 +184,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<'/platf
 function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | null }) {
   const suspended = w.status === 'suspended';
   return (
-    <aside className="bg-welcome relative isolate flex shrink-0 flex-col justify-end overflow-hidden p-6 max-md:min-h-[26rem] md:w-[22rem]">
+    <aside className="bg-welcome relative isolate flex shrink-0 flex-col justify-end overflow-hidden p-6 max-md:min-h-[27.5rem] md:w-[22rem]">
       <SchoolArt
         scene={w.kind}
         name={w.name}
@@ -202,6 +203,7 @@ function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | n
         <p className="text-welcome-ink text-sm">
           {KIND_NAME[w.kind]} · since {formatDate(w.createdAt)}
         </p>
+        <p className="text-welcome-ink text-sm">{videoLine(w.videoBytes)}</p>
         {w.suspendedReason && <p className="text-welcome-ink text-sm">Why: {w.suspendedReason}</p>}
         {at && (
           <div className="mt-4 grid gap-2 [&_a]:h-10.5 pointer-coarse:[&_a]:h-11">
@@ -227,6 +229,13 @@ function Aside({ w, at }: { w: WorkspaceDetail; at: ((step: Step) => string) | n
       </div>
     </aside>
   );
+}
+
+// M22b (VID-14): every GB is counted here; the first ten that are free are the whole platform's (Health).
+function videoLine(bytes: number): string {
+  if (bytes === 0) return 'No videos yet';
+  const cents = storageCents(bytes);
+  return `Videos: ${formatBytes(bytes)}, ${cents === 0 ? 'less than a cent' : `about ${formatDollars(cents)}`} a month`;
 }
 
 function Details({ w, at, now }: { w: WorkspaceDetail; at: (step: Step) => string; now: number }) {
@@ -369,9 +378,9 @@ function Person({ name, line, children }: { name: string; line: string; children
       <Avatar className="size-10.5">
         <AvatarFallback className="bg-brand-soft text-brand-ink text-sm font-semibold">{initials(name)}</AvatarFallback>
       </Avatar>
-      <span className="grid min-w-0 flex-1 gap-px">
+      <span className="grid min-w-0 flex-1 basis-44 gap-px">
         <b className="text-[0.9375rem] font-semibold">{name}</b>
-        <span className="text-muted-foreground text-[0.8125rem]">{line}</span>
+        <span className="text-muted-foreground text-[0.8125rem] break-words">{line}</span>
       </span>
       {children}
     </div>

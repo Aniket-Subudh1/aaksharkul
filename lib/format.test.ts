@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatBytes,
+  formatDollars,
   formatDate,
   formatDateTime,
   formatDay,
@@ -115,6 +116,14 @@ describe('formatRupees (M21)', () => {
     expect(formatRupees(paise)).toBe(short);
     expect(formatRupees(paise, true)).toBe(exact);
   });
+});
+
+it.each([
+  [90, '$0.90'],
+  [1_554, '$15.54'],
+  [185_000, '$1,850.00'],
+])('prints %i US cents as %s', (cents, text) => {
+  expect(formatDollars(cents)).toBe(text);
 });
 
 describe('formatRating (M21 §10.9)', () => {

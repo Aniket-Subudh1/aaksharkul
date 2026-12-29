@@ -288,14 +288,16 @@ export function StoppedUploads({ offeringId, moduleId, stopped }: Place & { stop
     () => NONE,
   );
   // What another tab is sending has not stopped: nothing is named before that is known. Asked once what stops at this
-  // moment, as with a modal that closes, has let go of its lock.
+  // moment, as with a modal that closes, has let go of its lock. What this tab has listed is known by its size, as a file
+  // that waits its turn has no key yet.
   const [onTheWay, setOnTheWay] = useState<Awaited<ReturnType<typeof keysOnTheWay>>>();
   useEffect(() => {
     const timer = setTimeout(() => void keysOnTheWay().then(setOnTheWay));
     return () => clearTimeout(timer);
   }, [stopped]);
   const left = stopped.filter(
-    ({ key }) => onTheWay && !onTheWay.has(key) && !dropped.has(key) && !here.some((upload) => upload.key === key),
+    ({ key, size }) =>
+      onTheWay && !onTheWay.has(key) && !dropped.has(key) && !here.some((upload) => upload.file.size === size),
   );
   if (left.length === 0) return null;
   return (
@@ -345,7 +347,9 @@ export function LessonDrop({ offeringId, moduleId, moduleTitle }: Place & { modu
     // this one in the page, hidden, so a modal counts only while it can be seen.
     const ours = (event: DragEvent) =>
       Boolean(event.dataTransfer?.types.includes('Files')) &&
-      ![...document.querySelectorAll('[role=dialog], [role=alertdialog]')].some((modal) => modal.checkVisibility());
+      ![...document.querySelectorAll('[role=dialog], [role=alertdialog]')].some(
+        (modal) => modal.getClientRects().length,
+      );
     const onOver = (event: DragEvent) => {
       if (!ours(event)) return;
       event.preventDefault();

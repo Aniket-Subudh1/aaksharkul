@@ -13,10 +13,10 @@ test.describe.configure({ mode: 'serial' });
 
 function film(info: TestInfo, name: string): string {
   const clip = readFileSync('tests/e2e/fixtures/lecture.mp4');
-  const rest = Buffer.alloc(40_000_000 - clip.length);
+  const rest = Buffer.alloc(40_000_000 + name.length - clip.length);
   rest.writeUInt32BE(rest.length, 0);
   rest.write('free', 4);
-  // Two films of a run are two files.
+  // Two films of a run are two files, of two sizes.
   rest.write(name, 8);
   const path = info.outputPath(name);
   writeFileSync(path, Buffer.concat([clip, rest]));
@@ -50,10 +50,10 @@ function partsOf(page: Page): number[] {
 }
 const LATER = /[?&]partNumber=[23]&/;
 
-async function choose(page: Page, button: RegExp | string, path: string) {
+async function choose(page: Page, button: RegExp | string, ...paths: string[]) {
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: button }).click();
-  await (await chooser).setFiles(path);
+  await (await chooser).setFiles(paths);
 }
 
 test('a video whose connection breaks says so and goes on by itself, and no part goes twice', async ({
@@ -101,10 +101,6 @@ test('a video whose window or tab was closed goes on when the file is chosen aga
   const levers = film(info, `Levers ${run}.mp4`);
   const stoppedOn = (tab: Page) => tab.getByRole('region', { name: 'Videos not here completely' });
   const stopped = stoppedOn(page);
-  const send = async (path: string) => {
-    await choose(page, /choose several/i, path);
-    await expect(page.getByRole('region', { name: 'Files being added' })).toContainText('41.9%');
-  };
   const leave = async () => {
     await page.reload();
     await openUnit(page);
@@ -118,8 +114,11 @@ test('a video whose window or tab was closed goes on when the file is chosen aga
   await expect(stopped).toContainText(`Levers ${run}.mp4 is not here completely`);
   await expect(stopped).toContainText('Choose the file again and it goes on from where it stopped.');
 
-  // Another tab names what stopped, and not what this one is sending.
-  await send(film(info, `Gears ${run}.mp4`));
+  // Chosen again behind another film, it waits its turn and is named no more. Another tab still names it, and not the one
+  // that is on its way here.
+  await choose(page, /choose several/i, film(info, `Gears ${run}.mp4`), levers);
+  await expect(page.getByRole('region', { name: 'Files being added' })).toContainText('41.9%');
+  await expect(stopped).toHaveCount(0);
   const other = await page.context().newPage();
   await other.goto(page.url());
   await expect(stoppedOn(other)).toContainText(`Levers ${run}.mp4`);

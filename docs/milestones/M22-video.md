@@ -212,7 +212,7 @@ One document per packaged **file** and ladder: lessons that share a file (M23 co
 | `prefix` | String | yes | | `<original key without its extension>-hls-<ladder>/` (§10.6) |
 | `master` | String | yes | | ffmpeg's master playlist, verbatim; ≤ 4 KB |
 | `rungs` | `[{ name: String, text: String }]` | yes | | 1 to 4 items. `name` `240p`…; `text` ffmpeg's media playlist for that rung, verbatim; ≤ 600 KB each (a 6-hour video is about 110 KB) |
-| `bytes` | Number | yes | | Bytes uploaded for the package (for M26, LCH-07) |
+| `bytes` | Number | yes | | Bytes uploaded for the package (VID-14) |
 | `createdAt` | Date | yes | timestamps | |
 
 Indexes:
@@ -220,6 +220,7 @@ Indexes:
 | Index | Query it serves |
 |---|---|
 | `{ workspaceId, fileKey, ladder }` unique | The playlist route (the package of the lesson's file) and the cleanup (every package of a file) |
+| `{ workspaceId, bytes }` (M22b) | How much a workspace's packages take, and all of them (VID-14) |
 
 Invariants: written before any lesson is marked ready; never changed after; removed with its objects by `media/deletePackage` (§8.5) only when no lesson of the workspace holds its `fileKey`. No array grows: `rungs` has at most 4 items.
 

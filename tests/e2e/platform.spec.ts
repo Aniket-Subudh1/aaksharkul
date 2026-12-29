@@ -25,6 +25,8 @@ test('the superadmin changes what a workspace has and suspends it, from its wind
   await signIn(page);
   await expect(page.getByRole('heading', { level: 1, name: /, Sam$/ })).toBeVisible();
   const window = await open(page, 'Evening Coding Club');
+  // M22b (VID-14): what its videos take, and those of all on the Health page.
+  await expect(window.getByText(/^(No videos yet|Videos: .+ a month)$/)).toBeVisible();
   const coding = window.getByRole('listitem').filter({ hasText: 'Coding' });
   await expect(coding).toHaveCount(0);
 
@@ -48,6 +50,8 @@ test('the superadmin changes what a workspace has and suspends it, from its wind
   await page.keyboard.press('Escape');
   await expect(window).toHaveCount(0);
   await expect(page).toHaveURL(/\/platform\/workspaces$/);
+  await page.getByRole('navigation', { name: 'Platform' }).getByRole('link', { name: 'Health' }).click();
+  await expect(page.getByRole('heading', { name: 'Videos' })).toBeVisible();
 });
 
 test('the superadmin enters a workspace with a reason, sees a bar on every page, and leaves', async ({ page }) => {

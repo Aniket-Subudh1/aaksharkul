@@ -186,6 +186,7 @@ export async function sendVideo(
   }
 
   const over = new AbortController();
+  signal.addEventListener('abort', () => over.abort(), { signal: over.signal });
   stayAwake(over.signal);
   try {
     let key = '';
@@ -199,7 +200,7 @@ export async function sendVideo(
         at ??= await ask({ step: 'start', offeringId, fileName, contentType, size, mark }, PartsLeft);
         if (at.key !== key) {
           key = at.key;
-          holdLock(key, AbortSignal.any([over.signal, signal]));
+          holdLock(key, over.signal);
           onKey?.(key);
         }
         if (at.left.length > 0) arrived = await sendSome(at);

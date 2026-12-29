@@ -517,7 +517,7 @@ Rules:
 
 ### 12.1 Files
 
-Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and size limits per purpose (03 §4.4, §5.4). A lesson's file is deleted ten minutes after a lesson let it go, and only if no other lesson holds it (`releaseFiles`, M23). Every video file has a record from its first part on (`uploads`, M22b), so one that no lesson took is found and goes as well (`uploadSweep`). Per-workspace storage is counted when a file is stored, because R2 offers no cheap count per prefix (M26, LCH-07). From M19b the store on the server is R2, read by presigned links from its own address (D33).
+Presigned PUT and GET as in §5.3; keys begin with the workspace id; type and size limits per purpose (03 §4.4, §5.4). A lesson's file is deleted ten minutes after a lesson let it go, and only if no other lesson holds it (`releaseFiles`, M23). Every video file has a record from its first part on (`uploads`, M22b), so one that no lesson took is found and goes as well (`uploadSweep`). What a workspace's videos take is added up from their records (M22b, VID-14); its other files will be counted as each is stored, because R2 offers no cheap count per prefix (M26, LCH-07). From M19b the store on the server is R2, read by presigned links from its own address (D33).
 
 ### 12.2 Recorded video
 

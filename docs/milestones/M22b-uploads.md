@@ -109,7 +109,7 @@ In the browser (`components/send-video.ts`):
 - Three parts travel at once. After one that is lost no other begins: the store is asked what it has, and new links are asked for.
 - While our own site cannot be reached, it says "No connection. It goes on by itself from 41.9%." and waits without a limit, trying again as soon as the device is online. While our site answers and still nothing arrives, eight rounds in a row, up to half a minute apart, end it with **Retry**, which goes on from the same place.
 - A phone's screen stays on while a video is sent, where the browser can do that: a phone that goes to sleep sends nothing.
-- What is on its way holds a browser lock with its key, which ends with its tab. By that lock another tab of the same browser knows that it has not stopped.
+- What is on its way holds a browser lock with its key, which ends with its tab. By that lock another tab of the same browser knows that it has not stopped. Another device does not know: there it is named as stopped while it is still on its way.
 - Lessons names each of the viewer's videos that stopped, the newest five: "Levers.mp4 is not here completely. Choose the file again and it goes on from where it stopped. What has arrived is kept until 5 Jan 2027.", with **Choose the file**, which adds it to the module that is open, and **Remove**. One stops when its tab, or the window it was chosen in, is closed.
 
 **Saving.** `createLesson` and `replaceLessonFile` take a video only by its record, in the transaction that writes the lesson, and note when. Its type and size come from the record; what the browser says of them is not believed.
@@ -127,6 +127,8 @@ In the browser (`components/send-video.ts`):
 
 These run whatever modules a workspace has: storage is paid for either way.
 
+**What it takes and costs (VID-14).** The superadmin reads it in two places: the workspace window ("Videos: 48.6 GB, about $0.90 a month") and Platform → Health, for all workspaces ("48.6 GB in storage, about $0.71 a month. The first 10 GB are free."). It is the size of each whole file by its record and of each package (`videoBytes`, `lib/data/platform.ts`), and the price of ordinary storage (`lib/domain/cost.ts`). The 10 GB are free once for the whole account, so they are taken off the total alone. Not in it: a file still on its way, its parts, the frames (some 50 KB each), and a video sent before M22b, which has no record; on 28 Dec 2026 the live site held none (M22 §13).
+
 ## 5. Data model
 
 `uploads` (tenant-owned), one record for each video file:
@@ -141,7 +143,7 @@ These run whatever modules a workspace has: storage is paid for either way.
 | `wholeAt` | Date or null | When the store had all of it |
 | `takenAt` | Date or null | When a lesson last took it |
 
-Indexes: `{ workspaceId, key }` and `{ workspaceId, offeringId, userId, mark }`, both unique; `{ workspaceId, takenAt, startedAt }` for the sweep.
+Indexes: `{ workspaceId, key }` and `{ workspaceId, offeringId, userId, mark }`, both unique; `{ workspaceId, takenAt, startedAt }` for the sweep; `{ workspaceId, wholeAt, size }` for VID-14, as is `{ workspaceId, bytes }` of `videoPackages`. Both sums are read from those two alone: for 40,000 videos in 400 workspaces, 5 to 7 ms and not one document (measured on the laptop, 29 Dec 2026).
 
 ## 6. What it costs
 
@@ -172,12 +174,12 @@ How teachers record decides most of it: the same 500 hours cost about $6 as scre
 | T1 | The rules, the record and the store | `lib/schemas/uploads.ts`, `lib/domain/{uploads,cost}.ts`, `lib/models/{upload,person-fields}.ts`, `lib/integrations/storage.ts`, `scripts/sync-indexes.ts` | Vectors by hand; the links signed as R2 takes them |
 | T2 | The server | `lib/data/uploads.ts`, `app/api/uploads/route.ts`, `app/(app)/actions.ts`, `app/(app)/courses/[offeringId]/content/actions.ts`, `lib/queue.ts`, `lib/schemas/{jobs,modules}.ts`, `worker/index.ts`, `worker/jobs/{compute,media}.ts` | AC-M22b-01 to 05 on the server |
 | T3 | The browser, and a phone's colours | `components/{send-video.ts,file-upload.tsx,lesson-uploads.tsx}`, the Lessons page, `lib/domain/video.ts`, `worker/jobs/media.ts` | AC-M22b-01, 02, 06 and 08 |
-| T4 | What it holds and costs | `lib/data/platform.ts`, `lib/models/video-package.ts`, `/platform/workspaces`, `/platform/health` | AC-M22b-07 |
+| T4 | What it holds and costs | `lib/data/platform.ts`, `lib/models/{upload,video-package}.ts`, `lib/format.ts`, `/platform/workspaces`, `/platform/health` | AC-M22b-07 |
 
 ## 8. Tests
 
 - Unit: parts, ranges and what is left, by hand-worked numbers (10,000,000,000 bytes are 597 parts, the last of 779,264); the month's cost; a part's link signs its size and no checksum; no storage class anywhere; which films are HDR, and where their colours are changed.
-- Integration (`tests/integration/uploads.test.ts`): against a stand-in that keeps the rules of §2.3, as the suite's keys open no real store. Start, go on, a part of the wrong size, two tabs at once, an answer that was lost, drop; another person, another workspace, someone taken off the course; the day's limit; a lesson takes only what is whole; the sweep at its days, with a record that is wrong, and beside a lesson being saved at that moment. In `media-worker.test.ts`: white paper filmed for bright screens is white in the pieces and in the frame.
+- Integration (`tests/integration/uploads.test.ts`): against a stand-in that keeps the rules of §2.3, as the suite's keys open no real store. Start, go on, a part of the wrong size, two tabs at once, an answer that was lost, drop; another person, another workspace, someone taken off the course; the day's limit; a lesson takes only what is whole; the sweep at its days, with a record that is wrong, and beside a lesson being saved at that moment. What a workspace's videos take, and all of them, without a file that is still on its way (`platform.test.ts`). In `media-worker.test.ts`: white paper filmed for bright screens is white in the pieces and in the frame.
 - Browser, against a real store on the laptop (`tests/e2e/uploads.spec.ts`): the connection cut in the middle; the window closed in the middle, and the tab, and the same file chosen again; a second tab that does not take what the first one sends for stopped. A `.mov` that becomes a lesson and plays (`video.spec.ts`).
 
 ## 9. Acceptance criteria

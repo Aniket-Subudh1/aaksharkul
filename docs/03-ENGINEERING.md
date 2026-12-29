@@ -806,7 +806,7 @@ From M19: a tab, menu item or field of a module that is off does not appear (`01
 ### 6.6 Words and formatting
 
 - Plain words for teachers and learners, in sentence case, one meaning each (UX-32); buttons named by what they do (UX-25); empty lists say what will appear and offer the one action that starts it (UX-28). Course outcomes, thinking levels and credit splits appear only where their module is on (`01-PRODUCT.md` §9). Planned: the words of the workspace's kind (`01-PRODUCT.md` §6.4).
-- `lib/format.ts`: `formatDateTime()` gives `12 Oct 2026, 10:30 AM` in IST; relative time only in due labels (`formatDue()`); marks as `36 / 50` (`formatMarks`); percentages with at most 2 decimals and no trailing zeros (`formatPct`); labels for statuses and kinds (`statusTone`, the `*_LABEL` maps); a role's name is the workspace's own.
+- `lib/format.ts`: `formatDateTime()` gives `12 Oct 2026, 10:30 AM` in IST; relative time only in due labels (`formatDue()`); marks as `36 / 50` (`formatMarks`); percentages with at most 2 decimals and no trailing zeros (`formatPct`); sizes in decimal units (`formatBytes`); rupees from paise (`formatRupees`), and dollars only for what the platform itself pays (`formatDollars`); labels for statuses and kinds (`statusTone`, the `*_LABEL` maps); a role's name is the workspace's own.
 - Errors come from `AppError` messages (§4.1), never a stack trace or vendor text. The interface is English.
 
 ### 6.7 Accessibility and responsiveness

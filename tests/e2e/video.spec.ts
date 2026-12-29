@@ -109,7 +109,7 @@ test('a teacher adds a video, and a student plays it in the quality they choose,
   student.on('request', (request) => asked.push(request.url()));
   await student.goto(lesson);
   await expect(player(student)).toBeInViewport({ ratio: 1 });
-  expect(asked.filter((url) => /m3u8|m4s/.test(url))).toEqual([]);
+  expect(asked.filter((url) => /\.(m3u8|m4s)/.test(url))).toEqual([]);
 
   await press(student, 'Play');
   await plays(student);

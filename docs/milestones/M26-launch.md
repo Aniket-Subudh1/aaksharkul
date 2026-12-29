@@ -96,7 +96,7 @@ What exists at the end: the gate of §3.3 walked and signed; the isolation suite
 - **LCH-04** Itemised notice and consent records; an age step and a parent's consent; no behavioural monitoring of under-18s outside educational institutions; breach notices with their clocks; logs kept a year; export and erasure on request.
 - **LCH-05** Published reply, complaint, privacy and payout commitments, and the measurement of each.
 - **LCH-06** Per-workspace ceilings on changes and uploads, fair queues, storage thresholds; the client IP made trustworthy behind Cloudflare.
-- **LCH-07** (Should, built) Usage counters per workspace and day; the estimated cost of each workspace and of each learner on the superadmin's screens.
+- **LCH-07** (Should, built) Usage counters per workspace and day; the estimated cost of each workspace and of each learner on the superadmin's screens. What the videos take and cost is there since M22b (VID-14), from their records.
 - **LCH-08** The Owner exports everything in the workspace, and closes it with 30 days to change their mind (§8.7). Refused while paid access runs or money is owed.
 - **LCH-09** Bounces and complaints from the mail service stop mail to that address and show on People; every workspace has its own sender record at the mail service, so one bad list never stops another's mail, sign-in codes above all (§8.8).
 
@@ -200,7 +200,7 @@ Words in quotes are on screen. "Typed" counts entries a person types.
 
 **J9 · A workspace hits a ceiling.** A script in one workspace saves 1,001 changes inside ten seconds: the next save shows beside its button "This workspace is making a lot of changes right now. Try again in 4 seconds." A test taker's autosave in the same workspace is never refused by this ceiling. An upload over the day's allowance: "This workspace has uploaded 49.2 GB today; the limit is 50 GB. Try again tomorrow, or write to us to raise it."
 
-**J10 · The superadmin checks a workspace's cost.** `/platform/workspaces?workspace=<id>` → the workspace window's section "Usage and cost (this month)": Storage 48.6 GB, Video watched 612 hours, Live 41 participant-hours, E-mails 2,140, "Estimated cost $1.43". "Count storage again" (small confirm) recounts it in the background. Section "Limits": values with "(platform default)" beside each; "Edit" → modal.
+**J10 · The superadmin checks a workspace's cost.** `/platform/workspaces?workspace=<id>` → the workspace window's section "Usage and cost (this month)": Storage 48.6 GB (it takes the place of M22b's line "Videos"), Video watched 612 hours, Live 41 participant-hours, E-mails 2,140, "Estimated cost $1.43". "Count storage again" (small confirm) recounts it in the background. Section "Limits": values with "(platform default)" beside each; "Edit" → modal.
 
 **J11 · Something breaks at night.** The worker stops. Within 2 minutes `/api/health/platform` answers 503 `worker: no worker on mail, compute`; the outside monitor alerts the owner's phone. `/platform/health` → "Alerts now" shows the same line.
 
@@ -511,7 +511,7 @@ For each collection holding a person's data: `delete`, `anonymise` or `keep(reas
 | T1 | New collections and changed fields | `lib/models/{consent,support-request,erasure,workspace-usage,backup-run,breach-notice,trashed-object}.ts`, `user.ts`, `workspace.ts`, `lib/schemas/{privacy,support,limits}.ts`, 02 §7.2, §3 | model guard (M19) passes; indexes build | `M26(models): consent, support, usage, backup and erasure records` |
 | T2 | Change ceiling and upload limits | `lib/domain/limits.ts`(+test), `lib/rate-limit.ts`, `lib/action.ts`, `lib/mobile/route.ts`, `app/(app)/actions.ts`, attempt actions marked | §10.1, §10.3 vectors; AC-M26-11 | `M26(limits): a ceiling on each workspace's changes and uploads` |
 | T3 | Fair queues | `lib/queue.ts`, every producer, `worker/jobs/*.ts` (metrics) | §10.2 vector; AC-M26-12 | `M26(queues): share the worker fairly between workspaces` |
-| T4 | Usage counters, storage counting, trash, recount | `lib/integrations/storage.ts`, `lib/data/{usage,trash}.ts`, the 11 delete sites, the upload acceptors, beacon, live webhook, mail worker, `worker/index.ts` (three schedulers), `lib/domain/cost.ts`(+test) | §10.4 vectors; AC-M26-22, -23 | `M26(usage): count each workspace's storage, video, live and mail` |
+| T4 | Usage counters, storage counting, trash, recount | `lib/integrations/storage.ts`, `lib/data/{usage,trash}.ts`, the 11 delete sites, the upload acceptors, beacon, live webhook, mail worker, `worker/index.ts` (three schedulers), `lib/domain/cost.ts`(+test; there since M22b with the price of storage) | §10.4 vectors; AC-M26-22, -23 | `M26(usage): count each workspace's storage, video, live and mail` |
 | T5 | Notice, consent, age step, guardian | `lib/data/privacy.ts`, `lib/domain/privacy.ts`(+test), sign-up, invitation, guest and checkout steps, `lib/auth/{session,tokens}.ts`, `lib/action.ts`, mail templates | AC-M26-13, -14, -15 | `M26(consent): an itemised notice, consent and a parent's yes` |
 | T6 | Monitoring rules for under-18s; education flag | `lib/data/engagement.ts`, `app/api/beacon/route.ts`, `app/(app)/actions.ts`, `worker/jobs/compute.ts`, `(platform)` panel section | §10.6 table; AC-M26-16 | `M26(children): no behavioural monitoring of children outside schools` |
 | T7 | Export and erasure | `worker/jobs/privacy.ts`, `app/(app)/profile/actions.ts`, `app/api/files/[...key]/route.ts`, `scripts/replay-erasures.ts`, `erasurePlan` (+test) | AC-M26-18, -19 | `M26(rights): a copy of one's data, and deletion on request` |
@@ -650,7 +650,7 @@ For each collection holding a person's data: `delete`, `anonymise` or `keep(reas
 | Q11 | W5 promises a workspace's own export (and a way to leave); no requirement id builds it | @owner | Settled 17 Dec 2026: LCH-08, built here | — |
 | Q12 | M21's platform settings: if M21 names them differently, M26's four groups follow M21's names | @dev | Follow M21 | T1 |
 | Q13 | The notice modal of J4 cannot be closed with Esc (exception to UX-08) | @owner | Approve: it is a gate, with "Delete my account instead" as the way out | T5 |
-| Q14 | 01 §7.5 has the console list storage per workspace from M19; nothing counts it before M26 | @owner | M19 shows "—" until M26's first recount | — |
+| Q14 | 01 §7.5 has the console list storage per workspace from M19; nothing counts it before M26 | @owner | M19 shows "—" until M26's first recount. Since M22b the window shows the videos' part (VID-14) | — |
 | Q15 | A school that makes IDs for children: is the school's own consent from parents enough, recorded as a tick when it makes IDs, or must each parent agree with us? | @owner (counsel) | The school's, recorded with the date and who ticked; a school is the "educational institution" of the Fourth Schedule | B11 |
 | Q16 | Which mail service: Amazon SES with tenants, or another with the same separation? | @owner | SES: the cheapest, and tenants answer LCH-09 | T18 |
 | Q17 | Close a workspace whose Owner cannot be reached? | @owner | Only after M19's transfer (WSP-18), never by the superadmin alone | — |
