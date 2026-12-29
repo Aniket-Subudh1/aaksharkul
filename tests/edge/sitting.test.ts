@@ -5,6 +5,7 @@ import { createTestHarness, unstable_readConfig } from 'wrangler';
 import { drawSections } from '@/lib/domain/papers';
 import { paperFile, partOf, permissionFor, signCall, signTicket } from '@/lib/domain/sitting';
 import {
+  Begun,
   HandIn,
   RoomCounts,
   SealedSheet,
@@ -13,7 +14,6 @@ import {
   type PackedItem,
   type Permission,
   type Pool,
-  type RoomCall,
   type RoomOpening,
   type SittingMessage,
   type Terms,
@@ -32,7 +32,7 @@ const settings = vi.hoisted(() => ({
   CLOUDFLARE_API_TOKEN: 't',
 }));
 vi.mock('@/lib/env', () => ({ env: () => settings }));
-const { roomCounts, tellRoom } = await import('@/lib/integrations/edge');
+const { roomCounts, takeOut, tellRoom } = await import('@/lib/integrations/edge');
 const consumer = {
   config: {
     name: 'consumer',
@@ -55,7 +55,7 @@ type EdgeEnv = {
   SITTING: {
     getByName: (name: string) => {
       retime: (terms: Terms) => Promise<void>;
-      told: (permission: Permission) => Promise<void>;
+      told: (permission: Permission) => Promise<boolean>;
     };
   };
   ROOM: {
@@ -108,9 +108,10 @@ class Device {
     this.ws.send(JSON.stringify(message));
     return this;
   }
+  next = () => until(async () => this.waiting.shift());
   // The next answer of a kind; one of another kind before it is a failure, so nothing passes unnoticed.
   async hear<T extends SittingReply['t']>(t: T): Promise<Extract<SittingReply, { t: T }>> {
-    const next = await until(async () => this.waiting.shift());
+    const next = await this.next();
     if (!isA(next, t)) throw new Error(`Heard ${JSON.stringify(next)}, not ${t}.`);
     return next;
   }
@@ -139,16 +140,17 @@ function sitTest(on: Service = kept) {
     return on.fetch(path, { method, headers, ...(body ? { body } : {}) });
   };
   const path = `/sit/room/${assessmentId}`;
-  const tell = async (told: RoomCall) => expect((await call('POST', path, JSON.stringify(told))).status).toBe(204);
   return {
     assessmentId,
     opening: () => opening,
-    tell,
     open: async (change: Partial<RoomOpening> = {}) => {
       opening = { ...opening, at: opening.at + 1, ...change };
-      await tell(opening);
+      expect((await call('POST', path, JSON.stringify(opening))).status).toBe(204);
       return opening.at;
     },
+    // Answers which of them had begun.
+    takeOut: async (at: number, ...studentIds: string[]) =>
+      Begun.parse(await (await call('POST', path, JSON.stringify({ t: 'people', at, studentIds }))).json()).begun,
     window: (opensAt: number, closesAt: number, endedAt: number | null = null) => ({
       windows: [{ chanceId: null, opensAt, closesAt, endedAt }],
     }),
@@ -503,7 +505,7 @@ describe.concurrent('a device that connects before the test opens', () => {
 
   it('cannot begin once it was taken out, or once the test was ended', async () => {
     const [out, over] = await Promise.all([waiting(), waiting()]);
-    await out.test.tell({ t: 'people', at: Date.now(), studentIds: [out.student.studentId] });
+    expect(await out.test.takeOut(Date.now(), out.student.studentId)).toEqual([]);
     const now = Date.now();
     await over.test.open(over.test.window(now - MINUTE, now, now));
     await out.opens();
@@ -574,18 +576,52 @@ describe.concurrent('a room', () => {
     const writing = await began.device();
     await writing.start();
     const at = Date.now();
-    const studentIds = [riya.studentId, began.studentId];
-    await test.tell({ t: 'people', at, studentIds });
+    const both = [riya.studentId, began.studentId];
+    expect(await test.takeOut(at, ...both)).toEqual([began.studentId]);
     const device = await riya.device();
     expect(await device.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'removed' });
     // An older call that comes late changes nothing.
-    await test.tell({ t: 'people', at: riya.givenAt - 1, studentIds });
+    expect(await test.takeOut(riya.givenAt - 1, ...both)).toEqual([began.studentId]);
     expect(await device.say({ t: 'start', agree: true }).hear('refused')).toMatchObject({ why: 'removed' });
     // Someone else begins, whoever was writing goes on, and with a new ticket so does the one put back.
     await (await dev.device()).start();
     await writing.say(save(1, change(id(), 1))).hear('saved');
     await (await riya.device(at + 1)).start();
     await vi.waitFor(async () => expect(await test.counts()).toMatchObject({ started: 3 }));
+  });
+
+  it('says who has begun without taking anyone out, when asked for no time at all', async () => {
+    const test = sitTest();
+    const [riya, dev, done, never] = [test.student(), test.student(), test.student(), test.student()];
+    const everyone = [riya, dev, done, never].map((student) => student.studentId);
+    // Before the room is open nobody has.
+    expect(await test.takeOut(0, ...everyone)).toEqual([]);
+    await test.open();
+    const [waiting, writing, leaving] = [await riya.device(), await dev.device(), await done.device()];
+    await writing.start();
+    await leaving.start();
+    leaving.say({ t: 'hand-in' });
+    await leaving.hear('handed-in');
+    expect(new Set(await test.takeOut(0, ...everyone))).toEqual(new Set([dev.studentId, done.studentId]));
+    // Whoever was only asked about begins with the ticket they had.
+    await waiting.start();
+    expect(await test.takeOut(0, riya.studentId)).toEqual([riya.studentId]);
+  });
+
+  it('never lets someone begin whom it said had not, though they press Start at that moment', async () => {
+    const test = sitTest();
+    await test.open();
+    const starts = await Promise.all(
+      Array.from({ length: 24 }, async (_, i) => {
+        const student = test.student();
+        const device = await student.device();
+        await pause(i % 6);
+        device.say({ t: 'start', agree: true });
+        const [begun, reply] = await Promise.all([test.takeOut(Date.now(), student.studentId), device.next()]);
+        return { said: begun.length === 1, began: reply.t === 'started' };
+      }),
+    );
+    expect(starts.filter(({ said, began }) => said !== began)).toEqual([]);
   });
 
   it('counts a hand-in once, also when it hears of the start after it', async () => {
@@ -658,8 +694,10 @@ describe.concurrent('the door', () => {
     const test = sitTest();
     settings.EDGE_URL = (await kept.listen()).url.origin;
     await tellRoom(test.assessmentId, test.opening());
-    await (await test.student().device()).start();
+    const { studentId, device } = test.student();
+    await (await device()).start();
     expect(await roomCounts(test.assessmentId)).toEqual({ started: 1, answering: 1, handedIn: 0 });
+    expect(await takeOut(test.assessmentId, { at: 0, studentIds: [studentId, id()] })).toEqual([studentId]);
   });
 
   it('opens to a ticket of ours only', async () => {

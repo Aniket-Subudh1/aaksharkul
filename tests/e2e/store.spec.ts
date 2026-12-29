@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { z } from 'zod';
 import { said } from './said';
 import { addressCode, signInWithPassword, signUpCode } from './sign-in';
+import { handIn, ready, startTest } from './take';
 
 // M21 (STO-01 to STO-22): the selling journeys of docs/milestones/M21-store.md §4, on the seed's Asha Physics Classes
 // (scripts/seed.ts). They run in order: the page J1 puts on sale is what J2 and J3 buy, and what they bought is rated,
@@ -11,6 +12,7 @@ test.describe.configure({ mode: 'serial', timeout: 120_000 });
 
 const SHOP = 'http://asha-physics-classes.localhost:3100';
 const SHOP_NAME = 'Asha Physics Classes';
+const MOCKS = 'http://sunday-mock-tests.localhost:3100';
 const SELLER = 'seller@seed.example.test';
 const run = Date.now();
 const MEERA = `meera.${run}@buyers.example.test`;
@@ -36,12 +38,12 @@ async function buyerPage(browser: Browser): Promise<Page> {
 }
 
 // The address's own sign-in, from wherever the checkout sent the buyer; someone new is asked their name.
-async function signInToBuy(page: Page, email: string, name: string, typed: () => void) {
+async function signInToBuy(page: Page, email: string, name: string, typed: () => void = () => {}, shop = SHOP_NAME) {
   const since = Date.now() - 1_000;
   await page.getByLabel('E-mail', { exact: true }).fill(email);
   typed();
   await page.getByRole('button', { name: 'Send me a code' }).click();
-  await page.getByLabel('Code', { exact: true }).fill(await addressCode(email, SHOP_NAME, since));
+  await page.getByLabel('Code', { exact: true }).fill(await addressCode(email, shop, since));
   typed();
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByLabel('Your name').fill(name);
@@ -432,7 +434,6 @@ test('a video on sale can be watched before buying, until its teacher takes that
 test('STO-15: where there are only tests, a series is put on sale and bought, and nothing speaks of courses', async ({
   browser,
 }) => {
-  const MOCKS = 'http://sunday-mock-tests.localhost:3100';
   const teacher = await (await browser.newContext()).newPage();
   await signInWithPassword(teacher, 'faculty1@seed.example.test');
   await teacher.goto('/switch?w=sunday-mock-tests&next=/tests/series');
@@ -453,18 +454,10 @@ test('STO-15: where there are only tests, a series is put on sale and bought, an
   await teacher.goto('/switch?w=demo-university&next=/home');
 
   const page = await buyerPage(browser);
-  const buyer = `mocks.${run}@buyers.example.test`;
   await page.goto(`${MOCKS}/c/mocks-2027`);
   await expect(page.locator('body')).not.toContainText(/\bcourses?\b/i);
   await page.getByRole('link', { name: 'Buy for ₹99' }).first().click();
-  const since = Date.now() - 1_000;
-  await page.getByLabel('E-mail', { exact: true }).fill(buyer);
-  await page.getByRole('button', { name: 'Send me a code' }).click();
-  await page.getByLabel('Code', { exact: true }).fill(await addressCode(buyer, 'Sunday Mock Tests', since));
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByLabel('Your name').fill('Arjun Mehta');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.waitForURL(/\/buy/);
+  await signInToBuy(page, `mocks.${run}@buyers.example.test`, 'Arjun Mehta', undefined, 'Sunday Mock Tests');
   await expect(page.locator('body')).not.toContainText(/\bcourses?\b/i);
   await payFor(page, 'Sunday Mock Tests 2027');
   await page.getByRole('link', { name: 'Start learning' }).click();
@@ -472,4 +465,59 @@ test('STO-15: where there are only tests, a series is put on sale and bought, an
   await expect(page).toHaveURL(new RegExp(`^${MOCKS}/tests/series/[0-9a-f]{24}`));
   await expect(page.getByRole('heading', { name: 'Sunday Mock Tests 2027', exact: true })).toBeVisible();
   await expect(page.locator('[data-slot=sidebar-inset]')).not.toContainText(/\bcourses?\b/i);
+});
+
+test('M21 Q39: whoever is in the middle of a paid test gets no money back, and whoever got it back does not begin', async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  // Saved again, the open test of the series is taken at the edge, where our database hears of it at the hand-in.
+  const teacher = await (await browser.newContext()).newPage();
+  await signInWithPassword(teacher, 'faculty1@seed.example.test');
+  await teacher.goto('/switch?w=sunday-mock-tests&next=/tests');
+  await teacher.getByRole('link', { name: 'Mock Test 2', exact: true }).first().click();
+  await teacher.waitForURL(/\/tests\/[0-9a-f]{24}/);
+  const paper = new URL(teacher.url()).pathname.replace(/\/edit$/, '');
+  await teacher.goto(`${paper}/edit?new=settings`);
+  const settings = teacher.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('button', { name: 'Next' }).click();
+  await settings.getByRole('button', { name: 'Save changes' }).click();
+  await expect(settings).toBeHidden();
+  await teacher.goto('/switch?w=demo-university&next=/home');
+
+  const buyers = await Promise.all(
+    ['Writing', 'Waiting'].map(async (name) => {
+      const page = await buyerPage(browser);
+      await page.goto(`${MOCKS}/c/mocks-2027`);
+      await page.getByRole('link', { name: 'Buy for ₹99' }).first().click();
+      const email = `${name.toLowerCase()}.${run}@buyers.example.test`;
+      await signInToBuy(page, email, `${name} Buyer`, undefined, 'Sunday Mock Tests');
+      await payFor(page, 'Sunday Mock Tests 2027');
+      await page.goto(`${MOCKS}${paper}`);
+      await ready(page);
+      return page;
+    }),
+  );
+  const askRefund = async (from: Page) => {
+    const page = await from.context().newPage();
+    await page.goto(`${MOCKS}/purchases`);
+    await page.getByRole('link', { name: /Sunday Mock Tests 2027/ }).click();
+    await page.getByRole('button', { name: 'Request refund' }).click();
+    const confirm = page.getByRole('dialog');
+    await confirm.getByRole('button', { name: /^Refund ₹99/ }).click();
+    return confirm;
+  };
+
+  const [writing, waiting] = buyers;
+  const taking = await startTest(writing, 'written test');
+  await expect(taking.getByText('The first option')).toBeVisible();
+  await expect(await askRefund(writing)).toContainText('You have started a test of this');
+  // The test goes on, and is handed in.
+  await handIn(taking);
+  await expect(taking.getByRole('heading', { name: /^Handed in at / })).toBeVisible();
+
+  await said(await askRefund(waiting), 'Refund started.');
+  // Its start page is still open, with the paper and a ticket on the device.
+  const refused = await startTest(waiting, 'written test');
+  await expect(refused.getByText('You are no longer in this test.', { exact: false })).toBeVisible();
 });

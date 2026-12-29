@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isOurCall, readTicket } from '@/lib/domain/sitting';
-import type { HandIn, RoomCall, Ticket } from '@/lib/schemas/sitting';
+import type { HandIn, RoomPeople, Ticket } from '@/lib/schemas/sitting';
 
 const KEY = 'a-key-both-sides-hold-for-these-tests';
 const whole = {
@@ -14,7 +14,7 @@ const EDGE_QUEUE_API = 'https://queues.example/accounts';
 const settings = vi.hoisted(() => ({ now: {} }));
 vi.mock('@/lib/env', () => ({ env: () => settings.now }));
 
-const { ackHandIns, hasEdge, pullHandIns, roomCounts, tellRoom, ticketOf } = await import('./edge');
+const { ackHandIns, hasEdge, pullHandIns, roomCounts, takeOut, ticketOf } = await import('./edge');
 
 settings.now = { ...whole, EDGE_QUEUE_API };
 const answer = (status: number, body: unknown) =>
@@ -90,9 +90,10 @@ describe('the edge service, from our side', () => {
   });
 
   it('signs what it tells a room', async () => {
-    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
-    const people: RoomCall = { t: 'people', at: 5, studentIds: [handIn.submissionId] };
-    await tellRoom(test, people);
+    const begun = [handIn.submissionId];
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ begun }));
+    const people: RoomPeople = { t: 'people', at: 5, studentIds: [handIn.submissionId] };
+    expect(await takeOut(test, { at: people.at, studentIds: people.studentIds })).toEqual(begun);
     const { url, method = '', headers, body } = sent(fetch);
     expect(url).toBe(`https://edge.example/sit/room/${test}`);
     expect(JSON.parse(body)).toEqual(people);

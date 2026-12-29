@@ -1238,6 +1238,7 @@ const TABLE: Record<string, Entry> = {
   'settings.getSettingsPage': { a: () => settings.getSettingsPage('evaluation') },
   'sittings.readPack': { skip: 'reads a file of the bucket named by its workspace, for a test read in scope' },
   'sittings.giveTicket': { skip: 'signs for a test and a person its caller has checked (sittings.test.ts)' },
+  'sittings.begunAtEdge': { b: (c) => sittings.begunAtEdge([c.B.assessment._id], String(c.B.assessment._id), true) },
   'sittings.hasBegun': { b: (c) => sittings.hasBegun({ _id: c.B.assessment._id }) },
   'sittings.sittingsOut': { b: (c) => sittings.sittingsOut({ _id: c.B.assessment._id }) },
   'sittings.sittingsNow': { skip: 'asks the edge about a test its caller has read in scope (sittings.test.ts)' },

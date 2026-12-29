@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { lastEnd, permissionFor, termsFor } from '@/lib/domain/sitting';
-import type { Permission, RoomCall, RoomCounts, RoomOpening, Terms, Ticket } from '@/lib/schemas/sitting';
+import type { Permission, RoomCounts, RoomOpening, RoomPeople, Terms, Ticket } from '@/lib/schemas/sitting';
 import type { Env } from './index';
 
 type Sitter = Pick<Ticket, 'submissionId' | 'studentId' | 'chanceId'>;
@@ -20,36 +20,39 @@ export class Room extends DurableObject<Env> {
     return this.kv.get<number>(`removed:${studentId}`) ?? null;
   }
 
-  async tell(call: RoomCall): Promise<void> {
-    if (call.t === 'people') {
-      for (const studentId of call.studentIds) {
-        if (call.at > (this.removedAt(studentId) ?? 0)) this.kv.put(`removed:${studentId}`, call.at);
-      }
-      // Whoever has begun goes on to the end.
-      await this.tellSittings((entry) => !entry.begun && call.studentIds.includes(entry.studentId));
-      return;
-    }
+  async open(opening: RoomOpening): Promise<void> {
     const known = this.kv.get<RoomOpening>('opening');
-    if (known && call.at < known.at) return;
-    this.kv.put('opening', call);
-    await this.ctx.storage.setAlarm(lastEnd(call) + this.env.KEEP_DAYS * 86_400_000);
+    if (known && opening.at < known.at) return;
+    this.kv.put('opening', opening);
+    await this.ctx.storage.setAlarm(lastEnd(opening) + this.env.KEEP_DAYS * 86_400_000);
     await this.tellSittings((entry) => !entry.handedIn);
   }
 
-  // One that does not hear fails the call, and our server sends it again: a sitting that has not begun goes by what it
-  // was told last.
-  private async tellSittings(which: (entry: Entry) => boolean): Promise<void> {
+  // Takes people out, and answers which of them had begun, in any attempt: they go on to the end. A sitting this part
+  // has not heard begin is asked itself, so nobody else of them begins after the answer.
+  async takeOut({ at, studentIds }: RoomPeople): Promise<string[]> {
+    for (const studentId of studentIds) {
+      if (at > (this.removedAt(studentId) ?? 0)) this.kv.put(`removed:${studentId}`, at);
+    }
+    const known = this.sittings().filter((entry) => entry.begun && studentIds.includes(entry.studentId));
+    const found = await this.tellSittings((entry) => !entry.begun && studentIds.includes(entry.studentId));
+    return [...new Set([...known, ...found].map((entry) => entry.studentId))];
+  }
+
+  // Answers which of them had begun. One that does not hear fails the call, and our server sends it again: a sitting
+  // that has not begun goes by what it was told last.
+  private async tellSittings(which: (entry: Entry) => boolean): Promise<Entry[]> {
     const opening = this.kv.get<RoomOpening>('opening');
-    if (!opening) return;
-    await Promise.all(
+    if (!opening) return [];
+    const told = await Promise.all(
       this.sittings()
         .filter(which)
-        .map((entry) =>
-          this.env.SITTING.getByName(entry.submissionId).told(
-            permissionFor(opening, entry, this.removedAt(entry.studentId)),
-          ),
-        ),
+        .map(async (entry) => {
+          const permission = permissionFor(opening, entry, this.removedAt(entry.studentId));
+          return (await this.env.SITTING.getByName(entry.submissionId).told(permission)) ? [entry] : [];
+        }),
     );
+    return told.flat();
   }
 
   // Asked by a sitting when its device first connects. From then on it is told of every change.

@@ -4,7 +4,7 @@ import { attemptId, packKey, signCall, signTicket } from '@/lib/domain/sitting';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { log } from '@/lib/log';
-import { HandIn, RoomCounts, type RoomCall, type Ticket } from '@/lib/schemas/sitting';
+import { Begun, HandIn, RoomCounts, type RoomOpening, type RoomPeople, type Ticket } from '@/lib/schemas/sitting';
 
 // M20c (02 §12.5): the service in `edge/`, where a test is taken, and the queue of Cloudflare's its hand-ins come back
 // on. Only this file knows the service's address or the queue's API
@@ -55,10 +55,21 @@ async function call(method: 'GET' | 'POST', path: string, body = '', waitMs = WA
   return response;
 }
 
-// Opens a test's room, changes it, or takes people out of it. A call that failed may have reached some parts of the
-// room: sent again, it reaches the rest and changes nothing twice.
-export async function tellRoom(assessmentId: string, told: RoomCall): Promise<void> {
-  await call('POST', `/sit/room/${assessmentId}`, JSON.stringify(told));
+// Opens a test's room, or changes it. A call that failed may have reached some parts of the room: sent again, it reaches
+// the rest and changes nothing twice.
+export async function tellRoom(assessmentId: string, opening: RoomOpening): Promise<void> {
+  await call('POST', `/sit/room/${assessmentId}`, JSON.stringify(opening));
+}
+
+// Takes people out of a test's room, and answers which of them had begun: they go on to the end, and none of the others
+// begins with a ticket given before `at`. An `at` of 0 takes nobody out and only asks.
+export async function takeOut(
+  assessmentId: string,
+  who: Pick<RoomPeople, 'at' | 'studentIds'>,
+  waitMs?: number,
+): Promise<string[]> {
+  const told = JSON.stringify({ t: 'people', ...who } satisfies RoomPeople);
+  return Begun.parse(await (await call('POST', `/sit/room/${assessmentId}`, told, waitMs)).json()).begun;
 }
 
 // `waitMs`: how long whoever asks can wait. A page that only shows the counts gives less than an action that decides by

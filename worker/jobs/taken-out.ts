@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 import { takersAmong } from '@/lib/data/members';
-import { tellRoom } from '@/lib/integrations/edge';
+import { takeOut } from '@/lib/integrations/edge';
 import { Assessment } from '@/lib/models/assessment';
 import { Membership } from '@/lib/models/membership';
 import type { TakenOutJob } from '@/lib/schemas/jobs';
@@ -40,7 +40,7 @@ export async function takenOut({ at, assessmentId, userIds }: TakenOutJob): Prom
     for await (const ids of userIds ? [userIds.map((id) => new Types.ObjectId(id))] : everyone()) {
       const can = await takersAmong(test, ids);
       const studentIds = ids.map(String).filter((id) => !can.has(id));
-      if (studentIds.length > 0) await tellRoom(String(test._id), { t: 'people', at, studentIds });
+      if (studentIds.length > 0) await takeOut(String(test._id), { at, studentIds });
     }
   }
 }

@@ -150,9 +150,12 @@ function cloudflare(url: string, init: RequestInit | undefined): Response {
     return Response.json(counts.get(aid) ?? { started: 0, answering: 0, handedIn: 0 });
   }
   const told = RoomCall.parse(JSON.parse(String(init?.body)));
-  if (told.t === 'open') openings.set(aid, told);
-  else removals.push({ aid, studentIds: told.studentIds });
-  return new Response(null, { status: 204 });
+  if (told.t === 'open') {
+    openings.set(aid, told);
+    return new Response(null, { status: 204 });
+  }
+  removals.push({ aid, studentIds: told.studentIds });
+  return Response.json({ begun: [] });
 }
 
 beforeAll(async () => {

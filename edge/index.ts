@@ -1,5 +1,5 @@
 import { isOurCall, partOf, readTicket } from '@/lib/domain/sitting';
-import { RoomCall, type HandIn, type RoomCounts } from '@/lib/schemas/sitting';
+import { RoomCall, type Begun, type HandIn, type RoomCounts } from '@/lib/schemas/sitting';
 import { Room } from './room';
 import { Sitting } from './sitting';
 
@@ -54,13 +54,14 @@ export default {
     if (!said.success) return answer(400);
     const told = said.data;
     // One part that fails, fails the call: our server sends it again, and a part told twice is told once.
-    await Promise.all(
-      told.t === 'open'
-        ? everyPart.map((part) => partAt(part).tell(told))
-        : [...Map.groupBy(told.studentIds, (studentId) => partOf(studentId, env.PARTS))].map(([part, studentIds]) =>
-            partAt(part).tell({ ...told, studentIds }),
-          ),
+    if (told.t === 'open') {
+      await Promise.all(everyPart.map((part) => partAt(part).open(told)));
+      return answer(204);
+    }
+    const parts = Map.groupBy(told.studentIds, (studentId) => partOf(studentId, env.PARTS));
+    const begun = await Promise.all(
+      [...parts].map(([part, studentIds]) => partAt(part).takeOut({ ...told, studentIds })),
     );
-    return answer(204);
+    return Response.json({ begun: begun.flat() } satisfies Begun);
   },
 } satisfies ExportedHandler<Env>;

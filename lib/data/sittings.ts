@@ -5,9 +5,17 @@ import { z } from 'zod';
 import { paperFromPack, type PaperPlan, type PaperReader } from '@/lib/data/papers';
 import { lock, unlock } from '@/lib/domain/pack';
 import { paperFile } from '@/lib/domain/sitting';
-import { attemptIdOf, hasEdge, packKeyOf, roomCounts, sittingAddress, ticketOf } from '@/lib/integrations/edge';
+import {
+  attemptIdOf,
+  hasEdge,
+  packKeyOf,
+  roomCounts,
+  sittingAddress,
+  takeOut,
+  ticketOf,
+} from '@/lib/integrations/edge';
 import { presignDownload, readObject } from '@/lib/integrations/storage';
-import type { AssessmentDoc } from '@/lib/models/assessment';
+import { Assessment, type AssessmentDoc } from '@/lib/models/assessment';
 import { Submission } from '@/lib/models/submission';
 import { objectId } from '@/lib/schemas/common';
 import {
@@ -111,6 +119,31 @@ type Test = { _id: Types.ObjectId; pack?: Packed | null };
 export async function hasBegun(test: Test): Promise<boolean> {
   if (await Submission.exists({ assessmentId: test._id })) return true;
   return Boolean(test.pack) && hasEdge() && (await roomCounts(String(test._id))).started > 0;
+}
+
+// Whoever waits for this answer waits at a button. Shorter than `CHECKED_MS`, so that a ticket given while the rooms are
+// asked begins nothing either.
+const ROOM_WAIT_MS = 3_000;
+
+// Whether this person has begun one of these tests at the edge, and it is not an attempt here yet (M21, §10.6). With
+// `leaving` they are taken out of all of them by the same call, so what they have not begun by the answer they cannot
+// begin after it. Throws when a room does not answer.
+export async function begunAtEdge(
+  assessmentIds: readonly Types.ObjectId[],
+  studentId: string,
+  leaving: boolean,
+): Promise<boolean> {
+  const tests = await Assessment.find(
+    { _id: { $in: assessmentIds }, 'pack.sha256': { $gt: '' }, 'pack.settledAt': null },
+    { pack: 1 },
+  ).lean();
+  const at = leaving ? Date.now() : 0;
+  const begun = await Promise.all(
+    tests
+      .filter(awaitsSittings)
+      .map((test) => takeOut(String(test._id), { at, studentIds: [studentId] }, ROOM_WAIT_MS)),
+  );
+  return begun.flat().length > 0;
 }
 
 // The sittings at the edge that are not attempts here yet: still being taken, or handed in and on their way.

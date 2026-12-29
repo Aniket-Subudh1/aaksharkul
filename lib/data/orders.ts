@@ -9,6 +9,7 @@ import { enrol } from '@/lib/data/enrolment';
 import { notify } from '@/lib/data/notify';
 import { readPlatformSetting } from '@/lib/data/platform-rules';
 import { hideReviewOf } from '@/lib/data/ratings';
+import { begunAtEdge } from '@/lib/data/sittings';
 import { db } from '@/lib/db';
 import { giftEmail } from '@/lib/domain/email-templates';
 import { chargeable, couponDiscount, GST_BPS, splitSale, sumPaise } from '@/lib/domain/money';
@@ -446,19 +447,42 @@ const REFUND_AUDIT: Record<Refunder, string> = {
   system: 'order.refunded_by_platform',
 };
 
+type Learnt = { item: SaleItem; itemId: mongoose.Types.ObjectId; learnerId: mongoose.Types.ObjectId };
+
+// The tests an order bought. A course's own tests are not counted: it is returned whatever was done in it.
+async function testsOf({ item, itemId }: Learnt): Promise<mongoose.Types.ObjectId[]> {
+  if (item === 'course') return [];
+  if (item === 'test') return [itemId];
+  return (await TestSeries.findById(itemId, { testIds: 1 }).lean())?.testIds ?? [];
+}
+
 // Whether a test of what the order bought was started by its learner: such a purchase is no longer returned by the
-// learner's own request.
-async function testStarted(order: {
-  item: SaleItem;
-  itemId: mongoose.Types.ObjectId;
-  learnerId: mongoose.Types.ObjectId;
-}): Promise<boolean> {
-  if (order.item === 'course') return false;
-  const tests =
-    order.item === 'series'
-      ? ((await TestSeries.findById(order.itemId, { testIds: 1 }).lean())?.testIds ?? [])
-      : [order.itemId];
-  return (await Submission.exists({ assessmentId: { $in: tests }, studentId: order.learnerId })) !== null;
+// learner's own request. A test taken at the edge is known here only from its hand-in.
+async function testStarted(order: Learnt): Promise<boolean> {
+  const started = { assessmentId: { $in: await testsOf(order) }, studentId: order.learnerId };
+  return (await Submission.exists(started)) !== null;
+}
+
+// The same for the request itself, which asks the edge as well, and is refused while it does not answer. With `leaving`
+// the money is about to go back: the learner first loses the way into the tests they have not begun, and all is asked
+// once more, so nobody begins in the moment between.
+async function startedAnywhere(order: Learnt, leaving: boolean): Promise<boolean> {
+  const tests = await testsOf(order);
+  const learner = String(order.learnerId);
+  if ((await testStarted(order)) || (await begunAtEdge(tests, learner, false))) return true;
+  return leaving && ((await begunAtEdge(tests, learner, true)) || (await testStarted(order)));
+}
+
+// Why this person cannot give the money back now (`refundBy`), or null. The edge is asked last, and only when nothing
+// else stands in the way.
+async function refusalOf(
+  who: Refunder,
+  order: Learnt,
+  sale: { now: Date; paidAt: Date; days: number; inPayout: boolean },
+  leaving: boolean,
+): Promise<RefundRefusal | null> {
+  const asked = (started: boolean) => refundBy(who, { ...sale, item: order.item, started });
+  return asked(false) ?? (who === 'buyer' ? asked(await startedAnywhere(order, leaving)) : null);
 }
 
 // STO-17 (§8.7): what one of these students paid for here and still holds, for whoever would take them out of the
@@ -522,7 +546,7 @@ export async function runningOrders(
 }
 
 // What the learner's own request for a refund would be answered now, for the page that offers it: when the window
-// ends, and why it cannot be asked for (null when it can). The request itself asks again.
+// ends, and why it cannot be asked for (null when it can). The request itself asks again, and the edge as well.
 export async function refundStanding(
   order: { paidAt: Date; item: SaleItem; itemId: mongoose.Types.ObjectId; learnerId: mongoose.Types.ObjectId },
   now: Date,
@@ -558,14 +582,8 @@ export async function refundOrder(
     readPlatformSetting('rules'),
     Earning.findOne({ orderId: order._id, kind: 'sale' }).lean(),
   ]);
-  const refusal = refundBy(by.by, {
-    now,
-    paidAt: order.paidAt,
-    days: rules.refundDays,
-    item: order.item,
-    started: by.by === 'buyer' && (await testStarted(order)),
-    inPayout: Boolean(sale?.payoutId),
-  });
+  const { refundDays: days } = rules;
+  const refusal = await refusalOf(by.by, order, { now, paidAt: order.paidAt, days, inPayout: !!sale?.payoutId }, true);
   if (refusal === 'window') {
     const ended = formatDate(refundableUntil(order.paidAt, rules.refundDays));
     throw new AppError(
@@ -656,14 +674,12 @@ export async function askRefund(
     throw new AppError('CONFLICT', 'A refund of this order has already started.');
   }
   const { refundDays } = await readPlatformSetting('rules');
-  const refusal = refundBy('buyer', {
-    now,
-    paidAt: order.paidAt,
-    days: refundDays,
-    item: order.item,
-    started: await testStarted(order),
-    inPayout: false,
-  });
+  const refusal = await refusalOf(
+    'buyer',
+    order,
+    { now, paidAt: order.paidAt, days: refundDays, inPayout: false },
+    false,
+  );
   if (refusal) {
     throw new AppError(
       'CLOSED',

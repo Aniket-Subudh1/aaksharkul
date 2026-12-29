@@ -112,7 +112,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M21 Q29–Q33 | The teacher's own payment account later; our standing under the IT Rules (counsel); no refund by request once a paid test was started (counsel); the gateway's window from a sub-domain; the hand limit for a University | @owner, @dev | Later; build as an intermediary; yes; keep `/pay` on the main site; none until its price is set | the refund policy's text; launch gate A |
 | M26 Q15–Q16 | Consent for children a school gives IDs to; the mail service (SES with tenants) | @owner | The school's, recorded; SES | M26 B11, T18 |
 | UX Q1 | A teacher's Home on a phone was 1.9 screens with one thing waiting and about 2.3 with five (UX-22) | @owner | Settled 27 Dec 2026 ("This too complete"): built that day, see the log. On a phone **Waiting for you** shows one and folds the rest, and **Your week** lists the day's next event with the rest one tap further; a wider screen is as it was | — |
-| M21 Q39 | A buyer who is in the middle of a paid test at the edge can still get their money back by their own request, as we learn that they began only at the hand-in | @dev | Ask the test's room first, and refuse while it does not answer. Read in the code, not tried | Selling tests to the public |
+| M21 Q39 | A buyer in the middle of a paid test at the edge could get their money back by their own request, as we learnt that they began only at the hand-in | @dev | Settled 29 Dec 2026: the test's room is asked first, and the request is refused while it does not answer (M21 §10.6). Live with the next deploy | — |
 | M23 Q13 | A second language for a section's title and passage | @owner | Yes, right after M23 if teachers write such tests; until then a passage can hold both languages | — |
 | M23 Q14 | Someone in one batch of a course opens its page while another batch is on sale: may they buy that one too? | @owner | Yes, as built: a student repeating the year buys the next batch | — |
 | M23 Q15 | A lesson hidden after a report stays shown where it was copied before, in other batches. Hide its copies too? | @owner | Yes: a report about a video is about the video | — |
@@ -5170,3 +5170,29 @@ Asked: "yes build the batch screens as drawn", taken as the yes to all the mock-
 - From outside: `/api/health` is `"ok":true`; the sign-in pages of the main site and a school answer 200, as does every file they name; `/batches`, `/tests` and `/profile` send a stranger to sign in; a made-up stop link says "This link no longer works"; `live.` answers `OK`.
 - The new indexes are on the live database: `runinvites`, a file's lessons, a workspace's tests by batch, a run's students.
 - GitHub's checks of `b8ef579`: lint, types, unit tests and build pass. In the integration suite one test failed: `media-worker`, which makes a real video, ran out of the usual 5 s. Slowed down on this laptop it fails the same way (5,018 ms) and passes with the new limit; the six files that wait for a job pass with it too (88 tests, 100 with that file's). The browser suite was still running when this was written.
+
+### 2026-12-29 · M21/Q39 · Claude Code
+
+No money back in the middle of a paid test, on the owner's word ("yes fix the refund problem next").
+
+**Changed**
+
+- The service: `edge/room.ts` (`open` and `takeOut` where `tell` was; a part answers which of the people it takes out had begun), `edge/sitting.ts` (`told` answers whether it had), `edge/index.ts`, `lib/schemas/sitting.ts` (`Begun`).
+- Our side: `lib/integrations/edge.ts` (`takeOut`; `tellRoom` opens and changes a room), `lib/data/sittings.ts` (`begunAtEdge`), `lib/data/orders.ts` (the learner's own request asks it, and a second time as the money is about to go back), `worker/jobs/taken-out.ts`.
+- Tests: `tests/edge/sitting.test.ts`, `tests/integration/store-refunds.test.ts`, `tests/integration/isolation.test.ts`, `tests/integration/sittings.test.ts`, `lib/integrations/edge.test.ts`, `tests/e2e/store.spec.ts`.
+- Documents: `docs/milestones/M21-store.md` (J6, §10.6, §15, Q39), `docs/milestones/M20c-sittings.md` (§8.1, §8.2, §9), `infra/README.md` (the service is deployed before the app), this file (§3).
+
+**Not done** — The purchase's panel still offers **Request refund** to someone in the middle of a test: the page does not ask the service, and the request is what refuses. A test taken through our own server (coding, written answers) goes by our database, as before.
+
+**Assumptions** — Three seconds is long enough for the rooms to answer. A series holds up to 200 tests, each with a room of its own, all asked at once: that many at once was not measured. Too slow, and the learner is told to try again; no money moves.
+
+**Open questions** — Q39 is settled. None new.
+
+**Verification**
+
+- `npx vitest run --project edge` on Cloudflare's local runtime → 29 pass. New there: who had begun is answered without taking anyone out; and of 24 students who press Start in the moment they are taken out, nobody begins whom the answer did not name (repeated six times on its own).
+- Integration: `store-refunds` 32 pass, six of them new; the 20 files on the store, sittings, series and isolation 369 pass, `store-refunds` among them. The whole suite was not run again.
+- Broken on purpose, each seen to fail: the first question left out (4 tests), the second left out (2), a room that trusts only what it has heard (the 24 students).
+- In a browser, on the real service run locally: a buyer in the middle of a test of a series is refused, and hands the test in; another, whose device was ready to start, gets the money back and is then told that they are no longer in the test. The rest of `store.spec.ts`, `tests-only.spec.ts`, `sitting.spec.ts` and `edge.spec.ts` pass.
+- Unit tests 1,874 pass; types and lint clean but for one old warning; `npm run build:e2e` passes.
+- Not on the live site yet. The service has to be published before the app.

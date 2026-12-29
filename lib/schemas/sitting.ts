@@ -181,8 +181,12 @@ export const RoomOpening = z.object({
 });
 export type RoomOpening = z.output<typeof RoomOpening>;
 
-// People taken out of the test at `at` (J4). A ticket given to one of them later stands: they were put back.
+// People taken out of the test at `at` (J4). A ticket given to one of them later stands: they were put back. So an `at`
+// of 0 takes nobody out. Either way the room answers which of them had begun.
 export const RoomPeople = z.object({ t: z.literal('people'), at: ms, studentIds: z.array(id).min(1).max(500) });
+export type RoomPeople = z.output<typeof RoomPeople>;
+export const Begun = z.object({ begun: z.array(id) });
+export type Begun = z.output<typeof Begun>;
 export const RoomCall = z.discriminatedUnion('t', [RoomOpening, RoomPeople]);
 export type RoomCall = z.output<typeof RoomCall>;
 

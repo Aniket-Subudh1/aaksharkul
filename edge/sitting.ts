@@ -258,10 +258,12 @@ export class Sitting extends DurableObject<Env> {
     ws.close();
   }
 
-  // The room's word changed. Whoever has not begun will go by it.
-  async told(permission: Permission): Promise<void> {
-    if (!this.state) await this.hold(permission);
+  // The room's word changed. Whoever has not begun will go by it. Answers whether this one had.
+  async told(permission: Permission): Promise<boolean> {
+    const begun = this.state !== undefined;
+    if (!begun) await this.hold(permission);
     else if (permission.terms) await this.retime(permission.terms);
+    return begun;
   }
 
   // The rules changed: minutes given, the window moved, a message, or the test ended by its teacher.

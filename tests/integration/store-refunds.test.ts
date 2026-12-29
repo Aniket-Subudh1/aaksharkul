@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { Types } from 'mongoose';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { refundSale } from '@/app/(app)/earnings/actions';
 import { requestRefund } from '@/app/(app)/purchases/actions';
 import { placeOrder } from '@/app/(public)/school/[workspace]/c/[slug]/buy/actions';
@@ -37,12 +37,14 @@ import { TestSeries } from '@/lib/models/test-series';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
 import { computeQueue, mailQueue } from '@/lib/queue';
+import { RoomPeople } from '@/lib/schemas/sitting';
 import { MAX_ENROLLMENTS } from '@/lib/schemas/structure';
 import { withWorkspace } from '@/lib/tenancy';
 import { storeRefund, storeSweep } from '@/worker/jobs/store';
 import {
   fillRun,
   form,
+  makeAssessment,
   makeCourse,
   makeOffering,
   makeUser,
@@ -532,6 +534,123 @@ describe('a learner asks for their money back (J6)', () => {
     // Two went above; three more reach the limit.
     for (let i = 0; i < 3; i++) await requestRefund(form({ ref: mine.ref })).catch(() => null);
     expect(await requestRefund(form({ ref: mine.ref }))).toMatchObject({ code: 'RATE_LIMITED' });
+  });
+});
+
+// M21 Q39: until its hand-in our database does not know that a test at the edge was begun. The edge is stood in for: what
+// each test's room answers when it is asked who had begun, and when it is told to take them out.
+describe('a learner who may be in the middle of a test at the edge asks for their money back', () => {
+  const STARTED = 'You have started a test of this, so it can no longer be returned here.';
+  type Room = { test: string; at: number; studentIds: string[] };
+  let asked: Room[] = [];
+  let begun: (room: Room) => boolean;
+
+  beforeEach(() => {
+    Object.assign(env(), EDGE);
+    asked = [];
+    begun = () => false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const [, test = ''] = /^https:\/\/edge\.test\/sit\/room\/([a-f\d]{24})$/.exec(String(url)) ?? [];
+      const { at, studentIds } = RoomPeople.parse(JSON.parse(String(init?.body)));
+      const room = { test, at, studentIds };
+      asked.push(room);
+      return Response.json({ begun: begun(room) ? studentIds : [] });
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const atEdge = (settledAt: Date | null = null) =>
+    makeAssessment({ pack: { sha256: 'a'.repeat(64), bytes: 9, packedAt: new Date(), settledAt } });
+  const boughtTest = async (over: { ago?: number } = {}) =>
+    bought({ ...over, item: 'test', itemId: (await atEdge())._id });
+  const untouched = async (order: Bought) => {
+    expect((await orderNow(order))?.status).toBe('fulfilled');
+    expect((await orderNow(order))?.refund).toBeUndefined();
+    expect(await TestGrant.exists({ userId: order.person._id, orderId: order._id })).not.toBeNull();
+    expect(await lines(order)).toHaveLength(1);
+    expect(await job('refund', order)).toBeUndefined();
+  };
+
+  it('is refused once they have begun it, and is taken out of nothing', async () => {
+    const order = await boughtTest();
+    begun = () => true;
+    expect(await ask(order)).toMatchObject({ code: 'CLOSED', message: STARTED });
+    await untouched(order);
+    expect(asked).toEqual([{ test: String(order.itemId), at: 0, studentIds: [String(order.person._id)] }]);
+  });
+
+  it('is taken out of the test before the money moves, when they have not begun it', async () => {
+    const order = await boughtTest();
+    const states: (string | undefined)[] = [];
+    vi.mocked(fetch).mockImplementation(async (_url, init) => {
+      asked.push({ test: '', ...RoomPeople.parse(JSON.parse(String(init?.body))) });
+      states.push((await orderNow(order))?.status);
+      return Response.json({ begun: [] });
+    });
+    const before = Date.now();
+    expect(await ask(order)).toMatchObject({ ok: true, data: { state: 'started' } });
+    expect(asked.map(({ at }) => at)).toEqual([0, expect.any(Number)]);
+    expect(asked[1].at).toBeGreaterThanOrEqual(before);
+    expect(states).toEqual(['fulfilled', 'fulfilled']);
+    expect((await orderNow(order))?.status).toBe('refunding');
+    expect(await TestGrant.exists({ userId: order.person._id })).toBeNull();
+  });
+
+  it('is refused when they begin it in the moment between', async () => {
+    const order = await boughtTest();
+    begun = ({ at }) => at > 0;
+    expect(await ask(order)).toMatchObject({ code: 'CLOSED', message: STARTED });
+    expect(asked).toHaveLength(2);
+    await untouched(order);
+  });
+
+  it('is refused while the service does not answer; the superadmin is not kept waiting by it', async () => {
+    const order = await boughtTest();
+    vi.mocked(fetch).mockRejectedValue(new Error('no route'));
+    expect(await ask(order)).toMatchObject({
+      code: 'INTEGRATION',
+      message: 'The test service is not answering. Try again in a minute.',
+    });
+    await untouched(order);
+    await signInAs(superadmin);
+    const reason = 'The test was withdrawn.';
+    expect(await refundAnyOrder(form({ ref: order.ref, reason }))).toMatchObject({ ok: true });
+    expect((await orderNow(order))?.status).toBe('refunding');
+  });
+
+  it('is asked of every test of a series but those whose sheets are all in, and of none once the 7 days are over', async () => {
+    const [first, second, settled, ours] = [await atEdge(), await atEdge(), await atEdge(new Date()), newId()];
+    const testIds = [first._id, second._id, settled._id, ours];
+    const boughtSeries = async (ago = 0) => {
+      const { _id: itemId } = await TestSeries.create({ title: `At the edge ${n}`, testIds, createdBy: newId() });
+      return bought({ item: 'series', itemId, ago });
+    };
+    const late = await boughtSeries(8 * DAY);
+    expect(await ask(late)).toMatchObject({ code: 'CLOSED', message: expect.stringContaining('7-day refund window') });
+    expect(asked).toEqual([]);
+    const order = await boughtSeries();
+    begun = ({ test }) => test === String(second._id);
+    expect(await ask(order)).toMatchObject({ code: 'CLOSED', message: STARTED });
+    expect(new Set(asked.map(({ test }) => test))).toEqual(new Set([String(first._id), String(second._id)]));
+    await untouched(order);
+  });
+
+  it('is asked before a request that waits for a person as well, and stays in the test while it waits', async () => {
+    const order = await boughtTest();
+    const earlier = await Promise.all([0, 1, 2].map(() => bought()));
+    const refund = { requestedAt: new Date(Date.now() - 30 * DAY), by: 'buyer' };
+    await Order.updateMany(
+      { _id: { $in: earlier.map(({ _id }) => _id) } },
+      { $set: { buyerId: order.person._id, status: 'refunded', refund } },
+      { strict: false, overwriteImmutable: true },
+    );
+    begun = () => true;
+    expect(await ask(order)).toMatchObject({ code: 'CLOSED', message: STARTED });
+    await untouched(order);
+    begun = () => false;
+    expect(await ask(order)).toMatchObject({ ok: true, data: { state: 'review' } });
+    expect(asked.map(({ at }) => at)).toEqual([0, 0]);
+    expect(await TestGrant.exists({ userId: order.person._id })).not.toBeNull();
   });
 });
 
