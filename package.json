@@ -56,27 +56,27 @@
     "@livekit/track-processors": "0.8.1",
     "@node-rs/argon2": "2.2.2",
     "@phosphor-icons/react": "2.1.10",
-    "@tiptap/html": "3.31.4",
-    "@tiptap/pm": "3.31.4",
-    "@tiptap/react": "3.31.4",
-    "@tiptap/starter-kit": "3.31.4",
+    "@tiptap/html": "3.35.3",
+    "@tiptap/pm": "3.35.3",
+    "@tiptap/react": "3.35.3",
+    "@tiptap/starter-kit": "3.35.3",
     "@uiw/react-codemirror": "4.25.12",
-    "bullmq": "6.3.13",
+    "bullmq": "6.9.6",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "ffmpeg-static": "5.3.0",
-    "happy-dom": "20.14.6",
+    "happy-dom": "21.0.4",
     "hls.js": "1.7.5",
     "ioredis": "6.0.0",
     "iron-session": "9.0.1",
     "livekit-client": "2.22.4",
     "livekit-server-sdk": "2.19.1",
-    "mongoose": "9.11.1",
+    "mongoose": "9.13.7",
     "next": "16.4.6",
-    "nodemailer": "10.1.0",
+    "nodemailer": "10.6.11",
     "octokit": "5.0.5",
     "openai": "7.27.0",
-    "papaparse": "5.7.0",
+    "papaparse": "5.7.2",
     "pdfkit": "0.17.2",
     "qrcode": "1.5.4",
     "radix-ui": "1.6.7",
@@ -118,9 +118,18 @@
     "esbuild@0.28.2": true,
     "fsevents@2.3.3": true,
     "mongodb-memory-server@11.3.0": true,
-    "msgpackr-extract@3.0.4": true,
+    "msgpackr-extract@3.0.7": true,
     "unrs-resolver@1.12.2": true,
     "ffmpeg-static@5.3.0": true,
     "workerd@1.20261217.1": true
+  },
+  "overrides": {
+    "@excalidraw/excalidraw": {
+      "nanoid": "3.3.20",
+      "@excalidraw/mermaid-to-excalidraw": {
+        "nanoid": "5.1.16"
+      }
+    },
+    "lodash-es": "4.18.1"
   }
 }

@@ -149,7 +149,9 @@ export type ResultFigures = {
 // given once the results are published and worked out; the course's outcomes name the per-outcome marks.
 export function figuresOf(
   test: Pick<AssessmentDoc, 'maxMarks' | 'sections' | 'proctoring' | 'results' | 'corrections'>,
-  paper: { paper: readonly PaperItem[] } & Pick<SubmissionDoc, 'scores' | 'rank' | 'percentile' | 'proctor'>,
+  paper: { paper: readonly PaperItem[] } & Pick<SubmissionDoc, 'scores' | 'rank' | 'percentile'> & {
+      proctor?: Pick<NonNullable<SubmissionDoc['proctor']>, 'hard' | 'waived'> | null;
+    },
   total: number,
   { takers, cos }: { takers: number | null; cos: readonly { _id: Types.ObjectId; code: string; statement: string }[] },
 ): ResultFigures {

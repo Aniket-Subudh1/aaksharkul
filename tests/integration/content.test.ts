@@ -578,8 +578,17 @@ describe('/api/beacon', () => {
     await signInAs(w.student);
     const watch = (ranges: number[][]) => send({ kind: 'video', lessonId: String(video._id), ranges });
 
-    // Both read the same row; the second write misses on updatedAt, re-reads and merges (three writes in all).
-    const writes = vi.spyOn(LessonProgress, 'updateOne');
+    // Both read the same row; the second write misses on updatedAt, re-reads and merges (three writes in all). The
+    // first write waits for the second to be asked for, so that both have read by then however busy the machine is.
+    const store = LessonProgress.collection;
+    const write = store.updateOne.bind(store);
+    let both = () => {};
+    const bothRead = new Promise<void>((done) => (both = done));
+    const writes = vi.spyOn(store, 'updateOne').mockImplementation(async (...args) => {
+      if (writes.mock.calls.length === 2) both();
+      await bothRead;
+      return write(...args);
+    });
     const statuses = await Promise.all([watch([[0, 30]]), watch([[40, 70]])]);
     expect(writes).toHaveBeenCalledTimes(3);
     writes.mockRestore();

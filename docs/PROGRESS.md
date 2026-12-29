@@ -86,7 +86,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M20 Q-T18 | Tell a teacher when someone joins by their link, or finishes a course? | @owner | No: the Overview shows both, and a popular course would fill the bell | — |
 | M20 Q-UX1 | A student's record with the AI's explanation open is up to 2.3 phone screens (UX-22 allows 2). Allow it, or fold the score's details while it is open? | @owner | Allow it: the explanation is what was asked for, and the rest of the record folds | — |
 | Q-P13 | A design for heavy traffic on a small database (18 Dec 2026, not chosen yet): "who you are" and each student's few facts kept in Redis and cleared when they change, lesson progress written in batches, tests at the edge (M20c). It changes how D1's live access checks are made (clearing memory instead of a read each request) | @owner | Decide before a workspace expects thousands at once on Atlas Free or Flex; measure first on a spare free cluster | nothing now |
-| Q-P14 | `npm audit` (18 Dec 2026) names faults in mongoose 9.11.1 with mongodb 7.7.0, and in `ws`. Upgrade to mongoose 9.13 with its driver, and `ws`, as a task of its own? | @dev | Yes, before the first paid sale; not urgent: the options concerned (`timeoutMS`, `sanitizeFilter`) are not used here, and the third fault needs control of our DNS | — |
+| Q-P14 | `npm audit` (18 Dec 2026) names faults in mongoose 9.11.1 with mongodb 7.7.0, and in `ws`. Upgrade to mongoose 9.13 with its driver, and `ws`, as a task of its own? | @dev | Settled 29 Dec 2026: done, with every other package that had a serious fault (M26 P2) | — |
 | M20b Q1–Q4 | A question left out lowers the maximum; full marks also to those who left it; students see that a question was put right; a helper cannot publish | @owner | Settled 19 Dec 2026, each as recommended: out of the smaller total; everyone; always, with the reason; no | — |
 | M20b Q5 | Is 5,000 starts in a minute the number to promise? | @owner | Settled 22 Dec 2026: yes for launch; an institute that needs more is measured for (M26) | — |
 | M20b Q7 | Does a certificate still check at `/v/<code>` after its workspace turned tests (or courses) off? | @owner | Yes: it was issued to the student, and whoever checks it is outside the workspace. As built it checks | — |
@@ -5227,3 +5227,20 @@ Part 1 of the launch, on the plan the owner approved that day.
 **Open questions** — Q-P7 and Q-P9 are settled. The owner was asked to switch the database's copies on, and said no: the live site holds only demo data. P1 and P3 wait for the first real customer (M26 §3.4).
 
 **Verification** — Read on the servers and in the code on 29 Dec 2026: no settings for the copies on the main server, and no copy ever made of the live database; `npm audit --omit=dev` names 3 critical and 14 high faults; mail leaves from an address that is not on `aaksharkul.com`. No code changed.
+
+### 2026-12-29 · M26/P2 · Claude Code
+
+**Changed** — `package.json`, `package-lock.json`: `mongoose` 9.13.7 (its driver 7.9.1), `bullmq` 6.9.6, `nodemailer` 10.6.11, `papaparse` 5.7.2, the `@tiptap` packages 3.35.3 with `happy-dom` 21.0.4; `overrides` move the `lodash-es` and `nanoid` of the whiteboard's diagram converter past their faults. `lib/data/results.ts`: `figuresOf` asks of an attempt's proctoring only what it reads, as mongoose's types now know which fields a query leaves out. `tests/integration/content.test.ts`: two beacons that arrive together do so for certain; on a busy machine the test could fail. `docs/03-ENGINEERING.md` (§1.2), this file.
+
+**Not done** — `katex` keeps four faults of low severity: it draws formulas inside the whiteboard's diagrams, in the browser alone, from the drawer's own text.
+
+**Assumptions** — None.
+
+**Open questions** — Q-P14 (mongoose, `ws`) is settled by this.
+
+**Verification**
+
+- `npm audit --omit=dev`: 23 faults before, 3 of them critical and 14 high; now 4, all low. `npm ls --all` names nothing missing. A first try had cut two packages out of the lock file, which hid their faults: it was thrown away and made again from the original.
+- Unit 1,874, integration 1,245, edge and runner 42: all pass. Types and lint clean but for one old warning.
+- Browser: 82 journeys pass in four parts, and the live class. Not run: `ux.spec.ts`, but for the superadmin's screens (with P4).
+- The whiteboard, which no test opens, looked at by hand in a running class: what the teacher draws is on the student's board.
