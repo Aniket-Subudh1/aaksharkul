@@ -136,6 +136,11 @@ async function whole(offeringId: string, over: Record<string, unknown> = {}): Pr
   return key;
 }
 const recordOf = (key: string) => Upload.findOne({ key }).lean();
+// The store joined the parts, and the server stopped before it could write that down.
+async function joinedUnnoted(key: string) {
+  const uploadId = (await recordOf(key))?.uploadId ?? '';
+  await store.joinParts(key, uploadId, (await store.listParts(key, uploadId)) ?? []);
+}
 
 describe('a video sent in parts (VID-12)', () => {
   it('is a file only once the store has every part, each at its size', async () => {
@@ -197,9 +202,7 @@ describe('a video sent in parts (VID-12)', () => {
     sending.clear();
     expect(await start(w.offeringId)).toEqual({ status: 200, key, left: [1, 2, 3] });
     await send(key, [1, 2, 3]);
-    // Joined, and the server stopped before it could write that down.
-    const uploadId = (await recordOf(key))?.uploadId ?? '';
-    await store.joinParts(key, uploadId, (await store.listParts(key, uploadId)) ?? []);
+    await joinedUnnoted(key);
     expect(await start(w.offeringId)).toEqual({ status: 200, key, left: [] });
     expect(await finish(key)).toEqual({ status: 200, key, left: [] });
     expect(await recordOf(key)).toMatchObject({ uploadId: null, wholeAt: expect.any(Date) });
@@ -226,6 +229,13 @@ describe('a video sent in parts (VID-12)', () => {
     const done = await whole(w.offeringId);
     expect(await drop(done)).toEqual({ status: 200 });
     expect([files.has(done), (await recordOf(done))?.takenAt]).toEqual([true, null]);
+    // Joined a moment before, with our note of that lost: the file is there, so it keeps its record.
+    const joined = await start(w.offeringId, { mark: 'b'.repeat(64) });
+    await send(joined.key, joined.left);
+    await joinedUnnoted(joined.key);
+    expect(await drop(joined.key)).toEqual({ status: 200 });
+    expect(files.has(joined.key)).toBe(true);
+    expect(await recordOf(joined.key)).toMatchObject({ uploadId: null, wholeAt: expect.any(Date), takenAt: null });
   });
 
   it('is only for whoever builds the course, and only their own', async () => {
@@ -393,6 +403,22 @@ describe('what no lesson took (VID-13)', () => {
     await tenMinutesLater();
     expect([...files.keys()].toSorted()).toEqual([slow, used].toSorted());
     expect(await recorded([old, going, unused, slow, used])).toEqual([going, slow, used].toSorted());
+  });
+
+  it('is found also when it was joined and our own note of that was lost', async () => {
+    const w = await world();
+    const key = await aged(w, { began: 8 });
+    sending.clear();
+    files.set(key, 5_000);
+    await sweep();
+    // Whole from now on, so it has its two days like any other.
+    expect(await Upload.findOne({ key }).lean()).toMatchObject({ uploadId: null, wholeAt: expect.any(Date) });
+    await tenMinutesLater();
+    expect(files.has(key)).toBe(true);
+    await Upload.updateOne({ key }, { $set: { wholeAt: new Date(Date.now() - 3 * DAY) } });
+    await sweep();
+    await tenMinutesLater();
+    expect([files.has(key), await recorded([key])]).toEqual([false, []]);
   });
 
   it('stays if a lesson holds it, whatever its record says', async () => {

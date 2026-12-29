@@ -77,15 +77,29 @@ const clip = (size: string, seconds: number, sound = true) =>
     return readFileSync(path);
   });
 
+// White paper as an iPhone films it: ten bits, for bright screens (HLG), where white is three quarters of the way up.
+const paper = () =>
+  inFolder((dir) => {
+    const path = join(dir, 'clip.mov');
+    tool([
+      ...['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0xBFBFBF:size=640x360:rate=30', '-t', '7', '-vf'],
+      'format=yuv420p10le,setparams=range=tv:colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67',
+      ...['-c:v', 'libx264', '-preset', 'ultrafast', path],
+    ]);
+    return readFileSync(path);
+  });
+
 const piece = (key: string) => objects.get(key) ?? Buffer.alloc(0);
 
-// The file that opens a quality and one piece of it, decoded as a player would.
-const decode = (...keys: string[]) =>
+// What the tool prints of a picture, or of the file that opens a quality and one piece of it, decoded as a player would.
+const printed = (...keys: string[]) =>
   inFolder((dir) => {
     const path = join(dir, 'piece.mp4');
     writeFileSync(path, Buffer.concat(keys.map(piece)));
-    return parseProbe(tool(['-hide_banner', '-i', path, '-vf', 'showinfo', '-f', 'null', '-']));
+    return tool(['-hide_banner', '-i', path, '-vf', 'showinfo', '-f', 'null', '-']);
   });
+
+const decode = (...keys: string[]) => parseProbe(printed(...keys));
 
 const keyOf = (name: string, userId = newId()) =>
   `${TEST_WORKSPACE_ID}/lesson-video/${newId()}/${userId}/${name}-${newId()}.mp4`;
@@ -157,7 +171,7 @@ describe('a video made into pieces (VID-01)', () => {
     expect(pack.bytes).toBe(piecesOf(fileKey).reduce((sum, key) => sum + piece(key).length, 0));
     // The second piece opens on its own: a quality can change there.
     expect(decode(`${pack.prefix}init_0.mp4`, `${pack.prefix}240p-1.m4s`)).toEqual({
-      ...{ width: 426, height: 240, audio: true },
+      ...{ width: 426, height: 240, audio: true, hdr: false },
     });
     expect(decode(`${pack.prefix}init_3.mp4`, `${pack.prefix}720p-2.m4s`)).toMatchObject({ width: 1280, height: 720 });
 
@@ -179,7 +193,27 @@ describe('a video made into pieces (VID-01)', () => {
     await make(fileKey);
     expect((await lessonOf(lesson._id))?.stream).toMatchObject({ status: 'ready', heights: [240, 360, 480] });
     const { prefix } = (await packages(fileKey))[0];
-    expect(decode(`${prefix}init_2.mp4`, `${prefix}480p-0.m4s`)).toEqual({ width: 480, height: 854, audio: false });
+    expect(decode(`${prefix}init_2.mp4`, `${prefix}480p-0.m4s`)).toEqual({
+      ...{ width: 480, height: 854, audio: false, hdr: false },
+    });
+  });
+
+  // M22b (VID-12): brightness as the tool prints it, the mean of the picture's first plane. Unconverted it would be 180.
+  it('shows what an iPhone filmed for bright screens in the colours of any screen, its picture too', async () => {
+    const fileKey = keyOf('iphone');
+    objects.set(fileKey, paper());
+    const lesson = await addLesson(fileKey, { durationSec: 7 });
+    await make(fileKey);
+    const { prefix } = (await packages(fileKey))[0];
+    const brightness = (text: string) => Number(/mean:\[(\d+)/.exec(text)?.[1]);
+    for (const [i, height] of [240, 360].entries()) {
+      const text = printed(`${prefix}init_${i}.mp4`, `${prefix}${height}p-0.m4s`);
+      expect(text).toMatch(/Stream #0:0.*: Video: h264.*, yuv420p\(tv, bt709/);
+      // White paper is 238 of 255, which is 220 on a video's scale of 16 to 235.
+      expect(brightness(text)).toBeCloseTo(220, -0.5);
+    }
+    // A photograph's scale is 0 to 255.
+    expect(brightness(printed((await lessonOf(lesson._id))?.frameKey ?? ''))).toBeCloseTo(238, -0.5);
   });
 
   it('never makes a small video larger', async () => {

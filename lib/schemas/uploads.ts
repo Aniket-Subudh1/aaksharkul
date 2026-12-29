@@ -106,17 +106,22 @@ export const StartVideo = z.object({
   mark: z.string().regex(/^[\da-f]{64}$/),
 });
 export type StartVideo = z.infer<typeof StartVideo>;
+export const UploadRef = z.object({ key: uploadKey });
 export const UploadStep = z.discriminatedUnion('step', [
   StartVideo.extend({ step: z.literal('start') }),
-  z.object({
+  UploadRef.extend({
     step: z.literal('links'),
-    key: uploadKey,
     parts: z.array(z.number().int().positive()).min(1).max(LINKS_AT_ONCE),
   }),
-  z.object({ step: z.literal('finish'), key: uploadKey }),
-  z.object({ step: z.literal('drop'), key: uploadKey }),
+  UploadRef.extend({ step: z.literal('finish') }),
+  UploadRef.extend({ step: z.literal('drop') }),
 ]);
 export type UploadStep = z.infer<typeof UploadStep>;
+
+// What `/api/uploads` answers: to `start` and `finish` the parts still to come, to `links` a link for each asked for.
+export const PartsLeft = UploadRef.extend({ left: z.array(z.number().int().positive()) });
+export type PartsLeft = z.infer<typeof PartsLeft>;
+export const PartLinks = z.object({ urls: z.array(z.string()) });
 
 // What `FileUpload` writes into its hidden input once the browser has sent the file.
 export const UploadedFile = z.object({

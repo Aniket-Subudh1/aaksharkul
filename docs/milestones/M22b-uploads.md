@@ -104,13 +104,23 @@ Read in [R2's documentation](https://developers.cloudflare.com/r2/objects/upload
 - Two tabs that begin the same file at the same moment meet at the record's unique index: the later one lets go of what it began and joins the first.
 - The workspace's 50 GB a day counts a file once, when the store has begun it.
 
+In the browser (`components/send-video.ts`):
+
+- Three parts travel at once. After one that is lost no other begins: the store is asked what it has, and new links are asked for.
+- While our own site cannot be reached, it says "No connection. It goes on by itself from 41.9%." and waits without a limit, trying again as soon as the device is online. While our site answers and still nothing arrives, eight rounds in a row, up to half a minute apart, end it with **Retry**, which goes on from the same place.
+- A phone's screen stays on while a video is sent, where the browser can do that: a phone that goes to sleep sends nothing.
+- What is on its way holds a browser lock with its key, which ends with its tab. By that lock another tab of the same browser knows that it has not stopped.
+- Lessons names each of the viewer's videos that stopped, the newest five: "Levers.mp4 is not here completely. Choose the file again and it goes on from where it stopped. What has arrived is kept until 5 Jan 2027.", with **Choose the file**, which adds it to the module that is open, and **Remove**. One stops when its tab, or the window it was chosen in, is closed.
+
 **Saving.** `createLesson` and `replaceLessonFile` take a video only by its record, in the transaction that writes the lesson, and note when. Its type and size come from the record; what the browser says of them is not believed.
+
+**Colours.** An iPhone (12 and later), and many Android phones when asked to, film for bright screens (HDR). In the pieces of M22, whose tags few players on cheap phones and browsers follow, such a film is pale: white paper is about 190 of 255, and red is brown. `makePackage` therefore makes ordinary colours of it, for the pieces and the frame (`PLAIN_COLOURS`, M22 §10.1). Other videos are not touched.
 
 **Clearing away (VID-13).**
 
 | What | When | How |
 |---|---|---|
-| A file that is not whole | A week after it began, when R2 lets go of the parts too | `compute/uploadSweep`, daily at 04:00: the parts, then the record |
+| A file that is not whole | A week after it began, when R2 lets go of the parts too, or when the person presses **Remove** | `compute/uploadSweep`, daily at 04:00, or `dropVideo`: the parts, then the record. If the store has the file after all, joined at a moment when our own note of that was lost, the record stays and says that it is whole |
 | A whole one that no lesson took | Two days after it was whole | The sweep hands it to `compute/releaseFiles`, which asks the lessons ten minutes later |
 | One whose last lesson was deleted or given another video | Ten minutes later, as since M23 | `releaseFiles`: the record first, and only if no lesson took the file meanwhile; then the file and its frame |
 | The pieces of a package that could not be finished | At once | `makePackage` (`worker/jobs/media.ts`); the next try makes them all again |
@@ -161,14 +171,14 @@ How teachers record decides most of it: the same 500 hours cost about $6 as scre
 | T0 | Proven on R2 | — | §2.3 |
 | T1 | The rules, the record and the store | `lib/schemas/uploads.ts`, `lib/domain/{uploads,cost}.ts`, `lib/models/{upload,person-fields}.ts`, `lib/integrations/storage.ts`, `scripts/sync-indexes.ts` | Vectors by hand; the links signed as R2 takes them |
 | T2 | The server | `lib/data/uploads.ts`, `app/api/uploads/route.ts`, `app/(app)/actions.ts`, `app/(app)/courses/[offeringId]/content/actions.ts`, `lib/queue.ts`, `lib/schemas/{jobs,modules}.ts`, `worker/index.ts`, `worker/jobs/{compute,media}.ts` | AC-M22b-01 to 05 on the server |
-| T3 | The browser | `components/{send-video.ts,file-upload.tsx,lesson-uploads.tsx}`, the Lessons page | AC-M22b-01, 02 and 06 |
+| T3 | The browser, and a phone's colours | `components/{send-video.ts,file-upload.tsx,lesson-uploads.tsx}`, the Lessons page, `lib/domain/video.ts`, `worker/jobs/media.ts` | AC-M22b-01, 02, 06 and 08 |
 | T4 | What it holds and costs | `lib/data/platform.ts`, `lib/models/video-package.ts`, `/platform/workspaces`, `/platform/health` | AC-M22b-07 |
 
 ## 8. Tests
 
-- Unit: parts, ranges and what is left, by hand-worked numbers (10,000,000,000 bytes are 597 parts, the last of 779,264); the month's cost; a part's link signs its size and no checksum; no storage class anywhere.
-- Integration (`tests/integration/uploads.test.ts`): against a stand-in that keeps the rules of §2.3, as the suite's keys open no real store. Start, go on, a part of the wrong size, two tabs at once, an answer that was lost, drop; another person, another workspace, someone taken off the course; the day's limit; a lesson takes only what is whole; the sweep at its days, with a record that is wrong, and beside a lesson being saved at that moment.
-- Browser, against a real store on the laptop: the connection cut in the middle; the page reloaded in the middle and the same file chosen; a `.mov` that becomes a lesson and plays.
+- Unit: parts, ranges and what is left, by hand-worked numbers (10,000,000,000 bytes are 597 parts, the last of 779,264); the month's cost; a part's link signs its size and no checksum; no storage class anywhere; which films are HDR, and where their colours are changed.
+- Integration (`tests/integration/uploads.test.ts`): against a stand-in that keeps the rules of §2.3, as the suite's keys open no real store. Start, go on, a part of the wrong size, two tabs at once, an answer that was lost, drop; another person, another workspace, someone taken off the course; the day's limit; a lesson takes only what is whole; the sweep at its days, with a record that is wrong, and beside a lesson being saved at that moment. In `media-worker.test.ts`: white paper filmed for bright screens is white in the pieces and in the frame.
+- Browser, against a real store on the laptop (`tests/e2e/uploads.spec.ts`): the connection cut in the middle; the window closed in the middle, and the tab, and the same file chosen again; a second tab that does not take what the first one sends for stopped. A `.mov` that becomes a lesson and plays (`video.spec.ts`).
 
 ## 9. Acceptance criteria
 
@@ -181,6 +191,7 @@ How teachers record decides most of it: the same 500 hours cost about $6 as scre
 | AC-M22b-05 | Another person's upload, or another workspace's, is not found |
 | AC-M22b-06 | MP4, MOV and WebM up to 10 GB are taken; anything else is refused with what to choose instead |
 | AC-M22b-07 | The superadmin sees each workspace's videos in GB and dollars a month, and the total |
+| AC-M22b-08 | A film in HDR plays, and has a picture, in the colours of any other video |
 
 ## 10. Validation checklist
 
@@ -198,6 +209,8 @@ A person walks these on the live site:
 | R2 changes what it answers about parts | Every step asks it anew; a file it does not vouch for is never whole. The stand-in of the tests and §2.3 say what was relied on |
 | A record that is wrong | Rule 2. A file without a record is never touched by the sweep |
 | A workspace deleted within two days of a video that no lesson took | The file stays without a record. A workspace can be deleted only with no course, student or test in it, so this is rare, and small beside the bill |
+| An iPhone may hand over a newly made copy each time a video is chosen from its photos (unverified). The same video would then be another file, and be sent from the start | The walk of §10 with a real iPhone shows it. A connection that breaks is not affected: the page keeps the file it was given |
+| A film of an hour in 4K takes the machine that makes videos much longer than one in full HD (not measured) | One video at a time, at the lowest priority; the page says that it is being prepared |
 | A 10 GB original on the machine that makes videos | It holds one at a time, in a folder that goes with the service; 21 GB were free on 29 Dec 2026 |
 
 ## 12. Open questions

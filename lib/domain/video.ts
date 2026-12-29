@@ -37,19 +37,39 @@ export function dataGbPerHour(height: number): number {
   return ((rungKbps(height) + AUDIO_KBPS) * 3600) / 8 / 1_000_000;
 }
 
-type PackageInput = { input: string; dir: string; rungs: number[]; portrait: boolean; audio: boolean };
+// M22b: many phones record for bright screens only (HDR), and a player that does not know that shows it pale. This makes
+// the colours those of any other video: up to 150 candelas exactly, white paper (203) at 238 of 255, and what is brighter
+// presses together above it instead of being cut off. It is made to come after a scale, as it is heavy work for each point.
+export const PLAIN_COLOURS = [
+  'zscale=t=linear:npl=203',
+  'format=gbrpf32le',
+  'zscale=p=bt709',
+  'tonemap=tonemap=mobius:param=0.7:peak=5:desat=0',
+  'zscale=t=bt709:m=bt709:r=tv',
+  'format=yuv420p',
+].join(',');
+
+type PackageInput = {
+  input: string;
+  dir: string;
+  rungs: number[];
+  portrait: boolean;
+  audio: boolean;
+  hdr: boolean;
+};
 
 // One pass reads the original once, and each quality is shrunk from the one above it, which is less work than from the
 // original. A key picture starts each piece, at the same places in every quality, so a change of quality lands cleanly;
 // more of them would cost the low qualities their sharpness. The lists name a piece by its file alone, so every piece is
 // in one folder and has its quality in its name.
-export function packageArgs({ input, dir, rungs, portrait, audio }: PackageInput): string[] {
+export function packageArgs({ input, dir, rungs, portrait, audio, hdr }: PackageInput): string[] {
   const top = rungs.length - 1;
   const filter = rungs
     .map((rung, i) => {
       const from = i === top ? "[0:v]fps=fps='min(source_fps,30)'," : `[n${i}]`;
+      const colours = hdr && i === top ? `,${PLAIN_COLOURS}` : '';
       const to = i === 0 ? '[v0]' : `,split=2[v${i}][n${i - 1}]`;
-      return `${from}scale=${portrait ? `${rung}:-2` : `-2:${rung}`}${to}`;
+      return `${from}scale=${portrait ? `${rung}:-2` : `-2:${rung}`}${colours}${to}`;
     })
     .reverse()
     .join(';');
@@ -73,12 +93,20 @@ export function packageArgs({ input, dir, rungs, portrait, audio }: PackageInput
   ];
 }
 
-// What the video tool prints while it makes the thumbnail: the picture's size as shown, after a phone's rotation, and
-// whether there is sound.
-export function parseProbe(stderr: string): { width: number; height: number; audio: boolean } | null {
+type Probe = { width: number; height: number; audio: boolean; hdr: boolean };
+
+// What the video tool prints while it makes the thumbnail: the picture's size as shown, after a phone's rotation, whether
+// there is sound, and whether its colours are a phone's HDR, Apple's kind (HLG) or Samsung's (PQ). One that names its
+// colours only in part cannot be converted, and stays as it is.
+export function parseProbe(stderr: string): Probe | null {
   const size = /Parsed_showinfo.* s:(\d+)x(\d+)/.exec(stderr);
   if (!size) return null;
-  return { width: Number(size[1]), height: Number(size[2]), audio: /Stream #0:\d+.*: Audio:/.test(stderr) };
+  return {
+    width: Number(size[1]),
+    height: Number(size[2]),
+    audio: /Stream #0:\d+.*: Audio:/.test(stderr),
+    hdr: /Stream #0:\d+.*: Video:.*bt2020nc\/(bt2020|smpte432)\/(arib-std-b67|smpte2084)/.test(stderr),
+  };
 }
 
 const MAP_URI = /^(#EXT-X-MAP:URI=")([^"]+)"/;

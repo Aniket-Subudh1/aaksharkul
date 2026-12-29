@@ -153,7 +153,7 @@ test('files given with a new course become its lessons; a quiz goes between them
     { name: 'Word list.pdf', ...pdf },
     { name: 'plan.docx', mimeType: 'application/msword', buffer: Buffer.from('x') },
   ]);
-  await expect(box.getByRole('alert')).toHaveText('Only MP4 or WebM videos and PDFs can be lessons.');
+  await expect(box.getByRole('alert')).toHaveText('Only MP4, MOV or WebM videos and PDFs can be lessons.');
   await box.getByRole('button', { name: 'Create course' }).click();
   await expect(page).toHaveURL(/\/courses\/[0-9a-f]{24}$/);
   await expect(page.getByText('2 lessons added')).toBeVisible();

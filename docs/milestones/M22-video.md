@@ -400,7 +400,7 @@ A failed lesson is not taken again; the teacher replaces the file. A new ladder 
 1. No video lesson holds `fileKey` (replaced or deleted meanwhile): nothing to do.
 2. A package of this file and ladder is there (a worker stopped after step 7): go on at step 8.
 3. Download the original to a temporary folder, on the disk (`TMPDIR`: a server's `/tmp` is in memory).
-4. The thumbnail and the picture's size in one run (`FRAME_ARGS`, `parseProbe`); no picture → throw. The thumbnail is uploaded and shown at once.
+4. The thumbnail and the picture's size in one run (`FRAME_ARGS`, `parseProbe`); no picture → throw. An HDR film's is taken a second time, in ordinary colours (M22b). The thumbnail is uploaded and shown at once.
 5. `rungsFor(width, height, ladder)` and `packageArgs(…)` (§10.1); one ffmpeg run, at the lowest priority.
 6. Upload every file the lists name (`packageKeys`), eight at a time; one that is missing throws. What fails here or in step 7 leaves no piece behind (M22b): the next try makes them all again.
 7. Save the `videoPackages` document with the lists and the size.
@@ -512,7 +512,7 @@ Constants: the rungs of `v1` are 240, 360 and 480, those of `v1hd` 720 too (`lad
 
 `rungKbps(h)` = `VIDEO_KBPS` of the largest ladder rung ≤ `h`, or of 240 when `h` < 240: 720 → 1336; 540 → 606; 404 → 386; 270 → 186; 180 → 186.
 
-`packageArgs({ input, dir, rungs, portrait, audio })` returns the argument list. Vector for 1920 × 1080 with audio and 720p (the command measured in §2.3); without 720p the fourth rung is absent:
+`packageArgs({ input, dir, rungs, portrait, audio, hdr })` returns the argument list. Vector for 1920 × 1080 with audio and 720p (the command measured in §2.3); without 720p the fourth rung is absent:
 
 ```
 -loglevel error -y -i <input>
@@ -527,6 +527,20 @@ Constants: the rungs of `v1` are 240, 360 and 480, those of `v1hd` 720 too (`lad
 ```
 
 Other vectors: portrait → `scale=240:-2` … (width first); no audio → no `-map 0:a:0`, no `-c:a …`, and `v:0,name:240p …`; one rung (180) → no split: `[0:v]fps=…,scale=-2:180[v0]`. Each rung is shrunk from the one above it: 15 % less work than each from the original (measured on the server, 28 Dec 2026).
+
+**A film in HDR (M22b).** `PLAIN_COLOURS` follows the largest rung's scale, so every rung has it:
+
+```
+zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:param=0.7:peak=5:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p
+```
+
+Measured on 29 Dec 2026 with patches of known light, the same for Apple's kind (HLG) and Samsung's (PQ), and byte for byte the same on the laptop's ffmpeg 6.0 and the server's 7.0.2:
+
+| Light, candelas | 50 | 100 | 150 | 203 (white paper) | 300 | 400 | 600 | 1,000 |
+|---|---|---|---|---|---|---|---|---|
+| Brightness, of 255 | 142 | 190 | 225 | 239 | 247 | 250 | 253 | 255 |
+
+Up to 150 that is what an ordinary video has for the same light; what is brighter presses together above it. Of the curves tried, `clip` made one white of everything above 203, `hable` darkened the whole picture, and `mobius` with 0.8 or 0.9 left the lights fewer steps. 12 seconds of 1080p took 7.3 CPU-seconds instead of 4.4 for three qualities, and 11.8 instead of 5.6 with 720p on top; with the colours before the scale, 16.2.
 
 Why each choice:
 
@@ -627,7 +641,7 @@ Display: an element inside the player's box, above the video and under the contr
 
 `packageKeys(pkg)` = for each rung, `prefix +` every URI its text names (the `EXT-X-MAP` file and each segment), without repeats. For one rung `180p` whose text names `init.mp4`, `180p-0.m4s` → `[prefix + 'init.mp4', prefix + '180p-0.m4s']`. For a one-hour, four-rung video: 4 init files + 4 × 600 segments = 2,404 keys.
 
-`parseProbe(stderr)` → `{ width, height, audio }` or null: `width` and `height` from the first `Parsed_showinfo` line's `s:<w>x<h>`; `audio` true when a line matches `Stream #0:<n>…: Audio:`. Vectors (the outputs of §2.3): 1080p clip → `{ 1920, 1080, true }`; the rotated phone clip → `{ 1080, 1920, true }`; a silent 720p clip → `{ 1280, 720, false }`; no showinfo line → null.
+`parseProbe(stderr)` → `{ width, height, audio, hdr }` or null: `width` and `height` from the first `Parsed_showinfo` line's `s:<w>x<h>`; `audio` true when a line matches `Stream #0:<n>…: Audio:`; `hdr` (M22b) when the video's line names a BT.2020 matrix, BT.2020 or P3 primaries and HLG or PQ, as `yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67)`. Vectors (the outputs of §2.3): 1080p clip → `{ 1920, 1080, true, false }`; the rotated phone clip → `{ 1080, 1920, true, false }`; a silent 720p clip → `{ 1280, 720, false, false }`; no showinfo line → null.
 
 ## 11. Security, privacy and abuse
 
@@ -749,7 +763,7 @@ Every commit leaves `main` working: the worker and the pages move to `stream` to
 | T8 | Mock-ups | none in the repo | The owner approved the player, its menu, the watermark, the notices and the setting on a phone, a tablet and a laptop | — |
 | T9 | The player | `package.json` (`hls.js` 1.7.5), `components/video-player.tsx`, the lesson page and content list, `app/(public)/school/[workspace]/c/[slug]/preview-player.tsx`, `app/api/files/[...key]/route.ts`, `app/api/previews/[lessonId]/route.ts` (removed); `03-ENGINEERING.md` §1.2, §1.4, §6.4, §6.7 | §7.1–§7.3 and §7.5 hold in the browser on the four targets of §17; no `.mp4` of a lesson can be asked for | `M22(player): adaptive quality, watermark and device notice` |
 | T10 | The Video setting | `app/(app)/settings/page.tsx`, `forms.tsx` | §7.4 holds; saving audits `settings.updated` | `M22(settings): devices at once and 720p` |
-| T11 | Browser and load tests | `tests/e2e/fixtures/lecture-720p.mp4` (new), `tests/e2e/video.spec.ts` (new), `tests/e2e/content.spec.ts`, `tests/load/video.js` (new) | The journeys pass; the k6 result is in `PROGRESS.md` | `M22(tests): video journeys and a playlist load test` |
+| T11 | Browser and load tests | `tests/e2e/fixtures/lecture-720p.mp4` (new; `.mov` since M22b), `tests/e2e/video.spec.ts` (new), `tests/e2e/content.spec.ts`, `tests/load/video.js` (new) | The journeys pass; the k6 result is in `PROGRESS.md` | `M22(tests): video journeys and a playlist load test` |
 
 **T1.** Only functions with a caller in T4–T9. `parseProbe` vectors use the exact `stderr` lines of §2.3, stored as strings in the test.
 
@@ -777,7 +791,7 @@ The lesson page passes `src`, `poster`, `title`, `watermark`, `heights` and `dev
 
 **T10.** One section and one modal on the settings page, as §7.4; the action is the settings action with key `video`.
 
-**T11.** The 720p fixture is synthetic: `ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 13 -c:v libx264 -preset veryfast -crf 35 -pix_fmt yuv420p -c:a aac -b:a 64k -shortest lecture-720p.mp4`, kept under 1 MB; the command is written beside it in the spec. The existing journey (`content.spec.ts`) keeps the 320×180 fixture and now plays its one 180p rung through HLS.
+**T11.** The 720p fixture is synthetic: `ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 13 -c:v libx264 -preset veryfast -crf 35 -pix_fmt yuv420p -c:a aac -b:a 64k -shortest lecture-720p.mp4`, kept under 1 MB; the command is written beside it in the spec. Since M22b it is a `.mov`, as an iPhone or a Mac records. The existing journey (`content.spec.ts`) keeps the 320×180 fixture and now plays its one 180p rung through HLS.
 
 ## 15. Tests
 

@@ -52,7 +52,7 @@ export function PictureDrop({
     try {
       const picture = await toJpeg(file, image.width, image.height);
       setPreview(URL.createObjectURL(picture));
-      const value = await sendFile(picture, { purpose, contextId }, setProgress);
+      const value = await sendFile(picture, { purpose, contextId }, { onProgress: setProgress });
       const body = bodyOf(fields ?? {});
       body.append(`${name}[]`, JSON.stringify(value));
       const result = await action(body);

@@ -40,7 +40,7 @@ import { closeRoom, muteMicrophone, roomPeople, setRights, tell } from '@/lib/in
 import { runProgram } from '@/lib/integrations/code-runner';
 import { paperOf, readOnce } from '@/lib/data/papers';
 import { awaitsSittings } from '@/lib/data/sittings';
-import { deleteObjects, dropParts } from '@/lib/integrations/storage';
+import { deleteObjects, dropParts, headSize } from '@/lib/integrations/storage';
 import { formatDateTime } from '@/lib/format';
 import { log } from '@/lib/log';
 import { Assessment } from '@/lib/models/assessment';
@@ -1037,8 +1037,9 @@ async function releaseFiles({ keys }: ReleaseFilesJob): Promise<void> {
 }
 
 // The daily scheduler `uploadSweep` (M22b, VID-13): the videos that no lesson took. What is not whole after a week goes
-// with its record, as the store lets go of its parts by then. A whole one goes after two days, by `releaseFiles`, which
-// asks the lessons too: a record that is wrong deletes nothing.
+// with its record, as the store lets go of its parts by then; if the file is there after all, joined with our own note of
+// that lost, it is whole from now on. A whole one goes after two days, by `releaseFiles`, which asks the lessons too: a
+// record that is wrong deletes nothing.
 async function uploadSweep(now: Date): Promise<void> {
   const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60_000);
   const unused = Upload.find(
@@ -1052,7 +1053,9 @@ async function uploadSweep(now: Date): Promise<void> {
       if (wholeAt < daysAgo(2)) await queueRelease([key]);
     } else if (startedAt < daysAgo(7)) {
       if (uploadId) await dropParts(key, uploadId);
-      await Upload.deleteOne({ _id, uploadId, wholeAt: null });
+      const still = { _id, uploadId, wholeAt: null };
+      if ((await headSize(key)) === null) await Upload.deleteOne(still);
+      else await Upload.updateOne(still, { $set: { uploadId: null, wholeAt: now } });
     }
   }
 }

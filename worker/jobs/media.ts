@@ -8,7 +8,7 @@ import { Redis } from 'ioredis';
 import { cacheTags } from '@/lib/cache-tags';
 import { notify } from '@/lib/data/notify';
 import { frameAtSec, frameKeyOf, parseKey } from '@/lib/domain/uploads';
-import { packageArgs, packageKeys, packagePrefix, parseProbe, rungsFor } from '@/lib/domain/video';
+import { packageArgs, packageKeys, packagePrefix, parseProbe, PLAIN_COLOURS, rungsFor } from '@/lib/domain/video';
 import { deleteObjects, downloadToFile, uploadFromFile } from '@/lib/integrations/storage';
 import { log } from '@/lib/log';
 import { Lesson, type LessonDoc } from '@/lib/models/lesson';
@@ -21,10 +21,10 @@ import { runInWorkspace } from '@/worker/gate';
 const UPLOADS_AT_ONCE = 8;
 
 // The thumbnail: one frame, 640 px wide, a tenth into the video (M03b). What the tool prints on the way says how large
-// the picture is and whether there is sound.
-const FRAME_ARGS = (input: string, output: string, atSec: number) => [
+// the picture is, whether there is sound and what its colours are.
+const FRAME_ARGS = (input: string, output: string, atSec: number, filter = 'showinfo,scale=640:-2') => [
   ...['-hide_banner', '-loglevel', 'info', '-y', '-ss', String(atSec), '-i', input],
-  ...['-frames:v', '1', '-vf', 'showinfo,scale=640:-2', '-q:v', '4', output],
+  ...['-frames:v', '1', '-vf', filter, '-q:v', '4', output],
 ];
 
 // Answers what the tool printed. It takes a processor for as long as the video lasts and more, so it runs behind
@@ -81,15 +81,17 @@ async function makePackage({ fileKey, ladder }: PackageLessonJob, durationSec: n
   try {
     const [input, frame, pieces] = [join(dir, 'original'), join(dir, 'frame.jpg'), join(dir, 'pieces')];
     await Promise.all([mkdir(pieces), downloadToFile(fileKey, input)]);
-    const probe = parseProbe(await ffmpeg(FRAME_ARGS(input, frame, frameAtSec(durationSec))));
+    const atSec = frameAtSec(durationSec);
+    const probe = parseProbe(await ffmpeg(FRAME_ARGS(input, frame, atSec)));
     if (!probe) throw new Error('There is no picture in this file.');
+    const { width, height, audio, hdr } = probe;
+    if (hdr) await ffmpeg(FRAME_ARGS(input, frame, atSec, `scale=640:-2,${PLAIN_COLOURS}`));
     const frameKey = frameKeyOf(fileKey);
     await uploadFromFile(frameKey, frame, 'image/jpeg');
     if ((await keep(fileKey, { frameKey })).length === 0) return void (await deleteObjects([frameKey]));
 
-    const { width, height, audio } = probe;
     const heights = rungsFor(width, height, ladder);
-    await ffmpeg(packageArgs({ input, dir: pieces, rungs: heights, portrait: height > width, audio }));
+    await ffmpeg(packageArgs({ input, dir: pieces, rungs: heights, portrait: height > width, audio, hdr }));
     const read = (name: string) => readFile(join(pieces, name), 'utf8');
     const prefix = packagePrefix(fileKey, ladder);
     const master = await read('master.m3u8');

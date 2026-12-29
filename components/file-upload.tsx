@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { ArrowClockwiseIcon, CheckCircleIcon, CloudArrowUpIcon, FileIcon, XIcon } from '@phosphor-icons/react';
 import { createUpload } from '@/app/(app)/actions';
+import { dropVideo, sendVideo, type Sending } from '@/components/send-video';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/cn';
@@ -18,6 +20,9 @@ type Row = {
   size: number;
   progress: number;
   state: 'uploading' | 'done' | 'failed';
+  // M22b: a video's upload on the server, and whether it waits for a connection.
+  key?: string;
+  waiting?: boolean;
   error?: string;
   value?: UploadedFile;
   // A picture's preview (an object URL of the resized JPEG).
@@ -66,20 +71,22 @@ function readDuration(file: File): Promise<number | undefined> {
   });
 }
 
-// The bytes go straight to object storage with a presigned PUT (S6); XMLHttpRequest reports upload progress, and
-// `onStart` hands it over so that a caller can stop it. Answers what an action saves.
+// The bytes go straight to object storage (S6): a lesson's video in parts, any other file in one presigned PUT, whose
+// progress XMLHttpRequest reports. Answers what an action saves.
 export async function sendFile(
   file: File,
   { purpose, contextId, durationSec }: { purpose: UploadPurpose; contextId: string; durationSec?: number },
-  onProgress: (pct: number) => void,
-  onStart?: (xhr: XMLHttpRequest) => void,
+  sending: Sending,
 ): Promise<UploadedFile> {
+  if (purpose === 'lesson-video') return sendVideo(file, { contextId, durationSec }, sending);
+  const { signal, onProgress } = sending;
   const { name: fileName, type: contentType, size } = file;
   const ticket = await createUpload({ purpose, contextId, fileName, contentType, size });
   if (!ticket.ok) throw new Error(ticket.message);
+  signal?.throwIfAborted();
   await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    onStart?.(xhr);
+    signal?.addEventListener('abort', () => xhr.abort());
     xhr.open('PUT', ticket.data.url);
     xhr.setRequestHeader('Content-Type', file.type);
     xhr.upload.onprogress = (event) =>
@@ -91,6 +98,8 @@ export async function sendFile(
   });
   return { key: ticket.data.key, fileName, contentType, size, durationSec };
 }
+
+const LEFT = 'This upload stopped when you left the page. Press Retry: it goes on from where it was.';
 
 export function FileUpload({
   name,
@@ -120,7 +129,7 @@ export function FileUpload({
   const rule = UPLOAD_PURPOSES[purpose];
   const frame = 'image' in rule ? rule.image : undefined;
   const input = useRef<HTMLInputElement>(null);
-  const xhrs = useRef(new Map<string, XMLHttpRequest>());
+  const sending = useRef(new Map<string, AbortController>());
   const given = useRef('');
   const [rows, setRows] = useState<Row[]>(() =>
     initial.map((value) => ({
@@ -155,11 +164,26 @@ export function FileUpload({
     );
   }, [uploading, finished, required]);
 
+  // A video is not sent on where nobody sees it: it stops with this box, the page below names it (`StoppedUploads`), and
+  // it goes on when it is asked for again.
+  const router = useRouter();
+  useEffect(() => {
+    if (purpose !== 'lesson-video') return;
+    const all = sending.current;
+    return () => {
+      if (all.size === 0) return;
+      for (const one of all.values()) one.abort(new Error(LEFT));
+      router.refresh();
+    };
+  }, [purpose, router]);
+
   async function start(original: Row) {
     if (!original.file) return;
     let file = original.file;
     const { id } = original;
-    update(id, { state: 'uploading', progress: 0, error: undefined });
+    const stop = new AbortController();
+    sending.current.set(id, stop);
+    update(id, { state: 'uploading', waiting: false, error: undefined });
     try {
       if (frame) {
         file = await toJpeg(file, frame.width, frame.height);
@@ -169,8 +193,12 @@ export function FileUpload({
       const value = await sendFile(
         file,
         { purpose, contextId, durationSec },
-        (progress) => update(id, { progress }),
-        (xhr) => xhrs.current.set(id, xhr),
+        {
+          signal: stop.signal,
+          onProgress: (progress) => update(id, { progress }),
+          onWaiting: (waiting) => update(id, { waiting }),
+          onKey: (key) => update(id, { key }),
+        },
       );
       update(id, { state: 'done', progress: 100, value });
     } catch (error) {
@@ -179,7 +207,7 @@ export function FileUpload({
         error: error instanceof Error ? error.message : 'The upload failed. Try again.',
       });
     } finally {
-      xhrs.current.delete(id);
+      sending.current.delete(id);
     }
   }
 
@@ -195,7 +223,7 @@ export function FileUpload({
         progress: 0,
         state: 'uploading',
       }));
-    if (!multiple) for (const xhr of xhrs.current.values()) xhr.abort();
+    if (!multiple) for (const row of rows) stop(row);
     const title = titles ? input.current?.form?.elements.namedItem(titles) : null;
     if (title instanceof HTMLInputElement && added[0] && title.value === given.current) {
       given.current = lessonTitle(added[0].name);
@@ -205,9 +233,14 @@ export function FileUpload({
     for (const row of added) void start(row);
   }
 
-  function remove(id: string) {
-    xhrs.current.get(id)?.abort();
-    setRows((current) => current.filter((row) => row.id !== id));
+  // For good: the store lets go of what has arrived of a video.
+  function stop({ id, key, state }: Row) {
+    sending.current.get(id)?.abort();
+    if (key && state !== 'done') dropVideo(key);
+  }
+  function remove(row: Row) {
+    stop(row);
+    setRows((current) => current.filter(({ id }) => id !== row.id));
   }
 
   const showPicker = (multiple || rows.length === 0) && (max === undefined || rows.length < max);
@@ -269,7 +302,10 @@ export function FileUpload({
               <p className="text-muted-foreground text-xs">
                 {formatBytes(row.size)}
                 {row.value?.durationSec ? ` · ${formatDuration(row.value.durationSec)}` : ''}
-                {row.state === 'uploading' && ` · Uploading ${row.progress}%`}
+                {row.state === 'uploading' &&
+                  (row.waiting
+                    ? ` · No connection. It goes on by itself from ${row.progress}%.`
+                    : ` · Uploading ${row.progress}%`)}
                 {row.state === 'done' && ' · Uploaded'}
               </p>
             </div>
@@ -284,7 +320,7 @@ export function FileUpload({
               variant="ghost"
               size="icon-sm"
               aria-label={row.state === 'uploading' ? `Cancel uploading ${row.name}` : `Remove ${row.name}`}
-              onClick={() => remove(row.id)}
+              onClick={() => remove(row)}
             >
               <XIcon />
             </Button>

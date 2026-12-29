@@ -20,6 +20,7 @@ import { addEngagement } from '@/lib/data/engagement';
 import { notify } from '@/lib/data/notify';
 import { recountMarks } from '@/lib/data/questions';
 import { getSettings } from '@/lib/data/settings';
+import { dropVideo } from '@/lib/data/uploads';
 import { db, isDuplicateKey } from '@/lib/db';
 import { stepWindow } from '@/lib/domain/attempts';
 import { isPermutation } from '@/lib/domain/order';
@@ -61,7 +62,7 @@ import {
   CreateQuizStep,
 } from '@/lib/schemas/content';
 import { ASSESSMENT_LIMITS, MODE_DEFAULTS } from '@/lib/schemas/assessment';
-import type { UploadedFile } from '@/lib/schemas/uploads';
+import { UploadRef, type UploadedFile } from '@/lib/schemas/uploads';
 
 const MAX_MODULES = 40;
 
@@ -497,6 +498,12 @@ export const createLesson = action({ input: CreateLesson, can: 'member', module:
     await queuePackage({ fileKey: file.key, ladder: stream.ladder });
   }
   updateTag(cacheTags.content(input.offeringId));
+  refresh();
+});
+
+// M22b (VID-12): a video that stopped on its way and is not wanted any more.
+export const removeStopped = action({ input: UploadRef, can: 'member', module: 'courses' }, async ({ key }, viewer) => {
+  await dropVideo(viewer, key);
   refresh();
 });
 

@@ -8,7 +8,13 @@ import { formatBytes } from '@/lib/format';
 import { dropParts, headSize, joinParts, listParts, presignParts, startParts } from '@/lib/integrations/storage';
 import { Upload, type UploadDoc } from '@/lib/models/upload';
 import { limit, tally } from '@/lib/rate-limit';
-import { UPLOAD_PURPOSES, WORKSPACE_DAY_BYTES, type StartVideo, type UploadPurpose } from '@/lib/schemas/uploads';
+import {
+  UPLOAD_PURPOSES,
+  WORKSPACE_DAY_BYTES,
+  type PartsLeft,
+  type StartVideo,
+  type UploadPurpose,
+} from '@/lib/schemas/uploads';
 import { workspaceInScope } from '@/lib/tenancy';
 
 const HOUR_MS = 60 * 60_000;
@@ -39,7 +45,6 @@ export async function fitsToday(size: number): Promise<void> {
 
 // M22b (VID-12): a lesson's video, sent by the browser straight to storage in parts. The store is asked each time what it
 // has, and only its answer counts: a part that was lost is asked for again, and a file is whole when it says so.
-type Sent = { key: string; left: number[] };
 
 const gone = () => new AppError('NOT_FOUND', 'This upload is no longer here. Choose the file again.');
 
@@ -52,7 +57,7 @@ async function partsToCome({ key, size, uploadId }: Pick<UploadDoc, 'key' | 'siz
 }
 
 // The same file from the same person into the same course goes on where it stopped, and is never sent twice.
-export async function startVideo(viewer: Viewer, input: StartVideo): Promise<Sent> {
+export async function startVideo(viewer: Viewer, input: StartVideo): Promise<PartsLeft> {
   const { offeringId, contentType, size, mark } = input;
   acceptFile('lesson-video', input);
   await requireBuilder(viewer, offeringId);
@@ -108,7 +113,7 @@ export async function videoLinks(viewer: Viewer, key: string, parts: readonly nu
   );
 }
 
-export async function finishVideo(viewer: Viewer, key: string): Promise<Sent> {
+export async function finishVideo(viewer: Viewer, key: string): Promise<PartsLeft> {
   const { _id, size, uploadId, wholeAt } = await ownUpload(viewer, key);
   const there = uploadId ? await listParts(key, uploadId) : null;
   if (uploadId && there) {
@@ -125,12 +130,14 @@ export async function dropVideo(viewer: Viewer, key: string): Promise<void> {
   const { _id, uploadId } = await ownUpload(viewer, key);
   if (!uploadId) return;
   await dropParts(key, uploadId);
-  await Upload.deleteOne({ _id, uploadId });
+  // The parts were joined and our own note of that was lost: the file is there, and keeps its record.
+  if ((await headSize(key)) === null) await Upload.deleteOne({ _id, uploadId });
+  else await Upload.updateOne({ _id, uploadId }, { $set: { uploadId: null, wholeAt: new Date() } });
 }
 
 export type StoppedUpload = { key: string; name: string; size: number; until: Date };
 
-// The viewer's videos that are not whole yet, for the Lessons page of the course they were for.
+// The viewer's videos that are not whole yet, for the Lessons page of the course they were for: the newest few.
 export async function listStopped(offeringId: string): Promise<StoppedUpload[]> {
   const viewer = await requireViewer('member');
   await requireBuilder(viewer, offeringId);
@@ -141,7 +148,7 @@ export async function listStopped(offeringId: string): Promise<StoppedUpload[]> 
     { key: 1, fileName: 1, size: 1, startedAt: 1 },
   )
     .sort({ startedAt: -1 })
-    .limit(20)
+    .limit(5)
     .lean();
   return found.map(({ key, fileName: name, size, startedAt }) => {
     return { key, name, size, until: new Date(startedAt.getTime() + WEEK_MS) };

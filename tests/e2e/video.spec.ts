@@ -3,9 +3,10 @@ import { said } from './said';
 import { SCHOOL, signedInPage } from './sign-in';
 
 // M22 (§15.3): how a workspace's videos play, from the setting to the third device. The clip is made up, 13 seconds of a
-// moving test picture and a tone, so that it is cut into three pieces in each of four qualities:
+// moving test picture and a tone, so that it is cut into three pieces in each of four qualities, in the kind of file an
+// iPhone records (M22b):
 //   ffmpeg -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine=frequency=440:sample_rate=48000 -t 13
-//     -c:v libx264 -preset veryfast -crf 44 -pix_fmt yuv420p -c:a aac -b:a 64k -shortest lecture-720p.mp4
+//     -c:v libx264 -preset veryfast -crf 44 -pix_fmt yuv420p -c:a aac -b:a 64k -shortest lecture-720p.mov
 const COURSE = 'DEMO1602 · Programming in C · 2026-ODD · A';
 const STUDENT = 'student10@seed.example.test';
 const LAPTOP = { width: 1366, height: 768 };
@@ -80,7 +81,7 @@ test('a teacher adds a video, and a student plays it in the quality they choose,
   await teacher.getByRole('link', { name: 'Add a video' }).click();
   const add = teacher.getByRole('dialog', { name: 'Add a video' });
   await add.getByLabel('Title').fill(title);
-  await add.locator('input[type=file][accept*="video"]').setInputFiles('tests/e2e/fixtures/lecture-720p.mp4');
+  await add.locator('input[type=file][accept*="video"]').setInputFiles('tests/e2e/fixtures/lecture-720p.mov');
   await expect(add.getByText(/· Uploaded/)).toBeVisible({ timeout: 30_000 });
   await add.getByRole('button', { name: 'Add lesson' }).click();
   await expect(add).toBeHidden();
@@ -152,7 +153,7 @@ test('a teacher adds a video, and a student plays it in the quality they choose,
 
   // Every piece came from the video's own folder of pieces: the file the teacher uploaded was never asked for.
   expect(asked.some((url) => url.includes('.m4s?'))).toBe(true);
-  expect(asked.filter((url) => url.includes('.mp4') && !url.includes('-hls-v1hd/'))).toEqual([]);
+  expect(asked.filter((url) => /\.(mov|mp4)/.test(url) && !url.includes('-hls-v1hd/'))).toEqual([]);
 
   // On a phone: the whole player on the first screen, and the lightest quality first.
   const phone = await browser.newContext({

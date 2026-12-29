@@ -1,13 +1,18 @@
 'use client';
 
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useRouter } from 'next/navigation';
 import { ArrowClockwiseIcon, CaretDownIcon, CheckCircleIcon, UploadSimpleIcon, XIcon } from '@phosphor-icons/react';
-import { createLesson } from '@/app/(app)/courses/[offeringId]/content/actions';
+import { createLesson, removeStopped } from '@/app/(app)/courses/[offeringId]/content/actions';
+import { ActionForm } from '@/components/action-form';
 import { sendFile, videoDuration } from '@/components/file-upload';
+import { dropVideo, keysOnTheWay } from '@/components/send-video';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import type { StoppedUpload } from '@/lib/data/uploads';
 import { lessonTitle } from '@/lib/domain/uploads';
 import { TAB_WORKSPACE } from '@/lib/errors';
+import { formatDate } from '@/lib/format';
 import { UPLOAD_PURPOSES } from '@/lib/schemas/uploads';
 
 // Videos and PDFs that become draft lessons, one for each file, in the order they were given (approved 18 Dec 2026:
@@ -15,26 +20,32 @@ import { UPLOAD_PURPOSES } from '@/lib/schemas/uploads';
 // while the person works elsewhere in the app; one is sent at a time, which keeps their order.
 
 const PURPOSES = ['lesson-video', 'lesson-doc'] as const;
-export const NOT_A_LESSON = 'Only MP4 or WebM videos and PDFs can be lessons.';
+export const NOT_A_LESSON = 'Only MP4, MOV or WebM videos and PDFs can be lessons.';
 export const purposeOf = (file: File) =>
   PURPOSES.find((purpose) => UPLOAD_PURPOSES[purpose].contentTypes.some((type) => type === file.type));
 
 export const LESSON_FILES = PURPOSES.flatMap((purpose) => [...UPLOAD_PURPOSES[purpose].contentTypes]).join(',');
 
-type Upload = {
+type Place = { offeringId: string; moduleId: string };
+type Upload = Place & {
   id: string;
   file: File;
-  offeringId: string;
-  moduleId: string;
   workspace: string | undefined;
   state: 'waiting' | 'sending' | 'saving' | 'added' | 'failed';
   progress: number;
+  // M22b: a video's upload on the server, and whether it waits for a connection.
+  key?: string;
+  offline?: boolean;
   error?: string;
 };
 
 const NONE: Upload[] = [];
 let uploads = NONE;
 let running = false;
+// The one being sent.
+let sending: { id: string; stop: AbortController } | undefined;
+// Videos taken off the list here: the page may have been read before the store let go of them.
+const dropped = new Set<string>();
 const listeners = new Set<() => void>();
 
 function set(next: Upload[]) {
@@ -44,7 +55,15 @@ function set(next: Upload[]) {
 const has = (id: string) => uploads.some((upload) => upload.id === id);
 const patch = (id: string, change: Partial<Upload>) =>
   set(uploads.map((upload) => (upload.id === id ? { ...upload, ...change } : upload)));
-const remove = (id: string) => set(uploads.filter((upload) => upload.id !== id));
+// For good: the store lets go of what has arrived of a video.
+function remove({ id, key }: Upload) {
+  if (sending?.id === id) sending.stop.abort();
+  if (key) {
+    dropVideo(key);
+    dropped.add(key);
+  }
+  set(uploads.filter((upload) => upload.id !== id));
+}
 const clear = (offeringId: string) => set(uploads.filter((upload) => upload.offeringId !== offeringId));
 
 function subscribe(tell: () => void) {
@@ -54,7 +73,7 @@ function subscribe(tell: () => void) {
 
 const stay = (event: BeforeUnloadEvent) => event.preventDefault();
 
-export function addLessons(files: Iterable<File>, to: { offeringId: string; moduleId: string }) {
+export function addLessons(files: Iterable<File>, to: Place) {
   const workspace = document.querySelector<HTMLElement>('[data-ws]')?.dataset.ws;
   set([
     ...uploads,
@@ -87,16 +106,18 @@ const waiting = () => uploads.find((upload) => upload.state === 'waiting');
 async function make({ id, file, offeringId, moduleId, workspace }: Upload) {
   const purpose = purposeOf(file);
   if (!purpose) return;
-  patch(id, { state: 'sending', progress: 0, error: undefined });
-  let request: XMLHttpRequest | undefined;
+  const stop = new AbortController();
+  sending = { id, stop };
+  patch(id, { state: 'sending', offline: false, error: undefined });
   try {
     const sent = await sendFile(
       file,
       { purpose, contextId: offeringId, durationSec: await videoDuration(file) },
-      // Taken off the list: the rest of the file is not sent.
-      (progress) => (has(id) ? patch(id, { progress }) : request?.abort()),
-      (xhr) => {
-        request = xhr;
+      {
+        signal: stop.signal,
+        onProgress: (progress) => patch(id, { progress }),
+        onWaiting: (offline) => patch(id, { offline }),
+        onKey: (key) => patch(id, { key }),
       },
     );
     if (!has(id)) return;
@@ -109,7 +130,13 @@ async function make({ id, file, offeringId, moduleId, workspace }: Upload) {
     body.set('title', lessonTitle(file.name));
     body.append(`${kind}[]`, JSON.stringify(sent));
     if (workspace) body.set(TAB_WORKSPACE, workspace);
-    const made = await createLesson(body);
+    // A tab opened before a deploy can no longer call an action, and a video may take hours to arrive.
+    const made = await createLesson(body).catch(() => null);
+    if (!made) {
+      throw new Error(
+        'The file arrived, but the lesson could not be added. Press Retry, or reload the page and choose the file again.',
+      );
+    }
     if (!made.ok) throw new Error(made.message);
     patch(id, { state: 'added' });
   } catch (error) {
@@ -131,6 +158,8 @@ export function LessonUploads({ offeringId }: { offeringId: string }) {
   const failed = mine.filter((upload) => upload.state === 'failed').length;
   const busy = added + failed < mine.length;
   const finished = mine.length > 0 && added === mine.length;
+  const offline = mine.some((upload) => upload.state === 'sending' && upload.offline);
+  const router = useRouter();
   useEffect(() => {
     if (!finished) return;
     const timer = setTimeout(() => clear(offeringId), 8000);
@@ -146,12 +175,16 @@ export function LessonUploads({ offeringId }: { offeringId: string }) {
         <summary className="focus-visible:ring-ring/50 flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl py-2 pr-2 pl-4 outline-none focus-visible:ring-[3px]">
           <span className="grid min-w-0 flex-1">
             <span role="status" className="text-sm font-semibold">
-              {busy ? `Adding ${plural(mine.length)}, ${added} done` : `${plural(added)} added`}
+              {offline
+                ? 'No connection'
+                : busy
+                  ? `Adding ${plural(mine.length)}, ${added} done`
+                  : `${plural(added)} added`}
               {failed > 0 && `, ${failed} not added`}
             </span>
             <span className="text-muted-foreground text-xs">
               {busy
-                ? 'Keep this tab open until they are done.'
+                ? `${offline ? 'It goes on by itself. ' : ''}Keep this tab open until they are done.`
                 : added > 0
                   ? 'Drafts: students see them once you publish.'
                   : 'See below what went wrong.'}
@@ -167,6 +200,8 @@ export function LessonUploads({ offeringId }: { offeringId: string }) {
               onClick={(event) => {
                 event.preventDefault();
                 clear(offeringId);
+                // What arrived of a video that failed is named on Lessons from now on.
+                if (failed > 0) router.refresh();
               }}
             >
               <XIcon />
@@ -205,7 +240,7 @@ export function LessonUploads({ offeringId }: { offeringId: string }) {
                     variant="ghost"
                     size="icon-sm"
                     aria-label={`${upload.state === 'failed' ? 'Remove' : 'Cancel'} ${upload.file.name}`}
-                    onClick={() => remove(upload.id)}
+                    onClick={() => remove(upload)}
                   >
                     <XIcon />
                   </Button>
@@ -227,16 +262,81 @@ export function LessonUploads({ offeringId }: { offeringId: string }) {
   );
 }
 
+// Each file chosen becomes a lesson of the module that is open.
+function LessonPicker({ ref, to }: { ref: RefObject<HTMLInputElement | null>; to: Place }) {
+  return (
+    <input
+      ref={ref}
+      type="file"
+      accept={LESSON_FILES}
+      multiple
+      hidden
+      onChange={(event) => {
+        if (event.target.files?.length) addLessons(event.target.files, to);
+        event.target.value = '';
+      }}
+    />
+  );
+}
+
+// M22b (VID-12): the viewer's videos that stopped on their way, on Lessons: with the tab they were sent from, or for good.
+export function StoppedUploads({ offeringId, moduleId, stopped }: Place & { stopped: StoppedUpload[] }) {
+  const input = useRef<HTMLInputElement>(null);
+  const here = useSyncExternalStore(
+    subscribe,
+    () => uploads,
+    () => NONE,
+  );
+  // What another tab is sending has not stopped: nothing is named before that is known. Asked once what stops at this
+  // moment, as with a modal that closes, has let go of its lock.
+  const [onTheWay, setOnTheWay] = useState<Awaited<ReturnType<typeof keysOnTheWay>>>();
+  useEffect(() => {
+    const timer = setTimeout(() => void keysOnTheWay().then(setOnTheWay));
+    return () => clearTimeout(timer);
+  }, [stopped]);
+  const left = stopped.filter(
+    ({ key }) => onTheWay && !onTheWay.has(key) && !dropped.has(key) && !here.some((upload) => upload.key === key),
+  );
+  if (left.length === 0) return null;
+  return (
+    <section aria-label="Videos not here completely" className="surface px-4 sm:px-5">
+      <LessonPicker ref={input} to={{ offeringId, moduleId }} />
+      <ul className="divide-y">
+        {left.map(({ key, name, until }) => (
+          <li key={key} className="flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5">
+            <span className="grid min-w-0 flex-1 basis-60 gap-0.5">
+              <span className="text-[0.9375rem] font-medium break-words">{name} is not here completely</span>
+              <span className="text-muted-foreground text-[0.8125rem] text-pretty">
+                Choose the file again and it goes on from where it stopped. What has arrived is kept until{' '}
+                {formatDate(until)}.
+              </span>
+            </span>
+            <span className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => input.current?.click()}>
+                <UploadSimpleIcon /> Choose the file
+              </Button>
+              <ActionForm
+                action={removeStopped}
+                submitLabel="Remove"
+                submitVariant="outline"
+                submitSize="sm"
+                confirm={{
+                  title: `Remove “${name}”?`,
+                  message: 'What has arrived of it is deleted. The file on your device stays as it is.',
+                }}
+              >
+                <input type="hidden" name="key" value={key} />
+              </ActionForm>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 // Files dropped anywhere on the Lessons page, or several chosen at once, into the module that is open.
-export function LessonDrop({
-  offeringId,
-  moduleId,
-  moduleTitle,
-}: {
-  offeringId: string;
-  moduleId: string;
-  moduleTitle: string;
-}) {
+export function LessonDrop({ offeringId, moduleId, moduleTitle }: Place & { moduleTitle: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const add = useEffectEvent((files: FileList) => addLessons(files, { offeringId, moduleId }));
@@ -282,17 +382,7 @@ export function LessonDrop({
         </button>
         <span className="hidden pointer-coarse:inline"> at once</span>: each file becomes a lesson.
       </p>
-      <input
-        ref={input}
-        type="file"
-        accept={LESSON_FILES}
-        multiple
-        hidden
-        onChange={(event) => {
-          if (event.target.files?.length) addLessons(event.target.files, { offeringId, moduleId });
-          event.target.value = '';
-        }}
-      />
+      <LessonPicker ref={input} to={{ offeringId, moduleId }} />
       {over && (
         <div className="bg-background/80 pointer-events-none fixed inset-0 z-50 grid place-items-center p-6 backdrop-blur-xs">
           <p className="bg-card ring-brand shadow-elevated flex items-center gap-3 rounded-2xl px-6 py-5 text-base font-semibold ring-2">

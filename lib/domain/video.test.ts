@@ -61,7 +61,10 @@ describe('the qualities', () => {
 });
 
 describe('packageArgs', () => {
-  const wide = { input: '/t/original', dir: '/t/hls', rungs: [240, 360, 480, 720], portrait: false, audio: true };
+  const wide = {
+    ...{ input: '/t/original', dir: '/t/hls', rungs: [240, 360, 480, 720] },
+    ...{ portrait: false, audio: true, hdr: false },
+  };
 
   it('makes every quality in one pass', () => {
     expect(packageArgs(wide).join(' ')).toBe(
@@ -95,6 +98,13 @@ describe('packageArgs', () => {
     expect(args).toContain('v:0,name:240p v:1,name:360p');
   });
 
+  it("changes a phone's HDR colours once, after the largest scale, for every quality below it", () => {
+    const args = packageArgs({ ...wide, rungs: [240, 360], hdr: true });
+    expect(args).toContain(
+      "[0:v]fps=fps='min(source_fps,30)',scale=-2:360,zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:param=0.7:peak=5:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,split=2[v1][n0];[n0]scale=-2:240[v0]",
+    );
+  });
+
   it('does not split for one quality', () => {
     const args = packageArgs({ ...wide, rungs: [180] });
     expect(args).toContain("[0:v]fps=fps='min(source_fps,30)',scale=-2:180[v0]");
@@ -103,23 +113,38 @@ describe('packageArgs', () => {
 });
 
 describe('parseProbe', () => {
-  const video = (size: string) =>
-    `  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(progressive), ${size} [SAR 1:1 DAR 16:9], 5652 kb/s, 30 fps, 30 tbr, 15360 tbn (default)`;
+  const video = (size: string, colours = 'yuv420p(progressive)') =>
+    `  Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), ${colours}, ${size} [SAR 1:1 DAR 16:9], 5652 kb/s, 30 fps, 30 tbr, 15360 tbn (default)`;
   const audio = '  Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 48000 Hz, mono, fltp, 69 kb/s (default)';
   const shown = (size: string) =>
     `[Parsed_showinfo_0 @ 0x106404b20] n:   0 pts:      0 pts_time:0       duration:    512 duration_time:0.0333333 pos:   630124 fmt:yuv420p sar:1/1 s:${size} i:P iskey:0 type:P checksum:19B756DD plane_checksum:[C40B3119 E410B57F AED77036] mean:[126 127 126] stdev:[55.9 79.4 83.8]`;
 
   it.each([
-    ['a lecture', [video('1920x1080'), audio, shown('1920x1080')], { width: 1920, height: 1080, audio: true }],
+    [
+      'a lecture',
+      [video('1920x1080'), audio, shown('1920x1080')],
+      { width: 1920, height: 1080, audio: true, hdr: false },
+    ],
     [
       'a phone held upright',
       [video('1920x1080'), audio, shown('1080x1920')],
-      { width: 1080, height: 1920, audio: true },
+      { width: 1080, height: 1920, audio: true, hdr: false },
     ],
-    ['a silent clip', [video('1280x720'), shown('1280x720')], { width: 1280, height: 720, audio: false }],
+    ['a silent clip', [video('1280x720'), shown('1280x720')], { width: 1280, height: 720, audio: false, hdr: false }],
     ['no picture', [audio], null],
   ])('%s', (_, lines, expected) => {
     expect(parseProbe(lines.join('\n'))).toEqual(expected);
+  });
+
+  it.each([
+    ['yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67)', true],
+    ['yuv420p10le(tv, bt2020nc/bt2020/smpte2084, progressive)', true],
+    ['yuv420p10le(bt2020nc/smpte432/smpte2084)', true],
+    ['yuv420p(tv, bt709, progressive)', false],
+    ['yuv420p10le(tv, bt2020nc/bt2020/bt2020-10)', false],
+    ['yuv420p10le(tv, unknown/unknown/arib-std-b67)', false],
+  ])('%s is HDR we can convert: %s', (colours, hdr) => {
+    expect(parseProbe([video('1920x1080', colours), shown('1920x1080')].join('\n'))?.hdr).toBe(hdr);
   });
 });
 

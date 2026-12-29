@@ -40,7 +40,7 @@ import { FileUpload } from '@/components/file-upload';
 import { Choice } from '@/components/choice';
 import { FormDialog } from '@/components/form-dialog';
 import { LessonThumb } from '@/components/lesson-thumb';
-import { LessonDrop } from '@/components/lesson-uploads';
+import { LessonDrop, StoppedUploads } from '@/components/lesson-uploads';
 import { LinkSpinner } from '@/components/link-spinner';
 import { MoreOptions } from '@/components/more-options';
 import { PageIcon, type PageIconName } from '@/components/page-icon';
@@ -67,6 +67,7 @@ import {
   type LearnerProgress,
   type LessonActivity,
 } from '@/lib/data/content';
+import { listStopped, type StoppedUpload } from '@/lib/data/uploads';
 import { cn } from '@/lib/cn';
 import { assessmentPath } from '@/lib/domain/test-links';
 import { formatDuration } from '@/lib/format';
@@ -114,15 +115,17 @@ async function ContentView({
   const viewer = await requireViewer('member');
   const selected =
     search.module === CLOSED ? undefined : (content.modules.find((m) => m.id === search.module) ?? content.modules[0]);
-  const [activity, sources] = await Promise.all([
+  const [activity, sources, stopped] = await Promise.all([
     getLessonActivity(offeringId, selected?.lessons.map((l) => l.id) ?? []),
     // M23 (INS-02): the batches this one may take its lessons from; whoever only builds lessons reads no other.
     content.canTeach && content.access !== 'build' && viewerHas(viewer, 'batches') ? listCopySources(offeringId) : [],
+    content.canTeach ? listStopped(offeringId) : [],
   ]);
   return (
     <Build
       content={content}
       sources={sources}
+      stopped={stopped}
       selected={selected}
       activity={activity}
       open={search.new}
@@ -165,6 +168,7 @@ const placeOf = (lesson: ContentLesson, { offeringId, access, canTeach }: Conten
 function Build({
   content,
   sources,
+  stopped,
   selected,
   activity,
   open,
@@ -173,6 +177,7 @@ function Build({
 }: {
   content: Content;
   sources: CopySource[];
+  stopped: StoppedUpload[];
   selected: ContentModule | undefined;
   activity: Map<string, LessonActivity>;
   open: string | undefined;
@@ -258,6 +263,7 @@ function Build({
         )}
       </div>
 
+      {canTeach && target && <StoppedUploads offeringId={offeringId} moduleId={target.id} stopped={stopped} />}
       {bare && (
         <section className="surface flex flex-wrap items-center gap-x-5 gap-y-4 p-5 sm:p-6">
           <PageIcon name="lessons" className="size-12" />
