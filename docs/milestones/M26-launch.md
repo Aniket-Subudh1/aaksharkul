@@ -159,9 +159,9 @@ One commit each, in this order. The tasks of §14 stay for part 2, less what is 
 | # | Task | Takes from §14 | Gate A |
 |---|---|---|---|
 | P0 | This section and the documents that name the milestone | — | — |
-| P1 | The database copied every six hours into a bucket that is locked for 28 days, and restored and counted every Sunday | T11 | A5 |
+| P1 | **Waits for the first real customer.** The database copied every six hours into a bucket that is locked for 28 days, and restored and counted every Sunday | T11 | A5 |
 | P2 | Packages with known faults replaced | — | A13 |
-| P3 | A file a teacher deletes is kept 30 days under `trash/`, and then removed by a rule of the bucket. No collection and no sweep: this replaces §5's `trashedobjects` and §8.4's `trashObjects` and `emptyTrash`. What must be gone at once (exam photos), or can be made again (a video's pieces), is still deleted | T4 | — |
+| P3 | **Waits with P1.** A file a teacher deletes is kept 30 days under `trash/`, and then removed by a rule of the bucket. No collection and no sweep: this replaces §5's `trashedobjects` and §8.4's `trashObjects` and `emptyTrash`. What must be gone at once (exam photos), or can be made again (a video's pieces), is still deleted | T4 | — |
 | P4 | One address that says what is wrong, for a monitor outside, and the same on the console's Health page | T8, T9 | A6 |
 | P5 | Every handler under `app/api` has its two-workspace case | T13 | A7 |
 | P6 | The checkout asks whoever pays to say that they are 18 or older | — | — |
@@ -171,7 +171,9 @@ One commit each, in this order. The tasks of §14 stay for part 2, less what is 
 | P10 | The load the live server holds, measured in one night on a database of its own | T14, T19 | A8, A14 |
 | P11 | Gate A walked with the owner | T16 | all |
 
-**What raises an alert (P4).** A queue without a worker, or standing still for 10 minutes with work waiting; more than 20 failed jobs in an hour; more than 1 in 100 requests failed over 5 minutes; the newest copy older than 13 hours, or the newest restore check older than 8 days; an order that waits for a person for over an hour; a complaint within 6 hours of its deadline; a disk over 85 % full.
+**Why P1 and P3 wait.** The owner, asked on 29 Dec 2026 to switch the copies on: "no need of backup everything in the website is just demo and dummy data". The scripts and the timers are ready (`infra/README.md`, "The database's copies"); a kept file is of use only beside a copy that names it. Both come before the first real customer, and Gate A asks for them.
+
+**What raises an alert (P4).** A queue without a worker, or standing still for 10 minutes with work waiting; more than 20 failed jobs in an hour; more than 1 in 100 requests failed over 5 minutes; an order that waits for a person for over an hour; a complaint within 6 hours of its deadline; a disk over 85 % full. With P1: the newest copy older than 13 hours, or the newest restore check older than 8 days.
 
 **Left for later, and why.** A ceiling on a workspace's changes, fair queues, a sender record for each workspace, the cost of a workspace and a second server matter once several busy schools share the platform. A code to sign in already goes before every other mail (`CODE_FIRST`).
 

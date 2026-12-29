@@ -5224,6 +5224,6 @@ Part 1 of the launch, on the plan the owner approved that day.
 
 **Assumptions** — None.
 
-**Open questions** — Q-P7 and Q-P9 are settled. None new.
+**Open questions** — Q-P7 and Q-P9 are settled. The owner was asked to switch the database's copies on, and said no: the live site holds only demo data. P1 and P3 wait for the first real customer (M26 §3.4).
 
 **Verification** — Read on the servers and in the code on 29 Dec 2026: no settings for the copies on the main server, and no copy ever made of the live database; `npm audit --omit=dev` names 3 critical and 14 high faults; mail leaves from an address that is not on `aaksharkul.com`. No code changed.
