@@ -5487,3 +5487,21 @@ The owner approved the plan for our own layer on R2 on 29 Dec 2026 (D37). Everyt
 - Found by reading and looking, and put right before this commit: a second tab called a video that was on its way "not here completely"; a window closed in the middle said nothing until the page was read again; a file that was joined while our own note of it was lost would have kept its bytes and lost its record.
 - The colours: patches of known light, as an iPhone (HLG) and a Samsung (PQ) record them, through the new filter: the same results for both, and byte for byte the same on the laptop's ffmpeg 6.0 and the server's 7.0.2 (one picture piped through it, nothing written there). The figures are in M22 §10.1.
 - Types and lint clean for the files above.
+
+### 2026-12-30 · M20b, a series' timetable on a phone · Claude Code
+
+**Created** — Nothing new.
+
+**Changed** — `app/(app)/tests/series/[seriesId]/page.tsx` (where a test's status and menu have no room beside its dates, they go below them, as in the list of live classes), `scripts/seed.ts` (the first test of the seeded series was on a Wednesday, whatever day it is today).
+
+**Not done** — Nothing left out.
+
+**Assumptions** — None.
+
+**Open questions** — None.
+
+**Verification**
+
+- `ux.spec.ts` found it late on 29 Dec 2026: on a phone, the page of a series moved 11 px sideways (UX-24). "Wednesday" has no room beside "Results published", and the seed's dates follow the day of the run, so the walk had not met one before.
+- With the seed alone changed, the old row moves 12 px sideways on any day. The new one: 0 px at 360, 834, 1024 and 1366 px, for a teacher and for a student; looked at in both views.
+- Browser: `tests-only` 5, `store` 13 (it sells the series), `ux` for a teacher and a student where there are only tests → all pass. Types and lint clean.

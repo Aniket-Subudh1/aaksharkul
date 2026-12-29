@@ -21,6 +21,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { WhoTakesDialog } from '@/components/who-takes-dialog';
 import { requireViewer } from '@/lib/auth/session';
+import { cn } from '@/lib/cn';
 import { listGroups } from '@/lib/data/groups';
 import {
   getSeries,
@@ -607,9 +608,9 @@ function TestRow({ s, test }: { s: SeriesPage; test: SeriesTest }) {
         ? 'past'
         : 'plan';
   return (
-    <li className={row}>
+    <li className={cn(row, 'flex-wrap gap-y-2')}>
       <DateTile date={test.opensAt} tone={tone} withMonth />
-      <span className="grid min-w-0 flex-1">
+      <span className="grid min-w-40 flex-1">
         <Link
           href={manage ? `/tests/${test.id}/edit` : `/tests/${test.id}`}
           className="truncate font-medium hover:underline"
@@ -622,7 +623,7 @@ function TestRow({ s, test }: { s: SeriesPage; test: SeriesTest }) {
         </span>
       </span>
       {manage ? (
-        <>
+        <span className="flex items-center gap-3.5">
           <Badge variant={statusTone(test.state)}>{STATE_LABEL[test.state]}</Badge>
           <RowMenu
             label={test.title}
@@ -641,7 +642,7 @@ function TestRow({ s, test }: { s: SeriesPage; test: SeriesTest }) {
               },
             ]}
           />
-        </>
+        </span>
       ) : test.state === 'results' ? (
         <span className="font-semibold whitespace-nowrap tabular-nums">
           {test.mark === null ? (

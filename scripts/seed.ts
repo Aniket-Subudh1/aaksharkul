@@ -41,6 +41,7 @@ import { Membership } from '@/lib/models/membership';
 import { Role } from '@/lib/models/role';
 import { Workspace } from '@/lib/models/workspace';
 import { presetsOf } from '@/lib/domain/permissions';
+import { istDateToDate, istDayKey, istWeekStart } from '@/lib/domain/time';
 import { Password } from '@/lib/schemas/auth';
 import { BRAND } from '@/lib/schemas/common';
 import { KIND_MODULES } from '@/lib/schemas/modules';
@@ -1023,13 +1024,14 @@ await withWorkspace(String(mocks._id), async () => {
     };
   };
   const tests = [];
-  for (const [n, opensIn, openFor, status] of [
-    [1, -14 * DAY, 3 * 3_600_000, 'results_published'],
-    [2, -DAY, 7 * DAY, 'published'],
-    [3, 7 * DAY, 3 * 3_600_000, 'published'],
+  // The first was on a Wednesday, whatever day it is today: the longest day beside the longest status, for a phone's walk.
+  const wednesday = istDateToDate(istWeekStart(istDayKey(new Date()))).getTime() - 12 * DAY + 10 * 3_600_000;
+  for (const [n, opensAt, openFor, status] of [
+    [1, new Date(wednesday), 3 * 3_600_000, 'results_published'],
+    [2, new Date(Date.now() - DAY), 7 * DAY, 'published'],
+    [3, new Date(Date.now() + 7 * DAY), 3 * 3_600_000, 'published'],
   ] as const) {
     const title = `Mock Test ${n}`;
-    const opensAt = new Date(Date.now() + opensIn);
     tests.push(
       found(
         await upsert(
