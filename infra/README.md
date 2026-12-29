@@ -174,8 +174,8 @@ December 2026 was $14.80 for six file operations and one day of a cache:
 
 - **R2, Infrequent Access:** $9.00 a started million of writes and $0.90 of reads, with nothing included. Not used
   (01 D36): nothing sets a storage class, and no lifecycle rule may move objects there, as that is a charged write too.
-- **Cache Reserve:** $4.50 a started million of writes. Off for every site: the dashboard's Caching → Cache Reserve, which
-  no token here can read.
+- **Cache Reserve:** $4.50 a started million of writes. Keep it off for every site, by hand in the dashboard (Caching →
+  Cache Reserve): no token here can read or change it.
 - **R2, ordinary storage:** each month 10 GB, 1 million writes and 10 million reads are included; then $0.0185 a started
   GB, $4.50 and $0.36 a started million. Deleting is free.
 
