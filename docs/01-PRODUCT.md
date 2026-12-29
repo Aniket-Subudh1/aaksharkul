@@ -71,6 +71,7 @@ Taken by the owner on 16 Dec 2026 (D18 to D30: 17 Dec; D31: 19 Dec; D32: 27 Dec;
 | D32 | How do the app's pages reach a visitor? | "everything loads so slow"; of three ways shown with their measurements he chose "Go direct now" (27 Dec 2026) | Straight to our server. Behind Cloudflare's free plan a click from his Airtel line went through France and took about 0.5 s; straight to the server in Mumbai it takes 0.06 s. Cloudflare stays where it earns its place: the tests' edge service, on an address of its own, and R2. The shield in front of the app, and a test started while our server is down, are given up knowingly. This replaces EDG-01 and sets EDG-02's CDN aside until traffic asks for it |
 | D33 | How does a lesson's video reach a student, and who chooses its limits? | The plan of M22, approved on 28 Dec 2026; "Workspace owner, free" and "2 devices" of the choices shown | Straight from R2's own address, by links that expire. From his Airtel line that address answers from Kolkata in 7 ms, and an address of ours at Cloudflare from Marseille in 164 ms, so D29's caching of video at the edge waits until R2's reads cost about $1,000 a month. 720p is off until a workspace's Owner or Admin turns it on, free for now. Two devices play at once unless the workspace says otherwise, from 1 to 5. Lesson progress is saved by our server a quarter as often, not by the edge service |
 | D34 | What does the institute milestone hold, and what do its schools pay? | Three choices shown on 28 Dec 2026; he took the recommended one each time: "Later, on its own", "Keep 100, you raise it", "Sell one batch at a time" | Very large live classes (INS-04) leave M23 for a step of their own, M23b, begun when a school wants to pay for live classes; until then a batch in a workspace with live classes holds 1,000. The 100 students added by hand for free (D22) hold for institutes too, and the superadmin raises the number for one workspace. A course page sells one batch at a time and moves to another in one click; a buyer does not choose a batch |
+| D35 | What comes after institutes, and how is the platform opened for selling? | Three choices shown on 29 Dec 2026; he took the recommended one each time: "Get ready to sell", "A parent buys for them", "On the live server, one night" | M26 is built in two parts, and its first part before M24: what must stand before the first paid sale (copies of the database, alerts, known faults closed, mail from our own domain, the load the server holds). Until its second part, which the law wants by 13 May 2027, whoever pays says they are 18 or older, and a parent buys for a child through the gift that exists (STO-22). The load is measured on the live server, before there are customers, on a database of its own |
 
 ## 4. Who it is for, and what the research says each needs
 
@@ -382,7 +383,7 @@ Nothing here is built without the owner's approval recorded in `PROGRESS.md`.
 
 ## 11. Roadmap
 
-Built in this order (D11). Each milestone has its own file in `milestones/`.
+Built in this order (D11), but for M26, whose first part comes before M24 (D35). Each milestone has its own file in `milestones/`.
 
 | # | Milestone | What exists at the end |
 |---|---|---|
@@ -399,7 +400,7 @@ Built in this order (D11). Each milestone has its own file in `milestones/`.
 | M23b | **Large live classes** | A class for thousands, broadcast as video; begun when a school wants to pay for live classes (D34) |
 | M24 | **University pack** | Structure, internal marks and outcomes as modules with a short setup; programme outcomes configurable (11 by default); 80/20 attainment; the attendance rule as a setting; the APAAR id; exports that assume no format |
 | M25 | **Own domain and site builder** | The paid add-on: the workspace's own domain, template pages published to R2, our name removed |
-| M26 | **Hardening and launch** | Load and isolation proved on the real servers; backups and monitoring; DPDP duties in place before 13 May 2027; support and payout commitments published |
+| M26 | **Hardening and launch** | Part 1, ready to sell: load and isolation proved, copies of the database and alerts, mail that stops when it bounces. Part 2: DPDP duties in place before 13 May 2027; support and payout commitments published |
 
 ## 12. Requirement register
 

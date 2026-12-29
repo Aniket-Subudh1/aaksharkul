@@ -36,7 +36,7 @@ Write it to help the person who walks the checklist, not to look complete.
 | M23b Large live classes | Not started | Begun when a school wants to pay for live classes (D34) |
 | M24 University pack | Not started | |
 | M25 Own domain and site builder | Not started | |
-| M26 Hardening and launch | Not started | Hosting and the database settled 17 Dec 2026 (its Q1, Q2) |
+| M26 Hardening and launch | In progress: part 1 | Split in two by the owner on 29 Dec 2026 (D35). Part 1, ready to sell (M26 §3.4, P0 to P11), comes before M24. Hosting and the database settled 17 Dec 2026 (its Q1, Q2) |
 
 ## 3. Open questions
 
@@ -50,9 +50,9 @@ Write it to help the person who walks the checklist, not to look complete.
 | Q-P4 | The platform's own domain, for links, e-mail and every workspace's address (`<name>.<domain>`, free since D18) | @owner | Buy it now: it is the one cost of free addresses, and Cloudflare's free certificate covers its first level only. `lms.devsomeware.com` would put addresses one level too deep (M19 Q12) | Students signing in anywhere but a development machine (M19 T7b); M21 |
 | Q-P5 | How a workspace that sells nothing pays, and the monthly price per student above the 100 added by hand that are free (D22) | @owner | The limit of 100 stays, for institutes too, and the superadmin raises it for one workspace (D34, 28 Dec 2026). The price is still to be decided; until then nobody pays | M21's "Write to us", M24 pricing |
 | Q-P6 | Does a university or institute that sells through the platform lose a GST exemption it would have as the seller? (research report, left open) | @owner | Ask the accountant with Q-P1 | selling by universities |
-| Q-P7 | Open to teachers after M22 (video protected), before M23–M26? | @owner | Yes, after M26's "before the first paid sale" gate | launch |
+| Q-P7 | Open to teachers after M22 (video protected), before M23–M26? | @owner | Settled 29 Dec 2026: after M26's part 1, before M24 (D35) | — |
 | Q-P8 | The price of the own-domain add-on (own domain, site builder, our name removed, mail from their domain); the address itself is free (D18) | @owner | Rs 2,999 a year + GST (M25 Q1) | M25 |
-| Q-P9 | Ask a learner's age (and a parent's consent under 18) from the first paid sale, rather than in M26? The research report advises it; the DPDP duties start 13 May 2027 | @owner | Yes: build M26's age step before the first paid sale | M21 launch |
+| Q-P9 | Ask a learner's age (and a parent's consent under 18) from the first paid sale, rather than in M26? The research report advises it; the DPDP duties start 13 May 2027 | @owner | Settled 29 Dec 2026: whoever pays says they are 18 or older, and a parent buys for a child (M26 P6). The rest with M26's part 2 (D35) | — |
 | Q-P10 | Behind Cloudflare a client can forge the address the rate limits key on: `lib/rate-limit.ts` takes the first `X-Forwarded-For` entry, which Cloudflare appends to. Fix before production traffic goes through Cloudflare? | @dev | Yes: the origin proxy sets the address from `CF-Connecting-IP` and accepts only Cloudflare. For the main site's host in M19b T8 (EDG-01); for addresses when they are behind Cloudflare (M26) Since 25 Dec 2026 the address comes from `CF-Connecting-IP`, believed from Cloudflare alone, for the main site and the addresses; since 26 Dec 2026 the main server accepts only Cloudflare | production behind Cloudflare |
 | Q-P11 | What a workspace pays for live classes and meetings, now a paid extra (D27) | @owner | A price for each participant-hour above the measured cost (the research has about $0.004 at 360p); decide before M23b. Until then the superadmin turns `live` on by hand | charging for live; M23b |
 | Q-P12 | Who turns 720p on for a workspace (D30), and is it paid? | @owner | Settled 28 Dec 2026: the workspace's Owner or Admin, in Settings; free for now (D33) | — |
@@ -5213,3 +5213,17 @@ No money back in the middle of a paid test, on the owner's word ("yes fix the re
 - `deployed a8a8538` on the main server, and the live-class server runs it: workers and web processes active, no restart and no error since they started.
 - The main server asked the live service who had begun a made-up test, taking nobody out: answered `{"begun":[]}` in 0.4 to 0.9 s, three times. The request waits 3 s.
 - From outside: `/api/health` is `"ok":true`; both sign-in pages and their files answer; a stranger is sent to sign in, and gets 403 from the service.
+
+### 2026-12-29 · M26/P0 · Claude Code
+
+Part 1 of the launch, on the plan the owner approved that day.
+
+**Changed** — `docs/01-PRODUCT.md` (D35, the map), `docs/00-START-HERE.md`, `docs/milestones/M26-launch.md` (what changed since it was written; §3.4, the tasks of part 1), `docs/02-ARCHITECTURE.md` (§15.4), this file (§2, §3).
+
+**Not done** — The parts of the milestone's §5 to §17 that part 1 replaces are corrected by the task that builds them; §3.4 wins until then.
+
+**Assumptions** — None.
+
+**Open questions** — Q-P7 and Q-P9 are settled. None new.
+
+**Verification** — Read on the servers and in the code on 29 Dec 2026: no settings for the copies on the main server, and no copy ever made of the live database; `npm audit --omit=dev` names 3 critical and 14 high faults; mail leaves from an address that is not on `aaksharkul.com`. No code changed.

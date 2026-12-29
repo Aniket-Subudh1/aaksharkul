@@ -640,7 +640,7 @@ MongoDB stays on Atlas (D26). A plan is left when a limit is near, not before.
 | 3 | Before the store takes money or a university locks marks; or Flex at 70 % of either limit | M10, then M20, with restore to any minute | $57–146, plus backup and traffic |
 | 4 | When M30 is needed, about 100,000 learners (estimate) | Decided then: stay, or a database of our own. First, closed terms move to R2 | $394 and up (US prices) |
 
-Prices are MongoDB's of 29 Sep 2026; India's were not found. Dedicated plans charge $0.09–0.16 for each GB sent to a server outside the same cloud. A page pulls 3 to 14 KB from the database; compressing it saves about a quarter and costs 15 to 35 % more processor time a page (measured in M19b T1), so it is off, and the lever is fewer and leaner reads.
+On 29 Dec 2026 the live database was on step 1, with 0.1 MB of data. Prices are MongoDB's of 29 Sep 2026; India's were not found. Dedicated plans charge $0.09–0.16 for each GB sent to a server outside the same cloud. A page pulls 3 to 14 KB from the database; compressing it saves about a quarter and costs 15 to 35 % more processor time a page (measured in M19b T1), so it is off, and the lever is fewer and leaner reads.
 
 Atlas counts operations. A page made 16 to 36 of them, 23 on average (measured in M19b T0); after T1's cuts 10 to 29, 17 on average. Seven are shared by every page (the account, the workspace, the membership and its roles; the menu's three). At the research's peak of 460 pages a second for a million learners, Free's 100 a second is about 13,000 learners and Flex's 500 about 64,000 at 17 a page; at 12 a page, Flex is about 90,000. Any burst past the limit waits.
 

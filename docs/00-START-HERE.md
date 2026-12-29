@@ -36,7 +36,7 @@ Built in this order (01 §11, decision D11). Each depends on the ones before it.
 | M23b | `milestones/M23b-broadcast.md` | A live class for thousands, broadcast as video. Independent of M24 and later; begun when a school wants to pay for live classes (D34) | Not started |
 | M24 | `milestones/M24-university.md` | Structure, internal marks and outcomes as modules with a short setup; 11 POs; 80/20 attainment; the attendance rule as a setting; APAAR; exports | Not started |
 | M25 | `milestones/M25-sites.md` | The paid add-on: the workspace's own domain, the site builder publishing to R2, our name removed | Not started |
-| M26 | `milestones/M26-launch.md` | Isolation and load on the real servers; backups and monitoring; DPDP duties before 13 May 2027; the UX audit; published commitments | Not started |
+| M26 | `milestones/M26-launch.md` | Isolation and load on the real servers; backups and monitoring; DPDP duties before 13 May 2027; the UX audit; published commitments. In two parts, the first (its §3.4) before M24 (D35) | In progress: part 1 started 29 Dec 2026 |
 
 Status words, used here and in `PROGRESS.md`: **Not started** · **In progress** (with the tasks done) · **Done** (every task committed and the validation checklist walked by a person) · **Blocked** (by the open question named).
 

@@ -16,6 +16,8 @@
 
 > **Changed on 17 Dec 2026** (the plan "Cheap by design", `01-PRODUCT.md` D25 to D30). Hosting is decided: the servers stay on a mainstream host in Mumbai, Vultr today (Q1), and the database stays on Atlas, raised a plan at a time (Q2, 02 §15.4). M19b builds first what this file also names: the origin answering Cloudflare only for the main site (A4), the copies of the database and their weekly restore check (`scripts/db-copy.ts`, `scripts/db-copy-check.ts`, which this file's `backup.ts` and `restore.ts` build on; LCH-03), and the server as scripts. This milestone adds the second server and the load balancer, the locked bucket and the record of each backup on the console, and the platform's own domain, whose free first-level certificate brings every address behind the CDN.
 
+> **Changed on 29 Dec 2026** (D35). This milestone is built in two parts. **Part 1, ready to sell**, is §3.4: its tasks, P0 to P11, come before M24. **Part 2** is everything else here. Since this file was written: the servers are Google Cloud's in Mumbai, one for the site and one for live classes and videos; the site's pages go straight to the server and not through Cloudflare (D32), so A4 and AC-M26-17 ask that a forged address header is not believed, and not that only Cloudflare is answered; M21 built complaints with their deadlines and the grievance officer's page, so `supportrequests` is not needed for A3; M19b built the copies of the database (`scripts/db-copy.ts`), which were never switched on; GitHub's checks are not waited for, so the nightly probe of §8.6 needs another place to run.
+
 ## 1. Goal
 
 Aaksharkul takes its first paid sale only when it is proved, not claimed, to keep workspaces apart, to hold its load on the servers it will really run on, to survive losing its database, and to tell its owner within minutes when something breaks. M26 does that proving on the real servers, and adds what the law and the promises need: the DPDP duties that start on 13 May 2027, published support and payout commitments that the product measures, limits that stop one workspace from slowing the others, and a per-workspace cost view for the superadmin.
@@ -149,6 +151,29 @@ Each item has an owner and a check. Gate A is walked before the first paid sale;
 | B9 | Privacy contact published (Rule 9) and requests possible through the support form (Rule 14) | @owner | Open the notice and `/support` |
 | B10 | Processor terms for workspaces in M21's terms, if counsel says the platform processes for them (§19 Q4) | @owner | The terms page |
 | B11 | Consent asked on the students' door too: the code step's name screen (M19 J9) and the ID sheet (a workspace that makes IDs for children records that their parents agreed, §19 Q15) | @dev | AC-M26-26 |
+
+### 3.4 Part 1, ready to sell (D35)
+
+One commit each, in this order. The tasks of §14 stay for part 2, less what is done here.
+
+| # | Task | Takes from §14 | Gate A |
+|---|---|---|---|
+| P0 | This section and the documents that name the milestone | — | — |
+| P1 | The database copied every six hours into a bucket that is locked for 28 days, and restored and counted every Sunday | T11 | A5 |
+| P2 | Packages with known faults replaced | — | A13 |
+| P3 | A file a teacher deletes is kept 30 days under `trash/`, and then removed by a rule of the bucket. No collection and no sweep: this replaces §5's `trashedobjects` and §8.4's `trashObjects` and `emptyTrash`. What must be gone at once (exam photos), or can be made again (a video's pieces), is still deleted | T4 | — |
+| P4 | One address that says what is wrong, for a monitor outside, and the same on the console's Health page | T8, T9 | A6 |
+| P5 | Every handler under `app/api` has its two-workspace case | T13 | A7 |
+| P6 | The checkout asks whoever pays to say that they are 18 or older | — | — |
+| P7 | A day's uploads of one workspace have a limit, 50 GB (§10.3's day; no storage limit yet) | T2 | A9, in part |
+| P8 | Bounces and complaints from the mail service (§8.8), without a sender record for each workspace | T18 | A15, in part |
+| P9 | Mail from the platform's own domain | T18 | A15, in part |
+| P10 | The load the live server holds, measured in one night on a database of its own | T14, T19 | A8, A14 |
+| P11 | Gate A walked with the owner | T16 | all |
+
+**What raises an alert (P4).** A queue without a worker, or standing still for 10 minutes with work waiting; more than 20 failed jobs in an hour; more than 1 in 100 requests failed over 5 minutes; the newest copy older than 13 hours, or the newest restore check older than 8 days; an order that waits for a person for over an hour; a complaint within 6 hours of its deadline; a disk over 85 % full.
+
+**Left for later, and why.** A ceiling on a workspace's changes, fair queues, a sender record for each workspace, the cost of a workspace and a second server matter once several busy schools share the platform. A code to sign in already goes before every other mail (`CODE_FIRST`).
 
 ## 4. Journeys
 
