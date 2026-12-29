@@ -340,6 +340,7 @@ Only for callers outside our UI. Each answers with a status, never `ActionResult
 | Route | Method | Caller | Auth | Answers | Effect |
 |---|---|---|---|---|---|
 | `/api/health` | GET | Load balancer, uptime monitor | none | `200 { ok, mongo, redis, mongoMs, redisMs }`; `503` naming the failing part | Pings MongoDB and Redis with a 2 s timeout; nothing else |
+| `/api/health/platform?key=` | GET | The monitor outside (M26 P4) | `HEALTH_KEY`, compared in constant time | `200 { ok: true, problems: [] }`; `503 { ok: false, problems }`, one line each; `404` without the key, or where none is set | What is wrong (`platformProblems`, `lib/domain/health.ts`): a queue without a worker or standing still, failed jobs, errors, an order or a complaint that waits, a full disk. It names no person and no workspace. The same lines are on `/platform/health` |
 | `/api/beacon` | POST | `sendBeacon` | session | `204`, `400`, `401`, `404`, `429` | `Beacon` (`lib/schemas/content.ts`): `{ kind: 'video', lessonId, ranges ≤ 50 }` or `{ kind: 'live', sessionId, focusedSec ≤ 120 }`; updates progress, focus and daily engagement counters |
 | `/api/files/[...key]` | GET | Links, `<video>`, `<img>` | session | `302` to a presigned GET with `Cache-Control: private, max-age=300`; `404` | Re-checks §4.4's download rule on every request. A lesson's video is served to no one, its frame alone (M22) |
 | `/api/covers/[listingId]` (M21) | GET | `<img>` on the pages that sell | none | `302` to a presigned GET with `Cache-Control: public, max-age=300`; `404` | The cover of a page on sale, of a workspace that is active and sells; of no other (`coverFor`) |
@@ -955,8 +956,8 @@ Without Docker on macOS, `brew install minio` stands in for RustFS: `MINIO_ROOT_
 
 | Signal | Source | Alert when |
 |---|---|---|
-| Uptime | An outside monitor on `/api/health` every minute | 2 failures in a row |
-| Errors | JSON logs, `level: "error"` | More than 1 % of requests over 5 min |
+| Uptime | An outside monitor on `/api/health`, `/api/health/platform` and `live.` every minute (`infra/README.md`, "The alerts") | 2 failures in a row |
+| Errors | `lib/failures.ts`: faults of ours, from `lib/action.ts`, `lib/mobile/route.ts` and `instrumentation.ts`; the JSON logs, `level: "error"`, say which | 10 in 5 minutes. Not a share of all requests: on a quiet day one would ring the phone |
 | Latency | Load balancer metrics | p95 above 1.5 s over 10 min |
 | Failed jobs | Settings, **Background work that failed** (the workspace's own jobs out of tries, with Retry), and `/platform/health` (every queue's); the worker logs `job failed` | More than 20 in an hour, or a sync failing 3 times |
 | Live engine; database | LiveKit's metrics; MongoDB's metrics | Its documented thresholds; replication lag above 10 s or disk above 80 % |

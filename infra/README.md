@@ -146,6 +146,18 @@ none is.
 The image's versions are pinned in `runner/image/Dockerfile`. Once a month: move `ARCHIVE` to the day, and `GOJUDGE` and
 `NODE` with their checksums to their newest releases; build, deploy and run the checks.
 
+## The alerts
+
+A monitor outside asks three addresses every minute and rings the owner's phone when one does not answer 200:
+
+1. `https://aaksharkul.com/api/health`: the site, its database and its Redis.
+2. `https://aaksharkul.com/api/health/platform?key=<HEALTH_KEY>`: the work behind it, on both servers. The body says what is
+   wrong, one line each (`lib/domain/health.ts` has the list); so does **Health** in the superadmin's console.
+3. `https://live.aaksharkul.com`: live classes.
+
+`HEALTH_KEY` is 32 characters or more, made on the main server and kept in `/etc/aaksharkul/app.env`; without it the
+second address answers 404. Each server's worker says every minute that it is there and how full its disk is.
+
 ## The database's copies
 
 `/etc/aaksharkul/backup.env`, written by hand (root, readable by the `lms` group), holds `BACKUP_MONGODB_URI` (a

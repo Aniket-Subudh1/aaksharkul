@@ -3,7 +3,7 @@ import { connection } from 'next/server';
 import { platformRetryJob } from '../actions';
 import { ActionForm } from '@/components/action-form';
 import { requirePlatform } from '@/lib/auth/session';
-import { queueHealth, type QueueName } from '@/lib/data/platform';
+import { queueHealth, readProblems, type QueueName } from '@/lib/data/platform';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
 
@@ -51,9 +51,21 @@ const JOB: Partial<Record<string, string>> = {
 export default async function HealthPage() {
   await connection();
   await requirePlatform();
-  const { queues, failed } = await queueHealth();
+  const [{ queues, failed }, problems] = await Promise.all([queueHealth(), readProblems(new Date())]);
   return (
     <>
+      <section className="surface p-5">
+        <h2 className="font-semibold">Needs attention</h2>
+        {problems.length === 0 ? (
+          <p className="text-muted-foreground mt-1 text-sm">Nothing. Everything works.</p>
+        ) : (
+          <ul className="text-destructive mt-2 grid gap-1.5 text-sm font-medium">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        )}
+      </section>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {queues.map((q) => (
           <section key={q.name} className="surface grid gap-3.5 p-5">

@@ -7,6 +7,7 @@ import { viewerHas } from '@/lib/auth/modules';
 import { getViewer, renewAddressSession, type Gate, type Viewer } from '@/lib/auth/session';
 import { cacheTags } from '@/lib/cache-tags';
 import { AppError, TAB_WORKSPACE, type ActionResult } from '@/lib/errors';
+import { countFailure } from '@/lib/failures';
 import { log } from '@/lib/log';
 import type { ModuleKey } from '@/lib/schemas/modules';
 import { withWorkspace } from '@/lib/tenancy';
@@ -31,6 +32,7 @@ async function settle<R>(work: () => Promise<ActionResult<R>>): Promise<ActionRe
     }
     const errorId = crypto.randomUUID();
     log.error('action failed', { errorId, error });
+    await countFailure();
     return { ok: false, code: 'INTERNAL', message: `Something went wrong. Reference: ${errorId}` };
   }
 }

@@ -1,6 +1,8 @@
 import 'server-only';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
+import { z } from 'zod';
+import type { WorkerReading } from '@/lib/domain/health';
 import { jobModules } from '@/lib/domain/modules';
 import { istDayKey } from '@/lib/domain/time';
 import { fileUuid } from '@/lib/domain/uploads';
@@ -155,6 +157,18 @@ export function redis(): Redis {
 export function nearRedis(): Redis {
   globalForQueue.near ??= new Redis(env().REDIS_FAST_URL ?? env().REDIS_URL, { maxRetriesPerRequest: 2 });
   return globalForQueue.near;
+}
+
+// M26 (LCH-03): what each server's worker says of itself every minute, by the server's name. BullMQ's own count of
+// workers takes in every database of the store, and the live queues' store is shared with other apps.
+const WORKERS_KEY = 'ops:workers';
+const Report = z.object({ queues: z.array(z.string()), usedPct: z.number(), at: z.coerce.date() });
+export async function reportWorker(host: string, report: z.input<typeof Report>): Promise<void> {
+  await redis().hset(WORKERS_KEY, host, JSON.stringify(report));
+}
+export async function workerReports(): Promise<WorkerReading[]> {
+  const told = await redis().hgetall(WORKERS_KEY);
+  return Object.entries(told).map(([host, report]) => ({ host, ...Report.parse(JSON.parse(report)) }));
 }
 
 // M19 T7b (02 §11): every mail job waits behind the codes and password links, which are added with `CODE_FIRST`:

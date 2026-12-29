@@ -5244,3 +5244,22 @@ Part 1 of the launch, on the plan the owner approved that day.
 - Unit 1,874, integration 1,245, edge and runner 42: all pass. Types and lint clean but for one old warning.
 - Browser: 82 journeys pass in four parts, and the live class. Not run: `ux.spec.ts`, but for the superadmin's screens (with P4).
 - The whiteboard, which no test opens, looked at by hand in a running class: what the teacher draws is on the student's board.
+
+### 2026-12-29 · M26/P4 · Claude Code
+
+**Created** — `lib/domain/health.ts` with its test (what is wrong, one line each), `lib/failures.ts` (errors by the minute), `instrumentation.ts` (pages and routes that fail are counted), `app/api/health/platform/route.ts` (what the monitor asks), `tests/integration/platform-health.test.ts`.
+
+**Changed** — `lib/data/platform.ts` (`readProblems`), `lib/queue.ts` and `worker/index.ts` (each server's worker says every minute that it is there, which queues it serves and how full its disk is), `lib/action.ts` and `lib/mobile/route.ts` (an error is counted where it is logged), `lib/env.ts` and `.env.example` (`HEALTH_KEY`), the console's **Health** page (**Needs attention**, on top), `tests/integration/isolation.test.ts`, `infra/README.md` (The alerts), `docs/03-ENGINEERING.md` (§4.3, §8.7), `docs/milestones/M26-launch.md` (§3.4), this file.
+
+**Not done** — The monitor itself: it needs the owner's account and phone. `HEALTH_KEY` is not on the server yet. Copies of the database are not watched, as there are none (P1).
+
+**Assumptions** — An alert rings for 10 errors within 5 minutes, and not for 1 request in 100 as the plan had it: with few visitors one error would ring. A worker that has not reported for 3 minutes is gone.
+
+**Open questions** — None new. BullMQ's own count of workers was not used: it takes in every database of the store, and the live queues' store is shared with other apps, whose workers would hide that ours is gone.
+
+**Verification**
+
+- `lib/domain/health.test.ts` 7 pass; `tests/integration/platform-health.test.ts` 7 pass, with each kind of trouble made once; the isolation suite passes.
+- On the built app, with a worker beside it: 404 without the key and with a wrong one, 200 in 26 ms with it; the worker gone, 503 naming the four queues. With the database away, the pages and the route that need it were counted.
+- Browser: the superadmin's screens keep the UX rules (`ux.spec.ts`), and `platform.spec.ts` passes.
+- Types and lint clean but for one old warning.

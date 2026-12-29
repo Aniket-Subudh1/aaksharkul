@@ -92,6 +92,8 @@ const Env = z
     // M20c (EXM-01 to EXM-05): the service in `edge/` where a test is taken: its address, the key it shares with us, and
     // its queue, which the same token may read and write. All of them or none: without them every test is taken through
     // this server.
+    // M26 (LCH-03): what the monitor outside asks `/api/health/platform` with. Without it that address does not exist.
+    HEALTH_KEY: z.string().min(32).optional(),
     EDGE_URL: z.url().optional(),
     EDGE_TICKET_KEY: z.string().min(32).optional(),
     EDGE_QUEUE_ID: z.string().min(1).optional(),

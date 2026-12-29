@@ -1,9 +1,11 @@
+import { statfs } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import mongoose from 'mongoose';
 import { db } from '@/lib/db';
 import { env } from '@/lib/env';
 import { hasEdge } from '@/lib/integrations/edge';
 import { log } from '@/lib/log';
-import { computeQueue, syncQueue } from '@/lib/queue';
+import { computeQueue, reportWorker, syncQueue } from '@/lib/queue';
 import { startComputeWorker } from './jobs/compute';
 import { INGEST_MS } from './jobs/ingest-sittings';
 import { startMailWorker } from './jobs/mail';
@@ -61,6 +63,15 @@ if (queues.includes('sync')) {
   );
 }
 log.info('worker started', { queues: workers.map((w) => w.name) });
+
+// M26 (LCH-03): that this worker is here, and how full its server's disk is, for the platform's alerts.
+async function report(): Promise<void> {
+  const { blocks, bavail } = await statfs('/');
+  await reportWorker(hostname(), { queues: [...queues], usedPct: 100 * (1 - bavail / blocks), at: Date.now() });
+}
+const reportNow = () => void report().catch((error: unknown) => log.error('worker not reported', { error }));
+reportNow();
+setInterval(reportNow, 60_000).unref();
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {

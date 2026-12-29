@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { inViewerWorkspace, type Viewer } from '@/lib/auth/session';
 import { fromMobileApi } from '@/lib/action';
 import { AppError, type ActionResult, type ErrorCode } from '@/lib/errors';
+import { countFailure } from '@/lib/failures';
 import { log } from '@/lib/log';
 import { readMobileToken, type MobileToken } from '@/lib/mobile/session';
 import { objectId } from '@/lib/schemas/common';
@@ -69,6 +70,7 @@ async function settle(work: () => Promise<Response>): Promise<Response> {
     if (error instanceof AppError) return failure(error);
     const errorId = crypto.randomUUID();
     log.error('mobile api failed', { errorId, error });
+    await countFailure();
     return failure(new AppError('INTERNAL', `Something went wrong. Reference: ${errorId}`));
   }
 }

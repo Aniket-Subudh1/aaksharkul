@@ -1175,6 +1175,9 @@ const TABLE: Record<string, Entry> = {
   'platform.listWorkspaces': { a: () => platform.listWorkspaces({ page: 1 }) },
   'platform.getWorkspace': { b: (c) => platform.getWorkspace(c.B.id) },
   'platform.queueHealth': { a: () => platform.queueHealth() },
+  'platform.readProblems': {
+    skip: 'counts over every workspace, for the monitor and the superadmin, and names none (platform-health.test.ts)',
+  },
   'platform.getPlatformOverview': { a: () => platform.getPlatformOverview() },
   'projects.listProjects': {
     a: (c) => projects.listProjects(id(c.A.offering)),

@@ -5,15 +5,19 @@ import { handStanding } from '@/lib/data/hand-limit';
 import { runningOrders } from '@/lib/data/orders';
 import { db } from '@/lib/db';
 import { daysAgo, streakOfDays, weekOf } from '@/lib/domain/activity';
+import { platformProblems, type QueueReading } from '@/lib/domain/health';
 import { istDateToDate, istDayKey } from '@/lib/domain/time';
+import { failuresLately } from '@/lib/failures';
 import { ActivityDay } from '@/lib/models/activity-day';
+import { Complaint } from '@/lib/models/complaint';
 import { EngagementDaily } from '@/lib/models/engagement-daily';
 import { Membership } from '@/lib/models/membership';
 import { PlatformDay } from '@/lib/models/platform-day';
 import { Offering } from '@/lib/models/offering';
+import { Order } from '@/lib/models/order';
 import { User } from '@/lib/models/user';
 import { Workspace } from '@/lib/models/workspace';
-import { computeQueue, mailQueue, mediaQueue, syncQueue } from '@/lib/queue';
+import { computeQueue, mailQueue, mediaQueue, syncQueue, workerReports } from '@/lib/queue';
 import { pageSize } from '@/lib/schemas/common';
 import type { ModuleKey, WorkspaceKind } from '@/lib/schemas/modules';
 import type { WORKSPACE_STATUSES } from '@/lib/schemas/workspace';
@@ -222,6 +226,55 @@ export type QueueHealth = {
     at: Date | null;
   }[];
 };
+
+const HOUR_MS = 60 * 60_000;
+
+async function readQueue(name: QueueName, now: Date): Promise<QueueReading> {
+  const queue = queueOf(name);
+  const [running, waiting, [last], failed] = await Promise.all([
+    queue.getActiveCount(),
+    // The first of each: those with a priority wait in a list of their own.
+    queue.getJobs(['waiting', 'prioritized'], 0, 0, true),
+    queue.getCompleted(0, 0),
+    queue.getFailed(0, 20),
+  ]);
+  const added = waiting.map((job) => job.timestamp);
+  return {
+    name,
+    running,
+    waitingSince: added.length > 0 ? new Date(Math.min(...added)) : null,
+    lastDone: last?.finishedOn ? new Date(last.finishedOn) : null,
+    failedLately: failed.filter((job) => (job.finishedOn ?? 0) > now.getTime() - HOUR_MS).length,
+  };
+}
+
+// M26 (LCH-03): what is wrong with the platform now, one line each. It asks for nobody: the route that answers the
+// monitor has its key, and the page its superadmin. What it says names no workspace and no person.
+export async function readProblems(now: Date): Promise<string[]> {
+  await db();
+  const [queues, errors, stuckOrders, complaint, workers] = await Promise.all([
+    Promise.all(QUEUE_NAMES.map((name) => readQueue(name, now))),
+    failuresLately(),
+    acrossWorkspaces(() =>
+      Order.countDocuments({
+        $or: [
+          { status: 'paid', problem: 'amount' },
+          { status: 'refunding', problem: 'refund' },
+        ],
+        updatedAt: { $lt: new Date(now.getTime() - HOUR_MS) },
+      }),
+    ),
+    Complaint.findOne({ status: 'open' }, { resolveBy: 1 }).sort({ resolveBy: 1 }).lean(),
+    workerReports(),
+  ]);
+  return platformProblems(now, {
+    queues,
+    errors,
+    stuckOrders,
+    complaintBy: complaint?.resolveBy ?? null,
+    workers,
+  });
+}
 
 // The background work of the whole platform, and each queue's latest twenty jobs that ran out of tries.
 export async function queueHealth(): Promise<QueueHealth> {
