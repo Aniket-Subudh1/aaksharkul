@@ -37,6 +37,8 @@ beforeAll(async () => {
     SMTP_PORT: '1025',
     SMTP_SECURE: 'false',
     MAIL_FROM: 'Aaksharkul <lms@test.local>',
+    // Nobody's limit to keep to here.
+    MAIL_PER_SECOND: '1000',
     LIVEKIT_URL: 'ws://live.test',
     LIVEKIT_API_URL: 'http://live.test',
     LIVEKIT_API_KEY: 'test-live-key',

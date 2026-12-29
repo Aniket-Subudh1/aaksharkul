@@ -44,6 +44,8 @@ export type MemberRow = {
   contact: string;
   roleNames: string[];
   status: MemberStatus;
+  // M26 (LCH-09): e-mails to them come back.
+  bounces: boolean;
 };
 
 export type RoleOption = { id: string; name: string; description: string; preset: PresetKey | null };
@@ -67,6 +69,7 @@ const LISTED = {
   roleIds: 1,
   status: 1,
   endsAt: 1,
+  bouncedAt: 1,
   'moved.at': 1,
 } as const;
 
@@ -114,12 +117,23 @@ async function pageOf({ runs, staff, departments }: PeopleReach, roleId: string 
 // How many of the closest matches a search looks through for those a limited membership reaches.
 const LOOKED_THROUGH = 2_000;
 
+// `$gt`, as the index of these has it.
+const BOUNCED = { bouncedAt: { $gt: new Date(0) } };
+
+// M26 (LCH-09): how many people's e-mails come back, for whoever sees the whole workspace; for anyone else, none.
+export async function countBounced(): Promise<number> {
+  if (await peopleReach(await requireViewer('members.view'))) return 0;
+  return Membership.countDocuments({ candidate: false, ...BOUNCED });
+}
+
 // A page of People, newest first. A word searches names, e-mails, roll numbers and IDs (the text index), closest first;
 // an e-mail is looked up exactly. Someone let in only by a test's link is not listed. M23: someone limited to a part of
 // the workspace sees the people of that part.
 export async function listMembers(filter: {
   q?: string;
   roleId?: string;
+  // Only those whose e-mails come back, for whoever sees the whole workspace.
+  bounced?: boolean;
   page: number;
 }): Promise<{ rows: MemberRow[]; total: number }> {
   const viewer = await requireViewer('members.view');
@@ -130,6 +144,7 @@ export async function listMembers(filter: {
     candidate: false,
     ...(q ? (q.includes('@') ? { email: q.toLowerCase() } : { $text: { $search: q } }) : {}),
     ...(roleId && { roleIds: new Types.ObjectId(roleId) }),
+    ...(filter.bounced && BOUNCED),
   };
   const matches = Membership.find(query, LISTED).sort(
     '$text' in query ? { score: { $meta: 'textScore' }, _id: -1 } : { _id: -1 },
@@ -171,6 +186,7 @@ export async function listMembers(filter: {
       contact: contactOf(m),
       roleNames: m.roleIds.flatMap((id) => nameOf.get(String(id)) ?? []),
       status: statusOf(m, invited.has(String(m.userId))),
+      bounces: Boolean(m.bouncedAt),
     })),
     total,
   };
@@ -329,6 +345,7 @@ export async function getMember(userId: string): Promise<MemberDetail | null> {
     owner: holding.owner === true,
     student: held.some((r) => r.preset === 'student'),
     status: statusOf(member, user.status === 'invited'),
+    bounces: Boolean(member.bouncedAt),
     lastDay: member.endsAt ? lastDayOf(member.endsAt) : null,
     moveTo: member.moveTo ?? null,
     movedTo: member.moved?.email ?? null,

@@ -146,6 +146,26 @@ none is.
 The image's versions are pinned in `runner/image/Dockerfile`. Once a month: move `ARCHIVE` to the day, and `GOJUDGE` and
 `NODE` with their checksums to their newest releases; build, deploy and run the checks.
 
+## Mail
+
+Amazon SES sends it, by SMTP (`SMTP_*` and `MAIL_FROM` in `app.env`). In its console, once:
+
+1. **Identities → Create identity → Domain** `aaksharkul.com`, with Easy DKIM and the custom MAIL FROM domain
+   `mail.aaksharkul.com`. Its records go into Cloudflare's DNS as it shows them, **DNS only**: three `CNAME`s for DKIM, and for
+   `mail.` an `MX` and a `TXT` (SPF). Then `_dmarc.aaksharkul.com` as `v=DMARC1; p=quarantine; rua=mailto:<an address that is
+   read>`. When the identity says **Verified**: `MAIL_FROM="Aaksharkul <hello@aaksharkul.com>"`.
+2. **Account dashboard**: the most e-mails a second and a day. The first goes into `MAIL_PER_SECOND`.
+3. **Suppression list → Account-level settings**: on, for **Bounces** alone. With complaints there too, someone who once
+   pressed "spam" would never get a code to sign in again; we stop their reminders ourselves.
+4. Amazon SNS, in the same region: **Create topic** (Standard) `aaksharkul-mail`; its ARN goes into `MAIL_TOPIC_ARN`, and the
+   web processes are restarted in turn. Then **Create subscription**, HTTPS,
+   `https://aaksharkul.com/api/webhooks/mail`: it confirms itself.
+5. The identity's **Notifications → Feedback notifications**: that topic for **Bounce** and **Complaint**. To try it, invite
+   `bounce@simulator.amazonses.com`: within a minute People says that e-mails to it come back.
+
+What follows a bounce: the person is marked on **People**, and once more than 5 in 100 of a workspace's invitations of the
+day came back, the rest wait until the next day (`lib/data/bounces.ts`), as the service stops an account at 10 in 100.
+
 ## The alerts
 
 A monitor outside asks three addresses every minute and rings the owner's phone when one does not answer 200:

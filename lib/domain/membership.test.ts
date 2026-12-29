@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accessOf, endOfDay, holdsSentence, lastDayOf, needsHeir } from './membership';
+import { accessOf, endOfDay, holdsSentence, invitationsWait, lastDayOf, needsHeir } from './membership';
 
 const none = { runs: 0, courses: 0, tests: 0, questions: 0, meetings: 0 };
 
@@ -43,5 +43,16 @@ describe('what someone who leaves has (WSP-15)', () => {
     expect(needsHeir({ ...none, meetings: 1 }, 'suspended')).toBe(true);
     expect(needsHeir({ ...none, questions: 4, courses: 1 }, 'removed')).toBe(true);
     expect(needsHeir({ ...none, questions: 4, courses: 1 }, 'suspended')).toBe(false);
+  });
+});
+
+describe('invitations that come back (M26, LCH-09)', () => {
+  it('waits past 5 in 100, once 40 were sent', () => {
+    expect(invitationsWait({ sent: 39, bounced: 39 })).toBe(false);
+    expect(invitationsWait({ sent: 40, bounced: 2 })).toBe(false);
+    expect(invitationsWait({ sent: 40, bounced: 3 })).toBe(true);
+    expect(invitationsWait({ sent: 1_000, bounced: 50 })).toBe(false);
+    expect(invitationsWait({ sent: 1_000, bounced: 51 })).toBe(true);
+    expect(invitationsWait({ sent: 0, bounced: 0 })).toBe(false);
   });
 });

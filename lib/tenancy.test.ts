@@ -43,6 +43,7 @@ const ALLOWED: Record<string, readonly string[]> = {
     'app/api/webhooks/live/route.ts',
     'lib/auth/move.ts',
     'lib/data/activity.ts',
+    'lib/data/bounces.ts',
     'lib/auth/session.ts',
     'lib/auth/sign-in.ts',
     'lib/data/join.ts',
@@ -58,8 +59,8 @@ const ALLOWED: Record<string, readonly string[]> = {
     'lib/data/store-public.ts',
     'lib/data/test-links.ts',
     'lib/data/workspaces.ts',
+    'tests/factories.ts',
     'tests/integration/activity.test.ts',
-    'tests/integration/isolation.test.ts',
     'tests/integration/run-models.test.ts',
     'tests/integration/store-models.test.ts',
     'tests/integration/tenancy.test.ts',
@@ -67,7 +68,12 @@ const ALLOWED: Record<string, readonly string[]> = {
     'worker/jobs/reminders.ts',
     'worker/jobs/store.ts',
   ],
-  setFallbackWorkspace: ['tests/integration/isolation.test.ts', 'tests/setup.ts', 'tests/integration/tenancy.test.ts'],
+  setFallbackWorkspace: [
+    'tests/integration/isolation-routes.test.ts',
+    'tests/integration/isolation.test.ts',
+    'tests/setup.ts',
+    'tests/integration/tenancy.test.ts',
+  ],
 };
 
 describe('the one escape', () => {

@@ -149,6 +149,7 @@ describe('CreateCoupon (STO-07)', () => {
     expect(PlaceOrder.parse({ slug: 'physics-basics', coupon: '', consent: 'on' })).toEqual({
       slug: 'physics-basics',
       consent: true,
+      adult: false,
       who: 'me',
       typed: '',
     });

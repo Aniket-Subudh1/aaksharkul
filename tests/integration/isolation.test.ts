@@ -13,6 +13,7 @@ import * as attempts from '@/lib/data/attempts';
 import * as audit from '@/lib/data/audit';
 import * as bank from '@/lib/data/bank';
 import * as checkout from '@/lib/data/checkout';
+import * as bounces from '@/lib/data/bounces';
 import * as brand from '@/lib/data/brand';
 import * as classroom from '@/lib/data/classroom';
 import * as code from '@/lib/data/code';
@@ -1002,6 +1003,7 @@ const TABLE: Record<string, Entry> = {
   'papers.paperFromPack': { skip: 'puts together what its reader gives it (sittings.test.ts)' },
   'people.roleOptions': { a: () => people.roleOptions(MODULE_KEYS) },
   'people.listMembers': { a: () => people.listMembers({ page: 1 }) },
+  'people.countBounced': { a: () => people.countBounced() },
   'people.holdingOf': { b: (c) => people.holdingOf(id(c.B.student)) },
   'people.holdingOfViewer': { a: async () => people.holdingOfViewer(await viewer()) },
   'people.schoolsOfDepartments': {
@@ -1347,6 +1349,10 @@ const TABLE: Record<string, Entry> = {
     ],
   },
   'workspaces.deleteEmptyWorkspace': { skip: 'deletes the viewer’s own empty workspace (workspace-brand.test.ts)' },
+  'bounces.invitationSent': { skip: 'counts an e-mail of the workspace in scope (mail-events.test.ts)' },
+  'bounces.invitationsWaitUntil': { a: () => bounces.invitationsWaitUntil() },
+  'bounces.noteBounced': { skip: 'marks an address wherever it is, by the mail service’s word (mail-events.test.ts)' },
+  'bounces.noteComplained': { skip: 'as noteBounced (mail-events.test.ts)' },
   'brand.getBrand': { a: () => brand.getBrand() },
   'brand.getHelp': { a: () => brand.getHelp() },
   'brand.logoUrlHere': {
@@ -1366,6 +1372,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   attempts,
   audit,
   bank,
+  bounces,
   brand,
   checkout,
   classroom,

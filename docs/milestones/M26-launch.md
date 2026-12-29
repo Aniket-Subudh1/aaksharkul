@@ -166,7 +166,8 @@ One commit each, in this order. The tasks of §14 stay for part 2, less what is 
 | P5 | Done 29 Dec 2026. Every handler under `app/api` has its two-workspace case | T13 | A7 |
 | P6 | Done 29 Dec 2026. The checkout asks whoever pays to say that they are 18 or older | — | — |
 | P7 | Done 29 Dec 2026. A day's uploads of one workspace have a limit, 50 GB (§10.3's day; no storage limit yet) | T2 | A9, in part |
-| P8 | Bounces and complaints from the mail service (§8.8), without a sender record for each workspace | T18 | A15, in part |
+| P8 | Done 29 Dec 2026. Bounces and complaints from the mail service (§8.8), without a sender record for each workspace | T18 | A15, in part |
+| P8b | With P8: no list of our own of addresses that bounced (§5's `suppressions`), as the service keeps one and sends them nothing; a workspace's invitations wait for the next day once more than 5 in 100 came back; at most `MAIL_PER_SECOND` mail jobs a second | T18 | A15, in part |
 | P9 | Mail from the platform's own domain | T18 | A15, in part |
 | P10 | The load the live server holds, measured in one night on a database of its own | T14, T19 | A8, A14 |
 | P11 | Gate A walked with the owner | T16 | all |

@@ -73,6 +73,12 @@ export async function MemberPanel({
       <Block title="Signing in" action={moves && <MoveEmail person={person} />}>
         <Fact label={person.email ? 'E-mail' : 'ID'}>{person.email ?? person.loginId}</Fact>
         {person.email && person.loginId && <Fact label="ID">{person.loginId}</Fact>}
+        {person.bounces && (
+          <div className="col-span-full">
+            <dt className="sr-only">Its e-mails</dt>
+            <dd className="text-destructive">E-mails to this address come back. Ask them for one that works.</dd>
+          </div>
+        )}
         {/* M21 (D23): only where the student agreed, and only for whoever may see it. */}
         {person.phone && <Fact label="Phone">{person.phone}</Fact>}
         {person.moveTo && <Fact label="Asked to confirm">{person.moveTo}</Fact>}

@@ -46,3 +46,9 @@ export function holdsSentence(name: string, holds: Holds): string {
   const last = parts.at(-1);
   return `${name} ${parts.length === 1 ? last : `${parts.slice(0, -1).join(', ')}${parts.length > 2 ? ',' : ''} and ${last}`}.`;
 }
+
+// M26 (LCH-09): whether a workspace's invitations wait for tomorrow: more than 5 in 100 of today's came back, once 40
+// were sent. The mail service reviews an account at 5 % and may stop it at 10 %, and with it every sign-in code of every
+// workspace.
+export const invitationsWait = ({ sent, bounced }: { sent: number; bounced: number }): boolean =>
+  sent >= 40 && bounced * 100 > sent * 5;

@@ -92,6 +92,10 @@ const Env = z
     // M20c (EXM-01 to EXM-05): the service in `edge/` where a test is taken: its address, the key it shares with us, and
     // its queue, which the same token may read and write. All of them or none: without them every test is taken through
     // this server.
+    // M26 (LCH-09): the topic the mail service tells of bounces and complaints on. Without it they are not heard.
+    MAIL_TOPIC_ARN: z.string().startsWith('arn:aws:sns:').optional(),
+    // How many e-mails and notices the worker sends in a second: no more than the mail service allows the account.
+    MAIL_PER_SECOND: z.coerce.number().int().min(1).max(1000).default(14),
     // M26 (LCH-03): what the monitor outside asks `/api/health/platform` with. Without it that address does not exist.
     HEALTH_KEY: z.string().min(32).optional(),
     EDGE_URL: z.url().optional(),

@@ -1,7 +1,8 @@
-import { Worker, type Job } from 'bullmq';
+import { DelayedError, Worker, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import type { Types } from 'mongoose';
 import { workspaceUrl } from '@/lib/auth/address';
+import { invitationSent, invitationsWaitUntil } from '@/lib/data/bounces';
 import { presetRoles, takersOf } from '@/lib/data/members';
 import { notify } from '@/lib/data/notify';
 import { meetingLinkUrl } from '@/lib/auth/meeting-link';
@@ -132,22 +133,25 @@ async function invite(userIds: string[], invitedBy: string | undefined): Promise
   const jobs = await Promise.all(
     withEmail(users).map(async (u) => ({
       name: 'send' as const,
-      data: studies.has(String(u._id))
-        ? studentInvitationEmail({
-            to: u.email,
-            name: u.name,
-            school: workspace,
-            inviter: from.inviter,
-            link: workspaceUrl(workspace.slug, '/login'),
-          })
-        : u.status === 'invited'
-          ? invitationEmail({
+      data: {
+        invitation: true as const,
+        ...(studies.has(String(u._id))
+          ? studentInvitationEmail({
               to: u.email,
               name: u.name,
-              link: await passwordLink({ uid: String(u._id), sv: u.sessionVersion, purpose: 'invite' }),
-              ...from,
+              school: workspace,
+              inviter: from.inviter,
+              link: workspaceUrl(workspace.slug, '/login'),
             })
-          : addedEmail({ to: u.email, name: u.name, link: `${env().APP_URL}/home?w=${workspace.slug}`, ...from }),
+          : u.status === 'invited'
+            ? invitationEmail({
+                to: u.email,
+                name: u.name,
+                link: await passwordLink({ uid: String(u._id), sv: u.sessionVersion, purpose: 'invite' }),
+                ...from,
+              })
+            : addedEmail({ to: u.email, name: u.name, link: `${env().APP_URL}/home?w=${workspace.slug}`, ...from })),
+      },
       opts: {
         jobId: `mail-${studies.has(String(u._id)) ? 'student' : u.status === 'invited' ? 'invite' : 'added'}-${u._id}-${bucket}`,
       },
@@ -670,10 +674,24 @@ async function runDay({ offeringId, day, items, after }: Extract<MailJob, { kind
 }
 
 // M19: a job runs in the workspace it was added in; a message rendered before (a sign-in code) needs none.
-const run = (job: Job<MailData, void, MailName>): Promise<void> => runInWorkspace(job.name, job.data, () => runIn(job));
+const run = (job: Job<MailData, void, MailName>, token?: string): Promise<void> =>
+  runInWorkspace(job.name, job.data, () => runIn(job, token));
 
-async function runIn(job: Job<MailData, void, MailName>): Promise<void> {
-  if (job.name === 'send') return sendMail(MailSend.parse(job.data));
+// M26 (LCH-09): where too many of the day's invitations came back, the rest go tomorrow.
+async function send(job: Job<MailData, void, MailName>, token: string | undefined): Promise<void> {
+  const { invitation, ...message } = MailSend.parse(job.data);
+  if (!invitation) return sendMail(message);
+  const until = await invitationsWaitUntil();
+  if (until) {
+    await job.moveToDelayed(until.getTime(), token);
+    throw new DelayedError();
+  }
+  await sendMail(message);
+  await invitationSent();
+}
+
+async function runIn(job: Job<MailData, void, MailName>, token: string | undefined): Promise<void> {
+  if (job.name === 'send') return send(job, token);
   if (job.name === 'push') return push(job.id ?? String(job.timestamp), PushJob.parse(job.data));
   if (job.name === 'pushSend') return pushSend(PushSend.parse(job.data));
   const mail = MailJob.parse(job.data);
@@ -695,6 +713,7 @@ export function startMailWorker(redisUrl: string): Worker<MailData, void, MailNa
   const worker = new Worker<MailData, void, MailName>('mail', run, {
     connection: new Redis(redisUrl, { maxRetriesPerRequest: null }),
     concurrency: 10,
+    limiter: { max: env().MAIL_PER_SECOND, duration: 1000 },
   });
   worker.on('failed', (job, error) =>
     log.error('job failed', { queue: 'mail', id: job?.id, attemptsMade: job?.attemptsMade, error }),

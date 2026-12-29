@@ -95,6 +95,8 @@ const membershipSchema = new Schema(
     phoneShared: { type: Boolean, required: true, default: false },
     // M23 (INS-06): whether this workspace reminds the person by e-mail; the link in such an e-mail turns it off.
     reminderEmails: { type: Boolean, required: true, default: true },
+    // M26 (LCH-09): since when e-mails to this address come back; none once the address is another.
+    bouncedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );
@@ -128,6 +130,12 @@ membershipSchema.index(
 membershipSchema.index({ workspaceId: 1, _id: -1 });
 membershipSchema.index({ workspaceId: 1, roleIds: 1 });
 membershipSchema.index({ workspaceId: 1, departmentId: 1 });
+// M26: the people whose e-mails come back, and an address wherever it is, when one does.
+membershipSchema.index(
+  { workspaceId: 1, bouncedAt: -1 },
+  { partialFilterExpression: { bouncedAt: { $gt: new Date(0) } }, name: 'workspaceId_1_bouncedAt_-1_set' },
+);
+membershipSchema.index({ email: 1 }, { partialFilterExpression: { email: { $gt: '' } }, name: 'email_1_set' });
 // M20: a group's people, a notice's readers.
 membershipSchema.index({ workspaceId: 1, groupIds: 1 });
 membershipSchema.index({ workspaceId: 1, batchId: 1, section: 1 });

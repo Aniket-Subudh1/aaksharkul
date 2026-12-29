@@ -65,6 +65,8 @@ export const MailSend = z.object({
   fromName: z.string().min(1).max(120).optional(),
   // M23 (INS-06): a reminder's own stop address, which the mailbox asks when someone presses its Unsubscribe.
   unsubscribe: z.url().optional(),
+  // M26 (LCH-09): to someone just added by an address nobody has checked: it waits when many of these come back.
+  invitation: z.literal(true).optional(),
 });
 export type MailSend = z.infer<typeof MailSend>;
 

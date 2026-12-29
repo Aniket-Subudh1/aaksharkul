@@ -362,6 +362,7 @@ const ROUTES: Record<string, Entry> = {
   'POST video/playing': { skip: 'a playback by its own random id, and only whether it goes on (video-routes.test.ts)' },
   'POST webhooks/github': { skip: 'signed by GitHub, for the project whose repository it names (projects.test.ts)' },
   'POST webhooks/live': { skip: 'signed by the live engine, for the room it names (live.test.ts)' },
+  'POST webhooks/mail': { skip: 'signed by the mail service, for an address wherever it is (mail-events.test.ts)' },
   'POST webhooks/payments': { skip: 'signed by the gateway, for the order it names (store-orders.test.ts)' },
   // Last: once it is handed in, nothing else of the attempt is open.
   'POST mobile/v1/submissions/[submissionId]/submit': { a: 200 },

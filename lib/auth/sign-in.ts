@@ -209,7 +209,7 @@ export async function requestResetLink(email: string): Promise<void> {
 // everywhere.
 export async function copyToMemberships(
   userId: string,
-  changed: { name: string } | { email: string },
+  changed: { name: string } | { email: string; bouncedAt: null },
   session?: ClientSession,
 ): Promise<void> {
   await acrossWorkspaces(() => Membership.updateMany({ userId }, { $set: changed }, { session }));

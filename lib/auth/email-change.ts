@@ -151,7 +151,7 @@ export async function confirmEmailChange(
         { session, returnDocument: 'after', projection: { sessionVersion: 1 } },
       ).lean();
       if (!account) throw new AppError('NOT_FOUND', 'Your account no longer exists.');
-      await copyToMemberships(viewer.id, { email: otp.email }, session);
+      await copyToMemberships(viewer.id, { email: otp.email, bouncedAt: null }, session);
       await Otp.deleteMany({ purpose: 'email', contextId: viewer.id }, { session });
       await writeAudit(
         {

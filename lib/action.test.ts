@@ -8,6 +8,8 @@ vi.mock('@/lib/log', () => ({ log: { error: logError } }));
 const updateTag = vi.fn();
 vi.mock('next/cache', () => ({ refresh: vi.fn(), updateTag }));
 vi.mock('@/lib/queue', () => ({ redis: () => ({}), nearRedis: () => ({}) }));
+const countFailure = vi.fn(async () => {});
+vi.mock('@/lib/failures', () => ({ countFailure }));
 
 const WS = '64b000000000000000000001';
 // A viewer as lib/auth/session reads one (M19): the workspace they are in and what their roles let them do there.
@@ -114,6 +116,7 @@ describe('action()', () => {
     expect(failed).toMatchObject({ ok: false, code: 'INTERNAL' });
     expect(JSON.stringify(failed)).not.toContain('database password');
     expect(logError).toHaveBeenCalledOnce();
+    expect(countFailure).toHaveBeenCalledOnce();
     expect(await act({ n: 3 })).toEqual({ ok: true, data: 3 });
   });
 });

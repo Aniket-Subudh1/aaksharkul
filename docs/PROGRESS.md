@@ -5305,3 +5305,22 @@ Part 1 of the launch, on the plan the owner approved that day.
 - The caller is a student of both workspaces, signed in at A, who asks for what is theirs in B by its true id. All 48 calls: 404 for what a call names, nothing of B in any answer, and no record of B changed or added. The same calls with A's records are answered, so the refusals mean something.
 - Broken on purpose, each seen to fail: a route that reads across workspaces, and a new route without an entry.
 - Run ten times on its own, 7 s each. Once, while the laptop was busy, its setup did not end within the 60 s it had; it now has the 120 s of the other files.
+
+### 2026-12-29 · M26/P8 · Claude Code
+
+**Created** — `lib/data/bounces.ts` (an address that came back is marked wherever it is; a workspace's invitations of the day are counted), `app/api/webhooks/mail/route.ts`, `tests/integration/mail-events.test.ts`.
+
+**Changed** — `lib/integrations/mail.ts` (`parseMailEvent`: the post's signature, its certificate from Amazon alone, our own topic), `lib/domain/membership.ts` (`invitationsWait`), `lib/models/membership.ts` (`bouncedAt`, two indexes), `lib/auth/{email-change,sign-in}.ts` (a new address starts clean), `lib/schemas/jobs.ts` and `worker/jobs/mail.ts` (an invitation is known as one, and waits for the next day where too many came back; at most `MAIL_PER_SECOND` jobs a second), `lib/data/people.ts` and People (a line with how many, the row, the panel), `lib/env.ts`, `.env.example`. Documents: `docs/02-ARCHITECTURE.md` (§7.4), `docs/03-ENGINEERING.md` (§4.3, §4.5, §8.2), `infra/README.md` (Mail, with P9's steps), `docs/milestones/M26-launch.md` (§3.4), this file. Put right: three unit tests that P4, P5 and P6 left failing (`lib/action.test.ts`, `lib/tenancy.test.ts`, `lib/schemas/store.test.ts`); those tasks had not run the whole unit suite.
+
+**Not done** — No bounce was heard from Amazon itself: that needs the owner's console (P9). A sender record for each workspace is left for later (M26 §3.4). A person added again under an address that bounced before is not marked until an e-mail to it bounces again.
+
+**Assumptions** — 14 e-mails a second is what a new account of Amazon SES may usually send; the owner's own limit is on its dashboard and goes into `MAIL_PER_SECOND`. A list of 10,000 invitations then takes about 12 minutes; a code to sign in still goes first.
+
+**Open questions** — None new.
+
+**Verification**
+
+- `mail-events` 5 pass, each post signed with a certificate made for the run: another topic, a changed text, a certificate from elsewhere and no JSON are refused, and nothing outside Amazon is fetched; a mailbox that is only full marks nobody; with 3 of 40 back the next invitation waits for the next day in India, while a code and another workspace's invitation go.
+- Unit 1,882 pass. Integration, the whole suite in four parts: 1,262 pass. Twice a test failed once: `mobile-api` could not start its database, whose port something else on the laptop had, and passes since; and the test of a bad list found no notice, in the first whole run, beside the unit tests. It has passed 31 times since, alone, under load and in the whole suite, and the cause was not found. What it would mean on the site is that the teacher is not told; the invitations wait all the same.
+- The mail tests that send hundreds took longer than their limit at 14 a second, so the tests run without a pace (`tests/setup.ts`).
+- Browser: `members.spec.ts` and `people.spec.ts` pass; run after `batches.spec.ts` in one database they fail, as its courses push theirs off the first page: an order the suite's parts do not have. People and its panel looked at on 390 and 1366 px. `ux.spec.ts` passes for an admin, the superadmin and the owner of an institute, before the panel's line was given its full width.

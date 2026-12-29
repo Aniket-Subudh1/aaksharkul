@@ -24,7 +24,15 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { workspaceUrl } from '@/lib/auth/address';
 import { can } from '@/lib/auth/access';
 import { requireViewer } from '@/lib/auth/session';
-import { getHandStanding, getJoining, getMember, givableRoles, listMembers, roleOptions } from '@/lib/data/people';
+import {
+  countBounced,
+  getHandStanding,
+  getJoining,
+  getMember,
+  givableRoles,
+  listMembers,
+  roleOptions,
+} from '@/lib/data/people';
 import { initials, statusTone } from '@/lib/format';
 import { objectId, page as pageParam, pageSize } from '@/lib/schemas/common';
 import { PRESETS } from '@/lib/schemas/permissions';
@@ -37,6 +45,7 @@ const Search = z.object({
   q: z.string().trim().max(100).optional().catch(undefined),
   role: objectId.optional().catch(undefined),
   member: objectId.optional().catch(undefined),
+  bounced: z.literal('1').optional().catch(undefined),
 });
 
 const STATUS = {
@@ -51,20 +60,21 @@ const STATUS = {
 export default async function PeoplePage({ searchParams }: PageProps<'/people'>) {
   await connection();
   const viewer = await requireViewer('members.view');
-  const { page, q, role, member } = Search.parse(await searchParams);
+  const { page, q, role, member, bounced } = Search.parse(await searchParams);
   // M23: someone who looks after a part of the workspace adds nobody to it.
   const manages = can(viewer, 'members.manage', {});
-  const [{ rows, total }, roles, givable, joining, person, hand] = await Promise.all([
-    listMembers({ q, roleId: role, page }),
+  const [{ rows, total }, roles, givable, joining, person, hand, bouncing] = await Promise.all([
+    listMembers({ q, roleId: role, bounced: bounced === '1', page }),
     roleOptions(viewer.workspace?.modules ?? []),
     manages ? givableRoles() : [],
     getJoining(),
     member ? getMember(member) : null,
     // M21 (J15): shown to whoever adds people.
     manages ? getHandStanding() : null,
+    countBounced(),
   ]);
   const query = Object.fromEntries(
-    Object.entries({ q, role }).filter((entry): entry is [string, string] => Boolean(entry[1])),
+    Object.entries({ q, role, bounced }).filter((entry): entry is [string, string] => Boolean(entry[1])),
   );
   const at = (over: Record<string, string>) => {
     const params = new URLSearchParams({ ...query, ...(page > 1 && { page: String(page) }), ...over });
@@ -110,6 +120,17 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
             defaultValue={role}
           />
         </FilterForm>
+        {bouncing > 0 && (
+          <p className="text-sm">
+            E-mails to {bouncing.toLocaleString('en-IN')} {bouncing === 1 ? 'person' : 'people'} come back.{' '}
+            <Link
+              href={bounced ? '/people' : '/people?bounced=1'}
+              className="text-brand-ink font-medium underline underline-offset-2"
+            >
+              {bounced ? 'Show everyone' : 'Show them'}
+            </Link>
+          </p>
+        )}
         <DataTable
           bare
           columns={[
@@ -134,7 +155,15 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
             },
             { header: 'E-mail or ID', cell: (m) => <span className="text-muted-foreground">{m.contact}</span> },
             { header: 'Roles', cell: (m) => m.roleNames.join(', ') },
-            { header: 'Status', cell: (m) => <Badge variant={statusTone(m.status)}>{STATUS[m.status]}</Badge> },
+            {
+              header: 'Status',
+              cell: (m) => (
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <Badge variant={statusTone(m.status)}>{STATUS[m.status]}</Badge>
+                  {m.bounces && <span className="text-destructive text-xs">E-mails come back</span>}
+                </span>
+              ),
+            },
           ]}
           rows={rows}
           rowKey={(m) => m.id}
