@@ -42,10 +42,11 @@ import { LessonProgress } from '@/lib/models/lesson-progress';
 import { Notification } from '@/lib/models/notification';
 import { Offering } from '@/lib/models/offering';
 import { Setting } from '@/lib/models/setting';
+import { Submission } from '@/lib/models/submission';
 import { TestFile } from '@/lib/models/test-file';
 import { Workspace } from '@/lib/models/workspace';
 import { XLSX_TYPE } from '@/lib/schemas/assessment';
-import { computeQueue, mailQueue, mediaQueue, redis } from '@/lib/queue';
+import { computeQueue, mailQueue, mediaQueue, nearRedis, redis } from '@/lib/queue';
 import {
   enroll,
   form,
@@ -147,6 +148,33 @@ describe('createUpload', () => {
       size: 1_000,
       ...over,
     });
+
+  it('refuses what does not fit in the workspace’s uploads of the day, and never an answer (M26 P7)', async () => {
+    const w = await world();
+    await signInAs(w.faculty);
+    const key = `rl:upload-day:${TEST_WORKSPACE_ID}:${Math.floor(Date.now() / 86_400_000)}`;
+    try {
+      await nearRedis().set(key, 48_500_000_000);
+      expect(await upload(w.offeringId, { size: 2_000_000_000 })).toMatchObject({
+        code: 'RATE_LIMITED',
+        message: 'This file does not fit in today’s uploads: 48.5 GB of 50 GB are used. Try again tomorrow.',
+      });
+      // What was refused is not counted, and a smaller file fits, to the last byte.
+      expect(await upload(w.offeringId, { size: 1_500_000_000 })).toMatchObject({ ok: true });
+      expect(Number(await nearRedis().get(key))).toBe(50_000_000_000);
+      expect(await upload(w.offeringId, { size: 1 })).toMatchObject({ code: 'RATE_LIMITED' });
+      const quiz = await makeAssessment({ offeringId: w.offering._id, createdBy: w.faculty._id });
+      await Submission.create({
+        ...{ assessmentId: quiz._id, offeringId: w.offering._id, studentId: w.student._id, attemptNo: 1 },
+        ...{ status: 'in_progress', startedAt: new Date(), deadlineAt: new Date(Date.now() + 60_000) },
+      });
+      await signInAs(w.student);
+      const answer = { purpose: 'submission', fileName: 'a.pdf', contentType: 'application/pdf', size: 25_000_000 };
+      expect(await upload(String(quiz._id), answer)).toMatchObject({ ok: true });
+    } finally {
+      await nearRedis().del(key);
+    }
+  });
 
   it('gives a teacher of the offering a presigned PUT under their own prefix', async () => {
     const w = await world();

@@ -5263,3 +5263,15 @@ Part 1 of the launch, on the plan the owner approved that day.
 - On the built app, with a worker beside it: 404 without the key and with a wrong one, 200 in 26 ms with it; the worker gone, 503 naming the four queues. With the database away, the pages and the route that need it were counted.
 - Browser: the superadmin's screens keep the UX rules (`ux.spec.ts`), and `platform.spec.ts` passes.
 - Types and lint clean but for one old warning.
+
+### 2026-12-29 · M26/P7 · Claude Code
+
+**Changed** — `createUpload` (`app/(app)/actions.ts`): what one workspace asks to upload in a day adds up to 50 GB at most (`WORKSPACE_DAY_BYTES`, `lib/schemas/uploads.ts`), counted with `tally`; a file that does not fit is refused with what is used, and not counted. `tests/integration/content.test.ts`, `docs/03-ENGINEERING.md` (§5.3), `docs/milestones/M26-launch.md` (§3.4), this file.
+
+**Not done** — The superadmin cannot raise the limit for one workspace yet, so the message does not offer it. No limit on what a workspace stores in all (M26's part 2).
+
+**Assumptions** — The day is counted from midnight UTC, 5:30 in the morning in India. A size counts when the upload is asked for, also when the browser then does not send the file.
+
+**Open questions** — None new.
+
+**Verification** — `content`, `proctoring` and `assessments` integration tests pass: 48.5 GB used and 2 GB more is refused with the reason, 1.5 GB fits to the last byte, and a student's answer goes up when nothing else does. Types and lint clean.

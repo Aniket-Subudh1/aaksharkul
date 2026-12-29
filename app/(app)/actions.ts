@@ -10,9 +10,9 @@ import { presignUpload } from '@/lib/integrations/storage';
 import { Assessment } from '@/lib/models/assessment';
 import { Course } from '@/lib/models/course';
 import { Submission } from '@/lib/models/submission';
-import { limit } from '@/lib/rate-limit';
+import { limit, tally } from '@/lib/rate-limit';
 import { PROCTOR_LIMITS } from '@/lib/schemas/assessment';
-import { CreateUpload, UPLOAD_PURPOSES } from '@/lib/schemas/uploads';
+import { CreateUpload, UPLOAD_PURPOSES, WORKSPACE_DAY_BYTES } from '@/lib/schemas/uploads';
 import { workspaceInScope } from '@/lib/tenancy';
 
 // The server decides the key and returns a 5-minute presigned PUT; the browser sends the bytes to storage.
@@ -76,13 +76,19 @@ export const createUpload = action({ input: CreateUpload, can: 'member' }, async
       throw new AppError('FORBIDDEN', 'You do not have access to this action.');
   }
   if (input.purpose !== 'proctor-snapshot') await limit('upload', viewer.id, 60, 60 * 60_000);
-  const key = buildKey(
-    await workspaceInScope(),
-    input.purpose,
-    input.contextId,
-    viewer.id,
-    crypto.randomUUID(),
-    input.contentType,
-  );
+  const workspaceId = await workspaceInScope();
+  // M26 (LCH-06): what one workspace uploads in a day has a limit, as storage is paid for by all. The answers and the
+  // photos of a test are never refused for it.
+  if (input.purpose !== 'proctor-snapshot' && input.purpose !== 'submission') {
+    const day = 24 * 60 * 60_000;
+    if ((await tally('upload-day', workspaceId, day, input.size)) > WORKSPACE_DAY_BYTES) {
+      const used = await tally('upload-day', workspaceId, day, -input.size);
+      throw new AppError(
+        'RATE_LIMITED',
+        `This file does not fit in today’s uploads: ${formatBytes(used)} of ${formatBytes(WORKSPACE_DAY_BYTES)} are used. Try again tomorrow.`,
+      );
+    }
+  }
+  const key = buildKey(workspaceId, input.purpose, input.contextId, viewer.id, crypto.randomUUID(), input.contentType);
   return { key, url: await presignUpload(key, input.contentType, input.size) };
 });

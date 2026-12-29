@@ -165,7 +165,7 @@ One commit each, in this order. The tasks of §14 stay for part 2, less what is 
 | P4 | Done 29 Dec 2026. One address that says what is wrong, for a monitor outside, and the same on the console's Health page | T8, T9 | A6 |
 | P5 | Every handler under `app/api` has its two-workspace case | T13 | A7 |
 | P6 | The checkout asks whoever pays to say that they are 18 or older | — | — |
-| P7 | A day's uploads of one workspace have a limit, 50 GB (§10.3's day; no storage limit yet) | T2 | A9, in part |
+| P7 | Done 29 Dec 2026. A day's uploads of one workspace have a limit, 50 GB (§10.3's day; no storage limit yet) | T2 | A9, in part |
 | P8 | Bounces and complaints from the mail service (§8.8), without a sender record for each workspace | T18 | A15, in part |
 | P9 | Mail from the platform's own domain | T18 | A15, in part |
 | P10 | The load the live server holds, measured in one night on a database of its own | T14, T19 | A8, A14 |

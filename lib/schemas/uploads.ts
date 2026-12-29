@@ -20,6 +20,9 @@ export type UploadPurpose = z.infer<typeof uploadPurpose>;
 
 const PICTURE = ['image/jpeg', 'image/png', 'image/webp'];
 
+// M26 (LCH-06): what one workspace may upload in a day: 25 videos of the largest size.
+export const WORKSPACE_DAY_BYTES = 50_000_000_000;
+
 // `accepts` is what the upload box tells the person choosing a file. A purpose with `image` is a picture the
 // browser crops to that size and turns into a JPEG before it uploads; never an SVG, which can carry script.
 export const UPLOAD_PURPOSES = {

@@ -545,6 +545,7 @@ From M19: every tenant-owned record carries `workspaceId`; a query outside `with
 | `test-correct` (M20b) | test | 20 per day | Putting a question right, and taking that back |
 | `series` (M20b) | workspace | 50 per day | New test series |
 | `upload`; `snapshot` | user | 60 per hour; 4 per minute (and 240 an attempt) | `createUpload`; camera snapshots, not counted in `upload` |
+| `upload-day` | workspace | 50 GB a day (`WORKSPACE_DAY_BYTES`), of the sizes asked for | `createUpload` (M26); never a test's answers or photos |
 | `autosave`, `proctor`, `monitor-message` | user | 60, 30 and 30 per minute | Saving answers; proctoring beats; live monitor messages |
 | `code-run-wait`, `code-run` | user | 1 per `runCooldownSec`; 200 per hour (and each question's run limit) | Running code |
 | `test-file` | user | 10 per hour | Files made from results |
