@@ -112,6 +112,21 @@ const look = (phone: boolean): [string, string][] => {
     const wide = document.documentElement.scrollWidth - document.documentElement.clientWidth;
     if (wide > 0) out.push(['UX-24', `the page scrolls ${wide}px sideways`]);
   }
+  // An icon alone in its button stands in the middle of it.
+  for (const el of root.querySelectorAll('a[href],button')) {
+    const icons = [...el.querySelectorAll('svg')].filter(seen);
+    const others = [...el.querySelectorAll('img')].filter(seen);
+    const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, (text) =>
+      text.textContent?.trim() && text.parentElement && seen(text.parentElement)
+        ? NodeFilter.FILTER_ACCEPT
+        : NodeFilter.FILTER_SKIP,
+    );
+    if (!seen(el) || icons.length !== 1 || others.length > 0 || words.nextNode()) continue;
+    const [r, i] = [el, icons[0]].map((one) => one.getBoundingClientRect());
+    const [x, y] = [(i.left + i.right - r.left - r.right) / 2, (i.top + i.bottom - r.top - r.bottom) / 2];
+    if (Math.abs(x) > 1.5 || Math.abs(y) > 1.5)
+      out.push(['icon', `"${name(el)}" has its icon ${Math.round(x)}, ${Math.round(y)} px off its middle`]);
+  }
   if (phone) {
     for (const el of root.querySelectorAll(
       'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=tab],summary',

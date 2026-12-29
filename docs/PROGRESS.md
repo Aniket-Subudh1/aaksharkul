@@ -5505,3 +5505,23 @@ The owner approved the plan for our own layer on R2 on 29 Dec 2026 (D37). Everyt
 - `ux.spec.ts` found it late on 29 Dec 2026: on a phone, the page of a series moved 11 px sideways (UX-24). "Wednesday" has no room beside "Results published", and the seed's dates follow the day of the run, so the walk had not met one before.
 - With the seed alone changed, the old row moves 12 px sideways on any day. The new one: 0 px at 360, 834, 1024 and 1366 px, for a teacher and for a student; looked at in both views.
 - Browser: `tests-only` 5, `store` 13 (it sells the series), `ux` for a teacher and a student where there are only tests → all pass. Types and lint clean.
+
+### 2026-12-30 · M19 and M21, the close button of the console's windows · Claude Code
+
+The owner saw it in a picture of a workspace's window: the × was not in its place.
+
+**Created** — Nothing new.
+
+**Changed** — `components/console-window.tsx` (the × stood 9 px left of the middle of its circle in all four windows: a workspace, an order, a payout, a complaint), `components/ui/{dialog,sheet}.tsx` (the ring of the close button says where the keyboard is, and was drawn for a mouse and a finger as well; now as on every other button), `tests/e2e/ux.spec.ts` (an icon alone in its button must be in the middle of it). Documents: `docs/04-UX.md` (§5), this file.
+
+**Not done** — Nothing left out.
+
+**Assumptions** — None.
+
+**Open questions** — None.
+
+**Verification**
+
+- `ux.spec.ts` with the new check, each screen and each modal of all 13 roles at both sizes → 13 pass: no other icon is off its middle. On a build with the old button it fails: "Close" has its icon -9, 0 px off its middle.
+- Measured in a workspace's window, opened by a click, at 360, 834 and 1366 px: 0 px off, no ring. Opened from the keyboard, the ring shows. The other three windows are the same component; the seed has nothing in their lists to open.
+- `platform.spec.ts` 2 → pass. `npm test` → 1,913 pass. Types and lint clean.
